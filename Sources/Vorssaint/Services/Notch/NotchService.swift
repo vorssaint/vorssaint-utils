@@ -994,16 +994,19 @@ final class NotchService: ObservableObject {
     private func agentsContentHeight(width: CGFloat) -> CGFloat? {
         let usage = AgentUsageService.shared.snapshot
         // Added Codex accounts have cards before, or without, any log.
-        let accounts = NotchAgentSupport.showsCodexAccounts() ? CodexProfileLimitsService.shared.states.map(\.id) : []
+        let states = CodexProfileLimitsService.shared.states
+        let accounts = NotchAgentSupport.showsCodexAccounts() ? states.filter { !$0.profile.isClaude }.map(\.id) : []
         let claudeProfile = AgentUsageService.shared.claudeProfile
         let claudeAccount = claudeProfile.isDefault ? nil : claudeProfile.id
+        // Several Claude Code profiles take the place of Claude's limits card.
+        let claude = NotchAgentSupport.showsClaudeAccounts() ? states.filter { $0.profile.isClaude }.map(\.id) : []
         guard usage.loaded || !accounts.isEmpty else { return nil }
         let providers = NotchAgentSupport.pageProviders(snapshot: usage, hasCodexAccounts: !accounts.isEmpty,
-                                                        hasClaudeAccount: claudeAccount != nil)
+                                                        hasClaudeAccount: claudeAccount != nil || !claude.isEmpty)
         guard !providers.isEmpty else { return 0 }
         return NotchAgentSupport.contentHeight(NotchAgentSupport.rows(
             NotchAgentSupport.tiles(cards: NotchAgentSupport.cards(), providers: providers, codexAccounts: accounts,
-                                    claudeAccount: claudeAccount, snapshot: usage),
+                                    claudeAccount: claudeAccount, claudeAccounts: claude, snapshot: usage),
             width: width))
     }
     var expandedGeometry: NotchGeometry {

@@ -635,16 +635,20 @@ struct AgentLogRoot: Equatable {
     /// link elsewhere, as dotfile setups do, would otherwise never match.
     static func all(home: URL = FileManager.default.homeDirectoryForCurrentUser,
                     claudeProfile: ClaudeAccountProfile = ClaudeAccountProfile(),
-                    providers: Set<AgentProvider> = Set(AgentProvider.allCases)) -> [AgentLogRoot] {
-        let claude = providers.contains(.claude) ? claudeProfile.logURLs(home: home).map {
-            AgentLogRoot(provider: .claude, url: canonical($0))
-        } : []
-        return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
+                    providers: Set<AgentProvider> = Set(AgentProvider.allCases),
+                    defaults: UserDefaults = .standard) -> [AgentLogRoot] {
+        // Every counted Claude Code profile's logs, as `~/.claude-work`, once there is more than one.
+        let claude = providers.contains(.claude)
+            ? ClaudeAccountProfile.counted(home: home, selected: claudeProfile, defaults: defaults).flatMap { $0.logURLs(home: home) }
+                .map { AgentLogRoot(provider: .claude, url: canonical($0)) } : []
+        // A profile that links to another folder would otherwise be read twice.
+        var seen = Set<String>()
+        return (claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
          (.cursor, ".cursor/projects")].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
-        }
+        }).filter { seen.insert($0.url.path).inserted }
     }
 
     /// The path the file system reports for `url`; the path as given while

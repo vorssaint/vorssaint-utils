@@ -956,6 +956,11 @@ enum DefaultsKey {
     static let notchAgentsCodex = "notchAgentsCodex"
     /// The Codex homes, `CODEX_HOME` folders, that get limits cards of their own.
     static let notchAgentsCodexProfiles = "notchAgentsCodexProfiles"
+    /// Whether every Claude Code profile has a card and counts toward spend,
+    /// rather than only the one chosen.
+    static let notchAgentsAllClaudeProfiles = "notchAgentsAllClaudeProfiles"
+    /// The Claude Code profiles, by folder, turned off: no card, and no spend counted.
+    static let notchAgentsHiddenClaudeProfiles = "notchAgentsHiddenClaudeProfiles"
     static let notchAgentsOpenCode = "notchAgentsOpenCode"
     static let notchAgentsCopilot = "notchAgentsCopilot"
     static let notchAgentsCursor = "notchAgentsCursor"
@@ -1576,6 +1581,8 @@ enum Defaults {
         DefaultsKey.notchAgentsClaudeProfile: "",
         DefaultsKey.notchAgentsCodex: true,
         DefaultsKey.notchAgentsCodexProfiles: "",
+        DefaultsKey.notchAgentsAllClaudeProfiles: false,
+        DefaultsKey.notchAgentsHiddenClaudeProfiles: [String](),
         DefaultsKey.notchAgentsOpenCode: true,
         DefaultsKey.notchAgentsCopilot: true,
         DefaultsKey.notchAgentsCursor: true,
