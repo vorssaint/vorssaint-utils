@@ -1582,13 +1582,18 @@ enum ScreenshotFeatureTests {
         suite.expect(buttonSize.width > 1 && buttonSize.height > 0,
                "the full-screen button retains a measurable size instead of collapsing to one point")
         let fixedGuideHost = PassThroughHostingView(fixedFrameRootView: Text("Screenshot"))
-        let guideFrame = CGRect(x: 100, y: 100, width: 620, height: 146)
-        fixedGuideHost.frame = guideFrame
-        for title in ["Record screen", "Pick color", "Screenshot"] {
-            fixedGuideHost.rootView = Text(title)
-            fixedGuideHost.layoutSubtreeIfNeeded()
-            suite.expect(fixedGuideHost.frame == guideFrame && fixedGuideHost.sizingOptions.isEmpty,
-                   "changing the capture guide leaves its assigned frame intact")
+        for (width, expectedHeight): (CGFloat, CGFloat) in [(368, 196), (620, 146)] {
+            let layout = CaptureOverlayPaletteLayout(guideWidth: width, toolCount: 7)
+            suite.expect(layout.guideHeight == expectedHeight,
+                         "the chooser reserves room for its palette and recording controls")
+            let guideFrame = CGRect(x: 100, y: 100, width: width, height: layout.guideHeight)
+            fixedGuideHost.frame = guideFrame
+            for title in ["Record screen", "Record audio", "Pick color", "Screenshot"] {
+                fixedGuideHost.rootView = Text(title)
+                fixedGuideHost.layoutSubtreeIfNeeded()
+                suite.expect(fixedGuideHost.frame == guideFrame && fixedGuideHost.sizingOptions.isEmpty,
+                             "changing the capture guide leaves its assigned frame intact")
+            }
         }
         suite.expect(ScreenshotSupport.offersRepeatLastRegion(isPickingColor: false,
                                                         storedRegionDisplayIsAvailable: true),
@@ -1610,9 +1615,6 @@ enum ScreenshotFeatureTests {
         suite.expect(captureSelectionSource.contains(
             "override func mouseExited(with event: NSEvent) {\n        refreshPointerState()\n        refreshGuideVisibility()"),
                "system chrome cannot hide the capture chooser while the pointer remains on its display")
-        suite.expect(captureSelectionSource.contains(
-            "screenCaptureOptions?.showsCaptureMenu == false ? 82 : 146"),
-               "capture modes reserve the recording controls' height so the chooser never jumps")
         suite.expect(captureSelectionSource.contains("screenCaptureToolDidChange()")
                 && captureSelectionSource.contains("!nextPolicy.sharesSource(with: capturePolicy)")
                 && captureSelectionSource.contains("adoptCapturePolicy(nextPolicy)")

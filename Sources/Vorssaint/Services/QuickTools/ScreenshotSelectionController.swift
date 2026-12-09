@@ -1197,7 +1197,7 @@ private final class ScreenshotOverlayView: NSView {
         let height: CGFloat
         if let options = screenCaptureOptions {
             height = options.showsCaptureMenu
-                ? 90 + CaptureOverlayPaletteLayout(guideWidth: width, toolCount: options.availableTools.count).height
+                ? CaptureOverlayPaletteLayout(guideWidth: width, toolCount: options.availableTools.count).guideHeight
                 : 82
         } else {
             height = 72

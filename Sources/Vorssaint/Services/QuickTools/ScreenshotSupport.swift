@@ -57,6 +57,10 @@ struct CaptureOverlayPaletteLayout {
         CGFloat(rowCount) * Self.tileHeight + CGFloat(rowCount - 1) * Self.spacing + 8
     }
 
+    // Reserve room for the audio controls in every tool mode so switching tools
+    // doesn't move the chooser or its hit targets.
+    var guideHeight: CGFloat { 90 + height }
+
     init(guideWidth: CGFloat, toolCount: Int) {
         let available = max(60, guideWidth - 80)
         let count = max(1, toolCount)
