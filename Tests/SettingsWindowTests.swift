@@ -136,6 +136,13 @@ enum SettingsWindowTests {
         expect(MouseNavigationKeys.candidates(for: .back).map(\.character) == ["["],
                "the declared bracket is looked for once when nothing moved it")
 
+        expect(SettingsWindowSupport.collectionBehavior.contains(.moveToActiveSpace),
+               "Settings comes to the active Space instead of switching to the Space it was last on")
+        expect(SettingsWindowSupport.collectionBehavior.contains(.fullScreenAuxiliary),
+               "Settings can open over a full-screen app")
+        expect(!SettingsWindowSupport.collectionBehavior.contains(.canJoinAllSpaces),
+               "Settings stays on one Space; it does not follow every Space switch")
+
         for language in AppLanguage.allCases {
             let strings = SettingsNavigationStrings.localized(language)
             expect(!strings.go.isEmpty && !strings.back.isEmpty && !strings.forward.isEmpty,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
-import Foundation
+import AppKit
 
 /// Labels shown together, with their view's visibility and optional landing place.
 struct SettingsSearchTerms {
@@ -504,6 +504,11 @@ enum SettingsWindowSupport {
     static let minContentHeight: Double = 528
     /// Tall default so every sidebar entry is visible on regular screens.
     static let preferredContentHeight: Double = 838
+    /// Settings opens on the Space the user is looking at, including a
+    /// full-screen one, rather than on the Space it was last shown on.
+    /// Without this, opening it from the menu bar panel over a full-screen app
+    /// switches to a desktop Space while the window appears somewhere else.
+    static let collectionBehavior: NSWindow.CollectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
 
     static func isValidContentSize(width: Double, height: Double) -> Bool {
         width >= minContentWidth && height >= minContentHeight

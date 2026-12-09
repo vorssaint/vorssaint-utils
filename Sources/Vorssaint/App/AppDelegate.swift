@@ -1202,7 +1202,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             if !reopening || panelActivationObservers.isEmpty {
                 beginPanelActivationTracking()
             }
-            NSApp.activate(ignoringOtherApps: true)
+            // On a full-screen Space, activating Vorssaint makes macOS travel to
+            // a desktop Space while the panel stays here. The panel is already
+            // key; a click inside it activates the app without leaving the Space.
+            if isOnFullScreenSpace(statusScreen(for: button)) {
+                Self.menuBarLog.log("panel opened on a full-screen Space; activation skipped")
+            } else {
+                NSApp.activate(ignoringOtherApps: true)
+            }
         }
         // Only arm the monitors and the anchor if the popover actually presented
         // — otherwise popoverDidClose never fires and both would leak, holding a
@@ -1675,6 +1682,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
     }
 
+    /// Whether the Space showing on this screen is a native full-screen one.
+    private func isOnFullScreenSpace(_ screen: NSScreen?) -> Bool {
+        guard let displayID = screen?.displayID ?? NSScreen.main?.displayID,
+              let topology = SpaceWindowBridge.topology() else { return false }
+        return topology.isFullscreen(on: displayID, separateSpaces: NSScreen.screensHaveSeparateSpaces)
+    }
+
     /// Reads the Spaces of the app's normal windows from the window server.
     /// Windows the app has ordered out (minimized, or kept after a close) do
     /// not make activation travel, so they are left out.
@@ -2004,6 +2018,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             window.isMouseButtonCaptureActive = { MouseButtonShortcutService.isCaptureActive }
             // .miniaturizable so the Window menu's Minimize (Cmd+M) actually works.
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.collectionBehavior = SettingsWindowSupport.collectionBehavior
             host.view.widthAnchor.constraint(greaterThanOrEqualToConstant: SettingsWindowSupport.minContentWidth).isActive = true
             host.view.heightAnchor.constraint(greaterThanOrEqualToConstant: SettingsWindowSupport.minContentHeight).isActive = true
             let minFrame = window.frameRect(forContentRect: NSRect(
@@ -2035,8 +2050,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             settingsKeepsAppRegular = true
             WindowActivationPolicy.retain()
         }
-        NSApp.activate(ignoringOtherApps: true)
-        settingsWindow?.makeKeyAndOrderFront(nil)
+        if isOnFullScreenSpace(targetScreen) {
+            // Put the window on this Space first, so activating has a window
+            // here to go to instead of travelling to a desktop Space.
+            settingsWindow?.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            Self.menuBarLog.log("settings opened on a full-screen Space")
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            settingsWindow?.makeKeyAndOrderFront(nil)
+        }
         // Reopening on the very page that was showing at close never runs
         // that page's own onAppear, since its view was never removed from
         // the hierarchy; the window itself is the only reliable signal here.
