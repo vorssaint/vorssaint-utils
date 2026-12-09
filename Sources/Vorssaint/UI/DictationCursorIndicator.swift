@@ -41,7 +41,17 @@ final class DictationCursorIndicator {
             self.generation &+= 1
             self.model.phase = .listening
             self.model.elapsedSeconds = max(0, elapsedSeconds)
+            self.model.livePreviewText = ""
+            self.model.detectedLanguageCode = nil
             self.presentOrUpdate(snapToCursorIfHidden: true)
+        }
+    }
+
+    func updateLivePreview(text: String, languageCode: String?) {
+        onMain {
+            guard self.model.phase == .listening else { return }
+            self.model.livePreviewText = text
+            self.model.detectedLanguageCode = languageCode
         }
     }
 
@@ -73,6 +83,8 @@ final class DictationCursorIndicator {
             self.dismissWork = nil
             self.generation &+= 1
             self.model.targetLevel = 0
+            self.model.livePreviewText = ""
+            self.model.detectedLanguageCode = nil
             self.model.phase = .transcribing
             self.presentOrUpdate(snapToCursorIfHidden: true)
         }
@@ -88,6 +100,8 @@ final class DictationCursorIndicator {
             self.generation &+= 1
             let activeGeneration = self.generation
             self.model.targetLevel = 0
+            self.model.livePreviewText = ""
+            self.model.detectedLanguageCode = nil
             self.model.phase = .feedback(icon: icon, message: message, accent: accent)
             self.presentOrUpdate(snapToCursorIfHidden: true)
 
@@ -109,6 +123,8 @@ final class DictationCursorIndicator {
             self.model.phase = .hidden
             self.model.targetLevel = 0
             self.model.smoothedLevel = 0
+            self.model.livePreviewText = ""
+            self.model.detectedLanguageCode = nil
             self.currentOrigin = nil
             self.panel?.orderOut(nil)
         }
@@ -172,6 +188,8 @@ final class DictationCursorIndicator {
             self.model.phase = .hidden
             self.model.targetLevel = 0
             self.model.smoothedLevel = 0
+            self.model.livePreviewText = ""
+            self.model.detectedLanguageCode = nil
             self.currentOrigin = nil
             panel.orderOut(nil)
         })
@@ -290,6 +308,8 @@ private final class DictationCursorIndicatorModel: ObservableObject {
     @Published var elapsedSeconds: Int = 0
     @Published var smoothedLevel: Float = 0
     @Published var wavePhase: Double = 0
+    @Published var livePreviewText: String = ""
+    @Published var detectedLanguageCode: String?
     var targetLevel: Float = 0
 }
 
@@ -411,6 +431,29 @@ private struct DictationCursorIndicatorView: View {
                 .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(0.88))
+
+            if let lang = model.detectedLanguageCode, lang == "he" || lang == "en" {
+                Text(lang == "he" ? "עב" : "EN")
+                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(accentColor.opacity(0.32))
+                    )
+            }
+
+            if !model.livePreviewText.isEmpty {
+                let isRTL = AudioTranscriptionSupport.isPredominantlyHebrew(model.livePreviewText)
+                Text(model.livePreviewText)
+                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.86))
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .frame(maxWidth: 220, alignment: isRTL ? .trailing : .leading)
+                    .environment(\.layoutDirection, isRTL ? .rightToLeft : .leftToRight)
+            }
         }
     }
 

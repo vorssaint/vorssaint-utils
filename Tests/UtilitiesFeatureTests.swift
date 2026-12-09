@@ -482,6 +482,37 @@ enum UtilitiesFeatureTests {
                && AudioTranscriptionSupport.summarizeDetectedLanguages([]) == nil,
                "detected language summarization identifies mixed English & Hebrew recordings")
 
+        // Hebrew Parakeet TDT routing, dual-Parakeet language resolution, byte-fallback detokenization, and live preview snippets.
+        suite.expect(AudioTranscriptionSupport.routeModel(choice: .auto, detectedLanguage: "he", confidence: 0.9, parakeetReady: true, ivritReady: true, parakeetHebrewReady: true) == .parakeetHebrew
+               && AudioTranscriptionSupport.routeModel(choice: .parakeetHebrew, detectedLanguage: nil, confidence: 0, parakeetReady: true, ivritReady: true, parakeetHebrewReady: true) == .parakeetHebrew
+               && AudioTranscriptionSupport.routeModel(choice: .parakeetHebrew, detectedLanguage: nil, confidence: 0, parakeetReady: true, ivritReady: true, parakeetHebrewReady: false) == nil
+               && AudioTranscriptionSupport.routeModel(choice: .auto, detectedLanguage: "en", confidence: 0.9, parakeetReady: true, ivritReady: false, parakeetHebrewReady: true) == .parakeetEnglish
+               && AudioTranscriptionSupport.routeModel(choice: .auto, detectedLanguage: "he", confidence: 0.9, parakeetReady: true, ivritReady: true, parakeetHebrewReady: false) == .ivritHebrew,
+               "model router prefers fast Hebrew Parakeet TDT when installed and honors explicit model overrides")
+        let dualHe = AudioTranscriptionSupport.resolveDualParakeetLanguage(
+            englishText: "Shalom Anibodeka Shavita",
+            englishAvgProb: 0.7868,
+            englishNLConfidence: 0.05,
+            hebrewText: "שלום אני בודק עכשיו",
+            hebrewAvgProb: 0.9942
+        )
+        let dualEn = AudioTranscriptionSupport.resolveDualParakeetLanguage(
+            englishText: "Hello I am testing dictation right now",
+            englishAvgProb: 0.9417,
+            englishNLConfidence: 0.99,
+            hebrewText: "הלא אני טועה את אנגלית",
+            hebrewAvgProb: 0.6943
+        )
+        suite.expect(dualHe.languageCode == "he" && dualHe.confidence >= 0.9
+               && dualEn.languageCode == "en" && dualEn.confidence >= 0.9,
+               "dual-Parakeet language resolver separates Hebrew and English clips decisively without Whisper")
+        let byteFallbackDecoded = AudioTranscriptionSupport.cleanDetokenizedText(["\u{2581}<0xD7><0xA9>", "לום"])
+        let previewTail = AudioTranscriptionSupport.livePreviewSnippet(from: "שלום אני בודק עכשיו את ההכתבה המהירה בעברית על המחשב שלי היום", maxCharacters: 28)
+        suite.expect(byteFallbackDecoded == "שלום"
+               && previewTail.hasPrefix("…")
+               && previewTail.count <= 28,
+               "SentencePiece UTF-8 byte-fallback tokens decode cleanly and live preview snippets clamp to a compact tail")
+
         // Hold-to-talk dictation trigger mode & Carbon hotkey release support.
         let hotkeySource = (try? String(contentsOfFile: "Sources/Vorssaint/Services/QuickTools/QuickToolHotkey.swift", encoding: .utf8)) ?? ""
         suite.expect(Defaults.registeredDefaults[DefaultsKey.audioTranscriptionDictationMode] as? String == DictationTriggerMode.toggle.rawValue

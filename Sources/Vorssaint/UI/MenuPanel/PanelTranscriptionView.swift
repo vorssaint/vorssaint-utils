@@ -95,6 +95,7 @@ struct PanelTranscriptionView: View {
             Picker(modelStrings.modelChoiceLabel, selection: $modelChoiceRaw) {
                 Text(modelStrings.modelAuto).tag(TranscriptionModelChoice.auto.rawValue)
                 Text(modelStrings.modelParakeet).tag(TranscriptionModelChoice.parakeetEnglish.rawValue)
+                Text(modelStrings.modelParakeetHebrew).tag(TranscriptionModelChoice.parakeetHebrew.rawValue)
                 Text(modelStrings.modelIvrit).tag(TranscriptionModelChoice.ivritHebrew.rawValue)
             }
             .pickerStyle(.menu)
@@ -118,7 +119,9 @@ struct PanelTranscriptionView: View {
                     ProgressView(value: service.downloadProgress)
                         .progressViewStyle(.linear)
                 }
-            } else if modelChoiceRaw != TranscriptionModelChoice.ivritHebrew.rawValue, !service.modelReady {
+            } else if modelChoiceRaw != TranscriptionModelChoice.ivritHebrew.rawValue,
+                      modelChoiceRaw != TranscriptionModelChoice.parakeetHebrew.rawValue,
+                      !service.modelReady {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(strings.modelTitle)
@@ -153,7 +156,9 @@ struct PanelTranscriptionView: View {
                     ProgressView(value: service.ivritDownloadProgress)
                         .progressViewStyle(.linear)
                 }
-            } else if modelChoiceRaw != TranscriptionModelChoice.parakeetEnglish.rawValue, !service.ivritModelReady {
+            } else if modelChoiceRaw == TranscriptionModelChoice.ivritHebrew.rawValue
+                        || (modelChoiceRaw == TranscriptionModelChoice.auto.rawValue && !service.hebrewParakeetModelReady),
+                      !service.ivritModelReady {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(modelStrings.ivritModelTitle)

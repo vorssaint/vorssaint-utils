@@ -34,6 +34,10 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
     @Published private(set) var downloadBytesDone: Int64 = 0
     @Published private(set) var downloadBytesTotal: Int64 = AudioTranscriptionSupport.totalExpectedModelBytes
 
+    // Fast Hebrew Parakeet TDT model (dm15/parakeet-tdt-0.6b-hebrew v4 Core ML INT8)
+    @Published private(set) var hebrewParakeetModelReady = false
+    @Published private(set) var hebrewParakeetModelDiskBytes: Int64 = 0
+
     // Hebrew specialist model (ivrit.ai Whisper Large v3 Turbo Core ML)
     @Published private(set) var ivritModelReady = false
     @Published private(set) var ivritModelDiskBytes: Int64 = 0
@@ -66,13 +70,15 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
     @Published private(set) var dictationElapsedSeconds = 0
     @Published private(set) var dictationShortcutRegistrationFailed = false
 
-    private let engine = ParakeetCoreMLTranscriber()
+    private let engine = ParakeetCoreMLTranscriber(flavor: .englishUnified)
+    private let hebrewParakeetEngine = ParakeetCoreMLTranscriber(flavor: .hebrewTDT)
     private let ivritEngine = WhisperCoreMLTranscriber()
     private let dictationHotkey = QuickToolHotkey(id: 82)
     private let dictationRecorder = AudioDictationRecorder()
     private var downloadTask: Task<Void, Never>?
     private var ivritDownloadTask: Task<Void, Never>?
     private var transcribeTask: Task<Void, Never>?
+    private var dictationPreviewTask: Task<Void, Never>?
     private var summaryTask: Task<Void, Never>?
     private struct DictationFocusTarget {
         let appPID: pid_t?
@@ -154,6 +160,10 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         AudioTranscriptionSupport.defaultModelDirectory()
     }
 
+    var hebrewParakeetModelDirectory: URL {
+        AudioTranscriptionSupport.defaultHebrewParakeetModelDirectory()
+    }
+
     var ivritModelDirectory: URL {
         AudioTranscriptionSupport.defaultIvritModelDirectory()
     }
@@ -171,8 +181,9 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
     var activeModelReady: Bool {
         switch modelChoice {
         case .parakeetEnglish: return modelReady
+        case .parakeetHebrew: return hebrewParakeetModelReady
         case .ivritHebrew: return ivritModelReady
-        case .auto: return modelReady || ivritModelReady
+        case .auto: return modelReady || hebrewParakeetModelReady || ivritModelReady
         }
     }
 
@@ -184,9 +195,22 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         let dir = modelDirectory
         modelReady = AudioTranscriptionSupport.isModelDirectoryReady(dir)
         modelDiskBytes = AudioTranscriptionSupport.directorySizeBytes(dir)
+        let hebrewDir = hebrewParakeetModelDirectory
+        hebrewParakeetModelReady = AudioTranscriptionSupport.isHebrewParakeetModelDirectoryReady(hebrewDir)
+        hebrewParakeetModelDiskBytes = AudioTranscriptionSupport.hebrewParakeetDirectorySizeBytes(hebrewDir)
         let ivritDir = ivritModelDirectory
         ivritModelReady = AudioTranscriptionSupport.isIvritModelDirectoryReady(ivritDir)
         ivritModelDiskBytes = AudioTranscriptionSupport.ivritDirectorySizeBytes(ivritDir)
+    }
+
+    func deleteHebrewParakeetModel() {
+        cancelTranscription()
+        dictationPreviewTask?.cancel()
+        dictationPreviewTask = nil
+        dictationGate.invalidatePending()
+        hebrewParakeetEngine.evictCache()
+        try? FileManager.default.removeItem(at: hebrewParakeetModelDirectory)
+        refreshModelStatus()
     }
 
     func downloadIvritModel(thenTranscribe url: URL? = nil) {
@@ -275,11 +299,13 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                                       progress: (@Sendable (Double) -> Void)?) async throws
         -> (result: ParakeetCoreMLTranscriber.TranscriptionResult, detectedLanguage: String?) {
         let parakeetDir = modelDirectory
+        let hebrewParakeetDir = hebrewParakeetModelDirectory
         let ivritDir = ivritModelDirectory
         let parakeetOK = AudioTranscriptionSupport.isModelDirectoryReady(parakeetDir)
+        let hebrewParakeetOK = AudioTranscriptionSupport.isHebrewParakeetModelDirectoryReady(hebrewParakeetDir)
         let ivritOK = AudioTranscriptionSupport.isIvritModelDirectoryReady(ivritDir)
 
-        if choice == .auto, parakeetOK, ivritOK {
+        if choice == .auto, parakeetOK, (hebrewParakeetOK || ivritOK) {
             let wallStart = Date()
             let sr = AudioTranscriptionSupport.sampleRate
             let reader = try await ParakeetCoreMLTranscriber.Streaming16kMonoReader.open(url: url)
@@ -340,7 +366,7 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         }
 
         let detectedCode: String? = switch choice {
-        case .ivritHebrew: "he"
+        case .ivritHebrew, .parakeetHebrew: "he"
         case .parakeetEnglish: "en"
         case .auto: nil
         }
@@ -349,10 +375,20 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
             detectedLanguage: detectedCode,
             confidence: detectedCode == nil ? 0 : 1.0,
             parakeetReady: parakeetOK,
-            ivritReady: ivritOK
+            ivritReady: ivritOK,
+            parakeetHebrewReady: hebrewParakeetOK
         )
 
         switch resolved {
+        case .parakeetHebrew:
+            let res = try await hebrewParakeetEngine.transcribe(
+                audioURL: url,
+                modelDirectory: hebrewParakeetDir,
+                computeMode: computeMode,
+                speaker: speaker,
+                progress: progress
+            )
+            return (res, detectedCode ?? "he")
         case .ivritHebrew:
             let res = try await ivritEngine.transcribe(
                 audioURL: url,
@@ -380,9 +416,10 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
     }
 
     /// Runs per-segment language detection (when in `.auto` mode with both
-    /// models installed) so bilingual ("Heblish") calls switch seamlessly
-    /// between Parakeet Unified 0.6B (English) and ivrit.ai Whisper Large v3
-    /// Turbo (Hebrew) on each speech region.
+    /// English and Hebrew models installed) so bilingual ("Heblish") calls and
+    /// dictation switch seamlessly. When Hebrew Parakeet TDT is installed,
+    /// runs dual-Parakeet ANE inference directly (~175 ms total) with zero
+    /// Whisper overhead and zero re-encoding.
     private func transcribeRoutedSamples(_ samples: [Float],
                                          choice: TranscriptionModelChoice,
                                          computeMode: ParakeetComputeMode,
@@ -390,11 +427,13 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                                          progress: (@Sendable (Double) -> Void)?) async throws
         -> (result: ParakeetCoreMLTranscriber.TranscriptionResult, detectedLanguage: String?) {
         let parakeetDir = modelDirectory
+        let hebrewParakeetDir = hebrewParakeetModelDirectory
         let ivritDir = ivritModelDirectory
         let parakeetOK = AudioTranscriptionSupport.isModelDirectoryReady(parakeetDir)
+        let hebrewParakeetOK = AudioTranscriptionSupport.isHebrewParakeetModelDirectoryReady(hebrewParakeetDir)
         let ivritOK = AudioTranscriptionSupport.isIvritModelDirectoryReady(ivritDir)
 
-        if choice == .auto, parakeetOK, ivritOK {
+        if choice == .auto, parakeetOK, (hebrewParakeetOK || ivritOK) {
             let wallStart = Date()
             let sr = AudioTranscriptionSupport.sampleRate
             let totalDuration = Double(samples.count) / sr
@@ -420,20 +459,6 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                 guard hi - lo >= Int(sr * 0.2) else { continue }
                 let slice = Array(samples[lo..<hi])
 
-                let probe = await detectSpokenLanguage(
-                    samples: slice,
-                    parakeetDir: parakeetDir,
-                    ivritDir: ivritDir,
-                    computeMode: computeMode
-                )
-                let resolved = AudioTranscriptionSupport.routeModel(
-                    choice: .auto,
-                    detectedLanguage: probe?.code,
-                    confidence: probe?.confidence ?? 0,
-                    parakeetReady: parakeetOK,
-                    ivritReady: ivritOK
-                )
-
                 let chunkCount = Double(max(1, chunks.count))
                 let baseFrac = Double(index) / chunkCount
                 let chunkProgress: (@Sendable (Double) -> Void)? = progress.map { cb in
@@ -442,26 +467,63 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
 
                 let chunkResult: ParakeetCoreMLTranscriber.TranscriptionResult
                 let usedCode: String
-                switch resolved {
-                case .ivritHebrew:
-                    chunkResult = try await ivritEngine.transcribe(
+
+                if hebrewParakeetOK {
+                    let dual = try await transcribeDualParakeetChunk(
                         samples: slice,
-                        modelDirectory: ivritDir,
-                        computeMode: computeMode,
-                        languageTokenID: AudioTranscriptionSupport.whisperHebrewToken,
-                        speaker: speaker,
-                        progress: chunkProgress
-                    )
-                    usedCode = "he"
-                case .parakeetEnglish, nil:
-                    chunkResult = try await engine.transcribe(
-                        samples: slice,
-                        modelDirectory: parakeetDir,
+                        parakeetDir: parakeetDir,
+                        hebrewParakeetDir: hebrewParakeetDir,
                         computeMode: computeMode,
                         speaker: speaker,
                         progress: chunkProgress
                     )
-                    usedCode = "en"
+                    chunkResult = dual.result
+                    usedCode = dual.detectedLanguage
+                } else {
+                    let probe = await detectSpokenLanguage(
+                        samples: slice,
+                        parakeetDir: parakeetDir,
+                        ivritDir: ivritDir,
+                        computeMode: computeMode
+                    )
+                    let resolved = AudioTranscriptionSupport.routeModel(
+                        choice: .auto,
+                        detectedLanguage: probe?.code,
+                        confidence: probe?.confidence ?? 0,
+                        parakeetReady: parakeetOK,
+                        ivritReady: ivritOK,
+                        parakeetHebrewReady: false
+                    )
+                    switch resolved {
+                    case .ivritHebrew:
+                        chunkResult = try await ivritEngine.transcribe(
+                            samples: slice,
+                            modelDirectory: ivritDir,
+                            computeMode: computeMode,
+                            languageTokenID: AudioTranscriptionSupport.whisperHebrewToken,
+                            speaker: speaker,
+                            progress: chunkProgress
+                        )
+                        usedCode = "he"
+                    case .parakeetHebrew:
+                        chunkResult = try await hebrewParakeetEngine.transcribe(
+                            samples: slice,
+                            modelDirectory: hebrewParakeetDir,
+                            computeMode: computeMode,
+                            speaker: speaker,
+                            progress: chunkProgress
+                        )
+                        usedCode = "he"
+                    case .parakeetEnglish, nil:
+                        chunkResult = try await engine.transcribe(
+                            samples: slice,
+                            modelDirectory: parakeetDir,
+                            computeMode: computeMode,
+                            speaker: speaker,
+                            progress: chunkProgress
+                        )
+                        usedCode = "en"
+                    }
                 }
 
                 if !chunkResult.segments.isEmpty {
@@ -484,7 +546,7 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         }
 
         let detectedCode: String? = switch choice {
-        case .ivritHebrew: "he"
+        case .ivritHebrew, .parakeetHebrew: "he"
         case .parakeetEnglish: "en"
         case .auto: nil
         }
@@ -493,10 +555,20 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
             detectedLanguage: detectedCode,
             confidence: detectedCode == nil ? 0 : 1.0,
             parakeetReady: parakeetOK,
-            ivritReady: ivritOK
+            ivritReady: ivritOK,
+            parakeetHebrewReady: hebrewParakeetOK
         )
 
         switch resolved {
+        case .parakeetHebrew:
+            let res = try await hebrewParakeetEngine.transcribe(
+                samples: samples,
+                modelDirectory: hebrewParakeetDir,
+                computeMode: computeMode,
+                speaker: speaker,
+                progress: progress
+            )
+            return (res, detectedCode ?? "he")
         case .ivritHebrew:
             let res = try await ivritEngine.transcribe(
                 samples: samples,
@@ -521,6 +593,57 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                 ? WhisperCoreMLTranscriber.TranscriberError.modelNotDownloaded
                 : ParakeetCoreMLTranscriber.TranscriberError.modelNotDownloaded
         }
+    }
+
+    private func englishNLConfidence(for text: String) -> Double {
+        let words = text.split(whereSeparator: { !$0.isLetter })
+        guard !words.isEmpty else { return 0 }
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        return recognizer.languageHypotheses(withMaximum: 3)[.english] ?? 0
+    }
+
+    /// Runs English Parakeet Unified and Hebrew Parakeet TDT on the same audio
+    /// slice and returns whichever transcript scored higher, avoiding any
+    /// second-pass re-encoding.
+    private func transcribeDualParakeetChunk(
+        samples: [Float],
+        parakeetDir: URL,
+        hebrewParakeetDir: URL,
+        computeMode: ParakeetComputeMode,
+        speaker: String?,
+        progress: (@Sendable (Double) -> Void)?
+    ) async throws -> (result: ParakeetCoreMLTranscriber.TranscriptionResult, detectedLanguage: String) {
+        let heRes = try await hebrewParakeetEngine.transcribe(
+            samples: samples,
+            modelDirectory: hebrewParakeetDir,
+            computeMode: computeMode,
+            speaker: speaker,
+            progress: progress.map { cb in { @Sendable f in cb(f * 0.5) } }
+        )
+        try Task.checkCancellation()
+        let enRes = try await engine.transcribe(
+            samples: samples,
+            modelDirectory: parakeetDir,
+            computeMode: computeMode,
+            speaker: speaker,
+            progress: progress.map { cb in { @Sendable f in cb(0.5 + f * 0.5) } }
+        )
+
+        let heText = AudioTranscriptionSupport.formatTranscript(segments: heRes.segments, includeTimestamps: false)
+        let enText = AudioTranscriptionSupport.formatTranscript(segments: enRes.segments, includeTimestamps: false)
+        let enNL = englishNLConfidence(for: enText)
+        let decision = AudioTranscriptionSupport.resolveDualParakeetLanguage(
+            englishText: enText,
+            englishAvgProb: enRes.averageTokenProbability,
+            englishNLConfidence: enNL,
+            hebrewText: heText,
+            hebrewAvgProb: heRes.averageTokenProbability
+        )
+        if decision.languageCode == "he" {
+            return (heRes, "he")
+        }
+        return (enRes, "en")
     }
 
     /// Two-signal on-device language detector for bilingual English/Hebrew
@@ -678,6 +801,8 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         if !activeModelReady {
             if modelChoice == .ivritHebrew {
                 downloadIvritModel(thenTranscribe: url)
+            } else if modelChoice == .parakeetHebrew {
+                errorMessage = ParakeetCoreMLTranscriber.TranscriberError.modelNotDownloaded.localizedDescription
             } else {
                 downloadModel(thenTranscribe: url)
             }
@@ -1187,6 +1312,9 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
             QuickToolHUD.show(icon: "arrow.down.circle", message: extras.dictationModelMissingHUD)
             if modelChoice == .ivritHebrew {
                 downloadIvritModel()
+            } else if modelChoice == .parakeetHebrew {
+                dictationGate.invalidatePending()
+                errorMessage = ParakeetCoreMLTranscriber.TranscriberError.modelNotDownloaded.localizedDescription
             } else {
                 downloadModel()
             }
@@ -1325,6 +1453,7 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
             dictationTimer = timer
             if dictationCursorIndicatorEnabled {
                 DictationCursorIndicator.shared.showListening(elapsedSeconds: 0)
+                startDictationLivePreview()
             } else {
                 let hudMessage: String
                 switch dictationTriggerMode {
@@ -1355,8 +1484,121 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         }
     }
 
+    /// Streams low-latency live preview snippets (~75–175 ms ANE passes) into
+    /// the cursor-following dictation pill while the user is still speaking,
+    /// including mid-fly English/Hebrew detection when both Parakeet bundles
+    /// are installed.
+    private func startDictationLivePreview() {
+        dictationPreviewTask?.cancel()
+        let choice = modelChoice
+        guard choice != .ivritHebrew else { return }
+        let parakeetDir = modelDirectory
+        let hebrewParakeetDir = hebrewParakeetModelDirectory
+        let parakeetOK = AudioTranscriptionSupport.isModelDirectoryReady(parakeetDir)
+        let hebrewParakeetOK = AudioTranscriptionSupport.isHebrewParakeetModelDirectoryReady(hebrewParakeetDir)
+        guard parakeetOK || hebrewParakeetOK else { return }
+        if choice == .parakeetEnglish, !parakeetOK { return }
+        if choice == .parakeetHebrew, !hebrewParakeetOK { return }
+        let mode = computeMode
+
+        dictationPreviewTask = Task { [weak self] in
+            var lastSampleCount = 0
+            var lockedLanguage: String? = switch choice {
+            case .parakeetEnglish: "en"
+            case .parakeetHebrew: "he"
+            case .auto:
+                if parakeetOK && !hebrewParakeetOK { "en" }
+                else if hebrewParakeetOK && !parakeetOK { "he" }
+                else { nil }
+            case .ivritHebrew: nil
+            }
+            let minInitialSamples = Int(AudioTranscriptionSupport.sampleRate * 0.75)
+            let minDeltaSamples = Int(AudioTranscriptionSupport.sampleRate * 0.45)
+
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 850_000_000)
+                guard !Task.isCancelled, let self else { break }
+                let stillDictating = await MainActor.run { self.isDictating && self.dictationCursorIndicatorEnabled }
+                guard stillDictating else { break }
+
+                let snap = self.dictationRecorder.snapshotSamples()
+                guard snap.totalSamples >= minInitialSamples,
+                      snap.totalSamples - lastSampleCount >= minDeltaSamples,
+                      !snap.samples.isEmpty else {
+                    continue
+                }
+                lastSampleCount = snap.totalSamples
+
+                do {
+                    let previewText: String
+                    let detectedCode: String
+                    if let lang = lockedLanguage {
+                        let res: ParakeetCoreMLTranscriber.TranscriptionResult
+                        if lang == "he", hebrewParakeetOK {
+                            res = try await self.hebrewParakeetEngine.transcribe(
+                                samples: snap.samples,
+                                modelDirectory: hebrewParakeetDir,
+                                computeMode: mode,
+                                speaker: nil,
+                                progress: nil
+                            )
+                            detectedCode = "he"
+                        } else {
+                            res = try await self.engine.transcribe(
+                                samples: snap.samples,
+                                modelDirectory: parakeetDir,
+                                computeMode: mode,
+                                speaker: nil,
+                                progress: nil
+                            )
+                            detectedCode = "en"
+                        }
+                        previewText = AudioTranscriptionSupport.formatTranscript(
+                            segments: res.segments,
+                            includeTimestamps: false
+                        )
+                    } else {
+                        let dual = try await self.transcribeDualParakeetChunk(
+                            samples: snap.samples,
+                            parakeetDir: parakeetDir,
+                            hebrewParakeetDir: hebrewParakeetDir,
+                            computeMode: mode,
+                            speaker: nil,
+                            progress: nil
+                        )
+                        previewText = AudioTranscriptionSupport.formatTranscript(
+                            segments: dual.result.segments,
+                            includeTimestamps: false
+                        )
+                        detectedCode = dual.detectedLanguage
+                        if !previewText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                           snap.samples.count >= Int(AudioTranscriptionSupport.sampleRate * 1.4) {
+                            lockedLanguage = detectedCode
+                        }
+                    }
+
+                    guard !Task.isCancelled else { break }
+                    let snippet = AudioTranscriptionSupport.livePreviewSnippet(from: previewText)
+                    if !snippet.isEmpty {
+                        await MainActor.run {
+                            guard self.isDictating, self.dictationCursorIndicatorEnabled else { return }
+                            DictationCursorIndicator.shared.updateLivePreview(
+                                text: snippet,
+                                languageCode: detectedCode
+                            )
+                        }
+                    }
+                } catch {
+                    // Best-effort live preview; ignore transient errors and let final pass handle it.
+                }
+            }
+        }
+    }
+
     func cancelDictation(showFeedback: Bool = false) {
         let wasDictating = isDictating
+        dictationPreviewTask?.cancel()
+        dictationPreviewTask = nil
         removeDictationEscapeMonitors()
         dictationTimer?.invalidate()
         dictationTimer = nil
@@ -1381,6 +1623,8 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
     }
 
     private func finishDictationAndInsert() {
+        dictationPreviewTask?.cancel()
+        dictationPreviewTask = nil
         removeDictationEscapeMonitors()
         dictationTimer?.invalidate()
         dictationTimer = nil

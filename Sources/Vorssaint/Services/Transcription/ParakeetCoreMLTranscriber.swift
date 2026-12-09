@@ -40,6 +40,23 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
         let segments: [AudioTranscriptionSupport.TranscriptSegment]
         let audioDurationSeconds: Double
         let elapsedSeconds: Double
+        let averageTokenProbability: Double
+
+        init(segments: [AudioTranscriptionSupport.TranscriptSegment],
+             audioDurationSeconds: Double,
+             elapsedSeconds: Double,
+             averageTokenProbability: Double = 0) {
+            self.segments = segments
+            self.audioDurationSeconds = audioDurationSeconds
+            self.elapsedSeconds = elapsedSeconds
+            self.averageTokenProbability = averageTokenProbability
+        }
+    }
+
+    let flavor: AudioTranscriptionSupport.ParakeetFlavor
+
+    init(flavor: AudioTranscriptionSupport.ParakeetFlavor = .englishUnified) {
+        self.flavor = flavor
     }
 
     // MARK: - Model Download
@@ -134,7 +151,14 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
         }
         lock.unlock()
 
-        guard AudioTranscriptionSupport.isModelDirectoryReady(directory) else {
+        let isReady: Bool
+        switch flavor {
+        case .englishUnified:
+            isReady = AudioTranscriptionSupport.isModelDirectoryReady(directory)
+        case .hebrewTDT:
+            isReady = AudioTranscriptionSupport.isHebrewParakeetModelDirectoryReady(directory)
+        }
+        guard isReady else {
             throw TranscriberError.modelNotDownloaded
         }
 
@@ -151,25 +175,26 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
             encoderConfig.computeUnits = .cpuOnly
         }
 
-        // Preprocessor and tiny single-step RNNT decoder/joint run fastest with
+        // Preprocessor and tiny single-step RNNT/TDT decoder/joint run fastest with
         // minimal dispatch overhead on CPU.
         let cpuConfig = MLModelConfiguration()
         cpuConfig.computeUnits = .cpuOnly
 
+        let prefix = flavor.filePrefix
         let preprocessor = try MLModel(
-            contentsOf: directory.appendingPathComponent("parakeet_unified_preprocessor.mlmodelc"),
+            contentsOf: directory.appendingPathComponent("\(prefix)preprocessor.mlmodelc"),
             configuration: cpuConfig
         )
         let encoder = try MLModel(
-            contentsOf: directory.appendingPathComponent("parakeet_unified_encoder_int8.mlmodelc"),
+            contentsOf: directory.appendingPathComponent("\(prefix)encoder_int8.mlmodelc"),
             configuration: encoderConfig
         )
         let decoder = try MLModel(
-            contentsOf: directory.appendingPathComponent("parakeet_unified_decoder.mlmodelc"),
+            contentsOf: directory.appendingPathComponent("\(prefix)decoder.mlmodelc"),
             configuration: cpuConfig
         )
         let jointDecision = try MLModel(
-            contentsOf: directory.appendingPathComponent("parakeet_unified_joint_decision_single_step.mlmodelc"),
+            contentsOf: directory.appendingPathComponent("\(prefix)joint_decision_single_step.mlmodelc"),
             configuration: cpuConfig
         )
 
@@ -221,6 +246,7 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
         defer { reader.close() }
         let estimatedTotalSamples = max(1, Int(reader.totalDurationSeconds * AudioTranscriptionSupport.sampleRate))
 
+        let isTDT = flavor.isTDT
         let (resultTokens, totalSamples): ([AudioTranscriptionSupport.EmittedToken], Int) = try await withCheckedThrowingContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
@@ -228,6 +254,7 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
                         reader: reader,
                         estimatedTotalSamples: estimatedTotalSamples,
                         models: models,
+                        isTDT: isTDT,
                         progress: progress
                     )
                     cont.resume(returning: result)
@@ -244,10 +271,12 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
             vocabulary: models.vocabulary,
             speaker: speaker
         )
+        let avgProb = Self.meanTokenProbability(resultTokens)
         return TranscriptionResult(
             segments: segments,
             audioDurationSeconds: duration,
-            elapsedSeconds: Date().timeIntervalSince(startTime)
+            elapsedSeconds: Date().timeIntervalSince(startTime),
+            averageTokenProbability: avgProb
         )
     }
 
@@ -265,12 +294,14 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
         let models = try loadModelsIfNeeded(directory: modelDirectory, computeMode: computeMode)
         try Task.checkCancellation()
 
+        let isTDT = flavor.isTDT
         let resultTokens: [AudioTranscriptionSupport.EmittedToken] = try await withCheckedThrowingContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
                     let tokens = try Self.runSlidingWindows(
                         samples: samples,
                         models: models,
+                        isTDT: isTDT,
                         progress: progress
                     )
                     cont.resume(returning: tokens)
@@ -285,15 +316,24 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
             vocabulary: models.vocabulary,
             speaker: speaker
         )
+        let avgProb = Self.meanTokenProbability(resultTokens)
         return TranscriptionResult(
             segments: segments,
             audioDurationSeconds: duration,
-            elapsedSeconds: Date().timeIntervalSince(startTime)
+            elapsedSeconds: Date().timeIntervalSince(startTime),
+            averageTokenProbability: avgProb
         )
+    }
+
+    private static func meanTokenProbability(_ tokens: [AudioTranscriptionSupport.EmittedToken]) -> Double {
+        guard !tokens.isEmpty else { return 0 }
+        let sum = tokens.reduce(0.0) { $0 + Double($1.probability) }
+        return sum / Double(tokens.count)
     }
 
     private static func runSlidingWindows(samples: [Float],
                                           models: LoadedModels,
+                                          isTDT: Bool,
                                           progress: (@Sendable (Double) -> Void)?) throws -> [AudioTranscriptionSupport.EmittedToken] {
         let winSize = AudioTranscriptionSupport.windowSamples
         let hop = AudioTranscriptionSupport.hopSamples
@@ -376,7 +416,8 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
             let windowTokens = try decoderRunner.decodeWindow(
                 encoded: encoded,
                 frameCount: validEncoderFrames,
-                globalFrameOffset: globalFrameOffset
+                globalFrameOffset: globalFrameOffset,
+                isTDT: isTDT
             )
 
             if merged.isEmpty {
@@ -399,6 +440,7 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
     private static func runStreamingSlidingWindows(reader: Streaming16kMonoReader,
                                                    estimatedTotalSamples: Int,
                                                    models: LoadedModels,
+                                                   isTDT: Bool,
                                                    progress: (@Sendable (Double) -> Void)?) throws
         -> (tokens: [AudioTranscriptionSupport.EmittedToken], totalSamples: Int) {
         let winSize = AudioTranscriptionSupport.windowSamples
@@ -487,7 +529,8 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
             let chunkTokens = try decoderRunner.decodeWindow(
                 encoded: encoded,
                 frameCount: validEncoderFrames,
-                globalFrameOffset: frameOffset
+                globalFrameOffset: frameOffset,
+                isTDT: isTDT
             )
 
             if windowIndex == 0 {
@@ -568,6 +611,7 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
         func decodeWindow(encoded: MLMultiArray,
                           frameCount: Int,
                           globalFrameOffset: Int,
+                          isTDT: Bool = false,
                           maxSymbolsPerStep: Int = 10) throws -> [AudioTranscriptionSupport.EmittedToken] {
             guard frameCount > 0 else { return [] }
             zero(hIn)
@@ -582,12 +626,14 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
             let encStride2 = encoded.strides[2].intValue
             let stepPtr = encoderStep.dataPointer.bindMemory(to: Float.self, capacity: encoderDim)
 
-            for t in 0..<frameCount {
+            var t = 0
+            while t < frameCount {
                 for c in 0..<encoderDim {
                     stepPtr[c] = encPtr[c * encStride1 + t * encStride2]
                 }
 
                 var emittedThisFrame = 0
+                var advanced = false
                 while emittedThisFrame < maxSymbolsPerStep {
                     let jointInput = try MLDictionaryFeatureProvider(dictionary: [
                         "encoder_step": MLFeatureValue(multiArray: encoderStep),
@@ -601,7 +647,18 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
                     let tokenID = tokenArray.dataType == .int32
                         ? tokenArray.dataPointer.load(as: Int32.self)
                         : tokenArray[0].int32Value
+                    let durationSkip: Int
+                    if isTDT, let durArray = jointOut.featureValue(for: "duration")?.multiArrayValue {
+                        let rawSkip = durArray.dataType == .int32
+                            ? durArray.dataPointer.load(as: Int32.self)
+                            : durArray[0].int32Value
+                        durationSkip = max(0, Int(rawSkip))
+                    } else {
+                        durationSkip = 0
+                    }
                     if tokenID == blankID {
+                        t += isTDT ? max(1, durationSkip) : 1
+                        advanced = true
                         break
                     }
                     let prob = probArray.dataType == .float32
@@ -618,6 +675,14 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
                     currentToken = tokenID
                     dec = try runDecoder(token: currentToken)
                     emittedThisFrame += 1
+                    if isTDT, durationSkip > 0 {
+                        t += durationSkip
+                        advanced = true
+                        break
+                    }
+                }
+                if !advanced {
+                    t += 1
                 }
             }
             return emissions

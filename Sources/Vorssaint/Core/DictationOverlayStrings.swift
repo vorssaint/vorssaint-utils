@@ -167,7 +167,7 @@ extension DictationOverlayStrings {
         dictationAutoListeningHUD: "In ascolto… rilascia o premi di nuovo per inserire",
         cursorIndicatorToggle: "Indicatore vicino al cursore",
         cursorIndicatorCaption: "Mostra una pillola compatta con onda sonora accanto al cursore durante dettatura e trascrizione.",
-        shortcutConflictWarning: "Scorciatoia non disponibile (usata da macOS o un'altra app). Scegli un'altra combinazione.",
+        shortcutConflictWarning: "Scorciatoia non disponibile (usata da macOS o un’altra app). Scegli un’altra combinazione.",
         pillTranscribing: "Trascrizione…",
         pillInserted: "Inserito",
         pillCopied: "Copiato",

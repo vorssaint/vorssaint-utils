@@ -183,6 +183,7 @@ struct TranscriptionSettings: View {
                     Picker(modelStrings.modelChoiceLabel, selection: $modelChoiceRaw) {
                         Text(modelStrings.modelAuto).tag(TranscriptionModelChoice.auto.rawValue)
                         Text(modelStrings.modelParakeet).tag(TranscriptionModelChoice.parakeetEnglish.rawValue)
+                        Text(modelStrings.modelParakeetHebrew).tag(TranscriptionModelChoice.parakeetHebrew.rawValue)
                         Text(modelStrings.modelIvrit).tag(TranscriptionModelChoice.ivritHebrew.rawValue)
                     }
                     .pickerStyle(.menu)
@@ -215,6 +216,21 @@ struct TranscriptionSettings: View {
                 }
                 if service.isDownloadingModel {
                     ProgressView(value: service.downloadProgress)
+                }
+
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(modelStrings.hebrewParakeetModelTitle)
+                        Text(hebrewParakeetModelStatusSubtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if service.hebrewParakeetModelReady {
+                        Button(strings.deleteModelButton, role: .destructive) {
+                            service.deleteHebrewParakeetModel()
+                        }
+                    }
                 }
 
                 HStack(spacing: 10) {
@@ -517,6 +533,14 @@ struct TranscriptionSettings: View {
             return "\(strings.modelReadyStatus) · \(size)"
         }
         return strings.modelMissingStatus
+    }
+
+    private var hebrewParakeetModelStatusSubtitle: String {
+        if service.hebrewParakeetModelReady {
+            let size = ByteCountFormatter.string(fromByteCount: service.hebrewParakeetModelDiskBytes, countStyle: .file)
+            return "\(strings.modelReadyStatus) · \(size)"
+        }
+        return providerStrings.providerNotInstalled
     }
 
     private var ivritModelStatusSubtitle: String {

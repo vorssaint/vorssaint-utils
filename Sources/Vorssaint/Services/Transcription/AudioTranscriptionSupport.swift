@@ -16,11 +16,12 @@ enum ParakeetComputeMode: String, CaseIterable, Identifiable, Sendable {
 
 /// Model routing preference for local Core ML transcription & dictation.
 /// `auto` probes the spoken language on each recording and
-/// routes English to Parakeet Unified 0.6B and Hebrew to ivrit.ai Whisper
-/// Large v3 Turbo.
+/// routes English to Parakeet Unified 0.6B and Hebrew to Parakeet TDT 0.6B
+/// (Hebrew • Fast) when installed, or ivrit.ai Whisper Large v3 Turbo.
 enum TranscriptionModelChoice: String, CaseIterable, Identifiable, Sendable {
     case auto
     case parakeetEnglish
+    case parakeetHebrew
     case ivritHebrew
 
     var id: String { rawValue }
@@ -296,12 +297,74 @@ enum AudioTranscriptionSupport {
         return result
     }
 
+    enum ParakeetFlavor: Equatable, Sendable {
+        case englishUnified
+        case hebrewTDT
+
+        var filePrefix: String {
+            switch self {
+            case .englishUnified: return "parakeet_unified_"
+            case .hebrewTDT: return "parakeet_"
+            }
+        }
+
+        var isTDT: Bool {
+            switch self {
+            case .englishUnified: return false
+            case .hebrewTDT: return true
+            }
+        }
+
+        var blankTokenID: Int {
+            AudioTranscriptionSupport.blankTokenID
+        }
+    }
+
     static func cleanDetokenizedText(_ pieces: [String]) -> String {
-        let joined = pieces.joined().replacingOccurrences(of: "\u{2581}", with: " ")
-        let collapsed = joined
+        let joined = pieces.joined()
+        let decoded: String
+        if joined.contains("<0x") {
+            var bytes: [UInt8] = []
+            bytes.reserveCapacity(joined.utf8.count)
+            var i = joined.startIndex
+            while i < joined.endIndex {
+                if joined[i] == "<",
+                   let end = joined.index(i, offsetBy: 6, limitedBy: joined.endIndex),
+                   joined[i..<end].hasPrefix("<0x"),
+                   joined[joined.index(before: end)] == ">",
+                   let byte = UInt8(joined[joined.index(i, offsetBy: 3)..<joined.index(i, offsetBy: 5)], radix: 16) {
+                    bytes.append(byte)
+                    i = end
+                    continue
+                }
+                bytes.append(contentsOf: String(joined[i]).utf8)
+                i = joined.index(after: i)
+            }
+            decoded = String(decoding: bytes, as: UTF8.self)
+        } else {
+            decoded = joined
+        }
+        let spaced = decoded.replacingOccurrences(of: "\u{2581}", with: " ")
+        let collapsed = spaced
             .split(whereSeparator: { $0.isWhitespace })
             .joined(separator: " ")
         return collapsed.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Formats a compact single-line tail snippet for live streaming dictation preview.
+    static func livePreviewSnippet(from text: String, maxCharacters: Int = 44) -> String {
+        let collapsed = text
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !collapsed.isEmpty else { return "" }
+        let limit = max(12, maxCharacters)
+        guard collapsed.count > limit else { return collapsed }
+        let tail = String(collapsed.suffix(limit - 1))
+        if let firstSpace = tail.firstIndex(of: " "), tail.distance(from: firstSpace, to: tail.endIndex) >= 8 {
+            return "…" + String(tail[tail.index(after: firstSpace)...])
+        }
+        return "…" + tail
     }
 
     /// Chronologically merges dual-track meeting transcripts (`You` + `Others`).
@@ -884,38 +947,154 @@ enum AudioTranscriptionSupport {
         return total
     }
 
+    // MARK: - Hebrew Fast Parakeet TDT Model (dm15/parakeet-tdt-0.6b-hebrew v4 Core ML INT8)
+
+    static let hebrewParakeetModelDisplayName = "Parakeet TDT 0.6B (Hebrew • Fast)"
+    static let hebrewParakeetModelFolderName = "parakeet-tdt-0.6b-hebrew-coreml"
+
+    /// Compiled Core ML INT8 bundle layout for `dm15/parakeet-tdt-0.6b-hebrew` v4
+    /// (~586 MB total: preprocessor + INT8 FastConformer encoder + RNN-T decoder + single-step TDT joint + vocab + metadata).
+    static let hebrewParakeetRequiredModelFiles: [ModelFileSpec] = [
+        ModelFileSpec(relativePath: "metadata.json", expectedBytes: 825),
+        ModelFileSpec(relativePath: "vocab.json", expectedBytes: 20_107),
+        ModelFileSpec(relativePath: "parakeet_preprocessor.mlmodelc/analytics/coremldata.bin", expectedBytes: 243),
+        ModelFileSpec(relativePath: "parakeet_preprocessor.mlmodelc/coremldata.bin", expectedBytes: 568),
+        ModelFileSpec(relativePath: "parakeet_preprocessor.mlmodelc/model.mil", expectedBytes: 21_484),
+        ModelFileSpec(relativePath: "parakeet_preprocessor.mlmodelc/weights/weight.bin", expectedBytes: 1_184_512),
+        ModelFileSpec(relativePath: "parakeet_encoder_int8.mlmodelc/analytics/coremldata.bin", expectedBytes: 243),
+        ModelFileSpec(relativePath: "parakeet_encoder_int8.mlmodelc/coremldata.bin", expectedBytes: 572),
+        ModelFileSpec(relativePath: "parakeet_encoder_int8.mlmodelc/model.mil", expectedBytes: 1_015_774),
+        ModelFileSpec(relativePath: "parakeet_encoder_int8.mlmodelc/weights/weight.bin", expectedBytes: 594_162_176),
+        ModelFileSpec(relativePath: "parakeet_decoder.mlmodelc/analytics/coremldata.bin", expectedBytes: 243),
+        ModelFileSpec(relativePath: "parakeet_decoder.mlmodelc/coremldata.bin", expectedBytes: 617),
+        ModelFileSpec(relativePath: "parakeet_decoder.mlmodelc/model.mil", expectedBytes: 13_099),
+        ModelFileSpec(relativePath: "parakeet_decoder.mlmodelc/weights/weight.bin", expectedBytes: 14_429_952),
+        ModelFileSpec(relativePath: "parakeet_joint_decision_single_step.mlmodelc/analytics/coremldata.bin", expectedBytes: 243),
+        ModelFileSpec(relativePath: "parakeet_joint_decision_single_step.mlmodelc/coremldata.bin", expectedBytes: 664),
+        ModelFileSpec(relativePath: "parakeet_joint_decision_single_step.mlmodelc/model.mil", expectedBytes: 11_778),
+        ModelFileSpec(relativePath: "parakeet_joint_decision_single_step.mlmodelc/weights/weight.bin", expectedBytes: 3_453_388),
+    ]
+
+    static let totalExpectedHebrewParakeetModelBytes: Int64 = hebrewParakeetRequiredModelFiles.reduce(0) { $0 + $1.expectedBytes }
+
+    static func defaultHebrewParakeetModelDirectory(
+        appSupportDirectory: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+    ) -> URL {
+        let base = appSupportDirectory ?? FileManager.default.homeDirectoryForCurrentUser
+        return base
+            .appendingPathComponent("Vorssaint", isDirectory: true)
+            .appendingPathComponent("Models", isDirectory: true)
+            .appendingPathComponent(hebrewParakeetModelFolderName, isDirectory: true)
+    }
+
+    static func isHebrewParakeetModelDirectoryReady(_ dir: URL, fileManager: FileManager = .default) -> Bool {
+        for spec in hebrewParakeetRequiredModelFiles {
+            let url = dir.appendingPathComponent(spec.relativePath)
+            guard let attrs = try? fileManager.attributesOfItem(atPath: url.path),
+                  let size = attrs[.size] as? NSNumber else {
+                return false
+            }
+            let minBytes = spec.expectedBytes > 10_000 ? max(1, spec.expectedBytes * 8 / 10) : 1
+            if size.int64Value < minBytes { return false }
+        }
+        return true
+    }
+
+    static func hebrewParakeetDirectorySizeBytes(_ dir: URL, fileManager: FileManager = .default) -> Int64 {
+        var total: Int64 = 0
+        for spec in hebrewParakeetRequiredModelFiles {
+            let url = dir.appendingPathComponent(spec.relativePath)
+            if let attrs = try? fileManager.attributesOfItem(atPath: url.path),
+               let size = attrs[.size] as? NSNumber {
+                total += size.int64Value
+            }
+        }
+        return total
+    }
+
     // MARK: - Language Routing & Hebrew Detection
 
     enum ResolvedEngine: Equatable, Sendable {
         case parakeetEnglish
+        case parakeetHebrew
         case ivritHebrew
     }
 
     /// Routes one recording to the best installed local model using
-    /// confidence-gated specialist routing: Hebrew with confidence
-    /// >= 0.6 goes to ivrit.ai Whisper Large v3 Turbo; English goes to Parakeet
-    /// Unified 0.6B; falls back gracefully when only one model is installed.
+    /// confidence-gated specialist routing: Hebrew with confidence >= 0.6 goes
+    /// to Parakeet TDT Hebrew (fast ANE) when installed, else ivrit.ai Whisper
+    /// Large v3 Turbo; English goes to Parakeet Unified 0.6B; falls back
+    /// gracefully when only a subset of models is installed.
     static func routeModel(choice: TranscriptionModelChoice,
                            detectedLanguage: String?,
                            confidence: Double,
                            parakeetReady: Bool,
-                           ivritReady: Bool) -> ResolvedEngine? {
+                           ivritReady: Bool,
+                           parakeetHebrewReady: Bool = false) -> ResolvedEngine? {
         switch choice {
         case .parakeetEnglish:
             return parakeetReady ? .parakeetEnglish : nil
+        case .parakeetHebrew:
+            return parakeetHebrewReady ? .parakeetHebrew : nil
         case .ivritHebrew:
             return ivritReady ? .ivritHebrew : nil
         case .auto:
             let code = detectedLanguage.map { String($0.prefix(2)).lowercased() }
             let isHebrew = (code == "he" || code == "iw") && confidence >= 0.6
             if isHebrew {
+                if parakeetHebrewReady { return .parakeetHebrew }
                 if ivritReady { return .ivritHebrew }
                 if parakeetReady { return .parakeetEnglish }
                 return nil
             }
             if parakeetReady { return .parakeetEnglish }
+            if parakeetHebrewReady { return .parakeetHebrew }
             if ivritReady { return .ivritHebrew }
             return nil
+        }
+    }
+
+    /// Resolves English vs. Hebrew from parallel Parakeet Unified (EN) and
+    /// Parakeet TDT (HE) passes without needing a Whisper probe. Combines each
+    /// model's mean emitted-token probability with NaturalLanguage English
+    /// plausibility so Hebrew audio transliterated into Latin gibberish never
+    /// beats high-confidence Hebrew decoding.
+    static func resolveDualParakeetLanguage(englishText: String,
+                                            englishAvgProb: Double,
+                                            englishNLConfidence: Double,
+                                            hebrewText: String,
+                                            hebrewAvgProb: Double) -> (languageCode: String, confidence: Double) {
+        let trimmedEN = englishText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedHE = hebrewText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasHebrewLetters = trimmedHE.unicodeScalars.contains { $0.value >= 0x0590 && $0.value <= 0x05FF }
+
+        if trimmedEN.isEmpty && hasHebrewLetters {
+            return ("he", max(0.7, hebrewAvgProb))
+        }
+        if !hasHebrewLetters && !trimmedEN.isEmpty {
+            return ("en", max(0.7, englishAvgProb))
+        }
+        if trimmedEN.isEmpty && trimmedHE.isEmpty {
+            return ("en", 0.0)
+        }
+
+        let enBonus: Double
+        if englishNLConfidence >= 0.85 {
+            enBonus = 0.06
+        } else if englishNLConfidence < 0.45 {
+            enBonus = -0.08
+        } else {
+            enBonus = 0.0
+        }
+        let enScore = englishAvgProb + enBonus
+        let heScore = hebrewAvgProb
+
+        if heScore >= enScore {
+            let margin = min(0.35, max(0.0, heScore - enScore))
+            return ("he", min(0.99, max(hebrewAvgProb, 0.65 + margin)))
+        } else {
+            let margin = min(0.35, max(0.0, enScore - heScore))
+            return ("en", min(0.99, max(englishAvgProb, 0.65 + margin)))
         }
     }
 

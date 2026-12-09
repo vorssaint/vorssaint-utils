@@ -109,6 +109,20 @@ final class AudioDictationRecorder: @unchecked Sendable {
         }
     }
 
+    /// Thread-safe snapshot of the trailing captured 16 kHz mono samples while
+    /// recording is still active, used for live mid-dictation streaming preview
+    /// and language detection.
+    func snapshotSamples(maxTrailingSamples: Int = Int(AudioTranscriptionSupport.sampleRate * 15)) -> (samples: [Float], totalSamples: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard isRecording, !samples.isEmpty else { return ([], 0) }
+        let total = samples.count
+        if total <= maxTrailingSamples {
+            return (samples, total)
+        }
+        return (Array(samples[(total - maxTrailingSamples)...]), total)
+    }
+
     func stop() -> [Float] {
         lock.lock()
         let activeEngine = engine

@@ -18,6 +18,14 @@ struct TranscriptionModelStrings {
     let languageHebrew: String
     let ivritModelReadyHUD: String
 
+    var modelParakeetHebrew: String {
+        "Parakeet TDT 0.6B (\(languageHebrew))"
+    }
+
+    var hebrewParakeetModelTitle: String {
+        "Parakeet TDT 0.6B (\(languageHebrew))"
+    }
+
     static func localized(_ language: AppLanguage) -> TranscriptionModelStrings {
         switch language {
         case .enUS: return .enUS
