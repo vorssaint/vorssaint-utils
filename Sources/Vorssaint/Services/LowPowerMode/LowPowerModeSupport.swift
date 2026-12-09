@@ -14,6 +14,29 @@ enum LowPowerModeSupport {
         case other
     }
 
+    /// Which power change switches Low Power Mode back on. The raw value is
+    /// stored in defaults, so cases can be added but never renamed.
+    enum Trigger: String, CaseIterable {
+        /// The charger is unplugged: the Mac moves to the battery.
+        case unplug
+        /// The charger is plugged in: the Mac moves to the adapter.
+        case plugIn
+        case both
+
+        /// Unknown or missing values fall back to both directions, the
+        /// behavior before the choice existed.
+        static func sanitized(_ raw: String?) -> Trigger {
+            raw.flatMap(Trigger.init(rawValue:)) ?? .both
+        }
+
+        func includes(moveTo current: PowerSource) -> Bool {
+            switch (self, current) {
+            case (.both, .adapter), (.both, .battery), (.unplug, .battery), (.plugIn, .adapter): return true
+            default: return false
+            }
+        }
+    }
+
     /// Maps `IOPSGetProvidingPowerSourceType` (kIOPMACPowerKey,
     /// kIOPMBatteryPowerKey) to a source. Anything else is `.other`.
     static func powerSource(providingType: String?) -> PowerSource {
@@ -25,13 +48,14 @@ enum LowPowerModeSupport {
     }
 
     /// Power-source notifications also arrive for every change in charge,
-    /// so only a real move between the adapter and the battery counts, and
-    /// only when Low Power Mode is off: switching it on again when it is
-    /// already on would run sudo for nothing.
+    /// so only a real move between the adapter and the battery counts, only
+    /// in the direction the user chose, and only when Low Power Mode is off:
+    /// switching it on again when it is already on would run sudo for nothing.
     static func shouldReenable(previous: PowerSource?,
                                current: PowerSource,
-                               lowPowerModeOn: Bool) -> Bool {
-        guard !lowPowerModeOn, let previous, previous != current else { return false }
-        return previous != .other && current != .other
+                               lowPowerModeOn: Bool,
+                               trigger: Trigger) -> Bool {
+        guard !lowPowerModeOn, let previous, previous != current, previous != .other else { return false }
+        return trigger.includes(moveTo: current)
     }
 }

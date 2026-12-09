@@ -279,6 +279,7 @@ enum DefaultsKey {
     // while asleep still gets it back on the next launch.
     static let bluetoothSleepRestorePending = "bluetoothSleepRestorePending"
     static let lowPowerModeAutoEnable = "lowPowerModeAutoEnable"      // switch Low Power Mode back on when the power source changes
+    static let lowPowerModeAutoEnableTrigger = "lowPowerModeAutoEnableTrigger" // unplug | plugIn | both
     static let lowPowerModeShortcutEnabled = "lowPowerModeShortcutEnabled"
     static let lowPowerModeShortcut = "lowPowerModeShortcut"
     static let musicBlockEnabled = "musicBlockEnabled"
@@ -1433,6 +1434,7 @@ enum Defaults {
         DefaultsKey.bluetoothSleepRestoreOnWake: true,
         DefaultsKey.bluetoothSleepRestorePending: false,
         DefaultsKey.lowPowerModeAutoEnable: false,
+        DefaultsKey.lowPowerModeAutoEnableTrigger: LowPowerModeSupport.Trigger.both.rawValue,
         DefaultsKey.lowPowerModeShortcutEnabled: false,
         DefaultsKey.lowPowerModeShortcut: GlobalShortcut.lowPowerModeDefault.storageValue,
         DefaultsKey.musicBlockEnabled: false,

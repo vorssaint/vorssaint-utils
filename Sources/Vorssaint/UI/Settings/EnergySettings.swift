@@ -29,6 +29,8 @@ struct EnergySettings: View {
     @AppStorage(DefaultsKey.bluetoothSleepRestoreOnWake) private var bluetoothSleepRestoreOnWake = true
     @AppStorage(DefaultsKey.lowPowerModeAutoEnable) private var lowPowerAutoEnable = false
     @AppStorage(DefaultsKey.lowPowerModeShortcutEnabled) private var lowPowerShortcutEnabled = false
+    @AppStorage(DefaultsKey.lowPowerModeAutoEnableTrigger)
+    private var lowPowerTrigger = LowPowerModeSupport.Trigger.both.rawValue
     @AppStorage(DefaultsKey.defaultDuration) private var defaultDuration = 0
     @AppStorage(DefaultsKey.batteryLimit) private var batteryLimit = 10
     @AppStorage(DefaultsKey.keepAwakeAutoStart) private var keepAwakeAutoStart = false
@@ -549,6 +551,20 @@ struct EnergySettings: View {
                 Toggle(strings.autoEnable, isOn: $lowPowerAutoEnable)
                     .labelsHidden()
                     .onChange(of: lowPowerAutoEnable) { _, on in lowPowerOptionChanged(on) }
+            }
+            if lowPowerAutoEnable {
+                SettingsRow(symbol: "arrow.left.arrow.right", title: strings.triggerLabel) {
+                    Picker(strings.triggerLabel, selection: Binding(
+                        get: { LowPowerModeSupport.Trigger.sanitized(lowPowerTrigger) },
+                        set: { lowPowerTrigger = $0.rawValue }
+                    )) {
+                        Text(strings.triggerUnplug).tag(LowPowerModeSupport.Trigger.unplug)
+                        Text(strings.triggerPlugIn).tag(LowPowerModeSupport.Trigger.plugIn)
+                        Text(strings.triggerBoth).tag(LowPowerModeSupport.Trigger.both)
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
             }
             SettingsRow(symbol: "keyboard", title: l10n.s.quickToolShortcutToggle) {
                 Toggle(l10n.s.quickToolShortcutToggle, isOn: $lowPowerShortcutEnabled)

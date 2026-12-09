@@ -30,18 +30,32 @@ enum LowPowerModeContract {
                 && Support.powerSource(providingType: "UPS Power") == .other
                 && Support.powerSource(providingType: nil) == .other,
                "IOKit power source names map to adapter, battery or other")
-        suite.expect(Support.shouldReenable(previous: .adapter, current: .battery, lowPowerModeOn: false)
-                && Support.shouldReenable(previous: .battery, current: .adapter, lowPowerModeOn: false),
-               "unplugging or plugging in the charger switches Low Power Mode back on")
-        suite.expect(!Support.shouldReenable(previous: .battery, current: .battery, lowPowerModeOn: false)
-                && !Support.shouldReenable(previous: .adapter, current: .adapter, lowPowerModeOn: false),
+        func reenables(_ previous: Support.PowerSource?, _ current: Support.PowerSource,
+                       on: Bool = false, _ trigger: Support.Trigger = .both) -> Bool {
+            Support.shouldReenable(previous: previous, current: current, lowPowerModeOn: on, trigger: trigger)
+        }
+        suite.expect(reenables(.adapter, .battery) && reenables(.battery, .adapter),
+               "with both chosen, unplugging or plugging in the charger switches Low Power Mode back on")
+        suite.expect(reenables(.adapter, .battery, .unplug) && !reenables(.battery, .adapter, .unplug),
+               "with unplug chosen, only moving to the battery switches it back on")
+        suite.expect(reenables(.battery, .adapter, .plugIn) && !reenables(.adapter, .battery, .plugIn),
+               "with plug in chosen, only moving to the adapter switches it back on")
+        suite.expect(Support.Trigger.allCases.allSatisfy {
+                    !reenables(.battery, .battery, $0) && !reenables(.adapter, .adapter, $0)
+                },
                "a change in charge on the same source leaves Low Power Mode alone")
-        suite.expect(!Support.shouldReenable(previous: .adapter, current: .battery, lowPowerModeOn: true),
+        suite.expect(Support.Trigger.allCases.allSatisfy { !reenables(.adapter, .battery, on: true, $0)
+                    && !reenables(.battery, .adapter, on: true, $0) },
                "Low Power Mode already on is not switched on again")
-        suite.expect(!Support.shouldReenable(previous: nil, current: .battery, lowPowerModeOn: false)
-                && !Support.shouldReenable(previous: .other, current: .battery, lowPowerModeOn: false)
-                && !Support.shouldReenable(previous: .adapter, current: .other, lowPowerModeOn: false),
+        suite.expect(!reenables(nil, .battery) && !reenables(.other, .battery)
+                && !reenables(.adapter, .other) && !reenables(.other, .adapter),
                "an unknown source on either side is never read as a switch")
+        suite.expect(Support.Trigger.sanitized("unplug") == .unplug
+                && Support.Trigger.sanitized("plugIn") == .plugIn
+                && Support.Trigger.sanitized("both") == .both
+                && Support.Trigger.sanitized(nil) == .both
+                && Support.Trigger.sanitized("garbage") == .both,
+               "a missing or unknown trigger falls back to both directions")
 
         // Catalog: an opt-in energy feature that costs nothing at rest and
         // switches nothing on by itself, since both options need a password.
@@ -75,12 +89,14 @@ enum LowPowerModeContract {
         let registered = Defaults.registeredDefaults
         suite.expect(registered[DefaultsKey.lowPowerModeAutoEnable] as? Bool == false
                 && registered[DefaultsKey.lowPowerModeShortcutEnabled] as? Bool == false
+                && registered[DefaultsKey.lowPowerModeAutoEnableTrigger] as? String == "both"
                 && registered[DefaultsKey.lowPowerModeShortcut] as? String
                     == GlobalShortcut.lowPowerModeDefault.storageValue
                 && registered[DefaultsKey.panelToggleLowPowerMode] as? Bool == true,
                "Low Power Mode options start off and its quick toggle starts visible")
         let backupKeys = SettingsBackupSupport.exportKeys()
         suite.expect(backupKeys.contains(DefaultsKey.lowPowerModeAutoEnable)
+                && backupKeys.contains(DefaultsKey.lowPowerModeAutoEnableTrigger)
                 && backupKeys.contains(DefaultsKey.lowPowerModeShortcutEnabled)
                 && backupKeys.contains(DefaultsKey.lowPowerModeShortcut)
                 && backupKeys.contains(DefaultsKey.panelToggleLowPowerMode)
@@ -92,7 +108,8 @@ enum LowPowerModeContract {
             let strings = FeatureStrings.lowPowerMode(language)
             let values = [strings.pageTitle, strings.hubDescription, strings.stateCaptionOn,
                           strings.stateCaptionOff, strings.toggleCaption, strings.autoEnable,
-                          strings.autoEnableCaption, strings.permissionTitle, strings.permissionGranted,
+                          strings.autoEnableCaption, strings.triggerLabel, strings.triggerUnplug,
+                          strings.triggerPlugIn, strings.triggerBoth, strings.permissionTitle, strings.permissionGranted,
                           strings.permissionMissing, strings.permissionAllow, strings.permissionRemove,
                           strings.hudOn, strings.hudOff, strings.hudFailed, strings.adminPromptInstall,
                           strings.adminPromptRemove]
