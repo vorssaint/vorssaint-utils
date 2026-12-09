@@ -282,42 +282,45 @@ struct NotchAgentsSettingsControls: View {
         roots = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
     }
 
-    /// The snippet sound menu, or a file of one's own chosen the way the
-    /// Music replacement app is.
+    /// The snippet sound menu, ending in a file of one's own: its last item
+    /// opens the panel instead of becoming the selection.
     private var finishSoundRow: some View {
         let sounds = FeatureStrings.snippets(l10n.language)
-        return SettingsRow(symbol: "music.note", title: sounds.soundPickerLabel) {
-            HStack(spacing: 8) {
-                if finishSoundPath.isEmpty {
-                    Picker(sounds.soundPickerLabel, selection: $finishSoundName) {
-                        ForEach(AlertSoundStrings.sortedNames(TextSnippetSupport.alertSoundNames, language: l10n.language),
-                                id: \.self) { name in
-                            Text(AlertSoundStrings.displayName(for: name, language: l10n.language)).tag(name)
-                        }
-                        if TextSnippetSupport.resolvedSoundName(stored: finishSoundName,
-                                                                fallback: Defaults.defaultAgentFinishSoundName) != finishSoundName {
-                            Text(sounds.soundUnavailable).tag(finishSoundName)
-                        }
-                    }
-                    .labelsHidden()
-                    .fixedSize()
-                    .onChange(of: finishSoundName) { _, _ in NotchService.shared.playFinishSound() }
-                } else {
-                    Text(FileManager.default.isReadableFile(atPath: finishSoundPath)
-                         ? (FileManager.default.displayName(atPath: finishSoundPath) as NSString).deletingPathExtension
-                         : sounds.soundUnavailable)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Button {
-                        finishSoundPath = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                }
-                Button(FeatureStrings.radialMenu(l10n.language).chooseButton) { chooseFinishSound() }
+        return SettingsMenuRow(symbol: "music.note", title: sounds.soundPickerLabel, selection: finishSoundSelection) {
+            ForEach(AlertSoundStrings.sortedNames(TextSnippetSupport.alertSoundNames, language: l10n.language),
+                    id: \.self) { name in
+                Text(AlertSoundStrings.displayName(for: name, language: l10n.language)).tag(name)
+            }
+            if finishSoundPath.isEmpty, TextSnippetSupport.resolvedSoundName(
+                stored: finishSoundName, fallback: Defaults.defaultAgentFinishSoundName) != finishSoundName {
+                Text(sounds.soundUnavailable).tag(finishSoundName)
+            }
+            Divider()
+            if !finishSoundPath.isEmpty {
+                Text(FileManager.default.isReadableFile(atPath: finishSoundPath)
+                     ? (FileManager.default.displayName(atPath: finishSoundPath) as NSString).deletingPathExtension
+                     : sounds.soundUnavailable)
+                    .tag(finishSoundPath)
+            }
+            Text(FeatureStrings.radialMenu(l10n.language).chooseButton).tag(Self.chooseSoundFile)
+        }
+    }
+
+    /// Sound names are file names and a chosen file's path is absolute, so
+    /// neither is ever empty: the empty tag is the item that opens the panel.
+    private static let chooseSoundFile = ""
+
+    private var finishSoundSelection: Binding<String> {
+        Binding {
+            finishSoundPath.isEmpty ? finishSoundName : finishSoundPath
+        } set: { picked in
+            if picked == Self.chooseSoundFile {
+                // The panel opens once the menu has closed.
+                DispatchQueue.main.async { chooseFinishSound() }
+            } else if picked != finishSoundPath {
+                finishSoundName = picked
+                finishSoundPath = ""
+                NotchService.shared.playFinishSound()
             }
         }
     }
