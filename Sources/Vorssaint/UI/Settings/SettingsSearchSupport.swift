@@ -510,6 +510,14 @@ enum SettingsWindowSupport {
     /// switches to a desktop Space while the window appears somewhere else.
     static let collectionBehavior: NSWindow.CollectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
 
+    /// Settings normally makes Vorssaint a regular app (Dock icon, Command
+    /// Tab). Over a full-screen app it stays an accessory app instead: macOS
+    /// puts a regular app's pop-up menus, and their glass backing window, on
+    /// a desktop Space, so every dropdown in Settings opened out of sight.
+    static func keepsAppRegular(onFullScreenSpace: Bool) -> Bool {
+        !onFullScreenSpace
+    }
+
     static func isValidContentSize(width: Double, height: Double) -> Bool {
         width >= minContentWidth && height >= minContentHeight
     }

@@ -2046,11 +2046,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if let window = settingsWindow {
             positionSettingsWindow(window, force: createdWindow, on: targetScreen)
         }
-        if !settingsKeepsAppRegular {
-            settingsKeepsAppRegular = true
-            WindowActivationPolicy.retain()
+        let onFullScreenSpace = isOnFullScreenSpace(targetScreen)
+        if SettingsWindowSupport.keepsAppRegular(onFullScreenSpace: onFullScreenSpace) {
+            if !settingsKeepsAppRegular {
+                settingsKeepsAppRegular = true
+                WindowActivationPolicy.retain()
+            }
+        } else if settingsKeepsAppRegular {
+            // Reopened over a full-screen app after opening on a desktop.
+            settingsKeepsAppRegular = false
+            WindowActivationPolicy.release()
         }
-        if isOnFullScreenSpace(targetScreen) {
+        if onFullScreenSpace {
             // Put the window on this Space first, so activating has a window
             // here to go to instead of travelling to a desktop Space.
             settingsWindow?.makeKeyAndOrderFront(nil)
