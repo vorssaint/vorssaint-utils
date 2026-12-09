@@ -3,9 +3,9 @@
 
 import SwiftUI
 
-/// One card holding a page for each account of an agent. The accounts behind
-/// the page in view peek out from its edge in their own shade of the agent's
-/// color, and a two-finger swipe over the card, or a click on a dot, steps to the next.
+/// One card holding a page for each account of an agent, drawn like any other
+/// card. Dots in each account's shade of the agent's color show the pages, and
+/// a two-finger swipe over the card, or a click on a dot, steps to the next.
 struct NotchAgentAccountStack<Content: View>: View {
     let count: Int
     let tint: Color
@@ -13,30 +13,19 @@ struct NotchAgentAccountStack<Content: View>: View {
     @State private var page = 0
     @State private var direction = 1
 
-    /// How far each card behind shows past the one in front.
-    private static var peek: CGFloat { 6 }
-
     private var current: Int { min(page, max(0, count - 1)) }
-    private var behind: Int { min(2, count - 1) }
 
     var body: some View {
+        // One card like its neighbours: no tinted cards peeking behind it, which
+        // framed it in a slab of colour. The dots say there are more.
         ZStack(alignment: .topLeading) {
-            ForEach((1...max(1, behind)).reversed(), id: \.self) { depth in
-                if depth <= behind {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(AgentAccountShade.tint(tint, index: (current + depth) % count).opacity(0.30))
-                        .padding(.leading, CGFloat(depth) * Self.peek)
-                        .padding(.vertical, CGFloat(behind - depth + 1) * 2)
-                }
-            }
             content(current)
                 .id(current)
-                .padding(.trailing, CGFloat(behind) * Self.peek)
                 .transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: CGFloat(direction) * 18)),
                                         removal: .opacity))
         }
-        .overlay(alignment: .bottomTrailing) {
-            dots.padding(.trailing, CGFloat(behind) * Self.peek + 8).padding(.bottom, 5)
+        .overlay(alignment: .bottom) {
+            dots.padding(.bottom, 6)
         }
         .background(NotchAgentSwipe { move in step(-move) })
         .onChange(of: count) { _, now in if page >= now { page = max(0, now - 1) } }

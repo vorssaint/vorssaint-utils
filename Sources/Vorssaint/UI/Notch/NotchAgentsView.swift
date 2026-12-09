@@ -221,7 +221,30 @@ struct NotchAgentsView: View {
                                         : provider == .codex && multiple ? usage.codexAccountIdentity?.email : nil,
                                     liveKey: provider == .codex ? usage.codexAccountIdentity?.key : nil,
                                     expanded: expanded,
-                                    accountUnreachable: provider == .kiro && usage.kiroAccountFailure != nil)
+                                    accountUnreachable: provider == .kiro && usage.kiroAccountFailure != nil,
+                                    livePage: id.isEmpty,
+                                    overview: multiple && provider == .claude && expanded
+                                        ? overview(provider, now: now) : [],
+                                    statusProfile: id.hasPrefix(Self.extraPrefix)
+                                        ? ClaudeAccountProfile(directory: String(id.dropFirst(Self.extraPrefix.count))) : nil)
+    }
+
+    /// Every account of the agent in one list, for the pages of the tall card
+    /// that have no live session to show: what each has left, side by side.
+    private func overview(_ provider: AgentProvider, now: Date) -> [NotchAgentAccountLine] {
+        guard let tile = (lead.map { [$0.claude] } ?? []).first(where: { $0.provider == provider }) else { return [] }
+        return tile.pages.enumerated().compactMap { index, id in
+            let account = id.isEmpty ? nil : account(provider, id: id, shade: index, now: now)
+            let limits = id.isEmpty ? usage.snapshot.limits[provider] : account?.limits
+            let name = id.isEmpty ? claudeAccountName : account?.name
+            guard let name else { return nil }
+            let windows = (limits?.windows ?? []).map { AgentLimitSupport.current($0, at: now) }
+            return NotchAgentAccountLine(
+                id: id, name: name, tint: AgentAccountShade.tint(provider.tint, index: index),
+                session: windows.first { $0.kind == .session }?.remainingFraction,
+                week: windows.filter { $0.kind != .session }.min { $0.remainingFraction < $1.remainingFraction }?.remainingFraction,
+                remembered: id.hasPrefix(Self.memoryPrefix))
+        }
     }
 
     private func account(_ provider: AgentProvider, id: String, shade: Int, now: Date) -> NotchAgentAccount? {
@@ -245,8 +268,9 @@ struct NotchAgentsView: View {
         if accountID.hasPrefix(Self.extraPrefix),
            let state = claudeExtraStates.first(where: { Self.extraPrefix + $0.id == accountID }) {
             let failure = state.failure.map { text.claudeCode($0) }
-            let name = state.profile.name(defaultName: FeatureStrings.claudeAccount(l10n.language).defaultAccount)
-            return NotchAgentAccount(name: state.label.map { name + " · " + $0 } ?? name, limits: state.currentLimits(at: now),
+            // The login's address names the page; the folder only stands in until it is known.
+            let name = state.label ?? state.profile.name(defaultName: FeatureStrings.claudeAccount(l10n.language).defaultAccount)
+            return NotchAgentAccount(name: name, limits: state.currentLimits(at: now),
                                      plan: state.plan, checking: state.checking, failure: failure,
                                      refreshHint: strings.refreshHint, checkLabel: strings.check) {
                 claudeExtras.refresh(id: state.id, force: true)
@@ -284,6 +308,68 @@ struct NotchAgentsView: View {
         let name = usage.claudeProfile.name(defaultName: FeatureStrings.claudeAccount(l10n.language).defaultAccount)
         guard let email = usage.claudeAccountIdentity?.email else { return name }
         return usage.claudeProfile.isDefault ? email : name + " · " + email
+    }
+}
+
+/// One account in the overview: its name and what its windows have left.
+private struct NotchAgentAccountLine: Identifiable {
+    let id: String
+    let name: String
+    let tint: Color
+    let session: Double?
+    let week: Double?
+    let remembered: Bool
+}
+
+/// Every account of the agent, one line each, with the most room marked, so
+/// the one to work in next is plain without swiping through them all.
+private struct NotchAgentAccountsOverview: View {
+    let lines: [NotchAgentAccountLine]
+    let current: String?
+
+    /// Most left now: the session first, then the longer window.
+    private var best: String? {
+        let live = lines.filter { !$0.remembered && ($0.session != nil || $0.week != nil) }
+        guard live.count > 1 else { return nil }
+        return live.max { score($0) < score($1) }?.id
+    }
+
+    private func score(_ line: NotchAgentAccountLine) -> Double {
+        min(line.session ?? 1, line.week ?? 1) * 2 + (line.session ?? 0)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("All accounts").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary)
+            ForEach(lines) { line in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Circle().fill(line.tint).frame(width: 5, height: 5)
+                        Text(line.name)
+                            .font(.system(size: 9.5, weight: line.name == current ? .semibold : .regular))
+                            .foregroundStyle(.white.opacity(line.remembered ? 0.5 : 0.9))
+                            .lineLimit(1).truncationMode(.middle)
+                        if line.id == best {
+                            Text("Most left").font(.system(size: 8, weight: .semibold))
+                                .padding(.horizontal, 4).padding(.vertical, 1)
+                                .background(Capsule().fill(Color.green.opacity(0.25)))
+                                .foregroundStyle(.green)
+                        }
+                        Spacer(minLength: 2)
+                        Text(percent(line.session) + " · " + percent(line.week))
+                            .font(.system(size: 9, weight: .medium, design: .rounded)).monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    NotchAgentMeter(value: line.session ?? 0, pace: nil, tint: line.tint, height: 3)
+                        .opacity(line.session == nil ? 0.3 : 1)
+                }
+                .help(line.name + ": session " + percent(line.session) + " left, week " + percent(line.week) + " left")
+            }
+        }
+    }
+
+    private func percent(_ value: Double?) -> String {
+        value.map { Int(($0 * 100).rounded()).formatted() + "%" } ?? "–"
     }
 }
 
@@ -404,6 +490,12 @@ private struct NotchAgentLimitsCard: View {
     var expanded = false
     /// The agent's own check of its account failed, so no reading is coming.
     var accountUnreachable = false
+    /// The page of the login the island follows, whose session details are known.
+    var livePage = false
+    /// Every account side by side, on a tall page with no session of its own.
+    var overview: [NotchAgentAccountLine] = []
+    /// Another login's folder, whose own session details this page shows when it has some.
+    var statusProfile: ClaudeAccountProfile? = nil
     @ObservedObject private var service = AgentUsageService.shared
     @Environment(\.locale) private var locale
 
@@ -438,8 +530,9 @@ private struct NotchAgentLimitsCard: View {
         let windows = windows
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 6) {
-                NotchAgentCardHeader(title: (account?.name ?? accountName).map { provider.displayName + " · " + $0 }
-                                        ?? provider.displayName,
+                // The mark already says which agent; an account card names only the login,
+                // cut at its end so the part that tells logins apart stays.
+                NotchAgentCardHeader(title: account?.name ?? accountName ?? provider.displayName,
                                      symbol: provider.symbol, tint: tint, provider: provider) {
                     HStack(spacing: 4) {
                         if let account {
@@ -486,9 +579,32 @@ private struct NotchAgentLimitsCard: View {
                     meters(windows)
                     if windows.count == 1 { caption }
                 }
-                if expanded, provider == .claude, account == nil {
+                if expanded, provider == .claude, account == nil || livePage {
                     Divider().overlay(.white.opacity(0.12))
                     NotchAgentClaudeStatus(now: now)
+                    // With more than one login the room under the session compares them.
+                    if !overview.isEmpty {
+                        // Only where it fits whole: a list that did not grew the card past its row.
+                        ViewThatFits(in: .vertical) {
+                            NotchAgentAccountsOverview(lines: overview, current: account?.name ?? accountName)
+                                .padding(.top, 4).padding(.bottom, 10)
+                            Color.clear.frame(height: 0)
+                        }
+                    }
+                } else if expanded, provider == .claude, let statusProfile,
+                          ClaudeStatus.latest(now: now, profile: statusProfile) != nil {
+                    Divider().overlay(.white.opacity(0.12))
+                    NotchAgentClaudeStatus(now: now, profile: statusProfile)
+                    if !overview.isEmpty {
+                        ViewThatFits(in: .vertical) {
+                            NotchAgentAccountsOverview(lines: overview, current: account?.name)
+                                .padding(.top, 4).padding(.bottom, 10)
+                            Color.clear.frame(height: 0)
+                        }
+                    }
+                } else if expanded, provider == .claude, !overview.isEmpty {
+                    Divider().overlay(.white.opacity(0.12))
+                    NotchAgentAccountsOverview(lines: overview, current: account?.name)
                 }
                 if expanded, provider == .codex {
                     Divider().overlay(.white.opacity(0.12))
@@ -1674,10 +1790,12 @@ private struct NotchAgentCodexDetails: View {
 
 private struct NotchAgentClaudeStatus: View {
     let now: Date
+    /// Whose session: the login the island follows unless another is named.
+    var profile: ClaudeAccountProfile = .selected()
     @Environment(\.locale) private var locale
 
     var body: some View {
-        if let status = ClaudeStatus.latest(now: now) {
+        if let status = ClaudeStatus.latest(now: now, profile: profile) {
             let stale = now.timeIntervalSince(status.observedAt) > 900
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 4) {

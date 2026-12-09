@@ -1044,6 +1044,10 @@ enum DefaultsKey {
     static let notchAgentsCodexProfiles = "notchAgentsCodexProfiles"
     /// Further Claude folders, beside the one the island follows, that get limits cards of their own.
     static let notchAgentsClaudeExtraProfiles = "notchAgentsClaudeExtraProfiles"
+    /// Show every signed-in Claude folder found in the usual places, without adding it by hand.
+    static let notchAgentsClaudeFindAccounts = "notchAgentsClaudeFindAccounts"
+    /// Found Claude folders the person removed from the AI page.
+    static let notchAgentsClaudeHiddenProfiles = "notchAgentsClaudeHiddenProfiles"
     /// Keep the last reading of an account that signed out, so its card stays beside the new one.
     static let notchAgentsRememberAccounts = "notchAgentsRememberAccounts"
     static let notchAgentsOpenCode = "notchAgentsOpenCode"
@@ -1777,6 +1781,8 @@ enum Defaults {
         DefaultsKey.notchAgentsCodex: true,
         DefaultsKey.notchAgentsCodexProfiles: "",
         DefaultsKey.notchAgentsClaudeExtraProfiles: "",
+        DefaultsKey.notchAgentsClaudeFindAccounts: true,
+        DefaultsKey.notchAgentsClaudeHiddenProfiles: "",
         DefaultsKey.notchAgentsRememberAccounts: true,
         DefaultsKey.notchAgentsOpenCode: true,
         DefaultsKey.notchAgentsCopilot: true,

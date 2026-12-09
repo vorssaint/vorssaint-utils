@@ -141,6 +141,8 @@ enum SettingsBackupSupport {
         DefaultsKey.notchAgentsCodexProfiles,
         DefaultsKey.notchAgentsClaudeProfile,
         DefaultsKey.notchAgentsClaudeExtraProfiles,
+        DefaultsKey.notchAgentsClaudeFindAccounts,
+        DefaultsKey.notchAgentsClaudeHiddenProfiles,
         DefaultsKey.dockPreviewRestoreAutohide,
         // The Space arrangement setting to put back, and a Dock restart still
         // owed, belong to this Mac's Dock.

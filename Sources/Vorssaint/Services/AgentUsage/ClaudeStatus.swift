@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import CryptoKit
 import Foundation
 
 /// What Claude Code hands its status line on every refresh: the model, the
@@ -36,9 +37,21 @@ struct ClaudeStatus: Equatable {
             .appendingPathComponent("com.vorssaint.utils/claude-status", isDirectory: true)
     }
 
-    /// The most recent status, if one arrived in the last day.
-    static func latest(now: Date = Date()) -> ClaudeStatus? {
-        let url = directoryURL.appendingPathComponent("latest.json")
+    /// Each Claude login writes its own file: the usual one `latest.json`, a
+    /// login kept in another folder (CLAUDE_CONFIG_DIR) `latest-<md5 of the
+    /// folder>.json`. One shared file mixed two accounts' allowances, and one
+    /// login's lower figure read as the other's renewal.
+    static func fileName(for profile: ClaudeAccountProfile) -> String {
+        guard !profile.isDefault else { return "latest.json" }
+        var path = profile.directory
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        let digest = Insecure.MD5.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined()
+        return "latest-\(digest).json"
+    }
+
+    /// The most recent status of `profile`'s login, if one arrived in the last day.
+    static func latest(now: Date = Date(), profile: ClaudeAccountProfile = .selected()) -> ClaudeStatus? {
+        let url = directoryURL.appendingPathComponent(fileName(for: profile))
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
               let modified = attributes[.modificationDate] as? Date, now.timeIntervalSince(modified) < 86_400,
               let data = try? Data(contentsOf: url), data.count < 1_048_576,
@@ -116,10 +129,14 @@ enum ClaudeStatusInstaller {
 
     private static let script = """
     use strict;
+    use Digest::MD5 qw(md5_hex);
     local $/; my $in = <STDIN>; $in = '' unless defined $in;
     my $dir = "$ENV{HOME}/Library/Application Support/com.vorssaint.utils/claude-status";
     mkdir $dir unless -d $dir;
-    if (open(my $f, '>', "$dir/latest.json.tmp")) { print $f $in; close $f; rename "$dir/latest.json.tmp", "$dir/latest.json"; }
+    my $config = defined $ENV{CLAUDE_CONFIG_DIR} ? $ENV{CLAUDE_CONFIG_DIR} : '';
+    $config =~ s{(?<=.)/+\\z}{};
+    my $name = length $config ? 'latest-' . md5_hex($config) . '.json' : 'latest.json';
+    if (open(my $f, '>', "$dir/$name.tmp")) { print $f $in; close $f; rename "$dir/$name.tmp", "$dir/$name"; }
     open(my $o, '<', "$dir/original-command.txt") or exit 0;
     my $cmd = <$o>; close $o; $cmd = '' unless defined $cmd; $cmd =~ s/\\s+\\z//;
     exit 0 unless length $cmd;

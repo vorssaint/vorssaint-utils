@@ -17,6 +17,9 @@ enum AgentAccountText {
     static let addClaudeFolder = "Add a Claude account folder…"
     static let addClaudeHelp = "Each folder is another Claude login, shown together with the others. Use one folder per account, as Claude Code's multiple-account setup describes."
     static let findClaude = "Find local accounts"
+    static let findAccounts = "Show every signed-in Claude login"
+    static let findAccountsHelp = "Claude folders such as ~/.claude-name or ~/.claude-accounts/name that are signed in get a page in the Limits card. Swipe the card to move between them."
+    static let foundTag = "found"
     static let nothingFound = "No other Claude account folders found. Sign in with CLAUDE_CONFIG_DIR=~/.claude-name claude, then look again."
     static func found(_ count: Int) -> String { count == 1 ? "Added 1 account folder." : "Added \(count) account folders." }
     static let remove = "Remove"

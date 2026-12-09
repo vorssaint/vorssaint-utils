@@ -11,11 +11,18 @@ struct AgentAccountsSettings: View {
     @AppStorage(DefaultsKey.notchAgentsRememberAccounts) private var remember = true
     @AppStorage(DefaultsKey.notchAgentsClaudeExtraProfiles) private var saved = ""
     @AppStorage(DefaultsKey.notchAgentsClaudeProfile) private var followed = ""
+    @AppStorage(DefaultsKey.notchAgentsClaudeFindAccounts) private var findAccounts = true
+    @AppStorage(DefaultsKey.notchAgentsClaudeHiddenProfiles) private var hidden = ""
     @ObservedObject private var memory = AgentAccountMemory.shared
+    @ObservedObject private var extras = ClaudeExtraAccountsService.shared
     let showsClaude: Bool
     @State private var message: String?
 
     private var folders: [ClaudeAccountProfile] { ClaudeExtraAccountsService.decode(saved) }
+    /// Everything with a card: the saved folders and the ones found signed in.
+    /// Read from the service, which reads the folders when a setting changes,
+    /// not on every redraw.
+    private var shown: [ClaudeAccountProfile] { extras.states.map(\.profile) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -25,23 +32,28 @@ struct AgentAccountsSettings: View {
                 Toggle(AgentAccountText.remember, isOn: $remember).labelsHidden().toggleStyle(.switch)
             }
             if showsClaude {
-                ForEach(folders) { folder in
+                SettingsRow(symbol: "person.2", title: AgentAccountText.findAccounts,
+                            caption: AgentAccountText.findAccountsHelp) {
+                    Toggle(AgentAccountText.findAccounts, isOn: $findAccounts).labelsHidden().toggleStyle(.switch)
+                }
+                ForEach(shown) { folder in
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Claude · " + folder.name(defaultName: "Claude")).font(.callout)
+                            Text("Claude · " + folder.name(defaultName: "Claude")
+                                 + (folders.contains(folder) ? "" : " · " + AgentAccountText.foundTag)).font(.callout)
                             Text(folder.directory).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                                 .truncationMode(.middle).help(folder.directory)
                         }
                         Spacer()
-                        Button { save(folders.filter { $0.id != folder.id }) } label: { Image(systemName: "minus.circle") }
+                        Button { extras.remove(folder) } label: { Image(systemName: "minus.circle") }
                             .buttonStyle(.plain).help(AgentAccountText.remove).accessibilityLabel(AgentAccountText.remove)
                     }
                 }
                 HStack {
                     Button(AgentAccountText.findClaude) { findFolders() }
-                        .disabled(folders.count >= ClaudeExtraAccountsService.maximum)
+                        .disabled(shown.count >= ClaudeExtraAccountsService.maximum)
                     Button(AgentAccountText.addClaudeFolder) { addFolder() }
-                        .disabled(folders.count >= ClaudeExtraAccountsService.maximum)
+                        .disabled(shown.count >= ClaudeExtraAccountsService.maximum)
                 }
                 Text(AgentAccountText.addClaudeHelp).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -65,20 +77,27 @@ struct AgentAccountsSettings: View {
             }
             if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
         }
+        .onAppear { if showsClaude { extras.synchronize() } }
         .onChange(of: remember) { _, _ in memory.synchronize() }
         .onChange(of: saved) { _, _ in ClaudeExtraAccountsService.shared.synchronize() }
+        .onChange(of: hidden) { _, _ in ClaudeExtraAccountsService.shared.synchronize() }
+        .onChange(of: findAccounts) { _, _ in ClaudeExtraAccountsService.shared.synchronize() }
+        .onChange(of: followed) { _, _ in ClaudeExtraAccountsService.shared.synchronize() }
     }
 
     private func save(_ profiles: [ClaudeAccountProfile]) {
         saved = ClaudeExtraAccountsService.encode(profiles)
     }
 
-    /// Account folders in the usual places: `~/.claude-<name>` and `~/.config/claude`. The
+    /// Account folders in the usual places: `~/.claude-<name>`, one folder down in a
+    /// `~/.claude-<group>` such as `~/.claude-accounts/<name>`, and `~/.config/claude`. The
     /// ordinary `~/.claude` is the default login, which already has its card.
     private func findFolders() {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let usual = home.appending(path: ".claude", directoryHint: .isDirectory).standardizedFileURL.path
-        let existing = Set(folders.map(\.directory))
+        // Looking again brings back found folders that were removed.
+        hidden = ""
+        let existing = Set(shown.map(\.directory))
         let found = ClaudeAccountProfile.discover(home: home).filter {
             URL(fileURLWithPath: $0.directory).standardizedFileURL.path != usual
                 && $0.directory != followed && !existing.contains($0.directory)
@@ -100,7 +119,7 @@ struct AgentAccountsSettings: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let profile = ClaudeAccountProfile(directory: url.path)
         guard profile.isAvailable(home: home) else { message = AgentAccountText.invalidFolder; return }
-        guard !folders.contains(profile), profile.directory != followed else { message = AgentAccountText.alreadyShown; return }
+        guard !shown.contains(profile), profile.directory != followed else { message = AgentAccountText.alreadyShown; return }
         save(folders + [profile])
     }
 }

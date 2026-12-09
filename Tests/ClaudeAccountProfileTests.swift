@@ -32,6 +32,21 @@ enum ClaudeAccountProfileTests {
             let discovered = ClaudeAccountProfile.discover(home: home)
             suite.expect(discovered == [work],
                          "profile discovery preserves the work folder: \(discovered.map(\.directory)); expected \(work.directory)")
+            // Logins kept together in one folder, such as ~/.claude-accounts/<name>,
+            // are found one level down; a folder there without a login is not.
+            let grouped = home.appending(path: ".claude-accounts", directoryHint: .isDirectory)
+            let second = ClaudeAccountProfile(directory: grouped.appending(path: "account2").path)
+            try manager.createDirectory(at: second.configurationURL(home: home), withIntermediateDirectories: true,
+                                        attributes: [.posixPermissions: 0o700])
+            try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: grouped.path)
+            try saveAccount("second", to: second.profileURL(home: home))
+            try manager.createDirectory(at: grouped.appending(path: "empty"), withIntermediateDirectories: true,
+                                        attributes: [.posixPermissions: 0o700])
+            let nested = ClaudeAccountProfile.discover(home: home)
+            suite.expect(nested == [second, work],
+                         "profile discovery finds logins grouped one folder down: \(nested.map(\.directory))")
+            try foundAccounts(suite, home: home, second: second, work: work)
+            try manager.removeItem(at: grouped)
             let defaultRoots = AgentLogRoot.all(home: home)
             let workRoots = AgentLogRoot.all(home: home, claudeProfile: work)
             suite.expect(workRoots.filter { $0.provider == .claude }.map(\.url)
@@ -76,6 +91,37 @@ enum ClaudeAccountProfileTests {
         suite.expect(tiles.first?.accountID == "work" && tiles.last?.accountID == nil
                         && NotchAgentSupport.height(of: tiles) == NotchAgentSupport.accountCardHeight,
                      "a selected Claude account has room for its identity, refresh and failure state")
+    }
+
+    /// Every signed-in Claude folder gets its page in the limits card without
+    /// being added by hand, once per login, and stays off once removed.
+    private static func foundAccounts(_ suite: TestSuite, home: URL, second: ClaudeAccountProfile,
+                                      work: ClaudeAccountProfile) throws {
+        let manager = FileManager.default
+        let domain = "com.vorssaint.tests.claude-found-accounts"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        // The default login again under another folder is not a second account.
+        let copy = home.appending(path: ".claude-copy", directoryHint: .isDirectory)
+        try manager.createDirectory(at: copy, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try saveAccount("personal", to: copy.appending(path: ".claude.json"))
+        defer { try? manager.removeItem(at: copy) }
+
+        let service = ClaudeExtraAccountsService(defaults: defaults)
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchAgentsClaudeFindAccounts] as? Bool == true,
+                     "signed-in Claude folders are found by default")
+        defaults.set(true, forKey: DefaultsKey.notchAgentsClaudeFindAccounts)
+        let found = service.wanted(home: home)
+        suite.expect(found == [second, work],
+                     "every other signed-in folder is shown, once per login: \(found.map(\.directory))")
+        defaults.set(ClaudeExtraAccountsService.encode([work]), forKey: DefaultsKey.notchAgentsClaudeExtraProfiles)
+        suite.expect(service.wanted(home: home) == [work, second], "a saved folder keeps its place and is not shown twice")
+        defaults.set(ClaudeExtraAccountsService.encode([second]), forKey: DefaultsKey.notchAgentsClaudeHiddenProfiles)
+        suite.expect(service.wanted(home: home) == [work], "a found folder the person removed stays removed")
+        defaults.set(false, forKey: DefaultsKey.notchAgentsClaudeFindAccounts)
+        defaults.removeObject(forKey: DefaultsKey.notchAgentsClaudeHiddenProfiles)
+        suite.expect(service.wanted(home: home) == [work], "with finding off only saved folders show")
     }
 
     private static func saveAccount(_ name: String, to url: URL) throws {

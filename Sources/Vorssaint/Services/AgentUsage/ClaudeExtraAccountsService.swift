@@ -74,12 +74,42 @@ final class ClaudeExtraAccountsService: ObservableObject {
         (try? JSONEncoder().encode(profiles.map(\.directory))).flatMap { String(data: $0, encoding: .utf8) } ?? ""
     }
 
-    /// Folders to check: the saved ones, never the default login or the folder
-    /// the island already follows, which have their cards.
-    func wanted() -> [ClaudeAccountProfile] {
+    /// Folders to check: the saved ones, then every other signed-in login found
+    /// in the usual places, unless the person removed it. Never the default
+    /// login or the folder the island already follows, which have their cards,
+    /// and never one login twice. Read again while the page shows, so a login
+    /// added, switched or signed out changes the card without a visit to Settings.
+    func wanted(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [ClaudeAccountProfile] {
         let followed = ClaudeAccountProfile.selected(in: defaults)
-        return Self.decode(defaults.string(forKey: DefaultsKey.notchAgentsClaudeExtraProfiles) ?? "")
+        let saved = Self.decode(defaults.string(forKey: DefaultsKey.notchAgentsClaudeExtraProfiles) ?? "")
             .filter { !$0.isDefault && $0 != followed }
+        guard defaults.bool(forKey: DefaultsKey.notchAgentsClaudeFindAccounts) else { return saved }
+        let hidden = Set(Self.decode(defaults.string(forKey: DefaultsKey.notchAgentsClaudeHiddenProfiles) ?? "").map(\.directory))
+        let usual = ClaudeAccountProfile().configurationURL(home: home).standardizedFileURL.path
+        func key(_ profile: ClaudeAccountProfile) -> String? {
+            profile.read(home: home).identity.flatMap { $0.account ?? $0.email }
+        }
+        var logins = Set(([followed] + saved).compactMap(key))
+        var result = saved
+        for profile in ClaudeAccountProfile.discover(home: home) where result.count < Self.maximum {
+            guard !result.contains(profile), profile != followed, !hidden.contains(profile.directory),
+                  URL(fileURLWithPath: profile.directory).standardizedFileURL.path != usual,
+                  let login = key(profile), logins.insert(login).inserted else { continue }
+            result.append(profile)
+        }
+        return result
+    }
+
+    /// Takes a folder off the page: a saved one is forgotten, a found one is
+    /// not shown again until the person looks for folders.
+    func remove(_ profile: ClaudeAccountProfile) {
+        let saved = Self.decode(defaults.string(forKey: DefaultsKey.notchAgentsClaudeExtraProfiles) ?? "")
+        defaults.set(Self.encode(saved.filter { $0 != profile }), forKey: DefaultsKey.notchAgentsClaudeExtraProfiles)
+        let hidden = Self.decode(defaults.string(forKey: DefaultsKey.notchAgentsClaudeHiddenProfiles) ?? "")
+        if !hidden.contains(profile) {
+            defaults.set(Self.encode(hidden + [profile]), forKey: DefaultsKey.notchAgentsClaudeHiddenProfiles)
+        }
+        synchronize()
     }
 
     // MARK: Lifecycle
@@ -216,13 +246,16 @@ final class ClaudeExtraAccountsService: ObservableObject {
     }
 
     private func syncTimer() {
-        guard visible, isEnabled, !states.isEmpty else {
+        // With finding on, the page keeps looking even before a second login exists.
+        let looking = !states.isEmpty || defaults.bool(forKey: DefaultsKey.notchAgentsClaudeFindAccounts)
+        guard visible, isEnabled, looking else {
             timer?.invalidate()
             timer = nil
             return
         }
         guard timer == nil else { return }
-        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.refresh() }
+        // Each tick reads the folders again, then asks the ones that are due.
+        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.synchronize() }
         timer.tolerance = 5
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer

@@ -3278,7 +3278,7 @@ def main():
                     for prefix in ["    private func readClaudePlan(", "    private func readClaudeApp(", "    private func checkLimits(",
                                    "    private func reportRenewals(", "    private func claudeLimitsDue(",
                                    "    private func noteClaudeCheck(", "    private func networkChanged("])
-              .replace("ClaudeStatus.latest(now: now).flatMap { $0.limits(now: now) }", "claudeStatusLimits")
+              .replace("ClaudeStatus.latest(now: now, profile: readerClaudeProfile).flatMap { $0.limits(now: now) }", "claudeStatusLimits")
           + "}\n}\n")
 
     write("AgentUsagePolling.swift", "import Foundation\n"

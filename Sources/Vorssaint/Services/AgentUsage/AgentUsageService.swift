@@ -1073,7 +1073,7 @@ final class AgentUsageService: ObservableObject {
         // Claude Code reports the plan's allowances to its own status line with
         // every refresh: the account's own numbers, a minute old at most while
         // a session is open.
-        let live = ClaudeStatus.latest(now: now).flatMap { $0.limits(now: now) }
+        let live = ClaudeStatus.latest(now: now, profile: readerClaudeProfile).flatMap { $0.limits(now: now) }
             .flatMap { now.timeIntervalSince($0.observedAt) < AgentClaudeAppUsage.freshness && $0.observedAt >= changed ? $0 : nil }
         let desktopNow = desktop.flatMap { $0.observedAt >= changed ? $0 : nil }
         // While the account's own check is recent it holds its place against the app's

@@ -41,7 +41,12 @@ struct NotchAgentCardChrome<Content: View>: View {
         content
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // A card never grows past the row it was given: content that runs long
+            // is cut at the bottom, where it would otherwise push the whole row
+            // off its top edge.
+            .frame(minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity)
+            .clipped()
             .modifier(NotchControlSurface(cornerRadius: 18, interactive: false))
     }
 }
