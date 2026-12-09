@@ -12,18 +12,32 @@ struct WindowCustomZone: Codable, Equatable {
     var y: Double
     var width: Double
     var height: Double
+    var trigger: CGRect? = nil
 
     var isValid: Bool {
         [x, y, width, height].allSatisfy(\.isFinite)
             && x >= 0 && y >= 0 && width >= 0.05 && height >= 0.05
             && x + width <= 1.000001 && y + height <= 1.000001
+            && (trigger.map { rect in
+                [rect.origin.x, rect.origin.y, rect.size.width, rect.size.height].allSatisfy(\.isFinite)
+                    && rect.width > 0 && rect.height > 0
+                    && rect.minX >= 0 && rect.minY >= 0 && rect.maxX <= 1.000001 && rect.maxY <= 1.000001
+            } ?? true)
     }
 
     func frame(in visibleFrame: CGRect) -> CGRect {
-        CGRect(x: visibleFrame.minX + visibleFrame.width * x,
-               y: visibleFrame.maxY - visibleFrame.height * (y + height),
-               width: visibleFrame.width * width,
-               height: visibleFrame.height * height).integral
+        Self.project(CGRect(x: x, y: y, width: width, height: height), into: visibleFrame)
+    }
+
+    func triggerFrame(in visibleFrame: CGRect) -> CGRect {
+        trigger.map { Self.project($0, into: visibleFrame) } ?? frame(in: visibleFrame)
+    }
+
+    private static func project(_ rect: CGRect, into frame: CGRect) -> CGRect {
+        CGRect(x: frame.minX + frame.width * rect.minX,
+               y: frame.maxY - frame.height * rect.maxY,
+               width: frame.width * rect.width,
+               height: frame.height * rect.height).integral
     }
 }
 
@@ -36,6 +50,7 @@ struct WindowCustomZoneTarget: Equatable {
     let displayID: String
     let index: Int
     let frame: CGRect
+    let triggerFrame: CGRect
     let visibleFrame: CGRect
 }
 
@@ -99,10 +114,11 @@ struct WindowCustomZoneLayouts {
         for screen in screens where screen.visibleFrame.contains(point) {
             let ratio = screen.visibleFrame.width / max(screen.visibleFrame.height, 1)
             for (index, zone) in layouts.zones(for: screen.id, aspectRatio: ratio).enumerated() {
-                let frame = zone.frame(in: screen.visibleFrame)
-                guard frame.contains(point) else { continue }
+                let trigger = zone.triggerFrame(in: screen.visibleFrame)
+                guard trigger.contains(point) else { continue }
                 return WindowCustomZoneTarget(displayID: screen.id, index: index,
-                                              frame: frame, visibleFrame: screen.visibleFrame)
+                                              frame: zone.frame(in: screen.visibleFrame),
+                                              triggerFrame: trigger, visibleFrame: screen.visibleFrame)
             }
         }
         return nil

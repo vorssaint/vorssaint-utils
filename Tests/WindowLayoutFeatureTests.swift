@@ -1760,6 +1760,19 @@ enum WindowLayoutFeatureTests {
         suite.expect(wideTarget?.displayID == "ultrawide" && wideTarget?.index == 2
                 && laptopTarget?.displayID == "laptop" && laptopTarget?.index == 0,
                      "cross-monitor pointer coordinates select only the destination display's zones")
+        var independent = custom[0]
+        independent.trigger = CGRect(x: 0.9, y: 0.1, width: 0.02, height: 0.03)
+        var independentLayouts = layouts
+        independentLayouts.set([independent], for: wide.id)
+        let persisted = WindowCustomZoneLayouts(storageValue: independentLayouts.storageValue)
+        let trigger = independent.triggerFrame(in: wide.visibleFrame)
+        let destination = independent.frame(in: wide.visibleFrame)
+        suite.expect(WindowCustomZoneLayouts.target(
+            at: CGPoint(x: trigger.midX, y: trigger.midY), screens: [wide], layouts: persisted
+        )?.frame == destination, "a small independent trigger selects its stored destination")
+        suite.expect(WindowCustomZoneLayouts.target(
+            at: CGPoint(x: destination.midX, y: destination.midY), screens: [wide], layouts: persisted
+        ) == nil, "a destination outside its trigger does not activate the tile")
         let bad = WindowCustomZone(x: 0.8, y: 0, width: 0.6, height: 1)
         layouts.set([bad], for: "ultrawide")
         suite.expect(WindowCustomZoneLayouts(storageValue: layouts.storageValue)

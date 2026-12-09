@@ -316,7 +316,7 @@ enum WindowEdgeSnapRuntimeTests {
         var edgeSnapResolving = false
         var edgeSnapLastPointer: CGPoint?
         var edgeSnapTrail = WindowEdgeSnapPointerTrail()
-        var customZonesOptionDown = false
+        var customZonesShiftDown = false
         var customZonesEnabled = false
         var edgeSnapFollowsMoveGesture = false
         var edgeSnapStillCheckGeneration = 0
@@ -345,7 +345,7 @@ enum WindowEdgeSnapRuntimeTests {
         var settleTimers: [CGWindowID: SettleTimer] = [:]
 
         func syncWithPreferences() {}
-        func setCustomZoneOptionDown(_ held: Bool) { customZonesOptionDown = held && customZonesEnabled }
+        func setCustomZoneShiftDown(_ held: Bool) { customZonesShiftDown = held && customZonesEnabled }
         func customZoneTarget(atQuartzPoint: CGPoint) -> WindowCustomZoneTarget? { nil }
         func setCustomZoneHighlight(_ target: WindowCustomZoneTarget?) {}
         func applyCustomZone(_ drag: WindowEdgeSnapDrag, target: WindowCustomZoneTarget) {}
@@ -1032,17 +1032,17 @@ enum WindowEdgeSnapRuntimeTests {
         WindowEdgeSnapSupport.isSystemTilingEnabled = true
         let customTiles = Host()
         customTiles.customZonesEnabled = true
-        let customOption = event(.leftMouseDown, at: pressPoint)
-        customOption.flags = .maskAlternate
-        _ = customTiles.observeEdgeSnapEvent(type: .flagsChanged, event: customOption)
+        let customShift = event(.leftMouseDown, at: pressPoint)
+        customShift.flags = .maskShift
+        _ = customTiles.observeEdgeSnapEvent(type: .flagsChanged, event: customShift)
         DispatchQueue.main.drain()
         let customPress = event(.leftMouseDown, at: pressPoint)
-        customPress.flags = .maskAlternate
+        customPress.flags = .maskShift
         _ = customTiles.observeEdgeSnapEvent(type: .leftMouseDown, event: customPress)
         DispatchQueue.main.drain()
-        suite.expect(customTiles.customZonesOptionDown && customTiles.edgeSnapSystemDrag == .idle
+        suite.expect(customTiles.customZonesShiftDown && customTiles.edgeSnapSystemDrag != .claimed
                         && !customTiles.edgeSnapSequenceSuppressed,
-                     "opt-in custom tiles receive Option drags even when macOS tiling is enabled")
+                     "opt-in custom tiles receive Shift drags even when macOS tiling is enabled")
 
         reset()
         zoneActions = "right=rightThird"
