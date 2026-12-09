@@ -251,6 +251,7 @@ enum SettingsDirectory {
         let notchMusic = FeatureStrings.notchMusicExtras(language)
         let notchCalendar = FeatureStrings.notchCalendar(language)
         let notchAgents = FeatureStrings.notchAgents(language)
+        let forge = FeatureStrings.forge(language)
         let notchLowBattery = NotchLowBatteryStrings.localized(language)
         var liquidGlass: [String] = []
 #if compiler(>=6.2)
@@ -301,6 +302,10 @@ enum SettingsDirectory {
             .init([notchAgents.limitAt], feature: .notchAgents, notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsLimitAlert)),
             .init([FeatureStrings.claudeAccount(language).title], feature: .notchAgents,
                   notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsClaude)),
+            .init([forge.title, "GitHub", "GitHub Enterprise", "GitLab", "Git", "commits", "pull requests", "lines of code",
+                   forge.accountsTitle, forge.addAccount, forge.pullRequestsCard, forge.reviewsCard, forge.calendarCard,
+                   forge.notificationsCard, forge.alertsTitle, forge.alertReviews, forge.alertChecks, forge.alertPullRequests,
+                   forge.alertNotifications, forge.refreshEvery], feature: .notchForge, notch: .module(.forge)),
             .init([notchEditor.activity, notchEditor.resting, notch.coverMenus, notchEditor.feedback, notch.inputSource,
                    notch.newTrack, lockScreen.title, lockScreen.sounds, lockScreen.show], notch: .activity),
             .init([notch.levelBelow], feature: .mixer, notch: .activity, when: state.on(DefaultsKey.notchVolume)),

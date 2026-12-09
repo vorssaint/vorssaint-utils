@@ -317,6 +317,13 @@ if (( TEST )); then
         Sources/Vorssaint/Core/CodexAccountStrings.swift
         Sources/Vorssaint/Core/ClaudeAccountStrings.swift
         Sources/Vorssaint/Services/Notch/NotchAgentSupport.swift
+        Sources/Vorssaint/Core/ForgeStrings.swift
+        Sources/Vorssaint/Services/Notch/NotchForgeSupport.swift
+        Sources/Vorssaint/Services/Forge/ForgeModels.swift
+        Sources/Vorssaint/Services/Forge/ForgeClient.swift
+        Sources/Vorssaint/Services/Forge/GitHubForgeClient.swift
+        Sources/Vorssaint/Services/Forge/ForgeAuth.swift
+        Sources/Vorssaint/Services/Forge/ForgeSummary.swift
         Sources/Vorssaint/Core/NotchLockScreenStrings.swift
         Sources/Vorssaint/Services/Notch/NotchLockScreenSupport.swift
         Sources/Vorssaint/Services/AgentUsage/AgentUsageModels.swift
