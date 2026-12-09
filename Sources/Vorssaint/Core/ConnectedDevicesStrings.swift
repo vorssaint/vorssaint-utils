@@ -45,7 +45,7 @@ extension FeatureStrings {
 private extension ConnectedDevicesFeatureStrings {
     static let enUS = ConnectedDevicesFeatureStrings(
         title: "Connected Devices",
-        hubDescription: "Count connected external USB peripherals",
+        hubDescription: "Count connected USB and Bluetooth devices, and phones in USB debugging",
         noDevices: "No external devices connected",
         unnamedDevice: "USB Device",
         menuBarLabel: "USB",
@@ -190,4 +190,35 @@ private extension ConnectedDevicesFeatureStrings {
         oneConnected: "已連接 1 部裝置",
         devicesConnectedFormat: "已連接 %d 部裝置"
     )
+}
+
+/// The newer parts of the list in plain English for now, like other newer settings.
+enum ConnectedDeviceText {
+    static let usbDebugging = "USB debugging"
+    static let bluetooth = "Bluetooth"
+    static let usb = "USB"
+
+    /// What shows beside the name: the debugging mode, the vendor, or the link.
+    static func detail(_ device: ConnectedUSBDevice) -> String {
+        if device.debugging { return usbDebugging }
+        if device.transport == .bluetooth { return bluetooth }
+        return device.vendorName ?? usb
+    }
+
+    static func symbol(_ device: ConnectedUSBDevice) -> String {
+        if device.debugging { return "ladybug" }
+        switch device.kind {
+        case .headphones: return "headphones"
+        case .speaker: return "hifispeaker"
+        case .mouse: return "computermouse"
+        case .keyboard: return "keyboard"
+        case .trackpad: return "rectangle.and.hand.point.up.left"
+        case .gamepad: return "gamecontroller"
+        case .phone: return "iphone"
+        case .tablet: return "ipad"
+        case .computer: return "laptopcomputer"
+        case .watch: return "applewatch"
+        case .other: return device.transport == .bluetooth ? "dot.radiowaves.left.and.right" : "cable.connector"
+        }
+    }
 }

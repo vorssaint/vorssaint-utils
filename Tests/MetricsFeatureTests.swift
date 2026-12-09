@@ -1261,6 +1261,24 @@ enum MetricsFeatureTests {
         suite.expect(USBDeviceSampler.parseDevice(properties: nonRemovableProps) == nil,
                      "non-removable USB hardware is excluded")
 
+        // An Android phone with USB debugging on adds the ADB interface: vendor class 255, subclass 66, protocol 1.
+        suite.expect(USBDeviceSampler.isDebugInterface(class: 255, subclass: 66, protocol: 1)
+                     && !USBDeviceSampler.isDebugInterface(class: 255, subclass: 66, protocol: 3)
+                     && !USBDeviceSampler.isDebugInterface(class: 8, subclass: 6, protocol: 80),
+                     "only the ADB interface marks a phone as in USB debugging")
+        let phone = USBDeviceSampler.parseDevice(properties: ["USB Product Name": "Pixel 8", "idVendor": 0x18d1,
+                                                              "idProduct": 0x4ee7, "locationID": 9], debugging: true)
+        suite.expect(phone?.debugging == true && phone?.transport == .usb, "a phone in USB debugging is marked so")
+        let order = ConnectedDeviceOrder.sorted([
+            ConnectedUSBDevice(id: "b", name: "Buds", vendorName: nil, vendorId: 0, productId: 0, locationId: 0,
+                               transport: .bluetooth),
+            ConnectedUSBDevice(id: "z", name: "Zip", vendorName: nil, vendorId: 1, productId: 1, locationId: 1),
+            ConnectedUSBDevice(id: "p", name: "Pixel", vendorName: nil, vendorId: 1, productId: 2, locationId: 2,
+                               debugging: true),
+        ])
+        suite.expect(order.map(\.id) == ["p", "z", "b"],
+                     "debugging phones lead, then USB, then Bluetooth: \(order.map(\.id))")
+
         let duplicateUSB = ConnectedUSBDevice(id: "same", name: "First", vendorName: nil,
                                               vendorId: 1, productId: 1, locationId: 1)
         let uniqueUSB = ConnectedUSBDevice(id: "other", name: "Second", vendorName: nil,

@@ -181,6 +181,7 @@ final class SystemMonitor: ObservableObject {
     private let cpuCoreSampler = CPUCoreSampler()
     private var powerSampler: PowerSampler?
     private let usbSampler = USBDeviceSampler()
+    private let bluetoothSampler = BluetoothDeviceSampler()
 
     // Running state
     private var previousCPUTicks: (busy: UInt64, total: UInt64, time: TimeInterval)?
@@ -960,7 +961,9 @@ final class SystemMonitor: ObservableObject {
 
             if plan.needConnectedDevices {
                 if take(.connectedDevices) {
-                    self.lastConnectedDevices = self.usbSampler.sample()
+                    // USB and the Bluetooth devices connected now, in one list.
+                    self.lastConnectedDevices = ConnectedDeviceOrder.sorted(
+                        self.usbSampler.sample() + self.bluetoothSampler.sample())
                 }
                 next.connectedDevices = self.lastConnectedDevices
             }

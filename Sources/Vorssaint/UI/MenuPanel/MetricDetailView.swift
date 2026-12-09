@@ -483,8 +483,8 @@ struct MetricDetailView: View {
             return snapshot.connectedDevices.map { device in
                 row(id: device.id,
                     device.name.isEmpty ? strings.unnamedDevice : device.name,
-                    device.vendorName ?? "",
-                    symbolName: "cable.connector")
+                    ConnectedDeviceText.detail(device),
+                    symbolName: ConnectedDeviceText.symbol(device))
             }
         }
     }
