@@ -1253,6 +1253,17 @@ def main():
           + "}\n")
     smooth = "Sources/Vorssaint/Services/SmoothScrollService.swift"
     selection = "Sources/Vorssaint/Services/QuickTools/ScreenshotSelectionController.swift"
+    write("CaptureGuideControls.swift", "import AppKit\nimport SwiftUI\nimport Combine\n"
+          + "extension ScreenshotFeatureTests {\n"
+          + "final class L10n: ObservableObject {\nstatic let shared = L10n()\n"
+          + "let language = AppLanguage.enUS\nlet s = Strings.enUS\n}\n"
+          + "enum HUDBackdrop { static func plateOpacity(dark: Bool) -> Double { 0 } }\n"
+          + declaration("Sources/Vorssaint/Services/QuickTools/ScreenCaptureService.swift",
+                        "final class ScreenCaptureSelectionOptions:")
+          + "".join(declaration(selection, prefix).replace("private struct ", "struct ", 1) for prefix in [
+                    "private struct CaptureChromeBackdrop<", "private struct UnifiedCaptureGuideContent:",
+                    "private struct CaptureKeyHint:", "private struct RecorderSelectionAudioControls:"])
+          + "}\n")
     write("ScrollZoomFocus.swift", "import AppKit\nimport ApplicationServices\n"
           + "extension ScrollZoomFocusTests {\n"
           + declaration("Sources/Vorssaint/Services/Switcher/WindowActivator.swift", "    static func focusWindow(")

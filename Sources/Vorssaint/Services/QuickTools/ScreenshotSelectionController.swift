@@ -2035,6 +2035,8 @@ private struct CaptureGuideView: View {
 }
 
 private struct UnifiedCaptureGuideContent: View {
+    private static let contextHeight: CGFloat = 30
+
     let strings: ScreenshotFeatureStrings
     let isFrozen: Bool
     @ObservedObject var options: ScreenCaptureSelectionOptions
@@ -2061,6 +2063,7 @@ private struct UnifiedCaptureGuideContent: View {
                     if options.selectedTool.requiresScreenSelection { contextualGuide }
                     if !options.showsCaptureMenu { escapeHint }
                 }
+                .frame(height: Self.contextHeight)
                 RecorderSelectionAudioControls(options: options.recorderAudio,
                                                start: options.selectedTool == .audioRecording ? options.onStartAudio : nil)
                     .opacity(options.selectedTool.capturesAudio ? 1 : 0)
@@ -2103,7 +2106,7 @@ private struct UnifiedCaptureGuideContent: View {
             }
         }
         .padding(.horizontal, 10)
-        .frame(height: 30)
+        .frame(height: Self.contextHeight)
         .background(CaptureChromeBackdrop(material: .ultraThinMaterial,
                                           shape: Capsule(style: .continuous)))
         .overlay {

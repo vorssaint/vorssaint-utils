@@ -174,8 +174,54 @@ enum ScreenshotFeatureTests {
                      "the ordinary chooser wraps the narrow seven-tool palette and reserves both rows")
     }
 
+    private static func captureGuideTileStability(_ suite: TestSuite) {
+        _ = NSApplication.shared
+        let attribute = "AXEnhancedUserInterface"
+        let getter = NSSelectorFromString("accessibilityAttributeValue:")
+        let setter = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        let previous = NSApp.perform(getter, with: attribute)?.takeUnretainedValue() as? NSNumber ?? false
+        NSApp.perform(setter, with: true, with: attribute)
+        defer { NSApp.perform(setter, with: previous, with: attribute) }
+
+        let language = AppLanguage.enUS
+        let strings = FeatureStrings.screenshot(language)
+        let title = ScreenCaptureTool.screenshot.settingsTitle(.enUS, language: language)
+        let audioTitle = ScreenCaptureTool.audioRecording.settingsTitle(.enUS, language: language)
+        for (width, expectedHeight): (CGFloat, CGFloat) in [(368, 196), (620, 146)] {
+            let tools = ScreenCaptureTool.allCases
+            let layout = CaptureOverlayPaletteLayout(guideWidth: width, toolCount: tools.count)
+            suite.expect(layout.guideHeight == expectedHeight,
+                         "the chooser reserves room for its palette and recording controls")
+            let options = ScreenCaptureSelectionOptions(availableTools: tools, selectedTool: .screenshot,
+                                                        showsCaptureMenu: true)
+            let view = UnifiedCaptureGuideContent(strings: strings, isFrozen: false, options: options,
+                                                  offersScrollingCapture: true, offersRepeatLastRegion: false,
+                                                  scrollingCaptureEnabled: false, loupeEnabled: false)
+            let frame = CGRect(x: 0, y: 0, width: width, height: layout.guideHeight)
+            let host = PassThroughHostingView(fixedFrameRootView: view)
+            let window = NSWindow(contentRect: frame.offsetBy(dx: -10000, dy: -10000),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            host.frame = frame
+            defer { window.contentView = nil; window.close() }
+
+            ScreenshotOCRControlTests.settle(host)
+            let before = ScreenshotOCRControlTests.buttons(host, label: title).first?.accessibilityFrame?()
+            let selectedAudio = ScreenshotOCRControlTests.buttons(host, label: audioTitle).first?
+                .accessibilityPerformPress?() ?? false
+            ScreenshotOCRControlTests.settle(host)
+            let after = ScreenshotOCRControlTests.buttons(host, label: title).first?.accessibilityFrame?()
+            suite.expect(selectedAudio && options.selectedTool == .audioRecording,
+                         "the rendered audio tile switches the chooser to audio mode")
+            suite.expect(before.map { !$0.isEmpty && $0 == after } == true && host.frame == frame,
+                         "switching to audio keeps the screenshot tile and guide frame fixed at width \(width)")
+        }
+    }
+
     static func run(_ suite: TestSuite) {
         captureShortcutReconciliation(suite)
+        captureGuideTileStability(suite)
         deferredAudioShortcutRecovery(suite)
         let registrationDomain = UserDefaults.standard.volatileDomain(
             forName: UserDefaults.registrationDomain)
@@ -1582,18 +1628,13 @@ enum ScreenshotFeatureTests {
         suite.expect(buttonSize.width > 1 && buttonSize.height > 0,
                "the full-screen button retains a measurable size instead of collapsing to one point")
         let fixedGuideHost = PassThroughHostingView(fixedFrameRootView: Text("Screenshot"))
-        for (width, expectedHeight): (CGFloat, CGFloat) in [(368, 196), (620, 146)] {
-            let layout = CaptureOverlayPaletteLayout(guideWidth: width, toolCount: 7)
-            suite.expect(layout.guideHeight == expectedHeight,
-                         "the chooser reserves room for its palette and recording controls")
-            let guideFrame = CGRect(x: 100, y: 100, width: width, height: layout.guideHeight)
-            fixedGuideHost.frame = guideFrame
-            for title in ["Record screen", "Record audio", "Pick color", "Screenshot"] {
-                fixedGuideHost.rootView = Text(title)
-                fixedGuideHost.layoutSubtreeIfNeeded()
-                suite.expect(fixedGuideHost.frame == guideFrame && fixedGuideHost.sizingOptions.isEmpty,
-                             "changing the capture guide leaves its assigned frame intact")
-            }
+        let guideFrame = CGRect(x: 100, y: 100, width: 620, height: 146)
+        fixedGuideHost.frame = guideFrame
+        for title in ["Record screen", "Pick color", "Screenshot"] {
+            fixedGuideHost.rootView = Text(title)
+            fixedGuideHost.layoutSubtreeIfNeeded()
+            suite.expect(fixedGuideHost.frame == guideFrame && fixedGuideHost.sizingOptions.isEmpty,
+                         "changing the capture guide leaves its assigned frame intact")
         }
         suite.expect(ScreenshotSupport.offersRepeatLastRegion(isPickingColor: false,
                                                         storedRegionDisplayIsAvailable: true),
