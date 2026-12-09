@@ -594,6 +594,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/SudoersSupport.swift
         Sources/Vorssaint/Services/Metrics/BatteryTimeSupport.swift
         Sources/Vorssaint/Services/Metrics/BatteryPowerSupport.swift
+        Sources/Vorssaint/Services/BatteryControl/BatteryControl.swift
         Sources/Vorssaint/Services/BoundedProcessRunner.swift
         Sources/Vorssaint/Services/DetachedProcess.swift
         Sources/Vorssaint/Services/ShellSupport.swift
@@ -689,14 +690,19 @@ swiftc -O -parse-as-library -application-extension -emit-executable \
     -framework AppKit -framework FinderSync -Xlinker -e -Xlinker _NSExtensionMain \
     -o build/VorssaintFinderNewFile
 
-echo "▸ Compiling protected fan helper…"
+echo "▸ Compiling protected fan and battery helper…"
+xcrun clang -fobjc-arc -O2 -target "$TARGET" -isysroot "$SDK" \
+    -c Sources/FanControlHelper/BatteryPowerUI.m -o "build/BatteryPowerUI.o"
 swiftc -O -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" "${BUILD_VARIANT_FLAGS[@]}" \
     Sources/Vorssaint/Services/FanControl/FanControlSupport.swift \
     Sources/Vorssaint/Services/FanControl/FanControlXPC.swift \
     Sources/Vorssaint/Services/SystemMonitor/SMCClient.swift \
     Sources/Vorssaint/Services/Metrics/TemperatureSensorSelector.swift \
     Sources/Vorssaint/Services/FanControl/FanControlHardware.swift \
-    Sources/FanControlHelper/main.swift \
+    Sources/Vorssaint/Services/BatteryControl/BatteryControl.swift \
+    Sources/FanControlHelper/BatteryHardware.swift \
+    Sources/FanControlHelper/BatteryController.swift \
+    Sources/FanControlHelper/main.swift "build/BatteryPowerUI.o" \
     -o "build/$FAN_HELPER_ID"
 "build/$FAN_HELPER_ID" --selftest
 

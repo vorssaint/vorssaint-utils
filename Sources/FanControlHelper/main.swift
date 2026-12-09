@@ -84,6 +84,7 @@ private final class FanControlController {
     private let log = Logger(subsystem: FanControlIdentifiers.helperID, category: "FanControl")
     private let queue = DispatchQueue(label: "com.vorssaint.fan-control.helper")
     private let ownership = FanControlOwnership()
+    private lazy var battery = BatteryController(queue: queue)
     private var hardware: FanControlHardware?
     private var owner: UUID?
     private var unregisterSession: UUID?
@@ -102,7 +103,12 @@ private final class FanControlController {
     private var timer: DispatchSourceTimer?
 
     init() {
-        queue.async { [weak self] in self?.recoverAbandonedControlIfNeeded() }
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.battery.didBecomeIdle = { [weak self] in self?.scheduleExitIfIdle() }
+            self.battery.recoverIfNeeded()
+            self.recoverAbandonedControlIfNeeded()
+        }
     }
 
     func connectionOpened() {
@@ -118,8 +124,16 @@ private final class FanControlController {
             if self.owner == id, self.isCooling {
                 _ = self.performRestore(reason: .appDisconnected)
             }
+            self.battery.disconnected(id)
             if self.unregisterSession == id { self.unregisterSession = nil }
             self.scheduleExitIfIdle()
+        }
+    }
+
+    func batteryRequest(_ data: Data, session: UUID, reply: @escaping (Data) -> Void) {
+        queue.async {
+            let snapshot = self.battery.request(data, from: session, withdrawing: self.unregisterSession != nil)
+            reply((try? JSONEncoder().encode(snapshot)) ?? Data())
         }
     }
 
@@ -134,7 +148,7 @@ private final class FanControlController {
     func prepareForUnregister(session id: UUID, reply: @escaping (Data) -> Void) {
         queue.async {
             guard self.unregisterSession == nil || self.unregisterSession == id,
-                  !self.isCooling, !self.isRecovering, self.ownership.acquire() else {
+                  !self.isCooling, !self.isRecovering, !self.battery.isBusy, self.ownership.acquire() else {
                 reply(FanControlIPC.encode(.failure(.alreadyControlled)))
                 return
             }
@@ -211,12 +225,13 @@ private final class FanControlController {
 
     func shutdown(completion: @escaping (Bool) -> Void) {
         queue.async {
+            let batteryRestored = self.battery.shutdown()
             guard self.isCooling || self.isRecovering || self.ownership.isHeld else {
-                completion(true)
+                completion(batteryRestored)
                 return
             }
             let restored = self.performRestore(reason: .appDisconnected)
-            completion(restored)
+            completion(restored && batteryRestored)
         }
     }
 
@@ -561,12 +576,12 @@ private final class FanControlController {
     }
 
     private func scheduleExitIfIdle() {
-        guard connectionCount == 0, !isCooling, !isRecovering else { return }
+        guard connectionCount == 0, !isCooling, !isRecovering, !battery.isBusy else { return }
         idleGeneration += 1
         let generation = idleGeneration
         queue.asyncAfter(deadline: .now() + 1) {
             guard generation == self.idleGeneration,
-                  self.connectionCount == 0, !self.isCooling, !self.isRecovering else { return }
+                  self.connectionCount == 0, !self.isCooling, !self.isRecovering, !self.battery.isBusy else { return }
             exit(EXIT_SUCCESS)
         }
     }
@@ -578,6 +593,10 @@ private final class FanControlSession: NSObject, FanControlXPCProtocol {
 
     init(controller: FanControlController) {
         self.controller = controller
+    }
+
+    func batteryControl(_ request: Data, withReply reply: @escaping (Data) -> Void) {
+        controller.batteryRequest(request, session: id, reply: reply)
     }
 
     func status(withReply reply: @escaping (Data) -> Void) {

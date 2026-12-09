@@ -36,6 +36,7 @@ final class FanControlService: ObservableObject {
     private var connection: NSXPCConnection?
     private var timer: Timer?
     private var panelIsVisible = false
+    private var batteryRequestedReplacement = false
     private var requestInFlight: FanControlRequest?
     private var requestGeneration = 0
     private var tickCount = 0
@@ -129,6 +130,14 @@ final class FanControlService: ObservableObject {
         UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlResumeConfiguration)
         cancelResumeRetry()
         restoreThenUnregister()
+    }
+
+    func batteryHelperIsCurrent() -> Bool {
+        guard Self.helperAwaitsRegistration else { return true }
+        batteryRequestedReplacement = true
+        refreshAccessState()
+        requestStatus(checkRegistration: true)
+        return false
     }
 
     func panelDidAppear() {
@@ -639,7 +648,7 @@ final class FanControlService: ObservableObject {
         let generation = beginRequest()
         send { proxy, reply in proxy.status(withReply: reply) } completion: { response in
             guard self.finishRequest(generation, response: response) else { return }
-            if !AppFeature.fanControl.isAvailable || self.checkingUnregister {
+            if (!AppFeature.fanControl.isAvailable && !BatteryControlService.wantsHelper) || self.checkingUnregister {
                 if self.hadActiveControl { self.restoreThenUnregister() }
                 else { self.checkUnregisterStatus(response) }
                 return
@@ -817,7 +826,8 @@ final class FanControlService: ObservableObject {
     /// when the running daemon can reserve itself against another client's Apply.
     private func replaceRegistrationIfNeeded(after response: FanControlResponse) {
         let current = Self.helperVersion
-        guard panelIsVisible, Self.helperAwaitsRegistration, registrationAttemptedVersion != current,
+        guard panelIsVisible || (batteryRequestedReplacement && BatteryControlService.wantsHelper),
+              Self.helperAwaitsRegistration, registrationAttemptedVersion != current,
               response.supportsUnregisterPreparation == true, !response.snapshot.isCooling,
               !UserDefaults.standard.bool(forKey: DefaultsKey.fanControlRecoveryNeeded) else { return }
         prepareForUnregister { reserved in
@@ -827,7 +837,8 @@ final class FanControlService: ObservableObject {
                 return
             }
             guard reserved else { return }
-            guard self.panelIsVisible, AppFeature.fanControl.isAvailable,
+            guard (self.panelIsVisible && AppFeature.fanControl.isAvailable)
+                    || (self.batteryRequestedReplacement && BatteryControlService.wantsHelper),
                   let reservation = self.connection else {
                 self.releaseUnregisterConnection()
                 return
@@ -854,7 +865,7 @@ final class FanControlService: ObservableObject {
                     UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlHelperVersion)
                 }
                 self.refreshAccessState()
-                guard AppFeature.fanControl.isAvailable else {
+                guard AppFeature.fanControl.isAvailable || BatteryControlService.wantsHelper else {
                     self.restoreThenUnregister()
                     return
                 }
@@ -862,6 +873,7 @@ final class FanControlService: ObservableObject {
                 do {
                     try Self.appService.register()
                     UserDefaults.standard.set(current, forKey: DefaultsKey.fanControlHelperVersion)
+                    self.batteryRequestedReplacement = false
                     self.refreshAccessState()
                     if self.panelIsVisible, self.accessState == .enabled { self.requestStatus() }
                 } catch {
@@ -977,6 +989,11 @@ final class FanControlService: ObservableObject {
             return
         }
         guard !response.snapshot.isCooling else { startTimerIfNeeded(); return }
+        if BatteryControlService.wantsHelper {
+            finishUnregisterCheck(reserved: false,
+                                  controlConfirmed: response.succeeded || response.error == .noFans)
+            return
+        }
         prepareForUnregister { reserved in
             if reserved { self.finishUnregisterCheck(reserved: true) }
             else { self.startTimerIfNeeded() }
@@ -1032,7 +1049,7 @@ final class FanControlService: ObservableObject {
             if interruptedStop == nil { recordInterruption(nil) }
             awaitingSystemControl = true
         }
-        if disabled, reserved {
+        if disabled, reserved, !BatteryControlService.wantsHelper {
             do {
                 try Self.appService.unregister()
                 UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlHelperVersion)
