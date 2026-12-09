@@ -20,11 +20,9 @@ final class LyricsLockScreenService {
 
     /// With the lyrics on the lock screen, one pill at the bottom carries the
     /// player, so the island's large centred pane steps aside.
-    static var takesOverPlayer: Bool {
-        let defaults = UserDefaults.standard
-        return LyricsWallpaperService.isEnabled && defaults.bool(forKey: DefaultsKey.lyricsLockScreenEnabled)
-            && defaults.bool(forKey: DefaultsKey.lyricsWallpaperConsentAsked)
-    }
+    /// Follows Show lyrics, not the song wallpaper: the lyrics run over the
+    /// normal wallpaper too, and the lock screen showed none with the song one off.
+    static var takesOverPlayer: Bool { NotchLyricsSupport.showsOnLockScreen() }
 
     func start() {
         guard observers.isEmpty else { return }
@@ -37,7 +35,7 @@ final class LyricsLockScreenService {
             center.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
                 self?.hide()
                 // Another feature stopping the player feed at unlock must not end the wallpaper's.
-                if LyricsWallpaperService.isEnabled { NotchMusicService.shared.start() }
+                if NotchLyricsSupport.wallpaperActive() { NotchMusicService.shared.start() }
             }
         ]
     }
@@ -53,28 +51,32 @@ final class LyricsLockScreenService {
     /// feed the whole time the Mac is locked, so it is restarted after that
     /// teardown, and again in case the teardown ran late. Starting is idempotent.
     private func keepFeedAlive() {
-        guard LyricsWallpaperService.isEnabled else { return }
+        guard Self.takesOverPlayer else { return }
         for delay in [0.3, 1.5, 4.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                if LyricsWallpaperService.isEnabled { NotchMusicService.shared.start() }
+                if Self.takesOverPlayer { NotchMusicService.shared.start() }
             }
         }
     }
 
     private func show() {
-        guard panels.isEmpty, LyricsWallpaperService.isEnabled,
-              UserDefaults.standard.bool(forKey: DefaultsKey.lyricsLockScreenEnabled),
+        guard panels.isEmpty, Self.takesOverPlayer,
               let screen = NSScreen.screens.first(where: { $0.displayID == CGMainDisplayID() }) ?? NSScreen.screens.first,
               let space = NotchOverlaySpace(absoluteLevel: NotchLockScreenSupport.spaceLevel) else { return }
         // The lyrics fill the screen but let every click through to the login.
         let lyrics = Self.makePanel(frame: screen.frame, interactive: false,
                                     content: LyricsLockScreenView(service: LyricsWallpaperService.shared))
 
-        // The song and the lyrics options sit at the left edge, in the room the
-        // login leaves clear: the name, picture and password field stay centred.
+        // The song and the lyrics options sit in the bottom-left corner, in the
+        // room the login leaves clear: the name, picture and password field stay
+        // centred. The window is the card's open size; the card opens upwards
+        // inside it and never reaches the lyrics, which end at
+        // `LyricsLockLayout.lyricsBottom` of the height.
         let room = (screen.frame.width - NotchLockScreenLayout.playerWidth) / 2
         let width = min(300, max(220, room - 48))
-        let controlsFrame = CGRect(x: screen.frame.minX + 32, y: screen.frame.minY + 56, width: width, height: 168)
+        let height = LyricsLockLayout.controlsHeight(screenHeight: screen.frame.height)
+        let controlsFrame = CGRect(x: screen.frame.minX + LyricsLockLayout.margin,
+                                   y: screen.frame.minY + LyricsLockLayout.margin, width: width, height: height)
         let controls = Self.makePanel(frame: controlsFrame, interactive: true,
                                       content: LyricsLockControls(service: LyricsWallpaperService.shared))
 
@@ -150,44 +152,106 @@ private final class LyricsLockHostingView: NSHostingView<AnyView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// The song and the lyrics options in one frosted card at the left edge:
-/// the cover and title, the player's buttons, the style, the timing and a way
-/// to switch the lyrics off. Without a song only the lyrics options show.
+/// Where the lock screen card may sit so the lyrics stay in full view.
+enum LyricsLockLayout {
+    /// The card's distance from the bottom and left edges.
+    static let margin: CGFloat = 24
+    /// The lowest the lyrics reach, as a share of the height from the top: the
+    /// band and the compact graph both end by 0.52.
+    static let lyricsBottom: CGFloat = 0.52
+    /// The open card's natural height.
+    static let openHeight: CGFloat = 214
+
+    /// The card's window height: its open size, kept under the lyrics with a gap.
+    static func controlsHeight(screenHeight: CGFloat) -> CGFloat {
+        let room = screenHeight * (1 - lyricsBottom) - margin - 24
+        return max(64, min(openHeight, room))
+    }
+}
+
+/// The song and the lyrics options in the bottom-left corner. Closed, a small
+/// pill with the cover, the title and play/pause; a click opens it upwards in
+/// place into the full card: the player's buttons, the style, the timing and a
+/// way to switch the lyrics off. Without a song only the lyrics options show.
 private struct LyricsLockControls: View {
     @ObservedObject var service: LyricsWallpaperService
     @ObservedObject private var music = NotchMusicService.shared
     @AppStorage(DefaultsKey.lyricsWallpaperStyle) private var style = "constellation"
+    @State private var open = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        // The window is the open size; the clear rest passes clicks through.
+        ZStack(alignment: .bottomLeading) {
+            Color.clear
+            Group {
+                if open { card } else { pill }
+            }
+            .trueGlass(in: RoundedRectangle(cornerRadius: open ? 24 : 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: open ? 24 : 22, style: .continuous).strokeBorder(.white.opacity(0.18)))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        .animation(.spring(response: 0.35, dampingFraction: 0.82), value: open)
+        .environment(\.colorScheme, .dark)
+    }
+
+    /// Closed: the cover, the song and play/pause; anywhere else opens it.
+    private var pill: some View {
+        HStack(spacing: 10) {
             if let playback = music.playback {
-                HStack(spacing: 10) {
-                    artwork
+                artwork(size: 32)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(playback.track.title ?? "").font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Text(playback.track.artist ?? "").font(.system(size: 10)).opacity(0.65).lineLimit(1)
+                }
+                .foregroundStyle(.white)
+                Spacer(minLength: 0)
+                button(playback.isPlaying ? "pause.fill" : "play.fill", "Play or pause") {
+                    _ = music.send(.toggle, context: playback.commandContext)
+                }
+            } else {
+                Image(systemName: LyricsMode.from(style).symbol).foregroundStyle(.white)
+                Text("Lyrics").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                Spacer(minLength: 0)
+            }
+            Image(systemName: "chevron.up").font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.6))
+        }
+        .padding(.leading, 10).padding(.trailing, 12)
+        .frame(height: 52)
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture { open = true }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Shows the player and lyrics options")
+    }
+
+    /// Open: everything, with the header closing it again.
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                if let playback = music.playback {
+                    artwork(size: 44)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(playback.track.title ?? "").font(.system(size: 13, weight: .semibold)).lineLimit(1)
                         Text(playback.track.artist ?? "").font(.system(size: 11)).opacity(0.65).lineLimit(1)
                     }
                     .foregroundStyle(.white)
-                    Spacer(minLength: 0)
+                } else {
+                    Text("Lyrics").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                 }
-                HStack(spacing: 2) {
+                Spacer(minLength: 0)
+                button("chevron.down", "Close") { open = false }
+            }
+            HStack(spacing: 2) {
+                if let playback = music.playback {
                     button("backward.fill", "Previous") { _ = music.send(.previous, context: playback.commandContext) }
                     button(playback.isPlaying ? "pause.fill" : "play.fill", "Play or pause") {
                         _ = music.send(.toggle, context: playback.commandContext)
                     }
                     button("forward.fill", "Next") { _ = music.send(.next, context: playback.commandContext) }
-                    Spacer(minLength: 0)
-                    button(LyricsMode.from(style).symbol, "Next lyrics style (\(LyricsMode.from(style).next.title))") {
-                        style = LyricsMode.from(style).next.rawValue
-                    }
                 }
-            } else {
-                HStack(spacing: 2) {
-                    Text("Lyrics").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                    Spacer(minLength: 0)
-                    button(LyricsMode.from(style).symbol, "Next lyrics style (\(LyricsMode.from(style).next.title))") {
-                        style = LyricsMode.from(style).next.rawValue
-                    }
+                Spacer(minLength: 0)
+                button(LyricsMode.from(style).symbol, "Next lyrics style (\(LyricsMode.from(style).next.title))") {
+                    style = LyricsMode.from(style).next.rawValue
                 }
             }
             Divider().overlay(.white.opacity(0.15))
@@ -198,22 +262,19 @@ private struct LyricsLockControls: View {
                     .frame(minWidth: 42)
                 button("plus", "Lyrics later") { service.adjustOffset(by: 0.25) }
                 Spacer(minLength: 0)
-                button("xmark", "Turn off lyrics wallpaper") { service.setEnabled(false) }
+                button("xmark", "Turn off lyrics") { service.setShowLyrics(false) }
             }
         }
         .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .trueGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.18)))
-        .environment(\.colorScheme, .dark)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
-    @ViewBuilder private var artwork: some View {
+    @ViewBuilder private func artwork(size: CGFloat) -> some View {
         if let image = service.cover ?? music.artwork {
             Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
-                .frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: size * 0.23, style: .continuous))
         } else {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.15)).frame(width: 44, height: 44)
+            RoundedRectangle(cornerRadius: size * 0.23, style: .continuous).fill(.white.opacity(0.15)).frame(width: size, height: size)
                 .overlay(Image(systemName: "music.note").foregroundStyle(.white.opacity(0.6)))
         }
     }
@@ -246,6 +307,13 @@ private struct LyricsLockScreenView: View {
     /// Spotify is playing. Paused, stopped or another player, and the lock screen is left as macOS draws it.
     private var playing: Bool { service.playback?.isPlaying == true }
 
+    /// Lyrics are on screen: playing, found, timed and not idled away. The
+    /// colour band only shows with them, never as a faint glow on its own.
+    private var showsLyrics: Bool {
+        guard playing, !service.idleHidden, let lyrics = service.lyrics, let playback = service.playback else { return false }
+        return !lyrics.lines.isEmpty && playback.hasPosition
+    }
+
     var body: some View {
         ZStack {
             // The clock and login stay clear: the cover's colours and a dark
@@ -256,8 +324,8 @@ private struct LyricsLockScreenView: View {
                 AuroraBackdrop(palette: service.palette).blendMode(.screen)
             }
             .mask(Self.band)
-            .opacity(playing ? 1 : 0)
-            .animation(.easeInOut(duration: 0.6), value: playing)
+            .opacity(showsLyrics ? 1 : 0)
+            .animation(.easeInOut(duration: 0.6), value: showsLyrics)
             if !service.idleHidden, let lyrics = service.lyrics, let playback = service.playback, !lyrics.lines.isEmpty, playback.hasPosition {
                 if LyricsMode.from(style) == .constellation {
                     ConstellationLyricsView(lyrics: lyrics, playback: playback, offset: service.offset,

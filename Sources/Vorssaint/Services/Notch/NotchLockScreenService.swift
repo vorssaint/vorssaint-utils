@@ -132,7 +132,7 @@ final class NotchLockScreenService {
         var scene: [NotchLockScreenPanel] = []
         if !screenSaver {
             // Without the Music section there is no player to show or to click.
-            if gates.music, !LyricsLockScreenService.takesOverPlayer, let frame = frames.player {
+            if Self.showsPlayer(gates), let frame = frames.player {
                 // The one part that takes clicks: the player's buttons and timeline.
                 scene.append(Self.makePanel(frame: frame, interactive: true,
                                             content: NotchLockScreenPlayer(model: model, size: frame.size)))
@@ -194,6 +194,13 @@ final class NotchLockScreenService {
             }
     }
 
+    /// The centred player, unless the lock screen lyrics carry the player in
+    /// their own pill: there it would cover the lyrics. Both the lock and the
+    /// return from the screen saver build the scene, so both ask here.
+    private static func showsPlayer(_ gates: NotchLockScreenModel.Gates) -> Bool {
+        gates.music && !LyricsLockScreenService.takesOverPlayer
+    }
+
     private func transitionToScreenSaver() {
         guard !scene.isEmpty else { return }
         let retiring = scene
@@ -225,7 +232,7 @@ final class NotchLockScreenService {
             timeLeft: NotchCalendarSupport.showsTimeLeft())
         if model.gates != gates { model.gates = gates }
         var newScene: [NotchLockScreenPanel] = []
-        if gates.music, let frame = frames.player {
+        if Self.showsPlayer(gates), let frame = frames.player {
             newScene.append(Self.makePanel(frame: frame, interactive: true,
                                            content: NotchLockScreenPlayer(model: model, size: frame.size)))
         }

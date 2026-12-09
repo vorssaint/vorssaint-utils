@@ -36,6 +36,12 @@ enum NotchTests {
         defaults.set(true, forKey: DefaultsKey.lyricsOnWallpaper)
         suite.expect(NotchLyricsSupport.showsLyricsOnDesktop(in: defaults) && NotchLyricsSupport.wallpaperActive(in: defaults),
                      "Show lyrics on its own puts the lyrics over the normal wallpaper")
+        defaults.set(true, forKey: DefaultsKey.lyricsLockScreenEnabled)
+        suite.expect(NotchLyricsSupport.showsOnLockScreen(in: defaults),
+                     "Show lyrics with the song wallpaper off still puts the lyrics on the lock screen")
+        defaults.set(false, forKey: DefaultsKey.lyricsLockScreenEnabled)
+        suite.expect(!NotchLyricsSupport.showsOnLockScreen(in: defaults), "the lock screen switch keeps them off it")
+        defaults.set(true, forKey: DefaultsKey.lyricsLockScreenEnabled)
         defaults.set(true, forKey: DefaultsKey.lyricsWallpaperEnabled)
         defaults.set(false, forKey: DefaultsKey.lyricsOnWallpaper)
         suite.expect(!NotchLyricsSupport.wallpaperActive(in: defaults),

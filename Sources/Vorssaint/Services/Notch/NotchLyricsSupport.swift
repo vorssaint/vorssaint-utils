@@ -134,6 +134,12 @@ enum NotchLyricsSupport {
             && defaults.bool(forKey: DefaultsKey.lyricsWallpaperConsentAsked)
     }
 
+    /// Lyrics on the lock screen: wherever Show lyrics puts them on the desktop,
+    /// whether or not the song wallpaper is on, unless the lock screen switch is off.
+    static func showsOnLockScreen(in defaults: UserDefaults = .standard) -> Bool {
+        wallpaperActive(in: defaults) && defaults.bool(forKey: DefaultsKey.lyricsLockScreenEnabled)
+    }
+
     /// The desktop follows Spotify alone: video, a browser or any other player
     /// reporting what it plays leaves the wallpaper as it is.
     static let desktopPlayer = "com.spotify.client"
