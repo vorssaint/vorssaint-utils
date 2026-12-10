@@ -65,7 +65,11 @@ struct AgentOpenCodeInstaller: AgentInteractionInstalling {
             try FileManager.default.removeItem(at: package)
         }
         // Keep the module/helper for sessions which cached their plugin import.
-        // The service closes outstanding prompts and returns {} when disabled.
+    }
+
+    func removeCachedModule() throws {
+        try checkOwnedFile(installedModule)
+        if unlink(installedModule.path) != 0, errno != ENOENT { throw AgentInteractionError.unsafePath }
     }
 
     private func entrypoints() throws -> [(URL, Data)] {

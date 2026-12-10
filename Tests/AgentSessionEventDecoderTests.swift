@@ -26,6 +26,9 @@ enum AgentSessionEventDecoderTests {
                      && decode(.codex, "Stop", ["agent_id": "child"])?.sessionID == "session:agent:child"
                      && decode(.codex, "SubagentStop", ["agent_id": "child"])?.state == .ended,
                      "activity stays scoped to its agent and Codex descendant")
+        suite.expect(decode(.codex, "SubagentStop") == nil
+                     && decode(.codex, "SubagentStop", ["agent_id": ""]) == nil,
+                     "a child exit with no identity cannot remove the parent conversation")
         suite.expect(decode(.claude, "PreToolUse", ["tool_name": "AskUserQuestion"])?.state == .waiting
                      && decode(.codex, "PreToolUse", ["tool_name": "functions.request_user_input_async"])?.state == .waiting
                      && decode(.codex, "PostToolUse", ["tool_name": "request_user_input_async"]) == nil
@@ -41,9 +44,9 @@ enum AgentSessionEventDecoderTests {
                      "unsupported events cannot manufacture a session status")
         let data = try! JSONSerialization.data(withJSONObject: ["version": 1, "provider": "cursor",
             "event": ["hook_event_name": "SessionMonitor", "session_id": "acp-session", "status": "working"]])
-        if case .session(let update) = AgentInteractionProtocol.parse(data) {
+        if let update = AgentSessionEventDecoder.packet(data) {
             suite.expect(update.sessionID == "acp-session" && update.provider == .cursor,
-                         "neutral monitor events bypass response-specific provider decoders")
+                         "neutral monitor events preserve provider and session identity")
         } else { suite.expect(false, "monitor event must reach the shared session reducer") }
 
         var info = proc_bsdinfo()

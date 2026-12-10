@@ -65,7 +65,10 @@ enum AgentSessionEventDecoder {
                  "PostToolUse", "PostToolUseFailure", "postToolUse", "postToolUseFailure": state = .working
             case "Stop", "StopFailure", "stop": state = .completed
             case "Interrupt", "abort", "session.cancelled": state = .opened
-            case "SessionEnd", "sessionEnd", "SubagentStop": state = .ended
+            case "SubagentStop":
+                guard let agent, !agent.isEmpty else { return nil }
+                state = .ended
+            case "SessionEnd", "sessionEnd": state = .ended
             default: return nil
             }
         }

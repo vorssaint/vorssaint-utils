@@ -59,9 +59,6 @@ Mac model. Selection logic lives in `TemperatureSensorSelector` and `SystemMonit
 
 ## Validation
 
-When adding a terminal agent, follow the [terminal provider guide](docs/AGENT-INTERACTIONS.md#add-a-terminal-provider)
-for lifecycle events, terminal identity and real-window tests.
-
 Documentation-only changes need a diff and link check. For code changes, run the
 relevant tests; `./build.sh --list-tests` lists suites and
 `./build.sh --test-suite=NAME` selects one. Behavior tests should fail without the

@@ -6,8 +6,8 @@ import SwiftUI
 /// Installation is explicit and independent for every selected provider.
 struct AgentInteractionSettings: View {
     let providers: [AgentProvider]
-    @AppStorage(DefaultsKey.notchAgentsInteractivePrompts) private var enabled = false
-    @AppStorage(DefaultsKey.notchAgentsCodexQuestions) private var sharedCodexSessions = false
+    @AppStorage(DefaultsKey.notchAgentSessionMonitor) private var enabled = false
+    @AppStorage(DefaultsKey.notchAgentSharedCodexSessions) private var sharedCodexSessions = false
     @AppStorage(DefaultsKey.notchAgentsClaudeDesktop) private var claudeDesktop = false
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var interaction = AgentInteractionService.shared

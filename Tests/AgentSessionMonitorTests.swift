@@ -6,13 +6,6 @@ import Foundation
 enum AgentSessionMonitorTests {
     private static let start = Date(timeIntervalSince1970: 1_000)
     private static let origin = AgentPromptOrigin(terminal: "Apple_Terminal", tty: "/dev/ttys008", terminalSession: "")
-    private static let emptyOrigin = AgentPromptOrigin(terminal: "", tty: "", terminalSession: "")
-
-    private static func prompt(_ provider: AgentProvider, _ session: String, monitorSessionID: String? = nil) -> AgentPrompt {
-        AgentPrompt(id: UUID(), sessionID: session, project: "fixture", toolName: "read", message: "",
-            kind: .permission, questions: [], createdAt: start, origin: origin,
-            provider: provider, monitorSessionID: monitorSessionID)
-    }
 
     static func run(_ suite: TestSuite) {
         lifecycle(suite)
@@ -20,6 +13,7 @@ enum AgentSessionMonitorTests {
         claudeRegistration(suite)
         hiddenITermIdentity(suite)
         aliases(suite)
+        processReplacement(suite)
         presence(suite)
         bounds(suite)
     }
@@ -36,28 +30,30 @@ enum AgentSessionMonitorTests {
             && monitor.session(provider: .claude, sessionID: "one")?.status == .working
             && monitor.session(provider: .codex, sessionID: "one")?.project == "database",
             "native IDs remain independent across providers and repeated events update one row")
-        let first = prompt(.claude, "one"), second = prompt(.claude, "one")
-        monitor.syncPrompts([first, first, second], now: start.addingTimeInterval(3))
-        suite.expect(monitor.sessions.first?.provider == .claude && monitor.sessions.first?.pendingCount == 2
-            && monitor.sessions.first?.status == .waiting,
-            "pending sessions sort first and repeated delivery cannot duplicate an inbox count")
-        monitor.apply(AgentSessionUpdate(provider: .claude, sessionID: "one", state: .completed), now: start.addingTimeInterval(4))
-        suite.expect(monitor.session(provider: .claude, sessionID: "one")?.status == .waiting,
-            "a pending request remains visible when another event reports turn completion")
-        monitor.syncPrompts([], now: start.addingTimeInterval(5))
+        let waiting = AgentSessionUpdate(provider: .claude, sessionID: "one", state: .waiting)
+        let inputDate = start.addingTimeInterval(3)
+        monitor.apply(waiting, now: inputDate)
+        monitor.apply(waiting, now: start.addingTimeInterval(4))
+        suite.expect(monitor.sessions.first?.provider == .claude && monitor.sessions.first?.status == .waiting
+            && monitor.sessions.first?.attentionDate == inputDate && monitor.sessions.count == 2,
+            "a repeated waiting event retains one alert and places its session first")
+        monitor.acknowledge(waiting.key)
+        monitor.apply(waiting, now: start.addingTimeInterval(5))
+        suite.expect(monitor.sessions.first?.status == .waiting && monitor.sessions.first?.needsAttention == false,
+            "acknowledging a waiting session silences repeated reports until its state changes")
+        monitor.apply(.init(provider: .claude, sessionID: "one", state: .completed), now: start.addingTimeInterval(5))
         let completed = monitor.session(provider: .claude, sessionID: "one")
         suite.expect(completed?.status == .completed && completed?.title == "Fix authentication"
-            && completed?.origin == origin && completed?.startedAt == start,
-            "finishing a turn keeps its session metadata and return destination after the prompt disappears")
+            && completed?.origin == origin && completed?.startedAt == start && completed?.needsAttention == true,
+            "finishing a waiting turn raises a new alert and preserves its metadata and return destination")
         monitor.apply(AgentSessionUpdate(provider: .claude, sessionID: "one", state: .working), now: start.addingTimeInterval(6))
         suite.expect(monitor.session(provider: .claude, sessionID: "one")?.status == .working
             && monitor.sessions.count == 2,
             "another turn resumes the same session without resetting its opening time")
         monitor.apply(AgentSessionUpdate(provider: .claude, sessionID: "one", state: .ended), now: start.addingTimeInterval(7))
-        monitor.syncPrompts([first], now: start.addingTimeInterval(8))
         suite.expect(monitor.session(provider: .claude, sessionID: "one") == nil
             && monitor.session(provider: .codex, sessionID: "one") != nil,
-            "a confirmed close removes only its provider and an outstanding inbox event cannot resurrect it")
+            "a confirmed close removes only the session belonging to its provider")
         monitor.apply(AgentSessionUpdate(provider: .claude, sessionID: "one", state: .opened), now: start.addingTimeInterval(9))
         suite.expect(monitor.session(provider: .claude, sessionID: "one")?.startedAt == start.addingTimeInterval(9),
             "a subsequent explicit opening can create the session again")
@@ -235,38 +231,61 @@ enum AgentSessionMonitorTests {
         var monitor = AgentSessionMonitor()
         monitor.apply(AgentSessionUpdate(provider: .codex, sessionID: "runtime", state: .working,
             title: "Hook title", project: "repo", origin: origin), now: start)
-        let root = prompt(.codex, "runtime")
-        monitor.syncPrompts([root], now: start)
-        monitor.apply(AgentSessionUpdate(provider: .codex, sessionID: "thread", state: .working,
-            aliases: ["runtime"]), now: start.addingTimeInterval(1))
+        let inputDate = start.addingTimeInterval(1)
+        monitor.apply(.init(provider: .codex, sessionID: "runtime", state: .waiting), now: inputDate)
+        monitor.apply(.init(provider: .codex, sessionID: "thread", state: .waiting,
+            aliases: ["runtime"]), now: start.addingTimeInterval(2))
         let mapped = monitor.session(provider: .codex, sessionID: "thread")
-        suite.expect(monitor.sessions.count == 1 && mapped?.title == "Hook title"
-            && mapped?.pendingCount == 1 && mapped?.origin == origin && mapped?.startedAt == start,
-            "an explicit native alias merges existing hook metadata without losing its pending request")
+        suite.expect(monitor.sessions.count == 1 && mapped?.title == "Hook title" && mapped?.status == .waiting
+            && mapped?.attentionDate == inputDate && mapped?.origin == origin && mapped?.startedAt == start,
+            "an explicit native alias preserves the original session's waiting alert and terminal")
         suite.expect(monitor.resolveKey(provider: .codex, sessionID: "runtime")
             == AgentSessionKey(provider: .codex, sessionID: "thread"),
             "subsequent hook events resolve through the native runtime-to-thread mapping")
-        let child = prompt(.codex, "runtime", monitorSessionID: "child")
-        monitor.apply(AgentSessionUpdate(provider: .codex, sessionID: "child", state: .working), now: start)
-        monitor.syncPrompts([root, child], now: start)
-        suite.expect(monitor.session(provider: .codex, sessionID: "thread")?.promptIDs == [root.id]
-            && monitor.session(provider: .codex, sessionID: "child")?.promptIDs == [child.id],
-            "native request thread IDs separate descendants that share the same runtime session")
-        monitor.apply(AgentSessionUpdate(provider: .codex, sessionID: "other", state: .opened,
+        monitor.apply(.init(provider: .codex, sessionID: "runtime:agent:child", state: .waiting), now: inputDate)
+        monitor.acknowledge(.init(provider: .codex, sessionID: "runtime"))
+        suite.expect(monitor.session(provider: .codex, sessionID: "thread")?.needsAttention == false
+            && monitor.session(provider: .codex, sessionID: "runtime:agent:child")?.needsAttention == true,
+            "acknowledging the root alert via its runtime alias leaves the child's alert active")
+        monitor.apply(.init(provider: .codex, sessionID: "other", state: .opened,
             aliases: ["runtime"]), now: start)
-        suite.expect(monitor.session(provider: .codex, sessionID: "other")?.pendingCount == 0
+        suite.expect(monitor.session(provider: .codex, sessionID: "other")?.canFocus == false
             && monitor.resolveKey(provider: .codex, sessionID: "runtime").sessionID == "thread",
-            "a conflicting alias cannot move another session's approval or terminal identity")
-        monitor.apply(AgentSessionUpdate(provider: .codex, sessionID: "runtime", state: .completed), now: start)
-        monitor.syncPrompts([child], now: start)
+            "a conflicting alias cannot move another session's terminal identity")
+        monitor.apply(.init(provider: .codex, sessionID: "runtime", state: .completed), now: start.addingTimeInterval(3))
         suite.expect(monitor.session(provider: .codex, sessionID: "thread")?.status == .completed
-            && monitor.session(provider: .codex, sessionID: "child")?.status == .waiting,
+            && monitor.session(provider: .codex, sessionID: "runtime:agent:child")?.status == .waiting,
             "a hook's completed root turn cannot change a child's waiting state")
-        monitor.apply(AgentSessionUpdate(provider: .codex, sessionID: "thread", state: .ended), now: start)
-        monitor.syncPrompts([root, child], now: start)
+        monitor.apply(.init(provider: .codex, sessionID: "thread", state: .ended), now: start.addingTimeInterval(4))
         suite.expect(monitor.session(provider: .codex, sessionID: "runtime") == nil
-            && monitor.session(provider: .codex, sessionID: "child")?.pendingCount == 1,
-            "closing a canonical session closes its aliases without touching a sibling request")
+            && monitor.session(provider: .codex, sessionID: "runtime:agent:child")?.needsAttention == true,
+            "closing a canonical session closes its aliases without touching a child's alert")
+    }
+
+    private static func processReplacement(_ suite: TestSuite) {
+        var monitor = AgentSessionMonitor()
+        let session = AgentSessionKey(provider: .cursor, sessionID: "resumed")
+        let client = AgentSessionProcessIdentity(pid: 70, startedAt: 900)
+        let replacement = AgentSessionProcessIdentity(pid: 70, startedAt: 999)
+        let otherTerminal = AgentPromptOrigin(terminal: "Apple_Terminal", tty: "/dev/ttys009", terminalSession: "")
+        func update(_ process: AgentSessionProcessIdentity, origin: AgentPromptOrigin? = nil) {
+            monitor.apply(.init(provider: session.provider, sessionID: session.sessionID, state: .working,
+                                origin: origin, process: process), now: start)
+        }
+        update(client, origin: origin)
+        update(client)
+        suite.expect(monitor.sessions.first?.origin == origin,
+                     "a metadata-only event from the same process keeps its terminal destination")
+        update(replacement)
+        suite.expect(monitor.sessions.count == 1 && monitor.sessions.first?.process == replacement
+            && monitor.sessions.first?.canFocus == false,
+            "a reused PID with a new start time cannot point to its predecessor's terminal")
+        update(replacement, origin: otherTerminal)
+        suite.expect(monitor.sessions.first?.origin == otherTerminal,
+                     "the new client can report its terminal after resuming the conversation")
+        update(.init(pid: 71, startedAt: 999), origin: origin)
+        suite.expect(monitor.sessions.first?.origin == origin,
+                     "a replacement client supplying its destination can be focused immediately")
     }
 
     private static func presence(_ suite: TestSuite) {
@@ -286,8 +305,10 @@ enum AgentSessionMonitorTests {
             now: start.addingTimeInterval(AgentSessionMonitor.staleInterval + 2))
         suite.expect(monitor.session(provider: .copilot, sessionID: "observed")?.presence == .observed,
             "fresh lifecycle activity clears a stale observation")
-        monitor.syncPrompts([prompt(.opencode, "known")], now: start)
-        monitor.prune(now: start.addingTimeInterval(AgentSessionMonitor.staleInterval * 2)) { _ in .unknown }
+        let waitingDate = start.addingTimeInterval(AgentSessionMonitor.staleInterval + 3)
+        monitor.apply(.init(provider: .opencode, sessionID: "known", state: .waiting), now: waitingDate)
+        monitor.apply(.init(provider: .opencode, sessionID: "known", state: .unverified), now: waitingDate)
+        monitor.prune(now: waitingDate.addingTimeInterval(AgentSessionMonitor.staleInterval + 1)) { _ in .unknown }
         suite.expect(monitor.session(provider: .opencode, sessionID: "known")?.presence == .observed,
             "an outstanding request prevents an unverified session being labelled stale")
         monitor.prune(now: start) { _ in .ended }
@@ -314,29 +335,26 @@ enum AgentSessionMonitorTests {
             "bounded metadata preserves usable fields and a known earlier opening time")
 
         monitor.reset()
-        let prompts = (0..<AgentSessionMonitor.maximumSessions).map { prompt(.claude, "session-\($0)") }
-        for request in prompts {
-            monitor.apply(AgentSessionUpdate(provider: .claude, sessionID: request.sessionID, state: .working), now: start)
+        for index in 0..<AgentSessionMonitor.maximumSessions {
+            monitor.apply(.init(provider: .claude, sessionID: "session-\(index)", state: .waiting), now: start)
         }
-        monitor.syncPrompts(prompts, now: start)
-        suite.expect(!monitor.apply(AgentSessionUpdate(provider: .copilot, sessionID: "overflow", state: .opened), now: start)
-            && monitor.sessions.count == AgentSessionMonitor.maximumSessions,
-            "capacity never evicts a session containing an unresolved request")
-        let newcomer = prompt(.copilot, "newcomer")
-        monitor.syncPrompts([newcomer] + prompts, now: start)
-        suite.expect(monitor.sessions.count == AgentSessionMonitor.maximumSessions
-            && monitor.sessions.allSatisfy { $0.pendingCount == 1 && $0.provider == .claude },
-            "reconciliation protects all existing pending rows even when an overflow request arrives first")
-        suite.expect(monitor.apply(AgentSessionUpdate(provider: .claude, sessionID: "canonical", state: .working,
-            aliases: [prompts[0].sessionID]), now: start)
+        let first = AgentSessionKey(provider: .claude, sessionID: "session-0")
+        monitor.acknowledge(first)
+        suite.expect(!monitor.apply(.init(provider: .copilot, sessionID: "overflow", state: .waiting), now: start)
             && monitor.sessions.count == AgentSessionMonitor.maximumSessions
-            && monitor.session(provider: .claude, sessionID: "canonical")?.promptIDs == [prompts[0].id],
-            "a proven alias can rename a full registry's pending row without requiring another slot")
-        monitor.syncPrompts(Array(prompts.dropFirst()), now: start)
-        monitor.apply(AgentSessionUpdate(provider: .copilot, sessionID: "admitted", state: .opened), now: start)
+            && monitor.sessions.allSatisfy { $0.provider == .claude && $0.status == .waiting },
+            "capacity protects sessions waiting for input, including a session whose alert was acknowledged")
+        suite.expect(monitor.apply(.init(provider: .claude, sessionID: "canonical", state: .waiting,
+            aliases: [first.sessionID]), now: start)
+            && monitor.sessions.count == AgentSessionMonitor.maximumSessions
+            && monitor.session(provider: .claude, sessionID: "canonical")?.needsAttention == false,
+            "a proven alias can rename a waiting session at capacity without replaying its alert")
+        monitor.apply(.init(provider: .claude, sessionID: first.sessionID, state: .completed), now: start)
+        monitor.apply(.init(provider: .copilot, sessionID: "admitted", state: .opened), now: start)
         suite.expect(monitor.sessions.count == AgentSessionMonitor.maximumSessions
             && monitor.session(provider: .copilot, sessionID: "admitted") != nil
-            && monitor.sessions.filter { $0.pendingCount == 1 }.count == AgentSessionMonitor.maximumSessions - 1,
-            "new sessions evict only a row whose inbox has become empty")
+            && monitor.session(provider: .claude, sessionID: "canonical") == nil
+            && monitor.sessions.filter { $0.status == .waiting }.count == AgentSessionMonitor.maximumSessions - 1,
+            "a new session can replace the completed session while all waiting sessions remain available")
     }
 }

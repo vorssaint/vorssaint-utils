@@ -997,7 +997,7 @@ final class NotchService: ObservableObject {
     private func agentsContentHeight(width: CGFloat) -> CGFloat? {
         // The session monitor needs room even before any usage log exists.
         // Keep its viewport stable when a response removes the last prompt.
-        if UserDefaults.standard.bool(forKey: DefaultsKey.notchAgentsInteractivePrompts) { return 360 }
+        if UserDefaults.standard.bool(forKey: DefaultsKey.notchAgentSessionMonitor) { return 360 }
         let usage = AgentUsageService.shared.snapshot
         // Added Codex accounts have cards before, or without, any log.
         let accounts = NotchAgentSupport.showsCodexAccounts() ? CodexProfileLimitsService.shared.states.map(\.id) : []
@@ -4853,7 +4853,7 @@ final class NotchService: ObservableObject {
                 .sink { [weak self] event in
                     guard let self else { return }
                     if case .finished = event, self.acceptsUserInteraction,
-                       !UserDefaults.standard.bool(forKey: DefaultsKey.notchAgentsInteractivePrompts) {
+                       !UserDefaults.standard.bool(forKey: DefaultsKey.notchAgentSessionMonitor) {
                         AgentAlertSoundService.shared.play(.completed)
                     }
                     if NotchSupport.routes(.agents) { self.showAgentEvent(event) }

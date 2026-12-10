@@ -46,7 +46,6 @@ enum AgentInteractionPaths {
 /// All connection state is confined to one serial queue. Prompt bodies never
 /// become files, logs, preferences, URLs or notification-center payloads.
 final class AgentInteractionSocket {
-    typealias Receiver = (Data, Connection) -> Void
     private let queue = DispatchQueue(label: "com.vorssaint.agent-interaction")
     private let directory: URL
     private let socketURL: URL
@@ -54,8 +53,7 @@ final class AgentInteractionSocket {
     private var descriptor: Int32 = -1
     private var lockDescriptor: Int32 = -1
     private var connections: [UUID: Connection] = [:]
-    var receive: Receiver?
-    var disconnected: ((UUID) -> Void)?
+    var receive: ((Data) -> Void)?
 
     init(directory: URL = AgentInteractionPaths.directory()) {
         self.directory = directory
@@ -109,7 +107,7 @@ final class AgentInteractionSocket {
     func stop() {
         queue.sync {
             guard listener != nil else { return }
-            for connection in Array(connections.values) { connection.finishOnQueue(AgentInteractionProtocol.fallback) }
+            for connection in Array(connections.values) { connection.acknowledge() }
             listener?.cancel()
             listener = nil
             descriptor = -1
@@ -119,8 +117,7 @@ final class AgentInteractionSocket {
     }
 
     private func acceptConnections() {
-        // Bound one wake-up as well as the total connections, so malformed
-        // clients cannot monopolize the queue and starve explicit responses.
+        // Limit accepts per wake-up so a busy client cannot monopolize the queue.
         for _ in 0..<64 {
             let fd = accept(descriptor, nil, nil)
             guard fd >= 0 else { return }
@@ -136,20 +133,13 @@ final class AgentInteractionSocket {
             _ = setsockopt(fd, SOL_SOCKET, SO_SNDLOWAT, &noSignal, socklen_t(MemoryLayout<Int32>.size))
             let connection = Connection(descriptor: fd, queue: queue)
             connections[connection.id] = connection
-            connection.onFrame = { [weak self, weak connection] data in
-                guard let self, let connection else { return }
-                if let receive = self.receive { receive(data, connection) }
-                else { connection.finishOnQueue(AgentInteractionProtocol.fallback) }
-            }
-            connection.onClose = { [weak self] id in
-                self?.connections.removeValue(forKey: id)
-                self?.disconnected?(id)
-            }
+            connection.onFrame = { [weak self] data in self?.receive?(data) }
+            connection.onClose = { [weak self] id in self?.connections.removeValue(forKey: id) }
             connection.start()
         }
     }
 
-    final class Connection {
+    private final class Connection {
         let id = UUID()
         private let descriptor: Int32
         private let queue: DispatchQueue
@@ -157,10 +147,9 @@ final class AgentInteractionSocket {
         private var writer: DispatchSourceWrite?
         private var timer: DispatchSourceTimer?
         private var buffer = Data()
-        private var delivered = false
         private var finished = false
         private var finishing = false
-        private var outgoing = Data()
+        private static let acknowledgement = AgentInteractionProtocol.fallback + Data([10])
         private var sentBytes = 0
         fileprivate var onFrame: ((Data) -> Void)?
         fileprivate var onClose: ((UUID) -> Void)?
@@ -184,7 +173,7 @@ final class AgentInteractionSocket {
             timer.setEventHandler { [weak self] in
                 guard let self else { return }
                 if self.finishing { self.close() }
-                else { self.finishOnQueue(AgentInteractionProtocol.fallback) }
+                else { self.acknowledge() }
             }
             self.timer = timer
             timer.resume()
@@ -201,38 +190,29 @@ final class AgentInteractionSocket {
                     return
                 }
                 if finishing { close(); return }
-                // One request per connection; extra data cannot replace a
-                // request after the user has seen it.
-                guard !delivered else { finishOnQueue(AgentInteractionProtocol.fallback); return }
                 buffer.append(contentsOf: bytes.prefix(count))
                 guard buffer.count <= AgentInteractionProtocol.maximumBytes + 1 else {
-                    finishOnQueue(AgentInteractionProtocol.fallback); return
+                    acknowledge(); return
                 }
                 if let newline = buffer.firstIndex(of: 10) {
                     guard newline == buffer.index(before: buffer.endIndex) else {
-                        finishOnQueue(AgentInteractionProtocol.fallback); return
+                        acknowledge(); return
                     }
                     let frame = Data(buffer[..<newline])
                     buffer.removeAll(keepingCapacity: false)
-                    delivered = true
-                    deadline(after: AgentInteractionProtocol.responseTimeout)
                     onFrame?(frame)
+                    acknowledge()
                     return
                 }
             }
         }
 
-        func finish(_ response: Data = AgentInteractionProtocol.fallback) {
-            queue.async { [self] in finishOnQueue(response) }
-        }
-
-        fileprivate func finishOnQueue(_ response: Data?) {
+        // Older hooks wait for a JSON reply. An empty object leaves the decision in the agent.
+        fileprivate func acknowledge() {
             guard !finished, !finishing else { return }
-            guard let response else { close(); return }
             finishing = true
             buffer.removeAll(keepingCapacity: false)
             onFrame = nil
-            outgoing = response + Data([10])
             sentBytes = 0
             deadline(after: 2)
             let writer = DispatchSource.makeWriteSource(fileDescriptor: descriptor, queue: queue)
@@ -246,9 +226,9 @@ final class AgentInteractionSocket {
 
         private func write() {
             guard !finished, finishing else { return }
-            while sentBytes < outgoing.count {
-                let count = outgoing.withUnsafeBytes { bytes in
-                    send(descriptor, bytes.baseAddress!.advanced(by: sentBytes), min(1024, bytes.count - sentBytes), 0)
+            while sentBytes < Self.acknowledgement.count {
+                let count = Self.acknowledgement.withUnsafeBytes { bytes in
+                    send(descriptor, bytes.baseAddress!.advanced(by: sentBytes), bytes.count - sentBytes, 0)
                 }
                 if count < 0 && errno == EINTR { continue }
                 if count < 0 && errno == EAGAIN { return }
@@ -266,7 +246,6 @@ final class AgentInteractionSocket {
             shutdown(descriptor, SHUT_RDWR)
             source?.cancel(); source = nil
             buffer.removeAll(keepingCapacity: false)
-            outgoing.removeAll(keepingCapacity: false)
             onFrame = nil
             onClose?(id)
             onClose = nil

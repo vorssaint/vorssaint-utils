@@ -15,35 +15,6 @@ struct AgentInteractionStrings {
     let connectionFailed: String
     let defaultProfileHint: String
     let restartHint: String
-    let permission: String
-    let question: String
-    let notice: String
-    let approve: String
-    let deny: String
-    let send: String
-    let sending: String
-    let nextPage: String
-    let loadingNextPage: String
-    let skipQuestion: String
-    let somethingElse: String
-    let skipQuestionnaire: String
-    let cancelQuestionnaire: String
-    let desktopRetryHere: String
-    let desktopSendInClaude: String
-    let desktopReadInClaude: String
-    let desktopSendFailed: String
-    let desktopSendUnconfirmed: String
-    let answer: String
-    let answerTooLong: String
-    let multiple: String
-    let focus: String
-    let continueInTerminal: String
-    let replyInCodex: String
-    let terminalOnly: String
-    let empty: String
-    let previous: String
-    let next: String
-    let pendingFormat: String
 }
 
 extension FeatureStrings {
@@ -58,22 +29,7 @@ extension FeatureStrings {
             installationFailed: "Could not update the integration. Check that the agent settings are valid and writable, then try again.",
             connectionFailed: "Could not connect to the session monitor.",
             defaultProfileHint: "This connection uses the default Claude Code profile.",
-            restartHint: "Restart agent sessions after installing or removing an integration.",
-            permission: "Permission needed", question: "Your answer is needed", notice: "An agent is waiting",
-            approve: "Approve", deny: "Deny", send: "Send answer",
-            sending: "Sending…", nextPage: "Next", loadingNextPage: "Loading the next question…",
-            skipQuestion: "Skip", somethingElse: "Something else",
-            skipQuestionnaire: "Skip questionnaire", cancelQuestionnaire: "Cancel questionnaire",
-            desktopRetryHere: "This question is still open. You can try again here.",
-            desktopSendInClaude: "Send in Claude and return", desktopReadInClaude: "Load choices in Claude and return",
-            desktopSendFailed: "Claude could not receive your answer. Try sending it again.",
-            desktopSendUnconfirmed: "Check in Claude Desktop whether your answer was sent.", answer: "Your answer",
-            answerTooLong: "This answer is too long. Shorten it or continue in the terminal.",
-            multiple: "Choose one or more options, or add an answer.", focus: "Open terminal",
-            continueInTerminal: "Continue in terminal",
-            replyInCodex: "Reply in Codex.",
-            terminalOnly: "This request needs a reply in the terminal.", empty: "No requests waiting",
-            previous: "Previous request", next: "Next request", pendingFormat: "Request %1$d of %2$d")
+            restartHint: "Restart agent sessions after installing or removing an integration.")
         case .ptBR: return AgentInteractionStrings(
             title: "Monitorar sessões dos agentes",
             setupHint: "Quando uma sessão precisa de atenção, o cartão dela se ilumina na cor do agente. Clique no cartão para abrir a sessão.",
@@ -83,22 +39,7 @@ extension FeatureStrings {
             installationFailed: "Não foi possível atualizar a integração. Confira se os ajustes do agente são válidos e graváveis e tente novamente.",
             connectionFailed: "Não foi possível conectar ao monitor de sessões.",
             defaultProfileHint: "Esta conexão usa o perfil padrão do Claude Code.",
-            restartHint: "Reinicie as sessões do agente após instalar ou remover uma integração.",
-            permission: "Permissão necessária", question: "Sua resposta é necessária", notice: "Um agente está aguardando",
-            approve: "Permitir", deny: "Negar", send: "Enviar resposta",
-            sending: "Enviando…", nextPage: "Avançar", loadingNextPage: "Carregando a próxima pergunta…",
-            skipQuestion: "Pular", somethingElse: "Outra resposta",
-            skipQuestionnaire: "Pular questionário", cancelQuestionnaire: "Cancelar questionário",
-            desktopRetryHere: "A pergunta continua aberta. Você pode tentar de novo aqui.",
-            desktopSendInClaude: "Enviar no Claude e voltar", desktopReadInClaude: "Ver opções no Claude e voltar",
-            desktopSendFailed: "Falha ao enviar. Tente enviar a resposta novamente.",
-            desktopSendUnconfirmed: "Confira no Claude Desktop se a resposta foi enviada.", answer: "Sua resposta",
-            answerTooLong: "Esta resposta é longa demais. Encurte-a ou continue no terminal.",
-            multiple: "Escolha uma ou mais opções ou acrescente uma resposta.", focus: "Abrir terminal",
-            continueInTerminal: "Continuar no terminal",
-            replyInCodex: "Responda no Codex.",
-            terminalOnly: "Este pedido precisa de uma resposta no terminal.", empty: "Nenhum pedido pendente",
-            previous: "Pedido anterior", next: "Próximo pedido", pendingFormat: "Pedido %1$d de %2$d")
+            restartHint: "Reinicie as sessões do agente após instalar ou remover uma integração.")
         case .es: return AgentInteractionStrings(
             title: "Seguir las sesiones de los agentes",
             setupHint: "Cuando una sesión requiere tu atención, su tarjeta se ilumina con el color del agente. Haz clic en la tarjeta para abrir la sesión.",
@@ -108,22 +49,7 @@ extension FeatureStrings {
             installationFailed: "No se pudo actualizar la integración. Comprueba que los ajustes del agente sean válidos y modificables.",
             connectionFailed: "No se pudo conectar con el monitor de sesiones.",
             defaultProfileHint: "Esta conexión utiliza el perfil predeterminado de Claude Code.",
-            restartHint: "Reinicia las sesiones del agente después de instalar o eliminar una integración.",
-            permission: "Se necesita permiso", question: "Se necesita tu respuesta", notice: "Un agente está esperando",
-            approve: "Permitir", deny: "Denegar", send: "Enviar respuesta",
-            sending: "Enviando…", nextPage: "Siguiente", loadingNextPage: "Cargando la siguiente pregunta…",
-            skipQuestion: "Omitir", somethingElse: "Otra respuesta",
-            skipQuestionnaire: "Omitir cuestionario", cancelQuestionnaire: "Cancelar cuestionario",
-            desktopRetryHere: "La pregunta sigue abierta. Puedes volver a intentarlo aquí.",
-            desktopSendInClaude: "Enviar en Claude y volver", desktopReadInClaude: "Ver opciones en Claude y volver",
-            desktopSendFailed: "No se pudo enviar la respuesta. Inténtalo de nuevo.",
-            desktopSendUnconfirmed: "Comprueba en Claude Desktop si se envió la respuesta.", answer: "Tu respuesta",
-            answerTooLong: "Esta respuesta es demasiado larga. Acórtala o continúa en el terminal.",
-            multiple: "Elige una o varias opciones, o añade una respuesta.", focus: "Abrir terminal",
-            continueInTerminal: "Continuar en el terminal",
-            replyInCodex: "Responde en Codex.",
-            terminalOnly: "Esta solicitud necesita una respuesta en el terminal.", empty: "No hay solicitudes pendientes",
-            previous: "Solicitud anterior", next: "Siguiente solicitud", pendingFormat: "Solicitud %1$d de %2$d")
+            restartHint: "Reinicia las sesiones del agente después de instalar o eliminar una integración.")
         case .sk: return AgentInteractionStrings(
             title: "Sledovať relácie agentov",
             setupHint: "Keď relácia vyžaduje vašu pozornosť, jej karta sa rozsvieti farbou agenta. Kliknutím na kartu otvoríte reláciu.",
@@ -133,22 +59,7 @@ extension FeatureStrings {
             installationFailed: "Integráciu sa nepodarilo aktualizovať. Skontrolujte, či sú nastavenia agenta platné a zapisovateľné.",
             connectionFailed: "Nepodarilo sa pripojiť k monitoru relácií.",
             defaultProfileHint: "Toto pripojenie používa predvolený profil Claude Code.",
-            restartHint: "Po inštalácii alebo odstránení integrácie reštartujte relácie agenta.",
-            permission: "Vyžaduje sa povolenie", question: "Čaká sa na vašu odpoveď", notice: "Agent čaká",
-            approve: "Povoliť", deny: "Zamietnuť", send: "Odoslať odpoveď",
-            sending: "Odosiela sa…", nextPage: "Ďalej", loadingNextPage: "Načítava sa ďalšia otázka…",
-            skipQuestion: "Preskočiť", somethingElse: "Iná odpoveď",
-            skipQuestionnaire: "Preskočiť dotazník", cancelQuestionnaire: "Zrušiť dotazník",
-            desktopRetryHere: "Otázka je stále otvorená. Môžete to tu skúsiť znova.",
-            desktopSendInClaude: "Odoslať v Claude a vrátiť sa", desktopReadInClaude: "Zobraziť možnosti v Claude a vrátiť sa",
-            desktopSendFailed: "Odoslanie zlyhalo. Skúste odpoveď odoslať znova.",
-            desktopSendUnconfirmed: "Skontrolujte v Claude Desktop, či sa odpoveď odoslala.", answer: "Vaša odpoveď",
-            answerTooLong: "Odpoveď je príliš dlhá. Skráťte ju alebo pokračujte v termináli.",
-            multiple: "Vyberte jednu alebo viac možností alebo pridajte odpoveď.", focus: "Otvoriť terminál",
-            continueInTerminal: "Pokračovať v termináli",
-            replyInCodex: "Odpovedzte v aplikácii Codex.",
-            terminalOnly: "Na túto žiadosť treba odpovedať v termináli.", empty: "Žiadne čakajúce žiadosti",
-            previous: "Predchádzajúca žiadosť", next: "Ďalšia žiadosť", pendingFormat: "Žiadosť %1$d z %2$d")
+            restartHint: "Po inštalácii alebo odstránení integrácie reštartujte relácie agenta.")
         case .de: return AgentInteractionStrings(
             title: "Agentensitzungen verfolgen",
             setupHint: "Wenn eine Sitzung deine Aufmerksamkeit benötigt, leuchtet ihre Karte in der Farbe des Agenten. Klicke auf die Karte, um die Sitzung zu öffnen.",
@@ -158,22 +69,7 @@ extension FeatureStrings {
             installationFailed: "Die Integration konnte nicht aktualisiert werden. Prüfe, ob die Agenteneinstellungen gültig und beschreibbar sind.",
             connectionFailed: "Die Verbindung zur Sitzungsüberwachung ist fehlgeschlagen.",
             defaultProfileHint: "Diese Verbindung verwendet das Standardprofil von Claude Code.",
-            restartHint: "Starte Agentensitzungen nach dem Installieren oder Entfernen einer Integration neu.",
-            permission: "Berechtigung erforderlich", question: "Deine Antwort wird benötigt", notice: "Ein Agent wartet",
-            approve: "Erlauben", deny: "Ablehnen", send: "Antwort senden",
-            sending: "Wird gesendet…", nextPage: "Weiter", loadingNextPage: "Nächste Frage wird geladen…",
-            skipQuestion: "Überspringen", somethingElse: "Etwas anderes",
-            skipQuestionnaire: "Fragebogen überspringen", cancelQuestionnaire: "Fragebogen abbrechen",
-            desktopRetryHere: "Die Frage ist noch offen. Du kannst es hier erneut versuchen.",
-            desktopSendInClaude: "In Claude senden und zurückkehren", desktopReadInClaude: "Optionen in Claude laden und zurückkehren",
-            desktopSendFailed: "Das Senden ist fehlgeschlagen. Versuche es erneut.",
-            desktopSendUnconfirmed: "Prüfe in Claude Desktop, ob deine Antwort gesendet wurde.", answer: "Deine Antwort",
-            answerTooLong: "Diese Antwort ist zu lang. Kürze sie oder fahre im Terminal fort.",
-            multiple: "Wähle eine oder mehrere Optionen oder füge eine Antwort hinzu.", focus: "Terminal öffnen",
-            continueInTerminal: "Im Terminal fortfahren",
-            replyInCodex: "Antworte in Codex.",
-            terminalOnly: "Diese Anfrage muss im Terminal beantwortet werden.", empty: "Keine offenen Anfragen",
-            previous: "Vorherige Anfrage", next: "Nächste Anfrage", pendingFormat: "Anfrage %1$d von %2$d")
+            restartHint: "Starte Agentensitzungen nach dem Installieren oder Entfernen einer Integration neu.")
         case .fr: return AgentInteractionStrings(
             title: "Suivre les sessions des agents",
             setupHint: "Quand une session demande votre attention, sa carte s’éclaire dans la couleur de l’agent. Cliquez sur la carte pour ouvrir la session.",
@@ -183,22 +79,7 @@ extension FeatureStrings {
             installationFailed: "Impossible de mettre à jour l’intégration. Vérifiez que les réglages de l’agent sont valides et modifiables.",
             connectionFailed: "Impossible de se connecter au suivi des sessions.",
             defaultProfileHint: "Cette connexion utilise le profil Claude Code par défaut.",
-            restartHint: "Redémarrez les sessions de l’agent après l’installation ou le retrait d’une intégration.",
-            permission: "Autorisation demandée", question: "Votre réponse est attendue", notice: "Un agent attend",
-            approve: "Autoriser", deny: "Refuser", send: "Envoyer la réponse",
-            sending: "Envoi…", nextPage: "Suivant", loadingNextPage: "Chargement de la question suivante…",
-            skipQuestion: "Passer", somethingElse: "Autre chose",
-            skipQuestionnaire: "Passer le questionnaire", cancelQuestionnaire: "Annuler le questionnaire",
-            desktopRetryHere: "La question est toujours ouverte. Tu peux réessayer ici.",
-            desktopSendInClaude: "Envoyer via Claude et revenir", desktopReadInClaude: "Charger les choix dans Claude et revenir",
-            desktopSendFailed: "L’envoi a échoué. Tu peux réessayer.",
-            desktopSendUnconfirmed: "Vérifie dans Claude Desktop si ta réponse a été envoyée.", answer: "Votre réponse",
-            answerTooLong: "Cette réponse est trop longue. Raccourcissez-la ou continuez dans le terminal.",
-            multiple: "Choisissez une ou plusieurs options, ou ajoutez une réponse.", focus: "Ouvrir le terminal",
-            continueInTerminal: "Continuer dans le terminal",
-            replyInCodex: "Réponds dans Codex.",
-            terminalOnly: "Cette demande nécessite une réponse dans le terminal.", empty: "Aucune demande en attente",
-            previous: "Demande précédente", next: "Demande suivante", pendingFormat: "Demande %1$d sur %2$d")
+            restartHint: "Redémarrez les sessions de l’agent après l’installation ou le retrait d’une intégration.")
         case .it: return AgentInteractionStrings(
             title: "Monitora le sessioni degli agenti",
             setupHint: "Quando una sessione richiede la tua attenzione, la sua scheda si illumina con il colore dell’agente. Fai clic sulla scheda per aprire la sessione.",
@@ -208,22 +89,7 @@ extension FeatureStrings {
             installationFailed: "Impossibile aggiornare l’integrazione. Verifica che le impostazioni dell’agente siano valide e modificabili.",
             connectionFailed: "Impossibile connettersi al monitor delle sessioni.",
             defaultProfileHint: "Questa connessione usa il profilo predefinito di Claude Code.",
-            restartHint: "Riavvia le sessioni dell’agente dopo aver installato o rimosso un’integrazione.",
-            permission: "Autorizzazione richiesta", question: "È richiesta una risposta", notice: "Un agente è in attesa",
-            approve: "Consenti", deny: "Nega", send: "Invia risposta",
-            sending: "Invio…", nextPage: "Avanti", loadingNextPage: "Caricamento della prossima domanda…",
-            skipQuestion: "Salta", somethingElse: "Altro",
-            skipQuestionnaire: "Salta il questionario", cancelQuestionnaire: "Annulla il questionario",
-            desktopRetryHere: "La domanda è ancora aperta. Puoi riprovare qui.",
-            desktopSendInClaude: "Invia in Claude e torna qui", desktopReadInClaude: "Carica le opzioni in Claude e torna qui",
-            desktopSendFailed: "Invio non riuscito. Prova a inviare di nuovo la risposta.",
-            desktopSendUnconfirmed: "Verifica in Claude Desktop se la risposta è stata inviata.", answer: "La tua risposta",
-            answerTooLong: "Questa risposta è troppo lunga. Accorciala o continua nel terminale.",
-            multiple: "Scegli una o più opzioni oppure aggiungi una risposta.", focus: "Apri terminale",
-            continueInTerminal: "Continua nel terminale",
-            replyInCodex: "Rispondi in Codex.",
-            terminalOnly: "Questa richiesta richiede una risposta nel terminale.", empty: "Nessuna richiesta in attesa",
-            previous: "Richiesta precedente", next: "Richiesta successiva", pendingFormat: "Richiesta %1$d di %2$d")
+            restartHint: "Riavvia le sessioni dell’agente dopo aver installato o rimosso un’integrazione.")
         case .ja: return AgentInteractionStrings(
             title: "エージェントのセッションを監視",
             setupHint: "確認が必要なセッションのカードは、エージェントの色で光ります。カードをクリックするとセッションが開きます。",
@@ -233,22 +99,7 @@ extension FeatureStrings {
             installationFailed: "連携を更新できませんでした。エージェントの設定が有効で書き込み可能か確認してください。",
             connectionFailed: "セッションモニタに接続できませんでした。",
             defaultProfileHint: "この接続は Claude Code のデフォルトプロファイルを使用します。",
-            restartHint: "連携のインストールまたは削除後にエージェントのセッションを再起動してください。",
-            permission: "許可が必要です", question: "回答をお待ちしています", notice: "エージェントが待機中",
-            approve: "許可", deny: "拒否", send: "回答を送信",
-            sending: "送信中…", nextPage: "次へ", loadingNextPage: "次の質問を読み込み中…",
-            skipQuestion: "スキップ", somethingElse: "その他",
-            skipQuestionnaire: "質問票をスキップ", cancelQuestionnaire: "質問票をキャンセル",
-            desktopRetryHere: "質問はまだ開いています。ここで再試行できます。",
-            desktopSendInClaude: "Claude で送信して戻る", desktopReadInClaude: "Claude で選択肢を読み込んで戻る",
-            desktopSendFailed: "回答を送信できませんでした。もう一度送信してください。",
-            desktopSendUnconfirmed: "回答が送信されたかどうか、Claude Desktop で確認してください。", answer: "回答を入力",
-            answerTooLong: "回答が長すぎます。短くするか、ターミナルで続行してください。",
-            multiple: "1 つ以上の選択肢を選ぶか、回答を追加してください。", focus: "ターミナルを開く",
-            continueInTerminal: "ターミナルで続行",
-            replyInCodex: "Codex で回答してください。",
-            terminalOnly: "このリクエストにはターミナルで回答する必要があります。", empty: "待機中のリクエストはありません",
-            previous: "前のリクエスト", next: "次のリクエスト", pendingFormat: "リクエスト %1$d / %2$d")
+            restartHint: "連携のインストールまたは削除後にエージェントのセッションを再起動してください。")
         case .ko: return AgentInteractionStrings(
             title: "에이전트 세션 모니터링",
             setupHint: "확인이 필요한 세션의 카드는 에이전트 색상으로 빛납니다. 카드를 클릭하면 세션이 열립니다.",
@@ -258,22 +109,7 @@ extension FeatureStrings {
             installationFailed: "연동을 업데이트할 수 없습니다. 에이전트 설정이 유효하고 쓰기 가능한지 확인하세요.",
             connectionFailed: "세션 모니터에 연결할 수 없습니다.",
             defaultProfileHint: "이 연결은 Claude Code의 기본 프로필을 사용합니다.",
-            restartHint: "연동을 설치하거나 제거한 후 에이전트 세션을 다시 시작하세요.",
-            permission: "권한이 필요합니다", question: "응답이 필요합니다", notice: "에이전트가 대기 중입니다",
-            approve: "허용", deny: "거부", send: "응답 보내기",
-            sending: "보내는 중…", nextPage: "다음", loadingNextPage: "다음 질문을 불러오는 중…",
-            skipQuestion: "건너뛰기", somethingElse: "다른 답변",
-            skipQuestionnaire: "설문 건너뛰기", cancelQuestionnaire: "설문 취소",
-            desktopRetryHere: "질문이 아직 열려 있습니다. 여기서 다시 시도할 수 있습니다.",
-            desktopSendInClaude: "Claude에서 보내고 돌아오기", desktopReadInClaude: "Claude에서 선택지를 불러오고 돌아오기",
-            desktopSendFailed: "답변을 보내지 못했습니다. 다시 보내세요.",
-            desktopSendUnconfirmed: "Claude Desktop에서 답변이 전송되었는지 확인하세요.", answer: "응답 입력",
-            answerTooLong: "응답이 너무 깁니다. 줄이거나 터미널에서 계속하세요.",
-            multiple: "하나 이상의 옵션을 선택하거나 응답을 추가하세요.", focus: "터미널 열기",
-            continueInTerminal: "터미널에서 계속",
-            replyInCodex: "Codex에서 답변하세요.",
-            terminalOnly: "이 요청은 터미널에서 응답해야 합니다.", empty: "대기 중인 요청 없음",
-            previous: "이전 요청", next: "다음 요청", pendingFormat: "요청 %1$d / %2$d")
+            restartHint: "연동을 설치하거나 제거한 후 에이전트 세션을 다시 시작하세요.")
         case .zhHans: return AgentInteractionStrings(
             title: "监控智能体会话",
             setupHint: "会话需要关注时，会话卡片会以对应智能体的颜色发光。点击卡片即可打开会话。",
@@ -283,22 +119,7 @@ extension FeatureStrings {
             installationFailed: "无法更新集成。请检查代理设置是否有效且可写入。",
             connectionFailed: "无法连接会话监视器。",
             defaultProfileHint: "此连接使用 Claude Code 的默认配置。",
-            restartHint: "安装或移除集成后，请重新启动代理会话。",
-            permission: "需要权限", question: "等待您的回复", notice: "代理正在等待",
-            approve: "允许", deny: "拒绝", send: "发送回复",
-            sending: "正在发送…", nextPage: "下一步", loadingNextPage: "正在加载下一题…",
-            skipQuestion: "跳过", somethingElse: "其他回答",
-            skipQuestionnaire: "跳过问卷", cancelQuestionnaire: "取消问卷",
-            desktopRetryHere: "问题仍然有效。你可以在这里重试。",
-            desktopSendInClaude: "在 Claude 中发送并返回", desktopReadInClaude: "在 Claude 中加载选项并返回",
-            desktopSendFailed: "发送失败，请重新发送回答。",
-            desktopSendUnconfirmed: "请在 Claude Desktop 中确认回答是否已发送。", answer: "您的回复",
-            answerTooLong: "回复过长。请缩短回复或在终端中继续。",
-            multiple: "选择一个或多个选项，或添加回复。", focus: "打开终端",
-            continueInTerminal: "在终端中继续",
-            replyInCodex: "请在 Codex 中回答。",
-            terminalOnly: "此请求需要在终端中回复。", empty: "没有待处理的请求",
-            previous: "上一个请求", next: "下一个请求", pendingFormat: "请求 %1$d / %2$d")
+            restartHint: "安装或移除集成后，请重新启动代理会话。")
         case .tr: return AgentInteractionStrings(
             title: "Ajan oturumlarını izle",
             setupHint: "Bir oturum ilgini beklediğinde kartı ajanın renginde parlar. Oturumu açmak için karta tıkla.",
@@ -308,22 +129,7 @@ extension FeatureStrings {
             installationFailed: "Entegrasyon güncellenemedi. Ajan ayarlarının geçerli ve yazılabilir olduğunu kontrol edin.",
             connectionFailed: "Oturum izleyicisine bağlanılamadı.",
             defaultProfileHint: "Bu bağlantı, varsayılan Claude Code profilini kullanır.",
-            restartHint: "Entegrasyon yükledikten veya kaldırdıktan sonra ajan oturumlarını yeniden başlatın.",
-            permission: "İzin gerekiyor", question: "Yanıtınız bekleniyor", notice: "Bir ajan bekliyor",
-            approve: "İzin ver", deny: "Reddet", send: "Yanıtı gönder",
-            sending: "Gönderiliyor…", nextPage: "İleri", loadingNextPage: "Sonraki soru yükleniyor…",
-            skipQuestion: "Atla", somethingElse: "Başka bir yanıt",
-            skipQuestionnaire: "Anketi atla", cancelQuestionnaire: "Anketi iptal et",
-            desktopRetryHere: "Soru hâlâ açık. Buradan yeniden deneyebilirsin.",
-            desktopSendInClaude: "Claude’da gönder ve geri dön", desktopReadInClaude: "Claude’da seçenekleri yükle ve geri dön",
-            desktopSendFailed: "Yanıt gönderilemedi. Tekrar göndermeyi deneyin.",
-            desktopSendUnconfirmed: "Yanıtın gönderilip gönderilmediğini Claude Desktop’ta kontrol edin.", answer: "Yanıtınız",
-            answerTooLong: "Bu yanıt çok uzun. Kısaltın veya terminalde devam edin.",
-            multiple: "Bir veya daha fazla seçenek seçin ya da bir yanıt ekleyin.", focus: "Terminali aç",
-            continueInTerminal: "Terminalde devam et",
-            replyInCodex: "Codex’te yanıtla.",
-            terminalOnly: "Bu isteği terminalde yanıtlamanız gerekiyor.", empty: "Bekleyen istek yok",
-            previous: "Önceki istek", next: "Sonraki istek", pendingFormat: "İstek %1$d / %2$d")
+            restartHint: "Entegrasyon yükledikten veya kaldırdıktan sonra ajan oturumlarını yeniden başlatın.")
         case .ru: return AgentInteractionStrings(
             title: "Отслеживать сеансы агентов",
             setupHint: "Когда сеанс требует внимания, его карточка подсвечивается цветом агента. Нажмите на карточку, чтобы открыть сеанс.",
@@ -333,22 +139,7 @@ extension FeatureStrings {
             installationFailed: "Не удалось обновить интеграцию. Проверьте, что настройки агента корректны и доступны для записи.",
             connectionFailed: "Не удалось подключиться к монитору сеансов.",
             defaultProfileHint: "Это подключение использует профиль Claude Code по умолчанию.",
-            restartHint: "Перезапустите сеансы агента после установки или удаления интеграции.",
-            permission: "Требуется разрешение", question: "Ожидается ваш ответ", notice: "Агент ожидает",
-            approve: "Разрешить", deny: "Отклонить", send: "Отправить ответ",
-            sending: "Отправка…", nextPage: "Далее", loadingNextPage: "Загрузка следующего вопроса…",
-            skipQuestion: "Пропустить", somethingElse: "Другой ответ",
-            skipQuestionnaire: "Пропустить анкету", cancelQuestionnaire: "Отменить анкету",
-            desktopRetryHere: "Вопрос всё ещё открыт. Можно повторить попытку здесь.",
-            desktopSendInClaude: "Отправить в Claude и вернуться", desktopReadInClaude: "Загрузить варианты в Claude и вернуться",
-            desktopSendFailed: "Не удалось отправить ответ. Попробуйте ещё раз.",
-            desktopSendUnconfirmed: "Проверьте в Claude Desktop, отправлен ли ваш ответ.", answer: "Ваш ответ",
-            answerTooLong: "Ответ слишком длинный. Сократите его или продолжите в терминале.",
-            multiple: "Выберите один или несколько вариантов либо добавьте ответ.", focus: "Открыть терминал",
-            continueInTerminal: "Продолжить в терминале",
-            replyInCodex: "Ответьте в Codex.",
-            terminalOnly: "На этот запрос нужно ответить в терминале.", empty: "Нет ожидающих запросов",
-            previous: "Предыдущий запрос", next: "Следующий запрос", pendingFormat: "Запрос %1$d из %2$d")
+            restartHint: "Перезапустите сеансы агента после установки или удаления интеграции.")
         case .uk: return AgentInteractionStrings(
             title: "Відстежувати сеанси агентів",
             setupHint: "Коли сеанс потребує уваги, його картка підсвічується кольором агента. Натисніть на картку, щоб відкрити сеанс.",
@@ -358,22 +149,7 @@ extension FeatureStrings {
             installationFailed: "Не вдалося оновити інтеграцію. Перевірте правильність і доступність налаштувань агента для запису.",
             connectionFailed: "Не вдалося під’єднатися до монітора сеансів.",
             defaultProfileHint: "Це підключення використовує типовий профіль Claude Code.",
-            restartHint: "Перезапустіть сеанси агента після встановлення або видалення інтеграції.",
-            permission: "Потрібен дозвіл", question: "Очікується ваша відповідь", notice: "Агент очікує",
-            approve: "Дозволити", deny: "Відхилити", send: "Надіслати відповідь",
-            sending: "Надсилання…", nextPage: "Далі", loadingNextPage: "Завантаження наступного запитання…",
-            skipQuestion: "Пропустити", somethingElse: "Інша відповідь",
-            skipQuestionnaire: "Пропустити анкету", cancelQuestionnaire: "Скасувати анкету",
-            desktopRetryHere: "Питання досі відкрите. Можна спробувати ще раз тут.",
-            desktopSendInClaude: "Надіслати в Claude й повернутися", desktopReadInClaude: "Завантажити варіанти в Claude й повернутися",
-            desktopSendFailed: "Не вдалося надіслати відповідь. Спробуйте ще раз.",
-            desktopSendUnconfirmed: "Перевірте в Claude Desktop, чи надіслано вашу відповідь.", answer: "Ваша відповідь",
-            answerTooLong: "Відповідь задовга. Скоротіть її або продовжте в терміналі.",
-            multiple: "Виберіть один чи кілька варіантів або додайте відповідь.", focus: "Відкрити термінал",
-            continueInTerminal: "Продовжити в терміналі",
-            replyInCodex: "Дайте відповідь у Codex.",
-            terminalOnly: "На цей запит потрібно відповісти в терміналі.", empty: "Немає запитів в очікуванні",
-            previous: "Попередній запит", next: "Наступний запит", pendingFormat: "Запит %1$d із %2$d")
+            restartHint: "Перезапустіть сеанси агента після встановлення або видалення інтеграції.")
         case .zhTW: return AgentInteractionStrings(
             title: "監看代理程式工作階段",
             setupHint: "工作階段需要留意時，卡片會以代理程式的顏色發光。點按卡片即可開啟工作階段。",
@@ -383,22 +159,7 @@ extension FeatureStrings {
             installationFailed: "無法更新整合。請檢查代理程式設定是否有效且可寫入。",
             connectionFailed: "無法連接工作階段監視器。",
             defaultProfileHint: "此連線使用 Claude Code 的預設設定檔。",
-            restartHint: "安裝或移除整合後，請重新啟動代理程式工作階段。",
-            permission: "需要權限", question: "等待您的回覆", notice: "代理程式正在等候",
-            approve: "允許", deny: "拒絕", send: "傳送回覆",
-            sending: "正在傳送…", nextPage: "下一步", loadingNextPage: "正在載入下一題…",
-            skipQuestion: "略過", somethingElse: "其他回答",
-            skipQuestionnaire: "略過問卷", cancelQuestionnaire: "取消問卷",
-            desktopRetryHere: "問題仍開啟。你可以在這裡重試。",
-            desktopSendInClaude: "在 Claude 中送出並返回", desktopReadInClaude: "在 Claude 中載入選項並返回",
-            desktopSendFailed: "傳送失敗，請重新傳送回答。",
-            desktopSendUnconfirmed: "請到 Claude Desktop 確認回答是否已傳送。", answer: "您的回覆",
-            answerTooLong: "回覆過長。請縮短回覆或在終端機中繼續。",
-            multiple: "選取一或多個選項，或新增回覆。", focus: "開啟終端機",
-            continueInTerminal: "在終端機中繼續",
-            replyInCodex: "請在 Codex 中回答。",
-            terminalOnly: "此要求需要在終端機中回覆。", empty: "沒有待處理的要求",
-            previous: "上一個要求", next: "下一個要求", pendingFormat: "要求 %1$d / %2$d")
+            restartHint: "安裝或移除整合後，請重新啟動代理程式工作階段。")
         case .zhHK: return AgentInteractionStrings(
             title: "監察代理程式工作階段",
             setupHint: "工作階段需要留意時，卡片會以代理程式的顏色發光。按一下卡片即可開啟工作階段。",
@@ -408,22 +169,7 @@ extension FeatureStrings {
             installationFailed: "無法更新整合。請檢查代理程式設定是否有效及可寫入。",
             connectionFailed: "無法連接工作階段監察器。",
             defaultProfileHint: "此連線使用 Claude Code 的預設設定檔。",
-            restartHint: "安裝或移除整合後，請重新啟動代理程式工作階段。",
-            permission: "需要權限", question: "等候你的回覆", notice: "代理程式正在等候",
-            approve: "允許", deny: "拒絕", send: "傳送回覆",
-            sending: "正在傳送…", nextPage: "下一步", loadingNextPage: "正在載入下一題…",
-            skipQuestion: "略過", somethingElse: "其他答案",
-            skipQuestionnaire: "略過問卷", cancelQuestionnaire: "取消問卷",
-            desktopRetryHere: "問題仍然開放。你可以在這裡再試一次。",
-            desktopSendInClaude: "在 Claude 中傳送並返回", desktopReadInClaude: "在 Claude 中載入選項並返回",
-            desktopSendFailed: "傳送失敗，請重新傳送答案。",
-            desktopSendUnconfirmed: "請在 Claude Desktop 確認答案是否已傳送。", answer: "你的回覆",
-            answerTooLong: "回覆太長。請縮短回覆或在終端機中繼續。",
-            multiple: "選取一個或多個選項，或加入回覆。", focus: "開啟終端機",
-            continueInTerminal: "在終端機中繼續",
-            replyInCodex: "請在 Codex 中回答。",
-            terminalOnly: "此要求需要在終端機中回覆。", empty: "沒有待處理的要求",
-            previous: "上一個要求", next: "下一個要求", pendingFormat: "要求 %1$d / %2$d")
+            restartHint: "安裝或移除整合後，請重新啟動代理程式工作階段。")
         }
     }
 }

@@ -2040,7 +2040,6 @@ def main():
           + declaration(notch, "    private func installEventMonitors()").replace("private func", "func", 1)
           + declaration(notch, "    private func clickedElsewhere()").replace("private func", "func", 1)
           + "}\n}\n")
-    (OUTPUT / "NotchAgentPromptPresentation.swift").unlink(missing_ok=True)
     write("NotchCommandBarHeight.swift", "import Foundation\nextension NotchCommandBarHeightTests {\nfinal class Service: State {\n"
           + declaration(notch, "    fileprivate func commandBarDidClose()").replace("fileprivate func", "func", 1)
           + declaration(notch, "    func updateCommandBarHeight(")

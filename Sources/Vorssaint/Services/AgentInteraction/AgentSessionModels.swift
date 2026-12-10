@@ -54,8 +54,7 @@ struct AgentSessionUpdate {
     var key: AgentSessionKey { AgentSessionKey(provider: provider, sessionID: sessionID) }
 }
 
-/// Memory-only metadata. Keeping completed/idle rows allows returning to a
-/// session after its last request has disappeared from the approval inbox.
+/// Memory-only metadata. A completed session stays available for the next turn.
 struct AgentSessionSnapshot: Equatable, Identifiable {
     let key: AgentSessionKey
     var title: String
@@ -74,7 +73,6 @@ struct AgentSessionSnapshot: Equatable, Identifiable {
     var lastConfirmedPhase: AgentSessionStatus = .unknown
     /// While the usage reader is the sole source, identifies its most recent turn.
     var logTurnStart: Date? = nil
-    var promptIDs: [UUID] = []
 
     var id: AgentSessionKey { key }
     var provider: AgentProvider { key.provider }
@@ -83,7 +81,6 @@ struct AgentSessionSnapshot: Equatable, Identifiable {
         if !title.isEmpty { return title }
         return project.isEmpty ? provider.displayName : project
     }
-    var pendingCount: Int { promptIDs.count }
-    var status: AgentSessionStatus { pendingCount > 0 ? .waiting : phase }
+    var status: AgentSessionStatus { phase }
     var canFocus: Bool { origin.canFocus }
 }

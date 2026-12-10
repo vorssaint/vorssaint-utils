@@ -4,9 +4,10 @@
 """Run the compiled hook against private synthetic Unix sockets, never an agent.
 
 Usage: python3 Tests/AgentHookClientTests.py /path/to/vorssaint-agent-hook
-The caller builds the standalone helper; this suite needs only Python's stdlib.
+The caller builds the standalone helper. Named client fixtures use the macOS C compiler.
 """
 
+import fcntl
 import json
 import os
 import pathlib
@@ -14,6 +15,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import termios
 import threading
 import unittest
 
@@ -31,12 +33,17 @@ class AgentHookClientTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
-    def invoke(self, provider, body, *, event=None, environment=None, fragmented=False):
+    def invoke(self, provider, body, *, event=None, environment=None, fragmented=False, terminal=None):
         args = [self.binary, "--socket", str(self.endpoint)]
         if provider is not None:
             args += ["--provider", provider]
         if event is not None:
             args += ["--event", event]
+        inherited = ()
+        if terminal:
+            slave, mode = terminal
+            inherited = (slave,)
+            args = [sys.executable, __file__, "--fixture-terminal", str(slave), mode, *args]
         env = {**os.environ, "TERM_PROGRAM": "", "ITERM_SESSION_ID": "", "TERM_SESSION_ID": ""}
         env.pop("VORSSAINT_CURSOR_ACP", None)
         env.update(environment or {})
@@ -44,7 +51,7 @@ class AgentHookClientTests(unittest.TestCase):
         # A separate session and piped stdio model a hook launched by a daemon:
         # no caller's controlling terminal can accidentally make focus look valid.
         with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, env=env, start_new_session=True) as process:
+                              stderr=subprocess.PIPE, env=env, start_new_session=True, pass_fds=inherited) as process:
             try:
                 if fragmented:
                     for offset in range(0, len(source), 1031):
@@ -63,7 +70,7 @@ class AgentHookClientTests(unittest.TestCase):
         return process.returncode, output
 
     def exchange(self, provider, body, response, *, event=None, environment=None,
-                 fragmented=False, expect_connection=True, private_directory=True):
+                 fragmented=False, expect_connection=True, private_directory=True, terminal=None):
         packets, errors = [], []
         wire = response if isinstance(response, bytes) else json.dumps(response, ensure_ascii=False).encode() + b"\n"
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
@@ -105,7 +112,8 @@ class AgentHookClientTests(unittest.TestCase):
             worker = threading.Thread(target=serve, daemon=True)
             worker.start()
             try:
-                result = self.invoke(provider, body, event=event, environment=environment, fragmented=fragmented)
+                result = self.invoke(provider, body, event=event, environment=environment,
+                                     fragmented=fragmented, terminal=terminal)
                 worker.join(timeout=3)
                 self.assertFalse(worker.is_alive(), "the fixture must finish without an open connection")
                 if errors:
@@ -171,13 +179,86 @@ class AgentHookClientTests(unittest.TestCase):
         self.assertEqual(json.loads(result[1]), {})
         self.assertEqual(packet["event"]["hook_event_name"], "acp.cursor/create_plan")
 
-    def test_codex_daemon_does_not_reuse_stale_iterm_identity(self):
-        result, packet = self.exchange("codex", self.permission(), {}, environment={
-            "TERM_PROGRAM": "iTerm.app", "ITERM_SESSION_ID": "w1t0p0:AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"})
-        self.assertEqual(result, (0, b"{}\n"))
-        self.assertEqual(packet["origin"]["terminal"], "")
-        self.assertEqual(packet["origin"]["terminal_session"], "")
-        self.assertFalse(packet["origin"]["tty"].startswith("/dev/ttys"))
+    def fixture_terminal(self):
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        return slave
+
+    def fixture_owner(self, relative_path):
+        executable = self.root / relative_path
+        executable.parent.mkdir(parents=True, exist_ok=True)
+        # proc_pidpath resolves symlinks and script interpreters. Build a small
+        # native parent so that the helper observes the real executable name.
+        source = b"""
+        #include <sys/wait.h>
+        #include <unistd.h>
+        int main(int argc, char **argv) {
+            if (argc < 3) return 1;
+            pid_t child = fork();
+            if (child == 0) {
+                if (argv[1][0] == 'd' && setsid() < 0) return 1;
+                execv(argv[2], argv + 2);
+                _exit(1);
+            }
+            int status;
+            if (child < 0 || waitpid(child, &status, 0) < 0 || !WIFEXITED(status)) return 1;
+            return WEXITSTATUS(status);
+        }
+        """
+        subprocess.run(["/usr/bin/cc", "-x", "c", "-", "-o", str(executable)], input=source, check=True)
+        return str(executable)
+
+    def test_daemons_do_not_reuse_stale_iterm_identity(self):
+        slave = self.fixture_terminal()
+        for provider in ["codex", "claude", "cursor", "opencode", "copilot", "fixture-provider"]:
+            with self.subTest(provider=provider):
+                result, packet = self.exchange(provider, self.permission(), {}, terminal=(slave, "stderr"),
+                    environment={"TERM_PROGRAM": "iTerm.app", "ITERM_SESSION_ID": "w1t0p0:AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"})
+                self.assertEqual(result, (0, b"{}\n"))
+                self.assertEqual(packet["provider"], provider)
+                self.assertEqual(packet["origin"], {"terminal": "", "tty": "", "terminal_session": ""})
+                self.endpoint.unlink()
+
+    def test_interactive_hook_with_piped_stdio_preserves_its_controlling_tty(self):
+        guid = "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"
+        for provider, terminal, variables in [
+            ("claude", "Apple_Terminal", {}),
+            ("codex", "iTerm.app", {"ITERM_SESSION_ID": "w1t0p0:" + guid}),
+            ("fixture-provider", "iTerm.app", {"TERM_SESSION_ID": guid}),
+        ]:
+            with self.subTest(provider=provider):
+                slave = self.fixture_terminal()
+                tty = os.ttyname(slave)
+                _, packet = self.exchange(provider, self.permission(), {}, terminal=(slave, "interactive"),
+                    environment={"TERM_PROGRAM": terminal, **variables})
+                self.endpoint.unlink()
+                self.assertEqual(packet["origin"], {"terminal": terminal, "tty": tty,
+                                                    "terminal_session": guid if variables else ""})
+
+    def test_opencode_server_has_no_client_identity_and_tui_can_launch_detached_hooks(self):
+        slave = self.fixture_terminal()
+        body = {"hook_event_name": "SessionMonitor", "session_id": "fixture", "status": "working"}
+        env = {"TERM_PROGRAM": "Apple_Terminal"}
+        server_owner = self.fixture_owner("opencode")
+        _, server = self.exchange("opencode", body, {}, terminal=(slave, server_owner), environment=env)
+        self.assertNotIn("process", server)
+        self.assertEqual(server["origin"], {"terminal": "", "tty": "", "terminal_session": ""})
+        self.endpoint.unlink()
+        slave = self.fixture_terminal()
+        tty = os.ttyname(slave)
+        _, client = self.exchange("opencode", body, {}, terminal=(slave, "detached-hook"), environment=env)
+        self.assertGreater(client["process"]["pid"], 1)
+        self.assertEqual(client["origin"], {"terminal": "Apple_Terminal", "tty": tty, "terminal_session": ""})
+
+    def test_detached_hook_recognizes_native_versioned_claude_owner(self):
+        slave = self.fixture_terminal()
+        tty = os.ttyname(slave)
+        owner = self.fixture_owner("claude/versions/2.1.0")
+        _, packet = self.exchange("claude", self.permission(), {}, terminal=(slave, owner),
+                                  environment={"TERM_PROGRAM": "Apple_Terminal"})
+        self.assertGreater(packet["process"]["pid"], 1)
+        self.assertEqual(packet["origin"], {"terminal": "Apple_Terminal", "tty": tty, "terminal_session": ""})
 
     def test_lifecycle_payload_is_minimal_and_keeps_subagent_scope(self):
         events = ["SessionStart", "Interrupt", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure",
@@ -235,6 +316,23 @@ class AgentHookClientTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--fixture-terminal"]:
+        # This process is already in its own session. The inherited FD always
+        # refers to a private fixture PTY, and the hook keeps its normal pipes.
+        slave, mode, args = int(sys.argv[2]), sys.argv[3], sys.argv[4:]
+        if mode == "stderr":
+            os.dup2(slave, 2)
+        else:
+            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+        os.close(slave)
+        if mode == "detached-hook":
+            body = json.load(sys.stdin)
+            body["process_id"] = os.getpid()
+            raise SystemExit(subprocess.run(args, input=json.dumps(body).encode(), start_new_session=True).returncode)
+        if os.path.isabs(mode):
+            attachment = "attached" if pathlib.Path(mode).name == "opencode" else "detached"
+            os.execv(mode, [mode, attachment, *args])
+        os.execv(args[0], args)
     if len(sys.argv) != 2 or not pathlib.Path(sys.argv[1]).is_file():
         raise SystemExit("Usage: python3 Tests/AgentHookClientTests.py /path/to/vorssaint-agent-hook")
     AgentHookClientTests.binary = str(pathlib.Path(sys.argv[1]).resolve())

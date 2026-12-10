@@ -54,7 +54,7 @@ struct AgentSessionMonitor {
         closed.removeValue(forKey: update.key)
 
         // Collapse only explicitly proven aliases. A conflicting mapping stays
-        // separate rather than moving another session's approvals or origin.
+        // separate rather than moving another session's alert or origin.
         for value in update.aliases.prefix(32) where validID(value) {
             let alias = AgentSessionKey(provider: update.provider, sessionID: value)
             guard alias != key, aliases[alias] == nil || aliases[alias] == key,
@@ -68,11 +68,15 @@ struct AgentSessionMonitor {
         if let title = metadata(update.title, limit: 512) { row.title = title }
         if let project = metadata(update.project, limit: 4096) { row.project = project }
         if let detail = metadata(update.detail, limit: 2048) { row.detail = detail }
-        if let origin = update.origin, origin.canFocus || !row.origin.canFocus { row.origin = origin }
         if let process = update.process, process.isValid, row.process != process {
+            if row.process != nil {
+                // A resumed conversation may now belong to a different terminal client.
+                row.origin = AgentPromptOrigin(terminal: "", tty: "", terminalSession: "")
+            }
             row.process = process
             row.presence = .observed
         }
+        if let origin = update.origin, origin.canFocus || !row.origin.canFocus { row.origin = origin }
         if let start = update.startedAt, start.timeIntervalSince1970.isFinite, start <= now {
             row.startedAt = min(row.startedAt, start)
         }
@@ -217,27 +221,6 @@ struct AgentSessionMonitor {
         }
     }
 
-    /// Reconcile the exact live inbox instead of incrementing/decrementing
-    /// counters, so duplicate events and repeated dismissals cannot drift.
-    mutating func syncPrompts(_ prompts: [AgentPrompt], now: Date = Date()) {
-        let protected = Set(prompts.map { resolveKey(provider: $0.provider, sessionID: $0.monitorSessionID ?? $0.sessionID) })
-        for key in records.keys { records[key]?.promptIDs = [] }
-        for prompt in prompts {
-            let sessionID = prompt.monitorSessionID ?? prompt.sessionID
-            guard validID(sessionID) else { continue }
-            let key = resolveKey(provider: prompt.provider, sessionID: sessionID)
-            guard closed[key] == nil else { continue }
-            var row = records[key] ?? blank(key, now: now)
-            if records[key] == nil, !makeRoom(excluding: protected) { continue }
-            if row.project.isEmpty, let project = metadata(prompt.project, limit: 4096) { row.project = project }
-            if prompt.origin.canFocus || !row.origin.canFocus { row.origin = prompt.origin }
-            if !row.promptIDs.contains(prompt.id) { row.promptIDs.append(prompt.id) }
-            row.updatedAt = max(row.updatedAt, prompt.createdAt)
-            if row.presence == .stale { row.presence = .observed }
-            records[key] = row
-        }
-    }
-
     /// Unknown liveness only changes the label. Silence never turns a possibly
     /// open session into a confirmed closure or silently removes its request.
     mutating func prune(now: Date = Date(),
@@ -255,7 +238,7 @@ struct AgentSessionMonitor {
                 case .unknown: break
                 }
             }
-            row.presence = row.pendingCount == 0 && now.timeIntervalSince(row.updatedAt) >= Self.staleInterval
+            row.presence = row.lastConfirmedPhase != .waiting && now.timeIntervalSince(row.updatedAt) >= Self.staleInterval
                 ? .stale : .observed
             records[key] = row
         }
@@ -300,9 +283,9 @@ struct AgentSessionMonitor {
         return changed
     }
 
-    private mutating func makeRoom(excluding protected: Set<AgentSessionKey> = []) -> Bool {
+    private mutating func makeRoom() -> Bool {
         guard records.count >= Self.maximumSessions else { return true }
-        let candidate = records.values.filter { $0.pendingCount == 0 && !protected.contains($0.key) }.min {
+        let candidate = records.values.filter { $0.lastConfirmedPhase != .waiting }.min {
             if ($0.presence == .stale) != ($1.presence == .stale) { return $0.presence == .stale }
             if rank($0.status) != rank($1.status) { return rank($0.status) > rank($1.status) }
             if $0.updatedAt != $1.updatedAt { return $0.updatedAt < $1.updatedAt }
@@ -328,13 +311,12 @@ struct AgentSessionMonitor {
         }
         row.startedAt = min(row.startedAt, prior.startedAt)
         row.updatedAt = max(row.updatedAt, prior.updatedAt)
-        for id in prior.promptIDs where !row.promptIDs.contains(id) { row.promptIDs.append(id) }
     }
 
     private mutating func boundAliases() {
         guard aliases.count > Self.maximumSessions * 4 else { return }
-        // Drop aliases before sessions. The canonical session and its inbox
-        // remain intact even if an integration sends excessive alias metadata.
+        // Drop aliases before sessions. The canonical session remains
+        // intact even if an integration sends excessive alias metadata.
         for key in aliases.keys.sorted(by: { $0.id < $1.id }).prefix(aliases.count - Self.maximumSessions * 4) {
             aliases.removeValue(forKey: key)
         }

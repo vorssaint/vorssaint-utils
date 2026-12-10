@@ -27,4 +27,30 @@ for (const version of [1, 2]) {
     assert.ok(updates.every(x => x.hook_event_name === "SessionMonitor" && x.session_id === "chat"));
     assert.ok(!JSON.stringify(updates).includes("private"));
 }
+// A slow helper must receive each tracked session's final state, including
+// when server shutdown follows a burst of waiting and completion events.
+{
+    const updates = [];
+    let unblock;
+    const gate = new Promise(resolve => { unblock = resolve; });
+    const plugin = await setupV1({ directory: "/test" }, {}, async (_config, update) => {
+        await gate;
+        updates.push(update);
+    });
+    const send = (type, properties) => plugin.event({ event: { type, properties } });
+    const ids = Array.from({ length: 80 }, (_, i) => "chat-" + i);
+    for (const id of ids) await send("session.created", { info: { id } });
+    for (const sessionID of ids) {
+        await send("permission.asked", { sessionID, id: "p" });
+        await send("permission.replied", { sessionID, requestID: "p" });
+        await send("session.idle", { sessionID });
+    }
+    plugin.dispose();
+    unblock();
+    await new Promise(resolve => setImmediate(resolve));
+    for (const id of ids) {
+        assert.deepEqual(updates.filter(x => x.session_id === id).map(x => x.status),
+            ["opened", "waiting", "working", "idle", "ended"]);
+    }
+}
 console.log("OpenCode native input and completion monitoring passed.");

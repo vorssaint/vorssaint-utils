@@ -3,8 +3,7 @@
 
 import { spawn } from "node:child_process";
 
-// Prompt contents live only in the existing OpenCode process and a private
-// helper pipe. No shell, credentials, logs, persistent prompt files or polling.
+// Send lifecycle metadata directly to the local hook helper.
 export function runHelper(configuration, event, signal) {
   return new Promise((resolve) => {
     let child;
@@ -49,7 +48,9 @@ export function runHelper(configuration, event, signal) {
 function relay(configuration, version, invoke = runHelper) {
   const pending = new Map();
   const sessions = new Map();
-  const updates = [];
+  const updates = new Map();
+  const maxSessions = 256;
+  const maxQueuedPerSession = 16;
   let sending = false;
   let disposed = false;
   const bounded = (value, limit) => typeof value === "string" && !value.includes("\0")
@@ -57,14 +58,21 @@ function relay(configuration, version, invoke = runHelper) {
   async function flush() {
     if (sending) return;
     sending = true;
-    while (updates.length) {
-      try { await invoke(configuration, updates.shift(), new AbortController().signal); } catch { /* Metadata is optional. */ }
+    while (updates.size) {
+      const [id, queue] = updates.entries().next().value;
+      const update = queue.shift();
+      updates.delete(id);
+      if (queue.length) updates.set(id, queue);
+      try { await invoke(configuration, update, new AbortController().signal); } catch { /* Metadata is optional. */ }
     }
     sending = false;
   }
   function monitor(sessionID, status, directory, title) {
     if (!bounded(sessionID, 256) || disposed) return;
     const prior = sessions.get(sessionID);
+    // Reserve delivery for sessions already observed, even if they all close
+    // while the helper is busy. Unknown IDs cannot flood their pending queues.
+    if (!prior && !updates.has(sessionID) && updates.size >= maxSessions) return;
     const update = { hook_event_name: "SessionMonitor", session_id: sessionID,
       status: status ?? prior?.status ?? "opened", cwd: bounded(directory, 4096) ?? prior?.cwd ?? "",
       title: bounded(title, 256) ?? prior?.title, detail: "" };
@@ -73,11 +81,14 @@ function relay(configuration, version, invoke = runHelper) {
     if (version === 2) update.process_id = process.pid;
     if (status === "ended") { sessions.delete(sessionID); pending.delete(sessionID); }
     else {
-      if (!prior && sessions.size >= 256) return;
+      if (!prior && sessions.size >= maxSessions) return;
       sessions.set(sessionID, update);
     }
-    if (updates.length >= 64) updates.splice(0, updates.length - 1);
-    updates.push(update);
+    const queue = updates.get(sessionID) ?? [];
+    if (queue.at(-1)?.status === update.status) queue.pop();
+    if (queue.length >= maxQueuedPerSession) queue.shift();
+    queue.push(update);
+    updates.set(sessionID, queue);
     void flush();
   }
   function reconcile(sessionIDs, directory, primaryID) {
@@ -94,7 +105,7 @@ function relay(configuration, version, invoke = runHelper) {
       monitor(sessionID, undefined, directory, properties.info?.title ?? properties.title);
     } else if (["permission.asked", "question.asked", "form.created"].includes(type)) {
       const id = bounded(properties.id, 256);
-      if (!id || (!pending.has(sessionID) && pending.size >= 256)) return;
+      if (!id || (!pending.has(sessionID) && pending.size >= maxSessions)) return;
       const requests = pending.get(sessionID) ?? new Set();
       if (requests.size >= 32) return;
       requests.add(id);

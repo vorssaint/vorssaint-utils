@@ -23,7 +23,10 @@ private struct Options {
         }
         guard let socket = values["--socket"], !socket.isEmpty else { return nil }
         let provider = values["--provider"] ?? "claude"
-        guard ["claude", "codex", "opencode", "copilot", "cursor"].contains(provider) else { return nil }
+        // The receiving app owns the provider registry.
+        guard (1...64).contains(provider.utf8.count),
+              provider.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95 })
+        else { return nil }
         self.socket = socket; self.provider = provider; event = values["--event"]
     }
 }
@@ -37,11 +40,13 @@ if options?.provider == "cursor", ProcessInfo.processInfo.environment["VORSSAINT
 
 /// Verify the caller in our own ancestor chain. An ephemeral hook PID or a
 /// reused PID cannot stand in for the lifetime of a session's owning process.
-private func sessionProcess(_ event: [String: Any], provider: String) -> [String: Any]? {
+private func sessionProcess(_ event: [String: Any], provider: String) -> proc_bsdinfo? {
     guard provider != "codex" else { return nil } // Shared daemon lifetime is not client lifetime.
     let requested = (event["process_id"] as? Int).flatMap { $0 > 0 && $0 <= Int(Int32.max) ? Int32($0) : nil }
-    let names: [String: Set<String>] = ["claude": ["claude"], "cursor": ["agent", "cursor-agent"],
-                                      "opencode": ["opencode"], "copilot": ["copilot"]]
+    // Only the OpenCode TUI plugin supplies its PID. Its V1 server can be
+    // shared by remote clients even when the server itself runs in a terminal.
+    if provider == "opencode", requested == nil { return nil }
+    let names: [String: Set<String>] = ["claude": ["claude"], "cursor": ["agent", "cursor-agent"], "copilot": ["copilot"]]
     var pid = getppid()
     for _ in 0..<32 {
         guard pid > 1 else { return nil }
@@ -50,15 +55,46 @@ private func sessionProcess(_ event: [String: Any], provider: String) -> [String
               info.pbi_uid == getuid() else { return nil }
         var bytes = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
         let length = proc_pidpath(pid, &bytes, UInt32(bytes.count))
-        let name = length > 0 ? URL(fileURLWithPath: String(cString: bytes)).lastPathComponent : ""
-        if requested == pid || (requested == nil && names[provider]?.contains(name) == true) {
-            let started = Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000
-            return started > 0 ? ["pid": Int(pid), "started_at": started] : nil
+        let binary = length > 0 ? URL(fileURLWithPath: String(cString: bytes)) : nil
+        let name = binary?.lastPathComponent ?? ""
+        // The native Claude installation's executable is named for its version.
+        let versionedClaude = provider == "claude" && binary?.deletingLastPathComponent().path.hasSuffix("/claude/versions") == true
+            && name.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil
+        if requested == pid || (requested == nil && (names[provider]?.contains(name) == true || versionedClaude)) {
+            return info.pbi_start_tvsec > 0 ? info : nil
         }
         guard info.pbi_ppid != UInt32(pid) else { return nil }
         pid = Int32(clamping: info.pbi_ppid)
     }
     return nil
+}
+
+private func controllingTTY(_ info: proc_bsdinfo) -> String? {
+    guard info.pbi_flags & UInt32(PROC_FLAG_CONTROLT) != 0, info.e_tdev != UInt32.max,
+          let device = devname(dev_t(bitPattern: info.e_tdev), S_IFCHR) else { return nil }
+    let name = String(cString: device)
+    let suffix = name.dropFirst(4)
+    guard name.hasPrefix("ttys"), (1...9).contains(suffix.utf8.count),
+          suffix.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+    return "/dev/" + name
+}
+
+private func terminalOrigin(provider: String, process: proc_bsdinfo?) -> [String: String] {
+    var hook = proc_bsdinfo()
+    let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+    let hookTTY = proc_pidinfo(getpid(), PROC_PIDTBSDINFO, 0, &hook, size) == size ? controllingTTY(hook) : nil
+    // Piped stdio does not affect the controlling terminal. Some clients also
+    // launch the hook in a new session; their verified process still owns its TTY.
+    let ownerTTY = process.flatMap(controllingTTY)
+    guard (provider != "opencode" || process != nil), let tty = ownerTTY ?? hookTTY,
+          hookTTY == nil || hookTTY == tty else {
+        return ["terminal": "", "tty": "", "terminal_session": ""]
+    }
+    let environment = ProcessInfo.processInfo.environment
+    let session = [environment["ITERM_SESSION_ID"], environment["TERM_SESSION_ID"]]
+        .compactMap { $0?.split(separator: ":").last.map(String.init) }
+        .first { UUID(uuidString: $0) != nil } ?? ""
+    return ["terminal": environment["TERM_PROGRAM"] ?? "", "tty": tty, "terminal_session": session]
 }
 
 private func exchange() -> Data? {
@@ -84,28 +120,12 @@ private func exchange() -> Data? {
     if let id = (event["properties"] as? [String: Any])?["sessionID"] { event["session_id"] = id }
     event = event.filter { ["hook_event_name", "type", "session_id", "conversation_id", "agent_id", "cwd",
                             "workspace_roots", "tool_name", "notification_type", "title", "detail", "status"].contains($0.key) }
-    let environment = ProcessInfo.processInfo.environment
-    var tty = ttyname(STDERR_FILENO).map { String(cString: $0) } ?? ""
-    if tty.isEmpty {
-        // Hook stdio is normally piped. /dev/tty itself is not a stable tab
-        // identity; ask the kernel for this process's controlling terminal.
-        var info = proc_bsdinfo()
-        if proc_pidinfo(getpid(), PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size)) == MemoryLayout<proc_bsdinfo>.size,
-           info.e_tdev != UInt32.max, let name = devname(dev_t(bitPattern: info.e_tdev), S_IFCHR) {
-            tty = "/dev/" + String(cString: name)
-        }
+    var packet: [String: Any] = ["version": 1, "provider": options.provider, "event": event,
+                                 "origin": terminalOrigin(provider: options.provider, process: process)]
+    if let process {
+        packet["process"] = ["pid": Int(process.pbi_pid),
+                             "started_at": Double(process.pbi_start_tvsec) + Double(process.pbi_start_tvusec) / 1_000_000]
     }
-    let session = (environment["ITERM_SESSION_ID"] ?? environment["TERM_SESSION_ID"] ?? "")
-        .split(separator: ":").last.map(String.init) ?? ""
-    // A shared Codex daemon inherits its starter's terminal environment, not
-    // necessarily the client requesting approval. Require a controlling tty
-    // before trusting that environment as a return-to-terminal destination.
-    let trustedOrigin = options.provider != "codex" || tty.hasPrefix("/dev/ttys")
-    var packet: [String: Any] = ["version": 1, "provider": options.provider, "event": event, "origin": [
-        "terminal": trustedOrigin ? (environment["TERM_PROGRAM"] ?? "") : "", "tty": tty,
-        "terminal_session": trustedOrigin ? session : ""
-    ]]
-    if let process { packet["process"] = process }
     guard let encoded = try? JSONSerialization.data(withJSONObject: packet), encoded.count <= limit else { return nil }
     let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { return nil }

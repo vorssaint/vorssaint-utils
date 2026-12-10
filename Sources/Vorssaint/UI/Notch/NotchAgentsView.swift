@@ -12,7 +12,7 @@ struct NotchAgentsView: View {
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.notchSettingsPreview) private var preview
     @State private var showingUsage = false
-    @AppStorage(DefaultsKey.notchAgentsInteractivePrompts) private var sessionMonitorEnabled = false
+    @AppStorage(DefaultsKey.notchAgentSessionMonitor) private var sessionMonitorEnabled = false
     @AppStorage(DefaultsKey.notchAgentsPeriod) private var period = AgentPeriod.today.rawValue
     @AppStorage(DefaultsKey.notchAgentsLimitDisplay) private var display = NotchAgentLimitDisplay.remaining.rawValue
     @AppStorage(DefaultsKey.notchAgentsCardOrder) private var cardOrder = ""

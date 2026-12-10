@@ -5,8 +5,13 @@ import Darwin
 import Foundation
 
 enum AgentInteractionTests {
+    private static func object(_ data: Data?) -> [String: Any] {
+        guard let data else { return [:] }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    }
+
     static func run(_ suite: TestSuite) {
-        protocolDecisions(suite)
+        sessionEvents(suite)
         configuration(suite)
         transport(suite)
     }
@@ -20,91 +25,13 @@ enum AgentInteractionTests {
             "origin": ["terminal": "Apple_Terminal", "tty": "/dev/ttys003"]])
     }
 
-    private static func request(_ data: Data) -> AgentInteractionRequest? {
-        guard case .prompt(let request) = AgentInteractionProtocol.parse(data) else { return nil }
-        return request
-    }
-
-    private static func object(_ data: Data?) -> [String: Any] {
-        guard let data else { return [:] }
-        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-    }
-
-    private static func protocolDecisions(_ suite: TestSuite) {
-        let permission = request(packet("PermissionRequest", input: ["command": "printf '%s' 'hello'", "timeout": 9000]))
-        suite.expect(permission?.prompt.kind == .permission && permission?.prompt.project == "demo"
-            && permission?.prompt.canRespond == true && permission?.prompt.canFocus == true,
-                     "permission prompts retain their originating session and exact terminal identity")
-        suite.expect(permission?.prompt.message.contains("9000") == true
-            && permission?.prompt.message.contains("printf") == true,
-                     "the complete tool arguments are visible before approving")
-        let approval = object(permission?.response(.approve))["hookSpecificOutput"] as? [String: Any]
-        let denial = object(permission?.response(.deny))["hookSpecificOutput"] as? [String: Any]
-        suite.expect(approval?["hookEventName"] as? String == "PermissionRequest"
-            && (approval?["decision"] as? [String: Any])?["behavior"] as? String == "allow"
-            && (denial?["decision"] as? [String: Any])?["behavior"] as? String == "deny",
-                     "explicit permission actions use Claude's PermissionRequest response contract")
-        suite.expect(permission?.response(.answers(["question": ["yes"]])) == nil,
-                     "a question action cannot approve a permission")
-        suite.expect(permission?.response(.skipRequest) == nil, "skipping a questionnaire cannot resolve a permission request")
-
-        let questions: [[String: Any]] = [
-            ["question": "Which framework?", "header": "Framework", "multiSelect": false,
-             "options": [["label": "SwiftUI", "description": "Native UI"], ["label": "AppKit", "description": "Native controls"]]],
-            ["question": "Which tests?", "multiSelect": true,
-             "options": [["label": "Unit"], ["label": "Integration"]]]
-        ]
-        let question = request(packet("PreToolUse", input: ["questions": questions], tool: "AskUserQuestion"))
-        let answers = ["Which framework?": ["Custom UI 🧩"], "Which tests?": ["Unit", "Integration"]]
-        let output = object(question?.response(.answers(answers)))["hookSpecificOutput"] as? [String: Any]
-        let updated = output?["updatedInput"] as? [String: Any]
-        let cancellation = object(question?.response(.skipRequest))["hookSpecificOutput"] as? [String: Any]
-        suite.expect(question?.prompt.requestSkip == .cancel && cancellation?["permissionDecision"] as? String == "deny"
-                     && cancellation?["hookEventName"] as? String == "PreToolUse" && cancellation?["updatedInput"] == nil,
-                     "cancelling the Claude Code questionnaire declines only this tool request with no invented answer")
-        suite.expect(question?.response(.answers(answers, customText: ["unexpected": "text"])) == nil &&
-                     question?.response(.answers(answers, customText: ["Which framework?": "different text"])) == nil,
-                     "custom-answer provenance must refer to the exact question and submitted value")
-        for (skipFirst, expected) in [(false, ["Which framework?": "SwiftUI"]), (true, [:])] {
-            let explicit: [String: [String]] = ["Which framework?": skipFirst ? [] : ["SwiftUI"], "Which tests?": []]
-            let hook = object(question?.response(.answers(explicit)))["hookSpecificOutput"] as? [String: Any]
-            let input = hook?["updatedInput"] as? [String: Any]
-            suite.expect(question?.prompt.questions.allSatisfy(\.canSkip) == true && input?["answers"] as? [String: String] == expected
-                         && (input?["questions"] as? [[String: Any]])?.count == 2,
-                         "skipping Claude Code questions omits only explicitly skipped answers and keeps the original questions")
-        }
-        suite.expect(output?["hookEventName"] as? String == "PreToolUse" && output?["permissionDecision"] as? String == "allow"
-            && (updated?["answers"] as? [String: String])?["Which tests?"] == "Unit, Integration"
-            && (updated?["answers"] as? [String: String])?["Which framework?"] == "Custom UI 🧩"
-            && (updated?["questions"] as? [[String: Any]])?.count == 2,
-                     "question responses preserve questions and encode multiple choices or free text using the official contract")
-        suite.expect(question?.response(.approve) == nil
-            && question?.response(.answers(["Which framework?": ["SwiftUI"]])) == nil
-            && question?.response(.answers(["Which framework?": ["SwiftUI", "AppKit"], "Which tests?": ["Unit"]])) == nil
-            && question?.response(.answers(["Which framework?": [" "], "Which tests?": ["Unit"]])) == nil
-            && question?.response(.answers(["Which framework?": [String(repeating: "é", count: 2049)], "Which tests?": ["Unit"]])) == nil,
-                     "missing, blank, oversized and incompatible answers never resolve a prompt")
-        suite.expect(question?.response(.answers(["Which framework?": [String(repeating: "é", count: 2048)], "Which tests?": ["Unit"]])) != nil,
-                     "the exact UTF-8 answer limit remains usable")
-        let notice = request(packet("Notification", extra: ["notification_type": "permission_prompt", "message": "Needs your attention"]))
-        suite.expect(notice?.prompt.kind == .notice && notice?.prompt.canRespond == false && notice?.response(.approve) == nil,
-                     "informational notifications cannot fabricate approval controls")
-        for name in ["Stop", "SessionEnd", "StopFailure"] {
-            if case .cancel(let session) = AgentInteractionProtocol.parse(packet(name)) {
-                suite.expect(session == "session-1", "\(name) releases pending prompts for only its session")
-            } else { suite.expect(false, "\(name) must cancel pending requests") }
-        }
-        for name in ["UserPromptSubmit", "PostToolUse", "PostToolUseFailure"] {
-            if case .clearNotices(let session) = AgentInteractionProtocol.parse(packet(name)) {
-                suite.expect(session == "session-1", "\(name) clears informational reminders without cancelling approvals")
-            } else { suite.expect(false, "\(name) must clear obsolete informational prompts") }
-        }
-        suite.expect(AgentInteractionProtocol.parse(Data("{bad".utf8)) == nil
-            && AgentInteractionProtocol.parse(Data(repeating: 32, count: AgentInteractionProtocol.maximumBytes + 1)) == nil
-            && AgentInteractionProtocol.parse(packet("PermissionRequest", extra: ["session_id": ""])) == nil,
-                     "invalid and oversized events are rejected without a decision")
-        suite.expect(request(packet("PreToolUse", input: ["questions": [questions[0], questions[0]]], tool: "AskUserQuestion")) == nil,
-                     "duplicate question identifiers cannot send an ambiguous answer")
+    private static func sessionEvents(_ suite: TestSuite) {
+        suite.expect(AgentSessionEventDecoder.packet(packet("PermissionRequest"))?.state == .waiting,
+                     "installed v1 hooks without a provider still report Claude sessions waiting for input")
+        suite.expect(AgentSessionEventDecoder.packet(Data("{bad".utf8)) == nil
+            && AgentSessionEventDecoder.packet(Data(repeating: 32, count: AgentInteractionProtocol.maximumBytes + 1)) == nil
+            && AgentSessionEventDecoder.packet(packet("PermissionRequest", extra: ["session_id": ""])) == nil,
+                     "invalid and oversized session events are ignored")
         suite.expect(!AgentPromptOrigin(terminal: "Apple_Terminal", tty: "/dev/tty", terminalSession: "").canFocus
             && !AgentPromptOrigin(terminal: "vscode", tty: "/dev/ttys003", terminalSession: "").canFocus
             && !AgentPromptOrigin(terminal: "Apple_Terminal", tty: "/dev/ttys003; rm -rf /", terminalSession: "").canFocus
@@ -227,9 +154,9 @@ enum AgentInteractionTests {
         let server = AgentInteractionSocket(directory: directory)
         defer { server.stop() }
         let lock = NSLock()
-        var received: AgentInteractionSocket.Connection?
+        var received: Data?
         let arrived = DispatchSemaphore(value: 0)
-        server.receive = { _, connection in lock.withLock { received = connection }; arrived.signal() }
+        server.receive = { data in lock.withLock { received = data }; arrived.signal() }
         do {
             try server.start()
             let path = AgentInteractionPaths.socket(in: directory)
@@ -244,37 +171,23 @@ enum AgentInteractionTests {
             let fd = client(path)
             guard fd >= 0 else { suite.expect(false, "same-user client connects"); return }
             defer { Darwin.close(fd) }
-            sendFrame(packet("PermissionRequest"), fd: fd)
-            suite.expect(arrived.wait(timeout: .now() + 2) == .success, "a local hook frame reaches the listener")
-            var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-            suite.expect(poll(&descriptor, 1, 50) == 0, "a pending permission receives no automatic decision")
-            let response = Data("{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"allow\"}}}".utf8)
-            lock.withLock { received }?.finish(response)
-            lock.withLock { received }?.finish(Data("{\"second\":true}".utf8))
-            suite.expect(readFrame(fd) == response, "an explicit response travels unchanged and resolves at most once")
+            let frame = packet("PermissionRequest")
+            sendFrame(frame, fd: fd)
+            suite.expect(arrived.wait(timeout: .now() + 2) == .success && lock.withLock { received == frame },
+                         "the listener delivers the native session event")
+            suite.expect(readFrame(fd) == AgentInteractionProtocol.fallback,
+                         "legacy hooks immediately receive an empty reply and keep the permission decision in their client")
             var byte: UInt8 = 0
-            suite.expect(recv(fd, &byte, 1, 0) == 0, "the connection closes after its one response")
+            suite.expect(recv(fd, &byte, 1, 0) == 0, "the connection closes after its one acknowledgement")
 
-            let largeFD = client(path)
-            guard largeFD >= 0 else { suite.expect(false, "large response client connects"); return }
-            defer { Darwin.close(largeFD) }
-            var small: Int32 = 1024
-            setsockopt(largeFD, SOL_SOCKET, SO_RCVBUF, &small, socklen_t(MemoryLayout<Int32>.size))
-            sendFrame(packet("PermissionRequest"), fd: largeFD)
-            _ = arrived.wait(timeout: .now() + 2)
-            let large = try JSONSerialization.data(withJSONObject: ["answer": String(repeating: "x", count: 220_000)])
-            lock.withLock { received }?.finish(large)
-            let largeRead = readFrame(largeFD)
-            suite.expect(largeRead == large, "partial socket writes preserve a large question response without truncation (\(largeRead.count)/\(large.count) bytes)")
-
-            let stoppedFD = client(path)
-            guard stoppedFD >= 0 else { suite.expect(false, "stop client connects"); return }
-            defer { Darwin.close(stoppedFD) }
-            sendFrame(packet("PermissionRequest"), fd: stoppedFD)
-            _ = arrived.wait(timeout: .now() + 2)
+            let partialFD = client(path)
+            guard partialFD >= 0 else { suite.expect(false, "partial-frame client connects"); return }
+            defer { Darwin.close(partialFD) }
+            _ = send(partialFD, "{", 1, 0)
+            suite.expect(readFrame(partialFD) == AgentInteractionProtocol.fallback
+                && arrived.wait(timeout: .now()) == .timedOut,
+                "an incomplete frame times out without reporting a session")
             server.stop()
-            suite.expect(readFrame(stoppedFD) == AgentInteractionProtocol.fallback,
-                         "stopping releases pending requests to the native terminal without approval")
             suite.expect(!FileManager.default.fileExists(atPath: path.path), "stopping removes the listener socket")
         } catch { suite.expect(false, "socket test: \(error)") }
 

@@ -40,6 +40,9 @@ struct AgentCursorInstaller {
     func uninstall() throws {
         let existing = try read()
         guard existing.data != nil else { return }
+        guard let hooks = existing.value["hooks"] as? [String: Any], Self.events.contains(where: { event in
+            (hooks[event] as? [[String: Any]])?.contains { $0["command"] as? String == command(event) } == true
+        }) else { return }
         try save(updating(existing.value, installed: false), expected: existing.data)
     }
 
@@ -49,6 +52,7 @@ struct AgentCursorInstaller {
         var result = original
         var hooks = original["hooks"] as? [String: Any] ?? [:]
         for event in Self.events {
+            if !installed, (hooks[event] as? [[String: Any]])?.contains(where: { $0["command"] as? String == command(event) }) != true { continue }
             guard hooks[event] == nil || hooks[event] is [[String: Any]] else { throw AgentInteractionError.invalidConfiguration }
             var entries = (hooks[event] as? [[String: Any]] ?? []).filter { $0["command"] as? String != command(event) }
             if installed { entries.append(["command": command(event), "timeout": 3]) }

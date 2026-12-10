@@ -27,44 +27,22 @@ Manual audio recording uses only the sound sources you select. Microphone-only r
 
 ## Optional notch features
 
-Session monitoring is an optional AI Agents setting. You install integrations
-separately for Claude Code, Codex, OpenCode, GitHub Copilot CLI and Cursor.
-Hooks and extensions report session activity to Vorssaint through a private
-local Unix socket. The notch uses the session identifier, supplied title,
-project name, activity, timestamps and, where available, terminal and process
-identifiers. This metadata stays in memory and is cleared when monitoring
-stops, including on lock or sleep. Visible session information may appear in
-screen captures when notch capture visibility is enabled.
+With [session monitoring](AGENT-INTERACTIONS.md) enabled, local hooks can send a
+session ID, title, project, activity and terminal or process identity over a
+private Unix socket. The session list stays in memory and clears when monitoring
+stops, including on lock or sleep. Visible titles may appear in screen captures.
+Claude Code discovery reads its local session registry. Optional Claude Desktop
+monitoring uses Accessibility to read a displayed conversation’s identity and
+activity. Codex reuses local turn metadata and can query an already-running
+shared server for the CLI client attached to a thread.
 
-To rediscover an open Claude Code terminal session, the monitor reads the
-session registry in the selected Claude profile and checks the corresponding
-local process and its controlling terminal. This lookup uses session metadata
-and does not read the conversation or the terminal's contents.
+Clicking a card can raise a Claude window, open a Codex chat, or use macOS
+Automation to select a Terminal.app tab or iTerm2 pane. For a hidden floating
+pane, Vorssaint can query iTerm2’s bundled `it2` utility for the pane ID and
+terminal device. Questions and approvals stay in the originating agent.
 
-The optional Claude Desktop monitor uses macOS Accessibility to identify the
-conversation displayed in a Chat or Cowork window and observe its activity.
-For a displayed Code conversation, it matches the window's local session ID
-to the Claude Code session ID in Claude Desktop's local session metadata.
-Vorssaint uses this match to open the originating window from the session card.
-For Codex Desktop and other local Codex turns, the session list reuses the
-thread identifier, project name and turn events already read for usage
-tracking. The optional Codex shared-server monitor reads session information from an
-already-running local server. When you select a Codex session, Vorssaint can ask
-that server for the connected terminal client's local endpoint and check which
-Codex process and terminal device own it. This lookup uses local socket and
-process metadata. Questions, approvals and replies are handled by
-the agent in its own interface.
-
-Clicking a session can raise its Claude Desktop window, open its chat in Codex,
-or use macOS Automation to select an identified Terminal.app tab or iTerm2
-session. To locate a hidden iTerm2 pane, Vorssaint can ask iTerm2's bundled
-`it2` utility for pane identifiers and terminal device names on the Mac.
-[Session monitoring and supported connections](AGENT-INTERACTIONS.md).
-
-Agent alert sounds play locally. Imported audio is validated and copied to the
-app's private folder; replacing or removing an import deletes only that copy.
-Local audio paths and files are excluded from settings backups. Sound choices,
-mute switches and volumes are ordinary backed-up preferences.
+Imported alert sounds are copied to the app’s private folder. Backups include
+sound choices and volume. Imported files and their local paths stay on the Mac.
 
 Calendar access is requested only from the permission button. The notch reads upcoming events through the system calendar service; it does not create, change or delete events. Event text stays in memory and is cleared when the notch stops or the Mac locks. The optional countdown and time left can show the title of the next event, or of the one in progress, in the closed notch, including in screen captures when notch capture is enabled. Events you choose for the countdown are remembered on this Mac by their calendar identifiers and end times, without their text, are forgotten once they end and are left out of settings backups. While the island is open, the Calendar shortcut on its Controls page shows the next appointment's start time and title, which also appear in screen captures when notch capture is enabled.
 

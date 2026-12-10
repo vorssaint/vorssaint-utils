@@ -19,7 +19,6 @@ final class AgentInteractionService: ObservableObject {
     private var monitor = AgentSessionMonitor()
     @Published private(set) var failure: String?
     @Published private(set) var installedProviders: Set<AgentProvider> = []
-    var hooksInstalled: Bool { installedProviders.contains(.claude) }
     private var server: AgentInteractionSocket?
     private var generation = 0
     private var latestFocusRequest = UUID()
@@ -39,7 +38,7 @@ final class AgentInteractionService: ObservableObject {
 
     private var enabled: Bool {
         NotchAgentSupport.isEnabled() && !NotchAgentSupport.providers().isEmpty
-            && UserDefaults.standard.bool(forKey: DefaultsKey.notchAgentsInteractivePrompts)
+            && UserDefaults.standard.bool(forKey: DefaultsKey.notchAgentSessionMonitor)
     }
 
     /// Settings can inspect and remove hooks even while the island is off.
@@ -62,7 +61,6 @@ final class AgentInteractionService: ObservableObject {
     }
 
     func syncWithPreferences() {
-        refreshHookStatus()
         guard enabled else { stop(); return }
         let active = Set(NotchAgentSupport.providers())
         for provider in AgentProvider.allCases where !active.contains(provider) { monitor.remove(provider: provider) }
@@ -74,10 +72,10 @@ final class AgentInteractionService: ObservableObject {
         generation += 1
         let current = generation
         let connection = AgentInteractionSocket()
-        connection.receive = { [weak self] data, reply in
+        connection.receive = { [weak self] data in
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.generation == current, self.enabled, self.server != nil else { reply.finish(); return }
-                self.receive(data, connection: reply)
+                guard let self, self.generation == current, self.enabled, self.server != nil else { return }
+                self.receive(data)
             }
         }
         do {
@@ -109,20 +107,12 @@ final class AgentInteractionService: ObservableObject {
 
     func pause() { stop() }
 
-    func installClaudeHooks() throws {
-        try install(.claude)
-    }
-
     func install(_ provider: AgentProvider) throws {
         do {
             try installer(for: provider).install()
             refreshHookStatus()
             failure = nil
         } catch { failure = error.localizedDescription; throw error }
-    }
-
-    func uninstallClaudeHooks() throws {
-        try uninstall(.claude)
     }
 
     func uninstall(_ provider: AgentProvider) throws {
@@ -135,9 +125,7 @@ final class AgentInteractionService: ObservableObject {
         } catch { failure = error.localizedDescription; throw error }
     }
 
-    private func receive(_ data: Data, connection: AgentInteractionSocket.Connection) {
-        // Return native control immediately, including for older installed hooks.
-        connection.finish()
+    private func receive(_ data: Data) {
         guard let update = AgentSessionEventDecoder.packet(data), enabled,
               NotchAgentSupport.providers().contains(update.provider) else { return }
         updateSession(update)
@@ -227,18 +215,13 @@ final class AgentInteractionService: ObservableObject {
             if !snapshot.controlsRead, let previous {
                 snapshot.working = snapshot.working || previous.working
                 snapshot.waitingForInput = snapshot.waitingForInput || previous.waitingForInput
-                if snapshot.question == nil {
-                    snapshot.question = previous.question
-                    snapshot.questionPage = previous.questionPage
-                    snapshot.choiceForm = previous.choiceForm
-                }
             }
             guard previous != snapshot else { continue }
             changed = true
             desktopSessions[snapshot.id] = snapshot
             let state: AgentSessionActivity
             if snapshot.statusUnverified { state = .unverified }
-            else if snapshot.waitingForInput || snapshot.question != nil { state = .waiting }
+            else if snapshot.waitingForInput { state = .waiting }
             else if snapshot.working { state = .working }
             else if newFinishedReply { state = .newCompletedTurn }
             else if previousOrdinal != nil, let phase = monitor.session(provider: .claude, sessionID: snapshot.id)?.lastConfirmedPhase,
@@ -273,7 +256,7 @@ final class AgentInteractionService: ObservableObject {
 
     private func syncCodexClient() {
         guard enabled, NotchAgentSupport.providers().contains(.codex),
-              UserDefaults.standard.bool(forKey: DefaultsKey.notchAgentsCodexQuestions) else {
+              UserDefaults.standard.bool(forKey: DefaultsKey.notchAgentSharedCodexSessions) else {
             codexGeneration = UUID()
             codexClient?.stop(); codexClient = nil
             sharedCodexThreads.removeAll()
@@ -398,9 +381,9 @@ final class AgentInteractionService: ObservableObject {
             return
         }
         let script: String
-        let argument: String
+        let arguments: [String]
         if origin.terminal == "Apple_Terminal" {
-            argument = origin.tty
+            arguments = [origin.tty]
             script = """
             tell application id "com.apple.Terminal"
                 repeat with w in windows
@@ -421,14 +404,15 @@ final class AgentInteractionService: ObservableObject {
             """
         } else {
             let hasID = UUID(uuidString: origin.terminalSession) != nil
-            argument = hasID ? origin.terminalSession : origin.tty
+            arguments = [hasID ? origin.terminalSession : origin.tty, origin.tty]
             let property = hasID ? "unique id" : "tty"
+            let ttyCondition = hasID && AgentPromptOrigin.validTTY(origin.tty) ? " and (tty of s is item 2 of argv)" : ""
             script = """
             tell application id "com.googlecode.iterm2"
                 repeat with w in (get windows)
                     repeat with t in (get tabs of w)
                         repeat with s in (get sessions of t)
-                            if \(property) of s is item 1 of argv then
+                            if (\(property) of s is item 1 of argv)\(ttyCondition) then
                                 set wantedWindowID to id of w
                                 set wantedGUID to unique id of s
                                 if is hotkey window of w then
@@ -488,7 +472,7 @@ final class AgentInteractionService: ObservableObject {
                 DispatchQueue.main.async { completion(.unavailable) }
                 return
             }
-            let result = BoundedProcessRunner.run("/usr/bin/osascript", ["-e", command, "--", argument], timeout: 6, maxOutputBytes: 1024)
+            let result = BoundedProcessRunner.run("/usr/bin/osascript", ["-e", command, "--"] + arguments, timeout: 6, maxOutputBytes: 1024)
             let code = String(decoding: result.output, as: UTF8.self).split(whereSeparator: \.isNewline).last.flatMap { Int32($0) }
             var succeeded = !result.timedOut && result.status == 0 && code == 0
             if !result.timedOut, result.status == 0, code == -27001, origin.terminal == "iTerm.app", running.count == 1,

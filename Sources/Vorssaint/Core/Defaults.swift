@@ -953,8 +953,8 @@ enum DefaultsKey {
     static let notchAgentsEnabled = "notchAgentsEnabled"
     // Keep the stored opt-ins when upgrading from the interactive notch.
     // These enable session monitoring and its optional shared Codex connection.
-    static let notchAgentsInteractivePrompts = "notchAgentsInteractivePrompts"
-    static let notchAgentsCodexQuestions = "notchAgentsCodexQuestions"
+    static let notchAgentSessionMonitor = "notchAgentsInteractivePrompts"
+    static let notchAgentSharedCodexSessions = "notchAgentsCodexQuestions"
     static let notchAgentsClaudeDesktop = "notchAgentsClaudeDesktop"
     static let notchAgentsClaude = "notchAgentsClaude"
     static let notchAgentsClaudeProfile = "notchAgentsClaudeProfile"
@@ -1585,8 +1585,8 @@ enum Defaults {
         DefaultsKey.notchCalendarWeekNumbers: false,
         DefaultsKey.notchCalendarExcluded: [String](),
         DefaultsKey.notchAgentsEnabled: false,
-        DefaultsKey.notchAgentsInteractivePrompts: false,
-        DefaultsKey.notchAgentsCodexQuestions: false,
+        DefaultsKey.notchAgentSessionMonitor: false,
+        DefaultsKey.notchAgentSharedCodexSessions: false,
         DefaultsKey.notchAgentsClaudeDesktop: false,
         DefaultsKey.notchAgentsClaude: true,
         DefaultsKey.notchAgentsClaudeProfile: "",

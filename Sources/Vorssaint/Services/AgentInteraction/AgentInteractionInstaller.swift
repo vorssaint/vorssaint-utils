@@ -65,13 +65,19 @@ struct AgentInteractionInstaller: AgentInteractionInstalling {
         guard chmod(staged.path, 0o700) == 0, rename(staged.path, installedHelper.path) == 0 else {
             throw AgentInteractionError.unsafePath
         }
+        if provider == .codex, let configurationDirectory,
+           configurationDirectory.standardizedFileURL != home.appendingPathComponent(".codex", isDirectory: true).standardizedFileURL {
+            try AgentProviderInstallation.recordCodexHome(configurationDirectory, in: directory)
+        }
         try writeSettings(Self.updating(existing.value, command: command, installed: true, events: hookEvents), expectedData: existing.data)
     }
 
     func uninstall() throws {
         let existing = try readConfiguration()
         guard existing.data != nil else { return }
-        try writeSettings(Self.updating(existing.value, command: command, installed: false, events: hookEvents), expectedData: existing.data)
+        let updated = try Self.updating(existing.value, command: command, installed: false, events: hookEvents)
+        guard !NSDictionary(dictionary: existing.value).isEqual(to: updated) else { return }
+        try writeSettings(updated, expectedData: existing.data)
         // Leave the small helper in place: an already-running Claude process
         // may have cached the hook command. With the service off it returns {}.
     }
@@ -87,24 +93,39 @@ struct AgentInteractionInstaller: AgentInteractionInstalling {
                          events: [(String, String?)] = Self.events) throws -> [String: Any] {
         var result = original
         guard original["hooks"] == nil || original["hooks"] is [String: Any] else {
+            if !installed { return original }
             throw AgentInteractionError.invalidConfiguration
         }
         var hooks = original["hooks"] as? [String: Any] ?? [:]
+        var removed = false
         for (event, matcher) in events {
-            guard hooks[event] == nil || hooks[event] is [[String: Any]] else { throw AgentInteractionError.invalidConfiguration }
+            guard hooks[event] == nil || hooks[event] is [[String: Any]] else {
+                if !installed { continue }
+                throw AgentInteractionError.invalidConfiguration
+            }
+            var removedFromEvent = false
             var groups: [[String: Any]] = []
             for var group in hooks[event] as? [[String: Any]] ?? [] {
-                guard let entries = group["hooks"] as? [[String: Any]] else { throw AgentInteractionError.invalidConfiguration }
+                guard let entries = group["hooks"] as? [[String: Any]] else {
+                    if !installed { groups.append(group); continue }
+                    throw AgentInteractionError.invalidConfiguration
+                }
                 let kept = entries.filter { $0["command"] as? String != command }
+                if kept.count != entries.count { removedFromEvent = true }
                 if !kept.isEmpty || entries.isEmpty { group["hooks"] = kept; groups.append(group) }
             }
             if installed {
                 var group: [String: Any] = ["hooks": [["type": "command", "command": command, "timeout": 3]]]
                 if let matcher { group["matcher"] = matcher }
                 groups.append(group)
+            } else if removedFromEvent {
+                removed = true
+            } else {
+                continue
             }
             if groups.isEmpty { hooks.removeValue(forKey: event) } else { hooks[event] = groups }
         }
+        if !installed && !removed { return original }
         if hooks.isEmpty { result.removeValue(forKey: "hooks") } else { result["hooks"] = hooks }
         return result
     }

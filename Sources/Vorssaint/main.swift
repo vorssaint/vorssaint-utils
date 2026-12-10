@@ -11,16 +11,8 @@ if let command = SettingsBackupSupport.command(in: CommandLine.arguments) {
 
 #if VORSSAINT_DEVELOPMENT
 let desktopProbeArgs = CommandLine.arguments.dropFirst()
-if desktopProbeArgs.first == "--test-claude-chromium-form" {
-    guard desktopProbeArgs.count == 4, let pid = Int32(desktopProbeArgs[2]),
-          let port = UInt16(desktopProbeArgs[3]) else { exit(2) }
-    exit(ClaudeDesktopChoiceProbe.runChromium(pid: pid, port: port, mode: desktopProbeArgs[4]))
-}
 if desktopProbeArgs == ["--test-claude-desktop-jump"] {
-    exit(ClaudeDesktopChoiceProbe.runJump())
-}
-if desktopProbeArgs == ["--test-claude-desktop-form"] {
-    exit(ClaudeDesktopChoiceProbe.run())
+    exit(ClaudeDesktopJumpProbe.run())
 }
 if desktopProbeArgs == ["--probe-claude-desktop"] || desktopProbeArgs == ["--probe-claude-desktop", "--watch"] {
     exit(ClaudeDesktopSessions.probe(watch: desktopProbeArgs.last == "--watch"))
