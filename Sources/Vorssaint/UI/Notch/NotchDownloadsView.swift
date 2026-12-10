@@ -201,6 +201,11 @@ struct NotchDownloadsView: View {
                     NotchIconButton(symbol: "folder", title: l10n.s.mediaOpenInFinder) {
                         NSWorkspace.shared.activateFileViewerSelecting([item.url])
                     }
+                    NotchIconButton(symbol: "doc.on.doc", title: text.copyPath) {
+                        let pasteboard = NSPasteboard.general
+                        pasteboard.clearContents()
+                        pasteboard.setString(item.url.path, forType: .string)
+                    }
                     if AppFeature.shelf.isAvailable {
                         NotchIconButton(symbol: "tray.and.arrow.down", title: FeatureStrings.notch(l10n.language).files) {
                             _ = ShelfService.shared.addFiles([item.url])
