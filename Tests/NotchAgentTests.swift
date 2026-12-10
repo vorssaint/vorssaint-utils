@@ -71,6 +71,11 @@ enum NotchAgentTests {
         return line(#"{"type":"user","timestamp":"\#(time)","sessionId":"s1","cwd":"/Users/me/code/app","isMeta":\#(meta),"message":{"role":"user","content":\#(body)}"#)
     }
 
+    /// How a subagent hands its work back: a tool that ends its own run.
+    private static func claudeHandback(time: String) -> Data {
+        line(#"{"type":"user","isSidechain":true,"timestamp":"\#(time)","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_handback","content":"ok"}]},"toolEndsTurn":true}"#)
+    }
+
     // MARK: Pricing
 
     private static func pricing(_ suite: TestSuite) {
@@ -626,11 +631,73 @@ enum NotchAgentTests {
         suite.expect(store.live.first?.project == "app" && store.live.first?.model == "claude-opus-5-5"
                         && (store.live.first?.cost ?? 0) > 0,
                      "a session shown working for a subagent alone carries its project, model and spend")
-        _ = feedSide(claudeAssistant(id: "msg_s2", request: "req_s2", stop: "end_turn",
+        _ = feedSide(claudeAssistant(id: "msg_s2", request: "req_s2", stop: "tool_use",
                                      time: "2026-09-21T23:49:30.000Z", sidechain: true))
         suite.expect(store.live.count == 1, "one session shows once, however many responses its subagent writes")
         store.closeIdleTurns(now: now.addingTimeInterval(NotchAgentSupport.idleTurn), after: NotchAgentSupport.idleTurn)
         suite.expect(store.live.isEmpty, "a subagent that stops writing stops showing as working")
+
+        // A turn a subagent opened is over once the session's subagents all
+        // are, without a notice: the session's own turn finished before.
+        func background() -> (store: AgentUsageStore, main: (Data) -> [AgentUsageEvent],
+                              child: (Data, String) -> [AgentUsageEvent]) {
+            let store = AgentUsageStore()
+            store.reportsTransitions = true
+            var parent = AgentLogState()
+            var children: [String: AgentLogState] = [:]
+            let main = { (data: Data) -> [AgentUsageEvent] in
+                store.apply(AgentLogParser.parseClaude(data, state: &parent, now: now), file: "main", provider: .claude,
+                            tracksTurns: true, modified: now, now: now)
+            }
+            let child = { (data: Data, name: String) -> [AgentUsageEvent] in
+                var state = children[name] ?? AgentLogState()
+                defer { children[name] = state }
+                return store.apply(AgentLogParser.parseClaude(data, state: &state, now: now),
+                                   file: "main/subagents/\(name).jsonl", provider: .claude, tracksTurns: false,
+                                   parent: "main", modified: now, now: now)
+            }
+            _ = main(claudeUser(time: "2026-09-21T23:40:00.000Z"))
+            _ = main(claudeAssistant(stop: "end_turn", time: "2026-09-21T23:41:00.000Z"))
+            return (store, main, child)
+        }
+        func working(_ id: String, at time: String) -> Data {
+            claudeAssistant(id: "msg_\(id)", request: "req_\(id)", stop: "tool_use", time: time, sidechain: true)
+        }
+        let handedBack = background()
+        _ = handedBack.child(working("h1", at: "2026-09-21T23:48:00.000Z"), "agent-a")
+        let wasWorking = handedBack.store.live.count == 1
+        let handback = handedBack.child(claudeHandback(time: "2026-09-21T23:48:30.000Z"), "agent-a")
+        suite.expect(wasWorking && handedBack.store.live.isEmpty && handback.isEmpty,
+                     "a background subagent that hands its work back stops its session working, without a notice")
+        let replied = background()
+        _ = replied.child(working("r1", at: "2026-09-21T23:48:00.000Z"), "agent-a")
+        let reply = replied.child(claudeAssistant(id: "msg_r2", request: "req_r2", stop: "end_turn",
+                                                  time: "2026-09-21T23:48:30.000Z", sidechain: true), "agent-a")
+        suite.expect(replied.store.live.isEmpty && reply.isEmpty && replied.store.records.count == 3,
+                     "a background subagent's final reply stops its session working, without a notice, and still counts")
+        let helped = background()
+        let suggestion = helped.child(claudeAssistant(id: "msg_p1", request: "req_p1", stop: "end_turn",
+                                                      time: "2026-09-21T23:48:00.000Z", sidechain: true), "agent-helper")
+        suite.expect(helped.store.live.isEmpty && suggestion.isEmpty && helped.store.records.count == 2,
+                     "a lone final reply, like a helper Claude Code runs after a reply, never shows the session working")
+        let pair = background()
+        _ = pair.child(working("a1", at: "2026-09-21T23:48:00.000Z"), "agent-a")
+        _ = pair.child(working("b1", at: "2026-09-21T23:48:10.000Z"), "agent-b")
+        _ = pair.child(claudeHandback(time: "2026-09-21T23:48:30.000Z"), "agent-a")
+        suite.expect(pair.store.live.count == 1, "a session goes on working while another of its subagents works")
+        _ = pair.child(claudeHandback(time: "2026-09-21T23:49:00.000Z"), "agent-b")
+        suite.expect(pair.store.live.isEmpty, "the last of a session's subagents to finish stops it working")
+        let prompted = background()
+        _ = prompted.child(working("o1", at: "2026-09-21T23:48:00.000Z"), "agent-a")
+        _ = prompted.main(claudeUser(time: "2026-09-21T23:48:20.000Z"))
+        _ = prompted.child(claudeHandback(time: "2026-09-21T23:48:30.000Z"), "agent-a")
+        suite.expect(prompted.store.live.count == 1
+                        && prompted.store.live.first?.started == AgentTimestamp.parse("2026-09-21T23:48:20.000Z"),
+                     "a subagent finishing leaves the session's own turn working")
+        let relaunched = background()
+        _ = relaunched.child(working("v1", at: "2026-09-21T23:48:00.000Z"), "agent-a")
+        suite.expect(relaunched.store.live.count == 1 && relaunched.store.saved.turns.isEmpty,
+                     "a turn a subagent opened is not kept for the next launch, where its next response opens it again")
 
         let history = AgentUsageStore()
         var old = AgentLogState()
@@ -652,7 +719,7 @@ enum NotchAgentTests {
                 store.apply(AgentLogParser.parseClaude(data, state: &parent, now: now), file: "main", provider: .claude,
                             tracksTurns: true, modified: modified, now: now)
             }
-            store.apply(AgentLogParser.parseClaude(claudeAssistant(id: "msg_f1", request: "req_f1", stop: "end_turn",
+            store.apply(AgentLogParser.parseClaude(claudeAssistant(id: "msg_f1", request: "req_f1", stop: "tool_use",
                                                                    time: "2026-09-21T23:48:00.000Z", sidechain: true),
                                                    state: &child, now: now),
                         file: "main/subagents/agent-c.jsonl", provider: .claude, tracksTurns: false, parent: "main",
