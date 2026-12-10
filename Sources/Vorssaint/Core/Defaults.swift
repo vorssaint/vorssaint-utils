@@ -742,6 +742,7 @@ enum DefaultsKey {
     static let screenshotLoupeLastZoom = "screenshotLoupeLastZoom"
     static let screenshotLoupeSteppedZoomByDefault = "screenshotLoupeSteppedZoomByDefault"
     static let screenshotDownscale = "screenshotDownscale"
+    static let screenshotSaveAsJPEG = "screenshotSaveAsJPEG"
     static let screenshotDelay = "screenshotDelay"
     static let screenshotLastTool = "screenshotLastTool"
     static let screenshotLastColor = "screenshotLastColor"
@@ -1985,6 +1986,7 @@ enum Defaults {
         DefaultsKey.screenshotLoupeLastZoom: 1.0,
         DefaultsKey.screenshotLoupeSteppedZoomByDefault: false,
         DefaultsKey.screenshotDownscale: false,
+        DefaultsKey.screenshotSaveAsJPEG: false,
         DefaultsKey.screenshotDelay: 0,
         DefaultsKey.screenshotLastTool: "arrow",
         DefaultsKey.screenshotLastColor: "red",

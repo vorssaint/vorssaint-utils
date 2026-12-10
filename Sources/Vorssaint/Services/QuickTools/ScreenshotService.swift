@@ -916,11 +916,12 @@ final class ScreenshotService: ObservableObject {
 
     private func saveDirect(_ capture: ScreenshotSelectionController.Capture) -> SaveOutcome? {
         guard let export = flatten(capture),
-              let data = ScreenshotRenderer.pngData(from: export.image, scale: export.scale)
+              let file = ScreenshotImageFile.encode(export, preferredFormat: capture.sourceFormat)
         else { return nil }
-        let (url, consumedNumber) = Self.saveDestination(strings: strings)
+        let (url, consumedNumber) = Self.saveDestination(
+            strings: strings, fileExtension: file.format.fileExtension)
         do {
-            try data.write(to: url, options: .atomic)
+            try file.data.write(to: url, options: .atomic)
             ScreenshotSupport.markAsScreenCapture(url)
             QuickToolHUD.show(icon: "camera.viewfinder",
                               message: String(format: strings.savedHUDFormat,
@@ -941,11 +942,13 @@ final class ScreenshotService: ObservableObject {
     private func saveAndCopyDirect(_ capture: ScreenshotSelectionController.Capture)
         -> (outcome: SaveOutcome, copied: Bool)? {
         guard let export = flatten(capture),
-              let data = ScreenshotRenderer.pngData(from: export.image, scale: export.scale)
+              let data = ScreenshotRenderer.pngData(from: export.image, scale: export.scale),
+              let file = ScreenshotImageFile.encode(export, preferredFormat: capture.sourceFormat)
         else { return nil }
-        let (url, consumedNumber) = Self.saveDestination(strings: strings)
+        let (url, consumedNumber) = Self.saveDestination(
+            strings: strings, fileExtension: file.format.fileExtension)
         do {
-            try data.write(to: url, options: .atomic)
+            try file.data.write(to: url, options: .atomic)
             ScreenshotSupport.markAsScreenCapture(url)
         } catch {
             if let consumedNumber {
