@@ -44,6 +44,20 @@ enum ScreenshotRectangleDetection {
         }
     }
 
+    static func matchesFrame(_ image: CGImage, frame: CGRect) -> Bool {
+        guard frame.width > 0, frame.height > 0, image.height > 0 else { return false }
+        let relativeAspect = CGFloat(image.width) / CGFloat(image.height) / (frame.width / frame.height)
+        return abs(relativeAspect - 1) < 0.015
+    }
+
+    static func project(_ rectangles: [CGRect], into region: CGRect) -> [CGRect] {
+        rectangles.map { rect in
+            CGRect(x: region.minX + rect.minX * region.width,
+                   y: region.minY + rect.minY * region.height,
+                   width: rect.width * region.width, height: rect.height * region.height)
+        }
+    }
+
     static func target(at point: CGPoint, in bounds: CGRect, candidates: [CGRect]) -> CGRect? {
         guard bounds.width > 0, bounds.height > 0, bounds.contains(point) else { return nil }
         let normalized = CGPoint(x: (point.x - bounds.minX) / bounds.width,

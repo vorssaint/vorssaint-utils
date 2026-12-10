@@ -61,6 +61,7 @@ enum ScreenshotSelectionRefreshContract {
         var highlightWindows = true
         var hasLockedRectangle = false
         var lockedRectangle: CGRect { selection }
+        func lockedWindowCrop(for rect: CGRect) -> CGImage? { nil }
         var previewRectangle: CGRect?
         var rectangleCandidates: [CGRect] = []
         var bounds = CGRect(x: 0, y: 0, width: 100, height: 100)

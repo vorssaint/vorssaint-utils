@@ -715,7 +715,10 @@ final class ScreenshotSelectionController {
             finish(.region(region(fromView: viewRect, on: panel, windowID: nil)))
             return
         }
-        if panel.frozenImage != nil {
+        if let image = panel.overlayView.lockedWindowCrop(for: viewRect) {
+            let anchor = ScreenshotSupport.cocoaRect(fromFlippedView: viewRect, screenFrame: panel.screenFrame)
+            finish(.captured(Capture(image: image, scale: CGFloat(image.width) / viewRect.width, anchorRect: anchor)))
+        } else if panel.frozenImage != nil {
             finishFrozenCrop(at: viewRect, on: panel)
         } else {
             captureLive(displayID: panel.displayID,
@@ -1116,12 +1119,22 @@ private final class ScreenshotOverlayView: NSView {
     private var hoveredWindow: ScreenshotSupport.PickableWindow?
     fileprivate private(set) var previewRectangle: CGRect?
     fileprivate var lockedRectangle: CGRect { selection }
+    fileprivate func lockedWindowCrop(for rect: CGRect) -> CGImage? {
+        guard let snapshot = lockedWindowSnapshot, snapshot.frame.contains(rect) else { return nil }
+        let local = rect.offsetBy(dx: -snapshot.frame.minX, dy: -snapshot.frame.minY)
+        let pixels = ScreenshotSupport.imagePixelRect(
+            fromView: local, viewSize: snapshot.frame.size,
+            imageSize: CGSize(width: snapshot.image.width, height: snapshot.image.height))
+        return snapshot.image.cropping(to: pixels)
+    }
     fileprivate private(set) var hasLockedRectangle = false
     private var rectangleCandidates: [CGRect] = []
     private var rectangleDetectionGeneration = 0
     private var rectangleSource: CGImage?
     private var windowRectangles: [CGWindowID: [CGRect]] = [:]
     private var detectingWindowRectangles = false
+    private var detectedWindowSnapshot: (id: CGWindowID, frame: CGRect, image: CGImage)?
+    private var lockedWindowSnapshot: (frame: CGRect, image: CGImage)?
     private var resizeFrom: CGRect?
     private var rectangleAtMouseDown: CGRect?
     private var resizingEdges: (horizontal: CGFloat, vertical: CGFloat) = (0, 0)
@@ -1294,8 +1307,7 @@ private final class ScreenshotOverlayView: NSView {
 
     private func detectRectangles(in window: ScreenshotSupport.PickableWindow) {
         guard !detectingWindowRectangles, windowRectangles.count < 32,
-              windowRectangles[window.windowID] == nil,
-              let image = rectangleSource else { return }
+              windowRectangles[window.windowID] == nil else { return }
         let viewBounds = bounds
         let visible = window.frame.intersection(viewBounds)
         guard visible.width >= 80, visible.height >= 60 else { return }
@@ -1303,17 +1315,36 @@ private final class ScreenshotOverlayView: NSView {
                             width: visible.width / viewBounds.width, height: visible.height / viewBounds.height)
         let generation = rectangleDetectionGeneration
         let windowID = window.windowID
+        let displayImage = rectangleSource
+        let scale = panel?.pixelScale ?? 1
+        // A live display sample can omit a remote client's composited content.
+        // Sample the actual window first in live mode so the preview and crop
+        // can share its pixels. Frozen selection always uses the frozen frame.
+        let useWindowPixels = frozenImage == nil && visible == window.frame
         detectingWindowRectangles = true
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let rectangles = ScreenshotRectangleDetection.candidates(in: image, within: region)
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.rectangleDetectionGeneration == generation else { return }
-                self.detectingWindowRectangles = false
-                if self.windowRectangles.count < 32 {
-                    self.windowRectangles[windowID] = rectangles
-                }
-                if self.pointerIsInside, !self.isDragging { self.refreshPointerState() }
+        Task { @MainActor [weak self] in
+            let snapshot = useWindowPixels
+                ? await ScreenshotCaptureEngine.captureWindow(windowID, scale: scale)?.image
+                : nil
+            let matchingSnapshot = snapshot.flatMap {
+                ScreenshotRectangleDetection.matchesFrame($0, frame: visible) ? $0 : nil
             }
+            let rectangles = await Task.detached(priority: .userInitiated) {
+                if let matchingSnapshot {
+                    let fromWindow = ScreenshotRectangleDetection.candidates(in: matchingSnapshot)
+                    if !fromWindow.isEmpty {
+                        return (ScreenshotRectangleDetection.project(fromWindow, into: region), true)
+                    }
+                }
+                return (displayImage.map { ScreenshotRectangleDetection.candidates(in: $0, within: region) } ?? [], false)
+            }.value
+            guard let self, self.rectangleDetectionGeneration == generation else { return }
+            self.detectingWindowRectangles = false
+            self.windowRectangles[windowID] = rectangles.0
+            if rectangles.1, let matchingSnapshot {
+                self.detectedWindowSnapshot = (windowID, visible, matchingSnapshot)
+            }
+            if self.pointerIsInside, !self.isDragging { self.refreshPointerState() }
         }
     }
 
@@ -1321,6 +1352,7 @@ private final class ScreenshotOverlayView: NSView {
         rectangleDetectionGeneration += 1
         rectangleCandidates = []
         rectangleSource = nil
+        detectedWindowSnapshot = nil
         windowRectangles = [:]
         detectingWindowRectangles = false
         previewRectangle = nil
@@ -1329,6 +1361,7 @@ private final class ScreenshotOverlayView: NSView {
     fileprivate func clearLockedRectangle() {
         guard hasLockedRectangle else { return }
         hasLockedRectangle = false
+        lockedWindowSnapshot = nil
         selection = .zero
         needsDisplay = true
     }
@@ -1515,6 +1548,10 @@ private final class ScreenshotOverlayView: NSView {
         if clicked {
             if controller.offersRectangleSnapping, let rectangle = rectangleAtMouseDown {
                 controller.clearRectangleSelection(except: panel)
+                if !hasLockedRectangle, let snapshot = detectedWindowSnapshot,
+                   ScreenshotSupport.window(at: point, in: windows)?.windowID == snapshot.id {
+                    lockedWindowSnapshot = (snapshot.frame, snapshot.image)
+                }
                 selection = rectangle
                 hasLockedRectangle = true
                 needsDisplay = true
