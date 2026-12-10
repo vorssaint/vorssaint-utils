@@ -256,7 +256,10 @@ final class NotchService: ObservableObject {
     private var fileInteractionActive = false
     /// A screenshot preview stays when the pointer leaves or another app
     /// activates. It leaves on its own timer or on a click elsewhere.
-    private var keepsWorkingSurface: Bool { keepsSurfaceOnClick || showsCapturePreview }
+    private var keepsWorkingSurface: Bool {
+        keepsSurfaceOnClick || showsCapturePreview
+    }
+    private var sessionAttention = NotchSessionAttention()
     private var keepsSurfaceOnClick: Bool {
         pinned || trackingMenu || NSApp.modalWindow != nil || panel?.attachedSheet != nil
             || NotchLyricsService.shared.isImporting
@@ -992,6 +995,9 @@ final class NotchService: ObservableObject {
     /// The AI page is as tall as the cards it shows; nil while the logs are
     /// first read, when the page fills the island with its progress.
     private func agentsContentHeight(width: CGFloat) -> CGFloat? {
+        // The session monitor needs room even before any usage log exists.
+        // Keep its viewport stable when a response removes the last prompt.
+        if UserDefaults.standard.bool(forKey: DefaultsKey.notchAgentsInteractivePrompts) { return 360 }
         let usage = AgentUsageService.shared.snapshot
         // Added Codex accounts have cards before, or without, any log.
         let accounts = NotchAgentSupport.showsCodexAccounts() ? CodexProfileLimitsService.shared.states.map(\.id) : []
@@ -1270,7 +1276,12 @@ final class NotchService: ObservableObject {
         if !NotchFileToolsService.shared.offersMediaDrop { endFileDrop() }
         // Paused while the island is away, the section still stops at once
         // when it is turned off.
-        if !NotchAgentSupport.isEnabled() { AgentUsageService.shared.stop() }
+        if !NotchAgentSupport.isEnabled() {
+            sessionAttention = NotchSessionAttention()
+            AgentUsageService.shared.stop()
+            AgentInteractionService.shared.stop()
+        }
+        AgentAlertSoundService.shared.syncWithPreferences()
         guard !suspended else {
             if session.canRunTimer { NotchTimerService.shared.syncWithPreferences() }
             else { NotchTimerService.shared.suspend() }
@@ -1287,6 +1298,7 @@ final class NotchService: ObservableObject {
         NotchNotificationService.shared.syncWithPreferences()
         NotchAudioLevelService.shared.syncWithPreferences()
         AgentUsageService.shared.syncWithPreferences()
+        AgentInteractionService.shared.syncWithPreferences()
         followsPointer = displayPreference == .pointer || displayPreference == .all
         showsOnAllDisplays = displayPreference == .all
         updateFullscreenDisplays()
@@ -1377,6 +1389,8 @@ final class NotchService: ObservableObject {
         NotchLyricsService.shared.stop()
         NotchFileToolsService.shared.stop()
         AgentUsageService.shared.stop()
+        AgentInteractionService.shared.stop()
+        AgentAlertSoundService.shared.stop()
         guard running else { return }
         running = false
         NotchTimerService.shared.stop()
@@ -1445,6 +1459,9 @@ final class NotchService: ObservableObject {
         NotchCalendarService.shared.stop()
         NotchNotificationService.shared.stop()
         AgentUsageService.shared.pause()
+        sessionAttention = NotchSessionAttention()
+        AgentInteractionService.shared.pause()
+        AgentAlertSoundService.shared.stop()
         settingsSignature = ""
         expanded = false
         peeking = false
@@ -1495,6 +1512,9 @@ final class NotchService: ObservableObject {
     /// that off. Otherwise the reopening preference decides.
     var reopeningDestination: (module: NotchModule, appPanel: Bool, sections: Bool) {
         if !expanded {
+            if modules.contains(.agents), sessionAttention.hasPendingSessions {
+                return (.agents, false, false)
+            }
             let opensActivity = UserDefaults.standard.object(forKey: DefaultsKey.notchOpensActivity) as? Bool ?? true
             let activity = notice?.notificationID != nil ? NotchModule.notifications
                 : opensActivity ? compactActivity?.module : nil
@@ -4768,6 +4788,15 @@ final class NotchService: ObservableObject {
             NotchDownloadService.shared.onFailure = { [weak self] in self?.reactMascot(.confused) }
         }
         if modules.contains(.agents) {
+            AgentInteractionService.shared.$sessions
+                .sink { [weak self] sessions in
+                    guard let self else { return }
+                    let hadPendingSessions = self.sessionAttention.hasPendingSessions
+                    if let event = self.sessionAttention.update(sessions), self.acceptsUserInteraction {
+                        AgentAlertSoundService.shared.play(event)
+                    }
+                    if self.sessionAttention.hasPendingSessions != hadPendingSessions { self.objectWillChange.send() }
+                }.store(in: &subscriptions)
             // Only what changes the island's size or strip: a turn starting or
             // ending, the first read landing, which agents have cards, and
             // which are working, since each one's mark widens the strip.
@@ -4819,9 +4848,16 @@ final class NotchService: ObservableObject {
                     self?.refreshPresentation()
                 }.store(in: &subscriptions)
         }
-        if NotchSupport.routes(.agents) {
+        if modules.contains(.agents) {
             AgentUsageService.shared.events.receive(on: DispatchQueue.main)
-                .sink { [weak self] in self?.showAgentEvent($0) }
+                .sink { [weak self] event in
+                    guard let self else { return }
+                    if case .finished = event, self.acceptsUserInteraction,
+                       !UserDefaults.standard.bool(forKey: DefaultsKey.notchAgentsInteractivePrompts) {
+                        AgentAlertSoundService.shared.play(.completed)
+                    }
+                    if NotchSupport.routes(.agents) { self.showAgentEvent(event) }
+                }
                 .store(in: &subscriptions)
         }
         stopPower()

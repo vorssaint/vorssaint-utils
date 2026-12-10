@@ -251,6 +251,9 @@ enum SettingsDirectory {
         let notchMusic = FeatureStrings.notchMusicExtras(language)
         let notchCalendar = FeatureStrings.notchCalendar(language)
         let notchAgents = FeatureStrings.notchAgents(language)
+        let agentInteraction = FeatureStrings.agentInteraction(language)
+        let agentInteractionProviders = FeatureStrings.agentInteractionProviders(language)
+        let agentSounds = FeatureStrings.agentAlertSounds(language)
         let notchLowBattery = NotchLowBatteryStrings.localized(language)
         var liquidGlass: [String] = []
 #if compiler(>=6.2)
@@ -297,6 +300,14 @@ enum SettingsDirectory {
                    notchAgents.limitsAs, notchAgents.limitFocus, notchAgents.liveActivity, notchAgents.finishAlert,
                    notchAgents.limitAlert, notchAgents.budget, notchAgents.priceUpdates], feature: .notchAgents, notch: .module(.agents)),
             .init([notchAgents.readout], feature: .notchAgents, notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsLiveActivity)),
+            .init([agentInteraction.title, agentInteraction.install, agentInteraction.uninstall,
+                   agentInteractionProviders.sharedCodexSessions, agentInteractionProviders.terminalAutomationTitle,
+                   FeatureStrings.agentSessions(language).sessions,
+                   "Claude Desktop", "Cowork", "Terminal", "iTerm2"],
+                  feature: .notchAgents, notch: .module(.agents)),
+            .init([agentSounds.title, agentSounds.inputRequired, agentSounds.completed, agentSounds.sound,
+                   agentSounds.volume, agentSounds.choose, agentSounds.preview, agentSounds.custom],
+                  feature: .notchAgents, notch: .module(.agents)),
             .init([notchAgents.finishAfter], feature: .notchAgents, notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsFinishAlert)),
             .init([notchAgents.limitAt], feature: .notchAgents, notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsLimitAlert)),
             .init([FeatureStrings.claudeAccount(language).title], feature: .notchAgents,

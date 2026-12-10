@@ -951,6 +951,11 @@ enum DefaultsKey {
     static let notchCalendarChosenCountdowns = "notchCalendarChosenCountdowns"
     // AI agents: what the island reads from Claude Code, Codex, OpenCode and GitHub Copilot, and shows.
     static let notchAgentsEnabled = "notchAgentsEnabled"
+    // Keep the stored opt-ins when upgrading from the interactive notch.
+    // These enable session monitoring and its optional shared Codex connection.
+    static let notchAgentsInteractivePrompts = "notchAgentsInteractivePrompts"
+    static let notchAgentsCodexQuestions = "notchAgentsCodexQuestions"
+    static let notchAgentsClaudeDesktop = "notchAgentsClaudeDesktop"
     static let notchAgentsClaude = "notchAgentsClaude"
     static let notchAgentsClaudeProfile = "notchAgentsClaudeProfile"
     static let notchAgentsCodex = "notchAgentsCodex"
@@ -972,6 +977,14 @@ enum DefaultsKey {
     static let notchAgentsLimitThreshold = "notchAgentsLimitThreshold"
     static let notchAgentsDailyBudget = "notchAgentsDailyBudget"
     static let notchAgentsPriceUpdates = "notchAgentsPriceUpdates"
+    static let notchAgentsInputSoundEnabled = "notchAgentsInputSoundEnabled"
+    static let notchAgentsInputSoundPreset = "notchAgentsInputSoundPreset"
+    static let notchAgentsInputSoundVolume = "notchAgentsInputSoundVolume"
+    static let notchAgentsInputSoundPath = "notchAgentsInputSoundPath"
+    static let notchAgentsCompletedSoundEnabled = "notchAgentsCompletedSoundEnabled"
+    static let notchAgentsCompletedSoundPreset = "notchAgentsCompletedSoundPreset"
+    static let notchAgentsCompletedSoundVolume = "notchAgentsCompletedSoundVolume"
+    static let notchAgentsCompletedSoundPath = "notchAgentsCompletedSoundPath"
     static let notchEnabled = "notchEnabled"
     static let notchDisplay = "notchDisplay"
     // How the island looks on a display without a camera housing.
@@ -1572,6 +1585,9 @@ enum Defaults {
         DefaultsKey.notchCalendarWeekNumbers: false,
         DefaultsKey.notchCalendarExcluded: [String](),
         DefaultsKey.notchAgentsEnabled: false,
+        DefaultsKey.notchAgentsInteractivePrompts: false,
+        DefaultsKey.notchAgentsCodexQuestions: false,
+        DefaultsKey.notchAgentsClaudeDesktop: false,
         DefaultsKey.notchAgentsClaude: true,
         DefaultsKey.notchAgentsClaudeProfile: "",
         DefaultsKey.notchAgentsCodex: true,
@@ -1592,6 +1608,14 @@ enum Defaults {
         DefaultsKey.notchAgentsLimitThreshold: NotchAgentSupport.defaultLimitThreshold,
         DefaultsKey.notchAgentsDailyBudget: 0.0,
         DefaultsKey.notchAgentsPriceUpdates: true,
+        DefaultsKey.notchAgentsInputSoundEnabled: false,
+        DefaultsKey.notchAgentsInputSoundPreset: "Glass",
+        DefaultsKey.notchAgentsInputSoundVolume: 0.5,
+        DefaultsKey.notchAgentsInputSoundPath: "",
+        DefaultsKey.notchAgentsCompletedSoundEnabled: false,
+        DefaultsKey.notchAgentsCompletedSoundPreset: "Pop",
+        DefaultsKey.notchAgentsCompletedSoundVolume: 0.5,
+        DefaultsKey.notchAgentsCompletedSoundPath: "",
         DefaultsKey.notchLyricsEnabled: true,
         DefaultsKey.notchLyricsOnline: false,
         DefaultsKey.notchBrowserCovers: false,

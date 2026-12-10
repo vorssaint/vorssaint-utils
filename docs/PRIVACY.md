@@ -27,6 +27,45 @@ Manual audio recording uses only the sound sources you select. Microphone-only r
 
 ## Optional notch features
 
+Session monitoring is an optional AI Agents setting. You install integrations
+separately for Claude Code, Codex, OpenCode, GitHub Copilot CLI and Cursor.
+Hooks and extensions report session activity to Vorssaint through a private
+local Unix socket. The notch uses the session identifier, supplied title,
+project name, activity, timestamps and, where available, terminal and process
+identifiers. This metadata stays in memory and is cleared when monitoring
+stops, including on lock or sleep. Visible session information may appear in
+screen captures when notch capture visibility is enabled.
+
+To rediscover an open Claude Code terminal session, the monitor reads the
+session registry in the selected Claude profile and checks the corresponding
+local process and its controlling terminal. This lookup uses session metadata
+and does not read the conversation or the terminal's contents.
+
+The optional Claude Desktop monitor uses macOS Accessibility to identify the
+conversation displayed in a Chat or Cowork window and observe its activity.
+For a displayed Code conversation, it matches the window's local session ID
+to the Claude Code session ID in Claude Desktop's local session metadata.
+Vorssaint uses this match to open the originating window from the session card.
+For Codex Desktop and other local Codex turns, the session list reuses the
+thread identifier, project name and turn events already read for usage
+tracking. The optional Codex shared-server monitor reads session information from an
+already-running local server. When you select a Codex session, Vorssaint can ask
+that server for the connected terminal client's local endpoint and check which
+Codex process and terminal device own it. This lookup uses local socket and
+process metadata. Questions, approvals and replies are handled by
+the agent in its own interface.
+
+Clicking a session can raise its Claude Desktop window, open its chat in Codex,
+or use macOS Automation to select an identified Terminal.app tab or iTerm2
+session. To locate a hidden iTerm2 pane, Vorssaint can ask iTerm2's bundled
+`it2` utility for pane identifiers and terminal device names on the Mac.
+[Session monitoring and supported connections](AGENT-INTERACTIONS.md).
+
+Agent alert sounds play locally. Imported audio is validated and copied to the
+app's private folder; replacing or removing an import deletes only that copy.
+Local audio paths and files are excluded from settings backups. Sound choices,
+mute switches and volumes are ordinary backed-up preferences.
+
 Calendar access is requested only from the permission button. The notch reads upcoming events through the system calendar service; it does not create, change or delete events. Event text stays in memory and is cleared when the notch stops or the Mac locks. The optional countdown and time left can show the title of the next event, or of the one in progress, in the closed notch, including in screen captures when notch capture is enabled. Events you choose for the countdown are remembered on this Mac by their calendar identifiers and end times, without their text, are forgotten once they end and are left out of settings backups. While the island is open, the Calendar shortcut on its Controls page shows the next appointment's start time and title, which also appear in screen captures when notch capture is enabled.
 
 Notification mirroring uses Accessibility to read new visible system banners. It does not read the notification database or message stores and does not open notification history. The session inbox shows up to 50 notices; its temporary state is kept in memory and cleared on lock or disable. Clicking a notice invokes its original native action while valid. If that action is no longer available, the user’s click can instead open the previously identified source application. A separate, disabled-by-default option hides the original system banner while the notch shows that notice. On macOS 27 and later it moves the system window holding the banner off screen, so the banner still plays its sound and goes to Notification Center when it expires, and it puts the window back as soon as the window shows anything the notch did not take, such as a persistent alert. On earlier versions, or if the window cannot be moved, the option instead dismisses that specific banner about a second later, which lets short sounds finish but may cut off longer ones. It revalidates that specific notice and never clears a notification group. Notices hidden by the system are not imported.

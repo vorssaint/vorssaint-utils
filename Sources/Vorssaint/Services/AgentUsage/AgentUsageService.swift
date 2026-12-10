@@ -31,6 +31,8 @@ final class AgentUsageService: ObservableObject {
     /// The day of the price list in use.
     @Published private(set) var pricesUpdated: Date?
     let events = PassthroughSubject<AgentUsageEvent, Never>()
+    @Published private(set) var codexLogTurns: [String: CodexLogTurn] = [:]
+    let codexTurnEnded = PassthroughSubject<(turn: CodexLogTurn, date: Date, completed: Bool), Never>()
 
     /// The history the island can show: thirteen weeks for the activity map.
     static let horizon = AgentUsageSnapshot.historyDuration
@@ -87,6 +89,8 @@ final class AgentUsageService: ObservableObject {
     private var enabled: Set<AgentProvider> = []
     private var store = AgentUsageStore()
     private var cursors: [String: AgentLogCursor] = [:]
+    private lazy var codexSessionLogs = AgentLogRoot(provider: .codex,
+        url: AgentLogRoot.canonical(home.appending(path: ".codex/sessions", directoryHint: .isDirectory)))
     private var watcher: AgentLogWatcher?
     private var watchedRoots: [AgentLogRoot] = []
     private var poller: DispatchSourceTimer?
@@ -159,6 +163,7 @@ final class AgentUsageService: ObservableObject {
         pageVisible = false
         guard running, !paused else { return }
         paused = true
+        codexLogTurns.removeAll()
         cancelClaudeLimits()
         timer?.invalidate()
         timer = nil
@@ -206,6 +211,7 @@ final class AgentUsageService: ObservableObject {
         pricesInFlight = false
         pricesSaved = nil
         snapshot = AgentUsageSnapshot()
+        codexLogTurns.removeAll()
         claudeAppChecked = nil
         claudeAccountIdentity = nil
         queue.async { [self] in
@@ -574,6 +580,13 @@ final class AgentUsageService: ObservableObject {
             let tracksTurns = isSubagent ? false : cursor.tracksTurns
             let parent = isSubagent ? "\(path)#\(cursor.state.parentSession)"
                 : cursor.parent ?? cursor.codexParent(among: cursors)
+            if provider == .codex, store.reportsTransitions,
+               case let .turnEnded(date?, completed, _)? = entries.first,
+               now.timeIntervalSince(date) <= AgentUsageStore.lateEnd,
+               let active = store.turns[path] ?? store.waiting[path],
+               let turn = cursor.codexLogTurn(active, in: codexSessionLogs) {
+                reportCodexEnd(turn, date: date, completed: completed)
+            }
             let finished = store.apply(entries, file: turnFile, provider: provider, tracksTurns: tracksTurns,
                                        parent: parent, modified: cursor.modified, now: now)
             finished.forEach(report)
@@ -722,8 +735,16 @@ final class AgentUsageService: ObservableObject {
         let listed = AgentPricing.list.updated
         let prices = listed == AgentPriceList.empty.updated ? nil : listed
         let identity = claudeIdentity
+        var logTurns: [String: CodexLogTurn] = [:]
+        for turn in next.live where turn.provider == .codex {
+            guard let observed = cursors[turn.id]?.codexLogTurn(turn, in: codexSessionLogs),
+                  observed.started >= (logTurns[observed.threadID]?.started ?? .distantPast) else { continue }
+            logTurns[observed.threadID] = observed
+        }
+        let activeCodex = logTurns
         DispatchQueue.main.async { [weak self] in
             guard let self, self.running, self.session == session else { return }
+            if !self.paused, self.codexLogTurns != activeCodex { self.codexLogTurns = activeCodex }
             if self.claudeAppChecked != checked { self.claudeAppChecked = checked }
             if self.claudeAccountIdentity != identity { self.claudeAccountIdentity = identity }
             if self.pricesUpdated != prices { self.pricesUpdated = prices }
@@ -732,6 +753,14 @@ final class AgentUsageService: ObservableObject {
     }
 
     // MARK: Alerts
+
+    private func reportCodexEnd(_ turn: CodexLogTurn, date: Date, completed: Bool) {
+        let session = readerSession
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.running, !self.paused, self.session == session else { return }
+            self.codexTurnEnded.send((turn, date, completed))
+        }
+    }
 
     /// Filters by the person's choices on the main thread, where they live.
     private func report(_ event: AgentUsageEvent) {

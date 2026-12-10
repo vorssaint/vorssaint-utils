@@ -7,9 +7,12 @@ import SwiftUI
 struct NotchAgentsView: View {
     let size: CGSize
     @ObservedObject private var usage = AgentUsageService.shared
+    @ObservedObject private var interactions = AgentInteractionService.shared
     @ObservedObject private var accounts = CodexProfileLimitsService.shared
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.notchSettingsPreview) private var preview
+    @State private var showingUsage = false
+    @AppStorage(DefaultsKey.notchAgentsInteractivePrompts) private var sessionMonitorEnabled = false
     @AppStorage(DefaultsKey.notchAgentsPeriod) private var period = AgentPeriod.today.rawValue
     @AppStorage(DefaultsKey.notchAgentsLimitDisplay) private var display = NotchAgentLimitDisplay.remaining.rawValue
     @AppStorage(DefaultsKey.notchAgentsCardOrder) private var cardOrder = ""
@@ -48,7 +51,34 @@ struct NotchAgentsView: View {
                                       width: size.width)
     }
 
+    private var hasSessionMonitor: Bool { sessionMonitorEnabled && !preview }
+    private var contentSize: CGSize {
+        CGSize(width: size.width, height: max(0, size.height - (hasSessionMonitor ? 32 : 0)))
+    }
+
     var body: some View {
+        VStack(spacing: 8) {
+            if hasSessionMonitor { viewPicker }
+            if hasSessionMonitor && !showingUsage {
+                NotchAgentSessionsView(size: contentSize)
+            } else {
+                usageContent
+            }
+        }
+        .frame(width: size.width, height: size.height, alignment: .top)
+        .environment(\.locale, l10n.language.formattingLocale())
+        .onAppear {
+            usage.pageDidAppear(preview: preview)
+            accounts.pageDidAppear(preview: preview)
+        }
+        .onDisappear {
+            guard !preview else { return }
+            usage.pageDidDisappear()
+            accounts.pageDidDisappear()
+        }
+    }
+
+    private var usageContent: some View {
         Group {
             if !usage.snapshot.loaded && codexAccounts.isEmpty {
                 VStack(spacing: 10) {
@@ -63,7 +93,7 @@ struct NotchAgentsView: View {
             } else {
                 let rows = rows
                 TimelineView(.periodic(from: .now, by: 15)) { context in
-                    if NotchAgentSupport.contentHeight(rows) > size.height + 0.5 {
+                    if NotchAgentSupport.contentHeight(rows) > contentSize.height + 0.5 {
                         ScrollView { grid(rows, now: context.date) }
                             .scrollIndicators(.automatic)
                     } else {
@@ -77,17 +107,29 @@ struct NotchAgentsView: View {
                 })
             }
         }
-        .frame(width: size.width, height: size.height, alignment: .top)
-        .environment(\.locale, l10n.language.formattingLocale())
-        .onAppear {
-            usage.pageDidAppear(preview: preview)
-            accounts.pageDidAppear(preview: preview)
+    }
+
+    private var viewPicker: some View {
+        let labels = FeatureStrings.agentSessions(l10n.language)
+        return HStack(spacing: 8) {
+            Button { showingUsage = false } label: {
+                HStack(spacing: 5) {
+                    Text(labels.sessions)
+                    if !interactions.sessions.isEmpty { Text("\(interactions.sessions.count)").monospacedDigit() }
+                    if let waiting = interactions.sessions.first(where: { $0.needsAttention }) {
+                        Circle().fill(waiting.provider.tint).frame(width: 5, height: 5)
+                    }
+                }
+                .foregroundStyle(showingUsage ? .secondary : .primary)
+            }
+            Button { showingUsage = true } label: {
+                Text(labels.usage).foregroundStyle(showingUsage ? .primary : .secondary)
+            }
+            Spacer(minLength: 0)
         }
-        .onDisappear {
-            guard !preview else { return }
-            usage.pageDidDisappear()
-            accounts.pageDidDisappear()
-        }
+        .font(.system(size: 11, weight: .semibold))
+        .buttonStyle(.plain)
+        .frame(height: 24)
     }
 
     private var periodMenu: some View {

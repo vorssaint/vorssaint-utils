@@ -91,6 +91,7 @@ enum NotchDestinationContract {
     enum ShortcutCapture { static var isCapturing = false }
 
     class State {
+        var sessionAttention = NotchSessionAttention()
         var acceptsUserInteraction = true
         func collapse() { expanded = false }
         var hiddenInFullscreen = false
@@ -534,6 +535,20 @@ enum NotchDestinationContract {
     }
 
     private static func reopeningContracts(defaults: UserDefaults, suite: TestSuite) {
+        let pending = Service()
+        pending.modules = [.controls, .agents]
+        pending.selected = .controls
+        var monitor = AgentSessionMonitor()
+        monitor.apply(.init(provider: .claude, sessionID: "waiting", state: .waiting))
+        _ = pending.sessionAttention.update(monitor.sessions)
+        suite.expect(pending.reopeningModule == .agents,
+                     "reopening a collapsed island makes a session awaiting attention reachable")
+        pending.expanded = true
+        suite.expect(pending.reopeningModule == .controls,
+                     "a pending request does not change an already open destination")
+        pending.expanded = false
+        _ = pending.sessionAttention.update([])
+        suite.expect(pending.reopeningModule == .controls, "clearing the last alert restores the usual destination")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.notchReturnHome] as? Bool == false,
                "returning home is opt-in and preserves the existing opening behavior")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.notchHomeModule] as? String == NotchModule.controls.rawValue,

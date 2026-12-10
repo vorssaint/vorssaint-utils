@@ -432,16 +432,17 @@ final class Permissions: ObservableObject {
 
     enum AutomationTarget: String, CaseIterable {
         case finder = "com.apple.finder"
+        case terminal = "com.apple.Terminal"
+        case iTerm = "com.googlecode.iterm2"
     }
 
     enum AutomationStatus {
         case granted, denied, undetermined, notDeterminable
     }
 
-    /// Never prompts (askUserIfNeeded false). A target that is not running
-    /// cannot be checked and reads as notDeterminable. Call off the main
-    /// thread; the check can block briefly.
-    static func automationStatus(for target: AutomationTarget) -> AutomationStatus {
+    /// Settings checks are silent. Only a user action targeting a running app
+    /// should request consent. The system can wait for the user, so call off the main thread.
+    static func automationStatus(for target: AutomationTarget, askUserIfNeeded: Bool = false) -> AutomationStatus {
         var descriptor = AEAddressDesc()
         let bundleID = target.rawValue
         let created = bundleID.withCString { pointer in
@@ -449,7 +450,7 @@ final class Permissions: ObservableObject {
         }
         guard created == noErr else { return .notDeterminable }
         defer { AEDisposeDesc(&descriptor) }
-        switch AEDeterminePermissionToAutomateTarget(&descriptor, typeWildCard, typeWildCard, false) {
+        switch AEDeterminePermissionToAutomateTarget(&descriptor, typeWildCard, typeWildCard, askUserIfNeeded) {
         case noErr: return .granted
         case OSStatus(errAEEventNotPermitted): return .denied
         case OSStatus(errAEEventWouldRequireUserConsent): return .undetermined

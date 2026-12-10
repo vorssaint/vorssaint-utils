@@ -51,6 +51,15 @@ def main():
           + "extension NotchCalendarRestartTests {\n"
           + declaration("Sources/Vorssaint/Services/Notch/NotchCalendarService.swift", "final class NotchCalendarService:")
           + "}\n")
+    interaction = "Sources/Vorssaint/Services/AgentInteraction/AgentInteractionService.swift"
+    write("AgentInteractionRouting.swift", "import Foundation\nextension AgentInteractionRoutingTests {\nfinal class Service: Fixture {\n"
+          + "".join(declaration(interaction, prefix).replace("private func", "func", 1) for prefix in [
+              "    private func receiveDesktop(", "    private func syncSessions()", "    private func updateSession(",
+              "    func acknowledgeSession("])
+          + declaration(interaction, "    private enum SessionDestination")
+          + declaration(interaction, "    private func destination(")
+          + declaration(interaction, "    func canFocusSession(")
+          + "}\n}\n")
     shortcut_row = "Sources/Vorssaint/UI/ShortcutRecorderButton.swift"
     # Keep the registrars, takeover ownership and recording lifecycle intact.
     # Only the existing preference-reader arguments point at the isolated suite;
@@ -2031,6 +2040,7 @@ def main():
           + declaration(notch, "    private func installEventMonitors()").replace("private func", "func", 1)
           + declaration(notch, "    private func clickedElsewhere()").replace("private func", "func", 1)
           + "}\n}\n")
+    (OUTPUT / "NotchAgentPromptPresentation.swift").unlink(missing_ok=True)
     write("NotchCommandBarHeight.swift", "import Foundation\nextension NotchCommandBarHeightTests {\nfinal class Service: State {\n"
           + declaration(notch, "    fileprivate func commandBarDidClose()").replace("fileprivate func", "func", 1)
           + declaration(notch, "    func updateCommandBarHeight(")

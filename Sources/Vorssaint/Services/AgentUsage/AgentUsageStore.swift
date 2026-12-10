@@ -814,6 +814,13 @@ final class AgentLogCursor {
         if provider == .cursor { CursorReader.adopt(path: path, into: &state) }
     }
 
+    func codexLogTurn(_ turn: AgentLiveSession, in root: AgentLogRoot) -> CodexLogTurn? {
+        guard provider == .codex, tracksTurns, state.codexHeaderRead,
+              root.accepts(path), state.session.utf8.count == 36,
+              let id = UUID(uuidString: state.session) else { return nil }
+        return CodexLogTurn(threadID: id.uuidString.lowercased(), started: turn.started, project: state.project)
+    }
+
     /// The log whose turn a Codex subagent's responses count toward. It can
     /// be read after the subagent's or move, and a reverted thread goes on in
     /// a new log, so it is looked for again when a log turns up or the one

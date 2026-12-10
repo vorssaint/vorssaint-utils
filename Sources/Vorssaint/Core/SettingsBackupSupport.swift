@@ -135,6 +135,9 @@ enum SettingsBackupSupport {
         // never settings to bring to another one.
         DefaultsKey.notchAgentsCodexProfiles,
         DefaultsKey.notchAgentsClaudeProfile,
+        // Imported alert audio stays in this Mac's private app container.
+        DefaultsKey.notchAgentsInputSoundPath,
+        DefaultsKey.notchAgentsCompletedSoundPath,
         DefaultsKey.dockPreviewRestoreAutohide,
         // The Space arrangement setting to put back, and a Dock restart still
         // owed, belong to this Mac's Dock.

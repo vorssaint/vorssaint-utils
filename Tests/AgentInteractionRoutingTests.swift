@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Vorssaint
+
+import Foundation
+
+/// Exercises the production monitor routing without touching a live session.
+enum AgentInteractionRoutingTests {
+    class Fixture {
+        var sharedCodexThreads = Set<String>()
+        var desktopSessions: [String: ClaudeDesktopSession] = [:]
+        var desktopCodeWindows = ClaudeDesktopCodeWindows()
+        var desktopMessageCursors: [String: ClaudeDesktopMessage.Cursor] = [:]
+        var sessions: [AgentSessionSnapshot] = []
+        var monitor = AgentSessionMonitor()
+    }
+
+    static func run(_ suite: TestSuite) {
+        fastDesktopTurns(suite)
+        desktopCode(suite)
+        codeMetadata(suite)
+        sharedCodexSession(suite)
+        let service = Service()
+        var chat = ClaudeDesktopSession(url: URL(string: "https://claude.ai/chat/ffffffff-1111-2222-3333-123456789abc")!, title: "Example")!
+        let key = AgentSessionKey(provider: .claude, sessionID: chat.id)
+        service.receiveDesktop([chat], complete: true)
+        suite.expect(service.sessions.first?.needsAttention == false, "discovering an idle conversation is silent")
+        chat.working = true
+        service.receiveDesktop([chat], complete: true)
+        chat.controlsRead = false
+        chat.statusUnverified = true
+        chat.working = false
+        service.receiveDesktop([chat], complete: false)
+        suite.expect(service.sessions.first?.needsAttention == false, "losing the background controls is not completion")
+        chat.controlsRead = true
+        chat.statusUnverified = false
+        service.receiveDesktop([chat], complete: true)
+        suite.expect(service.sessions.first?.phase == .completed && service.sessions.first?.needsAttention == true,
+                     "verified completion after a temporarily inaccessible window signals attention")
+        service.acknowledgeSession(key)
+        chat.title = "Renamed"
+        service.receiveDesktop([chat], complete: true)
+        suite.expect(service.sessions.first?.needsAttention == false, "renames and duplicate idle snapshots do not re-alert")
+        chat.waitingForInput = true
+        service.receiveDesktop([chat], complete: true)
+        suite.expect(service.sessions.first?.phase == .waiting && service.sessions.first?.needsAttention == true,
+                     "a native question remains in its client and marks its session as waiting")
+        chat.working = true
+        chat.waitingForInput = false
+        service.receiveDesktop([chat], complete: true)
+        suite.expect(service.sessions.first?.phase == .working && service.sessions.first?.needsAttention == false,
+                     "activity in the client clears its old waiting signal")
+        service.receiveDesktop([], complete: true)
+        suite.expect(service.sessions.isEmpty, "closing Claude clears its remaining sessions")
+    }
+
+    private static func sharedCodexSession(_ suite: TestSuite) {
+        let service = Service()
+        let id = UUID().uuidString.lowercased()
+        service.updateSession(.init(provider: .codex, sessionID: id, state: .completed))
+        guard let session = service.monitor.session(provider: .codex, sessionID: id) else {
+            suite.expect(false, "Codex test session was created")
+            return
+        }
+        suite.expect(!service.canFocusSession(session, codexInstalled: false), "a log by itself has no terminal destination")
+        service.sharedCodexThreads.insert(id)
+        suite.expect(service.canFocusSession(session, codexInstalled: false),
+                     "a loaded shared thread can resolve its connected terminal without the desktop app installed")
+        service.sharedCodexThreads.remove(id)
+        suite.expect(service.canFocusSession(session, codexInstalled: true),
+                     "a desktop conversation remains openable without a shared server")
+    }
+
+    private static func desktopCode(_ suite: TestSuite) {
+        let service = Service()
+        let local = "ffffffff-1111-2222-3333-123456789abc"
+        let cli = "aaaaaaaa-1111-2222-3333-123456789abc"
+        let codeURL = URL(string: "https://claude.ai/epitaxy/local_" + local)!
+        var code = ClaudeDesktopSession(url: codeURL, title: "Conversation - Claude Code")!
+        suite.expect(code.codeLocalID == UUID(uuidString: local) && code.chatLink == nil &&
+                     ClaudeDesktopSession(url: URL(string: "https://claude.ai/epitaxy/" + local)!, title: "") == nil,
+                     "only a local Code document UUID is eligible for native focus")
+        service.receiveDesktop([code], complete: true)
+        suite.expect(service.sessions.isEmpty, "Code discovery requires explicit metadata linking the document to a CLI session")
+        code.codeSessionID = UUID(uuidString: cli)
+        service.receiveDesktop([code], complete: true)
+        let key = AgentSessionKey(provider: .claude, sessionID: cli)
+        let opened = service.sessions.first
+        suite.expect(service.sessions.count == 1 && opened?.key == key && opened?.phase == .unknown &&
+                     opened?.needsAttention == false && opened?.title == "Conversation" &&
+                     opened.map { service.canFocusSession($0, codexInstalled: false) } == true && service.monitor.sessions.isEmpty,
+                     "a displayed Code document supplies a silent, focusable cold-start row under its hook UUID")
+        service.updateSession(.init(provider: .claude, sessionID: cli, state: .waiting, project: "Project"))
+        service.updateSession(.init(provider: .claude, sessionID: local, state: .working, title: "Conversation", project: "Project"))
+        service.syncSessions()
+        code.working = true
+        code.latestMessage = .init(ordinal: 3, kind: .finishedReply)
+        service.receiveDesktop([code], complete: true)
+        let waiting = service.sessions.first { $0.key == key }
+        let other = service.sessions.first { $0.sessionID == local }
+        suite.expect(service.sessions.count == 2 && waiting?.phase == .waiting && waiting?.needsAttention == true &&
+                     waiting?.claudeCodeWindowID == code.id && other?.claudeCodeWindowID == nil &&
+                     other.map { service.canFocusSession($0, codexInstalled: false) } == false,
+                     "the matching hook takes over status, and a shared title, project, or local UUID cannot bind another hook")
+        service.receiveDesktop([], complete: false)
+        suite.expect(service.sessions.first { $0.key == key } == waiting, "partial window enumeration retains the last Code binding")
+        var otherWindow = ClaudeDesktopSession(url: URL(string: "https://claude.ai/epitaxy/local_" + cli)!, title: "Second")!
+        otherWindow.codeSessionID = code.codeSessionID
+        service.receiveDesktop([code, otherWindow], complete: true)
+        suite.expect(service.sessions.allSatisfy { $0.claudeCodeWindowID == nil }, "conflicting visible local IDs cannot choose a window")
+        service.receiveDesktop([], complete: true)
+        let closed = service.sessions.first { $0.key == key }
+        suite.expect(closed?.phase == .waiting && closed?.attentionDate == waiting?.attentionDate &&
+                     closed?.claudeCodeWindowID == nil && closed?.displayTitle == "Project",
+                     "closing Code removes its native destination and title, leaving hook lifecycle and attention intact")
+    }
+
+    private static func codeMetadata(_ suite: TestSuite) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = UUID()
+        let cli = UUID()
+        let name = "local_" + local.uuidString.lowercased()
+        var metadata = ClaudeDesktopCodeMetadata(root: root)
+        func write(_ workspace: String, localID: String, cliID: UUID) throws {
+            let folder = root.appendingPathComponent("account/" + workspace)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let data = try JSONSerialization.data(withJSONObject: ["sessionId": localID, "cliSessionId": cliID.uuidString])
+            try data.write(to: folder.appendingPathComponent(name + ".json"))
+        }
+        do {
+            try write("one", localID: name, cliID: cli)
+            suite.expect(metadata.session(for: local) == cli && metadata.session(for: UUID()) == nil,
+                         "metadata lookup opens the exact displayed local UUID under account and workspace")
+            try write("one", localID: "local_" + UUID().uuidString.lowercased(), cliID: cli)
+            suite.expect(metadata.session(for: local, refresh: true) == nil,
+                         "focus rechecks the ID inside the metadata even when the filename still matches")
+            try write("one", localID: name, cliID: cli)
+            try write("two", localID: name, cliID: UUID())
+            suite.expect(metadata.session(for: local, refresh: true) == nil, "inconsistent per-workspace native IDs cannot route a hook")
+        } catch { suite.expect(false, "desktop Code metadata fixture could not be created") }
+    }
+
+    private static func fastDesktopTurns(_ suite: TestSuite) {
+        suite.expect(ClaudeDesktopMessage.position("Message 4 sur 4")?.ordinal == 4
+                     && ClaudeDesktopMessage.position("Message 2 of 4")?.total == 4
+                     && ClaudeDesktopMessage.position("Message 5 of 4") == nil,
+                     "numbered French and English transcript groups identify their place in the conversation")
+        suite.expect(ClaudeDesktopMessage.author("Claude a répondu : example") == .assistant
+                     && ClaudeDesktopMessage.author("Vous avez dit : example") == .user
+                     && ClaudeDesktopMessage.author("You said: Claude said: example") == .user
+                     && ClaudeDesktopMessage.author("An ordinary heading") == nil,
+                     "only a speaker heading identifies the latest message author")
+        suite.expect(ClaudeDesktopMessage.isReplyAction("Bonne réponse") && !ClaudeDesktopMessage.isReplyAction("Copier")
+                     && ClaudeDesktopMessage.finishedAnnouncement("Claude a terminé sa réponse.")
+                     && !ClaudeDesktopMessage.finishedAnnouncement("Claude a terminé sa réponse. More text"),
+                     "completion requires a reply action or the exact accessibility announcement")
+        let service = Service()
+        var chat = ClaudeDesktopSession(url: URL(string: "https://claude.ai/chat/ffffffff-1111-2222-3333-123456789abc")!, title: "Example")!
+        let key = AgentSessionKey(provider: .claude, sessionID: chat.id)
+        func read(_ ordinal: Int, _ kind: ClaudeDesktopMessage.Kind) {
+            chat.latestMessage = .init(ordinal: ordinal, kind: kind)
+            service.receiveDesktop([chat], complete: true)
+        }
+        read(2, .finishedReply)
+        suite.expect(service.sessions.first?.needsAttention == false, "opening an existing response establishes a silent baseline")
+        chat.controlsRead = false
+        read(4, .finishedReply)
+        suite.expect(service.sessions.first?.needsAttention == false, "an incomplete cached read cannot announce a completed reply")
+        chat.controlsRead = true
+        read(4, .finishedReply)
+        suite.expect(service.sessions.first?.phase == .completed && service.sessions.first?.needsAttention == true,
+                     "a complete turn between polls alerts when the current document becomes accessible again")
+        service.acknowledgeSession(key)
+        read(2, .finishedReply)
+        read(4, .finishedReply)
+        suite.expect(service.sessions.first?.needsAttention == false, "older cached views and re-rendered actions do not re-arm the same response")
+        read(6, .finishedReply)
+        suite.expect(service.sessions.first?.needsAttention == true, "a second missed turn re-arms an acknowledged completion")
+        service.acknowledgeSession(key)
+        read(7, .user)
+        read(8, .assistant)
+        suite.expect(service.sessions.first?.needsAttention == false, "a user message or unfinished assistant heading cannot signal completion")
+        chat.waitingForInput = true
+        read(8, .finishedReply)
+        suite.expect(service.sessions.first?.phase == .waiting, "an unanswered native question takes precedence over reply actions")
+        chat.waitingForInput = false
+        chat.working = true
+        read(8, .assistant)
+        chat.working = false
+        read(8, .assistant)
+        suite.expect(service.sessions.first?.needsAttention == false, "temporarily missing a stop button cannot complete an unfinished reply")
+        read(8, .finishedReply)
+        service.acknowledgeSession(key)
+        chat.title = "Other title"
+        read(8, .finishedReply)
+        suite.expect(service.sessions.first?.phase == .completed && service.sessions.first?.needsAttention == false,
+                     "the final actions after observed work alert only once")
+        chat.working = true
+        read(8, .assistant)
+        chat.working = false
+        read(8, .finishedReply)
+        suite.expect(service.sessions.first?.needsAttention == true, "regenerating a reply observed streaming can complete at the same ordinal")
+        service.acknowledgeSession(key)
+        read(8, .assistant)
+        read(8, .finishedReply)
+        suite.expect(service.sessions.first?.needsAttention == false, "revealing the existing reply actions without observed work is silent")
+        service.receiveDesktop([], complete: true)
+        read(10, .finishedReply)
+        suite.expect(service.sessions.first?.needsAttention == false, "reopening a closed chat starts a fresh history baseline")
+    }
+}
