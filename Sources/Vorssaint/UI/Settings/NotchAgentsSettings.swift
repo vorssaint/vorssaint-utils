@@ -44,7 +44,11 @@ struct NotchAgentsSettingsControls: View {
     var body: some View {
         let labels = FeatureStrings.agentSessions(l10n.language)
         VStack(alignment: .leading, spacing: 16) {
-            SettingsCard {
+            SettingsCard(title: text.agents) {
+                Text(text.settingsDescription)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 providerRow(.claude, isOn: $claude)
                 providerRow(.codex, isOn: $codex)
                 providerRow(.opencode, isOn: $opencode)
@@ -85,10 +89,6 @@ struct NotchAgentsSettingsControls: View {
 
     private func usageCard(title: String) -> some View {
         SettingsCard(title: title) {
-            Text(text.settingsDescription)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
             Text(text.cardsTitle).font(.subheadline.weight(.medium))
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)], spacing: 8) {
                 ForEach(orderedCards) { card in

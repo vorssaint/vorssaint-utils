@@ -19,7 +19,10 @@ enum NotchSettingsChoiceTests {
         // under a switch as the AI agents card indents its menus.
         let column = 16 + settingsRowTextInset
         let indentedColumn = column + settingsRowTextInset
+        suite.expect(AgentSessionIntegrationRow.offeredProviders == [.claude, .codex],
+                     "session settings offer installation for Claude Code and Codex CLI")
         for (language, _) in LocalizationTests.languages {
+            checkIntegrationRow(suite, language: language, width: narrowest)
             let destinations = [FeatureStrings.notch(language).files, FeatureStrings.clipboard(language).title,
                                 FeatureStrings.scratchpad(language).pageTitle]
             let choices = destinations.map { ($0, AnyView(Destination(language: language, title: $0))) }
@@ -70,6 +73,34 @@ enum NotchSettingsChoiceTests {
                          + (installed ? "installed" : "uninstalled") + (enabled ? "" : " and something else rules it out"))
         }
         FeatureRuntime.shared.installed = true
+    }
+
+    private static func checkIntegrationRow(_ suite: TestSuite, language: AppLanguage, width: CGFloat) {
+        for (provider, installed, canInstall) in [(AgentProvider.claude, false, true), (.codex, true, true),
+                                                  (.cursor, true, false)] {
+            let row = AgentSessionIntegrationRow(provider: provider, installed: installed, canInstall: canInstall,
+                                                 language: language, update: { _ in })
+            let measured = NSHostingController(rootView: SettingsCard { row })
+                .sizeThatFits(in: CGSize(width: width, height: 1000))
+            suite.expect(measured.width <= width + 0.5,
+                         "\(language.rawValue): \(provider.displayName) integration actions fit a \(Int(width))-point card")
+        }
+
+        // At a width that fits either translated action individually, the two
+        // installed-state buttons must stack. At desktop width they share a line.
+        let reinstall = FeatureStrings.agentInteractionProviders(language).reinstall
+        let remove = FeatureStrings.agentInteraction(language).uninstall
+        let wide = CGSize(width: 1000, height: 500)
+        let first = NSHostingController(rootView: Button(reinstall) {}.controlSize(.small)).sizeThatFits(in: wide)
+        let second = NSHostingController(rootView: Button(remove) {}.controlSize(.small)).sizeThatFits(in: wide)
+        let actions = NSHostingController(rootView: SettingsActionRow {
+            Button(reinstall) {}
+            Button(remove) {}
+        }.controlSize(.small))
+        let stacked = actions.sizeThatFits(in: CGSize(width: max(first.width, second.width) + 1, height: 500))
+        let inline = actions.sizeThatFits(in: wide)
+        suite.expect(stacked.height > inline.height + 5,
+                     "\(language.rawValue): integration actions wrap to two rows at narrow widths")
     }
 
     /// The switches a row draws: SwiftUI draws its switch style as an AppKit switch.

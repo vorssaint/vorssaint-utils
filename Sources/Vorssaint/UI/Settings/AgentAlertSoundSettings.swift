@@ -49,7 +49,7 @@ private struct AgentAlertSoundEventSettings: View {
                 soundToggle(text.completed, symbol: "checkmark.circle")
             }
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
+                SettingsActionRow {
                     Picker(text.sound, selection: $preset) {
                         ForEach(AlertSoundStrings.sortedNames(AgentAlertSoundSupport.presets, language: l10n.language), id: \.self) { name in
                             Text(AlertSoundStrings.displayName(for: name, language: l10n.language)).tag(name)
@@ -70,13 +70,12 @@ private struct AgentAlertSoundEventSettings: View {
                     Text(AgentFormat.percent(volume)).font(.caption.monospacedDigit())
                         .frame(width: 38, alignment: .trailing)
                 }
-                HStack {
+                SettingsActionRow {
                     Button(text.choose) { chooseAudio() }
                     if !customPath.isEmpty {
                         Text(AgentAlertSoundService.shared.importedName(event) ?? text.custom)
                             .font(.caption).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 0)
                         Button(text.remove, systemImage: "trash") {
                             AgentAlertSoundService.shared.removeImport(event)
                             importFailed = false; previewFailed = false
