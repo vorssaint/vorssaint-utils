@@ -197,6 +197,12 @@ enum ShelfTileLayout {
 }
 
 enum ShelfInteractionSupport {
+    /// What Copy Path puts on the clipboard: one POSIX path per file, in the
+    /// order they were selected, the way Finder's Copy as Pathname does.
+    static func pathText(for urls: [URL]) -> String {
+        urls.filter(\.isFileURL).map(\.path).joined(separator: "\n")
+    }
+
     /// App exclusions only suppress automatic Shelf appearances. A deliberate
     /// shortcut or "Open now" action remains an escape hatch everywhere.
     static func allowsAutomaticOpen(sourceBundleIdentifier: String?,
