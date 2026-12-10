@@ -143,7 +143,9 @@ struct NotchView: View {
                     service.activateNotice(notice)
                 } label: {
                     Group {
-                        if floats {
+                        if let completion = notice.sessionCompletion {
+                            NotchCompletedSessionView(notice: notice, provider: completion.key.provider, geometry: service.geometry)
+                        } else if floats {
                             // A departing notice keeps its own row while the capsule closes.
                             NotchCapsuleNoticeView(notice: notice, geometry: service.geometry,
                                                    size: service.notice == nil ? service.capsuleNoticeSurface(notice)
@@ -154,13 +156,12 @@ struct NotchView: View {
                     }
                     // Beside a camera the notice reaches further toward its
                     // wider side, and takes clicks all the way to its end.
-                    .contentShape(Rectangle().offset(x: floats ? 0
-                        : service.geometry.noticeShift(notice.wings(in: service.geometry))))
+                    .contentShape(Rectangle().offset(x: notice.stripShift(in: service.geometry)))
                 }
                 // A floating capsule lights up under the pointer. Beside a
                 // camera the wash would outline the housing, so the notch keeps
                 // its notices plain, as its other strips are.
-                .buttonStyle(NotchButtonStyle(cornerRadius: 14, lifts: false, highlights: floats))
+                .buttonStyle(NotchButtonStyle(cornerRadius: 14, lifts: false, highlights: floats && notice.sessionCompletion == nil))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(notice.accessibilityText)
                 .accessibilityAddTraits(.isButton)

@@ -17,6 +17,7 @@ struct NotchNotice: Equatable {
     var notificationID: UUID? = nil
     /// The agent an AI notice is about, which tints its mark.
     var agent: AgentProvider? = nil
+    var sessionCompletion: NotchSessionAttention.Completion? = nil
     /// With the companion on, it takes the symbol's place in the notice and
     /// plays this, so the notice itself is its reaction.
     var mascot: NotchMascotReaction? = nil
@@ -29,10 +30,12 @@ struct NotchNotice: Equatable {
     enum ClickTarget: Hashable {
         case event(NotchEvent, title: String, detail: String?)
         case notification(UUID)
+        case session(NotchSessionAttention.Completion)
     }
 
     /// A new reading can keep the same action. Each mirrored message has its own.
     var clickTarget: ClickTarget {
+        if let sessionCompletion { return .session(sessionCompletion) }
         if let notificationID { return .notification(notificationID) }
         return .event(event, title: title, detail: level == nil ? detail : nil)
     }
@@ -44,6 +47,10 @@ struct NotchNotice: Equatable {
     func wings(in geometry: NotchGeometry) -> NotchNoticeWings {
         geometry.noticeWings(preferredWings(
             wrapsMessage: NotchNotificationBannerLayout.messageLines(stripHeight: geometry.stripHeight) > 1))
+    }
+
+    func stripShift(in geometry: NotchGeometry) -> CGFloat {
+        geometry.floats || sessionCompletion != nil ? 0 : geometry.noticeShift(wings(in: geometry))
     }
 
     func preferredWings(wrapsMessage: Bool) -> NotchNoticeWings {
@@ -1074,6 +1081,7 @@ final class NotchService: ObservableObject {
         if expanded { return showingCommandBar ? commandBarSurfaceSize : expandedSize }
         if dragPlaceholder { return CGSize(width: geometry.peek.width, height: geometry.safeContentTop + 66) }
         if let notice {
+            if notice.sessionCompletion != nil { return geometry.peek }
             guard noticeExpanded else { return geometry.noticeSize(wings: notice.wings(in: geometry)) }
             return geometry.notificationPreviewSize(minimumWidth: notice.minimumPreviewWidth,
                                                     contentHeight: notice.previewContentHeight)
@@ -1100,7 +1108,7 @@ final class NotchService: ObservableObject {
     /// further toward its wider side. A capsule runs its strips end to end.
     var surfaceShift: CGFloat {
         guard !geometry.floats, !fullscreenCompact, captureControls == nil, !expanded, !dragPlaceholder else { return 0 }
-        if let notice { return noticeExpanded ? 0 : geometry.noticeShift(notice.wings(in: geometry)) }
+        if let notice { return noticeExpanded ? 0 : notice.stripShift(in: geometry) }
         return namedMusicWings.map { ($0.trailing - $0.leading) / 2 } ?? 0
     }
 
@@ -1140,6 +1148,7 @@ final class NotchService: ObservableObject {
 
     /// A notice's own capsule, which it keeps while the island closes around it.
     func capsuleNoticeSurface(_ notice: NotchNotice) -> CGSize {
+        if notice.sessionCompletion != nil { return geometry.peek }
         let layout = NotchCapsuleLayout.self
         guard let content = notice.notification else {
             return layout.surface(content: layout.noticeContent(title: notice.title, detail: notice.detail,
@@ -2582,6 +2591,16 @@ final class NotchService: ObservableObject {
         let shown = stripNotice
         guard shown?.clickTarget == selectedNotice.clickTarget
             || (fromEdgePress && shown == nil) else { return }
+        if let target = selectedNotice.sessionCompletion {
+            guard sessionAttention.isPending(target) else { return }
+            settleNotificationHover()
+            AgentInteractionService.shared.focusSession(target.key) { [weak self] result in
+                guard let self, self.notice?.sessionCompletion == target else { return }
+                if result != .opened, self.acceptsSystemFeedback, self.noticeCanPresent { self.open(.agents) }
+                self.dismissNotice()
+            }
+            return
+        }
         if let id = selectedNotice.notificationID {
             guard NotchNotificationService.shared.openingID == nil else { return }
             // The pointer stays where the banner was; like a click on the
@@ -4788,14 +4807,12 @@ final class NotchService: ObservableObject {
             NotchDownloadService.shared.onFailure = { [weak self] in self?.reactMascot(.confused) }
         }
         if modules.contains(.agents) {
+            // Rebinding preferences replays the current snapshot, including
+            // cards that may have been waiting since before the island opened.
+            _ = sessionAttention.update(AgentInteractionService.shared.sessions)
             AgentInteractionService.shared.$sessions
                 .sink { [weak self] sessions in
-                    guard let self else { return }
-                    let hadPendingSessions = self.sessionAttention.hasPendingSessions
-                    if let event = self.sessionAttention.update(sessions), self.acceptsUserInteraction {
-                        AgentAlertSoundService.shared.play(event)
-                    }
-                    if self.sessionAttention.hasPendingSessions != hadPendingSessions { self.objectWillChange.send() }
+                    self?.agentSessionsChanged(sessions)
                 }.store(in: &subscriptions)
             // Only what changes the island's size or strip: a turn starting or
             // ending, the first read landing, which agents have cards, and
@@ -4898,6 +4915,20 @@ final class NotchService: ObservableObject {
         if NotchSupport.routes(.battery) || idleContent == .battery || NotchMascotSupport.isEnabled() { startPower() }
     }
 
+    private func agentSessionsChanged(_ sessions: [AgentSessionSnapshot]) {
+        let hadPending = sessionAttention.hasPendingSessions
+        let changes = sessionAttention.update(sessions)
+        if hadPending != sessionAttention.hasPendingSessions { objectWillChange.send() }
+        if let event = changes.sound, acceptsUserInteraction { AgentAlertSoundService.shared.play(event) }
+        if let completed = changes.completed, noticeCanPresent {
+            let provider = completed.target.key.provider
+            let status = FeatureStrings.agentSessions(L10n.shared.language).completed
+            if show(NotchNotice(event: .agents, title: completed.title, detail: "\(provider.displayName) · \(status)",
+                                symbol: provider.symbol, agent: provider, sessionCompletion: completed.target)) { return }
+        }
+        if let target = notice?.sessionCompletion, !sessionAttention.isPending(target) { dismissNotice() }
+    }
+
     private func showAgentEvent(_ event: AgentUsageEvent) {
         let text = FeatureStrings.notchAgents(L10n.shared.language)
         let locale = L10n.shared.language.formattingLocale()
@@ -4911,6 +4942,9 @@ final class NotchService: ObservableObject {
         }
         switch event {
         case .finished(let provider, let duration, let cost, _, _):
+            // A usage summary carries no destination. Keep the live shortcut
+            // when the log reader reports a finish after the session monitor.
+            guard notice?.sessionCompletion == nil else { return }
             show(NotchNotice(event: .agents, title: text.finished(provider.displayName),
                              detail: [AgentFormat.duration(duration, locale: locale), cost > 0 ? AgentFormat.cost(cost) : ""]
                                 .filter { !$0.isEmpty }.joined(separator: " · "),

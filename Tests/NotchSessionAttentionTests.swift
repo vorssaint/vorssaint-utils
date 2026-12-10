@@ -17,20 +17,31 @@ enum NotchSessionAttentionTests {
         }
         update(claude, .working, after: 0)
         update(otherClaude, .working, after: 0)
-        suite.expect(attention.update(monitor.sessions) == nil && !attention.hasPendingSessions, "working sessions stay quiet")
+        suite.expect(attention.update(monitor.sessions).sound == nil && !attention.hasPendingSessions, "working sessions stay quiet")
         update(claude, .completed, after: 1)
-        suite.expect(attention.update(monitor.sessions) == .completed && attention.hasPendingSessions, "a completion sounds once")
+        let finished = attention.update(monitor.sessions)
+        suite.expect(finished.sound == .completed && finished.completed?.target.key == claude && attention.hasPendingSessions,
+                     "a completion sounds and identifies the session to show")
         update(codex, .waiting, after: 2)
-        suite.expect(attention.update(monitor.sessions) == .inputRequired, "a different session can sound its own alert")
+        let waiting = attention.update(monitor.sessions)
+        suite.expect(waiting.sound == .inputRequired && waiting.completed == nil, "a waiting session sounds its own alert")
         suite.expect(monitor.sessions.filter(\.needsAttention).map(\.key) == [codex, claude],
                      "each pending card stays highlighted independently of its provider's other sessions")
-        suite.expect(attention.update(monitor.sessions) == nil, "an unchanged snapshot stays quiet")
+        let unchanged = attention.update(monitor.sessions)
+        suite.expect(unchanged.sound == nil && unchanged.completed == nil, "an unchanged snapshot stays quiet")
         monitor.acknowledge(codex)
-        suite.expect(attention.update(monitor.sessions) == nil && attention.hasPendingSessions
+        suite.expect(attention.update(monitor.sessions).sound == nil && attention.hasPendingSessions
                      && monitor.sessions.filter(\.needsAttention).map(\.key) == [claude],
                      "acknowledging one session clears only its own card and leaves the other quiet")
         monitor.acknowledge(claude)
-        suite.expect(attention.update(monitor.sessions) == nil && !attention.hasPendingSessions
+        suite.expect(attention.update(monitor.sessions).sound == nil && !attention.hasPendingSessions
                      && !monitor.sessions.contains(where: \.needsAttention), "acknowledging the last session clears all cards")
+        update(claude, .newCompletedTurn, after: 4)
+        update(otherClaude, .completed, after: 5)
+        update(codex, .working, after: 5)
+        update(codex, .waiting, after: 6)
+        let batch = attention.update(monitor.sessions)
+        suite.expect(batch.sound == .inputRequired && batch.completed?.target.key == otherClaude,
+                     "the newest completion in a batch can be shown even if a newer session needs input")
     }
 }

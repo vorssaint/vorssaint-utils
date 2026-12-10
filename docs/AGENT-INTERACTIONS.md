@@ -2,8 +2,9 @@
 
 In **Dynamic Island → AI Agents**, select the providers you use and turn on
 **Monitor agent sessions**. The **Sessions** tab shows each conversation. Its card
-lights up when the agent needs input or finishes a turn. Click the card to open
-the chat, terminal tab or pane where you can continue. If the integration cannot
+lights up when the agent needs input or finishes a turn. When a turn finishes,
+the closed island also shows its card for five seconds. Click it there or in
+**Sessions** to open the originating chat, terminal tab or pane. If the integration cannot
 identify a destination, you can acknowledge the alert on the card.
 
 ## Connect an agent

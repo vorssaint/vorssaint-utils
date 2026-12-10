@@ -155,6 +155,34 @@ struct NotchAgentSessionsView: View {
     }
 }
 
+/// The closed island briefly makes room for one completed session below the camera.
+struct NotchCompletedSessionView: View {
+    let notice: NotchNotice
+    let provider: AgentProvider
+    let geometry: NotchGeometry
+
+    var body: some View {
+        HStack(spacing: 9) {
+            NotchAgentMark(provider: provider, size: 15)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(notice.title).font(.system(size: 12, weight: .semibold)).truncationMode(.middle)
+                Text(notice.detail).font(.system(size: 10)).foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 4)
+            Image(systemName: "arrow.up.forward").font(.system(size: 10, weight: .semibold))
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay { NotchSessionCardGlow(color: provider.tint).allowsHitTesting(false) }
+        .modifier(NotchSessionHover(cornerRadius: 10))
+        .padding(.horizontal, NotchLayout.horizontalInset)
+        .padding(.bottom, 8)
+        .padding(.top, geometry.safeContentTop)
+        .frame(width: geometry.peek.width, height: geometry.peek.height)
+    }
+}
+
 private struct NotchSessionCardGlow: View {
     let color: Color
     @Environment(\.colorSchemeContrast) private var contrast
