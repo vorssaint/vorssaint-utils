@@ -3255,8 +3255,30 @@ enum NotchMenuBarLayout {
         guard frame.width > 0, frame.height > 0 else { return false }
         return statusItems.contains {
             let overlap = $0.intersection(frame)
-            return !overlap.isEmpty && physicalCamera?.contains(overlap) != true
+            guard !overlap.isEmpty else { return false }
+            guard let camera = physicalCamera else { return true }
+            return exposedReach(of: overlap, beside: camera) >= minimumExposedReach
         }
+    }
+
+    /// Less than this much of an item outside the camera is a rounding sliver,
+    /// not something a pointer can click: an item parked behind the camera can
+    /// reach a point below it, and the island growing under a hovering pointer
+    /// met that point and gave away its clicks.
+    static let minimumExposedReach: CGFloat = 2
+
+    /// The thickest strip of `overlap` the camera leaves uncovered, measured
+    /// across its narrow side; zero when the camera covers all of it.
+    private static func exposedReach(of overlap: CGRect, beside camera: CGRect) -> CGFloat {
+        guard !camera.contains(overlap) else { return 0 }
+        guard overlap.intersects(camera) else { return min(overlap.width, overlap.height) }
+        let strips = [
+            CGRect(x: overlap.minX, y: overlap.minY, width: max(0, camera.minX - overlap.minX), height: overlap.height),
+            CGRect(x: camera.maxX, y: overlap.minY, width: max(0, overlap.maxX - camera.maxX), height: overlap.height),
+            CGRect(x: overlap.minX, y: overlap.minY, width: overlap.width, height: max(0, camera.minY - overlap.minY)),
+            CGRect(x: overlap.minX, y: camera.maxY, width: overlap.width, height: max(0, overlap.maxY - camera.maxY)),
+        ]
+        return strips.map { min($0.width, $0.height) }.max() ?? 0
     }
 
     static func sideRoom(screen: CGRect, cameraWidth: CGFloat, barHeight: CGFloat,

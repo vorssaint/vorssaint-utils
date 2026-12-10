@@ -1429,6 +1429,14 @@ enum NotchTests {
         suite.expect(!NotchMenuBarLayout.statusItemOverlaps(behindCamera, statusItems: [protruding], physicalCamera: camera)
                      && NotchMenuBarLayout.statusItemOverlaps(besideCamera, statusItems: [protruding], physicalCamera: camera),
                      "the exposed portion of a partially hidden status item owns the overlap, its covered portion does not")
+        // Measured on a 14-inch MacBook Pro: an item parked behind the camera reaches
+        // one point below it, and the island growing under a hovering pointer met that
+        // point and gave its clicks away, so it could never be opened.
+        let realCamera = CGRect(x: 663.5, y: 950, width: 185, height: 32)
+        let parkedItem = CGRect(x: 779.5, y: 949, width: 201, height: 33)
+        let hoveredIsland = CGRect(x: 663, y: 945, width: 185, height: 37)
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(hoveredIsland, statusItems: [parkedItem], physicalCamera: realCamera),
+                     "a one-point sliver of an item parked behind the camera never takes the island's clicks")
         let upperScreen = screen.offsetBy(dx: 0, dy: screen.height)
         suite.expect(NotchMenuBarLayout.visibleStatusItem(protruding, screen: upperScreen, barHeight: barHeight,
                                                           physicalCamera: nil) == nil,
