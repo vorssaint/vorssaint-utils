@@ -92,12 +92,14 @@ enum NotchAgentSupport {
     }
 
     static func pageProviders(snapshot: AgentUsageSnapshot, hasCodexAccounts: Bool, hasClaudeAccount: Bool,
-                              in defaults: UserDefaults = .standard) -> [AgentProvider] {
+                              hasAntigravity: Bool = false, in defaults: UserDefaults = .standard) -> [AgentProvider] {
         providers(in: defaults).filter { provider in
             snapshot.seen.contains(provider)
+                || snapshot.limits[provider] != nil
                 || (provider == .cursor && snapshot.cursorProjectsFound)
                 || (provider == .codex && hasCodexAccounts)
                 || (provider == .claude && hasClaudeAccount)
+                || (provider == .antigravity && hasAntigravity)
         }
     }
 
@@ -108,6 +110,7 @@ enum NotchAgentSupport {
         case .opencode: return DefaultsKey.notchAgentsOpenCode
         case .copilot: return DefaultsKey.notchAgentsCopilot
         case .cursor: return DefaultsKey.notchAgentsCursor
+        case .antigravity: return DefaultsKey.notchAgentsAntigravity
         }
     }
 
@@ -243,7 +246,7 @@ enum NotchAgentSupport {
         case .elapsed:
             return elapsed()
         case .tokens, .cost:
-            let metered = live.filter { $0.provider != .cursor }
+            let metered = live.filter { $0.provider != .cursor && $0.provider != .antigravity }
             let partial = metered.count != live.count
             // What the agent wrote, the count its own window shows; the
             // context it reads again on every call is in the cost.
@@ -316,7 +319,12 @@ enum NotchAgentSupport {
                       codexAccounts: [String] = [], claudeAccount: String? = nil,
                       snapshot: AgentUsageSnapshot = AgentUsageSnapshot()) -> [NotchAgentTile] {
         let activityOnly = providers == [.cursor] && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
-        let shown = activityOnly ? cards.filter { $0 == .live } : cards
+        let unmeteredOnly = !providers.isEmpty && providers.allSatisfy {
+            ($0 == .cursor && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 })
+                || ($0 == .antigravity && !snapshot.days.contains { ($0.byProvider[.antigravity]?.tokens.total ?? 0) > 0 })
+        }
+        let shown = activityOnly ? cards.filter { $0 == .live }
+            : unmeteredOnly ? cards.filter { $0 == .limits || $0 == .live } : cards
         return shown.flatMap { card -> [NotchAgentTile] in
             switch card {
             case .limits: return providers.filter(\.reportsLimits).flatMap { provider -> [NotchAgentTile] in
@@ -362,7 +370,8 @@ enum NotchAgentSupport {
 
     static func height(of row: [NotchAgentTile]) -> CGFloat {
         if row.contains(where: \.card.fullWidth) { return chartHeight }
-        let base = row.contains { $0.accountID != nil || $0.namesDefaultAccount } ? accountCardHeight : cardHeight
+        let base = row.contains { $0.accountID != nil || $0.namesDefaultAccount || ($0.provider == .antigravity && $0.card == .limits) }
+            ? accountCardHeight : cardHeight
         guard let count = row.first(where: { $0.idleProviderCount > 0 })?.idleProviderCount else { return base }
         // Vertical padding, header and header gap take 44 points. Each idle
         // mark needs 15 points, with a 5-point gap between providers.

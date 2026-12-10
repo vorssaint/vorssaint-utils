@@ -14,6 +14,7 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsOpenCode) private var opencode = true
     @AppStorage(DefaultsKey.notchAgentsCopilot) private var copilot = true
     @AppStorage(DefaultsKey.notchAgentsCursor) private var cursor = true
+    @AppStorage(DefaultsKey.notchAgentsAntigravity) private var antigravity = true
     @AppStorage(DefaultsKey.notchAgentsCardOrder) private var cardOrder = ""
     @AppStorage(DefaultsKey.notchAgentsHiddenCards) private var hiddenCards = ""
     @AppStorage(DefaultsKey.notchAgentsLimitDisplay) private var limitDisplay = NotchAgentLimitDisplay.remaining.rawValue
@@ -29,6 +30,7 @@ struct NotchAgentsSettingsControls: View {
     @State private var dragging: NotchAgentCard?
     @State private var roots: [AgentProvider: Bool] = [:]
     @State private var claudeApp: URL?
+    @State private var antigravityApp: URL?
     /// Read from the file while the section is off and the service is idle.
     @State private var claudeAppFileCheck: Date?
 
@@ -52,6 +54,7 @@ struct NotchAgentsSettingsControls: View {
             providerRow(.opencode, isOn: $opencode)
             providerRow(.copilot, isOn: $copilot)
             providerRow(.cursor, isOn: $cursor)
+            providerRow(.antigravity, isOn: $antigravity)
             if claude { ClaudeAccountSettings() }
             if codex { CodexAccountsSettings() }
 
@@ -103,7 +106,7 @@ struct NotchAgentsSettingsControls: View {
                                       display: NotchAgentLimitDisplay(rawValue: limitDisplay) ?? .remaining,
                                       focus: NotchAgentLimitFocus(rawValue: limitFocus) ?? .mostUsed,
                                       provider: claude ? .claude : codex ? .codex : opencode ? .opencode
-                                        : copilot ? .copilot : .cursor)
+                                        : copilot ? .copilot : cursor ? .cursor : .antigravity)
                     .padding(.leading, settingsRowTextInset)
             }
 
@@ -151,14 +154,30 @@ struct NotchAgentsSettingsControls: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            if antigravity {
+                Divider()
+                Text(text.antigravityLimitsTitle).font(.subheadline.weight(.medium))
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    antigravityLimitsStatus(now: context.date)
+                }
+                if usage.antigravityAccountChecking {
+                    ProgressView().controlSize(.small)
+                        .accessibilityHidden(usage.snapshot.limits[.antigravity] == nil && usage.antigravityAccountFailure == nil)
+                        .accessibilityLabel(text.loading)
+                }
+                Text(text.antigravityLimitsPrivacy).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .toggleStyle(.switch)
         .onAppear {
             findRoots()
             // An agent turned off is not read at all, not even for its status.
             if claude { findClaudeApp() }
+            if antigravity { findAntigravityApp() }
         }
         .onChange(of: claude) { _, on in if on { findClaudeApp() } }
+        .onChange(of: antigravity) { _, on in if on { findAntigravityApp() } }
         .onChange(of: claudeProfile) { _, _ in
             claudeAppFileCheck = nil
             findRoots()
@@ -168,7 +187,7 @@ struct NotchAgentsSettingsControls: View {
         // Cards and agents set the page's height, and the live reading the
         // closed island's width, which the island follows.
         .onChange(of: [cardOrder, hiddenCards, String(claude), String(codex), String(opencode), String(copilot),
-                       String(cursor), String(liveActivity), readout, limitDisplay, limitFocus]) { _, _ in
+                       String(cursor), String(antigravity), String(liveActivity), readout, limitDisplay, limitFocus]) { _, _ in
             NotchService.shared.syncWithPreferences()
         }
     }
@@ -224,6 +243,55 @@ struct NotchAgentsSettingsControls: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    @ViewBuilder private func antigravityLimitsStatus(now: Date) -> some View {
+        let account = usage.snapshot.limits[.antigravity]?.observedAt
+        let fresh = account.map { now.timeIntervalSince($0) < AgentAntigravityServer.backgroundFreshness * 2 } == true
+        let failure = fresh ? nil : usage.antigravityAccountFailure.map { text.antigravity($0) }
+        let checkLabel = FeatureStrings.codexAccounts(l10n.language).check
+        HStack(alignment: .top, spacing: 10) {
+            if let account {
+                Image(systemName: fresh ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    .foregroundStyle(fresh ? .green : .orange)
+                    .accessibilityHidden(true)
+                explained(failure) { Text("Antigravity · " + text.updated(relative(account, now: now))) }
+                if !fresh || failure != nil, !usage.antigravityAccountChecking {
+                    Spacer(minLength: 8)
+                    Button(checkLabel) { usage.checkAntigravityAccount() }
+                        .accessibilityLabel(text.antigravityLimitsTitle + " · " + checkLabel)
+                } else {
+                    Spacer(minLength: 0)
+                }
+            } else if let failure {
+                Image(systemName: usage.antigravityAccountFailure == .missing ? "info.circle.fill" : "exclamationmark.circle.fill")
+                    .foregroundStyle(usage.antigravityAccountFailure == .missing ? Color.secondary : Color.orange)
+                    .accessibilityHidden(true)
+                Text(failure)
+                Spacer(minLength: 8)
+                if let antigravityApp, usage.antigravityAccountFailure == .needsSignIn {
+                    Button(text.openAntigravity) {
+                        NSWorkspace.shared.openApplication(at: antigravityApp, configuration: NSWorkspace.OpenConfiguration())
+                    }
+                }
+                if !usage.antigravityAccountChecking {
+                    Button(checkLabel) { usage.checkAntigravityAccount() }
+                        .accessibilityLabel(text.antigravityLimitsTitle + " · " + checkLabel)
+                }
+            } else {
+                Image(systemName: "info.circle.fill")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(usage.antigravityAccountChecking ? text.loading : FeatureStrings.codexAccounts(l10n.language).refreshHint)
+                Spacer(minLength: 8)
+                if !usage.antigravityAccountChecking {
+                    Button(checkLabel) { usage.checkAntigravityAccount() }
+                        .accessibilityLabel(text.antigravityLimitsTitle + " · " + checkLabel)
+                }
+            }
+        }
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
     /// A status's words, and why Claude Code could not check when it failed.
     private func explained<Content: View>(_ failure: String?, @ViewBuilder _ status: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -247,6 +315,13 @@ struct NotchAgentsSettingsControls: View {
         }
     }
 
+    private func findAntigravityApp() {
+        DispatchQueue.global(qos: .utility).async {
+            let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: AgentAntigravityServer.appBundleIdentifier)
+            DispatchQueue.main.async { antigravityApp = app }
+        }
+    }
+
     /// Laid out like every other row, with the agent's own mark for an icon.
     private func providerRow(_ provider: AgentProvider, isOn: Binding<Bool>) -> some View {
         HStack(spacing: 12) {
@@ -263,14 +338,25 @@ struct NotchAgentsSettingsControls: View {
             Spacer(minLength: 12)
             // One agent stays on; turning the section off stops all.
             Toggle(provider.displayName, isOn: isOn).labelsHidden().toggleStyle(.switch)
-                .disabled(isOn.wrappedValue && [claude, codex, opencode, copilot, cursor].filter { $0 }.count <= 1)
+                .disabled(isOn.wrappedValue && [claude, codex, opencode, copilot, cursor, antigravity].filter { $0 }.count <= 1)
         }
     }
 
     /// Where the logs live is checked when the page opens, not on every draw.
     private func findRoots() {
-        let found = AgentLogRoot.all(claudeProfile: ClaudeAccountProfile(directory: claudeProfile)).filter(\.exists).map(\.provider)
-        roots = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
+        let profile = claudeProfile
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        DispatchQueue.global(qos: .utility).async {
+            var found = Set(AgentLogRoot.all(home: home, claudeProfile: ClaudeAccountProfile(directory: profile)).filter(\.exists).map(\.provider))
+            if AgentAntigravityReader.isInstalled(home: home) {
+                found.insert(.antigravity)
+            }
+            let result = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
+            DispatchQueue.main.async {
+                guard claudeProfile == profile else { return }
+                roots = result
+            }
+        }
     }
 
     private func switchRow(_ symbol: String, _ title: String, isOn: Binding<Bool>) -> some View {
