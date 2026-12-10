@@ -258,9 +258,17 @@ final class DockClickService {
             // not just the setting: clicking a background app's icon is the
             // common Dock click, and the count costs a window-server list plus
             // an id resolve per window inside the event tap.
-            let cycleCandidateCount = cycleEnabled && frontmost && !windows.hasFullscreen
-                ? Self.cycleCandidates(pid: pid, windows: windows.unminimized).count
-                : 0
+            let cycleCandidateCount: Int
+            if cycleEnabled, frontmost, !windows.hasFullscreen {
+                // Across desktops the window server is the only witness: the
+                // AX list leaves out windows on a desktop not being shown.
+                cycleCandidateCount = Self.cyclesAcrossDesktops
+                    ? Self.desktopWindows(pid: pid)?.windows.count
+                        ?? Self.cycleCandidates(pid: pid, windows: windows.unminimized).count
+                    : Self.cycleCandidates(pid: pid, windows: windows.unminimized).count
+            } else {
+                cycleCandidateCount = 0
+            }
             let hasUnminimized = DockClickSupport.effectiveHasUnminimized(
                 unminimizedCount: windows.unminimized.count,
                 minimizedCount: windows.minimized.count,
@@ -328,8 +336,10 @@ final class DockClickService {
         case .cycleWindows:
             lastAction[pid] = ActionRecord(kind: .cycleWindows, time: now, targets: [])
             let unminimized = pending.unminimized
+            let appName = pending.app.localizedName ?? ""
             DispatchQueue.main.async {
                 DockPreviewService.shared.dockClickWasHandled()
+                if Self.cyclesAcrossDesktops, Self.cycleAcrossDesktops(pid: pid, appName: appName) { return }
                 Self.cycleWindows(pid: pid, windows: unminimized)
             }
         case .minimize:
@@ -764,6 +774,53 @@ final class DockClickService {
         // frozen behind it.
         AXUIElementSetMessagingTimeout(app, 0.35)
         AXUIElementSetAttributeValue(app, kAXFocusedWindowAttribute as CFString, rearWindow)
+    }
+
+    private static var cyclesAcrossDesktops: Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.dockClickCycleAcrossDesktops)
+    }
+
+    /// Brings forward the next of the app's windows in a fixed order across
+    /// every desktop, travelling there the way the window switcher does.
+    /// False when the window server cannot describe the desktops, so the
+    /// caller falls back to rotating the current desktop.
+    private static func cycleAcrossDesktops(pid: pid_t, appName: String) -> Bool {
+        guard let desktop = desktopWindows(pid: pid) else { return false }
+        guard let target = DockClickSupport.nextWindowAcrossDesktops(
+            desktop.windows,
+            desktopOrder: desktop.topology.orderedSpacesPerDisplay.flatMap { $0 },
+            visibleDesktops: desktop.topology.visibleSpaces,
+            current: onScreenWindowIDs(pid: pid).first) else { return true }
+        WindowActivator.activate(pid: pid, windowID: target, appName: appName)
+        return true
+    }
+
+    /// The app's real windows on every ordinary desktop, from the window
+    /// server alone. Accessibility cannot see a window on a desktop that is
+    /// not showing. Minimized and closed surfaces are ordered out, helper
+    /// surfaces such as tab bars belong to no desktop, attached child windows
+    /// and windows that opt out of window cycling are skipped, and full-screen
+    /// windows are left to their own Spaces, as the current-desktop rotation
+    /// already leaves them. Nil when the desktop queries are unavailable.
+    private static func desktopWindows(pid: pid_t)
+        -> (windows: [DockClickSupport.DesktopWindow], topology: SpaceWindowBridge.Topology)? {
+        guard SpaceWindowBridge.canResolveSpaces,
+              let topology = SpaceWindowBridge.topology(),
+              let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements],
+                                                    kCGNullWindowID) as? [[String: Any]] else { return nil }
+        let fullscreen = topology.fullscreenSpaces
+        let windows = info.compactMap { entry -> DockClickSupport.DesktopWindow? in
+            guard entry[kCGWindowOwnerPID as String] as? pid_t == pid,
+                  entry[kCGWindowLayer as String] as? Int == 0,
+                  let id = entry[kCGWindowNumber as String] as? CGWindowID,
+                  SpaceWindowBridge.isWindowOrderedIn(id) == true else { return nil }
+            let spaces = SpaceWindowBridge.spaces(of: id)
+            guard !spaces.isEmpty, !spaces.contains(where: fullscreen.contains),
+                  SpaceWindowBridge.parentWindowID(of: id) == nil,
+                  !SpaceWindowBridge.isExcludedFromWindowCycle(id) else { return nil }
+            return DockClickSupport.DesktopWindow(id: id, spaces: spaces)
+        }
+        return (windows, topology)
     }
 
     /// The passed windows that the WindowServer currently lists on screen,

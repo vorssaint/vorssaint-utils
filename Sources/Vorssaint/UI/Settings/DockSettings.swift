@@ -23,6 +23,7 @@ struct DockSettings: View {
     @AppStorage(DefaultsKey.dockClickMinimize) private var dockClickMinimize = false
     @AppStorage(DefaultsKey.dockClickHide) private var dockClickHide = false
     @AppStorage(DefaultsKey.dockClickCycleWindows) private var dockClickCycleWindows = false
+    @AppStorage(DefaultsKey.dockClickCycleAcrossDesktops) private var dockClickCycleAcrossDesktops = false
     @AppStorage(DefaultsKey.spacesOrderEnabled) private var spacesOrderEnabled = false
 
     private var pages: SettingsPageStrings { FeatureStrings.settingsPages(l10n.language) }
@@ -177,6 +178,15 @@ struct DockSettings: View {
                         DockClickService.shared.syncWithPreferences()
                     }
             }
+            // Read on every click, so the tap needs no resync.
+            SettingsRow(symbol: "rectangle.split.3x1",
+                        title: FeatureStrings.dockClickCycle(l10n.language).acrossDesktops,
+                        caption: FeatureStrings.dockClickCycle(l10n.language).acrossDesktopsCaption) {
+                Toggle(FeatureStrings.dockClickCycle(l10n.language).acrossDesktops,
+                       isOn: $dockClickCycleAcrossDesktops)
+                    .labelsHidden()
+            }
+            .disabled(!dockClickCycleWindows)
         }
     }
 

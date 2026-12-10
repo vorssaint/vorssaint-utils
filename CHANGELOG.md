@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Dock click window cycling can include windows on other desktops. Turn on “Include windows on other desktops” under Click the Dock icon to cycle windows, and each click moves to the app’s next window, switching desktops when needed. Without it, cycling stays on the current desktop.
+
 ## [3.4.6] - 2026-12-05
 
 ### Summary
