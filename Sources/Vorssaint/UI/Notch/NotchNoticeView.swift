@@ -13,6 +13,11 @@ struct NotchNoticeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var wings: NotchNoticeWings { notice.wings(in: geometry) }
+    private var cameraInsets: NotchNoticeWings {
+        let physical = geometry.compactCameraInsets
+        return NotchNoticeWings(leading: max(notice.cameraGap, physical.leading),
+                                trailing: max(notice.cameraGap, physical.trailing))
+    }
     private var tint: Color {
         switch notice.event {
         // A warning reads as one in any agent's color; other AI notices wear it.
@@ -32,17 +37,17 @@ struct NotchNoticeView: View {
     private var stripCenter: CGFloat { geometry.stripHeight / 2 }
 
     var body: some View {
-        let cameraInsets = geometry.compactCameraInsets
+        let insets = cameraInsets
         HStack(spacing: 0) {
             leading
                 .padding(.leading, notice.inset(wing: wings.leading))
-                .notchCompactWing(width: wings.leading, cameraInset: max(notice.cameraGap, cameraInsets.leading),
+                .notchCompactWing(width: wings.leading, cameraInset: insets.leading,
                                   leading: true, height: geometry.stripHeight, alignment: .center,
                                   center: stripCenter)
             Color.clear.frame(width: geometry.noticeCameraGap)
             trailing
                 .padding(.trailing, notice.inset(wing: wings.trailing))
-                .notchCompactWing(width: wings.trailing, cameraInset: max(notice.cameraGap, cameraInsets.trailing),
+                .notchCompactWing(width: wings.trailing, cameraInset: insets.trailing,
                                   leading: false, height: geometry.stripHeight, alignment: .center,
                                   center: stripCenter)
         }
@@ -103,12 +108,19 @@ struct NotchNoticeView: View {
                 }
                 .frame(width: 18)
                 let font = NotchNoticeTypography.leadingFont(event: notice.event, hasLevel: notice.level != nil)
-                Text(notice.level == nil ? notice.title : notice.detail)
-                    .font(Font(font as CTFont))
-                    .foregroundStyle(textTint)
-                    .lineLimit(1)
-                    .truncationMode(notice.event == .track ? .tail : .middle)
-                    .contentTransition(.numericText())
+                if notice.event == .track {
+                    NotchTrackText(text: notice.title,
+                                   width: wings.leading - notice.inset(wing: wings.leading) - cameraInsets.leading - 26,
+                                   alignment: .leading, font: font)
+                        .id(notice.clickTarget)
+                } else {
+                    Text(notice.level == nil ? notice.title : notice.detail)
+                        .font(Font(font as CTFont))
+                        .foregroundStyle(textTint)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .contentTransition(.numericText())
+                }
             }
             // A level's mark keeps its place while a shorter reading leaves
             // room it holds for the widest.
@@ -131,6 +143,12 @@ struct NotchNoticeView: View {
             NotchMeter(value: level, height: 5, tint: tint)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: level)
                 .transaction { $0.disablesAnimations = false }
+        } else if notice.event == .track {
+            NotchTrackText(text: notice.detail,
+                           width: wings.trailing - notice.inset(wing: wings.trailing) - cameraInsets.trailing,
+                           alignment: .trailing, font: NotchNoticeTypography.trailingFont(event: notice.event))
+                .foregroundStyle(textTint.opacity(0.8))
+                .id(notice.clickTarget)
         } else {
             Text(notice.detail)
                 .font(Font(NotchNoticeTypography.trailingFont(event: notice.event) as CTFont))
@@ -139,6 +157,44 @@ struct NotchNoticeView: View {
                 .truncationMode(notice.event == .accessory ? .middle : .tail)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
+    }
+}
+
+/// A new track scrolls once inside its allotted space without extending the notice's lifetime.
+private struct NotchTrackText: View {
+    let text: String
+    let width: CGFloat
+    let alignment: Alignment
+    let font: NSFont
+    @State private var began = Date()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let available = max(0, width)
+        let travel = max(0, NotchCompactTypography.width(text, font: font) - available)
+        let ellipsisWidth = NotchCompactTypography.width("…", font: font)
+        Group {
+            if travel > 0, !reduceMotion {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                    let moved = min(travel, max(0, context.date.timeIntervalSince(began)) * 24)
+                    let hasMore = moved < travel
+                    HStack(spacing: 0) {
+                        Text(text).lineLimit(1).fixedSize()
+                            .offset(x: -moved)
+                            .frame(width: max(0, available - (hasMore ? ellipsisWidth : 0)), alignment: .leading)
+                            .clipped()
+                        if hasMore { Text("…").fixedSize() }
+                    }
+                }
+            } else {
+                Text(text).lineLimit(1).truncationMode(.tail)
+            }
+        }
+        .font(Font(font as CTFont))
+        .frame(width: available, alignment: alignment)
+        .clipped()
+        .onAppear { began = Date() }
+        .onChange(of: text) { _, _ in began = Date() }
     }
 }
 
