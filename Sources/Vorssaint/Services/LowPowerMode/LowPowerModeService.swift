@@ -6,7 +6,8 @@ import IOKit.ps
 
 /// Low Power Mode on demand: a shortcut and a quick toggle that switch it on
 /// and off, and an option that switches it back on when the charger is
-/// unplugged, plugged in, or both, as the user chooses. macOS leaves it off after the
+/// unplugged, plugged in, or both, as the user chooses. With one direction
+/// chosen, the opposite change switches it off again. macOS leaves it off after the
 /// user turned it off in Control Center, even across a power change.
 ///
 /// Changing it needs root, so every write goes through the narrow
@@ -159,12 +160,13 @@ final class LowPowerModeService: ObservableObject {
         lastPowerSource = current
         let trigger = LowPowerModeSupport.Trigger.sanitized(
             UserDefaults.standard.string(forKey: DefaultsKey.lowPowerModeAutoEnableTrigger))
-        guard LowPowerModeSupport.shouldReenable(previous: previous, current: current,
-                                                 lowPowerModeOn: ProcessInfo.processInfo.isLowPowerModeEnabled,
-                                                 trigger: trigger)
+        guard let target = LowPowerModeSupport.targetState(
+            previous: previous, current: current,
+            lowPowerModeOn: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            trigger: trigger)
         else { return }
         queue.async {
-            _ = LowPowerSudoers.setLowPowerMode(true)
+            _ = LowPowerSudoers.setLowPowerMode(target)
         }
     }
 

@@ -48,14 +48,17 @@ enum LowPowerModeSupport {
     }
 
     /// Power-source notifications also arrive for every change in charge,
-    /// so only a real move between the adapter and the battery counts, only
-    /// in the direction the user chose, and only when Low Power Mode is off:
-    /// switching it on again when it is already on would run sudo for nothing.
-    static func shouldReenable(previous: PowerSource?,
-                               current: PowerSource,
-                               lowPowerModeOn: Bool,
-                               trigger: Trigger) -> Bool {
-        guard !lowPowerModeOn, let previous, previous != current, previous != .other else { return false }
-        return trigger.includes(moveTo: current)
+    /// so only a real move between the adapter and the battery counts. A move
+    /// in the direction the user chose switches Low Power Mode on; with one
+    /// direction chosen, the opposite move switches it off again. nil leaves
+    /// it alone, and so does a switch to the state it is already in: running
+    /// sudo for nothing.
+    static func targetState(previous: PowerSource?,
+                            current: PowerSource,
+                            lowPowerModeOn: Bool,
+                            trigger: Trigger) -> Bool? {
+        guard let previous, previous != current, previous != .other, current != .other else { return nil }
+        let target = trigger.includes(moveTo: current)
+        return target == lowPowerModeOn ? nil : target
     }
 }

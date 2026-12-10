@@ -30,25 +30,39 @@ enum LowPowerModeContract {
                 && Support.powerSource(providingType: "UPS Power") == .other
                 && Support.powerSource(providingType: nil) == .other,
                "IOKit power source names map to adapter, battery or other")
-        func reenables(_ previous: Support.PowerSource?, _ current: Support.PowerSource,
-                       on: Bool = false, _ trigger: Support.Trigger = .both) -> Bool {
-            Support.shouldReenable(previous: previous, current: current, lowPowerModeOn: on, trigger: trigger)
+        func target(_ previous: Support.PowerSource?, _ current: Support.PowerSource,
+                    on: Bool = false, _ trigger: Support.Trigger = .both) -> Bool? {
+            Support.targetState(previous: previous, current: current, lowPowerModeOn: on, trigger: trigger)
         }
-        suite.expect(reenables(.adapter, .battery) && reenables(.battery, .adapter),
+        suite.expect(target(.adapter, .battery) == true && target(.battery, .adapter) == true,
                "with both chosen, unplugging or plugging in the charger switches Low Power Mode back on")
-        suite.expect(reenables(.adapter, .battery, .unplug) && !reenables(.battery, .adapter, .unplug),
-               "with unplug chosen, only moving to the battery switches it back on")
-        suite.expect(reenables(.battery, .adapter, .plugIn) && !reenables(.adapter, .battery, .plugIn),
-               "with plug in chosen, only moving to the adapter switches it back on")
-        suite.expect(Support.Trigger.allCases.allSatisfy {
-                    !reenables(.battery, .battery, $0) && !reenables(.adapter, .adapter, $0)
+        suite.expect(target(.adapter, .battery, on: true) == nil && target(.battery, .adapter, on: true) == nil,
+               "with both chosen, no power change switches Low Power Mode off")
+        suite.expect(target(.adapter, .battery, .unplug) == true
+                && target(.battery, .adapter, on: true, .unplug) == false,
+               "with unplug chosen, moving to the battery switches it on and back to the adapter switches it off")
+        suite.expect(target(.battery, .adapter, .plugIn) == true
+                && target(.adapter, .battery, on: true, .plugIn) == false,
+               "with plug in chosen, moving to the adapter switches it on and back to the battery switches it off")
+        suite.expect(Support.Trigger.allCases.allSatisfy { trigger in
+                    [false, true].allSatisfy { on in
+                        target(.battery, .battery, on: on, trigger) == nil
+                            && target(.adapter, .adapter, on: on, trigger) == nil
+                    }
                 },
                "a change in charge on the same source leaves Low Power Mode alone")
-        suite.expect(Support.Trigger.allCases.allSatisfy { !reenables(.adapter, .battery, on: true, $0)
-                    && !reenables(.battery, .adapter, on: true, $0) },
-               "Low Power Mode already on is not switched on again")
-        suite.expect(!reenables(nil, .battery) && !reenables(.other, .battery)
-                && !reenables(.adapter, .other) && !reenables(.other, .adapter),
+        suite.expect(target(.adapter, .battery, on: true, .unplug) == nil
+                && target(.battery, .adapter, .unplug) == nil
+                && target(.battery, .adapter, on: true, .plugIn) == nil
+                && target(.adapter, .battery, .plugIn) == nil,
+               "Low Power Mode is never switched to the state it is already in")
+        suite.expect(Support.Trigger.allCases.allSatisfy { trigger in
+                    [false, true].allSatisfy { on in
+                        target(nil, .battery, on: on, trigger) == nil && target(.other, .battery, on: on, trigger) == nil
+                            && target(.adapter, .other, on: on, trigger) == nil
+                            && target(.other, .adapter, on: on, trigger) == nil
+                    }
+                },
                "an unknown source on either side is never read as a switch")
         suite.expect(Support.Trigger.sanitized("unplug") == .unplug
                 && Support.Trigger.sanitized("plugIn") == .plugIn
