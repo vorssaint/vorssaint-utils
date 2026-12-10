@@ -59,6 +59,17 @@ enum ScreenshotSelectionRefreshContract {
         var pointerIsInside = false
         var hoveredWindow: ScreenshotSupport.PickableWindow?
         var highlightWindows = true
+        var hasLockedRectangle = false
+        var lockedRectangle: CGRect { selection }
+        var previewRectangle: CGRect?
+        var rectangleCandidates: [CGRect] = []
+        var bounds = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let windowRectangles: [CGWindowID: [CGRect]] = [:]
+        func detectRectangles(in image: CGImage?) {}
+        func detectRectangles(in window: ScreenshotSupport.PickableWindow) {}
+        func resetRectangleDetection() { previewRectangle = nil }
+        func clearLockedRectangle() { hasLockedRectangle = false }
+
         var needsLayout = false, needsDisplay = false
         var guideVisibilityRefreshes = 0
         var notchCaptureControlsHeight: CGFloat?
@@ -178,6 +189,9 @@ enum ScreenshotSelectionRefreshContract {
         var outcome: Outcome?
         var currentPointerLocation: CGPoint? = CGPoint(x: 23, y: 61)
         var requiresDraggedRegion = false
+        var offersRectangleSnapping = false
+        func prepareRectangleSnapping() {}
+
         var captureExcludedWindowIDs: Set<CGWindowID> {
             ScreenshotCapturePolicy.protectedWindowIDs(
                 workflowWindowIDs: [12], contentWindowIDs: [11, 13],

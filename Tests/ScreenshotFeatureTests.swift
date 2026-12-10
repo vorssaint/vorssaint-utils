@@ -14,6 +14,27 @@ import VMStatisticsCompat
 
 enum ScreenshotFeatureTests {
     static func run(_ suite: TestSuite) {
+        let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let desktop = CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+        let nested = CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
+        let detectedCrop = CGRect(x: 250, y: 200, width: 500, height: 400)
+        suite.expect(ScreenshotRectangleDetection.target(
+            at: CGPoint(x: 400, y: 350), in: screen, candidates: [desktop, nested]) == detectedCrop,
+            "rectangle hover prefers the nested box and maps it into display points")
+        suite.expect(ScreenshotRectangleDetection.target(
+            at: CGPoint(x: 10, y: 10), in: screen, candidates: [desktop, nested]) == nil,
+            "hover outside detected boxes leaves the ordinary picker available")
+        let upperLeft = ScreenshotRectangleDetection.resizeEdges(at: detectedCrop.origin, of: detectedCrop)
+        suite.expect(ScreenshotRectangleDetection.resized(
+            detectedCrop, toward: CGPoint(x: 230, y: 180), edges: upperLeft, within: screen)
+                == CGRect(x: 230, y: 180, width: 520, height: 420),
+            "dragging a detectedCrop corner preserves the opposite corner")
+        let right = ScreenshotRectangleDetection.resizeEdges(at: CGPoint(x: 750, y: 400), of: detectedCrop)
+        suite.expect(ScreenshotRectangleDetection.resized(
+            detectedCrop, toward: CGPoint(x: 1200, y: 400), edges: right, within: screen)
+                == CGRect(x: 250, y: 200, width: 750, height: 400),
+            "dragging a detectedCrop edge clamps it to the display and leaves the other dimension intact")
+
         let registrationDomain = UserDefaults.standard.volatileDomain(
             forName: UserDefaults.registrationDomain)
         defer {

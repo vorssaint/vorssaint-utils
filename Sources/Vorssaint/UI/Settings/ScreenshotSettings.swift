@@ -17,6 +17,7 @@ struct ScreenshotCaptureSettings: View {
     @AppStorage(DefaultsKey.screenshotClipboardShortcutEnabled)
     private var clipboardShortcutEnabled = false
     @AppStorage(DefaultsKey.screenshotScrollingAutoScroll) private var autoScroll = false
+    @AppStorage(DefaultsKey.screenshotSnapToRectangle) private var snapToRectangle = false
     @AppStorage(DefaultsKey.screenshotFreeze) private var freeze = true
     @AppStorage(DefaultsKey.screenshotHideVorssaintWindows) private var hideVorssaintWindows = true
     @AppStorage(DefaultsKey.screenshotSaveFolder) private var saveFolder = ""
@@ -132,6 +133,10 @@ struct ScreenshotCaptureSettings: View {
 
             Section {
                 if tool != .scrolling {
+                    Toggle("Snap to visible rectangles", isOn: $snapToRectangle)
+                    Text("Hover to preview, click to select, then drag an edge to adjust. Press Return to capture.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     Toggle(strings.freezeToggle, isOn: $freeze)
                     Text(strings.freezeCaption)
                         .font(.caption)
