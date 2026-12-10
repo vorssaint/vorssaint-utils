@@ -21,6 +21,7 @@ struct WindowServerWindowCandidate: Equatable {
     let pid: pid_t
     let windowID: CGWindowID
     let frame: CGRect
+    let isFloating: Bool
 }
 
 /// The window server's on-screen list and the scans run over it. Asking for
@@ -121,10 +122,9 @@ enum WindowServerSupport {
         return nil
     }
 
-    /// Normal windows (`0`) and floating panels such as Finder Quick Look
-    /// (`CGWindowLevelForKey(.floatingWindow)`, `3`) are eligible for
-    /// drag-to-edge snapping; Accessibility later filters out `"AXFloatingWindow"`
-    /// panels and non-resizable windows while keeping `"Quick Look"`.
+    /// Look at normal and floating windows during edge-snap hit testing. A
+    /// floating window can cover a normal window. Accessibility later checks
+    /// whether the exact hit on a floating window was Finder Quick Look.
     static func isSnapEligibleWindowLayer(_ layer: Int) -> Bool {
         layer == 0 || layer == Int(CGWindowLevelForKey(.floatingWindow))
     }
@@ -153,7 +153,8 @@ enum WindowServerSupport {
             else { continue }
             return WindowServerWindowCandidate(pid: pid,
                                                windowID: CGWindowID(number),
-                                               frame: bounds)
+                                               frame: bounds,
+                                               isFloating: layer != 0)
         }
         return nil
     }

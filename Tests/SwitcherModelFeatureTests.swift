@@ -5077,8 +5077,9 @@ enum SwitcherModelFeatureTests {
             in: [highOverlay, floatingPanel, windowServerEntry(scannedWindow, pid: 1002, number: 12)],
             at: scannedCloseButtonPoint,
             ownProcessID: 501,
-            pidIsEligible: { _ in true })?.windowID == 21,
-               "a floating-layer panel such as Quick Look is returned over a regular window while higher overlays are skipped")
+            pidIsEligible: { _ in true }) == WindowServerWindowCandidate(
+                pid: 1001, windowID: 21, frame: scannedWindow, isFloating: true),
+               "click lookup preserves the floating hit above a normal window for exact Accessibility resolution")
 
         // Unlike the click scan, hover must stop at our interactive surfaces
         // before making any Accessibility call, even for a tiny raised panel.
