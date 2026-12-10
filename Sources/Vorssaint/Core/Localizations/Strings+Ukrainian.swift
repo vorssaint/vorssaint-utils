@@ -774,6 +774,7 @@ extension Strings {
         diskMenuBarUsedSpace: "Зайняте місце",
         diskAvailable: "доступно",
         diskPurgeable: "очищуваний",
+        diskAvailableIncludingPurgeableFormat: "%@ доступно (з них %@ можна очистити)",
         diskInternal: "Внутрішній",
         diskExternal: "Зовнішній",
         diskSelect: "Вибрати диск",

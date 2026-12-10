@@ -799,6 +799,7 @@ extension Strings {
         diskMenuBarUsedSpace: "Kullanılan alan",
         diskAvailable: "kullanılabilir",
         diskPurgeable: "silinebilir",
+        diskAvailableIncludingPurgeableFormat: "%@ kullanılabilir (%@ silinebilir alan dahil)",
         diskInternal: "Dahili",
         diskExternal: "Harici",
         diskSelect: "Disk seç",

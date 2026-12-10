@@ -799,6 +799,7 @@ extension Strings {
         diskMenuBarUsedSpace: "Belegter Speicherplatz",
         diskAvailable: "verfügbar",
         diskPurgeable: "löschbar",
+        diskAvailableIncludingPurgeableFormat: "%@ verfügbar (davon %@ löschbar)",
         diskInternal: "Intern",
         diskExternal: "Extern",
         diskSelect: "Festplatte wählen",

@@ -800,6 +800,7 @@ extension Strings {
         diskMenuBarUsedSpace: "Занятое место",
         diskAvailable: "доступно",
         diskPurgeable: "очищаемый",
+        diskAvailableIncludingPurgeableFormat: "%@ доступно (из них %@ можно очистить)",
         diskInternal: "Внутренний",
         diskExternal: "Внешний",
         diskSelect: "Выбрать диск",

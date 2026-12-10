@@ -992,6 +992,7 @@ struct Strings {
     let diskMenuBarUsedSpace: String
     let diskAvailable: String
     let diskPurgeable: String
+    let diskAvailableIncludingPurgeableFormat: String
     let diskInternal: String
     let diskExternal: String
     let diskSelect: String
@@ -2153,6 +2154,7 @@ extension Strings {
         diskMenuBarUsedSpace: "Espaço usado",
         diskAvailable: "disponível",
         diskPurgeable: "purgável",
+        diskAvailableIncludingPurgeableFormat: "%@ disponíveis (incluindo %@ purgáveis)",
         diskInternal: "Interno",
         diskExternal: "Externo",
         diskSelect: "Selecionar disco",
@@ -3302,6 +3304,7 @@ extension Strings {
         diskMenuBarUsedSpace: "Used space",
         diskAvailable: "available",
         diskPurgeable: "purgeable",
+        diskAvailableIncludingPurgeableFormat: "%@ available (incl. %@ purgeable)",
         diskInternal: "Internal",
         diskExternal: "External",
         diskSelect: "Select disk",
