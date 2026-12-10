@@ -295,22 +295,32 @@ struct ScreenshotConfirmToolbar: View {
 
     private func toolButton(_ tool: ScreenshotSupport.Tool) -> some View {
         let selected = model.tool == tool
+        let title = tool.screenshotTitle(strings)
         return Button {
             model.tool = tool
         } label: {
-            Image(systemName: tool.screenshotSymbolName)
-                .font(.system(size: 12, weight: .semibold))
-                .frame(width: 28, height: 28)
-                .foregroundStyle(selected ? Color.accentColor : Color.primary.opacity(0.85))
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(selected ? Color.accentColor.opacity(0.22) : .clear)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            Group {
+                if tool == .text {
+                    Text(title)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 4)
+                } else {
+                    Image(systemName: tool.screenshotSymbolName)
+                }
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .frame(minWidth: 28)
+            .frame(height: 28)
+            .foregroundStyle(selected ? Color.accentColor : Color.primary.opacity(0.85))
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(selected ? Color.accentColor.opacity(0.22) : .clear)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
-        .help(tool.screenshotTitle(strings))
-        .accessibilityLabel(tool.screenshotTitle(strings))
+        .help(title)
+        .accessibilityLabel(title)
     }
 
     private func actionIcon(_ systemName: String,
