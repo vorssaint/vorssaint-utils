@@ -52,10 +52,11 @@ enum LowPowerModeContract {
                 },
                "a change in charge on the same source leaves Low Power Mode alone")
         suite.expect(target(.adapter, .battery, on: true, .unplug) == nil
-                && target(.battery, .adapter, .unplug) == nil
-                && target(.battery, .adapter, on: true, .plugIn) == nil
-                && target(.adapter, .battery, .plugIn) == nil,
-               "Low Power Mode is never switched to the state it is already in")
+                && target(.battery, .adapter, on: true, .plugIn) == nil,
+               "Low Power Mode already on is not switched on again")
+        suite.expect(target(.battery, .adapter, .unplug) == false
+                && target(.adapter, .battery, .plugIn) == false,
+               "the opposite change switches it off even when it reads off, so macOS cannot turn it back on")
         suite.expect(Support.Trigger.allCases.allSatisfy { trigger in
                     [false, true].allSatisfy { on in
                         target(nil, .battery, on: on, trigger) == nil && target(.other, .battery, on: on, trigger) == nil

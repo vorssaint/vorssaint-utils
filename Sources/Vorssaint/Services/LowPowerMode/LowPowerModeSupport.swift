@@ -51,14 +51,22 @@ enum LowPowerModeSupport {
     /// so only a real move between the adapter and the battery counts. A move
     /// in the direction the user chose switches Low Power Mode on; with one
     /// direction chosen, the opposite move switches it off again. nil leaves
-    /// it alone, and so does a switch to the state it is already in: running
-    /// sudo for nothing.
+    /// it alone.
+    ///
+    /// Switching on is skipped when it is already on: running sudo for
+    /// nothing. Switching off is not. `pmset -a lowpowermode 1` turns it on for
+    /// both the battery and the adapter, and turning it off in Control Center
+    /// clears only the source in use, so macOS itself turns it back on at the
+    /// power change, often after this notification has read it as off.
+    /// `pmset -a lowpowermode 0` clears both, whatever the state reads.
     static func targetState(previous: PowerSource?,
                             current: PowerSource,
                             lowPowerModeOn: Bool,
                             trigger: Trigger) -> Bool? {
         guard let previous, previous != current, previous != .other, current != .other else { return nil }
-        let target = trigger.includes(moveTo: current)
-        return target == lowPowerModeOn ? nil : target
+        if trigger.includes(moveTo: current) {
+            return lowPowerModeOn ? nil : true
+        }
+        return trigger == .both ? nil : false
     }
 }
