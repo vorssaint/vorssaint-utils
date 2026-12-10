@@ -167,6 +167,7 @@ finalize_installed_bundle_after_child() {
     local bundle="$1"
     local helper="$bundle/Contents/Library/LaunchServices/$FAN_HELPER_ID"
     local adapter="$bundle/Contents/Frameworks/$NOW_PLAYING_ADAPTER"
+    local dictation="$bundle/Contents/MacOS/VorssaintDictationWorker"
     local devid
     devid="$(developer_id_identity)"
 
@@ -178,6 +179,8 @@ finalize_installed_bundle_after_child() {
             --options runtime --timestamp --identifier "$FAN_HELPER_ID" --sign "$devid" "$helper"
         [[ -f "$adapter" ]] && codesign_with_timestamp_retry --force --strip-disallowed-xattrs \
             --options runtime --timestamp --identifier "$NOW_PLAYING_ADAPTER_ID" --sign "$devid" "$adapter"
+        [[ -f "$dictation" ]] && codesign_with_timestamp_retry --force --strip-disallowed-xattrs \
+            --options runtime --timestamp --sign "$devid" "$dictation"
         codesign_with_timestamp_retry --force --strip-disallowed-xattrs --options runtime --timestamp \
             --entitlements "$bundle/Contents/Resources/Signing.entitlements" --sign "$devid" "$bundle"
     elif legacy_identity_installed; then
@@ -186,6 +189,8 @@ finalize_installed_bundle_after_child() {
             --identifier "$FAN_HELPER_ID" --sign "$LEGACY_IDENTITY" "$helper"
         [[ -f "$adapter" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
             --identifier "$NOW_PLAYING_ADAPTER_ID" --sign "$LEGACY_IDENTITY" "$adapter"
+        [[ -f "$dictation" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
+            --sign "$LEGACY_IDENTITY" "$dictation"
         /usr/bin/codesign --force --strip-disallowed-xattrs --sign "$LEGACY_IDENTITY" "$bundle"
     else
         sign_finder_new_file_extension "$bundle" -
@@ -193,10 +198,12 @@ finalize_installed_bundle_after_child() {
             --identifier "$FAN_HELPER_ID" --sign - "$helper"
         [[ -f "$adapter" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
             --identifier "$NOW_PLAYING_ADAPTER_ID" --sign - "$adapter"
+        [[ -f "$dictation" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs --sign - "$dictation"
         /usr/bin/codesign --force --strip-disallowed-xattrs --sign - "$bundle"
     fi
     [[ -f "$helper" ]] && /usr/bin/codesign --verify --strict "$helper"
     [[ -f "$adapter" ]] && /usr/bin/codesign --verify --strict "$adapter"
+    [[ -f "$dictation" ]] && /usr/bin/codesign --verify --strict "$dictation"
     /usr/bin/codesign --verify --deep --strict "$bundle"
     echo "✓ Signature ready: $bundle"
 }
@@ -282,8 +289,20 @@ if (( TEST )); then
         Sources/Vorssaint/Services/EventTap.swift
         Sources/Vorssaint/Core/QuitProtectionSupport.swift
         Sources/Vorssaint/Core/QuitProtectionStrings.swift
+        Sources/Vorssaint/Core/DictationSupport.swift
+        Sources/Vorssaint/Core/DictationStrings.swift
+        Sources/Vorssaint/Services/Dictation/DictationEngine.swift
+        Sources/Vorssaint/Services/Dictation/DictationRecorder.swift
         Sources/Vorssaint/Core/CalendarPermissionReader.swift
         Sources/Vorssaint/Core/Defaults.swift
+        Sources/Vorssaint/Services/Weather/WeatherModels.swift
+        Sources/Vorssaint/Core/WeatherStrings.swift
+        Sources/Vorssaint/Core/WeatherStrings+*.swift
+        Sources/Vorssaint/Services/Weather/WeatherSupport.swift
+        Sources/Vorssaint/Services/Weather/WeatherAlertSupport.swift
+        Sources/Vorssaint/Services/Weather/WeatherRadarSupport.swift
+        Sources/Vorssaint/Core/MenuBarHiderStrings.swift
+        Sources/Vorssaint/Services/MenuBarHider/MenuBarHiderSupport.swift
         Sources/Vorssaint/Core/NotchStrings.swift
         Sources/Vorssaint/Core/NotchTourStrings.swift
         Sources/Vorssaint/Core/NotchEditorStrings.swift
@@ -299,13 +318,22 @@ if (( TEST )); then
         Sources/Vorssaint/Core/NotchMusicExtrasStrings.swift
         Sources/Vorssaint/Core/NotchClipboardSizeStrings.swift
         Sources/Vorssaint/Services/Notch/NotchLyricsSupport.swift
+        Sources/Vorssaint/Services/Wallpaper/LyricsPlaybackSmoother.swift
         Sources/Vorssaint/Services/Notch/NotchQueueSupport.swift
         Sources/Vorssaint/Services/Notch/NotchPreferredPlayer.swift
         Sources/Vorssaint/Core/NotchFilesStrings.swift
+        Sources/Vorssaint/Core/HomeAssistantStrings.swift
+        Sources/Vorssaint/Services/HomeAssistant/HomeAssistantSupport.swift
+        Sources/Vorssaint/Services/HomeAssistant/HomeAssistantClient.swift
+        Sources/Vorssaint/Services/HomeAssistant/HomeAssistantService.swift
         Sources/Vorssaint/Core/NotchWatchStrings.swift
         Sources/Vorssaint/Services/Notch/NotchWatchSupport.swift
         Sources/Vorssaint/Core/NotchMascotStrings.swift
         Sources/Vorssaint/Services/Notch/NotchMascotSupport.swift
+        Sources/Vorssaint/Core/NotchCompanionStrings.swift
+        Sources/Vorssaint/Services/Notch/NotchCompanionPack.swift
+        Sources/Vorssaint/Services/Notch/NotchCompanionLibrary.swift
+        Sources/Vorssaint/Services/Notch/NotchCompanionGenerator.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarDropletMotion.swift
         Sources/Vorssaint/Services/Notch/NotchFileToolsSupport.swift
         Sources/Vorssaint/Services/Notch/NotchDownloadSupport.swift
@@ -316,7 +344,11 @@ if (( TEST )); then
         Sources/Vorssaint/Core/NotchAgentStrings.swift
         Sources/Vorssaint/Core/CodexAccountStrings.swift
         Sources/Vorssaint/Core/ClaudeAccountStrings.swift
+        Sources/Vorssaint/Core/ClaudeApprovalStrings.swift
         Sources/Vorssaint/Services/Notch/NotchAgentSupport.swift
+        Sources/Vorssaint/Services/AgentUsage/AgentInputRequests.swift
+        Sources/Vorssaint/Services/AgentUsage/ClaudeHookSetup.swift
+        Sources/Vorssaint/Core/AgentInputStrings.swift
         Sources/Vorssaint/Core/NotchLockScreenStrings.swift
         Sources/Vorssaint/Services/Notch/NotchLockScreenSupport.swift
         Sources/Vorssaint/Services/AgentUsage/AgentUsageModels.swift
@@ -330,17 +362,39 @@ if (( TEST )); then
         Sources/Vorssaint/Services/AgentUsage/Harness/CopilotReader.swift
         Sources/Vorssaint/Services/AgentUsage/Harness/CursorReader.swift
         Sources/Vorssaint/Services/AgentUsage/Harness/CursorTranscriptAccess.swift
+        Sources/Vorssaint/Services/AgentUsage/Harness/AntigravityReader.swift
+        Sources/Vorssaint/Services/AgentUsage/Harness/GeminiReader.swift
+        Sources/Vorssaint/Services/AgentUsage/Harness/DeepSeekReader.swift
+        Sources/Vorssaint/Services/AgentUsage/Harness/AgentDeepSeekLogReader.swift
+        Sources/Vorssaint/Services/AgentUsage/Harness/KiroReader.swift
+        Sources/Vorssaint/Services/AgentUsage/AgentKiroLog.swift
+        Sources/Vorssaint/Services/AgentUsage/AgentKiroServer.swift
         Sources/Vorssaint/Services/AgentUsage/AgentUsageSummary.swift
         Sources/Vorssaint/Services/AgentUsage/AgentUsageStore.swift
         Sources/Vorssaint/Services/AgentUsage/AgentUsageArchive.swift
         Sources/Vorssaint/Services/AgentUsage/AgentClaudeAppUsage.swift
         Sources/Vorssaint/Services/AgentUsage/AgentCLIConversation.swift
         Sources/Vorssaint/Services/AgentUsage/AgentClaudeServer.swift
+        Sources/Vorssaint/Services/AgentUsage/AgentAntigravityServer.swift
+        Sources/Vorssaint/Services/AgentUsage/AgentAntigravityIndex.swift
+        Sources/Vorssaint/Services/AgentUsage/AgentAntigravityLaunch.swift
         Sources/Vorssaint/Services/AgentUsage/ClaudeAccountProfile.swift
         Sources/Vorssaint/Services/AgentUsage/AgentCodexServer.swift
         Sources/Vorssaint/Services/AgentUsage/CodexAccountLimits.swift
+        Sources/Vorssaint/Services/AgentUsage/CodexIdentity.swift
         Sources/Vorssaint/Services/AgentUsage/CodexProfileLimitsService.swift
+        Sources/Vorssaint/Services/AgentUsage/AgentAccountLedger.swift
+        Sources/Vorssaint/Services/AgentUsage/AgentAccountSplit.swift
+        Sources/Vorssaint/Services/AgentUsage/ClaudeExtraAccountsService.swift
+        Sources/Vorssaint/UI/Notch/AgentAccountShade.swift
         Sources/Vorssaint/Services/AgentUsage/AgentOpenCodeReader.swift
+        Sources/Vorssaint/Services/AgentUsage/AgentKiloReader.swift
+        Sources/Vorssaint/Services/AgentUsage/AgentKiloService.swift
+        Sources/Vorssaint/Services/AgentAsk/AgentTerminalKeys.swift
+        Sources/Vorssaint/Convert/Core/JobProgressEstimate.swift
+        Sources/Vorssaint/Services/AgentUsage/ClaudeApprovalRelay.swift
+        Sources/Vorssaint/Services/AgentUsage/ClaudeApprovalSupport.swift
+        Sources/Vorssaint/Services/AgentUsage/ClaudeApprovalService.swift
         Sources/Vorssaint/Services/Notch/NotchGestureSupport.swift
         Sources/Vorssaint/Services/Notch/NotchSectionPaging.swift
         Sources/Vorssaint/Services/Notch/NotchSliderEditing.swift
@@ -348,8 +402,10 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Notch/NotchNotificationReaderCore.swift
         Sources/Vorssaint/Services/Notch/NotchCalendarSupport.swift
         Sources/Vorssaint/Services/Notch/NotchKeepAwakeSupport.swift
+        Sources/Vorssaint/Services/Notch/NotchInputFeedbackSupport.swift
         Sources/Vorssaint/Services/Notch/NotchSupport.swift
         Sources/Vorssaint/Services/Notch/NotchMenuBarSpace.swift
+        Sources/Vorssaint/Services/Notch/NotchLightsSupport.swift
         Sources/Vorssaint/Services/Notch/NotchAudioLevelSupport.swift
         Sources/Vorssaint/Services/Notch/NotchVolumeKeyGate.swift
         Sources/Vorssaint/Services/Notch/NotchMusicSupport.swift
@@ -358,10 +414,15 @@ if (( TEST )); then
         Sources/Vorssaint/UI/Notch/NotchEqualizerBars.swift
         Sources/Vorssaint/UI/Notch/NotchScrollEdgeFade.swift
         Sources/Vorssaint/UI/Notch/NotchAgentComponents.swift
+        Sources/Vorssaint/UI/Notch/NotchAgentLens.swift
+        Sources/Vorssaint/UI/TrueGlass.swift
         Sources/Vorssaint/UI/Notch/NotchAgentAnimationView.swift
         Sources/Vorssaint/UI/WindowVisibilityReader.swift
         Sources/Vorssaint/Services/Notch/NotchMusicAutomationSupport.swift
         Sources/Vorssaint/Services/Notch/NotchMusicAutomation.swift
+        Sources/Vorssaint/Services/Notch/NotchSpotifyPlayback.swift
+        Sources/Vorssaint/Core/NotchSpotifySupport.swift
+        Sources/Vorssaint/Core/NotchSpotifyStrings.swift
         Sources/Vorssaint/Services/Notch/NotchPlaybackSource.swift
         Sources/Vorssaint/Services/Notch/NotchPlaybackCommand.swift
         Sources/Vorssaint/Services/Notch/NotchMusicCommandWriter.swift
@@ -396,9 +457,13 @@ if (( TEST )); then
         Sources/Vorssaint/Core/FeedbackStrings.swift
         Sources/Vorssaint/Core/RadialMenuStrings.swift
         Sources/Vorssaint/Core/MenuBarAppearanceStrings.swift
+        Sources/Vorssaint/Core/MenuBarIconStrings.swift
         Sources/Vorssaint/Core/AppAppearance.swift
         Sources/Vorssaint/Core/AppearanceStrings.swift
         Sources/Vorssaint/Core/GeneralSettingsStrings.swift
+        Sources/Vorssaint/Core/MenuBarOrganizerStrings.swift
+        Sources/Vorssaint/App/MenuBarOrganizerVisibility.swift
+        Sources/Vorssaint/App/MenuBarItemSupport.swift
         Sources/Vorssaint/Core/SettingsPageStrings.swift
         Sources/Vorssaint/Core/BatteryTimeStrings.swift
         Sources/Vorssaint/Core/CPUCoreStrings.swift
@@ -406,6 +471,10 @@ if (( TEST )); then
         Sources/Vorssaint/Core/KeepAwakeStrings.swift
         Sources/Vorssaint/Core/BluetoothSleepStrings.swift
         Sources/Vorssaint/Core/PermissionGuideStrings.swift
+        Sources/Vorssaint/Services/SystemMonitor/SMCClient.swift
+        Sources/Vorssaint/Services/BatteryControl/BatteryControlHardware.swift
+        Sources/Vorssaint/Services/BatteryControl/BatteryControlSupport.swift
+        Sources/Vorssaint/Core/BatteryControlStrings.swift
         Sources/Vorssaint/Core/FanControlStrings.swift
         Sources/Vorssaint/Core/ConnectedDevicesStrings.swift
         Sources/Vorssaint/Services/FanControl/FanControlSupport.swift
@@ -467,6 +536,8 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Audio/MixerRoutingSupport.swift
         Sources/Vorssaint/Services/Audio/MusicLaunchSupport.swift
         Sources/Vorssaint/Services/Bluetooth/BluetoothSleepSupport.swift
+        Sources/Vorssaint/Services/Bluetooth/BluetoothRunLoop.swift
+        Sources/Vorssaint/Services/Bluetooth/BluetoothDeviceActions.swift
         Sources/Vorssaint/UI/MenuPanel/MixerPercentNativeTextField.swift
         Sources/Vorssaint/UI/MenuPanel/MixerAppDragSource.swift
         Sources/Vorssaint/Services/Audio/BoostLimiter.swift
@@ -520,12 +591,16 @@ if (( TEST )); then
         Sources/Vorssaint/Services/MouseButtons/MouseButtonShortcutSupport.swift
         Sources/Vorssaint/Services/MouseButtons/MouseSpacesGestureSupport.swift
         Sources/Vorssaint/Services/MouseClickDebounce/MouseClickDebounceSupport.swift
+        Sources/Vorssaint/Services/TrackpadEdgeSlider/TrackpadEdgeSliderSupport.swift
+        Sources/Vorssaint/Services/SelectionBar/SelectionBarSupport.swift
         Sources/Vorssaint/Services/MouseExceptions/MouseAppExceptionSupport.swift
         Sources/Vorssaint/Services/MouseExceptions/MouseAppExceptions.swift
         Sources/Vorssaint/Services/WindowServerSupport.swift
         Sources/Vorssaint/Services/WindowMaximizerSupport.swift
         Sources/Vorssaint/Core/MouseButtonStrings.swift
         Sources/Vorssaint/Core/MouseClickDebounceStrings.swift
+        Sources/Vorssaint/Core/TrackpadEdgeSliderStrings.swift
+        Sources/Vorssaint/Core/SelectionBarStrings.swift
         Sources/Vorssaint/Core/MouseExceptionStrings.swift
         Sources/Vorssaint/Core/ClipboardIgnoredAppsStrings.swift
         Sources/Vorssaint/Core/ClipboardRetentionStrings.swift
@@ -604,6 +679,8 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Metrics/SpeedTest.swift
         Sources/Vorssaint/Services/Metrics/PeripheralBatterySampler.swift
         Sources/Vorssaint/Services/Metrics/PeripheralBatterySupport.swift
+        Sources/Vorssaint/Services/Metrics/BluetoothMenuSupport.swift
+        Sources/Vorssaint/Core/BluetoothMenuStrings.swift
         Sources/Vorssaint/Services/Metrics/DiskSupport.swift
         Sources/Vorssaint/Services/Metrics/MonitorSamplingPolicy.swift
         Sources/Vorssaint/Services/Metrics/USBDeviceSampler.swift
@@ -615,11 +692,21 @@ if (( TEST )); then
         Sources/Vorssaint/Services/WindowLayout/WindowStageManagerSupport.swift
         Sources/Vorssaint/Core/WindowStageManagerStrings.swift
         Sources/Vorssaint/Core/WindowEdgeSnapRestoreStrings.swift
+        Sources/Vorssaint/Core/WindowSnapLayoutsStrings.swift
+        Sources/Vorssaint/Core/MusicRecognitionStrings.swift
+        Sources/Vorssaint/Core/NotificationReplyStrings.swift
+        Sources/Vorssaint/Core/KiloCardStrings.swift
+        Sources/Vorssaint/Services/MusicRecognition/MusicRecognitionLinks.swift
+        Sources/Vorssaint/Services/MusicRecognition/ShazamSignature.swift
+        Sources/Vorssaint/Services/MusicRecognition/MusicRecognitionScoring.swift
         Sources/Vorssaint/Services/WindowLayout/WindowGestureSupport.swift
+        Sources/Vorssaint/Services/WindowLayout/WindowSnapLayoutsSupport.swift
         Sources/Vorssaint/Core/WindowDirectionalStrings.swift
         Sources/Vorssaint/Core/PointerDisplayStrings.swift
         Sources/Vorssaint/Core/GraphScaleStrings.swift
         Sources/Vorssaint/Core/NotchLowBatteryStrings.swift
+        Sources/Vorssaint/Core/NotchLightsStrings.swift
+        Sources/Vorssaint/Core/NotchInputFeedbackStrings.swift
         Sources/Vorssaint/Services/CleaningMode/CleaningUnlockCounter.swift
         Sources/Vorssaint/Services/CleaningMode/CleaningMouseReleaseGate.swift
         Sources/Vorssaint/Services/Display/ExtraBrightnessSupport.swift
@@ -627,11 +714,16 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Display/MonitorVolumeKeySettings.swift
         Sources/Vorssaint/Services/Display/LidDimmingSupport.swift
         Sources/Vorssaint/Services/Cleaner/CleanerSupport.swift
+        Sources/Vorssaint/Services/Cleaner/LargeFileSupport.swift
+        Sources/Vorssaint/Services/Cleaner/DuplicateFileSupport.swift
+        Sources/Vorssaint/Services/Cleaner/StartupItemSupport.swift
         Sources/Vorssaint/Services/Cleaner/CleanerPolicy.swift
         Sources/Vorssaint/Services/Cleaner/CleanerSchedule.swift
         Sources/Vorssaint/Services/Uninstall/UninstallerSupport.swift
         Sources/Vorssaint/Services/ManagedDownloads/WhatsAppDownloadSupport.swift
         Sources/Vorssaint/Core/SecureInputSupport.swift
+        Sources/Vorssaint/Services/Metrics/NetworkUsageLedger.swift
+        Sources/Vorssaint/Core/NetworkUsageStrings.swift
         Tests/*.swift
         build/generated-tests/*.swift
     )
@@ -664,6 +756,7 @@ if (( ! DEV )); then
     # changed since, and a fresh checkout has none.
     find build -mindepth 1 -maxdepth 1 ! -name objects -exec rm -rf {} + 2>/dev/null || true
 fi
+Tools/build-dictation-engine.sh
 APP_OBJECT_DIR="build/objects/$EXECUTABLE"
 mkdir -p build "$APP_OBJECT_DIR"
 APP_OUTPUT_FILE_MAP="$APP_OBJECT_DIR/output-file-map.json"
@@ -696,6 +789,9 @@ swiftc -O -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" "${BUILD_VARIAN
     Sources/Vorssaint/Services/SystemMonitor/SMCClient.swift \
     Sources/Vorssaint/Services/Metrics/TemperatureSensorSelector.swift \
     Sources/Vorssaint/Services/FanControl/FanControlHardware.swift \
+    Sources/Vorssaint/Services/BatteryControl/BatteryControlSupport.swift \
+    Sources/Vorssaint/Services/BatteryControl/BatteryControlHardware.swift \
+    Sources/FanControlHelper/BatteryController.swift \
     Sources/FanControlHelper/main.swift \
     -o "build/$FAN_HELPER_ID"
 "build/$FAN_HELPER_ID" --selftest
@@ -755,6 +851,12 @@ mkdir -p "$STAGE/Contents/Frameworks"
 cp "build/$NOW_PLAYING_ADAPTER" "$STAGE/Contents/Frameworks/$NOW_PLAYING_ADAPTER"
 cp Resources/now-playing.pl "$STAGE/Contents/Resources/now-playing.pl"
 cp Resources/agent-prices.json "$STAGE/Contents/Resources/agent-prices.json"
+cp Resources/dictation-models.json "$STAGE/Contents/Resources/dictation-models.json"
+cp Resources/Dictation-NOTICES.txt "$STAGE/Contents/Resources/Dictation-NOTICES.txt"
+cp build/VorssaintDictationWorker "$STAGE/Contents/MacOS/VorssaintDictationWorker"
+# The companion skill, which the app installs into Codex to draw characters.
+mkdir -p "$STAGE/Contents/Resources/CompanionSkill"
+cp -R Tools/skills/vorssaint-companion/. "$STAGE/Contents/Resources/CompanionSkill/"
 cp Resources/com.vorssaint.utils.fan-control.plist \
     "$STAGE/Contents/Library/LaunchDaemons/$FAN_HELPER_ID.plist"
 cp Resources/Info.plist "$STAGE/Contents/Info.plist"
@@ -768,6 +870,12 @@ for lproj in Resources/FinderNewFileExtension/*.lproj(N); do
 done
 cp -R Resources/FinderNewFileTemplates "$STAGE/Contents/Resources/"
 cp CHANGELOG.md "$STAGE/Contents/Resources/CHANGELOG.md"
+# ffmpeg, ffprobe and 7-Zip with their libraries, so conversions work offline on any Mac.
+# Signed with the app's identity inside sign_bundle; skipped with a note when the tools are missing.
+CONVERTERS_STAGED=0
+if [[ -z "${VORSSAINT_SKIP_CONVERTERS:-}" ]] && ./Tools/bundle-converters.sh "$STAGE" - ; then
+    [[ -d "$STAGE/Contents/Resources/bin" ]] && CONVERTERS_STAGED=1
+fi
 for lproj in Resources/*.lproj(N); do
     cp -R "$lproj" "$STAGE/Contents/Resources/"
 done
@@ -806,6 +914,7 @@ FAN_HELPER_VERSION="$(
 printf 'APPL????' > "$STAGE/Contents/PkgInfo"
 cp build/AppIcon.icns "$STAGE/Contents/Resources/AppIcon.icns"
 cp Sources/RecorderGIFCodec/vendor/cgif/LICENSE "$STAGE/Contents/Resources/cgif-LICENSE.txt"
+cp -R Resources/MenuBarRunners "$STAGE/Contents/Resources/"
 cp build/MenuBarIcon.png build/MenuBarIcon@2x.png build/BrandMark.png "$STAGE/Contents/Resources/"
 if [[ -f build/Assets.car ]]; then
     cp build/Assets.car "$STAGE/Contents/Resources/Assets.car"
@@ -883,11 +992,27 @@ codesign_now_playing_adapter() {
     fi
 }
 
+# ffmpeg, ffprobe, 7-Zip and their libraries, each signed on its own, libraries first.
+sign_converters() {
+    local bundle="$1" file
+    [[ -d "$bundle/Contents/Resources/bin" ]] || return 0
+    for file in "$bundle"/Contents/Frameworks/converters/*.dylib(N) "$bundle"/Contents/Resources/bin/*(N); do
+        if [[ -n "$DEVID" ]]; then
+            codesign_with_timestamp_retry --force --strip-disallowed-xattrs --options runtime --timestamp --sign "$DEVID" "$file" >/dev/null
+        elif legacy_identity_installed; then
+            codesign --force --strip-disallowed-xattrs --sign "$LEGACY_IDENTITY" "$file" >/dev/null
+        else
+            codesign --force --strip-disallowed-xattrs --sign - "$file" >/dev/null
+        fi
+    done
+}
+
 sign_bundle() {
     local bundle="$1"
     local executable="$bundle/Contents/MacOS/$EXECUTABLE"
     local helper="$bundle/Contents/Library/LaunchServices/$FAN_HELPER_ID"
     local adapter="$bundle/Contents/Frameworks/$NOW_PLAYING_ADAPTER"
+    local dictation="$bundle/Contents/MacOS/VorssaintDictationWorker"
 
     if [[ -n "$DEVID" ]]; then
         echo "  signing with Developer ID (hardened runtime): $DEVID"
@@ -896,8 +1021,10 @@ sign_bundle() {
     else
         echo "  signing ad-hoc (no identity installed — run Tools/setup-signing.sh)"
     fi
+    sign_converters "$bundle"
     [[ -f "$helper" ]] && codesign_fan_helper "$helper"
     [[ -f "$adapter" ]] && codesign_now_playing_adapter "$adapter"
+    [[ -f "$dictation" ]] && codesign_app "$dictation"
     codesign_app "$bundle"
 
     # If local filesystem metadata invalidates the first signature, sign once
@@ -907,8 +1034,10 @@ sign_bundle() {
         xattr -c -r "$bundle" 2>/dev/null || true
         [[ -f "$helper" ]] && codesign_fan_helper "$helper"
         [[ -f "$adapter" ]] && codesign_now_playing_adapter "$adapter"
+        [[ -f "$dictation" ]] && codesign_app "$dictation"
         codesign_app "$bundle"
     fi
+    [[ -f "$dictation" ]] && codesign --verify --strict "$dictation"
     [[ -f "$executable" ]] && codesign --verify --strict "$executable"
     [[ -f "$helper" ]] && codesign --verify --strict "$helper"
     [[ -f "$adapter" ]] && codesign --verify --strict "$adapter"

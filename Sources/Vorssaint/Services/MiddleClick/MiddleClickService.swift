@@ -16,7 +16,9 @@ import IOKit
 /// utility uses it), loaded via dlopen/dlsym so a macOS that changes it
 /// degrades to the feature simply staying off. Requires Accessibility for
 /// the event tap. The same tap recognizer also opens the radial menu from a
-/// four-finger tap, so the service runs for either feature.
+/// four-finger tap, and the same contact stream drives the trackpad edge
+/// sliders (one finger sliding along the left or right edge changes brightness
+/// or volume), so the service runs for any of the three features.
 final class MiddleClickService: ObservableObject {
     static let shared = MiddleClickService()
 
@@ -93,6 +95,20 @@ final class MiddleClickService: ObservableObject {
     private var tapSawButton = false
     private var tapPositionUnavailable = false
 
+    // Trackpad edge sliders, all under `stateLock`.
+    private var edgeSlidersOn = false
+    /// One engine per trackpad, so two pads never feed the same slide.
+    private var edgeRouter = TrackpadEdgeSliderRouter()
+    /// Steps and ticks queued for the main thread are dropped once the
+    /// feature is turned off, reconfigured or stopped.
+    private var edgeGate = TrackpadEdgeSliderDeliveryGate()
+    /// Where the pointer sat when the slide committed, put back on every
+    /// frame of the slide so it never drags the pointer along.
+    private var edgePointerAnchor: CGPoint?
+    /// Each trackpad's haptic actuator, opened on its first tick and closed
+    /// with the devices. Touched only on the main thread.
+    private var edgeActuators: [UInt: AnyObject] = [:]
+
     private init() {
         // Multitouch callbacks and the filter tap belong only to the login
         // session on screen. A switched-away process must own neither.
@@ -113,15 +129,20 @@ final class MiddleClickService: ObservableObject {
                 && RadialMenuSupport.decodeProfiles(defaults.data(forKey: DefaultsKey.radialMenuProfiles),
                                                     defaults: defaults).contains(where: \.trackpadTap),
             middleClickTapFingers: tap)
+        let edgeSliders = AppFeature.trackpadEdgeSliders.isAvailable
+            && defaults.bool(forKey: DefaultsKey.trackpadEdgeSlidersEnabled)
         tapStateLock.withLock { middleClickOn = enabled }
         stateLock.lock()
         tapFingers = tap
         radialMenuTapFingers = radialMenuTap
+        edgeSlidersOn = edgeSliders
+        edgeRouter.config = TrackpadEdgeSliderConfig(defaults: defaults)
+        resetEdgeSlidersLocked()
         resetTapCandidateLocked()
         stateLock.unlock()
         refreshDragGestureConflict()
         if SessionActivitySupport.tapShouldRun(
-            featureWanted: enabled || radialMenuTap > 0,
+            featureWanted: enabled || radialMenuTap > 0 || edgeSliders,
             accessibilityGranted: AXIsProcessTrusted(),
             sessionIsActive: SessionActivity.shared.isActive
         ) {
@@ -248,6 +269,7 @@ final class MiddleClickService: ObservableObject {
         fingerCount = 0
         lastFrameUptime = 0
         fingerCountSince = 0
+        resetEdgeSlidersLocked()
         resetTapCandidateLocked()
         stateLock.unlock()
         isRunning = false
@@ -279,6 +301,10 @@ final class MiddleClickService: ObservableObject {
 
     private func stopMultitouch() {
         guard let list = deviceList else { return }
+        // Contacts stop arriving, so an edge touch in progress can never end
+        // by itself; the next one starts from an empty pad.
+        stateLock.withLock { resetEdgeSlidersLocked() }
+        closeEdgeActuators()
         for index in 0..<CFArrayGetCount(list) {
             guard let device = CFArrayGetValueAtIndex(list, index) else { continue }
             Multitouch.stop(UnsafeMutableRawPointer(mutating: device))
@@ -356,7 +382,8 @@ final class MiddleClickService: ObservableObject {
 
     // MARK: - Contact frames (multitouch callback thread)
 
-    fileprivate func contactFrame(fingerCount count: Int,
+    fileprivate func contactFrame(device: UInt,
+                                  fingerCount count: Int,
                                   touches: UnsafeMutableRawPointer?) {
         let now = ProcessInfo.processInfo.systemUptime
         var firedFingers: Int?
@@ -371,12 +398,107 @@ final class MiddleClickService: ObservableObject {
             firedFingers = trackTapLocked(count: count, geometry: geometry, now: now)
         }
         let radialMenuFingers = radialMenuTapFingers
+        var edgeOutput = TrackpadEdgeSliderOutput.idle
+        var pointerAnchor: CGPoint?
+        let edgeTicket = edgeGate.ticket
+        if edgeSlidersOn {
+            // One finger is all a slide needs, so that is the only position read.
+            let position = count == 1
+                ? Multitouch.touchGeometry(touches: touches, count: 1)?.center
+                : nil
+            edgeOutput = edgeRouter.update(device: device,
+                                           fingerCount: count,
+                                           position: position,
+                                           typedRecently: Self.typedRecently())
+            if edgeOutput.holdsPointer {
+                if edgePointerAnchor == nil { edgePointerAnchor = CGEvent(source: nil)?.location }
+                pointerAnchor = edgePointerAnchor
+            } else {
+                edgePointerAnchor = nil
+            }
+        }
         stateLock.unlock()
         if let firedFingers {
             if firedFingers == radialMenuFingers {
                 DispatchQueue.main.async { RadialMenuService.shared.toggleFromTrackpad() }
             } else {
                 postMiddleTap()
+            }
+        }
+        if let pointerAnchor {
+            CGWarpMouseCursorPosition(pointerAnchor)
+        }
+        if let target = edgeOutput.target, edgeOutput.steps != 0 {
+            postEdgeSliderSteps(target: target, steps: edgeOutput.steps, ticket: edgeTicket)
+        }
+        if edgeOutput.haptic {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.edgeSliderDeliveryAdmits(edgeTicket) else { return }
+                self.tickEdgeSlider(on: device)
+            }
+        }
+    }
+
+    /// A light tick on the trackpad the finger is on. AppKit's haptic
+    /// performer is ignored while another app is frontmost, which is always
+    /// the case for a slide, so the tick goes to the device's own actuator.
+    /// AppKit is the fallback for a macOS without the actuator symbols.
+    /// Runs on the main thread, after the delivery ticket was checked, so the
+    /// device is still in the retained list.
+    private func tickEdgeSlider(on device: UInt) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        if edgeActuators[device] == nil,
+           let pointer = UnsafeMutableRawPointer(bitPattern: device),
+           let actuator = Multitouch.openActuator(for: pointer) {
+            edgeActuators[device] = actuator
+        }
+        if let actuator = edgeActuators[device], Multitouch.actuate(actuator) { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+    }
+
+    /// Queued behind any tick already waiting, and ahead of the first tick
+    /// after a restart, since both run on the main queue.
+    private func closeEdgeActuators() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.edgeActuators.values.forEach(Multitouch.closeActuator)
+            self.edgeActuators.removeAll()
+        }
+    }
+
+    /// Typing right before a touch means the contact is a palm or a resting
+    /// hand, not a deliberate slide.
+    private static func typedRecently() -> Bool {
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+            < MiddleClickSupport.tapKeyboardIdle
+    }
+
+    private func resetEdgeSlidersLocked() {
+        edgeRouter.reset()
+        edgeGate.invalidate()
+        edgePointerAnchor = nil
+    }
+
+    /// Whether work queued under `ticket` may still change a level: the
+    /// feature is on and nothing reset it since.
+    private func edgeSliderDeliveryAdmits(_ ticket: UInt64) -> Bool {
+        stateLock.withLock { edgeGate.admits(ticket, enabled: edgeSlidersOn) }
+    }
+
+    /// Sends the same system-defined key events the keyboard's volume and
+    /// brightness keys do, so macOS applies the change, shows its own indicator
+    /// and treats each external display the way it already does. Option and Shift
+    /// make each press a quarter step; the marker keeps the precise volume
+    /// feature from handling its own neighbour's events twice.
+    private func postEdgeSliderSteps(target: TrackpadEdgeSliderTarget, steps: Int, ticket: UInt64) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.edgeSliderDeliveryAdmits(ticket),
+                  self.tapStateLock.withLock({ self.tap }) != nil else { return }
+            let code = TrackpadEdgeSliderSupport.keyCode(for: target, raising: steps > 0)
+            for _ in 0..<abs(steps) {
+                for event in PreciseVolumeKeyEvents.fineStep(code) {
+                    event.post(tap: .cghidEventTap)
+                }
             }
         }
     }
@@ -488,7 +610,7 @@ final class MiddleClickService: ObservableObject {
             releaseHeldMiddleButton()
             let enabled = AppFeature.middleClick.isAvailable
                 && UserDefaults.standard.bool(forKey: DefaultsKey.middleClickEnabled)
-                || stateLock.withLock { radialMenuTapFingers > 0 }
+                || stateLock.withLock { radialMenuTapFingers > 0 || edgeSlidersOn }
             let shouldRearm = SessionActivitySupport.tapShouldRun(
                 featureWanted: enabled,
                 accessibilityGranted: AXIsProcessTrusted(),
@@ -520,6 +642,8 @@ final class MiddleClickService: ObservableObject {
         case .leftMouseDown, .rightMouseDown:
             stateLock.lock()
             if tapStartUptime != nil { tapSawButton = true }
+            // A press on the edge is a click, not the start of a slide.
+            edgeRouter.cancel()
             stateLock.unlock()
             tapStateLock.lock()
             guard middleClickOn else {
@@ -660,7 +784,8 @@ private func middleClickContactCallback(_ device: UnsafeMutableRawPointer?,
                                         _ count: Int32,
                                         _ timestamp: Double,
                                         _ frame: Int32) -> Int32 {
-    MiddleClickService.shared.contactFrame(fingerCount: Int(count), touches: touches)
+    MiddleClickService.shared.contactFrame(device: UInt(bitPattern: device),
+                                           fingerCount: Int(count), touches: touches)
     return 0
 }
 
@@ -686,6 +811,19 @@ private enum Multitouch {
     private static let startFn: StartFn? = symbol("MTDeviceStart")
     private static let stopFn: StopFn? = symbol("MTDeviceStop")
 
+    // The trackpad's haptic motor, for the edge sliders' tick.
+    private typealias DeviceIDFn = @convention(c) (UnsafeMutableRawPointer, UnsafeMutablePointer<UInt64>) -> Int32
+    private typealias ActuatorCreateFn = @convention(c) (UInt64) -> Unmanaged<AnyObject>?
+    private typealias ActuatorFn = @convention(c) (AnyObject) -> Int32
+    private typealias ActuateFn = @convention(c) (AnyObject, Int32, UInt32, Float, Float) -> Int32
+    private static let deviceIDFn: DeviceIDFn? = symbol("MTDeviceGetDeviceID")
+    private static let actuatorCreateFn: ActuatorCreateFn? = symbol("MTActuatorCreateFromDeviceID")
+    private static let actuatorOpenFn: ActuatorFn? = symbol("MTActuatorOpen")
+    private static let actuatorCloseFn: ActuatorFn? = symbol("MTActuatorClose")
+    private static let actuateFn: ActuateFn? = symbol("MTActuatorActuate")
+    /// The lightest of the trackpad's built-in click waveforms.
+    private static let lightTickWaveform: Int32 = 6
+
     static var available: Bool {
         createListFn != nil && registerFn != nil && startFn != nil && stopFn != nil
     }
@@ -707,6 +845,25 @@ private enum Multitouch {
 
     static func stop(_ device: UnsafeMutableRawPointer) {
         stopFn?(device)
+    }
+
+    /// The device's actuator, opened; nil on a trackpad without one (no Force
+    /// Touch) or a macOS without the symbols.
+    static func openActuator(for device: UnsafeMutableRawPointer) -> AnyObject? {
+        guard let deviceIDFn, let actuatorCreateFn, let actuatorOpenFn, actuateFn != nil else { return nil }
+        var id: UInt64 = 0
+        guard deviceIDFn(device, &id) == 0, id != 0,
+              let actuator = actuatorCreateFn(id)?.takeRetainedValue(),
+              actuatorOpenFn(actuator) == 0 else { return nil }
+        return actuator
+    }
+
+    static func actuate(_ actuator: AnyObject) -> Bool {
+        actuateFn?(actuator, lightTickWaveform, 0, 0, 0) == 0
+    }
+
+    static func closeActuator(_ actuator: AnyObject) {
+        _ = actuatorCloseFn?(actuator)
     }
 
     /// The canonical touch record layout every multitouch utility relies on

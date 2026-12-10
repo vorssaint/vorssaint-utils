@@ -7,8 +7,9 @@ import Foundation
 /// The Settings pages. Lives here (without SwiftUI) so the visibility rules
 /// below and the unit tests can reason about pages without pulling UI in.
 enum SettingsPage: Hashable {
-    case general, features, energy, monitor
-    case mouse, switcher, dock, keyDebounce, superKey, cutPaste, autoQuit, quitProtection, cleaner, uninstaller, urlCleaner, homebrew, appUpdates, media, clipboard, windowLayout, shelf, quickTools, textSnippets, screenshot, radialMenu, commandBar, killProcess, portManager, notch, notchMascot
+    case dictation
+    case general, features, energy, monitor, weather
+    case mouse, switcher, dock, keyDebounce, superKey, cutPaste, autoQuit, quitProtection, cleaner, uninstaller, urlCleaner, homebrew, appUpdates, media, clipboard, windowLayout, shelf, quickTools, textSnippets, screenshot, radialMenu, commandBar, killProcess, portManager, notch, notchMascot, menuBarHider
     case shortcuts, advanced, about, releaseNotes, support
 }
 
@@ -24,6 +25,8 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case brightness
     case extraBrightness
     case bluetoothSleep
+    case batteryCare
+    case bluetoothMenu
     case scrollDirection
     case scrollZoom
     case focusFollowsMouse
@@ -35,6 +38,8 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case mouseButtonShortcuts
     case middleClick
     case mouseClickDebounce
+    case trackpadEdgeSliders
+    case selectionBar
     case switcher
     case dock
     case dockClick
@@ -69,9 +74,9 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
         case .panelConfiguration, .mixer, .audioPriority, .musicBlocking,
              .soundOutputSwitcher:
             return .general
-        case .keepAwake, .brightness, .extraBrightness, .bluetoothSleep: return .energy
+        case .keepAwake, .brightness, .extraBrightness, .bluetoothSleep, .bluetoothMenu, .batteryCare: return .energy
         case .scrollDirection, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .scrollSpeed, .mouseAcceleration, .mouseNavigation, .mouseButtonShortcuts,
-             .middleClick, .mouseClickDebounce:
+             .middleClick, .mouseClickDebounce, .trackpadEdgeSliders, .selectionBar:
             return .mouse
         case .switcher: return .switcher
         case .dock, .dockClick, .spacesOrder: return .dock
@@ -358,6 +363,10 @@ extension AppFeature {
             return FeatureSettingsDestination(.mouse, sectionAnchor: .middleClick)
         case .mouseClickDebounce:
             return FeatureSettingsDestination(.mouse, sectionAnchor: .mouseClickDebounce)
+        case .trackpadEdgeSliders:
+            return FeatureSettingsDestination(.mouse, sectionAnchor: .trackpadEdgeSliders)
+        case .selectionBar:
+            return FeatureSettingsDestination(.mouse, sectionAnchor: .selectionBar)
         case .keyboardDebounce: return FeatureSettingsDestination(.keyDebounce)
         case .textSnippets: return FeatureSettingsDestination(.textSnippets)
         case .superKey: return FeatureSettingsDestination(.superKey)
@@ -375,6 +384,7 @@ extension AppFeature {
         case .shelf: return FeatureSettingsDestination(.shelf)
         case .urlCleaner: return FeatureSettingsDestination(.urlCleaner)
         case .diskImageInstaller: return FeatureSettingsDestination(.features)
+        case .weather: return FeatureSettingsDestination(.weather)
 
         case .mixer:
             return FeatureSettingsDestination(.general, sectionAnchor: .mixer)
@@ -393,8 +403,12 @@ extension AppFeature {
             return FeatureSettingsDestination(.energy, sectionAnchor: .brightness)
         case .extraBrightness:
             return FeatureSettingsDestination(.energy, sectionAnchor: .extraBrightness)
+        case .batteryCare:
+            return FeatureSettingsDestination(.energy, sectionAnchor: .batteryCare)
         case .bluetoothSleep:
             return FeatureSettingsDestination(.energy, sectionAnchor: .bluetoothSleep)
+        case .bluetoothMenu:
+            return FeatureSettingsDestination(.energy, sectionAnchor: .bluetoothMenu)
 
         case .quickLauncher:
             return FeatureSettingsDestination(.quickTools, sectionAnchor: .quickLauncher)
@@ -413,12 +427,14 @@ extension AppFeature {
         case .uninstaller: return FeatureSettingsDestination(.uninstaller)
         case .killProcess: return FeatureSettingsDestination(.killProcess)
         case .portManager: return FeatureSettingsDestination(.portManager)
+        case .menuBarOrganizer: return FeatureSettingsDestination(.general)
         case .homebrew: return FeatureSettingsDestination(.homebrew)
         case .appUpdates: return FeatureSettingsDestination(.appUpdates)
         case .screenshot:
             return FeatureSettingsDestination(.screenshot, sectionAnchor: .screenshot)
         case .cameraPreview:
             return FeatureSettingsDestination(.quickTools, sectionAnchor: .cameraPreview)
+        case .dictation: return FeatureSettingsDestination(.dictation)
         case .wallpaper:
             return FeatureSettingsDestination(.quickTools, sectionAnchor: .wallpaper)
         case .notch: return FeatureSettingsDestination(.notch)
@@ -427,10 +443,12 @@ extension AppFeature {
         case .notchGestures: return FeatureSettingsDestination(notch: .behavior)
         case .notchTimer: return FeatureSettingsDestination(notch: .module(.timer))
         case .notchAccessories: return FeatureSettingsDestination(notch: .activity)
-        case .notchLyrics, .notchQueue, .notchLiveEqualizer:
+        case .notchLyrics, .notchQueue, .notchSpotify, .notchLiveEqualizer:
             return FeatureSettingsDestination(notch: .module(.music))
         case .notchDownloads: return FeatureSettingsDestination(notch: .module(.downloads))
         case .notchAgents: return FeatureSettingsDestination(notch: .module(.agents))
+        case .notchHomeAssistant: return FeatureSettingsDestination(notch: .module(.homeAssistant))
+        case .notchAgentApprovals: return FeatureSettingsDestination(notch: .module(.agents))
         case .notchWatch: return FeatureSettingsDestination(notch: .module(.watch))
         case .notchMascot: return FeatureSettingsDestination(.notchMascot)
         case .radialMenu: return FeatureSettingsDestination(.radialMenu)
@@ -439,6 +457,8 @@ extension AppFeature {
         case .commandBar: return FeatureSettingsDestination(.commandBar)
         case .screenRecorder:
             return FeatureSettingsDestination(.screenshot, sectionAnchor: .screenRecorder)
+        case .menuBarHider:
+            return FeatureSettingsDestination(.menuBarHider)
 
         case .monitorCPU, .monitorGPU, .monitorMemory, .monitorNetwork, .monitorDisk, .monitorPower, .connectedDevices:
             return FeatureSettingsDestination(.monitor)
@@ -460,10 +480,12 @@ enum FeatureVisibilitySupport {
     /// always shows (General, Shortcuts, About and friends).
     static func features(for page: SettingsPage) -> [AppFeature] {
         switch page {
-        case .energy: return [.keepAwake, .brightness, .extraBrightness, .bluetoothSleep]
+        case .dictation: return [.dictation]
+        case .energy: return [.keepAwake, .brightness, .extraBrightness, .bluetoothSleep, .bluetoothMenu, .batteryCare]
         case .monitor: return monitorFeatures
+        case .weather: return [.weather]
         case .mouse: return [.scrollInverter, .scrollHorizontal, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .scrollSpeed, .mouseAcceleration, .mouseNavigation, .mouseButtonShortcuts,
-                             .middleClick, .mouseClickDebounce]
+                             .middleClick, .mouseClickDebounce, .trackpadEdgeSliders, .selectionBar]
         case .switcher: return [.switcher]
         case .dock: return [.dockPreview, .dockClick, .spacesOrder]
         case .windowLayout: return [.windowLayout, .windowMaximizer]
@@ -486,10 +508,11 @@ enum FeatureVisibilitySupport {
         case .superKey: return [.superKey]
         case .textSnippets: return [.textSnippets]
         case .screenshot: return [.screenshot, .screenRecorder, .screenOCR, .colorPicker]
-        case .notch: return [.notch, .notchCalendar, .notchNotifications, .notchGestures, .notchTimer, .notchAccessories, .notchLyrics, .notchQueue, .notchLiveEqualizer, .notchDownloads, .notchAgents, .notchWatch, .notchMascot]
+        case .notch: return [.notch, .notchCalendar, .notchNotifications, .notchGestures, .notchTimer, .notchAccessories, .notchLyrics, .notchQueue, .notchSpotify, .notchLiveEqualizer, .notchDownloads, .notchAgents, .notchAgentApprovals, .notchWatch, .notchMascot, .notchHomeAssistant]
         case .notchMascot: return [.notchMascot]
         case .radialMenu: return [.radialMenu]
         case .commandBar: return [.commandBar]
+        case .menuBarHider: return [.menuBarHider]
         case .general, .features, .shortcuts, .advanced, .about, .releaseNotes, .support:
             return []
         }

@@ -587,6 +587,7 @@ struct SettingsView: View {
                 GeneralSettings()
             }
         case .features: FeatureHubSettings()
+        case .dictation: DictationSettings()
         case .textSnippets: TextSnippetsSettings()
         case .notch: NotchSettings()
         case .notchMascot: NotchMascotSettings()
@@ -594,6 +595,7 @@ struct SettingsView: View {
         case .commandBar: CommandBarSettings()
         case .energy: EnergySettings(focus: router.destination.sectionAnchor)
         case .monitor: MonitorSettings()
+        case .weather: WeatherSettings()
         case .mouse: MouseSettings()
         case .switcher: SwitcherSettings()
         case .dock: DockSettings()
@@ -615,6 +617,7 @@ struct SettingsView: View {
         case .screenshot: ScreenCaptureSettings()
         case .windowLayout: WindowLayoutSettings()
         case .shelf: ShelfSettings()
+        case .menuBarHider: MenuBarHiderSettings()
         case .shortcuts: ShortcutsSettings()
         case .advanced: AdvancedSettings()
         case .about: AboutSettings()

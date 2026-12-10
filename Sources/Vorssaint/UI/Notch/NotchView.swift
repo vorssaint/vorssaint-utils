@@ -10,6 +10,7 @@ struct NotchView: View {
     @ObservedObject private var music = NotchMusicService.shared
     @ObservedObject private var launcher = QuickLauncherService.shared
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
+    @AppStorage(DefaultsKey.notchRestingBrightness) private var restingBrightness = NotchRestingBrightness.full
     @AppStorage(DefaultsKey.notchLevelBelow) private var levelBelow = false
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -18,6 +19,10 @@ struct NotchView: View {
 
     var body: some View {
         surface
+            // Resting content can be dimmed; the pointer on the island, or
+            // anything that opens the surface, brings full brightness back.
+            .opacity(NotchRestingBrightness.opacity(level: restingBrightness, awake: restingContentAwake))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: restingContentAwake)
             // An activity arriving over the resting companion fades in as the
             // companion fades out, and one ending fades back into it, instead
             // of cutting from one to the other in a frame. A song leaving has its
@@ -63,6 +68,8 @@ struct NotchView: View {
             .accessibilityIdentifier("notch.surface")
     }
 
+    private var restingContentAwake: Bool { service.usesGlassSurface || service.pointerOver }
+
     private var usesGlassSurface: Bool {
 #if compiler(>=6.2)
         if #available(macOS 26, *), glass, !reduceTransparency {
@@ -79,7 +86,9 @@ struct NotchView: View {
     }
 
     @ViewBuilder private var surface: some View {
-        if service.fullscreenCompact {
+        if service.showsDictation {
+            NotchDictationView(topInset: service.geometry.safeContentTop)
+        } else if service.fullscreenCompact {
             Color.clear.accessibilityHidden(true)
         } else if let options = service.captureControls {
             if service.captureControlsCollapsed, floats {
@@ -103,6 +112,30 @@ struct NotchView: View {
             } else {
                 expanded
             }
+        } else if service.dragPlaceholder,
+                  UserDefaults.standard.bool(forKey: DefaultsKey.convertEnabled) || service.dragOffersAirDrop {
+            // A drag has started somewhere on the screen: the island already offers every choice,
+            // in the same order the open island lays them out.
+            let converts = UserDefaults.standard.bool(forKey: DefaultsKey.convertEnabled)
+            let three = converts && service.dragOffersAirDrop
+            HStack(spacing: three ? 8 : NotchFileToolsSupport.dropSpacing) {
+                ConvertDropZone(title: three ? "Shelf" : text.dropHint, symbol: "tray.and.arrow.down",
+                                selected: false, tint: .white, compact: true)
+                if converts {
+                    ConvertDropZone(title: three ? "Convert" : "Convert here", symbol: "arrow.triangle.2.circlepath",
+                                    selected: false, tint: Color(red: 1, green: 0.62, blue: 0.3), compact: true)
+                }
+                if service.dragOffersAirDrop {
+                    ConvertDropZone(title: "AirDrop", symbol: "dot.radiowaves.left.and.right",
+                                    selected: false, tint: .blue, compact: true)
+                }
+            }
+            // Rounded boxes that run nearly end to end and use the whole height. Their corners are wide
+            // enough to follow the island's round bottom, so the dotted edge stays inside the shape.
+            .frame(maxWidth: .infinity)
+            .frame(height: 60)
+            .padding(.horizontal, 16)
+            .padding(.top, service.geometry.safeContentTop + 2)
         } else if service.dragPlaceholder {
             Group {
                 if service.mascotOn {
@@ -134,7 +167,8 @@ struct NotchView: View {
                     .padding(.top, service.geometry.safeContentTop)
                     .padding(.bottom, NotchLayout.bottomInset)
                     .frame(width: service.surfaceSize.width, height: service.surfaceSize.height, alignment: .top)
-                    .id(notice.clickTarget)
+                    // A stack keeps one identity, so a message joining it slides in rather than replacing the preview.
+                    .id(notice.threadID.map { AnyHashable($0) } ?? AnyHashable(notice.clickTarget))
             } else {
                 Button {
                     service.activateNotice(notice)
@@ -173,6 +207,15 @@ struct NotchView: View {
                 NotchIconButton(symbol: "chevron.down", title: text.open) { service.open() }
             }
             .padding(.horizontal, NotchLayout.horizontalInset).padding(.top, service.geometry.safeContentTop)
+        } else if let modifier = service.modifierIndicator {
+            Group {
+                if floats {
+                    NotchCapsuleModifierStrip(indicator: modifier, geometry: service.geometry, size: service.surfaceSize)
+                } else {
+                    NotchModifierStrip(indicator: modifier, geometry: service.geometry)
+                }
+            }
+            .transition(.opacity)
         } else if let activity = service.compactActivity {
             if service.showsCompactActivityPicker {
                 let layout = service.compactActivityPickerLayout
@@ -236,6 +279,7 @@ struct NotchView: View {
             case .timer: NotchCapsuleTimerStrip(service: service, size: size)
             case .watch: NotchCapsuleWatchStrip(service: service, size: size)
             case .downloads: NotchCapsuleDownloadStrip(service: service, size: size)
+            case .convert: NotchCapsuleConvertStrip(service: service, size: size)
             case .agents: NotchCapsuleAgentStrip(service: service, size: size)
             case .calendar: NotchCapsuleCalendarStrip(service: service, size: size)
             case .music: NotchCapsuleMusicStrip(service: service, size: size, interactive: true)
@@ -250,6 +294,7 @@ struct NotchView: View {
             case .timer: NotchTimerStrip(service: service, displayGeometry: geometry)
             case .watch: NotchWatchStrip(service: service, displayGeometry: geometry)
             case .downloads: NotchDownloadStrip(service: service, displayGeometry: geometry)
+            case .convert: NotchConvertStrip(service: service, displayGeometry: geometry)
             case .agents: NotchAgentStrip(service: service, displayGeometry: geometry)
             case .calendar: NotchCalendarStrip(service: service, displayGeometry: geometry)
             case .music: NotchMusicStrip(service: service, displayGeometry: geometry, interactive: true)
@@ -566,6 +611,8 @@ struct NotchView: View {
             case .mixer: NotchMixerView(size: pageSize)
             case .music: NotchMusicView(size: pageSize, extrasHeight: service.geometry.musicExtrasHeight)
             case .clipboard: NotchClipboardView(service: service, size: pageSize)
+            case .dictation: DictationHistoryView(compact: true)
+            case .themes: NotchThemesView(size: pageSize)
             case .captures:
                 if let capture = service.captureContent {
                     // The capture's own toolbar takes a full row, below a camera.
@@ -578,12 +625,14 @@ struct NotchView: View {
             case .files: NotchFilesView(service: service)
             case .system:
                 NotchSystemView(size: pageSize) { service.showMetric($0) }
+            case .weather: WeatherNotchView(size: pageSize)
             // The launcher hands the row its own controls, which a row set
             // here would replace.
             case .tools: QuickLauncherView(notchSize: pageSize)
             case .scratchpad: NotchScratchpadView(service: service)
             case .agents: NotchAgentsView(size: pageSize)
             case .watch: NotchWatchView(size: pageSize)
+            case .homeAssistant: NotchHomeAssistantView(size: pageSize)
             }
         }
     }
@@ -705,8 +754,8 @@ struct NotchRestingStrip: View {
                         switch service.idleContent {
                         case .music:
                             if music.playback?.isPlaying == true {
-                                NotchLiveEqualizerBars(bars: 3, barWidth: 2, height: 11,
-                                                       tint: music.artworkTint?.color ?? .white)
+                                NotchLiveEqualizerBars(bars: 3, barWidth: 1.65, height: 11,
+                                                       tint: music.artworkTint?.barColor ?? .white, field: music.artworkTint?.field ?? [])
                             }
                         case .battery:
                             if let percent = service.power.chargePercent {
@@ -812,13 +861,17 @@ extension NotchModule: PanelOrderItem {
         case .mixer: return Strings.localized(language).mixerSection
         case .music: return FeatureStrings.radialMenu(language).mediaNowPlaying
         case .clipboard: return FeatureStrings.clipboard(language).title
+        case .dictation: return DictationStrings.localized(language).title
+        case .themes: return "Themes"
         case .captures: return FeatureStrings.recentCaptures(language).title
         case .files: return FeatureStrings.notch(language).files
         case .system: return FeatureStrings.notch(language).system
+        case .weather: return FeatureStrings.weather(language).title
         case .tools: return FeatureStrings.notch(language).tools
         case .scratchpad: return FeatureStrings.scratchpad(language).pageTitle
         case .agents: return FeatureStrings.notchAgents(language).title
         case .watch: return FeatureStrings.notchWatch(language).title
+        case .homeAssistant: return HomeAssistantStrings.localized(language)[.home]
         }
     }
 }

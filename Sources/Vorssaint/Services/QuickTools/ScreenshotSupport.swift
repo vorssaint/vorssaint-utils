@@ -401,6 +401,12 @@ enum ScreenshotSupport {
         return .shown(dismissInterval: confirmationPreviewDismissInterval(duration))
     }
 
+    /// Captures go to the clipboard history on their own while the history is on.
+    static func addsCapturesToClipboardHistory(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: DefaultsKey.screenshotAddToClipboardHistory)
+            && AppFeature.clipboardHistory.isAvailable(in: defaults)
+    }
+
     /// Whether `route` should start the background automatic copy. When the
     /// default action already copies synchronously (`copy`, or `saveAndCopy`
     /// once its save succeeds), a second background copy would encode the

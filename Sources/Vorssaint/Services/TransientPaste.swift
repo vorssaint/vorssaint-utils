@@ -25,14 +25,39 @@ final class TransientPaste {
     func pasteCurrentContents(willPostShortcut: (() -> Void)? = nil,
                               didPostShortcut: (() -> Void)? = nil,
                               didFail: (() -> Void)? = nil) -> Bool {
+        forwardShortcut(keyCode: kVK_ANSI_V, targetProcessID: nil, willPost: willPostShortcut,
+                        didPost: didPostShortcut, didFail: didFail)
+    }
+
+    /// Sends the copy shortcut to the app in front, after the same modifier
+    /// wait. The app copies its own content, with its formatting, so the
+    /// clipboard and its history get a real copy. `processID` is the app the
+    /// selection came from: when another app is in front by the time the
+    /// shortcut would go out, nothing is sent, so its selection cannot
+    /// replace the clipboard.
+    @discardableResult
+    func forwardCopy(to processID: pid_t, didFail: (() -> Void)? = nil) -> Bool {
+        forwardShortcut(keyCode: kVK_ANSI_C, targetProcessID: processID, willPost: nil, didPost: nil,
+                        didFail: didFail)
+    }
+
+    /// Sends one Command shortcut to the app in front, after the modifier
+    /// wait. One shortcut at a time: false while another one is in progress.
+    private func forwardShortcut(keyCode: Int,
+                                 targetProcessID: pid_t?,
+                                 willPost: (() -> Void)?,
+                                 didPost: (() -> Void)?,
+                                 didFail: (() -> Void)?) -> Bool {
         guard Thread.isMainThread, !isPerforming else { return false }
         isPerforming = true
         GeneralPasteboardAccess.shared.async({ NSPasteboard.general.changeCount }) { changeCount in
-            Self.postPasteWhenModifiersReleased(attempt: 0,
-                                                expectedChangeCount: changeCount,
-                                                willPost: willPostShortcut,
-                                                didPost: didPostShortcut,
-                                                didFail: didFail) {
+            Self.postShortcutWhenModifiersReleased(keyCode: keyCode,
+                                                   targetProcessID: targetProcessID,
+                                                   attempt: 0,
+                                                   expectedChangeCount: changeCount,
+                                                   willPost: willPost,
+                                                   didPost: didPost,
+                                                   didFail: didFail) {
                 self.isPerforming = false
             }
         }
@@ -41,6 +66,9 @@ final class TransientPaste {
 
     @discardableResult
     func paste(_ text: String,
+               restoreClipboard: Bool = true,
+               suppressClipboardNotice: Bool = false,
+               canPostShortcut: (() -> Bool)? = nil,
                willPostShortcut: (() -> Void)? = nil,
                didPostShortcut: (() -> Void)? = nil,
                didFail: (() -> Void)? = nil) -> Bool {
@@ -56,7 +84,9 @@ final class TransientPaste {
             let pasteboard = NSPasteboard.general
             let originalChangeCount = pasteboard.changeCount
             let snapshot: [NSPasteboardItem]?
-            if let previous, pasteboard.changeCount == previous.changeCount {
+            if !restoreClipboard {
+                snapshot = []
+            } else if let previous, pasteboard.changeCount == previous.changeCount {
                 snapshot = previous.snapshot
             } else {
                 snapshot = Self.snapshot(of: pasteboard)
@@ -85,20 +115,27 @@ final class TransientPaste {
                 }
                 return
             }
+            if suppressClipboardNotice {
+                pasteboard.setString("1", forType: NSPasteboard.PasteboardType(ClipboardHistoryCapturePolicy.dictationOriginType))
+            }
             let changeCount = pasteboard.changeCount
 
             DispatchQueue.main.async {
-                ClipboardHistoryService.shared.ignoreNextChange(upTo: changeCount)
+                if restoreClipboard { ClipboardHistoryService.shared.ignoreNextChange(upTo: changeCount) }
                 self.pendingRestore = (snapshot, changeCount)
-                Self.postPasteWhenModifiersReleased(
+                Self.postShortcutWhenModifiersReleased(
+                    keyCode: kVK_ANSI_V,
+                    targetProcessID: nil,
                     attempt: 0,
                     expectedChangeCount: changeCount,
+                    canPost: canPostShortcut,
                     willPost: willPostShortcut,
                     didPost: didPostShortcut,
                     didFail: didFail
                 ) {
                     self.isPerforming = false
-                    self.scheduleRestore(snapshot: snapshot, changeCount: changeCount)
+                    if restoreClipboard { self.scheduleRestore(snapshot: snapshot, changeCount: changeCount) }
+                    else { self.pendingRestore = nil }
                 }
             }
         }
@@ -143,28 +180,47 @@ final class TransientPaste {
         return snapshot
     }
 
-    private static func postPasteWhenModifiersReleased(attempt: Int,
-                                                       expectedChangeCount: Int,
-                                                       willPost: (() -> Void)?,
-                                                       didPost: (() -> Void)?,
-                                                       didFail: (() -> Void)?,
-                                                       completion: @escaping () -> Void) {
+    /// True when the shortcut has no target app, or that app is still the
+    /// one in front.
+    static func isTargetInFront(_ target: pid_t?, frontmost: pid_t?) -> Bool {
+        guard let target else { return true }
+        return target == frontmost
+    }
+
+    private static func postShortcutWhenModifiersReleased(keyCode: Int,
+                                                          targetProcessID: pid_t?,
+                                                          attempt: Int,
+                                                          expectedChangeCount: Int,
+                                                          canPost: (() -> Bool)? = nil,
+                                                          willPost: (() -> Void)?,
+                                                          didPost: (() -> Void)?,
+                                                          didFail: (() -> Void)?,
+                                                          completion: @escaping () -> Void) {
         let held = CGEventSource.flagsState(.combinedSessionState)
             .intersection([.maskCommand, .maskAlternate, .maskShift, .maskControl])
         if held.isEmpty || attempt >= 100 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                guard canPost?() != false else {
+                    didFail?()
+                    completion()
+                    return
+                }
                 // A copy made while waiting belongs to the user, not this
-                // operation. Do not paste it or delete a snippet's trigger.
+                // operation. Do not send the shortcut: a paste would paste
+                // that copy or delete a snippet's trigger.
                 // Read on the shared lane: pboard can block even for its count.
                 GeneralPasteboardAccess.shared.async({
                     NSPasteboard.general.changeCount == expectedChangeCount
                 }) { isCurrent in
-                    guard isCurrent else {
+                    // Checked last, right before the post: the wait above can
+                    // outlast an app switch.
+                    let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
+                    guard isCurrent, isTargetInFront(targetProcessID, frontmost: frontmost) else {
                         didFail?()
                         completion()
                         return
                     }
-                    postPasteShortcut(willPost: willPost) { succeeded in
+                    postShortcut(keyCode: keyCode, willPost: willPost) { succeeded in
                         if succeeded {
                             didPost?()
                         } else {
@@ -177,22 +233,26 @@ final class TransientPaste {
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) {
-            postPasteWhenModifiersReleased(attempt: attempt + 1,
-                                           expectedChangeCount: expectedChangeCount,
-                                           willPost: willPost,
-                                           didPost: didPost,
-                                           didFail: didFail,
-                                           completion: completion)
+            postShortcutWhenModifiersReleased(keyCode: keyCode,
+                                              targetProcessID: targetProcessID,
+                                              attempt: attempt + 1,
+                                              expectedChangeCount: expectedChangeCount,
+                                              canPost: canPost,
+                                              willPost: willPost,
+                                              didPost: didPost,
+                                              didFail: didFail,
+                                              completion: completion)
         }
     }
 
-    private static func postPasteShortcut(willPost: (() -> Void)?,
-                                          completion: @escaping (Bool) -> Void) {
+    private static func postShortcut(keyCode: Int,
+                                     willPost: (() -> Void)?,
+                                     completion: @escaping (Bool) -> Void) {
         guard let keyDown = CGEvent(keyboardEventSource: nil,
-                                    virtualKey: CGKeyCode(kVK_ANSI_V),
+                                    virtualKey: CGKeyCode(keyCode),
                                     keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: nil,
-                                  virtualKey: CGKeyCode(kVK_ANSI_V),
+                                  virtualKey: CGKeyCode(keyCode),
                                   keyDown: false)
         else {
             completion(false)
@@ -201,6 +261,7 @@ final class TransientPaste {
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
         willPost?()
+        NotificationCenter.default.post(name: Notification.Name("VorssaintDidPaste"), object: nil)
         keyDown.post(tap: .cghidEventTap)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
             keyUp.post(tap: .cghidEventTap)

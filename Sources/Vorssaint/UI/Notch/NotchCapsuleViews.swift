@@ -76,6 +76,8 @@ struct NotchCapsuleNoticeView: View {
         // A warning reads as one in any agent's color; other AI notices wear it.
         case .agents: return notice.symbol.hasPrefix("exclamationmark") ? .orange : notice.agent?.tint ?? .white
         case .timer: return .orange
+        case .volume, .brightness, .keyboardLight: return NotchPrismLevelBar.accentColor(for: notice)
+        case .clipboard where notice.symbol == "clipboard.fill": return Color(red: 0.45, green: 0.90, blue: 0.85)
         default: return .white
         }
     }
@@ -109,17 +111,23 @@ struct NotchCapsuleNoticeView: View {
     /// always has the room of its widest value.
     private func levelRow(_ level: Double) -> some View {
         HStack(spacing: CapsuleLayout.spacing) {
-            NotchCapsuleSymbol(name: notice.symbol, tint: tint)
-            NotchMeter(value: level, height: CapsuleLayout.meterHeight, tint: tint)
-                .frame(width: CapsuleLayout.meterWidth)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: level)
+            NotchCapsuleSymbol(name: NotchPrismLevelBar.displaySymbol(for: notice), tint: tint)
+            Group {
+                if let kind = NotchPrismLevelBar.levelKind(for: notice.event), NotchPrismLevelBar.usesPrismBars() {
+                    NotchPrismLevelBar(value: level, kind: kind, muted: kind == .volume && level <= 0.001, height: CapsuleLayout.meterHeight)
+                } else {
+                    NotchMeter(value: level, height: CapsuleLayout.meterHeight, tint: tint)
+                }
+            }
+            .frame(width: CapsuleLayout.meterWidth)
+            .animation(reduceMotion ? nil : .interpolatingSpring(stiffness: 240, damping: 27), value: level)
             Text(notice.detail)
                 .font(Font(CapsuleLayout.levelFont as CTFont))
                 .lineLimit(1)
                 .contentTransition(.numericText())
                 .frame(width: CapsuleLayout.levelReadingWidth(notice.detail), alignment: .trailing)
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: notice.detail)
+        .animation(reduceMotion ? nil : .interpolatingSpring(stiffness: 240, damping: 27), value: notice.detail)
         .transaction { $0.disablesAnimations = false }
     }
 
@@ -233,7 +241,7 @@ struct NotchCapsuleRestingView: View {
                                         radius: CapsuleLayout.artworkSide(geometry) / 2)
                     }
                     if music.playback?.isPlaying == true {
-                        NotchLiveEqualizerBars(bars: 3, barWidth: 2, height: 10, tint: music.artworkTint?.color ?? .white)
+                        NotchLiveEqualizerBars(bars: 3, barWidth: 1.65, height: 10, tint: music.artworkTint?.barColor ?? .white, field: music.artworkTint?.field ?? [])
                     }
                 case .none:
                     EmptyView()
@@ -300,10 +308,10 @@ struct NotchCapsuleMusicStrip: View {
                                            bars: NotchLayout.compactMusicBarCount,
                                            barWidth: NotchLayout.compactMusicBarWidth,
                                            height: CapsuleLayout.barsHeight(geometry),
-                                           tint: tint?.color ?? .white)
+                                           tint: tint?.barColor ?? .white, field: tint?.field ?? [])
                         .opacity(showsControl ? 0 : 1)
                     if showsControl {
-                        NotchMusicStripButton(playing: playing, tint: tint?.color ?? .white,
+                        NotchMusicStripButton(playing: playing, tint: tint?.controlColor ?? .white,
                                               height: CapsuleLayout.barsHeight(geometry))
                             .transition(.opacity)
                     }
@@ -429,7 +437,7 @@ private struct NotchCapsuleCompanionMark: View {
                     NotchCapsuleCalendarStrip.clockMark(countdown, now: context.date)
                 }
             }
-        case .timer, .keepAwake, .watch:
+        case .timer, .keepAwake, .watch, .convert:
             EmptyView()
         }
     }
@@ -522,6 +530,39 @@ struct NotchCapsuleDownloadStrip: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
         .accessibilityValue(item?.fraction.map { $0.formatted(.percent.precision(.fractionLength(0))) } ?? "")
+        .accessibilityHint(FeatureStrings.notch(l10n.language).open)
+    }
+}
+
+/// The same on a floating capsule.
+struct NotchCapsuleConvertStrip: View {
+    @ObservedObject var service: NotchService
+    let size: CGSize
+    var displayGeometry: NotchGeometry? = nil
+    @ObservedObject private var progress = ConvertProgress.shared
+    @ObservedObject private var l10n = L10n.shared
+
+    var body: some View {
+        NotchCapsuleRow(size: size, geometry: displayGeometry ?? service.geometry) {
+            HStack(spacing: CapsuleLayout.spacing) {
+                NotchCapsuleSymbol(name: NotchCompactActivity.convert.symbol)
+                Text(progress.name).font(Font(CapsuleLayout.detailFont as CTFont)).lineLimit(1).truncationMode(.middle)
+                if let fraction = progress.fraction {
+                    NotchMeter(value: fraction, height: CapsuleLayout.meterHeight)
+                        .frame(width: CapsuleLayout.downloadMeterWidth)
+                        .padding(.leading, CapsuleLayout.groupSpacing - CapsuleLayout.spacing)
+                    Text(fraction, format: NotchDownloadSupport.percentFormat(l10n.language))
+                        .font(Font(CapsuleLayout.smallFont as CTFont))
+                        .lineLimit(1)
+                        .frame(width: CapsuleLayout.downloadPercentWidth(l10n.language), alignment: .trailing)
+                } else {
+                    ProgressView().controlSize(.mini).frame(width: CapsuleLayout.spinnerWidth)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(progress.name)
+        .accessibilityValue(progress.fraction.map { $0.formatted(.percent.precision(.fractionLength(0))) } ?? "")
         .accessibilityHint(FeatureStrings.notch(l10n.language).open)
     }
 }

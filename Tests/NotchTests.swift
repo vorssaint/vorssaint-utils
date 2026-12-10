@@ -7,6 +7,55 @@ import AppKit
 import SwiftUI
 
 enum NotchTests {
+    /// A layout as the island shows it after the one-time update that adds Home and Notifications below.
+    private static func withHomeAndNotifications(_ layout: NotchQuickAccessConfiguration,
+                                                 in defaults: UserDefaults) -> NotchQuickAccessConfiguration {
+        var updated = layout.addingHomeAndNotifications()
+        updated.buttons = updated.shown(in: defaults)
+        return updated
+    }
+
+    /// Notifications' button shows only while its section is on.
+    private static func notificationsButton(in defaults: UserDefaults) -> [NotchQuickAction] {
+        NotchQuickAction.module(.notifications).isAvailable(in: defaults) ? [.module(.notifications)] : []
+    }
+
+    /// Song wallpaper and Show lyrics are two switches; lyrics are looked up only for the second.
+    private static func desktopLyricsContracts(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.desktop-lyrics"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        defaults.set(true, forKey: DefaultsKey.lyricsWallpaperEnabled)
+        defaults.set(true, forKey: DefaultsKey.lyricsWallpaperConsentAsked)
+        suite.expect(NotchLyricsSupport.showsLyricsOnDesktop(in: defaults) && NotchLyricsSupport.wallpaperActive(in: defaults),
+                     "until Show lyrics is set it follows the song wallpaper, as the one switch did before")
+        defaults.set(false, forKey: DefaultsKey.lyricsWallpaperEnabled)
+        suite.expect(!NotchLyricsSupport.showsLyricsOnDesktop(in: defaults),
+                     "an untouched Show lyrics stays off with the song wallpaper off, so nothing appears unasked")
+        defaults.set(true, forKey: DefaultsKey.lyricsOnWallpaper)
+        suite.expect(NotchLyricsSupport.showsLyricsOnDesktop(in: defaults) && NotchLyricsSupport.wallpaperActive(in: defaults),
+                     "Show lyrics on its own puts the lyrics over the normal wallpaper")
+        defaults.set(true, forKey: DefaultsKey.lyricsLockScreenEnabled)
+        suite.expect(NotchLyricsSupport.showsOnLockScreen(in: defaults),
+                     "Show lyrics with the song wallpaper off still puts the lyrics on the lock screen")
+        defaults.set(false, forKey: DefaultsKey.lyricsLockScreenEnabled)
+        suite.expect(!NotchLyricsSupport.showsOnLockScreen(in: defaults), "the lock screen switch keeps them off it")
+        defaults.set(true, forKey: DefaultsKey.lyricsLockScreenEnabled)
+        defaults.set(true, forKey: DefaultsKey.lyricsWallpaperEnabled)
+        defaults.set(false, forKey: DefaultsKey.lyricsOnWallpaper)
+        suite.expect(!NotchLyricsSupport.wallpaperActive(in: defaults),
+                     "the song wallpaper alone looks no lyrics up")
+        defaults.set(true, forKey: DefaultsKey.lyricsOnWallpaper)
+        defaults.set(false, forKey: DefaultsKey.lyricsWallpaperConsentAsked)
+        suite.expect(!NotchLyricsSupport.wallpaperActive(in: defaults), "no lookup before the person has been asked")
+        suite.expect(NotchLyricsSupport.drivesDesktop(bundleIdentifier: "com.spotify.client")
+                        && !NotchLyricsSupport.drivesDesktop(bundleIdentifier: "com.netflix.Netflix")
+                        && !NotchLyricsSupport.drivesDesktop(bundleIdentifier: "com.google.Chrome")
+                        && !NotchLyricsSupport.drivesDesktop(bundleIdentifier: nil),
+                     "only Spotify changes the desktop; video and other players leave it alone")
+    }
+
     private static func railContracts(_ suite: TestSuite) {
         let domain = "com.vorssaint.tests.notch-fan-only"
         let defaults = UserDefaults(suiteName: domain)!
@@ -1429,6 +1478,23 @@ enum NotchTests {
         suite.expect(!NotchMenuBarLayout.statusItemOverlaps(behindCamera, statusItems: [protruding], physicalCamera: camera)
                      && NotchMenuBarLayout.statusItemOverlaps(besideCamera, statusItems: [protruding], physicalCamera: camera),
                      "the exposed portion of a partially hidden status item owns the overlap, its covered portion does not")
+        // Measured on a 14-inch MacBook Pro: an item parked behind the camera reaches
+        // one point below it, and the island growing under a hovering pointer met that
+        // point and gave its clicks away, so it could never be opened.
+        let realCamera = CGRect(x: 663.5, y: 950, width: 185, height: 32)
+        let parkedItem = CGRect(x: 779.5, y: 949, width: 201, height: 33)
+        let hoveredIsland = CGRect(x: 663, y: 945, width: 185, height: 37)
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(hoveredIsland, statusItems: [parkedItem], physicalCamera: realCamera),
+                     "a one-point sliver of an item parked behind the camera never takes the island's clicks")
+        // Measured on a 14-inch MacBook Pro: the hider's expanded separator ran from
+        // under the camera to past its right edge, and hover growth met it and lost its width.
+        let ownSeparator = CGRect(x: 752, y: 949, width: 224, height: 33)
+        let ownIcon = CGRect(x: 959, y: 950, width: 18, height: 30)
+        suite.expect(NotchMenuBarLayout.isOwnSpacer(ownSeparator, ownedBySelf: true, physicalCamera: realCamera)
+                     && !NotchMenuBarLayout.isOwnSpacer(ownSeparator, ownedBySelf: false, physicalCamera: realCamera)
+                     && !NotchMenuBarLayout.isOwnSpacer(ownIcon, ownedBySelf: true, physicalCamera: realCamera)
+                     && !NotchMenuBarLayout.isOwnSpacer(ownSeparator, ownedBySelf: true, physicalCamera: nil),
+                     "only our own slot reaching under the camera is the hider's spacer; other apps' items and our icons still count")
         let upperScreen = screen.offsetBy(dx: 0, dy: screen.height)
         suite.expect(NotchMenuBarLayout.visibleStatusItem(protruding, screen: upperScreen, barHeight: barHeight,
                                                           physicalCamera: nil) == nil,
@@ -1632,9 +1698,23 @@ enum NotchTests {
                                  menuBarHeight: 33, compactSideRoom: 100)
         let outlined = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179,
                                      menuBarHeight: 33, compactSideRoom: 100, outline: true)
-        suite.expect(bare.outlineRoom == 0 && outlined.outlineRoom == room
-               && outlined.restingSize(showsContent: false) == CGSize(width: 179 + room * 2, height: 32 + room),
-               "an outlined island reaches past the camera by the line's width, so the line shows around the notch")
+        suite.expect(bare.outlineRoom == 0 && outlined.outlineRoom == room,
+               "only an outlined island over a physical camera keeps room for its line")
+        // The silhouette draws its straight sides inside its top flares, so
+        // what has to clear the housing is the body between them.
+        func body(_ size: CGSize) -> CGFloat { size.width - NotchLayout.shoulder(height: size.height) * 2 }
+        for camera in [179.0, 185.0] {
+            let geometry = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: camera,
+                                         menuBarHeight: 33, compactSideRoom: 100, outline: true)
+            let resting = geometry.restingSize(showsContent: false)
+            suite.expect(resting.height == 32 + room && body(resting) >= camera + room * 2
+                         && body(resting) < camera + room * 2 + 1 && resting.width == resting.width.rounded(),
+                   "an outlined island's sides reach past a \(Int(camera))-point camera by the line's width, so the line shows beside the notch")
+            let crowded = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: camera,
+                                        menuBarHeight: 33, compactSideRoom: 0, outline: true)
+            suite.expect(crowded.compactActivityUsesFooter && body(crowded.compactActivitySize) >= camera + room * 2,
+                   "a row below a \(Int(camera))-point camera keeps the outline's sides clear of the housing")
+        }
         suite.expect([outlined.restingSize(showsContent: true), outlined.notice,
                       outlined.compactMusicGeometry.compactActivitySize].allSatisfy { $0.height == 32 + room },
                "every strip beside the camera keeps its line clear of the housing")
@@ -1923,7 +2003,8 @@ enum NotchTests {
         defer { defaults.removePersistentDomain(forName: domain) }
         // Registering would reach every suite in the process, so the
         // registered values are copied into this one instead.
-        for key in [DefaultsKey.notchRestingGlass, DefaultsKey.notchRestingGlassTint, DefaultsKey.notchRestingGlassFrost] {
+        for key in [DefaultsKey.notchRestingGlass, DefaultsKey.notchRestingGlassTint, DefaultsKey.notchRestingGlassFrost,
+                    DefaultsKey.notchRestingBrightness] {
             if let value = Defaults.registeredDefaults[key] { defaults.set(value, forKey: key) }
         }
         suite.expect(!NotchRestingGlass.isEnabled(in: defaults, reduceTransparency: false)
@@ -1969,6 +2050,18 @@ enum NotchTests {
                                  DefaultsKey.notchRestingGlassFrost]
         suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: keys),
                "resting glass and its levels travel in backup")
+
+        suite.expect(NotchRestingBrightness.level(in: defaults) == NotchRestingBrightness.full,
+               "the closed island's content starts at full brightness")
+        defaults.set(0.4, forKey: DefaultsKey.notchRestingBrightness)
+        suite.expect(NotchRestingBrightness.opacity(level: NotchRestingBrightness.level(in: defaults), awake: false) == 0.4
+                && NotchRestingBrightness.opacity(level: NotchRestingBrightness.level(in: defaults), awake: true) == 1,
+               "dimmed content rests dim and returns to full brightness on hover or when the island opens")
+        suite.expect(NotchRestingBrightness.level(0) == NotchRestingBrightness.range.lowerBound
+                && NotchRestingBrightness.level(3) == 1 && NotchRestingBrightness.level(.nan) == 1,
+               "resting brightness never hides the content and ignores values that are not numbers")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchRestingBrightness),
+               "resting brightness travels in backup")
     }
 
     static func run(_ suite: TestSuite) {
@@ -1998,6 +2091,26 @@ enum NotchTests {
         NotchMissionControlPollingTests.run(suite)
         activitySelectionContracts(suite)
         railContracts(suite)
+        desktopLyricsContracts(suite)
+        suite.expect(NotchNotificationSupport.opensOnArrival(app: "WhatsApp")
+                        && NotchNotificationSupport.opensOnArrival(app: "Whats App")
+                        && NotchNotificationSupport.opensOnArrival(app: "Mail")
+                        && !NotchNotificationSupport.opensOnArrival(app: nil),
+                     "a WhatsApp message or an email opens the island's preview as it arrives; other apps keep the compact banner")
+        func content(_ app: String, _ title: String = "", _ subtitle: String = "") -> NotchNotificationContent {
+            NotchNotificationContent(app: app, title: title, subtitle: subtitle, body: "hello")
+        }
+        suite.expect(NotchNotificationSupport.opensOnArrival(content("Gmail", "Asha"))
+                        && NotchNotificationSupport.opensOnArrival(content("Mimestream"))
+                        && NotchNotificationSupport.opensOnArrival(content("Google Chrome", "Inbox", "mail.google.com"))
+                        && NotchNotificationSupport.opensOnArrival(content("Mail", "Asha"))
+                        && !NotchNotificationSupport.opensOnArrival(content("Microsoft Outlook"))
+                        && !NotchNotificationSupport.opensOnArrival(content("Google Chrome", "News", "example.com")),
+                     "email from Mail, a Gmail app or Gmail in a browser opens the island; Outlook and other browser alerts do not")
+        suite.expect(NotchNotificationSupport.stacks(content("Gmail"), onto: content("Google Chrome", "x", "mail.google.com"))
+                        && !NotchNotificationSupport.stacks(content("WhatsApp"), onto: content("Gmail"))
+                        && NotchNotificationSupport.stacks(content("WhatsApp"), onto: content("WhatsApp")),
+                     "Gmail stacks with Gmail however it arrives, chats only with their own app")
         musicVolumeLayoutContracts(suite)
         presentationSpacingContracts(suite)
         captureControlsLayoutContracts(suite)
@@ -2047,8 +2160,10 @@ enum NotchTests {
         NotchSectionPagingTests.run(suite)
         NotchKeyboardLightTests.run(suite)
         NotchActivityTests.run(suite)
+        LyricsSmootherTests.run(suite)
         NotchWatchTests.run(suite)
         NotchMascotTests.run(suite)
+        NotchCompanionTests.run(suite)
         NotchMascotHidingContract.run(suite)
         NotchMusicExtrasTests.run(suite)
         NotchLockScreenTests.run(suite)
@@ -2141,6 +2256,8 @@ enum NotchTests {
                      && firstDefaults[DefaultsKey.notchReturnHome] as? Bool == false
                      && firstDefaults[DefaultsKey.notchCoversMenus] as? Bool == true,
                      "gestures, haptics, last page and coverage over menus start selected")
+        suite.expect(firstDefaults[DefaultsKey.notchHoverGrows] as? Bool == true,
+                     "the closed island keeps growing on hover until the person turns it off")
         let enabledByDefault = [DefaultsKey.notchNotificationsEnabled, DefaultsKey.notchCameraEnabled,
                                 DefaultsKey.notchDownloadsEnabled,
                                 DefaultsKey.notchLyricsEnabled, DefaultsKey.notchQueueEnabled,
@@ -2358,13 +2475,15 @@ enum NotchTests {
         let initialLayout = NotchQuickAccessConfiguration.current(in: defaults)
         suite.expect(initialLayout.buttons.filter { $0.side == .left }.compactMap(\.action) == [.explore, .module(.timer)]
                && initialLayout.buttons.filter { $0.side == .right }.compactMap(\.action) == [.settings, .module(.mixer)]
-               && initialLayout.buttons.filter { $0.side == .bottom }.compactMap(\.action) == [.module(.music)],
-               "a fresh layout places Explore and Timer left, Settings and Mixer right, and music below")
+               && initialLayout.buttons.filter { $0.side == .bottom }.compactMap(\.action)
+                    == [.home, .module(.music)] + notificationsButton(in: defaults) + [.recognizeMusic],
+               "a fresh layout places Explore and Timer left, Settings and Mixer right, and Home, music, Notifications and Recognise music below")
         suite.expect(initialLayout == NotchQuickAccessConfiguration.current(in: defaults),
                "default buttons keep stable identities across preference refreshes")
         defaults.set(false, forKey: AppFeature.mixer.availabilityKey)
         defaults.set(false, forKey: AppFeature.notchTimer.availabilityKey)
-        suite.expect(NotchQuickAccessConfiguration.current(in: defaults).actions == [.explore, .settings, .module(.music)]
+        suite.expect(NotchQuickAccessConfiguration.current(in: defaults).actions
+                        == [.home, .explore, .settings, .module(.music)] + notificationsButton(in: defaults) + [.recognizeMusic]
                && !NotchQuickAction.module(.mixer).isAvailable(in: defaults)
                && !NotchQuickAction.control(.mixer).isAvailable(in: defaults),
                "uninstalled utilities leave no default buttons or available mixer actions")
@@ -2375,7 +2494,9 @@ enum NotchTests {
         suite.expect(NotchQuickAccessConfiguration.current(in: defaults) == initialLayout,
                "reinstalled utilities return to their original positions")
         defaults.set("music", forKey: DefaultsKey.notchHiddenModules)
-        suite.expect(NotchQuickAccessConfiguration.current(in: defaults).actions == [.explore, .module(.timer), .settings, .module(.mixer)],
+        suite.expect(NotchQuickAccessConfiguration.current(in: defaults).actions
+                        == [.home, .explore, .module(.timer), .settings, .module(.mixer)] + notificationsButton(in: defaults)
+                            + [.recognizeMusic],
                "a section switched off takes its button out of the island")
         var held = NotchQuickAccessConfiguration(side: .left, actions: [.explore, .module(.music), .settings])
         let incoming = NotchQuickButton(action: .control(.panel), side: .right)
@@ -2418,10 +2539,12 @@ enum NotchTests {
         for (key, value) in saved { defaults.set(value, forKey: key) }
         defaults.set(savedIdle, forKey: DefaultsKey.notchIdleContent)
         defaults.set("right", forKey: DefaultsKey.notchQuickAccessSide)
-        suite.expect(NotchQuickAccessConfiguration.stored(in: defaults) == .init(side: .right, actions: [.explore, .settings]),
+        suite.expect(NotchQuickAccessConfiguration.stored(in: defaults)
+                        == NotchQuickAccessConfiguration(side: .right, actions: [.explore, .settings]).addingHomeAndNotifications(),
                "a saved legacy side retains the former Settings companion")
         defaults.set("", forKey: DefaultsKey.notchQuickAccessSecond)
-        suite.expect(NotchQuickAccessConfiguration.stored(in: defaults) == .init(side: .right, actions: [.explore]),
+        suite.expect(NotchQuickAccessConfiguration.stored(in: defaults)
+                        == NotchQuickAccessConfiguration(side: .right, actions: [.explore]).addingHomeAndNotifications(),
                "an explicitly empty legacy action stays empty under the new defaults")
         defaults.removeObject(forKey: DefaultsKey.notchQuickAccessSide)
         defaults.removeObject(forKey: DefaultsKey.notchQuickAccessSecond)
@@ -2574,6 +2697,18 @@ enum NotchTests {
         let allModules = NotchModule.allCases
         suite.expect(Set(allModules.map(\.shortcutKey)).count == allModules.count,
                "every section has a unique direct shortcut, including destinations after the ninth")
+        defaults.set(true, forKey: AppFeature.weather.availabilityKey)
+        defaults.set(true, forKey: DefaultsKey.weatherEnabled)
+        suite.expect(NotchModule.weather.isAvailable(in: defaults)
+               && NotchSupport.modules(in: defaults).contains(.weather)
+               && allModules.filter { $0.shortcutKey == NotchModule.weather.shortcutKey } == [.weather],
+               "weather joins the island when its feature is installed and switched on")
+        defaults.set(false, forKey: DefaultsKey.weatherEnabled)
+        suite.expect(!NotchModule.weather.isAvailable(in: defaults)
+               && !NotchSupport.modules(in: defaults).contains(.weather),
+               "weather leaves the island when the feature is switched off")
+        defaults.set(true, forKey: DefaultsKey.weatherEnabled)
+        defaults.set(false, forKey: AppFeature.weather.availabilityKey)
         for module in allModules {
             suite.expect(NotchSupport.moduleShortcut(module.shortcutKey, modules: allModules.reversed()) == module
                    && NotchSupport.moduleShortcut(module.shortcutKey.uppercased(), modules: allModules) == module,
@@ -2767,7 +2902,7 @@ enum NotchTests {
         suite.expect(!NotchSupport.routes(.clipboard, in: defaults), "hidden module cannot leak an activity")
         defaults.set("system,music,music,unknown", forKey: DefaultsKey.notchModuleOrder)
         defaults.set(true, forKey: DefaultsKey.notchAgentsEnabled)
-        suite.expect(NotchSupport.modules(in: defaults) == [.system, .music, .controls, .mixer, .captures, .files, .tools, .calendar, .notifications, .timer, .camera, .downloads, .scratchpad, .agents, .watch],
+        suite.expect(NotchSupport.modules(in: defaults) == [.system, .music, .controls, .mixer, .captures, .files, .tools, .calendar, .notifications, .timer, .camera, .downloads, .scratchpad, .agents, .watch, .themes],
                "module order ignores unknown ids and duplicates, preserving newly added modules")
         suite.expect(NotchSupport.routesShelf(in: defaults) && NotchSupport.revealsShelfDrag(in: defaults),
                "the enabled notch replaces the file destination and reveals active drags")
@@ -2797,7 +2932,7 @@ enum NotchTests {
                                 DefaultsKey.notchCustomWidth, DefaultsKey.notchCustomHeight, DefaultsKey.notchHapticFeedback,
                                 DefaultsKey.notchCaptureControls, DefaultsKey.notchQuickPanel, DefaultsKey.notchAppPanel,
                                 DefaultsKey.notchHidesMenuBarIcon, DefaultsKey.notchScratchpad,
-                                DefaultsKey.notchHoverExpands, DefaultsKey.notchEnabled, DefaultsKey.notchDisplay,
+                                DefaultsKey.notchHoverExpands, DefaultsKey.notchHoverGrows, DefaultsKey.notchEnabled, DefaultsKey.notchDisplay,
                                 DefaultsKey.notchOpenOnHover, DefaultsKey.notchHoverDelay, DefaultsKey.notchCloseDelay, DefaultsKey.notchCloseOnPointerExit, DefaultsKey.notchHideUntilHover, DefaultsKey.notchHiddenModules,
                                 DefaultsKey.notchModuleOrder, DefaultsKey.notchQuickAccessLayout, DefaultsKey.notchQuickAccessSide, DefaultsKey.notchQuickAccessSecond, DefaultsKey.notchQuickAccessThird, DefaultsKey.notchVolume,
                                 DefaultsKey.notchMicrophone, DefaultsKey.notchBrightness, DefaultsKey.notchBattery,
@@ -2853,12 +2988,14 @@ enum NotchTests {
         defaults.set("unknown", forKey: DefaultsKey.notchQuickAccessSide)
         defaults.set("settings", forKey: DefaultsKey.notchQuickAccessSecond)
         defaults.set("settings", forKey: DefaultsKey.notchQuickAccessThird)
-        suite.expect(NotchQuickAccessConfiguration.current(in: defaults) == .init(side: .left, actions: [.explore, .settings]),
+        suite.expect(NotchQuickAccessConfiguration.current(in: defaults)
+                        == withHomeAndNotifications(.init(side: .left, actions: [.explore, .settings]), in: defaults),
                "invalid placement falls back safely and duplicate quick actions are not repeated")
         defaults.set("timer", forKey: DefaultsKey.notchQuickAccessSecond)
         defaults.set("../../unknown", forKey: DefaultsKey.notchQuickAccessThird)
         defaults.set("timer", forKey: DefaultsKey.notchHiddenModules)
-        suite.expect(NotchQuickAccessConfiguration.current(in: defaults).actions == [.explore],
+        suite.expect(NotchQuickAccessConfiguration.current(in: defaults).actions
+                        == [.explore, .home] + notificationsButton(in: defaults) + [.recognizeMusic],
                "hidden destinations and unrecognized action identifiers cannot create a floating action")
         defaults.set("", forKey: DefaultsKey.notchHiddenModules)
         for side in [NotchQuickAccessSide.left, .right] {
@@ -2944,8 +3081,23 @@ enum NotchTests {
                "moving a button preserves its identity and inserts it in the chosen order")
         let crowded = NotchQuickAccessConfiguration(buttons: (0..<12).map { _ in NotchQuickButton(action: .settings, side: .bottom) })
         defaults.set(crowded.encoded, forKey: DefaultsKey.notchQuickAccessLayout)
-        suite.expect(crowded.sanitized().buttons.count == 3 && NotchQuickAccessConfiguration.current(in: defaults).buttons.count == 3,
-               "restored layouts cannot overfill an edge")
+        suite.expect(crowded.sanitized().buttons.count == 6 && NotchQuickAccessConfiguration.current(in: defaults).buttons.count == 6,
+               "restored layouts cannot overfill an edge: six below")
+        let crowdedSide = NotchQuickAccessConfiguration(buttons: (0..<12).map { _ in NotchQuickButton(action: .settings, side: .left) })
+        suite.expect(crowdedSide.sanitized().buttons.count == 3, "and three in a column beside the island")
+        let savedBefore = NotchQuickAccessConfiguration(buttons: [
+            NotchQuickButton(action: .module(.clipboard), side: .bottom), NotchQuickButton(action: .module(.music), side: .bottom),
+            NotchQuickButton(action: .module(.scratchpad), side: .bottom)])
+        suite.expect(savedBefore.addingHomeAndNotifications().buttons.compactMap(\.action)
+                        == [.home, .module(.clipboard), .module(.music), .module(.scratchpad), .module(.notifications),
+                            .recognizeMusic]
+                        && savedBefore.addingHomeAndNotifications().addingHomeAndNotifications()
+                            == savedBefore.addingHomeAndNotifications(),
+                     "an older row of three gains Home first, then Notifications and Recognise music last, once")
+        let rowOfFive = NotchQuickAccessConfiguration(buttons: (0..<5).map { _ in NotchQuickButton(action: .settings, side: .bottom) })
+        suite.expect(rowOfFive.addingRecognizeMusic().buttons.last?.action == .recognizeMusic
+                        && rowOfFive.addingRecognizeMusic().addingRecognizeMusic().buttons.count == 6,
+                     "a row of five gains Recognise music as its sixth, once")
         var invalidButton = NotchQuickButton(action: .settings, side: .left, label: "  Name\nwith line  ")
         invalidButton.actionID = "unrecognized-action"
         suite.expect(NotchQuickAccessConfiguration(buttons: [invalidButton]).sanitized().buttons.isEmpty,
@@ -3038,8 +3190,9 @@ enum NotchTests {
             let geometry = NotchGeometry(screen: frames[0], safeAreaTop: 32, cameraWidth: 210, layout: layout)
             for module in NotchModule.allCases {
                 let content = geometry.contentSize(for: geometry.expandedSize(module: module)).height
-                suite.expect(content <= geometry.contentBudget && content > 0,
-                       "every page stays inside its preset's strip: \(layout) \(module)")
+                let budget = geometry.contentBudget
+                suite.expect(content <= budget && content > 0,
+                       "pages fit their preset with an empty Home grid: \(layout) \(module)")
             }
             suite.expect(geometry.contentSize(for: geometry.expandedSize(module: .tools, panel: true)).height == geometry.pageBudget
                    && geometry.contentSize(for: geometry.expandedSize(module: .system, detail: true)).height == geometry.pageBudget
@@ -3126,11 +3279,13 @@ enum NotchTests {
                     suite.expect(custom.contentBudget == available, "a custom island's budget is what its height leaves below the chrome")
                     for module in NotchModule.allCases {
                         let size = custom.expandedSize(module: module)
-                        suite.expect(size.width == min(width, frame.width - 24 - NotchQuickAccessLayout.gutter * 2) && size.height <= height
+                        let heightLimit = height
+                        let contentLimit = available
+                        suite.expect(size.width == min(width, frame.width - 24 - NotchQuickAccessLayout.gutter * 2) && size.height <= heightLimit
                                && frame.contains(custom.frame(for: size)),
-                               "custom dimensions fit every module and respect the display and height limit")
-                        suite.expect(custom.contentSize(for: size).height <= available && custom.contentSize(for: size).height > 0,
-                               "every page keeps inside the custom budget")
+                               "custom dimensions respect the display and chosen height for empty Home")
+                        suite.expect(custom.contentSize(for: size).height <= contentLimit && custom.contentSize(for: size).height > 0,
+                               "pages keep their budget when Home has no cards")
                     }
                     for count in [0, 1, 9, allModules.count] {
                         let picker = custom.sectionPickerSize(count: count)
@@ -3771,6 +3926,82 @@ enum NotchTests {
                && NotchArtworkTint.from(red: 0.5, green: 0.5, blue: 0.55) == nil
                && NotchArtworkTint.from(red: 0, green: 0, blue: 0) == nil,
                "grey and black covers leave the notch without a coloured halo")
+        let slope = Array(repeating: (red: 0.9, green: 0.9, blue: 0.92), count: 130)
+        let jacket = Array(repeating: (red: 0.8, green: 0.15, blue: 0.1), count: 14)
+        let found = NotchArtworkTint.accent(in: slope + jacket)
+        suite.expect(found.map { $0.red > $0.green + 0.3 && $0.red > $0.blue + 0.3 } == true,
+                     "a mostly grey cover takes the colour of what stands out in it")
+        suite.expect(NotchArtworkTint.accent(in: slope) == nil
+                     && NotchArtworkTint.accent(in: Array(repeating: (red: 0.02, green: 0.0, blue: 0.05), count: 144)) == nil,
+                     "a cover with no colour, or only near-black, is not given one")
+        let hotPink = Array(repeating: (red: 1.0, green: 0.1, blue: 0.55), count: 60)
+            + Array(repeating: (red: 0.02, green: 0.02, blue: 0.02), count: 84)
+        let paleSky = Array(repeating: (red: 0.7, green: 0.8, blue: 0.92), count: 144)
+        suite.expect(NotchArtworkTint.vibrance(of: hotPink) > 0.8 && NotchArtworkTint.vibrance(of: paleSky) < 0.35,
+                     "hot pink on black reads as vivid and a pale sky as soft")
+        suite.expect(NotchArtworkTint.vibrance(of: []) == 0
+                     && NotchArtworkTint(red: 1, green: 0, blue: 0).with(vibrance: 3).vibrance == 1,
+                     "vividness stays between nothing and full")
+        // Red on the left, cyan on the right, a dark band along the foot:
+        // the Bailalo cover, as the phone's island laid it over its bars.
+        let split = (0..<144).map { index -> (red: Double, green: Double, blue: Double) in
+            let row = index / 12, column = index % 12
+            if row >= 10 { return (0.08, 0.06, 0.06) }
+            return column < 6 ? (0.85, 0.2, 0.2) : (0.3, 0.85, 0.85)
+        }
+        let field = NotchArtworkTint.field(of: split, side: 12, vibrance: 0.5)
+        let columns = NotchArtworkTint.fieldColumns, rows = NotchArtworkTint.fieldRows
+        func cell(_ column: Int, _ row: Int) -> [Double] {
+            Array(field[((row * columns + column) * 3)..<((row * columns + column) * 3 + 3)])
+        }
+        suite.expect(field.count == columns * rows * 3, "the field holds a colour for each of its points")
+        suite.expect(cell(0, 0)[0] > cell(0, 0)[1] + 0.2 && cell(columns - 1, 0)[1] > cell(columns - 1, 0)[0] + 0.2,
+                     "bars run from the colour on the cover's left to the colour on its right")
+        suite.expect(cell(columns - 1, rows - 1).max()! < cell(columns - 1, 0).max()! - 0.05
+                     && cell(columns - 1, rows - 1).max()! > 0.34,
+                     "a dark foot to the cover darkens the foot of the bars without hiding them")
+        suite.expect(abs(field.max()! - 0.92) < 0.06, "the field is lifted so its brightest colour reads on the black island")
+        suite.expect(NotchArtworkTint.field(of: Array(repeating: (red: 0.5, green: 0.5, blue: 0.52), count: 144),
+                                            side: 12, vibrance: 0).isEmpty
+                     && NotchArtworkTint.field(of: split, side: 11, vibrance: 0).isEmpty,
+                     "a grey cover, or pixels that do not fill the square, give no field unless greys are asked for")
+        // A black-and-white cover: dark on the left, light on the right.
+        let blackWhite = (0..<144).map { index -> (red: Double, green: Double, blue: Double) in
+            let level = index % 12 < 6 ? 0.15 : 0.9
+            return (level, level, level)
+        }
+        let greys = NotchArtworkTint.field(of: blackWhite, side: 12, vibrance: 0, greyed: true)
+        let wholeField = greys.count == columns * rows * 3
+        let everyBarGrey = wholeField && stride(from: 0, to: greys.count, by: 3).allSatisfy { (start: Int) -> Bool in
+            greys[start] == greys[start + 1] && greys[start] == greys[start + 2]
+        }
+        suite.expect(everyBarGrey, "a cover with no colour gives the bars greys, not hues")
+        suite.expect(greys[0] < greys[(columns - 1) * 3] - 0.15 && greys.min()! >= 0.35 && greys.max()! <= 1,
+                     "the bars run from the cover's darker grey to its lighter, kept readable on black")
+        suite.expect(NotchArtworkTint.field(of: blackWhite, side: 12, vibrance: 0).isEmpty
+                     && NotchArtworkTint.field(of: Array(repeating: (red: 0.0, green: 0.0, blue: 0.0), count: 144),
+                                               side: 12, vibrance: 0, greyed: true).isEmpty,
+                     "greys are only given when asked for, and never for an all-black cover")
+        suite.expect(NotchArtworkTint.field(of: split, side: 12, vibrance: 0.5, greyed: true) == field,
+                     "a cover with colour is shaded the same whether or not greys are asked for")
+        suite.expect(NotchArtworkTint.neutral(field: greys).isNeutral && !NotchArtworkTint(red: 1, green: 0, blue: 0).isNeutral,
+                     "only a cover without colour is marked neutral")
+        // A pale cover with a little blue in it: the halo stretches that to
+        // pure blue, and the controls must keep to the bars' soft shade.
+        let paleBlue = Array(repeating: (red: 0.5, green: 0.5, blue: 0.62), count: 144)
+        let soft = NotchArtworkTint.from(red: 0.5, green: 0.5, blue: 0.62)?
+            .with(field: NotchArtworkTint.field(of: paleBlue, side: 12, vibrance: 0))
+        if let soft, let shade = soft.fieldControlColor {
+            suite.expect(soft.red < 0.1 && soft.blue > 0.9 && shade.red > 0.6 && abs(shade.blue - 0.86) < 0.001,
+                         "the controls take the bars' pale shade of a cover, not the halo's pure blue")
+        } else {
+            suite.expect(false, "a cover with a field gives the controls a colour")
+        }
+        suite.expect(NotchArtworkTint(red: 1, green: 0, blue: 0).fieldControlColor == nil,
+                     "without a field the controls have no field colour to take")
+        suite.expect(NotchEqualizerView.fieldImage(field).map { $0.width == columns && $0.height == rows } == true
+                     && NotchEqualizerView.fieldImage([0.5]) == nil,
+                     "the bars paint a field as a small image they stretch over the row")
         suite.expect(NotchArtworkTint.from(red: .nan, green: 0.5, blue: 0.2) == nil
                && NotchArtworkTint.from(red: 2, green: 0.5, blue: 0.2) == nil
                && NotchArtworkTint.from(red: -1, green: 0.5, blue: 0.2) == nil,

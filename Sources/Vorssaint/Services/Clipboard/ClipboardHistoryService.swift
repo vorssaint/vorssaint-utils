@@ -742,6 +742,7 @@ final class ClipboardHistoryService: ObservableObject {
         RunLoop.main.add(retentionTimer, forMode: .common)
         self.retentionTimer = retentionTimer
         isRunning = true
+        NativeScreenshotWatcher.shared.start()
         ClipboardIgnoredApps.shared.setHistoryRunning(true)
         captureState.restart()
         captureIfChanged()
@@ -753,6 +754,7 @@ final class ClipboardHistoryService: ObservableObject {
         retentionTimer?.invalidate()
         retentionTimer = nil
         isRunning = false
+        NativeScreenshotWatcher.shared.stop()
         ClipboardIgnoredApps.shared.setHistoryRunning(false)
         captureState.invalidate()
         pendingRestore = nil
@@ -785,7 +787,7 @@ final class ClipboardHistoryService: ObservableObject {
         // that closes it may already have taken them away.
         let historyPanelIsKey = historyPanelClosing || panel?.isKeyWindow == true
         GeneralPasteboardAccess.shared.async(timeout: Self.pasteboardTimeout, { isExpired
-            -> (changeCount: Int, content: CapturedContent?, declaredSource: String?, remote: Bool)? in
+            -> (changeCount: Int, content: CapturedContent?, declaredSource: String?, remote: Bool, announce: Bool)? in
             let changeCount = NSPasteboard.general.changeCount
             guard !isExpired() else { return nil }
             // Read during a baseline too, not only on a detected change: a
@@ -797,9 +799,11 @@ final class ClipboardHistoryService: ObservableObject {
             let content: CapturedContent? = (baseline || changeCount != sinceChangeCount)
                 ? Self.readPasteboard(includeImagesFiles: includeImagesFiles)
                 : nil
+            let types = (NSPasteboard.general.types ?? []).map(\.rawValue)
             return (changeCount, content,
                     content == nil ? nil : NSPasteboard.general.string(forType: .source),
-                    content != nil && NSPasteboard.general.types?.contains(.remoteClipboard) == true)
+                    content != nil && NSPasteboard.general.types?.contains(.remoteClipboard) == true,
+                    ClipboardHistoryCapturePolicy.shouldAnnounce(types: types))
         }, then: { [weak self] result in
             guard let self else { return }
             guard let result else {
@@ -880,7 +884,7 @@ final class ClipboardHistoryService: ObservableObject {
             case .transient: break
             case .files(let paths): self.promoteFiles(paths, source: source.bundleID, keepsSource: keepsSource)
             case .image(let image, _): self.promoteImage(image, source: source.bundleID, keepsSource: keepsSource)
-            case .text(let text, _): self.promote(text, source: source.bundleID, keepsSource: keepsSource)
+            case .text(let text, _): self.promote(text, source: source.bundleID, keepsSource: keepsSource, announce: result.announce)
             }
         }, didFinish: { [weak self] _ in
             self?.captureState.finish()
@@ -1058,7 +1062,7 @@ final class ClipboardHistoryService: ObservableObject {
         return (scheme == "http" || scheme == "https") && url.host != nil
     }
 
-    private func promote(_ text: String, source: String?, keepsSource: Bool) {
+    private func promote(_ text: String, source: String?, keepsSource: Bool, announce: Bool = true) {
         guard text.count <= ClipboardHistoryEditing.maxCharacters else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -1075,9 +1079,9 @@ final class ClipboardHistoryService: ObservableObject {
                                                  copiedAt: Date(),
                                                  pinnedAt: existing.pinnedAt,
                                                  note: existing.note),
-                           source: keepsSource ? existing.sourceBundleID : source)
+                           source: keepsSource ? existing.sourceBundleID : source, announce: announce)
         } else {
-            insertPromoted(ClipboardHistoryEntry(text: text), source: source)
+            insertPromoted(ClipboardHistoryEntry(text: text), source: source, announce: announce)
         }
         normalizeEntryOrder()
         trimToLimit()
@@ -1110,7 +1114,7 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     /// A copy taken again takes the app it came from this time.
-    private func insertPromoted(_ entry: ClipboardHistoryEntry, source: String?) {
+    private func insertPromoted(_ entry: ClipboardHistoryEntry, source: String?, announce: Bool = true) {
         var entry = entry
         entry.sourceBundleID = source
         if entry.isPinned {
@@ -1119,7 +1123,7 @@ final class ClipboardHistoryService: ObservableObject {
             entries.insert(entry, at: firstRecentIndex)
         }
         latestPasteboardEntry = entry
-        capturedEntry.send(entry)
+        if announce { capturedEntry.send(entry) }
     }
 
     private func normalizeEntryOrder() {
@@ -2153,6 +2157,98 @@ private final class ClipboardPanelSizeLimit: NSObject, NSWindowDelegate {
             NSSize(width: max(minimum.width, frameSize.width),
                    height: max(minimum.height, frameSize.height)),
             visibleFrame: visibleFrame(sender))
+    }
+}
+
+// MARK: - Adding, cutting and dragging entries
+
+extension ClipboardHistoryService {
+    /// Puts an image in the history without touching the pasteboard, as a
+    /// screenshot does the moment it is taken. Any image format is stored as
+    /// PNG; the same picture twice refreshes its entry.
+    func addImage(_ data: Data, source: String? = Bundle.main.bundleIdentifier) {
+        guard isRunning, let rep = NSBitmapImageRep(data: data), rep.pixelsWide > 0, rep.pixelsHigh > 0,
+              let png = rep.representation(using: .png, properties: [:]), png.count <= Self.maxImageBytes
+        else { return }
+        promoteImage((png, rep.pixelsWide, rep.pixelsHigh), source: source, keepsSource: false)
+    }
+
+    func addText(_ text: String, source: String? = nil) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isRunning, !trimmed.isEmpty, text.count <= ClipboardHistoryEditing.maxCharacters else { return }
+        promote(trimmed, source: source, keepsSource: false)
+    }
+
+    func addFiles(_ urls: [URL]) {
+        let paths = urls.filter(\.isFileURL).map(\.path)
+        guard isRunning, !paths.isEmpty else { return }
+        promoteFiles(paths, source: nil, keepsSource: false)
+    }
+
+    /// Cut: the entry goes to the pasteboard and leaves the history, so it is
+    /// moved out rather than copied. It stays when the copy fails.
+    func cut(_ entry: ClipboardHistoryEntry, completion: @escaping (Bool) -> Void = { _ in }) {
+        copy(entry) { [weak self] copied in
+            if copied { self?.remove(entry) }
+            completion(copied)
+        }
+    }
+
+    /// What a row hands over when it is dragged out: the text, the picture as
+    /// a PNG file (and image) or the first file.
+    func dragProvider(for entry: ClipboardHistoryEntry) -> NSItemProvider {
+        switch entry.kind {
+        case .text:
+            return NSItemProvider(object: entry.text as NSString)
+        case .image:
+            guard let name = entry.imageFile, let data = ClipboardImageStore.imageData(named: name) else {
+                return NSItemProvider()
+            }
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ClipboardDrag", isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let stamp = entry.copiedAt.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false))
+                .replacingOccurrences(of: ":", with: ".")
+            let url = folder.appendingPathComponent("Clipboard \(stamp) \(entry.id.uuidString.prefix(4)).png")
+            let provider = (try? data.write(to: url)).flatMap { NSItemProvider(contentsOf: url) } ?? NSItemProvider()
+            if let image = NSImage(data: data) { provider.registerObject(image, visibility: .all) }
+            return provider
+        case .files:
+            let urls = entry.filePaths.map { URL(fileURLWithPath: $0) }
+                .filter { FileManager.default.fileExists(atPath: $0.path) }
+            return urls.first.flatMap { NSItemProvider(contentsOf: $0) } ?? NSItemProvider()
+        }
+    }
+
+    /// Takes what was dropped onto the history: pictures, files or text.
+    @discardableResult
+    func acceptDrop(_ providers: [NSItemProvider]) -> Bool {
+        var accepted = false
+        for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier("public.file-url") {
+                accepted = true
+                provider.loadItem(forTypeIdentifier: "public.file-url", options: nil) { [weak self] item, _ in
+                    guard let data = item as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) else { return }
+                    let isImage = (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType)?.conforms(to: .image) == true
+                    let image = isImage ? (try? Data(contentsOf: url)) : nil
+                    DispatchQueue.main.async {
+                        if let image { self?.addImage(image) } else { self?.addFiles([url]) }
+                    }
+                }
+            } else if provider.canLoadObject(ofClass: NSImage.self) {
+                accepted = true
+                _ = provider.loadObject(ofClass: NSImage.self) { [weak self] object, _ in
+                    guard let tiff = (object as? NSImage)?.tiffRepresentation else { return }
+                    DispatchQueue.main.async { self?.addImage(tiff) }
+                }
+            } else if provider.canLoadObject(ofClass: NSString.self) {
+                accepted = true
+                _ = provider.loadObject(ofClass: NSString.self) { [weak self] object, _ in
+                    guard let text = object as? String else { return }
+                    DispatchQueue.main.async { self?.addText(text) }
+                }
+            }
+        }
+        return accepted
     }
 }
 

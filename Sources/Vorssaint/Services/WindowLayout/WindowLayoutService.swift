@@ -47,6 +47,7 @@ final class WindowLayoutService: ObservableObject {
     private var settledFrames: [WindowLayoutWindowKey: WindowLayoutSettledFrame] = [:]
     private var hotKeyRefs: [WindowLayoutAction: EventHotKeyRef] = [:]
     private var eventHandler: EventHandlerRef?
+    private var nudgeRepeatTimer: Timer?
     private var registeredShortcuts: [WindowLayoutAction: GlobalShortcut] = [:]
     private var directionalHotKeyRef: EventHotKeyRef?
     private var registeredDirectionalTrigger: WindowDirectionalTrigger?
@@ -301,6 +302,16 @@ final class WindowLayoutService: ObservableObject {
                 }
             }
             return applied ? finish(.success(restored: false)) : finish(.failure(.failed))
+        }
+        if let offset = action.nudgeOffset(step: WindowLayoutNudge.step) {
+            // A nudge is an exact relative move, so it skips the settle and the
+            // visible-frame clamp that would stop a window at the screen edge.
+            cancelSettle(for: target.windowID)
+            let origin = CGPoint(x: target.frame.origin.x + offset.dx,
+                                 y: target.frame.origin.y + offset.dy)
+            return setPosition(origin, on: target.window)
+                ? finish(.success(restored: false))
+                : finish(.failure(.failed))
         }
         let screens = NSScreen.screens
         guard let screen = bestScreen(for: target.frame, screens: screens) else {
@@ -584,8 +595,9 @@ final class WindowLayoutService: ObservableObject {
                                              current: appKitFrame(fromAX: current),
                                              visibleFrame: visibleFrame,
                                              windowGap: WindowLayoutGaps.windowGap,
-                                             screenGap: WindowLayoutGaps.screenGap,
-                                             marginPercent: WindowLayoutMargin.percent)
+                                             screenInsets: WindowLayoutGaps.screenInsets,
+                                             margin: WindowLayoutMargin.edges,
+                                             resizeStepPercent: WindowLayoutResizeStep.percent)
         let integral = rect.integral
         return WindowLayoutPlacement(frame: axFrame(fromAppKit: integral), rect: integral)
     }
@@ -615,7 +627,12 @@ final class WindowLayoutService: ObservableObject {
 
         let original = self.frame(of: window)
         settledFrames.removeValue(forKey: windowKey)
-        if attempt(frame, targetRect: targetRect, visibleFrame: screenVisibleFrame, action: action, on: window) {
+        if attempt(frame,
+                   targetRect: targetRect,
+                   visibleFrame: screenVisibleFrame,
+                   action: action,
+                   original: original,
+                   on: window) {
             assistiveModeSuspensions.removeValue(forKey: windowID)?.resume()
             // Read-back is needed only by the side cycle or opt-in drag restore.
             if cyclePress != nil || UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapRestoreOnDrag) {
@@ -630,7 +647,8 @@ final class WindowLayoutService: ObservableObject {
                     scheduleSettledFrameRefresh(for: window,
                                                 windowKey: windowKey,
                                                 targetRect: targetRect,
-                                                action: action)
+                                                action: action,
+                                                original: original)
                 }
             }
             return true
@@ -668,7 +686,8 @@ final class WindowLayoutService: ObservableObject {
     private func scheduleSettledFrameRefresh(for window: AXUIElement,
                                              windowKey: WindowLayoutWindowKey,
                                              targetRect: NSRect,
-                                             action: WindowLayoutAction) {
+                                             action: WindowLayoutAction,
+                                             original: WindowLayoutFrame?) {
         let windowID = windowKey.windowID
         let timer = Timer(timeInterval: 0.3, repeats: false) { [weak self] _ in
             guard let self else { return }
@@ -683,7 +702,10 @@ final class WindowLayoutService: ObservableObject {
                                                                   settled: settled,
                                                                   tolerance: self.frameTolerance),
                   actual.isClose(to: settled.requested, tolerance: self.frameTolerance)
-                    || self.accepted(actual: actual, targetRect: targetRect, action: action)
+                    || self.accepted(actual: actual,
+                                     targetRect: targetRect,
+                                     action: action,
+                                     original: original)
             else { return }
             self.settledFrames[windowKey] = WindowLayoutSettledFrame(requested: settled.requested,
                                                                      actual: actual,
@@ -712,6 +734,7 @@ final class WindowLayoutService: ObservableObject {
                         targetRect: context.targetRect,
                         visibleFrame: context.screenVisibleFrame,
                         action: context.action,
+                        original: context.original,
                         on: context.window) {
             concludeSettle(context, success: true)
             return
@@ -732,6 +755,7 @@ final class WindowLayoutService: ObservableObject {
                             targetRect: context.targetRect,
                             visibleFrame: context.screenVisibleFrame,
                             action: context.action,
+                            original: context.original,
                             on: context.window) {
                 concludeSettle(context, success: true)
                 return
@@ -743,7 +767,10 @@ final class WindowLayoutService: ObservableObject {
     private func verified(_ context: SettleContext) -> Bool {
         guard let actual = frame(of: context.window) else { return false }
         return actual.isClose(to: context.frame, tolerance: frameTolerance)
-            || accepted(actual: actual, targetRect: context.targetRect, action: context.action)
+            || accepted(actual: actual,
+                        targetRect: context.targetRect,
+                        action: context.action,
+                        original: context.original)
     }
 
     // The action already reported success while the window was settling, so a
@@ -789,6 +816,7 @@ final class WindowLayoutService: ObservableObject {
                          targetRect: NSRect,
                          visibleFrame: NSRect,
                          action: WindowLayoutAction,
+                         original: WindowLayoutFrame? = nil,
                          on window: AXUIElement) -> Bool {
         for _ in 0..<3 {
             applyFrame(frame,
@@ -798,7 +826,10 @@ final class WindowLayoutService: ObservableObject {
                        on: window)
             guard let actual = self.frame(of: window) else { continue }
             if actual.isClose(to: frame, tolerance: frameTolerance)
-                || accepted(actual: actual, targetRect: targetRect, action: action) {
+                || accepted(actual: actual,
+                            targetRect: targetRect,
+                            action: action,
+                            original: original) {
                 return true
             }
         }
@@ -858,12 +889,14 @@ final class WindowLayoutService: ObservableObject {
 
     private func accepted(actual: WindowLayoutFrame,
                           targetRect: NSRect,
-                          action: WindowLayoutAction) -> Bool {
+                          action: WindowLayoutAction,
+                          original: WindowLayoutFrame? = nil) -> Bool {
         let actualRect = appKitFrame(fromAX: actual)
         return WindowLayoutGeometry.accepts(actualRect: actualRect,
                                             targetRect: targetRect,
                                             action: action,
-                                            anchorTolerance: anchorTolerance)
+                                            anchorTolerance: anchorTolerance,
+                                            originalRect: original.map { appKitFrame(fromAX: $0) })
     }
 
     // MARK: - Shortcuts
@@ -926,15 +959,45 @@ final class WindowLayoutService: ObservableObject {
                     }
                     return noErr
                 }
-                guard id.signature == 0x5655_574C,
-                      kind == UInt32(kEventHotKeyPressed),
+                guard id.signature == 0x5655_574C else { return OSStatus(eventNotHandledErr) }
+                guard kind == UInt32(kEventHotKeyPressed),
                       let action = WindowLayoutAction(shortcutID: id.id) else {
+                    DispatchQueue.main.async { service.stopNudgeRepeat() }
                     return OSStatus(eventNotHandledErr)
                 }
-                DispatchQueue.main.async { service.apply(action) }
+                DispatchQueue.main.async {
+                    service.apply(action)
+                    service.startNudgeRepeat(action)
+                }
                 return noErr
             }, specs.count, &specs, Unmanaged.passUnretained(self).toOpaque(), &eventHandler)
         }
+    }
+
+    /// Carbon hot keys fire once per press, so a held nudge repeats at the
+    /// system key-repeat pace until its release. Each repeat also checks the
+    /// key is still down, so a lost release event cannot leave it running.
+    private func startNudgeRepeat(_ action: WindowLayoutAction) {
+        stopNudgeRepeat()
+        guard action.nudgeOffset(step: 1) != nil, case .success? = lastResult,
+              let keyCode = registeredShortcuts[action]?.carbonKeyCode else { return }
+        let held = { CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(keyCode)) }
+        nudgeRepeatTimer = Timer.scheduledTimer(withTimeInterval: NSEvent.keyRepeatDelay,
+                                                repeats: false) { [weak self] _ in
+            guard let self, held() else { self?.stopNudgeRepeat(); return }
+            self.nudgeRepeatTimer = Timer.scheduledTimer(withTimeInterval: NSEvent.keyRepeatInterval,
+                                                         repeats: true) { [weak self] _ in
+                guard let self, held(), case .success = self.apply(action) else {
+                    self?.stopNudgeRepeat()
+                    return
+                }
+            }
+        }
+    }
+
+    private func stopNudgeRepeat() {
+        nudgeRepeatTimer?.invalidate()
+        nudgeRepeatTimer = nil
     }
 
     /// Lets go of the layout keys while a shortcut field is listening, so the
@@ -947,6 +1010,7 @@ final class WindowLayoutService: ObservableObject {
     }
 
     private func unregisterHotkeys() {
+        stopNudgeRepeat()
         for (action, ref) in hotKeyRefs {
             UnregisterEventHotKey(ref)
             SystemShortcutTakeover.release(action.shortcutKey)
@@ -1565,6 +1629,7 @@ final class WindowLayoutService: ObservableObject {
         edgeSnapDrag = nil
         edgeSnapFollowsMoveGesture = false
         hideEdgeSnapPreview(immediately: true)
+        WindowSnapLayoutsPanel.shared.hide()
         edgeSnapPreviewPanel = nil
     }
 
@@ -1578,7 +1643,8 @@ final class WindowLayoutService: ObservableObject {
         else { return }
 
         if type == .leftMouseDown {
-            edgeSnapSequenceSuppressed = WindowEdgeSnapSupport.isSystemTilingEnabled
+            // macOS's own tiling owns the edges, but the island's picker still opens.
+            edgeSnapSequenceSuppressed = WindowEdgeSnapSupport.isSystemTilingEnabled && !snapLayoutsRun
             edgeSnapSystemDrag = !edgeSnapSequenceSuppressed && WindowEdgeSnapSupport.systemTilingEnabledForDrag(optionHeld: true)
                 ? .watchingOption : .idle
         }
@@ -1709,6 +1775,9 @@ final class WindowLayoutService: ObservableObject {
             scheduleEdgeSnapStillCheck()
 
         case .up(let location, let time):
+            // Read before the picker closes: the drop goes where the pointer let go.
+            let layoutHit = snapLayoutsHit(atQuartzPoint: location)
+            WindowSnapLayoutsPanel.shared.hide()
             let pressOrigin = edgeSnapPressOrigin
             let pressCandidate = edgeSnapPressCandidate
             let followsMoveGesture = edgeSnapFollowsMoveGesture
@@ -1725,7 +1794,7 @@ final class WindowLayoutService: ObservableObject {
                 WindowGestureSupport.exceedsDragSlop(from: $0, to: location)
             } ?? false
             let releasedOverZone = releasedAfterDrag
-                && edgeSnapTarget(atQuartzPoint: location, velocity: velocity) != nil
+                && (layoutHit != nil || edgeSnapTarget(atQuartzPoint: location, velocity: velocity) != nil)
             let mayRestore = releasedAfterDrag && !followsMoveGesture
                 && UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapRestoreOnDrag)
                 && pressCandidate.map { candidate in
@@ -1767,7 +1836,8 @@ final class WindowLayoutService: ObservableObject {
                           let delayed = self.makeEdgeSnapDrag(pointerStart: pressOrigin,
                                                               pressCandidate: pressCandidate)
                     else { return }
-                    self.applyDelayedEdgeSnapIfMoved(delayed, releaseLocation: location, velocity: velocity)
+                    self.applyDelayedEdgeSnapIfMoved(delayed, releaseLocation: location, velocity: velocity,
+                                                     layoutHit: layoutHit)
                 }
                 return
             }
@@ -1777,11 +1847,13 @@ final class WindowLayoutService: ObservableObject {
                 else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self] in
                     guard let self, generation == self.edgeSnapSequenceGeneration else { return }
-                    self.applyDelayedEdgeSnapIfMoved(completed, releaseLocation: location, velocity: velocity)
+                    self.applyDelayedEdgeSnapIfMoved(completed, releaseLocation: location, velocity: velocity,
+                                                     layoutHit: layoutHit)
                 }
                 return
             }
-            finishEdgeSnapRelease(completed, target: completed.target, pointer: location)
+            finishEdgeSnapRelease(completed, target: layoutHit == nil ? completed.target : nil,
+                                  layoutHit: layoutHit, pointer: location)
         }
     }
 
@@ -1791,7 +1863,8 @@ final class WindowLayoutService: ObservableObject {
     /// to a placement or an opt-in size restoration that asks its app.
     private func applyDelayedEdgeSnapIfMoved(_ drag: WindowEdgeSnapDrag,
                                              releaseLocation: CGPoint,
-                                             velocity: CGVector) {
+                                             velocity: CGVector,
+                                             layoutHit: WindowSnapLayoutsHit? = nil) {
         guard let current = WindowServerSupport.frame(ofWindowID: drag.key.windowID),
               WindowEdgeSnapSupport.classify(
                 initialFrame: drag.initialFrame,
@@ -1803,7 +1876,9 @@ final class WindowLayoutService: ObservableObject {
         var completed = drag
         restoreSnappedWindowIfNeeded(&completed, pointer: releaseLocation)
         finishEdgeSnapRelease(completed,
-                              target: edgeSnapTarget(atQuartzPoint: releaseLocation, velocity: velocity),
+                              target: layoutHit == nil
+                                ? edgeSnapTarget(atQuartzPoint: releaseLocation, velocity: velocity) : nil,
+                              layoutHit: layoutHit,
                               pointer: releaseLocation)
     }
 
@@ -1811,8 +1886,9 @@ final class WindowLayoutService: ObservableObject {
     /// Observe once more, without repeating the resize or touching a newer drag.
     private func finishEdgeSnapRelease(_ drag: WindowEdgeSnapDrag,
                                        target: WindowEdgeSnapTarget?,
+                                       layoutHit: WindowSnapLayoutsHit? = nil,
                                        pointer: CGPoint) {
-        guard drag.restorePending || target != nil else { return }
+        guard drag.restorePending || target != nil || layoutHit != nil else { return }
         let generation = edgeSnapSequenceGeneration
         let finish = { [weak self] in
             guard let self, generation == self.edgeSnapSequenceGeneration else { return }
@@ -1829,7 +1905,11 @@ final class WindowLayoutService: ObservableObject {
                     self.settledFrames[completed.key] = WindowLayoutSettledFrame(requested: actual, actual: actual)
                 }
             }
-            if let target { self.applyEdgeSnap(completed, target: target) }
+            if let layoutHit {
+                self.applySnapLayout(completed, hit: layoutHit, pointer: pointer)
+            } else if let target {
+                self.applyEdgeSnap(completed, target: target)
+            }
         }
         // The mouse-up was already forwarded. Give a pending resize one bounded
         // read-back; ordinary snapping still takes just the next main-loop turn.
@@ -1878,7 +1958,7 @@ final class WindowLayoutService: ObservableObject {
         let generation = edgeSnapSequenceGeneration
         // NSScreen is main-thread only, so the geometry is captured before leaving.
         let screenFrames = edgeSnapQuartzScreenFrames()
-        let zones = enabledEdgeSnapZones
+        let zones = edgeSnapProtectedZones
         let protectsTop = WindowEdgeSnapSupport.isSystemTopWindowOverviewDragEnabled
         let onScreen = onScreenWindowIDs()
         edgeSnapResolveQueue.async { [weak self] in
@@ -1946,7 +2026,7 @@ final class WindowLayoutService: ObservableObject {
                                   pointerStart: pointerStart,
                                   protectsSystemTopEdge: WindowEdgeSnapSupport.isSystemTopWindowOverviewDragEnabled,
                                   quartzScreenFrames: edgeSnapQuartzScreenFrames(),
-                                  enabledZones: enabledEdgeSnapZones,
+                                  enabledZones: edgeSnapProtectedZones,
                                   lastSampleAt: 0,
                                   mismatchCount: 0,
                                   isMoving: edgeSnapFollowsMoveGesture,
@@ -1983,6 +2063,10 @@ final class WindowLayoutService: ObservableObject {
                 drag.isMoving = true
                 drag.mismatchCount = 0
                 restoreSnappedWindowIfNeeded(&drag, pointer: location)
+                // The window is on the move: the island opens with the layouts.
+                if snapLayoutsRun, edgeSnapWindowIsEligibleForLayouts(drag) {
+                    WindowSnapLayoutsPanel.shared.show(near: appKitPoint(fromQuartz: location))
+                }
             case .resizing:
                 cancelEdgeSnapTracking()
                 return
@@ -1997,16 +2081,141 @@ final class WindowLayoutService: ObservableObject {
             }
         }
 
-        let target = edgeSnapTarget(atQuartzPoint: location, velocity: edgeSnapTrail.velocity(at: now))
-        if target != drag.target {
+        // Over the picker, the picker decides; the edges only elsewhere.
+        let layoutHit = snapLayoutsHit(atQuartzPoint: location)
+        let target = layoutHit == nil
+            ? edgeSnapTarget(atQuartzPoint: location, velocity: edgeSnapTrail.velocity(at: now)) : nil
+        if target != drag.target || layoutHit != drag.layoutHit {
+            if layoutHit != drag.layoutHit { noteSnapLayoutsHover(layoutHit, atQuartzPoint: location) }
             drag.target = target
-            if let target {
+            drag.layoutHit = layoutHit
+            if case .zone(_, let action)? = layoutHit,
+               let placement = snapLayoutPlacement(action, atQuartzPoint: location) {
+                showEdgeSnapPreview(frame: placement.frame)
+            } else if let target {
                 showEdgeSnapPreview(frame: target.frame)
             } else {
                 hideEdgeSnapPreview(immediately: false)
             }
         }
         edgeSnapDrag = drag
+    }
+
+    // MARK: Snap layouts
+
+    private func appKitPoint(fromQuartz point: CGPoint) -> CGPoint {
+        CGPoint(x: point.x, y: menuBarScreenTopY - point.y)
+    }
+
+    /// What the dragged window is over in the open picker, if anything.
+    private func snapLayoutsHit(atQuartzPoint point: CGPoint) -> WindowSnapLayoutsHit? {
+        guard WindowSnapLayoutsPanel.shared.isShowing else { return nil }
+        return WindowSnapLayoutsPanel.shared.update(pointer: appKitPoint(fromQuartz: point))
+    }
+
+    /// A listed app's window is left to itself, as edge snapping leaves it.
+    private func edgeSnapWindowIsEligibleForLayouts(_ drag: WindowEdgeSnapDrag) -> Bool {
+        guard let app = NSRunningApplication(processIdentifier: drag.key.processID), !app.isTerminated else { return false }
+        return !WindowLayoutIgnoredApps.shared.contains(bundleID: app.bundleIdentifier,
+                                                        executablePath: app.executableURL?.path)
+    }
+
+    /// Where a layout's part puts a window on the display under the pointer,
+    /// with the same gaps and margins as every other placement.
+    private func snapLayoutPlacement(_ action: WindowLayoutAction,
+                                     atQuartzPoint point: CGPoint) -> (frame: CGRect, visibleFrame: CGRect)? {
+        let appKit = appKitPoint(fromQuartz: point)
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(appKit, $0.frame, false) }) ?? NSScreen.main
+        else { return nil }
+        let visible = screen.windowLayoutVisibleFrame
+        let frame = WindowLayoutGeometry.rect(for: action, current: visible, visibleFrame: visible,
+                                              windowGap: WindowLayoutGaps.windowGap,
+                                              screenInsets: WindowLayoutGaps.screenInsets,
+                                              margin: WindowLayoutMargin.edges)
+        return (frame.integral, visible)
+    }
+
+    private func applySnapLayout(_ drag: WindowEdgeSnapDrag, hit: WindowSnapLayoutsHit, pointer: CGPoint) {
+        guard snapLayoutsRun, AXIsProcessTrusted(), edgeSnapWindowIsEligibleForLayouts(drag),
+              AXWindowResolver.windowID(for: drag.window) == drag.key.windowID else { return }
+        switch hit {
+        case .newSpace:
+            let windowID = drag.key.windowID
+            NewDesktopCreator.create { space in
+                guard let space, SpaceWindowBridge.move(windowID, toSpace: space) else {
+                    DiagnosticLog.log("snap-layouts: could not make a new desktop for window \(windowID)")
+                    NSSound.beep()
+                    return
+                }
+            }
+        case .space(let space):
+            if !SpaceWindowBridge.move(drag.key.windowID, toSpace: space) {
+                DiagnosticLog.log("snap-layouts: macOS did not move window \(drag.key.windowID) to space \(space)")
+                NSSound.beep()
+            }
+        case .zone(let layout, let action):
+            guard canSetFrame(on: drag.window), let currentFrame = frame(of: drag.window),
+                  let placement = snapLayoutPlacement(action, atQuartzPoint: pointer) else { return }
+            var processID = pid_t(0)
+            guard AXUIElementGetPid(drag.window, &processID) == .success, processID == drag.key.processID else { return }
+            pruneWindowState(keeping: drag.key)
+            coverSnapLanding(placement.frame)
+            defer { beginSnapAssist(layout: layout, placed: action, windowID: drag.key.windowID, pointer: pointer) }
+            _ = applyPlacement(action,
+                               to: WindowLayoutTarget(window: drag.window, key: drag.key, frame: currentFrame),
+                               visibleFrame: placement.visibleFrame,
+                               historyFrame: WindowLayoutFrame(origin: drag.initialFrame.origin, size: drag.initialFrame.size),
+                               cyclesRepeatedAction: false)
+        }
+    }
+
+    /// A pause over another desktop takes the held window there; leaving it cancels.
+    private func noteSnapLayoutsHover(_ hit: WindowSnapLayoutsHit?, atQuartzPoint point: CGPoint) {
+        guard case .space(let space)? = hit, WindowSpaceCarry.canCarry else {
+            WindowSpaceCarry.shared.cancel()
+            return
+        }
+        WindowSpaceCarry.shared.hover(space, pointer: appKitPoint(fromQuartz: point)) {
+            NSEvent.pressedMouseButtons & 1 == 1
+        }
+    }
+
+    /// The new place is covered while the window is moved and resized there.
+    private func coverSnapLanding(_ frame: CGRect) {
+        WindowSnapLandingCover.shared.cover(frame)
+    }
+
+    /// The layout's other parts offer the remaining windows, as Windows' Snap Assist does.
+    private func beginSnapAssist(layout id: String, placed: WindowLayoutAction, windowID: CGWindowID, pointer: CGPoint) {
+        guard let layout = WindowSnapLayoutsSupport.layouts.first(where: { $0.id == id }) else { return }
+        let zones = layout.zones.filter { $0 != placed }.compactMap { action -> (action: WindowLayoutAction, frame: CGRect)? in
+            snapLayoutPlacement(action, atQuartzPoint: pointer).map { (action, $0.frame) }
+        }
+        let visibleFrame = snapLayoutPlacement(placed, atQuartzPoint: pointer)?.visibleFrame
+        WindowSnapAssist.shared.begin(zones: zones, excluding: windowID) { [weak self] candidate, action in
+            guard let self, let visibleFrame else { return }
+            self.placeAssisted(candidate, action: action, visibleFrame: visibleFrame)
+        }
+    }
+
+    /// Puts a window Snap Assist offered into its part, then brings it forward.
+    private func placeAssisted(_ candidate: WindowSnapAssistCandidate, action: WindowLayoutAction, visibleFrame: CGRect) {
+        guard AXIsProcessTrusted(),
+              let resolved = resolveEdgeSnapWindow(
+                pressCandidate: WindowServerWindowCandidate(pid: candidate.pid, windowID: candidate.windowID,
+                                                            frame: candidate.frame),
+                onScreenWindowIDs: onScreenWindowIDs()),
+              canSetFrame(on: resolved.window), let current = frame(of: resolved.window) else { return }
+        let target = WindowLayoutGeometry.rect(for: action, current: visibleFrame, visibleFrame: visibleFrame,
+                                               windowGap: WindowLayoutGaps.windowGap,
+                                               screenInsets: WindowLayoutGaps.screenInsets,
+                                               margin: WindowLayoutMargin.edges)
+        coverSnapLanding(target.integral)
+        pruneWindowState(keeping: resolved.key)
+        _ = applyPlacement(action, to: WindowLayoutTarget(window: resolved.window, key: resolved.key, frame: current),
+                           visibleFrame: visibleFrame, historyFrame: current, cyclesRepeatedAction: false)
+        AXUIElementPerformAction(resolved.window, kAXRaiseAction as CFString)
+        NSRunningApplication(processIdentifier: candidate.pid)?.activate(options: [])
     }
 
     /// The moment a drag is confirmed to carry the window: when it was sitting
@@ -2077,6 +2286,7 @@ final class WindowLayoutService: ObservableObject {
 
     /// `velocity` is in Quartz points per second, like the point.
     private func edgeSnapTarget(atQuartzPoint point: CGPoint, velocity: CGVector) -> WindowEdgeSnapTarget? {
+        guard edgeSnapZonesRun else { return nil }
         let appKitPoint = CGPoint(x: point.x, y: menuBarScreenTopY - point.y)
         let screens = NSScreen.screens.map {
             WindowEdgeSnapScreen(frame: $0.frame, visibleFrame: $0.windowLayoutVisibleFrame)
@@ -2178,15 +2388,32 @@ final class WindowLayoutService: ObservableObject {
         edgeSnapDrag = nil
         edgeSnapFollowsMoveGesture = false
         hideEdgeSnapPreview(immediately: false)
+        WindowSnapLayoutsPanel.shared.hide()
     }
 
     /// Whether a new native drag or modifier move may be tracked toward an edge.
     private var edgeSnapCanTrack: Bool {
+        (edgeSnapZonesRun || snapLayoutsRun) && AXIsProcessTrusted()
+    }
+
+    /// Edge snapping proper: switched on, some zone left on, and macOS's own tiling off.
+    private var edgeSnapZonesRun: Bool {
         AppFeature.windowLayout.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapEnabled)
             && !enabledEdgeSnapZones.isEmpty
             && !WindowEdgeSnapSupport.isSystemTilingEnabled
-            && AXIsProcessTrusted()
+    }
+
+    /// The island's snap-layout picker, which opens whenever a window is dragged.
+    private var snapLayoutsRun: Bool {
+        AppFeature.windowLayout.isAvailable
+            && UserDefaults.standard.bool(forKey: DefaultsKey.windowSnapLayoutsEnabled)
+    }
+
+    /// The top edge kept from macOS's "drag to the top" overview: all of it
+    /// while the picker is on, since the picker sits there.
+    private var edgeSnapProtectedZones: Set<WindowEdgeSnapZone> {
+        snapLayoutsRun ? WindowEdgeSnapZone.allEnabled : enabledEdgeSnapZones
     }
 
     private var enabledEdgeSnapZones: Set<WindowEdgeSnapZone> {
@@ -3262,6 +3489,8 @@ private struct WindowEdgeSnapDrag {
     var isMoving: Bool
     var target: WindowEdgeSnapTarget?
     var restorePending = false
+    /// What the window is over in the island's snap-layout picker.
+    var layoutHit: WindowSnapLayoutsHit? = nil
 }
 
 /// A press the tap is holding while it is still undecided. It keeps the

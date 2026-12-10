@@ -16,6 +16,8 @@ protocol NotchNotificationAccess {
     func frame(_ element: Element) throws -> CGRect?
     func press(_ element: Element) -> Bool
     func perform(_ action: String, on element: Element) -> Bool
+    /// Writes a value, such as a reply's text into its field.
+    func setString(_ value: String, _ attribute: String, on element: Element) -> Bool
     func move(_ element: Element, to origin: CGPoint) -> Bool
     func same(_ lhs: Element, _ rhs: Element) -> Bool
 }
@@ -41,6 +43,12 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
     private let sourceApplicationName: ([String]) -> String?
     private let allowsNativeClose: () -> Bool
     private let nativeCloseTitle: String
+    /// "Reply" and "Send" as macOS names them in the person's language, and in English.
+    private let replyTitles: [String]
+    private let sendTitles: [String]
+    /// Notifications with their reply box open. Opening it empties the banner's own text,
+    /// so these are held as they were, and matched by their element rather than their content.
+    private var replying: [UUID: Target] = [:]
     private let displays: () -> [CGRect]
     private var targets: [Target] = []
     /// Windows moved off screen, with the place the center had given them.
@@ -68,6 +76,7 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
          receivedDate: @escaping () -> Date = Date.init,
          sourceApplicationName: @escaping ([String]) -> String? = { _ in nil },
          allowsNativeClose: @escaping () -> Bool = { false }, nativeCloseTitle: String = "",
+         replyTitles: [String] = ["Reply"], sendTitles: [String] = ["Send"],
          displays: @escaping () -> [CGRect] = { [] }) {
         self.access = access
         self.allowed = allowed
@@ -76,6 +85,8 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
         self.sourceApplicationName = sourceApplicationName
         self.allowsNativeClose = allowsNativeClose
         self.nativeCloseTitle = nativeCloseTitle
+        self.replyTitles = replyTitles
+        self.sendTitles = sendTitles
         self.displays = displays
     }
 
@@ -128,6 +139,14 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
         var untaken: [Access.Element] = []
         for candidate in roots {
             let root = candidate.root
+            // A reply box being typed into keeps its message, whatever the banner now shows.
+            if let held = replying.values.first(where: { access.same($0.root, root) }) {
+                guard currentIDs.insert(held.item.id).inserted else { continue }
+                nextTargets.removeAll { $0.item.id == held.item.id }
+                nextTargets.append(held)
+                items.append(held.item)
+                continue
+            }
             guard let content = content(root) else {
                 if !candidate.transient, !untaken.contains(where: { access.same($0, candidate.window) }) {
                     untaken.append(candidate.window)
@@ -144,7 +163,8 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
             guard currentIDs.insert(id).inserted else { continue }
             let rootActions = actions(root)
             let item = NotchSystemNotification(id: id, content: content, received: old?.item.received ?? receivedDate(),
-                canOpen: rootActions.contains("AXPress"))
+                canOpen: rootActions.contains("AXPress"),
+                canReply: NotchNotificationSupport.namedAction(in: rootActions, titles: replyTitles) != nil)
             nextTargets.removeAll { $0.item.id == id }
             nextTargets.append(Target(root: root, window: candidate.window, transient: candidate.transient,
                                       nativeIdentity: identity, item: item))
@@ -179,6 +199,80 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
         }
         guard actions(target.root).contains("AXPress"), usable else { return .unavailable }
         return access.press(target.root) ? .handedOff : .uncertain
+    }
+
+    // MARK: Replies
+
+    /// Opens the notification's own reply box. It keeps the banner from expiring while the
+    /// reply is written on the island. True once the box is there to type into.
+    func beginReply(_ id: UUID) -> Bool {
+        if let held = replying[id] { beginRead(); return replyField(in: held.root) != nil }
+        beginRead()
+        guard let target = validatedTarget(id) else { Self.logReply("beginReply: target no longer on screen"); return false }
+        let available = actions(target.root)
+        guard let action = NotchNotificationSupport.namedAction(in: available, titles: replyTitles), usable else {
+            Self.logReply("beginReply: no single Reply action among \(available.map { $0.replacingOccurrences(of: "\n", with: "/") })")
+            return false
+        }
+        // macOS reports a failure for this action even when the box opens, so the box itself is the answer.
+        _ = access.perform(action, on: target.root)
+        // A slow Mac or a sender that animates its box open needs more than a moment.
+        for attempt in 0..<25 {
+            beginRead()
+            if replyField(in: target.root) != nil {
+                replying[id] = target
+                Self.logReply("beginReply: box open after \(attempt + 1) tries")
+                return true
+            }
+            Thread.sleep(forTimeInterval: 0.12)
+        }
+        Self.logReply("beginReply: pressed Reply but no text box appeared in 3 s")
+        return false
+    }
+
+    /// Types the reply into the notification's box and presses its Send. True when it was sent.
+    func sendReply(_ id: UUID, text: String) -> Bool {
+        let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.isEmpty, let target = replying[id] else { return false }
+        beginRead()
+        guard let field = replyField(in: target.root) else { Self.logReply("sendReply: box is gone"); return false }
+        guard access.setString(message, "AXValue", on: field) else { Self.logReply("sendReply: could not type into the box"); return false }
+        let available = actions(target.root)
+        guard let send = NotchNotificationSupport.namedAction(in: available, titles: sendTitles), usable else {
+            Self.logReply("sendReply: no single Send action among \(available.map { $0.replacingOccurrences(of: "\n", with: "/") })")
+            return false
+        }
+        let sent = access.perform(send, on: target.root)
+        Self.logReply("sendReply: Send performed \(sent)")
+        if sent { replying[id] = nil }
+        return sent
+    }
+
+    /// Closes a reply box that was not sent; the notification goes back to how it was.
+    func cancelReply(_ id: UUID) {
+        guard let target = replying.removeValue(forKey: id) else { return }
+        beginRead()
+        let hide = actions(target.root).first {
+            ($0.components(separatedBy: "\n").first ?? "").localizedCaseInsensitiveContains("Hide")
+        }
+        if let hide { _ = access.perform(hide, on: target.root) }
+    }
+
+    /// Why a reply did not go, kept in a small file so it can be looked at.
+    private static func logReply(_ line: String) {
+        let url = URL(fileURLWithPath: "/tmp/vorssaint-reply.log")
+        let text = ISO8601DateFormatter().string(from: Date()) + " " + line + "\n"
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile(); handle.write(Data(text.utf8)); try? handle.close()
+        } else { try? text.write(to: url, atomically: true, encoding: .utf8) }
+    }
+
+    private func replyField(in root: Access.Element) -> Access.Element? {
+        var field: Access.Element?
+        walk(root, depth: 0) { node, role in
+            if field == nil, role == "AXTextArea" || role == "AXTextField" { field = node }
+        }
+        return usable ? field : nil
     }
 
     func closeNative(_ id: UUID) -> Bool {

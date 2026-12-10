@@ -404,6 +404,7 @@ final class ScreenshotService: ObservableObject {
             autoCopy(capture, expectedPasteboardChangeCount: pasteboardChangeCount)
         }
         autoShelve(capture, saved: result.saved?.url)
+        autoHistory(capture, saved: result.saved?.url)
         guard case .shown(let dismissInterval) = ScreenshotSupport.quickPreviewPresentation(
             defaultAction: defaultAction,
             saved: result.saved != nil,
@@ -884,6 +885,21 @@ final class ScreenshotService: ObservableObject {
             if self.latestCaptureToken == token {
                 self.autoShelvedItem = (token, item)
             }
+        }
+    }
+
+    /// The capture also lands in the clipboard history, so it can be found,
+    /// dragged out or cut from there later. Quiet, and no pasteboard change.
+    private func autoHistory(_ capture: ScreenshotSelectionController.Capture, saved: URL?) {
+        guard ScreenshotSupport.addsCapturesToClipboardHistory() else { return }
+        let downscale = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotDownscale)
+        Task { @MainActor in
+            let data = await Task.detached(priority: .utility) { () -> Data? in
+                if let saved, let data = try? Data(contentsOf: saved) { return data }
+                guard let export = Self.flatten(capture, downscaleTo1x: downscale) else { return nil }
+                return ScreenshotRenderer.pngData(from: export.image, scale: export.scale)
+            }.value
+            if let data { ClipboardHistoryService.shared.addImage(data) }
         }
     }
 

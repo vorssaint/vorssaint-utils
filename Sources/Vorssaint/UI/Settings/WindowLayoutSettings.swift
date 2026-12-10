@@ -20,14 +20,27 @@ struct WindowLayoutSettings: View {
     @AppStorage(DefaultsKey.windowEdgeSnapDisabledZones) private var edgeSnapDisabledZones = ""
     @AppStorage(DefaultsKey.windowEdgeSnapZoneActions) private var edgeSnapZoneActions = ""
     @AppStorage(DefaultsKey.windowEdgeSnapRestoreOnDrag) private var edgeSnapRestoreOnDrag = false
+    @AppStorage(DefaultsKey.windowSnapLayoutsEnabled) private var snapLayoutsEnabled = false
     @AppStorage(DefaultsKey.windowGestureEnabled) private var gestureEnabled = false
     @AppStorage(DefaultsKey.windowGestureModifiers) private var gestureModifiers = WindowGestureSupport.defaultModifierStorageValue
     @AppStorage(DefaultsKey.windowGestureRaiseWindow) private var gestureRaiseWindow = false
     @AppStorage(DefaultsKey.windowLayoutWindowGap) private var windowGap = 0
     @AppStorage(DefaultsKey.windowLayoutScreenGap) private var screenGap = 0
     @AppStorage(DefaultsKey.windowReserveStageManagerSpace) private var reserveStageManagerSpace = false
+    @AppStorage(DefaultsKey.windowLayoutScreenGapTop) private var screenGapTop = WindowLayoutGaps.sameAsScreenGap
+    @AppStorage(DefaultsKey.windowLayoutScreenGapBottom) private var screenGapBottom = WindowLayoutGaps.sameAsScreenGap
+    @AppStorage(DefaultsKey.windowLayoutScreenGapLeft) private var screenGapLeft = WindowLayoutGaps.sameAsScreenGap
+    @AppStorage(DefaultsKey.windowLayoutScreenGapRight) private var screenGapRight = WindowLayoutGaps.sameAsScreenGap
     @AppStorage(DefaultsKey.windowLayoutMarginPercent) private var marginPercent = WindowLayoutMargin.defaultPercent
+    @AppStorage(DefaultsKey.windowLayoutResizeStepPercent) private var resizeStepPercent = WindowLayoutResizeStep.defaultPercent
+    @AppStorage(DefaultsKey.windowLayoutMarginUniform) private var marginUniform = true
+    @AppStorage(DefaultsKey.windowLayoutMarginTopPercent) private var marginTop = WindowLayoutMargin.defaultPercent
+    @AppStorage(DefaultsKey.windowLayoutMarginBottomPercent) private var marginBottom = WindowLayoutMargin.defaultPercent
+    @AppStorage(DefaultsKey.windowLayoutMarginLeftPercent) private var marginLeft = WindowLayoutMargin.defaultPercent
+    @AppStorage(DefaultsKey.windowLayoutMarginRightPercent) private var marginRight = WindowLayoutMargin.defaultPercent
     @AppStorage(DefaultsKey.windowLayoutSideRepeatCyclesThirds) private var sideRepeatCyclesThirds = false
+    @AppStorage(DefaultsKey.windowLayoutNudgeStep) private var nudgeStep = WindowLayoutNudge.defaultStep
+    @State private var edgeGapsExpanded: Bool?
     @State private var directionalError: String?
     @State private var systemTilingEnabled = WindowEdgeSnapSupport.isSystemTilingEnabled
     // Same preference the Switcher page exposes next to Dock Preview; it is
@@ -100,6 +113,13 @@ struct WindowLayoutSettings: View {
                     Text(WindowEdgeSnapRestoreStrings.localized(l10n.language).caption)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    Toggle(WindowSnapLayoutsStrings.localized(l10n.language).title, isOn: $snapLayoutsEnabled)
+                        .onChange(of: snapLayoutsEnabled) { _, _ in
+                            WindowLayoutService.shared.syncWithPreferences()
+                        }
+                    Text(WindowSnapLayoutsStrings.localized(l10n.language).caption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     if systemTilingEnabled {
                         Label(text.edgeSnapSystemConflict, systemImage: "exclamationmark.triangle.fill")
                             .font(.caption)
@@ -144,6 +164,12 @@ struct WindowLayoutSettings: View {
                 Section(text.gapsSection) {
                     gapPicker(text.windowGap, selection: $windowGap)
                     gapPicker(text.screenGap, selection: $screenGap)
+                    DisclosureGroup(text.edgeGaps, isExpanded: edgeGapsBinding) {
+                        gapPicker(text.gapTop, selection: $screenGapTop, allowsSame: true)
+                        gapPicker(text.gapBottom, selection: $screenGapBottom, allowsSame: true)
+                        gapPicker(text.gapLeft, selection: $screenGapLeft, allowsSame: true)
+                        gapPicker(text.gapRight, selection: $screenGapRight, allowsSame: true)
+                    }
                     Text(text.gapsCaption)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -234,11 +260,22 @@ struct WindowLayoutSettings: View {
                 Section(text.other) {
                     actionRow(.maximize)
                     actionRow(.marginMaximize)
-                    marginSlider
+                    Toggle(text.marginSameOnAllEdges, isOn: $marginUniform)
+                    if marginUniform {
+                        marginSlider(text.marginPerEdge, value: $marginPercent)
+                    } else {
+                        marginSlider(text.marginTop, value: $marginTop)
+                        marginSlider(text.marginBottom, value: $marginBottom)
+                        marginSlider(text.marginLeft, value: $marginLeft)
+                        marginSlider(text.marginRight, value: $marginRight)
+                    }
                     actionRow(.fullScreen)
                     actionRow(.center)
                     actionRow(.previousDisplay)
                     actionRow(.nextDisplay)
+                    actionRow(.decreaseSize)
+                    actionRow(.increaseSize)
+                    resizeStepSlider
                     actionRow(.restore)
                     if let message = resultMessage {
                         Text(message)
@@ -300,8 +337,23 @@ struct WindowLayoutSettings: View {
 
     /// The gaps take effect on the next placement — the engine reads them
     /// per apply — so the pickers need no service sync.
-    private func gapPicker(_ title: String, selection: Binding<Int>) -> some View {
+    /// Starts open when any edge has an override, so a differing edge is
+    /// never hidden behind a collapsed group.
+    private var edgeGapsBinding: Binding<Bool> {
+        Binding(
+            get: {
+                edgeGapsExpanded ?? [screenGapTop, screenGapBottom, screenGapLeft, screenGapRight]
+                    .contains { $0 != WindowLayoutGaps.sameAsScreenGap }
+            },
+            set: { edgeGapsExpanded = $0 })
+    }
+
+    private func gapPicker(_ title: String, selection: Binding<Int>,
+                           allowsSame: Bool = false) -> some View {
         Picker(title, selection: selection) {
+            if allowsSame {
+                Text(text.gapSameAsScreen).tag(WindowLayoutGaps.sameAsScreenGap)
+            }
             ForEach(WindowLayoutGaps.presets, id: \.self) { value in
                 Text(gapPresetTitle(value)).tag(value)
             }
@@ -323,15 +375,31 @@ struct WindowLayoutSettings: View {
         return "\(name) (\(value) px)"
     }
 
-    private var marginSlider: some View {
+    private func marginSlider(_ title: String, value: Binding<Double>) -> some View {
         HStack(spacing: 12) {
             Slider(value: Binding(
-                get: { WindowLayoutMargin.sanitizedPercent(marginPercent) },
-                set: { marginPercent = WindowLayoutMargin.sanitizedPercent($0) }
+                get: { WindowLayoutMargin.sanitizedPercent(value.wrappedValue) },
+                set: { value.wrappedValue = WindowLayoutMargin.sanitizedPercent($0) }
             ), in: WindowLayoutMargin.percentRange, step: 1) {
-                Text(text.marginPerEdge)
+                Text(title)
             }
-            Text(WindowLayoutMargin.sanitizedPercent(marginPercent) / 100,
+            Text(WindowLayoutMargin.sanitizedPercent(value.wrappedValue) / 100,
+                 format: .percent.precision(.fractionLength(0)))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 44, alignment: .trailing)
+        }
+    }
+
+    private var resizeStepSlider: some View {
+        HStack(spacing: 12) {
+            Slider(value: Binding(
+                get: { WindowLayoutResizeStep.sanitizedPercent(resizeStepPercent) },
+                set: { resizeStepPercent = WindowLayoutResizeStep.sanitizedPercent($0) }
+            ), in: WindowLayoutResizeStep.percentRange, step: 1) {
+                Text(text.resizeStep)
+            }
+            Text(WindowLayoutResizeStep.sanitizedPercent(resizeStepPercent) / 100,
                  format: .percent.precision(.fractionLength(0)))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -364,6 +432,9 @@ struct WindowLayoutSettings: View {
     private static let cornerActions: [WindowLayoutAction] = [
         .topLeft, .topRight, .bottomLeft, .bottomRight,
     ]
+    private static let nudgeActions: [WindowLayoutAction] = [
+        .nudgeLeft, .nudgeRight, .nudgeUp, .nudgeDown,
+    ]
 
     /// The placement families, grouped so the form body stays within the
     /// ten-view ViewBuilder limit.
@@ -383,6 +454,15 @@ struct WindowLayoutSettings: View {
         actionSection(text.quarterColumns, Self.quarterColumnActions)
         actionSection(text.sixths, Self.sixthActions)
         actionSection(text.corners, Self.cornerActions)
+        Section(text.nudgeSection) {
+            WindowNudgeStepStepper(step: $nudgeStep, title: text.nudgeStep)
+            ForEach(Self.nudgeActions) { action in
+                actionRow(action)
+            }
+            Text(text.nudgeCaption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     /// One section per placement family. Building the rows from an array keeps
@@ -431,6 +511,24 @@ struct WindowLayoutSettings: View {
         case .success: return .green
         case .failure: return .orange
         case nil: return .secondary
+        }
+    }
+}
+
+/// The nudge distance, shown beside the nudge actions on the Window Layout and
+/// Shortcuts pages. The owner keeps the `@AppStorage` so its action titles,
+/// which carry the distance, refresh as the value changes. The step is read on
+/// every nudge, so no service sync is needed.
+struct WindowNudgeStepStepper: View {
+    @Binding var step: Int
+    let title: String
+
+    var body: some View {
+        Stepper(value: Binding(
+            get: { WindowLayoutNudge.sanitizedStep(step) },
+            set: { step = WindowLayoutNudge.sanitizedStep($0) }
+        ), in: WindowLayoutNudge.stepRange) {
+            LabeledContent(title, value: "\(WindowLayoutNudge.sanitizedStep(step)) px")
         }
     }
 }

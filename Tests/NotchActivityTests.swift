@@ -7,6 +7,7 @@ import SwiftUI
 
 enum NotchActivityTests {
     static func run(_ suite: TestSuite) {
+        NotchConvertActivityTests.run(suite)
         timerContracts(suite)
         alertContracts(suite)
         lowBatteryContracts(suite)
@@ -1100,5 +1101,23 @@ enum NotchActivityTests {
                 }
             }
         }
+    }
+}
+
+enum NotchConvertActivityTests {
+    static func run(_ suite: TestSuite) {
+        suite.expect(NotchConvertSupport.overall([]) == nil, "no jobs give no progress")
+        suite.expect(NotchConvertSupport.overall([(false, 0.5)]) == 0.5, "one job reads as itself")
+        suite.expect(NotchConvertSupport.overall([(true, 0), (false, 0.5), (false, 0)]) == 0.5,
+                     "a finished job counts whole in the batch")
+        suite.expect(NotchConvertSupport.overall([(false, 2), (false, -1)]) == 0.5, "readings are kept between 0 and 1")
+        let order = NotchSupport.compactActivities(timer: true, downloads: true, convert: true, agents: true,
+                                                   calendar: false, music: true)
+        suite.expect(order == [.timer, .convert, .downloads, .agents, .music],
+                     "a conversion comes after a timer and before a download")
+        suite.expect(NotchSupport.compactActivities(timer: false, downloads: false, agents: false, calendar: false,
+                                                    music: false).isEmpty, "no conversion, no strip")
+        suite.expect(NotchCompactActivity.convert.module == .files && NotchCompactActivity.convert.symbol == NotchConvertSupport.symbol,
+                     "a conversion's strip opens the Files page")
     }
 }

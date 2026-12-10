@@ -58,6 +58,16 @@ struct NotchLyrics: Equatable {
         return dates
     }
 
+    /// Where the player must move for `index` to be the verse being sung, with
+    /// the user's timing adjustment applied and the recording's bounds kept.
+    /// `allowed` is the surface's effective seek permission, which can exceed
+    /// the player's own metadata when the island drives it through automation.
+    func seekPosition(for index: Int, offset: Double, into playback: NotchPlayback,
+                      allowed: Bool? = nil) -> Double? {
+        guard lines.indices.contains(index), offset.isFinite else { return nil }
+        return playback.seekPosition(lines[index].time + offset, allowed: allowed)
+    }
+
     func activeIndex(at position: Double, offset: Double = 0) -> Int? {
         guard position.isFinite, offset.isFinite else { return nil }
         let time = position - offset
@@ -116,14 +126,44 @@ enum NotchLyricsSupport {
     static let maximumBytes = 128 * 1024
     static let maximumLines = 2000
 
+    /// Lyrics on the desktop, switched on and consented to, run the same
+    /// finder as the island's lyrics page, with or without the island. The
+    /// song wallpaper alone shows only the cover and looks nothing up.
+    static func wallpaperActive(in defaults: UserDefaults = .standard) -> Bool {
+        showsLyricsOnDesktop(in: defaults)
+            && defaults.bool(forKey: DefaultsKey.lyricsWallpaperConsentAsked)
+    }
+
+    /// Lyrics on the lock screen: wherever Show lyrics puts them on the desktop,
+    /// whether or not the song wallpaper is on, unless the lock screen switch is off.
+    static func showsOnLockScreen(in defaults: UserDefaults = .standard) -> Bool {
+        wallpaperActive(in: defaults) && defaults.bool(forKey: DefaultsKey.lyricsLockScreenEnabled)
+    }
+
+    /// The desktop follows Spotify alone: video, a browser or any other player
+    /// reporting what it plays leaves the wallpaper as it is.
+    static let desktopPlayer = "com.spotify.client"
+
+    static func drivesDesktop(bundleIdentifier: String?) -> Bool {
+        bundleIdentifier == desktopPlayer
+    }
+
+    /// "Show lyrics" on the desktop. Until it is set it follows the song
+    /// wallpaper's switch, which used to bring the lyrics along.
+    static func showsLyricsOnDesktop(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: DefaultsKey.lyricsOnWallpaper) as? Bool
+            ?? defaults.bool(forKey: DefaultsKey.lyricsWallpaperEnabled)
+    }
+
     static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
-        NotchSupport.isEnabled(in: defaults) && AppFeature.notchLyrics.isAvailable(in: defaults)
-            && defaults.bool(forKey: DefaultsKey.notchLyricsEnabled)
-            && NotchSupport.modules(in: defaults).contains(.music)
+        wallpaperActive(in: defaults)
+            || (NotchSupport.isEnabled(in: defaults) && AppFeature.notchLyrics.isAvailable(in: defaults)
+                && defaults.bool(forKey: DefaultsKey.notchLyricsEnabled)
+                && NotchSupport.modules(in: defaults).contains(.music))
     }
 
     static func onlineEnabled(in defaults: UserDefaults = .standard) -> Bool {
-        isEnabled(in: defaults) && defaults.bool(forKey: DefaultsKey.notchLyricsOnline)
+        isEnabled(in: defaults) && (wallpaperActive(in: defaults) || defaults.bool(forKey: DefaultsKey.notchLyricsOnline))
     }
 
     static func lookupURL(for track: NotchMusicIdentity) -> URL? {

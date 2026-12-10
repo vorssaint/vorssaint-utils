@@ -36,7 +36,8 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
     case bottomLeftSixth, bottomCenterSixth, bottomRightSixth
     case topLeft, topRight, bottomLeft, bottomRight
     case maximize, marginMaximize, fullScreen, center
-    case previousDisplay, nextDisplay, restore
+    case previousDisplay, nextDisplay, decreaseSize, increaseSize, restore
+    case nudgeLeft, nudgeRight, nudgeUp, nudgeDown
 
     var id: String { rawValue }
 
@@ -50,7 +51,8 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth,
         .topLeft, .topRight, .bottomLeft, .bottomRight,
         .maximize, .marginMaximize, .fullScreen, .center, .restore,
-        .previousDisplay, .nextDisplay,
+        .previousDisplay, .nextDisplay, .decreaseSize, .increaseSize,
+        .nudgeLeft, .nudgeRight, .nudgeUp, .nudgeDown,
     ]
 
     var supportsShortcut: Bool {
@@ -59,7 +61,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
 
     var targetCapability: WindowLayoutTargetCapability {
         switch self {
-        case .center, .restore:
+        case .center, .restore, .nudgeLeft, .nudgeRight, .nudgeUp, .nudgeDown:
             return .position
         case .fullScreen:
             return .fullScreen
@@ -113,6 +115,12 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .leftMiddleQuarter: return 68
         case .rightMiddleQuarter: return 69
         case .rightQuarter: return 70
+        case .nudgeLeft: return 71
+        case .nudgeRight: return 72
+        case .nudgeUp: return 73
+        case .nudgeDown: return 74
+        case .decreaseSize: return 75
+        case .increaseSize: return 76
         }
     }
 
@@ -158,12 +166,18 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .rightQuarter: return DefaultsKey.windowLayoutShortcutRightQuarter
         case .previousDisplay: return DefaultsKey.windowLayoutShortcutPreviousDisplay
         case .nextDisplay: return DefaultsKey.windowLayoutShortcutNextDisplay
+        case .decreaseSize: return DefaultsKey.windowLayoutShortcutDecreaseSize
+        case .increaseSize: return DefaultsKey.windowLayoutShortcutIncreaseSize
         case .topLeftSixth: return DefaultsKey.windowLayoutShortcutTopLeftSixth
         case .topCenterSixth: return DefaultsKey.windowLayoutShortcutTopCenterSixth
         case .topRightSixth: return DefaultsKey.windowLayoutShortcutTopRightSixth
         case .bottomLeftSixth: return DefaultsKey.windowLayoutShortcutBottomLeftSixth
         case .bottomCenterSixth: return DefaultsKey.windowLayoutShortcutBottomCenterSixth
         case .bottomRightSixth: return DefaultsKey.windowLayoutShortcutBottomRightSixth
+        case .nudgeLeft: return DefaultsKey.windowLayoutShortcutNudgeLeft
+        case .nudgeRight: return DefaultsKey.windowLayoutShortcutNudgeRight
+        case .nudgeUp: return DefaultsKey.windowLayoutShortcutNudgeUp
+        case .nudgeDown: return DefaultsKey.windowLayoutShortcutNudgeDown
         }
     }
 
@@ -189,12 +203,15 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .leftTwoThirds: return .windowLayoutLeftTwoThirdsDefault
         case .rightTwoThirds: return .windowLayoutRightTwoThirdsDefault
         case .nextDisplay: return .windowLayoutNextDisplayDefault
+        case .decreaseSize: return .windowLayoutDecreaseSizeDefault
+        case .increaseSize: return .windowLayoutIncreaseSizeDefault
         case .topLeftSixth, .topCenterSixth, .topRightSixth,
                 .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth,
                 .topThird, .middleThird, .bottomThird, .topTwoThirds, .bottomTwoThirds,
                 .topQuarter, .upperMiddleQuarter, .lowerMiddleQuarter, .bottomQuarter,
                 .leftQuarter, .leftMiddleQuarter, .rightMiddleQuarter, .rightQuarter,
-                .marginMaximize, .fullScreen, .previousDisplay, .centerHalf, .centerTwoThirds:
+                .marginMaximize, .fullScreen, .previousDisplay, .centerHalf, .centerTwoThirds,
+                .nudgeLeft, .nudgeRight, .nudgeUp, .nudgeDown:
             // New actions must never claim a system-wide combination unasked.
             return nil
         }
@@ -236,7 +253,8 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         actions.map(\.rawValue).sorted().joined(separator: ",")
     }
 
-    func title(_ text: WindowLayoutFeatureStrings) -> String {
+    /// Nudge titles carry the distance, so every list shows how far they move.
+    func title(_ text: WindowLayoutFeatureStrings, nudgeStep: Int = WindowLayoutNudge.step) -> String {
         switch self {
         case .leftHalf: return text.leftHalf
         case .rightHalf: return text.rightHalf
@@ -279,6 +297,12 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .bottomRightSixth: return text.bottomRightSixth
         case .previousDisplay: return text.previousDisplay
         case .nextDisplay: return text.nextDisplay
+        case .nudgeLeft: return String(format: text.nudgeLeft, nudgeStep)
+        case .nudgeRight: return String(format: text.nudgeRight, nudgeStep)
+        case .nudgeUp: return String(format: text.nudgeUp, nudgeStep)
+        case .nudgeDown: return String(format: text.nudgeDown, nudgeStep)
+        case .decreaseSize: return text.decreaseSize
+        case .increaseSize: return text.increaseSize
         }
     }
 
@@ -320,7 +344,13 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .center: return "scope"
         case .previousDisplay: return "arrow.left.to.line"
         case .nextDisplay: return "arrow.right.to.line"
+        case .decreaseSize: return "minus.square"
+        case .increaseSize: return "plus.square"
         case .restore: return "arrow.uturn.backward"
+        case .nudgeLeft: return "arrow.left.square"
+        case .nudgeRight: return "arrow.right.square"
+        case .nudgeUp: return "arrow.up.square"
+        case .nudgeDown: return "arrow.down.square"
         }
     }
 }
@@ -334,8 +364,45 @@ enum WindowLayoutGaps {
         CGFloat(UserDefaults.standard.integer(forKey: DefaultsKey.windowLayoutWindowGap))
     }
 
+    /// Stored by an edge override that follows the single screen gap.
+    static let sameAsScreenGap = -1
+
     static var screenGap: CGFloat {
         CGFloat(UserDefaults.standard.integer(forKey: DefaultsKey.windowLayoutScreenGap))
+    }
+
+    /// The screen gap per edge: each override that is set wins over the single
+    /// screen gap, every other edge keeps following it.
+    static var screenInsets: ScreenGapInsets { screenInsets(in: .standard) }
+
+    static func screenInsets(in defaults: UserDefaults) -> ScreenGapInsets {
+        func override(_ key: String) -> Int? {
+            let value = defaults.integer(forKey: key)
+            return value < 0 ? nil : value
+        }
+        return ScreenGapInsets(all: defaults.integer(forKey: DefaultsKey.windowLayoutScreenGap),
+                               top: override(DefaultsKey.windowLayoutScreenGapTop),
+                               bottom: override(DefaultsKey.windowLayoutScreenGapBottom),
+                               left: override(DefaultsKey.windowLayoutScreenGapLeft),
+                               right: override(DefaultsKey.windowLayoutScreenGapRight))
+    }
+}
+
+/// How far a snapped window stays from each edge of the visible frame.
+struct ScreenGapInsets: Equatable {
+    var top: CGFloat
+    var bottom: CGFloat
+    var left: CGFloat
+    var right: CGFloat
+
+    static let zero = ScreenGapInsets(all: 0)
+
+    /// `all` for every edge that has no override (nil follows `all`).
+    init(all: Int, top: Int? = nil, bottom: Int? = nil, left: Int? = nil, right: Int? = nil) {
+        self.top = CGFloat(max(0, top ?? all))
+        self.bottom = CGFloat(max(0, bottom ?? all))
+        self.left = CGFloat(max(0, left ?? all))
+        self.right = CGFloat(max(0, right ?? all))
     }
 }
 
@@ -343,8 +410,73 @@ enum WindowLayoutMargin {
     static let defaultPercent = 5.0
     static let percentRange = 0.0...25.0
 
+    /// Margin maximize's inset on each edge, as a percentage of the visible
+    /// frame's width (left, right) or height (top, bottom).
+    struct Edges: Equatable {
+        var top, bottom, left, right: Double
+
+        static func uniform(_ percent: Double) -> Edges {
+            Edges(top: percent, bottom: percent, left: percent, right: percent)
+        }
+    }
+
+    static var edges: Edges {
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: DefaultsKey.windowLayoutMarginUniform) as? Bool ?? true {
+            return .uniform(stored(DefaultsKey.windowLayoutMarginPercent))
+        }
+        return Edges(top: stored(DefaultsKey.windowLayoutMarginTopPercent),
+                     bottom: stored(DefaultsKey.windowLayoutMarginBottomPercent),
+                     left: stored(DefaultsKey.windowLayoutMarginLeftPercent),
+                     right: stored(DefaultsKey.windowLayoutMarginRightPercent))
+    }
+
+    private static func stored(_ key: String) -> Double {
+        sanitizedPercent(UserDefaults.standard.object(forKey: key) as? Double ?? defaultPercent)
+    }
+
+    static func sanitizedPercent(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultPercent }
+        return min(max(value, percentRange.lowerBound), percentRange.upperBound)
+    }
+}
+
+/// How far one nudge moves the active window, in points.
+enum WindowLayoutNudge {
+    static let defaultStep = 10
+    static let stepRange = 1...100
+
+    static var step: Int {
+        sanitizedStep(UserDefaults.standard.object(forKey: DefaultsKey.windowLayoutNudgeStep) as? Int
+            ?? defaultStep)
+    }
+
+    static func sanitizedStep(_ value: Int) -> Int {
+        min(max(value, stepRange.lowerBound), stepRange.upperBound)
+    }
+}
+
+extension WindowLayoutAction {
+    /// The move a nudge makes in Accessibility coordinates (y grows downward),
+    /// or nil for every action that places the window instead.
+    func nudgeOffset(step: Int) -> CGVector? {
+        let step = CGFloat(step)
+        switch self {
+        case .nudgeLeft: return CGVector(dx: -step, dy: 0)
+        case .nudgeRight: return CGVector(dx: step, dy: 0)
+        case .nudgeUp: return CGVector(dx: 0, dy: -step)
+        case .nudgeDown: return CGVector(dx: 0, dy: step)
+        default: return nil
+        }
+    }
+}
+
+enum WindowLayoutResizeStep {
+    static let defaultPercent = 5.0
+    static let percentRange = 1.0...10.0
+
     static var percent: Double {
-        sanitizedPercent(UserDefaults.standard.object(forKey: DefaultsKey.windowLayoutMarginPercent) as? Double
+        sanitizedPercent(UserDefaults.standard.object(forKey: DefaultsKey.windowLayoutResizeStepPercent) as? Double
             ?? defaultPercent)
     }
 
@@ -537,32 +669,45 @@ enum WindowLayoutGeometry {
                      current: CGRect,
                      visibleFrame: CGRect,
                      windowGap: CGFloat = 0,
-                     screenGap: CGFloat = 0,
-                     marginPercent: Double = WindowLayoutMargin.defaultPercent) -> CGRect {
+                     screenInsets: ScreenGapInsets = .zero,
+                     margin: WindowLayoutMargin.Edges = .uniform(WindowLayoutMargin.defaultPercent),
+                     resizeStepPercent: Double = WindowLayoutResizeStep.defaultPercent) -> CGRect {
         // Only placements that tile against the screen edge take the screen
         // gap. The exempt actions keep their own geometry: margin maximize's
         // percentage margin, center's size clamp, and the pass-through
         // actions that return the current frame.
         let frame: CGRect
         switch action {
-        case .marginMaximize, .center, .restore, .previousDisplay, .nextDisplay, .fullScreen:
+        case .marginMaximize, .center, .restore, .previousDisplay, .nextDisplay, .fullScreen,
+                .nudgeLeft, .nudgeRight, .nudgeUp, .nudgeDown, .decreaseSize, .increaseSize:
             frame = visibleFrame
         default:
-            frame = screenGapFrame(visibleFrame, screenGap: screenGap)
+            frame = screenGapFrame(visibleFrame, insets: screenInsets)
         }
         let rect = ungappedRect(for: action, current: current, visibleFrame: frame,
-                               marginPercent: marginPercent)
+                               margin: margin,
+                               resizeStepPercent: resizeStepPercent)
         return windowGapped(rect, for: action, in: frame, windowGap: windowGap)
     }
 
-    /// The visible frame pulled in by the screen gap on every side. The inset
-    /// keeps at least 80pt of layout space per axis, so an oversized gap on a
-    /// small display degrades instead of inverting the frame.
-    static func screenGapFrame(_ visibleFrame: CGRect, screenGap: CGFloat) -> CGRect {
-        guard screenGap > 0 else { return visibleFrame }
-        let dx = min(screenGap, max(0, (visibleFrame.width - 80) / 2))
-        let dy = min(screenGap, max(0, (visibleFrame.height - 80) / 2))
-        return visibleFrame.insetBy(dx: dx, dy: dy)
+    /// The visible frame pulled in by the screen gap on each side. The insets
+    /// keep at least 80pt of layout space per axis, so an oversized gap on a
+    /// small display degrades instead of inverting the frame; when an axis
+    /// has to give, both of its sides shrink in proportion.
+    static func screenGapFrame(_ visibleFrame: CGRect, insets: ScreenGapInsets) -> CGRect {
+        func fitted(_ first: CGFloat, _ second: CGFloat, length: CGFloat) -> (CGFloat, CGFloat) {
+            let room = max(0, length - 80)
+            let total = first + second
+            guard total > room else { return (first, second) }
+            let scale = room / total
+            return (first * scale, second * scale)
+        }
+        let (left, right) = fitted(insets.left, insets.right, length: visibleFrame.width)
+        let (bottom, top) = fitted(insets.bottom, insets.top, length: visibleFrame.height)
+        return CGRect(x: visibleFrame.minX + left,
+                      y: visibleFrame.minY + bottom,
+                      width: visibleFrame.width - left - right,
+                      height: visibleFrame.height - top - bottom)
     }
 
     /// Shaves half the window gap off every edge a placement shares with a
@@ -578,7 +723,8 @@ enum WindowLayoutGeometry {
         guard windowGap > 0 else { return rect }
         switch action {
         case .maximize, .marginMaximize, .fullScreen, .center, .restore,
-                .previousDisplay, .nextDisplay:
+                .previousDisplay, .nextDisplay, .nudgeLeft, .nudgeRight, .nudgeUp, .nudgeDown,
+                .decreaseSize, .increaseSize:
             return rect
         default:
             break
@@ -607,7 +753,8 @@ enum WindowLayoutGeometry {
     private static func ungappedRect(for action: WindowLayoutAction,
                                      current: CGRect,
                                      visibleFrame: CGRect,
-                                     marginPercent: Double) -> CGRect {
+                                     margin: WindowLayoutMargin.Edges,
+                                     resizeStepPercent: Double) -> CGRect {
         let halfWidth = visibleFrame.width / 2
         let halfHeight = visibleFrame.height / 2
         let thirdWidth = visibleFrame.width / 3
@@ -722,9 +869,18 @@ enum WindowLayoutGeometry {
         case .maximize:
             return visibleFrame.integral
         case .marginMaximize:
-            let fraction = CGFloat(WindowLayoutMargin.sanitizedPercent(marginPercent) / 100)
-            return visibleFrame.insetBy(dx: visibleFrame.width * fraction,
-                                        dy: visibleFrame.height * fraction).integral
+            // AppKit coordinates: the bottom edge is minY.
+            func inset(_ percent: Double, of length: CGFloat) -> CGFloat {
+                length * CGFloat(WindowLayoutMargin.sanitizedPercent(percent) / 100)
+            }
+            let left = inset(margin.left, of: visibleFrame.width)
+            let right = inset(margin.right, of: visibleFrame.width)
+            let top = inset(margin.top, of: visibleFrame.height)
+            let bottom = inset(margin.bottom, of: visibleFrame.height)
+            return CGRect(x: visibleFrame.minX + left,
+                          y: visibleFrame.minY + bottom,
+                          width: visibleFrame.width - left - right,
+                          height: visibleFrame.height - top - bottom).integral
         case .center:
             let width = min(current.width, visibleFrame.width)
             let height = min(current.height, visibleFrame.height)
@@ -734,12 +890,54 @@ enum WindowLayoutGeometry {
                           height: height).integral
         case .previousDisplay, .nextDisplay:
             return current.integral
-        case .restore:
+        case .restore, .nudgeLeft, .nudgeRight, .nudgeUp, .nudgeDown:
+            return current.integral
+        case .decreaseSize:
+            return resizedRect(current: current, visibleFrame: visibleFrame,
+                               increasing: false, stepPercent: resizeStepPercent)
+        case .increaseSize:
+            return resizedRect(current: current, visibleFrame: visibleFrame,
+                               increasing: true, stepPercent: resizeStepPercent)
             return current.integral
         case .fullScreen:
             // Handled by the system, not by a frame.
             return current.integral
         }
+    }
+
+    /// Adjusts both dimensions in small, display-relative steps while keeping
+    /// the current center. Window sizes stay above the minimum the layout
+    /// engine accepts and growth stops at the usable display bounds.
+    static func resizedRect(current: CGRect,
+                            visibleFrame: CGRect,
+                            increasing: Bool,
+                            stepPercent: Double = WindowLayoutResizeStep.defaultPercent) -> CGRect {
+        guard visibleFrame.width > 0, visibleFrame.height > 0 else { return current.integral }
+        let minimumWidth = min(81, visibleFrame.width)
+        let minimumHeight = min(81, visibleFrame.height)
+        let fraction = CGFloat(WindowLayoutResizeStep.sanitizedPercent(stepPercent) / 100)
+        let widthStep = max(1, visibleFrame.width * fraction)
+        let heightStep = max(1, visibleFrame.height * fraction)
+
+        func adjusted(_ dimension: CGFloat,
+                      step: CGFloat,
+                      minimum: CGFloat,
+                      maximum: CGFloat) -> CGFloat {
+            if increasing {
+                guard dimension < maximum else { return dimension }
+                return min(maximum, max(minimum, dimension + step))
+            }
+            return max(minimum, dimension - step)
+        }
+
+        let width = adjusted(current.width, step: widthStep,
+                             minimum: minimumWidth, maximum: visibleFrame.width)
+        let height = adjusted(current.height, step: heightStep,
+                              minimum: minimumHeight, maximum: visibleFrame.height)
+        return CGRect(x: current.midX - width / 2,
+                      y: current.midY - height / 2,
+                      width: width,
+                      height: height).integral
     }
 
     static func anchoredRect(for action: WindowLayoutAction,
@@ -748,7 +946,7 @@ enum WindowLayoutGeometry {
                              visibleFrame: CGRect) -> CGRect {
         guard action != .maximize, action != .restore,
               action != .previousDisplay, action != .nextDisplay,
-              action != .fullScreen else { return targetRect.integral }
+              action != .fullScreen, action.nudgeOffset(step: 1) == nil else { return targetRect.integral }
 
         let size = CGSize(width: max(1, actualSize.width),
                           height: max(1, actualSize.height))
@@ -809,10 +1007,11 @@ enum WindowLayoutGeometry {
         case .bottomRight:
             origin.x = targetRect.maxX - size.width
             origin.y = targetRect.minY
-        case .marginMaximize, .center:
+        case .marginMaximize, .center, .decreaseSize, .increaseSize:
             origin.x = targetRect.midX - size.width / 2
             origin.y = targetRect.midY - size.height / 2
-        case .maximize, .previousDisplay, .nextDisplay, .restore, .fullScreen:
+        case .maximize, .previousDisplay, .nextDisplay, .restore, .fullScreen,
+                .nudgeLeft, .nudgeRight, .nudgeUp, .nudgeDown:
             break
         }
 
@@ -832,7 +1031,8 @@ enum WindowLayoutGeometry {
     static func accepts(actualRect: CGRect,
                         targetRect: CGRect,
                         action: WindowLayoutAction,
-                        anchorTolerance: CGFloat) -> Bool {
+                        anchorTolerance: CGFloat,
+                        originalRect: CGRect? = nil) -> Bool {
         guard actualRect.width > 80, actualRect.height > 80 else { return false }
         let intersection = actualRect.intersection(targetRect)
         let overlap = area(intersection) / max(1, area(targetRect))
@@ -927,8 +1127,30 @@ enum WindowLayoutGeometry {
                 && abs(actualRect.midY - targetRect.midY) <= anchorTolerance
         case .previousDisplay, .nextDisplay:
             return overlap > 0.72
-        case .restore:
+        case .restore, .nudgeLeft, .nudgeRight, .nudgeUp, .nudgeDown:
             return false
+        case .decreaseSize:
+            guard let originalRect else { return false }
+            let centered = abs(actualRect.midX - targetRect.midX) <= anchorTolerance
+                && abs(actualRect.midY - targetRect.midY) <= anchorTolerance
+            let withinRequestedBounds = actualRect.width >= targetRect.width - anchorTolerance
+                && actualRect.height >= targetRect.height - anchorTolerance
+                && actualRect.width <= originalRect.width + anchorTolerance
+                && actualRect.height <= originalRect.height + anchorTolerance
+            let shrank = actualRect.width < originalRect.width - anchorTolerance
+                || actualRect.height < originalRect.height - anchorTolerance
+            return centered && withinRequestedBounds && shrank
+        case .increaseSize:
+            guard let originalRect else { return false }
+            let centered = abs(actualRect.midX - targetRect.midX) <= anchorTolerance
+                && abs(actualRect.midY - targetRect.midY) <= anchorTolerance
+            let withinRequestedBounds = actualRect.width <= targetRect.width + anchorTolerance
+                && actualRect.height <= targetRect.height + anchorTolerance
+                && actualRect.width >= originalRect.width - anchorTolerance
+                && actualRect.height >= originalRect.height - anchorTolerance
+            let grew = actualRect.width > originalRect.width + anchorTolerance
+                || actualRect.height > originalRect.height + anchorTolerance
+            return centered && withinRequestedBounds && grew
         case .fullScreen:
             return false
         }

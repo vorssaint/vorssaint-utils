@@ -252,6 +252,15 @@ final class FeatureRuntime: ObservableObject {
     /// permission it depends on) changes. Most on-demand tools have no binding;
     /// Media only binds so uninstalling it can cancel work already in flight.
     private static let bindings: [AppFeature: () -> Void] = [
+        .menuBarOrganizer: {
+            let organizer = MenuBarOrganizerService.shared
+            organizer.onOpenSettings = {
+                SettingsRouter.shared.request(FeatureSettingsDestination(.general, sectionAnchor: .panelConfiguration))
+                (NSApp.delegate as? AppDelegate)?.openSettingsWindow()
+            }
+            organizer.syncWithPreferences()
+            (NSApp.delegate as? AppDelegate)?.installMainMenu()
+        },
         .switcher: {
             WindowUseTracker.shared.syncWithFeatures()
             AppSwitcher.shared.syncWithPreferences()
@@ -277,7 +286,9 @@ final class FeatureRuntime: ObservableObject {
         .mouseNavigation: { MouseNavigationService.shared.syncWithPreferences() },
         .mouseButtonShortcuts: { MouseButtonShortcutService.shared.syncWithPreferences() },
         .middleClick: { MiddleClickService.shared.syncWithPreferences() },
+        .trackpadEdgeSliders: { MiddleClickService.shared.syncWithPreferences() },
         .mouseClickDebounce: { MouseClickDebounceService.shared.syncWithPreferences() },
+        .selectionBar: { SelectionBarService.shared.syncWithPreferences() },
         .keyboardDebounce: { KeyboardDebounceService.shared.syncWithPreferences() },
         .quitWindowProtection: { QuitProtectionService.shared.syncWithPreferences() },
         .superKey: { SuperKeyService.shared.syncWithPreferences() },
@@ -336,6 +347,7 @@ final class FeatureRuntime: ObservableObject {
         .brightness: { BrightnessService.shared.syncWithPreferences() },
         .extraBrightness: { ExtraBrightnessService.shared.syncWithPreferences() },
         .bluetoothSleep: { BluetoothSleepService.shared.syncWithPreferences() },
+        .bluetoothMenu: { BluetoothMenuController.shared.syncWithPreferences() },
         .quickLauncher: { QuickLauncherService.shared.syncWithPreferences() },
         .colorPicker: {
             ScreenCaptureService.shared.syncWithPreferences()
@@ -355,6 +367,10 @@ final class FeatureRuntime: ObservableObject {
             RecentCaptureService.shared.syncWithPreferences()
         },
         .cameraPreview: { CameraPreviewService.shared.syncWithPreferences() },
+        .dictation: {
+            DictationService.shared.syncWithPreferences()
+            if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
+        },
         .wallpaper: { WallpaperService.shared.syncWithPreferences() },
         .radialMenu: { RadialMenuService.shared.syncWithPreferences() },
         .notch: { NotchService.shared.syncWithPreferences() },
@@ -373,6 +389,8 @@ final class FeatureRuntime: ObservableObject {
             if !NotchLyricsSupport.isEnabled() { NotchLyricsService.shared.stop() }
         },
         .notchQueue: { NotchMusicService.shared.syncQueuePreference() },
+        // Bindings run on the main thread, where the account lives.
+        .notchSpotify: { MainActor.assumeIsolated { NotchSpotifyService.shared.syncWithPreferences() } },
         .notchLiveEqualizer: { NotchAudioLevelService.shared.syncWithPreferences() },
         .notchNotifications: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
@@ -389,6 +407,11 @@ final class FeatureRuntime: ObservableObject {
         .notchAgents: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
             else { AgentUsageService.shared.stop() }
+            ClaudeApprovalService.shared.syncWithPreferences()
+        },
+        .notchHomeAssistant: {
+            HomeAssistantService.current?.syncWithPreferences()
+            if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
         },
         .notchWatch: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
@@ -398,6 +421,7 @@ final class FeatureRuntime: ObservableObject {
         .notchMascot: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
         },
+        .notchAgentApprovals: { ClaudeApprovalService.shared.syncWithPreferences() },
         .scratchpad: { ScratchpadService.shared.syncWithPreferences() },
         .commandBar: { CommandBarService.shared.syncWithPreferences() },
         .cleaner: {
@@ -410,13 +434,18 @@ final class FeatureRuntime: ObservableObject {
             }
         },
         .appUpdates: { AppUpdatesService.shared.syncWithPreferences() },
+        .weather: { MainActor.assumeIsolated { WeatherService.shared.syncWithFeatures() } },
         .uninstaller: { TrashAppWatcher.shared.syncWithPreferences() },
         .monitorCPU: { FeatureRuntime.syncMonitor() },
         .monitorGPU: { FeatureRuntime.syncMonitor() },
         .monitorMemory: { FeatureRuntime.syncMonitor() },
-        .monitorNetwork: { FeatureRuntime.syncMonitor() },
+        .monitorNetwork: {
+            FeatureRuntime.syncMonitor()
+            NetworkUsageRecorder.shared.syncWithFeatures()
+        },
         .monitorDisk: { FeatureRuntime.syncMonitor() },
         .monitorPower: { FeatureRuntime.syncMonitor() },
+        .batteryCare: { BatteryControlService.shared.syncWithPreferences() },
         .fanControl: {
             SystemMonitor.shared.planDidChange()
             let defaults = UserDefaults.standard
@@ -427,6 +456,7 @@ final class FeatureRuntime: ObservableObject {
                 FanControlService.shared.syncWithPreferences()
             }
         },
+        .menuBarHider: { MenuBarHiderService.shared.syncWithPreferences() },
     ]
 
     private static func syncMonitor() {
@@ -445,6 +475,8 @@ extension AppFeature {
     /// or when the feature depends on no hardware at all.
     var hardwareUnsupportedReason: String? {
         switch self {
+        case .batteryCare:
+            return PowerSampler.hasInternalBattery ? nil : BatteryControlStrings.text("noBattery", L10n.shared.language)
         case .fanControl:
             return FanControlHardware.hasControllableFan
                 ? nil : FeatureStrings.fanControl(L10n.shared.language).noFans

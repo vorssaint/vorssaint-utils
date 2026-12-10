@@ -22,10 +22,10 @@ struct QuickTogglesSection: View {
             }
             // Actions here activate other apps (the Finder restarting, System
             // Events, the Trash confirmation), which would dismiss the panel
-            // mid-flow; holding it open keeps a toggle-back one click away.
-            // The status icon and switching tabs still close as always.
-            .onAppear { PanelInteractionState.shared.viewKeepsPopoverOpen = true }
-            .onDisappear { PanelInteractionState.shared.viewKeepsPopoverOpen = false }
+            // mid-flow, so a click in the list holds it a few seconds. Holding it
+            // for as long as the section showed meant the main panel, where the
+            // section lives, never closed on a click away.
+            .simultaneousGesture(TapGesture().onEnded { PanelInteractionState.shared.holdBriefly() })
         }
     }
 }

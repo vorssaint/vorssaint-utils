@@ -1248,6 +1248,13 @@ enum AppManagementFeatureTests {
         suite.expect(CleanerPolicy.developerJunkPaths.contains("/Library/Developer/Xcode/iOS DeviceSupport")
                && CleanerPolicy.developerJunkPaths.contains("/Library/Developer/Xcode/watchOS DeviceSupport"),
                "stale DeviceSupport symbol caches count as developer junk")
+        let home = "/Library/Developer/Xcode/"
+        suite.expect(!CleanerPolicy.precheckDeveloperPath(home + "iOS DeviceSupport", xcodeRunning: false)
+               && !CleanerPolicy.precheckDeveloperPath(home + "tvOS DeviceSupport", xcodeRunning: false)
+               && CleanerPolicy.precheckDeveloperPath(home + "DerivedData", xcodeRunning: false)
+               && !CleanerPolicy.precheckDeveloperPath(home + "DerivedData", xcodeRunning: true)
+               && CleanerPolicy.precheckDeveloperPath(home + "DocumentationCache", xcodeRunning: true),
+               "DeviceSupport is offered unchecked and DerivedData waits while Xcode runs")
         suite.expect(CleanerSupport.looksLikeBundleID("com.vendor.editor")
                && CleanerSupport.looksLikeBundleID("com.foo.Bar-Helper_2")
                && CleanerSupport.looksLikeBundleID("test.editor")
@@ -1405,11 +1412,11 @@ enum AppManagementFeatureTests {
         suite.expect(Defaults.sanitizedMenuBarMemoryStyle("bad") == "percent", "invalid memory style falls back to percent")
         suite.expect(Defaults.sanitizedMenuBarMetricOrder("cpu,gpu,memory,network,battery,power")
                == ["cpu", "gpu", "memory", "network", "battery", "power",
-                   "cpuTemperature", "gpuTemperature", "batteryTime", "batteryTemperature", "peripheralBattery", "diskUsage", "diskActivity", "connectedDevices", "fanSpeed"],
+                   "cpuTemperature", "gpuTemperature", "weather", "batteryTime", "batteryTemperature", "peripheralBattery", "diskUsage", "diskActivity", "connectedDevices", "fanSpeed"],
                "menu bar metric order appends temperature sensors without rewriting existing saved order")
         suite.expect(Defaults.sanitizedMenuBarMetricOrder("temperature,cpu,cpu,bad")
                == ["cpuTemperature", "gpuTemperature", "batteryTemperature",
-                   "cpu", "gpu", "memory", "battery", "batteryTime", "peripheralBattery", "network", "diskUsage", "diskActivity", "connectedDevices", "power", "fanSpeed"],
+                   "cpu", "gpu", "memory", "weather", "battery", "batteryTime", "peripheralBattery", "network", "diskUsage", "diskActivity", "connectedDevices", "power", "fanSpeed"],
                "menu bar metric order migrates the old generic temperature value")
         suite.expect(Defaults.sanitizedBundleIdentifierList([" com.example.One ", "", "com.example.One", "com.example.Two"])
                == ["com.example.One", "com.example.Two"],

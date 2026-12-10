@@ -6,7 +6,9 @@ import ApplicationServices
 import Combine
 
 /// Keeps only notifications received during this unlocked, opted-in session.
-/// Native banners are preserved; no notification databases or message stores are read.
+/// Native banners are preserved. Only when the person turns on "also read the
+/// notification database" are mail and chat notices read from it; no message
+/// store is ever read.
 final class NotchNotificationService: ObservableObject {
     static let shared = NotchNotificationService()
     @Published private var inbox = NotchNotificationInbox()
@@ -27,6 +29,9 @@ final class NotchNotificationService: ObservableObject {
     private var pendingScan: DispatchWorkItem?
     private var pendingNativeRestore: DispatchWorkItem?
     private var generation = UUID()
+    private var databaseTimer: DispatchSourceTimer?
+    /// Last database record seen. Touched on `queue` only.
+    private var lastRecordID: Int64?
     private var reading = false
     private var rescan = false
     private var running = false
@@ -43,7 +48,8 @@ final class NotchNotificationService: ObservableObject {
     private init() {}
 
     func syncWithPreferences() {
-        guard NotchNotificationSupport.isEnabled(), Permissions.shared.accessibility else { stop(); return }
+        syncDatabase()
+        guard NotchNotificationSupport.isEnabled(), Permissions.shared.accessibility else { stopMonitoring(); return }
         running = true
         placeNative()
         if workspaceObservers.isEmpty {
@@ -56,9 +62,59 @@ final class NotchNotificationService: ObservableObject {
         attach()
     }
 
+    /// Follows the system's notification database while the option is on and
+    /// Full Disk Access is allowed. Starts at the newest record, so nothing
+    /// that arrived earlier appears.
+    private func syncDatabase() {
+        guard NotchNotificationSupport.readsDatabase(), Permissions.shared.fullDiskAccess else {
+            stopDatabase()
+            return
+        }
+        guard databaseTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now(), repeating: 2, leeway: .milliseconds(500))
+        timer.setEventHandler { [weak self] in self?.pollDatabase() }
+        databaseTimer = timer
+        timer.resume()
+    }
+
+    private func stopDatabase() {
+        databaseTimer?.cancel()
+        databaseTimer = nil
+        queue.async { [weak self] in self?.lastRecordID = nil }
+    }
+
+    private func pollDatabase() {
+        guard let last = lastRecordID else {
+            lastRecordID = NotchNotificationDatabase.latestID()
+            return
+        }
+        guard let result = NotchNotificationDatabase.read(after: last) else { return }
+        lastRecordID = result.lastID
+        guard !result.records.isEmpty else { return }
+        DispatchQueue.main.async { [weak self] in self?.receive(result.records) }
+    }
+
+    private func receive(_ records: [NotchNotificationDatabase.Record]) {
+        guard databaseTimer != nil else { return }
+        for record in records {
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: record.bundleIdentifier) else { continue }
+            let name = FileManager.default.displayName(atPath: url.path)
+                .replacingOccurrences(of: ".app", with: "")
+            let content = NotchNotificationContent(app: name, title: record.title, subtitle: record.subtitle,
+                                                   body: record.body)
+            let item = NotchSystemNotification(id: UUID(), content: content, received: record.date, canOpen: false)
+            guard inbox.receiveFromDatabase(item) else { continue }
+            sourceApplications[item.id] = record.bundleIdentifier
+            if appIcons[name] == nil { appIcons[name] = NSWorkspace.shared.icon(forFile: url.path) }
+            received.send(item)
+        }
+        trimIcons()
+    }
+
     private func attach() {
         guard running else { return }
-        guard NotchNotificationSupport.isEnabled(), Permissions.shared.accessibility else { stop(); return }
+        guard NotchNotificationSupport.isEnabled(), Permissions.shared.accessibility else { stopMonitoring(); return }
         let nextPID = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui")
             .first?.processIdentifier
         guard nextPID != pid || observer == nil else { return }
@@ -296,11 +352,66 @@ final class NotchNotificationService: ObservableObject {
         }
     }
 
+    /// The message whose reply box is open on the island, if any.
+    @Published private(set) var replyingID: UUID?
+
+    /// Opens the message's own reply box, which keeps it from expiring while the reply is written.
+    func beginReply(_ id: UUID, completion: @escaping (Bool) -> Void) {
+        guard monitoring, items.contains(where: { $0.id == id && $0.canReply }), let reader else { completion(false); return }
+        if let current = replyingID, current != id { cancelReply(current) }
+        let requested = generation
+        queue.async { [weak self] in
+            let opened = reader.beginReply(id)
+            DispatchQueue.main.async {
+                guard let self, self.generation == requested else { completion(false); return }
+                if opened { self.replyingID = id }
+                completion(opened)
+            }
+        }
+    }
+
+    /// Sends the text through the app's own reply. True when it went.
+    func sendReply(_ id: UUID, text: String, completion: @escaping (Bool) -> Void) {
+        guard let reader, replyingID == id else { completion(false); return }
+        queue.async { [weak self] in
+            let sent = reader.sendReply(id, text: text)
+            DispatchQueue.main.async {
+                if sent { self?.replyingID = nil }
+                completion(sent)
+                self?.scheduleScan()
+            }
+        }
+    }
+
+    /// Opens the message's app in Notifications settings, where its alerts can be made Persistent:
+    /// a persistent alert stays in reach, so it can be answered from the island later.
+    func openAlertSettings(_ id: UUID) {
+        let app = sourceApplications[id].map { "?id=\($0)" } ?? ""
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension\(app)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func cancelReply(_ id: UUID) {
+        guard replyingID == id else { return }
+        replyingID = nil
+        guard let reader else { return }
+        queue.async { reader.cancelReply(id) }
+    }
+
     func canOpen(_ item: NotchSystemNotification) -> Bool {
         item.canOpen || sourceApplications[item.id] != nil
     }
 
     func open(_ id: UUID, completion: @escaping (NotchNotificationReader.ActionResult) -> Void) {
+        if !monitoring || reader == nil, openingID == nil, items.contains(where: { $0.id == id }),
+           let identifier = sourceApplications[id],
+           let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { app, _ in
+                DispatchQueue.main.async { completion(app == nil ? .unavailable : .openedApplication) }
+            }
+            return
+        }
         guard openingID == nil, monitoring, NotchNotificationSupport.isEnabled(),
               items.contains(where: { $0.id == id }), let reader else { completion(.unavailable); return }
         openingID = id
@@ -353,10 +464,16 @@ final class NotchNotificationService: ObservableObject {
         appIcons.removeAll()
         sourceApplications.removeAll()
         unavailableID = nil
-        inbox = NotchNotificationInbox()
+        if databaseTimer == nil { inbox = NotchNotificationInbox() }
     }
 
     func stop() {
+        stopDatabase()
+        stopMonitoring()
+    }
+
+    /// Ends the banner reader. The database watcher has its own switches.
+    private func stopMonitoring() {
         running = false
         detach()
         workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)

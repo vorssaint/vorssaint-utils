@@ -14,6 +14,9 @@ final class StatusItemController {
     /// The rect is the clicked reading's span in the button, or the whole
     /// button for a separate metric item, so the panel opens under it.
     var onMetricClick: ((MenuBarMetric, NSStatusBarButton, NSRect) -> Void)?
+    /// Weather is not a metric detail page: its block opens the Weather panel
+    /// section instead of a System Monitor breakdown.
+    var onWeatherClick: ((NSStatusBarButton) -> Void)?
     var onClipboardPreviewClick: (() -> Void)?
 
     private(set) var statusItem: NSStatusItem!
@@ -29,6 +32,9 @@ final class StatusItemController {
     private var combinedMetricHitRuns: [CombinedMetricHitRun] = []
     private var cancellables = Set<AnyCancellable>()
     private var titleTimer: Timer?
+    private var iconAnimationTimer: Timer?
+    private var iconAnimationFrames: [NSImage] = []
+    private var screensSleeping = false
     private var defaultsObserver: NSObjectProtocol?
     /// Last combination applied by updateIconAppearance, so refresh ticks
     /// don't re-render an unchanged icon every 2 seconds.
@@ -62,6 +68,10 @@ final class StatusItemController {
     /// so bind() only touches it once the feature is actually available,
     /// rather than for every launch regardless of whether anyone uses it.
     private var clipboardBindingsInstalled = false
+    /// Same rule for Weather: merely reading WeatherService.shared builds the
+    /// service, its cache file and its polling timer, so the bindings wait
+    /// for the feature to be installed.
+    private var weatherBindingsInstalled = false
     private static let mainAutosaveName = "VorssaintMenuBarItem"
     private static let metricAutosavePrefix = "VorssaintMetric"
     private static let clipboardPreviewAutosaveName = "VorssaintClipboardPreview"
@@ -239,6 +249,23 @@ final class StatusItemController {
             }
             .store(in: &cancellables)
 
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.updateIconAppearance() }
+            .store(in: &cancellables)
+
+        Publishers.Merge(
+            workspace.publisher(for: NSWorkspace.screensDidSleepNotification).map { _ in true },
+            workspace.publisher(for: NSWorkspace.screensDidWakeNotification).map { _ in false }
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] sleeping in
+            self?.screensSleeping = sleeping
+            self?.updateIconAppearance()
+        }
+        .store(in: &cancellables)
+
         NotificationCenter.default.publisher(for: NotchService.fullscreenVisibilityDidChange)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] notification in
@@ -250,6 +277,7 @@ final class StatusItemController {
             .store(in: &cancellables)
 
         bindClipboardPreviewIfAvailable()
+        bindWeatherReadingsIfAvailable()
 
         defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
                                                                   object: nil,
@@ -274,6 +302,7 @@ final class StatusItemController {
             self.refresh()
             self.bindClipboardPreviewIfAvailable()
             self.syncClipboardPreviewItem()
+            self.bindWeatherReadingsIfAvailable()
         }
     }
 
@@ -298,11 +327,52 @@ final class StatusItemController {
             .store(in: &cancellables)
     }
 
+    /// Weather changes arrive from its own service rather than SystemMonitor.
+    /// Only a visible menu bar block forces a refresh; a hidden one must not
+    /// redraw the status item every fetch. Like the clipboard preview, the
+    /// service is not touched at all until the feature is installed.
+    private func bindWeatherReadingsIfAvailable() {
+        guard !weatherBindingsInstalled, AppFeature.weather.isAvailable else { return }
+        weatherBindingsInstalled = true
+        MainActor.assumeIsolated {
+            let service = WeatherService.shared
+            service.$snapshot
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard UserDefaults.standard.bool(forKey: DefaultsKey.menuBarWeather) else { return }
+                    self?.refresh()
+                }
+                .store(in: &cancellables)
+            service.$preferences
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard UserDefaults.standard.bool(forKey: DefaultsKey.menuBarWeather) else { return }
+                    self?.refresh()
+                }
+                .store(in: &cancellables)
+        }
+    }
+
+    /// The reading the menu bar block draws, or nil while the option is off,
+    /// the feature is uninstalled, or no forecast exists yet. `nil` makes the
+    /// renderer omit the block instead of leaving a blank gap.
+    private var weatherReading: WeatherMenuBarReading? {
+        guard AppFeature.weather.isAvailable,
+              UserDefaults.standard.bool(forKey: DefaultsKey.menuBarWeather)
+        else { return nil }
+        return MainActor.assumeIsolated {
+            let service = WeatherService.shared
+            guard let snapshot = service.snapshot else { return nil }
+            return WeatherMenuBarReading(snapshot: snapshot, preferences: service.preferences)
+        }
+    }
+
     deinit {
         // The controller lives for the whole process today, but tear down cleanly
         // so a future "recreate the status item" path can't leak a firing timer or
         // a block observer that outlives this instance.
         titleTimer?.invalidate()
+        iconAnimationTimer?.invalidate()
         if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) }
         for item in metricStatusItems.values {
             NSStatusBar.system.removeStatusItem(item)
@@ -312,13 +382,13 @@ final class StatusItemController {
         }
     }
 
-    /// Keeps the background sampler in step with the menu bar settings: it runs
-    /// continuously only while at least one metric is pinned to the menu bar.
+    /// Keeps sampling for pinned metrics and for a running menu bar animation.
     private func syncMonitorMode() {
         let defaults = UserDefaults.standard
         let interval = Defaults.sanitizedMonitorInterval(defaults.integer(forKey: DefaultsKey.monitorInterval))
         SystemMonitor.shared.setInterval(seconds: interval)
-        SystemMonitor.shared.setMenuBarActive(MenuBarMetric.anyEnabled(in: defaults))
+        SystemMonitor.shared.setMenuBarActive(MenuBarMetric.anyEnabled(in: defaults),
+                                              animatesIcon: !iconAnimationFrames.isEmpty)
     }
 
     private func syncTitleTimer(keepAwakeActive: Bool,
@@ -422,18 +492,33 @@ final class StatusItemController {
                 mustShowForSignal: signal || keepAwakeSignal)
         mainItemHiddenByChoice = mainItemHidden
         let keepAwakeActive = KeepAwakeManager.shared.isActive
+        let style = KeepAwakeActiveIcon.current
+        let tint = KeepAwakeIconTint.current
+        let animation = keepAwakeActive ? style.animation : MenuBarIconAnimation.current
+        // Every frame redraws the whole item, so Low Power Mode keeps the icon still too.
+        let animates = animation != nil && !screensSleeping && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            && !ProcessInfo.processInfo.isLowPowerModeEnabled
 
         // refresh() runs on every monitor tick and lands here; re-rendering
         // the same image every 2 seconds would be wasted composition, so the
         // image is only touched when some ingredient actually changed.
         let stateKey = [String(hidden), String(mainItemHidden), String(updateAvailable),
-                        String(keepAwakeActive), KeepAwakeIconTint.current.rawValue,
-                        KeepAwakeActiveIcon.current.rawValue, BlackHoleGlyph.chosenSymbolName,
-                        String(micBadgeActive)].joined(separator: "|")
+                        String(keepAwakeActive), tint.rawValue, style.rawValue,
+                        BlackHoleGlyph.chosenSymbolName, String(micBadgeActive),
+                        animation?.rawValue ?? "", String(animates)].joined(separator: "|")
         guard stateKey != lastIconStateKey else { return }
         lastIconStateKey = stateKey
 
         statusItem.isVisible = !mainItemHidden
+
+        let hadAnimation = !iconAnimationFrames.isEmpty
+        iconAnimationTimer?.invalidate()
+        iconAnimationTimer = nil
+        iconAnimationFrames = []
+        defer {
+            let hasAnimation = !iconAnimationFrames.isEmpty
+            if hadAnimation != hasAnimation { syncMonitorMode() }
+        }
 
         guard !hidden else {
             // A non-nil image lets macOS apply the inactive-display appearance
@@ -441,6 +526,16 @@ final class StatusItemController {
             button.image = Self.emptyStatusImage
             return
         }
+        if !mainItemHidden, !updateAvailable, animates, let animation, !animation.frames.isEmpty {
+            iconAnimationFrames = animation.frames.map { frame in
+                let image = BlackHoleGlyph.applyingTint(keepAwakeActive ? tint : .none, to: frame)
+                return micBadgeActive ? BlackHoleGlyph.micMutedImage(over: image) ?? image : image
+            }
+            button.image = iconAnimationFrames[0]
+            scheduleIconFrame(after: 0)
+            return
+        }
+
         let stateImage: NSImage?
         if updateAvailable {
             stateImage = BlackHoleGlyph.attentionImage()
@@ -452,6 +547,20 @@ final class StatusItemController {
         } else {
             button.image = stateImage
         }
+    }
+
+    private func scheduleIconFrame(after index: Int) {
+        let interval = MenuBarIconAnimation.frameInterval(cpuUsage: SystemMonitor.shared.snapshot.cpuUsage)
+        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
+            guard let self, let button = self.statusItem.button,
+                  !self.iconAnimationFrames.isEmpty else { return }
+            let next = (index + 1) % self.iconAnimationFrames.count
+            button.image = self.iconAnimationFrames[next]
+            self.scheduleIconFrame(after: next)
+        }
+        timer.tolerance = interval * 0.1
+        RunLoop.main.add(timer, forMode: .common)
+        iconAnimationTimer = timer
     }
 
     @objc private func clicked() {
@@ -525,7 +634,9 @@ final class StatusItemController {
     /// the bar, otherwise the item that was clicked. A menu set on an item
     /// that is out of the bar has nowhere on screen to open from.
     func menuHost(for button: NSStatusBarButton?) -> NSStatusItem {
-        guard !statusItem.isVisible, let button else { return statusItem }
+        // Anchor to the actual metric clicked, even when the main icon is
+        // registered as visible but lives in macOS's overflow area.
+        guard let button, button !== statusItem.button else { return statusItem }
         let others = [clipboardPreviewStatusItem].compactMap { $0 } + Array(metricStatusItems.values)
         return others.first { $0.button === button } ?? statusItem
     }
@@ -555,6 +666,7 @@ final class StatusItemController {
         let snapshot = SystemMonitor.shared.snapshot
         let metrics = MenuBarMetric.enabled(in: defaults)
         let separateMetrics = defaults.bool(forKey: DefaultsKey.menuBarSeparateMetrics)
+        let weather = weatherReading
 
         syncTitleTimer(keepAwakeActive: manager.isActive,
                        showsCountdown: defaults.bool(forKey: DefaultsKey.showCountdown),
@@ -580,7 +692,7 @@ final class StatusItemController {
         }
         var metricHitRuns: [CombinedMetricHitRun] = []
         if separateMetrics {
-            refreshMetricStatusItems(metrics: metrics, snapshot: snapshot, strings: strings)
+            refreshMetricStatusItems(metrics: metrics, snapshot: snapshot, strings: strings, weather: weather)
         } else {
             removeMetricStatusItems(except: Set<String>())
             renderedMetricItemCount = 0
@@ -589,7 +701,8 @@ final class StatusItemController {
                                                         snapshot: snapshot,
                                                         strings: strings,
                                                         allowStacked: !includesCountdown,
-                                                        linePrefix: " ")
+                                                        linePrefix: " ",
+                                                        weather: weather)
                 if combined.title.length > 0 {
                     if title.length > 0 { title.append(NSAttributedString(string: "  ")) }
                     let metricsStart = title.length
@@ -620,7 +733,7 @@ final class StatusItemController {
             }
             combinedMetricHitRuns = []
         } else {
-            // The leading space separates the glyph from the text; with the
+            // The leading gap separates the glyph from the title; with the
             // glyph hidden by the metrics-only option or by Dynamic Island it
             // would be pure dead padding on the item's left edge. Same
             // decision inputs as updateIconAppearance, with a sentinel length:
@@ -640,9 +753,15 @@ final class StatusItemController {
                     metricsEnabled: !metrics.isEmpty,
                     renderedTitleLength: 1,
                     mustShowForSignal: signal || keepAwakeSignal)
-            let full = NSMutableAttributedString(string: glyphHidden ? "" : " ")
+            let stacked = title.string.contains("\n")
+            let full = NSMutableAttributedString()
+            if !glyphHidden {
+                let gap = includesCountdown
+                    ? NSAttributedString(string: " ")
+                    : MenuBarRenderer.iconMetricGap(spacing: .current, stacked: stacked)
+                full.append(gap)
+            }
             full.append(title)
-            let stacked = full.string.contains("\n")
             let font = MenuBarRenderer.statusFont(stacked: stacked)
             full.addAttribute(.font, value: font, range: NSRange(location: 0, length: full.length))
             if stacked {
@@ -678,7 +797,7 @@ final class StatusItemController {
 
         var toolTip: String
         if manager.isActive {
-            if manager.sessionTrigger == .automation {
+            if manager.sessionTrigger == .automation, !manager.agentsIdle {
                 toolTip = FeatureStrings.keepAwakeAutomation(L10n.shared.language)
                     .activeStatus(for: manager.activeAutomationConditions,
                                   waitingForPower: manager.waitingForPower)
@@ -705,7 +824,8 @@ final class StatusItemController {
 
     private func refreshMetricStatusItems(metrics: [MenuBarMetric],
                                           snapshot: SystemSnapshot,
-                                          strings: Strings) {
+                                          strings: Strings,
+                                          weather: WeatherMenuBarReading?) {
         let groups = Self.metricStatusGroups(for: metrics, strings: strings)
         let wanted = Set(groups.map(\.id))
         removeMetricStatusItems(except: wanted)
@@ -715,7 +835,8 @@ final class StatusItemController {
         for group in groups {
             let title = MenuBarRenderer.attributed(for: snapshot,
                                                    metrics: group.metrics,
-                                                   allowStacked: false)
+                                                   allowStacked: false,
+                                                   weather: weather)
             let empties = title.length > 0 ? 0 : (metricEmptyRenders[group.id] ?? 0) + 1
             metricEmptyRenders[group.id] = empties
             guard MenuBarSpacingSupport.keepsMetricStatusItem(
@@ -806,7 +927,7 @@ final class StatusItemController {
                                      temperature: .batteryTemperature,
                                      primaryTitle: strings.batteryLabel)
             case .memory, .network, .diskUsage, .diskActivity, .batteryTime, .peripheralBattery, .power,
-                 .fanSpeed, .connectedDevices:
+                 .fanSpeed, .connectedDevices, .weather:
                 let id = metric.rawValue
                 guard emittedIDs.insert(id).inserted else { continue }
                 groups.append(MetricStatusGroup(id: id,
@@ -827,7 +948,8 @@ final class StatusItemController {
                                             snapshot: SystemSnapshot,
                                             strings: Strings,
                                             allowStacked: Bool,
-                                            linePrefix: String) -> (title: NSAttributedString,
+                                            linePrefix: String,
+                                            weather: WeatherMenuBarReading? = nil) -> (title: NSAttributedString,
                                                                     runs: [CombinedMetricHitRun]) {
         let groups = metricStatusGroups(for: metrics, strings: strings)
         let glue = MenuBarSpacingSupport.blockGlue(readableStyle: false,
@@ -838,7 +960,8 @@ final class StatusItemController {
             let part = MenuBarRenderer.attributed(for: snapshot,
                                                   metrics: group.metrics,
                                                   allowStacked: allowStacked,
-                                                  linePrefix: linePrefix)
+                                                  linePrefix: linePrefix,
+                                                  weather: weather)
             guard part.length > 0 else { continue }
             if title.length > 0 {
                 title.append(NSAttributedString(string: glue))
@@ -882,6 +1005,10 @@ final class StatusItemController {
         }
         guard let metric = focusMetric(from: sender) else {
             onLeftClick?()
+            return
+        }
+        if metric == .weather {
+            onWeatherClick?(sender)
             return
         }
         onMetricClick?(metric, sender, sender.bounds)
@@ -1083,24 +1210,29 @@ enum BlackHoleGlyph {
 
     static func image(active: Bool) -> NSImage? {
         let tint = KeepAwakeIconTint.current
-        guard active else { return mark() ?? fallback(active: false) }
+        guard active else {
+            return MenuBarIconAnimation.current?.frames.first ?? mark() ?? fallback(active: false)
+        }
         return activeImage(style: .current, tint: tint)
     }
 
     static func activeImage(style: KeepAwakeActiveIcon,
                             tint: KeepAwakeIconTint = .orange) -> NSImage? {
         let source: NSImage?
-        if let symbolName = style.systemSymbolName {
+        if let animation = style.animation {
+            source = animation.frames.first ?? fixedSizeSymbol(named: "play.fill")
+        } else if let symbolName = style.systemSymbolName {
             source = fixedSizeSymbol(named: symbolName, drop: style.menuBarDrop)
         } else {
             source = mark()
         }
         guard let source else { return fallback(active: tint != .none) }
-        guard let color = color(for: tint) else {
-            source.isTemplate = true
-            return source
-        }
-        return tintedImage(source, color: color) ?? fallback(active: true)
+        return applyingTint(tint, to: source)
+    }
+
+    static func applyingTint(_ tint: KeepAwakeIconTint, to source: NSImage) -> NSImage {
+        guard let color = color(for: tint) else { return source }
+        return tintedImage(source, color: color)
     }
 
     /// System symbols have different natural widths. Center them inside the
@@ -1174,7 +1306,7 @@ enum BlackHoleGlyph {
     /// (a real color), drawn by masking blue into the glyph's shape.
     static func attentionImage() -> NSImage? {
         guard let glyph = mark() else { return fallback(active: true) }
-        return tintedImage(glyph, color: .systemBlue) ?? fallback(active: true)
+        return tintedImage(glyph, color: .systemBlue)
     }
 
     /// The given state image with a red slashed microphone beside it, shown
@@ -1212,7 +1344,7 @@ enum BlackHoleGlyph {
         return composed
     }
 
-    private static func tintedImage(_ source: NSImage, color: NSColor) -> NSImage? {
+    private static func tintedImage(_ source: NSImage, color: NSColor) -> NSImage {
         let tinted = NSImage(size: source.size, flipped: false) { rect in
             source.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
             color.setFill()

@@ -21,7 +21,15 @@ enum NotchAgentTests {
         openCodeParsing(suite)
         CopilotAgentTests.run(suite)
         CursorAgentTests.run(suite)
+        AntigravityAgentTests.run(suite)
+        AntigravityModelSelectionTests.run(suite)
+        AntigravityIndexTests.run(suite)
+        AntigravityLaunchTests.run(suite)
+        GeminiAgentTests.run(suite)
         HarnessReaderContractTests.run(suite)
+        DeepSeekAgentTests.run(suite)
+        DeepSeekLogReaderTests.run(suite)
+        KiroAgentTests.run(suite)
         timestamps(suite)
         summary(suite)
         AgentUsageSummaryCacheTests.run(suite)
@@ -40,6 +48,13 @@ enum NotchAgentTests {
         AgentClaudeServerTests.run(suite)
         ClaudeAccountProfileTests.run(suite)
         CodexAccountLimitsTests.run(suite)
+        AgentAccountsTests.run(suite)
+        AgentRenewalTests.run(suite)
+        AgentKiloTests.run(suite)
+        AgentTerminalKeysTests.run(suite)
+        JobProgressEstimateTests.run(suite)
+        MusicRecognitionLinksTests.run(suite)
+        MusicRecognitionEngineTests.run(suite)
         preferences(suite)
         limitUse(suite)
         agentDefaults(suite)
@@ -222,7 +237,11 @@ enum NotchAgentTests {
                         && AgentPricing.displayName("gpt-5-2025-08-07") == "GPT-5"
                         && AgentPricing.displayName("claude-mythos-preview") == "Mythos Preview"
                         && AgentPricing.displayName("claude-3-5-sonnet-latest") == "Sonnet 3.5"
-                        && AgentPricing.displayName("gpt-daybreak-red-latest") == "GPT Daybreak Red",
+                        && AgentPricing.displayName("gpt-daybreak-red-latest") == "GPT Daybreak Red"
+                        && AgentPricing.displayName("gemini-4-argon-b") == "Gemini 4 Argon B"
+                        && AgentPricing.displayName("gemini-3.8-flash-lite") == "Gemini 3.8 Flash-Lite"
+                        && AgentPricing.displayName("gemini-4-argon-20261013") == "Gemini 4 Argon"
+                        && AgentPricing.displayName("gemini-2.5-pro-preview-06-05") == "Gemini 2.5 Pro",
                      "model names read the way people say them, without snapshot dates")
         suite.expect(AgentPricing.displayName("gpt-7") == "GPT-7" && AgentPricing.displayName("claude-opus-6") == "Opus 6"
                         && AgentPricing.displayName("gpt-7-codex") == "GPT-7 Codex",
@@ -3272,14 +3291,14 @@ enum NotchAgentTests {
 
         defaults.set("trend,unknown,trend,spend", forKey: DefaultsKey.notchAgentsCardOrder)
         defaults.set("activity,projects", forKey: DefaultsKey.notchAgentsHiddenCards)
-        suite.expect(NotchAgentSupport.cards(in: defaults) == [.trend, .spend, .limits, .live, .models, .resets],
+        suite.expect(NotchAgentSupport.cards(in: defaults) == [.trend, .spend, .limits, .live, .models, .resets, .kilo],
                      "the saved order ignores unknown and repeated cards and appends new ones")
         defaults.set(false, forKey: DefaultsKey.notchAgentsCodex)
-        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .opencode, .copilot, .cursor], "an agent can be left out")
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .opencode, .copilot, .cursor, .antigravity, .gemini, .deepseek, .kiro], "an agent can be left out")
         defaults.set(false, forKey: DefaultsKey.notchAgentsOpenCode)
-        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .copilot, .cursor], "OpenCode keeps its own preference")
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .copilot, .cursor, .antigravity, .gemini, .deepseek, .kiro], "OpenCode keeps its own preference")
         defaults.set(false, forKey: DefaultsKey.notchAgentsCopilot)
-        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .cursor], "Copilot keeps its own preference")
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .cursor, .antigravity, .gemini, .deepseek, .kiro], "Copilot keeps its own preference")
         var installed = AgentUsageSnapshot(loaded: true)
         installed.cursorProjectsFound = true
         suite.expect(NotchAgentSupport.pageProviders(snapshot: installed, hasCodexAccounts: false, hasClaudeAccount: false,
@@ -3290,7 +3309,15 @@ enum NotchAgentTests {
         suite.expect(NotchAgentSupport.pageProviders(snapshot: installed, hasCodexAccounts: false, hasClaudeAccount: true,
                                                      in: defaults) == [.claude],
                      "an existing directory or prior activity cannot bring a disabled Cursor back onto the page")
-        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude], "multiple agents can be left out")
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .antigravity, .gemini, .deepseek, .kiro], "multiple agents can be left out")
+        defaults.set(false, forKey: DefaultsKey.notchAgentsAntigravity)
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .gemini, .deepseek, .kiro], "Antigravity keeps its own preference")
+        defaults.set(false, forKey: DefaultsKey.notchAgentsGemini)
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .deepseek, .kiro], "Gemini CLI keeps its own preference")
+        defaults.set(false, forKey: DefaultsKey.notchAgentsDeepSeek)
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .kiro], "DeepSeek Harness keeps its own preference")
+        defaults.set(false, forKey: DefaultsKey.notchAgentsKiro)
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude], "Kiro keeps its own preference")
         defaults.set("unknown", forKey: DefaultsKey.notchAgentsLimitFocus)
         suite.expect(NotchAgentSupport.limitFocus(in: defaults) == .mostUsed, "an unknown limit choice shows the most used")
         defaults.set(NotchAgentLimitFocus.weekly.rawValue, forKey: DefaultsKey.notchAgentsLimitFocus)
@@ -3303,7 +3330,7 @@ enum NotchAgentTests {
                      "alerts follow their switches and a budget must be positive")
 
         let keys = [DefaultsKey.notchAgentsEnabled, DefaultsKey.notchAgentsClaude, DefaultsKey.notchAgentsCodex,
-                    DefaultsKey.notchAgentsOpenCode, DefaultsKey.notchAgentsCopilot, DefaultsKey.notchAgentsCursor,
+                    DefaultsKey.notchAgentsOpenCode, DefaultsKey.notchAgentsCopilot, DefaultsKey.notchAgentsCursor, DefaultsKey.notchAgentsAntigravity, DefaultsKey.notchAgentsGemini, DefaultsKey.notchAgentsDeepSeek, DefaultsKey.notchAgentsKiro,
                     DefaultsKey.notchAgentsCardOrder, DefaultsKey.notchAgentsHiddenCards, DefaultsKey.notchAgentsPeriod,
                     DefaultsKey.notchAgentsLimitDisplay, DefaultsKey.notchAgentsLimitFocus, DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsReadout,
                     DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsFinishMinimum, DefaultsKey.notchAgentsLimitAlert,
@@ -3345,26 +3372,29 @@ enum NotchAgentTests {
                         .map(\.card) == [.live], "another provider's usage cannot unlock Cursor history")
         cursorHistory.days[0].byProvider[.cursor] = usage
         suite.expect(NotchAgentSupport.tiles(cards: NotchAgentCard.allCases, providers: [.cursor], snapshot: cursorHistory)
-                        .map(\.card) == [.spend, .live, .trend, .models, .projects, .activity],
-                     "recorded Cursor tokens enable history without offering plan limits or resets")
+                        .map(\.card) == [.spend, .live, .trend, .models, .projects, .activity, .kilo],
+                     "recorded Cursor tokens enable history without offering plan limits or resets, and Kilo keeps its own card")
         let allProviders = AgentProvider.allCases
-        let active = AgentLiveSession(id: "active", provider: .cursor, started: .now, lastActivity: .now,
-                                      model: "", project: "demo", tokens: AgentTokens(), cost: 0)
         for count in 4...5 {
             let providers = Array(allProviders.suffix(count))
+            let active = AgentLiveSession(id: "active", provider: providers[0], started: .now, lastActivity: .now,
+                                          model: "", project: "demo", tokens: AgentTokens(), cost: 0)
             let idle = NotchAgentSupport.tiles(cards: [.live, .spend], providers: providers)
             let live = NotchAgentSupport.tiles(cards: [.live, .spend], providers: providers, snapshot: AgentUsageSnapshot(live: [active]))
             suite.expect(NotchAgentSupport.contentHeight([idle]) >= 44 + 15 * CGFloat(count) + 5 * CGFloat(count - 1)
                             && NotchAgentSupport.contentHeight([live]) == NotchAgentSupport.cardHeight,
                          "the Now card fits all \(count) idle rows and returns to its regular height while working")
         }
+        suite.expect(!AgentProvider.gemini.reportsLimits
+                        && NotchAgentSupport.tiles(cards: [.limits, .resets, .spend], providers: [.gemini]) == [spend],
+                     "Gemini CLI, which keeps its quota to itself, gets no limits card")
         suite.expect(NotchAgentSupport.rows([limits, codex, spend, trend], width: 424) == [[limits, codex], [spend], [trend]]
                         && NotchAgentSupport.rows([limits, trend, codex], width: 424) == [[limits], [trend], [codex]],
                      "cards pair in reading order, and charts and lone cards take the row")
         suite.expect(NotchAgentSupport.rows([limits, codex], width: 330) == [[limits], [codex]],
                      "a narrow island stacks every card")
-        suite.expect(NotchAgentCard.allCases.filter(\.followsPeriod) == [.spend, .trend, .models, .projects],
-                     "the period in the island's top row covers spending, the trend, models and projects")
+        suite.expect(NotchAgentCard.allCases.filter(\.followsPeriod) == [.spend, .trend, .models, .projects, .kilo],
+                     "the period in the island's top row covers spending, the trend, models, projects and Kilo Code")
         suite.expect(NotchAgentSupport.contentHeight([[limits, codex], [trend]])
                         == NotchAgentSupport.cardHeight + NotchAgentSupport.spacing + NotchAgentSupport.chartHeight
                         && NotchAgentSupport.contentHeight([]) == 0,
@@ -3421,4 +3451,26 @@ enum NotchAgentTests {
 private func * (count: Int, tokens: AgentTokens) -> AgentTokens {
     AgentTokens(input: tokens.input * count, cacheWrite: tokens.cacheWrite * count, cacheRead: tokens.cacheRead * count,
                 output: tokens.output * count, reasoning: tokens.reasoning * count)
+}
+
+enum AgentRenewalTests {
+    static func run(_ suite: TestSuite) {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func week(_ used: Double, resets: Date?) -> AgentLimitWindow {
+            AgentLimitWindow(id: "claude-week", kind: .weekly, minutes: 10_080, scope: nil, usedPercent: used, resetsAt: resets)
+        }
+        let warned = week(88, resets: now.addingTimeInterval(-60))
+        suite.expect(!AgentLimitSupport.renewalIsReal(warned, current: week(86, resets: now.addingTimeInterval(86_400)), now: now),
+                     "a week the reading shows running with about the same use has not renewed")
+        suite.expect(!AgentLimitSupport.renewalIsReal(warned, current: week(75, resets: now.addingTimeInterval(86_400)), now: now),
+                     "two sources a few points apart are not a renewal")
+        suite.expect(AgentLimitSupport.renewalIsReal(warned, current: week(2, resets: now.addingTimeInterval(604_800)), now: now),
+                     "a week whose use has fallen to near nothing has renewed")
+        suite.expect(AgentLimitSupport.renewalIsReal(warned, current: week(88, resets: now.addingTimeInterval(-10)), now: now),
+                     "a reading whose own renewal time has passed agrees that it renewed")
+        suite.expect(!AgentLimitSupport.bankedReset(week(85, resets: nil), to: week(78, resets: nil), observedAt: now),
+                     "a small fall between readings is not a banked reset")
+        suite.expect(AgentLimitSupport.bankedReset(week(85, resets: nil), to: week(3, resets: nil), observedAt: now),
+                     "a fall to near nothing is a banked reset")
+    }
 }

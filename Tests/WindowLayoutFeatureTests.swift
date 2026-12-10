@@ -18,6 +18,7 @@ enum WindowLayoutFeatureTests {
         WindowDirectionalModifierRuntimeTests.run(suite)
         WindowEdgeSnapRuntimeTests.run(suite)
         WindowEdgeSnapRestoreTests.run(suite)
+        WindowSnapLayoutsTests.run(suite)
         WindowGestureApplyRuntimeTests.run(suite)
         WindowGestureTargetRuntimeTests.run(suite)
         let leftButton: [CGEventType] = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
@@ -260,6 +261,25 @@ enum WindowLayoutFeatureTests {
                "previous display exists and answers to its own shortcut id")
         suite.expect(WindowLayoutAction.previousDisplay.defaultShortcut == nil,
                "previous display does not claim a new system-wide combination")
+        suite.expect(WindowLayoutAction.allCases.contains(.decreaseSize)
+                && WindowLayoutAction.decreaseSize.shortcutID == 75
+                && WindowLayoutAction(shortcutID: 75) == .decreaseSize
+                && WindowLayoutAction.increaseSize.shortcutID == 76
+                && WindowLayoutAction(shortcutID: 76) == .increaseSize,
+               "window resize actions have stable shortcut ids")
+        suite.expect(WindowLayoutAction.decreaseSize.defaultShortcut
+                    == GlobalShortcut.windowLayoutDecreaseSizeDefault
+                && WindowLayoutAction.increaseSize.defaultShortcut
+                    == GlobalShortcut.windowLayoutIncreaseSizeDefault
+                && GlobalShortcut.windowLayoutDecreaseSizeDefault.keyCode == Int64(kVK_ANSI_Minus)
+                && GlobalShortcut.windowLayoutIncreaseSizeDefault.keyCode == Int64(kVK_ANSI_Equal)
+                && GlobalShortcut.windowLayoutDecreaseSizeDefault.modifiers == [.control, .option]
+                && GlobalShortcut.windowLayoutIncreaseSizeDefault.modifiers == [.control, .option]
+                && Defaults.registeredDefaults[DefaultsKey.windowLayoutShortcutDecreaseSize] as? String
+                    == GlobalShortcut.windowLayoutDecreaseSizeDefault.storageValue
+                && Defaults.registeredDefaults[DefaultsKey.windowLayoutShortcutIncreaseSize] as? String
+                    == GlobalShortcut.windowLayoutIncreaseSizeDefault.storageValue,
+               "window resize shortcuts use their registered Control-Option defaults")
         suite.expect(WindowLayoutAction.allCases.contains(.marginMaximize)
                 && WindowLayoutAction.marginMaximize.shortcutID == 55
                 && WindowLayoutAction(shortcutID: 55) == .marginMaximize,
@@ -323,6 +343,12 @@ enum WindowLayoutFeatureTests {
             suite.expect(!layoutStrings.fullScreen.isEmpty && !layoutStrings.previousDisplay.isEmpty
                     && !layoutStrings.marginMaximize.isEmpty
                     && !layoutStrings.marginPerEdge.isEmpty
+                    && !layoutStrings.decreaseSize.isEmpty
+                    && !layoutStrings.increaseSize.isEmpty
+                    && !layoutStrings.resizeStep.isEmpty
+                    && !layoutStrings.marginSameOnAllEdges.isEmpty
+                    && !layoutStrings.marginTop.isEmpty && !layoutStrings.marginBottom.isEmpty
+                    && !layoutStrings.marginLeft.isEmpty && !layoutStrings.marginRight.isEmpty
                     && !layoutStrings.centerHalf.isEmpty
                     && !layoutStrings.centerTwoThirds.isEmpty
                     && !layoutStrings.quarterRows.isEmpty
@@ -341,6 +367,62 @@ enum WindowLayoutFeatureTests {
                     && !layoutStrings.topTwoThirds.isEmpty
                     && !layoutStrings.bottomTwoThirds.isEmpty,
                    "\(language.rawValue) names the latest window layout actions")
+        }
+        let nudges: [(WindowLayoutAction, UInt32, String, CGVector)] = [
+            (.nudgeLeft, 71, DefaultsKey.windowLayoutShortcutNudgeLeft, CGVector(dx: -10, dy: 0)),
+            (.nudgeRight, 72, DefaultsKey.windowLayoutShortcutNudgeRight, CGVector(dx: 10, dy: 0)),
+            (.nudgeUp, 73, DefaultsKey.windowLayoutShortcutNudgeUp, CGVector(dx: 0, dy: -10)),
+            (.nudgeDown, 74, DefaultsKey.windowLayoutShortcutNudgeDown, CGVector(dx: 0, dy: 10)),
+        ]
+        let nudgeCurrent = CGRect(x: 1400, y: 300, width: 800, height: 500)
+        let nudgeVisible = CGRect(x: 0, y: 40, width: 1440, height: 860)
+        for (action, shortcutID, defaultsKey, offset) in nudges {
+            suite.expect(WindowLayoutAction(shortcutID: shortcutID) == action
+                    && action.shortcutKey == defaultsKey
+                    && action.supportsShortcut,
+                   "\(action.rawValue) answers to its own shortcut id and defaults key")
+            suite.expect(action.defaultShortcut == nil
+                    && Defaults.registeredDefaults[defaultsKey] as? String
+                        == WindowLayoutAction.clearedShortcutStorageValue,
+                   "\(action.rawValue) starts with no combination of its own")
+            suite.expect(action.nudgeOffset(step: 10) == offset,
+                   "\(action.rawValue) moves by the step in Accessibility coordinates")
+            suite.expect(action.targetCapability == .position,
+                   "\(action.rawValue) needs only a movable window")
+            // A window already past the right edge stays where the nudge put it.
+            suite.expect(WindowLayoutGeometry.rect(for: action, current: nudgeCurrent, visibleFrame: nudgeVisible,
+                                                   windowGap: 16, screenInsets: ScreenGapInsets(all: 32)) == nudgeCurrent
+                    && WindowLayoutGeometry.anchoredRect(for: action, targetRect: nudgeCurrent,
+                                                         actualSize: nudgeCurrent.size,
+                                                         visibleFrame: nudgeVisible) == nudgeCurrent,
+                   "\(action.rawValue) is never pulled back inside the visible frame")
+        }
+        suite.expect(WindowLayoutAction.allCases.filter { $0.nudgeOffset(step: 10) != nil }.count == nudges.count,
+               "only the nudge actions move the window by a step")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.windowLayoutNudgeStep] as? Int == 10
+                && WindowLayoutNudge.defaultStep == 10,
+               "a nudge moves ten points until the user picks another step")
+        suite.expect(WindowLayoutNudge.sanitizedStep(0) == 1
+                && WindowLayoutNudge.sanitizedStep(-5) == 1
+                && WindowLayoutNudge.sanitizedStep(15) == 15
+                && WindowLayoutNudge.sanitizedStep(500) == 100,
+               "a stored nudge step outside the supported range is clamped")
+        for language in AppLanguage.allCases {
+            let layoutStrings = FeatureStrings.windowLayout(language)
+            suite.expect([layoutStrings.nudgeSection, layoutStrings.nudgeCaption, layoutStrings.nudgeStep,
+                           layoutStrings.nudgeLeft, layoutStrings.nudgeRight,
+                           layoutStrings.nudgeUp, layoutStrings.nudgeDown].allSatisfy { !$0.isEmpty },
+                   "\(language.rawValue) names the nudge actions and their step")
+            let templates: [WindowLayoutAction: String] = [
+                .nudgeLeft: layoutStrings.nudgeLeft, .nudgeRight: layoutStrings.nudgeRight,
+                .nudgeUp: layoutStrings.nudgeUp, .nudgeDown: layoutStrings.nudgeDown,
+            ]
+            for (action, template) in templates {
+                let title = action.title(layoutStrings, nudgeStep: 37)
+                suite.expect(template.components(separatedBy: "%d").count == 2
+                        && title.contains("37") && !title.contains("%"),
+                       "\(language.rawValue) \(action.rawValue) names the distance it moves")
+            }
         }
         suite.expect(WindowLayoutGeometry.accepts(actualRect: .zero, targetRect: .zero,
                                             action: .fullScreen, anchorTolerance: 10) == false,
@@ -489,6 +571,54 @@ enum WindowLayoutFeatureTests {
 
         let visibleFrame = CGRect(x: 0, y: 40, width: 1440, height: 860)
         let currentWindow = CGRect(x: 200, y: 200, width: 800, height: 500)
+        let resizeDisplay = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let resizeWindow = CGRect(x: 200, y: 200, width: 600, height: 400)
+        let smallerWindow = WindowLayoutGeometry.rect(for: .decreaseSize,
+                                                     current: resizeWindow,
+                                                     visibleFrame: resizeDisplay)
+        let largerWindow = WindowLayoutGeometry.rect(for: .increaseSize,
+                                                     current: resizeWindow,
+                                                     visibleFrame: resizeDisplay)
+        suite.expect(smallerWindow == CGRect(x: 225, y: 220, width: 550, height: 360)
+                && largerWindow == CGRect(x: 175, y: 180, width: 650, height: 440),
+               "window resize actions adjust both dimensions by five percent and keep the center")
+        let largerStepWindow = WindowLayoutGeometry.rect(for: .increaseSize,
+                                                        current: resizeWindow,
+                                                        visibleFrame: resizeDisplay,
+                                                        resizeStepPercent: 10)
+        suite.expect(largerStepWindow == CGRect(x: 150, y: 160, width: 700, height: 480)
+                && WindowLayoutResizeStep.sanitizedPercent(-1) == 1
+                && WindowLayoutResizeStep.sanitizedPercent(11) == 10
+                && Defaults.registeredDefaults[DefaultsKey.windowLayoutResizeStepPercent] as? Double
+                    == WindowLayoutResizeStep.defaultPercent,
+               "the resize step preference changes the geometry and stays in its slider range")
+        let minimumSizeWindow = WindowLayoutGeometry.resizedRect(current: CGRect(x: 0, y: 0,
+                                                                                  width: 80, height: 80),
+                                                                 visibleFrame: resizeDisplay,
+                                                                 increasing: false)
+        suite.expect(minimumSizeWindow.width >= 81 && minimumSizeWindow.height >= 81
+                && WindowLayoutGeometry.rect(for: .increaseSize,
+                                             current: resizeDisplay,
+                                             visibleFrame: resizeDisplay) == resizeDisplay,
+               "window resizing keeps its minimum and stops growing at the display bounds")
+        let decreaseClampActual = CGRect(x: 225, y: 200, width: 550, height: 400)
+        let increaseClampActual = CGRect(x: 175, y: 200, width: 650, height: 400)
+        suite.expect(WindowLayoutGeometry.accepts(actualRect: decreaseClampActual,
+                                                 targetRect: smallerWindow,
+                                                 action: .decreaseSize,
+                                                 anchorTolerance: 8,
+                                                 originalRect: resizeWindow)
+                && WindowLayoutGeometry.accepts(actualRect: increaseClampActual,
+                                                targetRect: largerWindow,
+                                                action: .increaseSize,
+                                                anchorTolerance: 8,
+                                                originalRect: resizeWindow)
+                && !WindowLayoutGeometry.accepts(actualRect: resizeWindow,
+                                                 targetRect: smallerWindow,
+                                                 action: .decreaseSize,
+                                                 anchorTolerance: 8,
+                                                 originalRect: resizeWindow),
+               "window resize accepts partial system clamping only when the size changes")
         let snapVisibleFrame = CGRect(x: 0, y: 40, width: 1440, height: 835)
         let snapScreen = WindowEdgeSnapScreen(frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
                                               visibleFrame: snapVisibleFrame)
@@ -977,15 +1107,15 @@ enum WindowLayoutFeatureTests {
                == CGRect(x: 0, y: 486, width: 704, height: 414),
                "a corner shaves only its two interior edges")
         suite.expect(WindowLayoutGeometry.rect(for: .leftHalf, current: currentWindow, visibleFrame: visibleFrame,
-                                         screenGap: 32)
+                                         screenInsets: ScreenGapInsets(all: 32))
                == CGRect(x: 32, y: 72, width: 688, height: 796),
                "the screen gap insets the visible frame before placement")
         suite.expect(WindowLayoutGeometry.rect(for: .maximize, current: currentWindow, visibleFrame: visibleFrame,
-                                         windowGap: 16, screenGap: 32)
+                                         windowGap: 16, screenInsets: ScreenGapInsets(all: 32))
                == CGRect(x: 32, y: 72, width: 1376, height: 796),
                "maximize respects the screen gap and ignores the window gap")
         suite.expect(WindowLayoutGeometry.rect(for: .leftHalf, current: currentWindow, visibleFrame: visibleFrame,
-                                         windowGap: 16, screenGap: 32)
+                                         windowGap: 16, screenInsets: ScreenGapInsets(all: 32))
                == CGRect(x: 32, y: 72, width: 680, height: 796),
                "window and screen gaps combine")
         suite.expect(WindowLayoutGeometry.rect(for: .center, current: currentWindow, visibleFrame: visibleFrame,
@@ -997,16 +1127,46 @@ enum WindowLayoutFeatureTests {
                == WindowLayoutGeometry.rect(for: .marginMaximize, current: currentWindow, visibleFrame: visibleFrame),
                "margin maximize keeps its own margin instead of the window gap")
         suite.expect(WindowLayoutGeometry.rect(for: .marginMaximize, current: currentWindow, visibleFrame: visibleFrame,
-                                         windowGap: 16, screenGap: 32)
+                                         windowGap: 16, screenInsets: ScreenGapInsets(all: 32))
                == WindowLayoutGeometry.rect(for: .marginMaximize, current: currentWindow, visibleFrame: visibleFrame),
                "margin maximize keeps its plain percentage margin under a screen gap instead of compounding")
         suite.expect(WindowLayoutGeometry.rect(for: .center, current: currentWindow, visibleFrame: visibleFrame,
-                                         screenGap: 32)
+                                         screenInsets: ScreenGapInsets(all: 32))
                == WindowLayoutGeometry.rect(for: .center, current: currentWindow, visibleFrame: visibleFrame),
                "centering keeps the window's size under a screen gap instead of clamping to the inset frame")
-        suite.expect(WindowLayoutGeometry.screenGapFrame(CGRect(x: 0, y: 0, width: 100, height: 100), screenGap: 128)
+        suite.expect(WindowLayoutGeometry.screenGapFrame(CGRect(x: 0, y: 0, width: 100, height: 100), insets: ScreenGapInsets(all: 128))
                == CGRect(x: 10, y: 10, width: 80, height: 80),
                "an oversized screen gap keeps 80pt of layout space instead of inverting the frame")
+        let gapFrame = CGRect(x: 100, y: 50, width: 1000, height: 600)
+        suite.expect(WindowLayoutGeometry.screenGapFrame(gapFrame, insets: ScreenGapInsets(all: 16, top: 0))
+               == CGRect(x: 116, y: 66, width: 968, height: 584),
+               "a top override of 0 removes only the top gap")
+        suite.expect(WindowLayoutGeometry.screenGapFrame(gapFrame, insets: ScreenGapInsets(all: 0, bottom: 32))
+               == CGRect(x: 100, y: 82, width: 1000, height: 568),
+               "a bottom override insets only the bottom edge")
+        suite.expect(WindowLayoutGeometry.screenGapFrame(gapFrame, insets: ScreenGapInsets(all: 0, left: 8))
+               == CGRect(x: 108, y: 50, width: 992, height: 600),
+               "a left override insets only the left edge")
+        suite.expect(WindowLayoutGeometry.screenGapFrame(gapFrame, insets: ScreenGapInsets(all: 0, right: 64))
+               == CGRect(x: 100, y: 50, width: 936, height: 600),
+               "a right override insets only the right edge")
+        suite.expect(WindowLayoutGeometry.screenGapFrame(gapFrame, insets: ScreenGapInsets(all: 16, top: 1, bottom: 2, left: 4, right: 8))
+               == CGRect(x: 104, y: 52, width: 988, height: 597),
+               "all four overrides apply on their own edge")
+        suite.expect(ScreenGapInsets(all: 16) == ScreenGapInsets(all: 16, top: nil, bottom: nil, left: nil, right: nil)
+                && WindowLayoutGeometry.screenGapFrame(gapFrame, insets: ScreenGapInsets(all: 16))
+                    == gapFrame.insetBy(dx: 16, dy: 16),
+               "without overrides every edge follows the single screen gap")
+        suite.expect(WindowLayoutGeometry.screenGapFrame(gapFrame, insets: .zero) == gapFrame,
+               "no screen gap leaves the visible frame alone")
+        let tinyFrame = WindowLayoutGeometry.screenGapFrame(CGRect(x: 0, y: 0, width: 100, height: 100),
+                                                            insets: ScreenGapInsets(all: 0, top: 128, bottom: 128, left: 128, right: 0))
+        suite.expect(tinyFrame.width == 80 && tinyFrame.height == 80 && tinyFrame.minX == 20 && tinyFrame.minY == 10,
+               "oversized per-edge gaps still keep 80pt of layout space per axis")
+        suite.expect(WindowLayoutGeometry.rect(for: .maximize, current: currentWindow, visibleFrame: visibleFrame,
+                                         screenInsets: ScreenGapInsets(all: 0, top: 0, bottom: 32))
+               == CGRect(x: 0, y: 72, width: 1440, height: 828),
+               "placements take the per-edge screen gap")
         let sixthLayouts: [(WindowLayoutAction, CGRect, CGRect)] = [
             (.topLeftSixth,
              CGRect(x: 0, y: 470, width: 480, height: 430),
@@ -1322,37 +1482,86 @@ enum WindowLayoutFeatureTests {
                                                               visibleFrame: visibleFrame)
         suite.expect(marginMaximizeTarget == CGRect(x: 72, y: 83, width: 1296, height: 774),
                "window layout margin maximize keeps five percent on every usable edge")
+        let edgeGapKeys = [DefaultsKey.windowLayoutScreenGapTop, DefaultsKey.windowLayoutScreenGapBottom,
+                           DefaultsKey.windowLayoutScreenGapLeft, DefaultsKey.windowLayoutScreenGapRight]
+        suite.expect(edgeGapKeys.allSatisfy { Defaults.registeredDefaults[$0] as? Int == WindowLayoutGaps.sameAsScreenGap }
+                && Set(edgeGapKeys).isSubset(of: SettingsBackupSupport.exportKeys()),
+               "per-edge screen gaps default to following the screen gap and travel with the settings backup")
+        let insetsSuiteName = "com.vorssaint.tests.window-gap-insets"
+        if let insetsDefaults = UserDefaults(suiteName: insetsSuiteName) {
+            // Registration is process-wide, so later migration checks need it back.
+            let registrationDomain = UserDefaults.standard.volatileDomain(
+                forName: UserDefaults.registrationDomain)
+            defer {
+                insetsDefaults.removePersistentDomain(forName: insetsSuiteName)
+                UserDefaults.standard.setVolatileDomain(registrationDomain,
+                                                        forName: UserDefaults.registrationDomain)
+            }
+            insetsDefaults.removePersistentDomain(forName: insetsSuiteName)
+            insetsDefaults.register(defaults: Defaults.registeredDefaults)
+            insetsDefaults.set(16, forKey: DefaultsKey.windowLayoutScreenGap)
+            suite.expect(WindowLayoutGaps.screenInsets(in: insetsDefaults) == ScreenGapInsets(all: 16),
+                   "unset overrides (-1) follow the screen gap on every edge")
+            insetsDefaults.set(0, forKey: DefaultsKey.windowLayoutScreenGapTop)
+            suite.expect(WindowLayoutGaps.screenInsets(in: insetsDefaults) == ScreenGapInsets(all: 16, top: 0),
+                   "a top override of 0 beats a non-zero screen gap")
+            insetsDefaults.set(-5, forKey: DefaultsKey.windowLayoutScreenGapTop)
+            suite.expect(WindowLayoutGaps.screenInsets(in: insetsDefaults) == ScreenGapInsets(all: 16),
+                   "any negative stored override follows the screen gap")
+            insetsDefaults.set(999, forKey: DefaultsKey.windowLayoutScreenGapTop)
+            suite.expect(WindowLayoutGaps.screenInsets(in: insetsDefaults).top == 999,
+                   "a large override is kept as is and bounded later by the frame fit")
+        } else {
+            suite.expect(false, "a throwaway defaults suite is available for the inset resolution checks")
+        }
         suite.expect(Defaults.registeredDefaults[DefaultsKey.windowLayoutMarginPercent] as? Double == 5,
                "existing installations retain the five percent maximize margin")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.windowLayoutMarginUniform] as? Bool == true
+                && [DefaultsKey.windowLayoutMarginTopPercent, DefaultsKey.windowLayoutMarginBottomPercent,
+                    DefaultsKey.windowLayoutMarginLeftPercent, DefaultsKey.windowLayoutMarginRightPercent]
+                    .allSatisfy { Defaults.registeredDefaults[$0] as? Double == 5 },
+               "maximize margin starts shared across edges, and each edge starts at five percent")
         suite.expect(WindowLayoutGeometry.rect(for: .marginMaximize, current: currentWindow,
-                                              visibleFrame: visibleFrame, marginPercent: 10)
+                                              visibleFrame: visibleFrame,
+                                              margin: .init(top: 0, bottom: 10, left: 5, right: 20))
+                == CGRect(x: 72, y: 126, width: 1080, height: 774),
+               "per-edge maximize margin insets top and bottom by height, left and right by width")
+        suite.expect(WindowLayoutGeometry.rect(for: .marginMaximize, current: currentWindow,
+                                              visibleFrame: visibleFrame,
+                                              margin: .init(top: -10, bottom: .nan, left: 80, right: 0))
+                == WindowLayoutGeometry.rect(for: .marginMaximize, current: currentWindow,
+                                             visibleFrame: visibleFrame,
+                                             margin: .init(top: 0, bottom: 5, left: 25, right: 0)),
+               "each invalid stored edge margin falls back independently")
+        suite.expect(WindowLayoutGeometry.rect(for: .marginMaximize, current: currentWindow,
+                                              visibleFrame: visibleFrame, margin: .uniform(10))
                 == CGRect(x: 144, y: 126, width: 1152, height: 688),
                "custom maximize margin uses each visible dimension independently")
         suite.expect(WindowLayoutGeometry.rect(for: .marginMaximize, current: currentWindow,
-                                              visibleFrame: visibleFrame, marginPercent: 0) == visibleFrame,
+                                              visibleFrame: visibleFrame, margin: .uniform(0)) == visibleFrame,
                "zero maximize margin fills the usable display")
         let marginPortraitFrame = CGRect(x: -1000, y: -300, width: 1000, height: 1600)
         suite.expect(WindowLayoutGeometry.rect(for: .marginMaximize, current: currentWindow,
-                                              visibleFrame: marginPortraitFrame, marginPercent: 25)
+                                              visibleFrame: marginPortraitFrame, margin: .uniform(25))
                 == CGRect(x: -750, y: 100, width: 500, height: 800),
                "maximum margin stays centered on a portrait display with a negative origin")
         suite.expect(WindowLayoutGeometry.rect(for: .marginMaximize, current: currentWindow,
                                               visibleFrame: visibleFrame, windowGap: 64,
-                                              screenGap: 32, marginPercent: 10)
+                                              screenInsets: ScreenGapInsets(all: 32), margin: .uniform(10))
                 == CGRect(x: 144, y: 126, width: 1152, height: 688),
                "custom maximize margin is independent of tiling gaps")
         for action in WindowLayoutAction.allCases where action != .marginMaximize {
             suite.expect(WindowLayoutGeometry.rect(for: action, current: currentWindow,
-                                                  visibleFrame: visibleFrame, marginPercent: 25)
+                                                  visibleFrame: visibleFrame, margin: .uniform(25))
                     == WindowLayoutGeometry.rect(for: action, current: currentWindow,
                                                  visibleFrame: visibleFrame),
                    "custom maximize margin leaves \(action.rawValue) unchanged")
         }
         for (input, expected) in [(-10.0, 0.0), (80.0, 25.0), (.nan, 5.0), (.infinity, 5.0)] {
             suite.expect(WindowLayoutGeometry.rect(for: .marginMaximize, current: currentWindow,
-                                                  visibleFrame: visibleFrame, marginPercent: input)
+                                                  visibleFrame: visibleFrame, margin: .uniform(input))
                     == WindowLayoutGeometry.rect(for: .marginMaximize, current: currentWindow,
-                                                 visibleFrame: visibleFrame, marginPercent: expected),
+                                                 visibleFrame: visibleFrame, margin: .uniform(expected)),
                    "invalid stored maximize margin \(input) uses a supported size")
         }
         suite.expect(WindowLayoutGeometry.rect(for: .center, current: currentWindow, visibleFrame: visibleFrame)

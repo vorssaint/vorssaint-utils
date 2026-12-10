@@ -4,6 +4,39 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] - fork additions
+
+### Added
+- File converter in the Dynamic Island: *Convert here* beside the shelf's drop area, format and options pages, tools and file actions, a progress ring and bar, and results. Hold ⇧ Shift, ⌘ Command (or ⌥ Option + ⇧ Shift) or ⌃ Control while dragging for the Convert, Tools or Actions page. See docs/CONVERT.md.
+- On-device OCR for pictures and scanned PDFs, background removal, and face and text redaction, using Apple's Vision framework.
+- Safe archive conversion and extraction with path-traversal and link checks.
+- Bundled ffmpeg, ffprobe and 7-Zip (`Tools/bundle-converters.sh`).
+- Settings → Shelf → Convert, and `Vorssaint --convert-selftest`.
+- Music wallpaper with synced lyrics in eight styles on the desktop and lock screen; Claude Code questions answered on the island; live Claude limits on the AI page.
+- Music recognition: a sixth button under the island listens to what the Mac plays and to the room through the microphone. SongRec's fingerprint is the default engine, raced with ShazamKit and an optional AudD key, and the first confident answer shows at once. It shows a match percentage, up to three nearby versions, and Spotify and YouTube buttons. YouTube opens in a Chrome profile you choose.
+- Reply from the island: notification cards whose app supports a reply get a Reply pill with a text box. The reply is sent through the app's own notification. When a banner has already gone, a button opens the app's notification settings to make its alerts Persistent.
+- Email notifications from Mail, Gmail and Mimestream (and Gmail in a browser) open the island and stack like messages.
+- WhatsApp and other messages open the island like a Dynamic Island and stack one after another. Clicking an incoming notice opens the island's Notifications page instead of the app.
+- Home and Notifications buttons under the island, for six in all with Recognize music.
+- Snap layouts in the island while dragging a window, Windows 11 style: the layouts, Spaces to send the window to another desktop, and Snap Assist to fill the rest of the screen. They follow the island's motion and theme.
+- Music: *Song wallpaper* (the cover wallpaper) and *Show lyrics* are separate switches, so lyrics can show over your own wallpaper.
+- AI page: a Kilo Code card with tokens, cache share, in and out, prompts, steps, lines changed and when it was last active. Codex resets fill the gap under Spending. Claude's card shows its weekly reset.
+- Fan control for local builds, through a background helper you allow in Login Items.
+
+### Changed
+- AI limits show how much is used by default.
+- The island's lock screen option is on by default.
+- The music wallpaper follows Spotify only, and gives way at once to other players.
+- Claude Code questions show on the island and stay answerable in the terminal; an answer picked on the island is typed into the terminal.
+- Lower memory and CPU use: windows made for a single use are closed and released, and the wallpaper and lyrics redraw less.
+- The converter's progress bar moves in real time.
+- Lyrics have depth in every style: a lit face, a short extrusion and a soft shadow. The Graph style loses the oval glow behind words and the ring around the active star.
+
+### Fixed
+- The music wallpaper no longer flashes black several times when a song starts, and goes back to your own wallpaper after playback stops.
+- No permanent yellow glow on the lock screen.
+- Lyrics on the lock screen now go away with the desktop's when music has been paused for two minutes, and return when it plays.
+
 ## [Unreleased]
 
 ## [3.4.6] - 2026-12-05
@@ -70,6 +103,7 @@ Thanks to @akshithambekar, @Anest2009, @anthonyonazure, @asdafasgaed, @Bald-M, @
 This update reduces the work Vorssaint does at startup and improves window switching, microphone and display controls, clipboard history and screenshots. Cleaner also protects data it can match to installed audio plugins. Keep Awake can wait through brief power interruptions, and the Command Bar can calculate with units.
 
 ### Added
+- Dynamic Island Calendar can join Zoom, Teams or Google Meet from an event's context menu, with an optional Join button on the closed island. Thanks to @samueljim.
 - The Command Bar calculator handles arithmetic with units, including rates such as `100 km / 2 h to km/h` and mixed measurements such as `5 ft 11 in in cm`. You can reuse the result in the next calculation. Thanks to @iva-zhu and @andy-kelly.
 - Keep Awake can keep an automatic session active through a brief charger interruption. Choose a delay of up to 60 seconds in the Power rule. The default is zero. Thanks to @ywu73 and @Backware.
 - Save current preferences to the XDG settings file from Settings > Advanced > Backup. The confirmation shows where the file will be saved. Saved settings and exported backups are readable only by their owner. Use a destination that supports private files. Thanks to @whizzzkid.
@@ -384,6 +418,7 @@ A cleaner Dynamic Island, a What's New window that shows what changed in the fea
 - With Snap windows at screen edges on, a window moved with the modifier drag also snaps.
 - The scratchpad shows Markdown task lists as checkboxes, and Shift-Return continues a list.
 - App Updates can leave out any app, including one with no update showing. Settings → App updates → Update exceptions.
+- Keep Awake can stay on while an AI agent works (Claude, Codex, OpenCode or Copilot), also through a long Claude shell command, and for a grace period afterwards, which counts down like a timed session. It needs AI Agents. Settings → Keep Awake → Automation → AI Agents.
 
 ### Changed
 - The open Dynamic Island drops page titles, the ⋯ menu and the companion, keeps each page's controls beside the camera and has a compact Now Playing player. Pin, Settings and Close are a secondary click away.

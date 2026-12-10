@@ -51,12 +51,15 @@ enum NotchMusicVisibilityTests {
     enum NSEvent { static let mouseLocation = CGPoint.zero }
 
     class State {
+        var showsDictation = false
         var activitySelection = NotchActivitySelection()
         var timerCompanions: [NotchCompactActivity] = []
         func compactCompanions(of primary: NotchCompactActivity) -> [NotchCompactActivity] {
             primary == .timer ? timerCompanions : []
         }
         var showsCompactActivityPicker = false
+        /// The converter's taller drag hint; off, so the placeholder keeps its plain height.
+        var convertDragHint = false
         var compactActivityPickerLayout = NotchActivityPickerLayout(
             count: 2, labelWidth: 80, stripSize: CGSize(width: 300, height: 32), screenWidth: 1440)
         var hiddenInFullscreen = false
@@ -86,6 +89,7 @@ enum NotchMusicVisibilityTests {
         var captureClose: (() -> Void)?
         var captureClosesOnCollapse = false
         var notice: NotchNotice?
+        var modifierIndicator: NotchModifierIndicator? = nil
         var noticeExpanded = false
         var noticeWork: DispatchWorkItem?
         var dragPlaceholder = false
@@ -95,6 +99,7 @@ enum NotchMusicVisibilityTests {
         var downloadName: String?
         var hasAgentActivity = false
         var hasKeepAwakeActivity = false
+        var hasConvertActivity = false
         var awaitsTrackNotice = false
         var timerStripWing: CGFloat = 44
         func timerStripWing(for companion: NotchCompactActivity?, in geometry: NotchGeometry) -> CGFloat { timerStripWing }

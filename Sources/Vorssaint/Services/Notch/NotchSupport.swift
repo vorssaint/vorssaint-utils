@@ -7,7 +7,7 @@ import Foundation
 import CoreGraphics
 
 enum NotchModule: String, CaseIterable, Identifiable {
-    case controls, mixer, music, clipboard, captures, files, system, tools, calendar, notifications, timer, camera, downloads, scratchpad, agents, watch
+    case controls, mixer, music, clipboard, captures, files, system, weather, tools, calendar, notifications, timer, camera, downloads, scratchpad, agents, watch, homeAssistant, dictation, themes
     var id: String { rawValue }
 
     var symbol: String {
@@ -23,13 +23,17 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .notifications: return "bell"
         case .calendar: return "calendar"
         case .clipboard: return "doc.on.clipboard"
+        case .dictation: return "waveform"
+        case .themes: return "paintpalette"
         case .captures: return "camera.viewfinder"
         case .files: return "tray.full"
         case .system: return "gauge.with.dots.needle.50percent"
+        case .weather: return "cloud.sun.fill"
         // The quick panel's own mark; the grid belongs to the sections button.
         case .tools: return AppFeature.quickLauncher.symbolName
         case .scratchpad: return "note.text"
         case .agents: return "sparkles"
+        case .homeAssistant: return "house"
         case .watch: return "eye"
         }
     }
@@ -41,9 +45,12 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .mixer: return "v"
         case .music: return "m"
         case .clipboard: return "b"
+        case .dictation: return "k"
+        case .themes: return "z"
         case .captures: return "s"
         case .files: return "f"
         case .system: return "i"
+        case .weather: return "e"
         case .tools: return "t"
         case .calendar: return "a"
         case .notifications: return "n"
@@ -52,6 +59,7 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .downloads: return "d"
         case .scratchpad: return "p"
         case .agents: return "g"
+        case .homeAssistant: return "h"
         case .watch: return "o"
         }
     }
@@ -67,6 +75,8 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .mixer: return AppFeature.mixer.isAvailable(in: defaults)
         case .tools: return AppFeature.quickLauncher.isAvailable(in: defaults)
         case .clipboard: return AppFeature.clipboardHistory.isAvailable(in: defaults)
+        case .dictation: return AppFeature.dictation.isAvailable(in: defaults)
+        case .themes: return true
         case .captures:
             return AppFeature.screenshot.isAvailable(in: defaults)
                 || AppFeature.screenRecorder.isAvailable(in: defaults)
@@ -75,7 +85,11 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .files: return AppFeature.shelf.isAvailable(in: defaults)
         case .scratchpad: return AppFeature.scratchpad.isAvailable(in: defaults)
         case .agents: return AppFeature.notchAgents.isAvailable(in: defaults)
+        case .homeAssistant: return AppFeature.notchHomeAssistant.isAvailable(in: defaults)
         case .watch: return AppFeature.notchWatch.isAvailable(in: defaults)
+        case .weather:
+            return AppFeature.weather.isAvailable(in: defaults)
+                && defaults.bool(forKey: DefaultsKey.weatherEnabled)
         case .system:
             return [.monitorCPU, .monitorGPU, .monitorMemory, .monitorNetwork,
                     .monitorDisk, .monitorPower, .fanControl, .connectedDevices].contains { (feature: AppFeature) in
@@ -259,6 +273,37 @@ struct NotchBand: Equatable {
 
 /// Shared measurements keep the window's content budget and its SwiftUI
 /// layout in agreement, including small screens and custom sizes.
+struct NotchHomeAssistantLayout {
+    static let spacing = NotchLayout.sectionSpacing
+    static let toolbarHeight: CGFloat = 36
+    static let pageNavigationHeight: CGFloat = 36
+    let entityCount: Int
+    let columns: Int
+    let rows: Int
+    let visibleRows: Int
+    let cardHeight: CGFloat
+    let navigationHeight: CGFloat
+    let contentHeight: CGFloat
+
+    init(count: Int, columns: Int, pageCount: Int = 1) {
+        let count = max(0, count)
+        let columns = [2, 4, 6, 8].contains(columns) ? columns : 2
+        entityCount = count
+        self.columns = columns
+        rows = count / columns + (count % columns == 0 ? 0 : 1)
+        visibleRows = min(rows, 3)
+        let gaps = CGFloat(max(0, visibleRows - 1)) * Self.spacing
+        cardHeight = NotchLayout.sectionTileHeight
+        navigationHeight = pageCount > 1 ? Self.pageNavigationHeight : 0
+        contentHeight = Self.toolbarHeight + navigationHeight
+            + (visibleRows == 0 ? NotchLayout.emptyHeight : CGFloat(visibleRows) * cardHeight + gaps)
+    }
+    func slots(in row: Int, fillLastRow: Bool) -> Int {
+        guard row >= 0 && row < rows else { return 0 }
+        return fillLastRow ? min(columns, entityCount - row * columns) : columns
+    }
+}
+
 enum NotchLayout {
     static let shoulder: CGFloat = 14
     static let horizontalInset: CGFloat = 28
@@ -292,6 +337,7 @@ enum NotchLayout {
     /// Surfaces that are vertical by nature (the embedded app panel, a metric
     /// detail, a hosted utility) still get a readable page inside a preset.
     static let pageContentHeight: CGFloat = 320
+    static let homeAssistantCardHeight = sectionTileHeight
     static let rowSpacing: CGFloat = 10
     /// The home page's card row: the player's 56-point cover inside its padding.
     static let cardHeight: CGFloat = 80
@@ -380,11 +426,11 @@ enum NotchLayout {
     static let mixerMinimumHeight: CGFloat = 104
     /// Breathing room every compact strip keeps from its silhouette.
     static let compactEdgeGap: CGFloat = 5
-    /// The compact player's equalizer, spaced by its own bar width.
-    static let compactMusicBarCount = 7
-    static let compactMusicBarWidth: CGFloat = 1.8
+    /// The compact player's equalizer, spaced by the width of its dots.
+    static let compactMusicBarCount = 6
+    static let compactMusicBarWidth: CGFloat = 1.5
     static var compactMusicBarsWidth: CGFloat {
-        compactMusicBarWidth * (CGFloat(compactMusicBarCount) + CGFloat(compactMusicBarCount - 1) * 0.85)
+        NotchAudioLevelSupport.barRowWidth(bars: compactMusicBarCount, barWidth: compactMusicBarWidth)
     }
     /// Corners of a surface of this height. A strip as tall as the camera
     /// keeps the cutout's own corners, so the closed island and the last
@@ -838,7 +884,7 @@ enum NotchMusicStripLayout {
 }
 
 enum NotchCompactActivity: String, Identifiable {
-    case timer, watch, downloads, agents, calendar, music, keepAwake
+    case timer, watch, downloads, convert, agents, calendar, music, keepAwake
 
     var id: String { rawValue }
 
@@ -847,6 +893,7 @@ enum NotchCompactActivity: String, Identifiable {
         case .timer: return FeatureStrings.notchActivities(language).timer
         case .watch: return FeatureStrings.notchWatch(language).title
         case .downloads: return FeatureStrings.notchFiles(language).downloadsTitle
+        case .convert: return "Convert"
         case .agents: return FeatureStrings.notchAgents(language).title
         case .calendar: return FeatureStrings.notchCalendar(language).title
         case .music: return FeatureStrings.notch(language).music
@@ -860,6 +907,7 @@ enum NotchCompactActivity: String, Identifiable {
         case .timer: return .timer
         case .watch: return .watch
         case .downloads: return .downloads
+        case .convert: return .files
         case .agents: return .agents
         case .calendar: return .calendar
         case .music: return .music
@@ -868,7 +916,11 @@ enum NotchCompactActivity: String, Identifiable {
     }
 
     var symbol: String {
-        self == .keepAwake ? NotchControlItem.keepAwake.symbol : module.symbol
+        switch self {
+        case .keepAwake: return NotchControlItem.keepAwake.symbol
+        case .convert: return NotchConvertSupport.symbol
+        default: return module.symbol
+        }
     }
 }
 
@@ -1383,10 +1435,14 @@ enum NotchQuickAccessSide: String, CaseIterable, Codable {
 }
 
 enum NotchQuickAction: Hashable, Identifiable {
-    case explore, settings, pin, module(NotchModule), control(NotchControlItem)
+    /// `home` returns to the island's first page: Controls, or the page chosen as home in Settings.
+    /// `recognizeMusic` listens through the microphone and names the song playing.
+    case home, recognizeMusic, explore, settings, pin, module(NotchModule), control(NotchControlItem)
 
     var id: String {
         switch self {
+        case .home: return "home"
+        case .recognizeMusic: return "recognizeMusic"
         case .explore: return "explore"
         case .settings: return "settings"
         case .pin: return "pin"
@@ -1397,6 +1453,8 @@ enum NotchQuickAction: Hashable, Identifiable {
 
     init?(id: String) {
         switch id {
+        case "home": self = .home
+        case "recognizeMusic": self = .recognizeMusic
         case "explore": self = .explore
         case "settings": self = .settings
         case "pin": self = .pin
@@ -1409,7 +1467,7 @@ enum NotchQuickAction: Hashable, Identifiable {
     }
 
     static var optionalActions: [Self] {
-        [.explore, .settings, .pin] + NotchModule.allCases.map(Self.module)
+        [.home, .recognizeMusic, .explore, .settings, .pin] + NotchModule.allCases.map(Self.module)
             + NotchControlItem.allCases.filter { !$0.isLevel }.map(Self.control)
     }
 
@@ -1440,15 +1498,59 @@ struct NotchQuickButton: Codable, Equatable, Identifiable {
 
 struct NotchQuickAccessConfiguration: Equatable, Codable {
     var buttons: [NotchQuickButton]
-    private var version = 1
+    private var version = 3
+    /// The columns beside the island hold three; the row below holds six.
     static let maximumPerSide = 3
+    static let maximumBelow = 6
+    static func maximum(on side: NotchQuickAccessSide) -> Int { side == .bottom ? maximumBelow : maximumPerSide }
+    /// Home opens the row below; Notifications closes it.
+    static let homeButton = NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000006")!,
+                                             action: .home, side: .bottom)
+    static let notificationsButton = NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000007")!,
+                                                      action: .module(.notifications), side: .bottom)
+    /// Recognise music comes last on the row below.
+    static let recognizeMusicButton = NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000008")!,
+                                                       action: .recognizeMusic, side: .bottom)
     static let initial = Self(buttons: [
+        homeButton,
         NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!, action: .explore, side: .left),
         NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000002")!, action: .module(.timer), side: .left),
         NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000003")!, action: .settings, side: .right),
         NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000004")!, action: .module(.mixer), side: .right),
         NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000005")!, action: .module(.music), side: .bottom),
+        notificationsButton,
+        recognizeMusicButton,
     ])
+
+    /// A layout saved before the row below held five gains Home at its start
+    /// and Notifications at its end, each only when not already placed and
+    /// with room left, so a deliberate arrangement is otherwise kept.
+    func addingHomeAndNotifications() -> Self {
+        var result = self
+        result.version = 3
+        let has = { (action: NotchQuickAction) in result.buttons.contains { $0.action == action } }
+        let below = { result.buttons.filter { $0.side == .bottom }.count }
+        if !has(.home), below() < Self.maximumBelow {
+            let first = result.buttons.firstIndex { $0.side == .bottom } ?? result.buttons.endIndex
+            result.buttons.insert(Self.homeButton, at: first)
+        }
+        if !has(.module(.notifications)), below() < Self.maximumBelow {
+            let last = result.buttons.lastIndex { $0.side == .bottom }.map { $0 + 1 } ?? result.buttons.endIndex
+            result.buttons.insert(Self.notificationsButton, at: last)
+        }
+        return result.addingRecognizeMusic()
+    }
+
+    /// Layouts saved before the row below held six gain Recognise music at its end, once, with room left.
+    func addingRecognizeMusic() -> Self {
+        var result = self
+        result.version = 3
+        guard !result.buttons.contains(where: { $0.action == .recognizeMusic }),
+              result.buttons.filter({ $0.side == .bottom }).count < Self.maximumBelow else { return result }
+        let last = result.buttons.lastIndex { $0.side == .bottom }.map { $0 + 1 } ?? result.buttons.endIndex
+        result.buttons.insert(Self.recognizeMusicButton, at: last)
+        return result
+    }
     var actions: [NotchQuickAction] { buttons.compactMap(\.action) }
     var hasBottom: Bool { buttons.contains { $0.side == .bottom } }
 
@@ -1468,14 +1570,16 @@ struct NotchQuickAccessConfiguration: Equatable, Codable {
         var counts: [NotchQuickAccessSide: Int] = [:]
         let safe = buttons.prefix(64).compactMap { button -> NotchQuickButton? in
             guard button.action != nil, ids.insert(button.id).inserted,
-                  counts[button.side, default: 0] < Self.maximumPerSide else { return nil }
+                  counts[button.side, default: 0] < Self.maximum(on: button.side) else { return nil }
             counts[button.side, default: 0] += 1
             var result = button
             result.label = String(button.label.components(separatedBy: .newlines).joined(separator: " ")
                 .trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
             return result
         }
-        return Self(buttons: safe)
+        var result = Self(buttons: safe)
+        result.version = version
+        return result
     }
 
     var encoded: Data {
@@ -1484,10 +1588,24 @@ struct NotchQuickAccessConfiguration: Equatable, Codable {
         return (try? encoder.encode(sanitized())) ?? Data()
     }
 
+    /// An explicit add preserves the person's existing buttons and positions.
+    /// A full layout stays intact so Settings can offer the placement editor.
+    @discardableResult
+    mutating func addSpeechHistory(label: String) -> Bool {
+        guard !actions.contains(.module(.dictation)) else { return true }
+        guard let side = [NotchQuickAccessSide.right, .bottom, .left].first(where: { candidate in
+            buttons.filter { $0.side == candidate }.count < Self.maximumPerSide
+        }) else { return false }
+        buttons.append(NotchQuickButton(action: .module(.dictation), side: side, label: label))
+        return true
+    }
+
     static func stored(in defaults: UserDefaults = .standard) -> Self {
         if let data = defaults.data(forKey: DefaultsKey.notchQuickAccessLayout), !data.isEmpty, data.count <= 32_768,
-           let value = try? JSONDecoder().decode(Self.self, from: data), value.version == 1 {
-            return value.sanitized()
+           let value = try? JSONDecoder().decode(Self.self, from: data), (1...3).contains(value.version) {
+            let updated = value.version == 1 ? value.addingHomeAndNotifications()
+                : value.version == 2 ? value.addingRecognizeMusic() : value
+            return updated.sanitized()
         }
         // These retired keys have no registration defaults, so even an empty
         // saved value is an explicit legacy choice rather than a fresh install.
@@ -1501,7 +1619,7 @@ struct NotchQuickAccessConfiguration: Equatable, Codable {
                   !actions.contains(action) else { continue }
             actions.append(action)
         }
-        return Self(side: side, actions: actions)
+        return Self(side: side, actions: actions).addingHomeAndNotifications()
     }
 
     static func current(in defaults: UserDefaults = .standard) -> Self {
@@ -1518,7 +1636,7 @@ struct NotchQuickAccessConfiguration: Equatable, Codable {
 
     /// Whether a side has a free place. A hidden button still holds its own.
     func hasRoom(on side: NotchQuickAccessSide) -> Bool {
-        buttons.filter { $0.side == side }.count < Self.maximumPerSide
+        buttons.filter { $0.side == side }.count < Self.maximum(on: side)
     }
 
     /// Swaps a button with its neighbour on the same side. False when it is
@@ -1581,7 +1699,8 @@ enum NotchQuickAccessLayout {
                           side: NotchQuickAccessSide) -> CGRect {
         guard count > 0 else { return .null }
         let first = center(index: 0, progress: 1, edge: edge, top: top, side: side)
-        let last = center(index: min(3, count) - 1, progress: 1, edge: edge, top: top, side: side)
+        let last = center(index: min(NotchQuickAccessConfiguration.maximum(on: side), count) - 1,
+                          progress: 1, edge: edge, top: top, side: side)
         let radius = diameter / 2
         if side == .bottom {
             return CGRect(x: first.x - radius, y: edge, width: last.x - first.x + diameter,
@@ -1613,7 +1732,7 @@ enum NotchQuickAccessLayout {
 
     static func hitTest(_ point: CGPoint, count: Int, edge: CGFloat, top: CGFloat,
                         side: NotchQuickAccessSide) -> Bool {
-        (0..<max(0, min(3, count))).contains { index in
+        (0..<max(0, min(NotchQuickAccessConfiguration.maximum(on: side), count))).contains { index in
             let center = center(index: index, progress: 1, edge: edge, top: top, side: side)
             return hypot(point.x - center.x, point.y - center.y) <= diameter / 2
         }
@@ -1818,10 +1937,10 @@ enum NotchSupport {
     /// Keep Awake comes last: a session can run all day, even more than
     /// music plays, and it only says that the Mac stays awake. A watch
     /// follows the timer: the person started both and is waiting on them.
-    static func compactActivities(timer: Bool, watch: Bool = false, downloads: Bool, agents: Bool,
+    static func compactActivities(timer: Bool, watch: Bool = false, downloads: Bool, convert: Bool = false, agents: Bool,
                                   calendar: Bool, music: Bool, keepAwake: Bool = false) -> [NotchCompactActivity] {
         let candidates: [(Bool, NotchCompactActivity)] = [
-            (timer, .timer), (watch, .watch), (downloads, .downloads), (agents, .agents),
+            (timer, .timer), (watch, .watch), (convert, .convert), (downloads, .downloads), (agents, .agents),
             (calendar, .calendar), (music, .music), (keepAwake, .keepAwake)
         ]
         return candidates.compactMap { $0.0 ? $0.1 : nil }
@@ -1886,6 +2005,7 @@ enum NotchSupport {
                 && ($0 != .notifications || defaults.bool(forKey: DefaultsKey.notchNotificationsEnabled))
                 && ($0 != .agents || defaults.bool(forKey: DefaultsKey.notchAgentsEnabled))
                 && ($0 != .watch || defaults.bool(forKey: DefaultsKey.notchWatchEnabled))
+                && ($0 != .homeAssistant || defaults.bool(forKey: DefaultsKey.notchHomeAssistantEnabled))
         }
     }
 
@@ -2100,6 +2220,12 @@ enum NotchSupport {
 
     static func routesShelf(in defaults: UserDefaults = .standard) -> Bool {
         showsFiles(in: defaults) && defaults.bool(forKey: DefaultsKey.notchShelf)
+    }
+
+    /// The closed island shows a conversion's progress while the Files page it runs on is closed.
+    static func showsConvertProgress(in defaults: UserDefaults = .standard) -> Bool {
+        showsFiles(in: defaults) && defaults.bool(forKey: DefaultsKey.convertEnabled)
+            && AppFeature.shelf.isAvailable
     }
 
     static func revealsShelfDrag(in defaults: UserDefaults = .standard) -> Bool {
@@ -2458,16 +2584,26 @@ struct NotchGeometry: Equatable {
         // Bare, a capsule is shorter than the gap between an activity's
         // wings, closer to the phone's proportions, and on whole points,
         // as the window around it is.
-        guard floats else { return CGSize(width: cameraWidth, height: cameraHeight) }
+        guard floats else {
+            return CGSize(width: cameraWidth + outlineShoulders(height: cameraHeight), height: cameraHeight)
+        }
         let shoulders = NotchLayout.shoulder(height: stripHeight) * 2
         let capsule = max(NotchLayout.capsuleRestingAspect * stripBodyHeight + capsuleWidthFit, stripBodyHeight * 2)
         return CGSize(width: min(cameraWidth, (capsule + shoulders).rounded()), height: cameraHeight)
     }
+    /// The silhouette draws its straight sides inside the flares at its top
+    /// corners. An outlined island no wider than the camera would put its
+    /// line behind the housing, so it takes their width as well, on whole
+    /// points. Without an outline the sides stay behind the housing, black
+    /// on black, as the cutout's own do.
+    private func outlineShoulders(height: CGFloat) -> CGFloat {
+        outlineRoom > 0 ? (NotchLayout.shoulder(height: height) * 2).rounded(.up) : 0
+    }
     /// Full screen and the Lock Screen remove outline clearance while keeping
     /// the chosen menu-bar coverage and manual fit.
     var bareCutout: CGSize {
-        let resting = restingSize(showsContent: false)
-        return CGSize(width: max(0, resting.width - outlineRoom * 2), height: max(0, resting.height - outlineRoom))
+        guard !floats else { return restingSize(showsContent: false) }
+        return CGSize(width: max(0, cameraWidth - outlineRoom * 2), height: max(0, cameraHeight - outlineRoom))
     }
     /// Music remains one row high, with the physical camera between its wings.
     /// Insufficient menu space hides the wings instead of growing below the camera.
@@ -2516,7 +2652,8 @@ struct NotchGeometry: Equatable {
         min(16, max(6, compactActivityContentHeight - NotchLayout.compactEdgeGap * 2))
     }
     var compactMusicBarsInset: CGFloat {
-        compactActivityEdgeInset(boxHeight: compactMusicBarHeight, radius: NotchLayout.compactMusicBarWidth / 2)
+        compactActivityEdgeInset(boxHeight: compactMusicBarHeight,
+                                 radius: NotchLayout.compactMusicBarWidth * NotchAudioLevelSupport.widestBar / 2)
     }
     private var compactMusicContentWing: CGFloat {
         max(compactMusicArtworkInset + compactMusicArtworkSide,
@@ -2624,7 +2761,8 @@ struct NotchGeometry: Equatable {
     var compactActivityCameraGap: CGFloat { compactActivityUsesFooter ? 0 : musicCameraGap }
     var compactActivitySize: CGSize {
         compactActivityUsesFooter
-            ? CGSize(width: cameraWidth, height: compactActivityTopPadding + compactActivityContentHeight)
+            ? CGSize(width: cameraWidth + outlineShoulders(height: compactActivityTopPadding + compactActivityContentHeight),
+                     height: compactActivityTopPadding + compactActivityContentHeight)
             : musicStrip
     }
     var compactActivityWingWidth: CGFloat {
@@ -2768,7 +2906,8 @@ struct NotchGeometry: Equatable {
                       fileMediaHeight: CGFloat? = nil, systemCards: Int = 6, toolCount: Int? = 8,
                       capturePreviewHeight: CGFloat? = nil,
                       timerHasSession: Bool = false, timerMode: NotchTimerMode = .timer,
-                      agentsHeight: CGFloat? = nil) -> CGSize {
+                      agentsHeight: CGFloat? = nil, homeAssistantCount: Int = 0, homeAssistantColumns: Int = 2,
+                      homeAssistantPageCount: Int = 1) -> CGSize {
         let budget = contentBudget
         let showsCapturePreview = module == .captures && !detail && capturePreviewHeight != nil
         let showsFileMedia = module == .files && !detail && fileMediaHeight != nil
@@ -2820,13 +2959,19 @@ struct NotchGeometry: Equatable {
             case .agents:
                 // Only the cards a person chose; a short set leaves a short island.
                 contentHeight = min(budget, agentsHeight.map { $0 > 0 ? $0 : NotchLayout.emptyHeight } ?? budget)
+            case .homeAssistant:
+                let home = NotchHomeAssistantLayout(count: homeAssistantCount, columns: homeAssistantColumns, pageCount: homeAssistantPageCount)
+                contentHeight = home.rows == 0 ? min(budget, home.contentHeight) : home.contentHeight
             // Lists and previews fill the chosen content budget.
-            case .mixer, .calendar, .clipboard, .captures, .files, .notifications, .downloads, .camera, .scratchpad, .watch:
+            case .mixer, .calendar, .clipboard, .captures, .files, .notifications, .downloads, .camera,
+                 .scratchpad, .watch, .weather, .dictation, .themes:
                 contentHeight = budget
             }
         }
         var preferredHeight = headerTopInset + headerChromeHeight + contentHeight
-        if layout == .custom { preferredHeight = min(preferredHeight, customHeight) }
+        if layout == .custom && (module != .homeAssistant || homeAssistantCount <= 0 || detail || panel) {
+            preferredHeight = min(preferredHeight, customHeight)
+        }
         return CGSize(width: expandedWidth,
                       height: min(preferredHeight, screen.height - 48 - quickAccessBottomInset))
     }
@@ -2884,6 +3029,8 @@ struct NotchSessionState {
     var canPresent: Bool { canRunTimer && !displaysSleeping }
     /// The lock screen itself is on screen, awake and in front of this user.
     var showsLockScreen: Bool { locked && !sleeping && onConsole && !displaysSleeping && !screenSaverRunning }
+    /// The screen saver itself is on screen, awake and in front of this user.
+    var showsScreenSaver: Bool { screenSaverRunning && !sleeping && onConsole && !displaysSleeping }
     /// Someone is at the Mac to hear it lock or unlock, rather than closing
     /// the lid or leaving it to a screen saver or to fall asleep.
     var hearsLockChange: Bool { !sleeping && onConsole && !displaysSleeping && !screenSaverRunning }
@@ -3255,8 +3402,41 @@ enum NotchMenuBarLayout {
         guard frame.width > 0, frame.height > 0 else { return false }
         return statusItems.contains {
             let overlap = $0.intersection(frame)
-            return !overlap.isEmpty && physicalCamera?.contains(overlap) != true
+            guard !overlap.isEmpty else { return false }
+            guard let camera = physicalCamera else { return true }
+            return exposedReach(of: overlap, beside: camera) >= minimumExposedReach
         }
+    }
+
+    /// The menu bar hider's separator widens to push hidden items past the
+    /// notch, so its blank slot runs from under the camera out beside it.
+    /// macOS never places a real item of ours under the camera, so our own
+    /// slot reaching under it is that spacer: nothing there takes a click,
+    /// and counting it cancelled the island's sideways hover growth.
+    static func isOwnSpacer(_ frame: CGRect, ownedBySelf: Bool, physicalCamera: CGRect?) -> Bool {
+        guard ownedBySelf, let camera = physicalCamera else { return false }
+        let under = frame.intersection(camera)
+        return !under.isNull && under.width >= minimumExposedReach
+    }
+
+    /// Less than this much of an item outside the camera is a rounding sliver,
+    /// not something a pointer can click: an item parked behind the camera can
+    /// reach a point below it, and the island growing under a hovering pointer
+    /// met that point and gave away its clicks.
+    static let minimumExposedReach: CGFloat = 2
+
+    /// The thickest strip of `overlap` the camera leaves uncovered, measured
+    /// across its narrow side; zero when the camera covers all of it.
+    private static func exposedReach(of overlap: CGRect, beside camera: CGRect) -> CGFloat {
+        guard !camera.contains(overlap) else { return 0 }
+        guard overlap.intersects(camera) else { return min(overlap.width, overlap.height) }
+        let strips = [
+            CGRect(x: overlap.minX, y: overlap.minY, width: max(0, camera.minX - overlap.minX), height: overlap.height),
+            CGRect(x: camera.maxX, y: overlap.minY, width: max(0, overlap.maxX - camera.maxX), height: overlap.height),
+            CGRect(x: overlap.minX, y: overlap.minY, width: overlap.width, height: max(0, camera.minY - overlap.minY)),
+            CGRect(x: overlap.minX, y: camera.maxY, width: overlap.width, height: max(0, overlap.maxY - camera.maxY)),
+        ]
+        return strips.map { min($0.width, $0.height) }.max() ?? 0
     }
 
     static func sideRoom(screen: CGRect, cameraWidth: CGFloat, barHeight: CGFloat,
@@ -3330,6 +3510,29 @@ enum NotchRestingGlass {
     }
 }
 
+/// How bright the closed island's content is. Static icons and text are what
+/// an OLED panel keeps lit at one place longest, so they can rest dimmer and
+/// return to full brightness while the pointer is on the island, or it opens
+/// or shows a notice.
+enum NotchRestingBrightness {
+    static let full = 1.0
+    static let range: ClosedRange<Double> = 0.2...1
+
+    static func level(_ value: Double) -> Double {
+        value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : full
+    }
+
+    static func level(in defaults: UserDefaults = .standard) -> Double {
+        level(defaults.double(forKey: DefaultsKey.notchRestingBrightness))
+    }
+
+    /// The content's opacity: dimmed only while the pointer is away and
+    /// nothing opens the surface.
+    static func opacity(level: Double, awake: Bool) -> Double {
+        awake ? full : self.level(level)
+    }
+}
+
 /// The black tint over the open island's translucent background, measured in
 /// points from the top: fully black over the camera strip at every island
 /// height (the hover preview is only the strip plus 62 points), then easing
@@ -3354,5 +3557,20 @@ enum NotchTranslucentTint {
             (Double($0 / height), opacity(atDepth: $0, stripHeight: stripHeight,
                                           openness: openness, increasedContrast: increasedContrast))
         }
+    }
+}
+
+
+/// The closed island's strip for a conversion in the background.
+enum NotchConvertSupport {
+    /// Wide enough for the file's name and the percentage beside the camera.
+    static let stripWing: CGFloat = 96
+    static let symbol = "arrow.triangle.2.circlepath"
+
+    /// The batch's overall progress: the mean of its jobs, a finished one counting as whole.
+    static func overall(_ progress: [(done: Bool, value: Double)]) -> Double? {
+        guard !progress.isEmpty else { return nil }
+        let total = progress.reduce(0.0) { $0 + ($1.done ? 1 : min(1, max(0, $1.value))) }
+        return min(1, max(0, total / Double(progress.count)))
     }
 }

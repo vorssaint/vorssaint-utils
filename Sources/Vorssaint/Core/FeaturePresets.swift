@@ -91,10 +91,10 @@ extension AppFeature {
     var energyProfile: FeatureEnergyProfile {
         switch self {
         case .scrollInverter, .scrollHorizontal, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .scrollSpeed, .windowMaximizer, .middleClick,
-             .mouseNavigation, .mouseButtonShortcuts, .mouseClickDebounce,
+             .mouseNavigation, .mouseButtonShortcuts, .mouseClickDebounce, .trackpadEdgeSliders, .selectionBar,
              .dockPreview, .dockClick, .shelf:
             return .mouse
-        case .keyboardDebounce, .finderCutPaste, .finderRename, .quitWindowProtection, .musicBlock:
+        case .keyboardDebounce, .finderCutPaste, .finderRename, .quitWindowProtection, .musicBlock, .dictation:
             return .keyboard
         // The switcher's tap also takes clicks and scrolls, and the Super key
         // stamps its modifiers on mouse presses from a second tap.
@@ -108,6 +108,7 @@ extension AppFeature {
                 ).isEmpty
             let pointerTapRuns = UserDefaults.standard.bool(forKey: DefaultsKey.windowGestureEnabled)
                 || edgeSnapRuns
+                || UserDefaults.standard.bool(forKey: DefaultsKey.windowSnapLayoutsEnabled)
             let modifierTapRuns = UserDefaults.standard.bool(forKey: DefaultsKey.windowDirectionalEnabled)
                 && UserDefaults.standard.string(forKey: DefaultsKey.windowDirectionalShortcut)
                     .flatMap(WindowDirectionalTrigger.init(storageValue:))
@@ -120,9 +121,12 @@ extension AppFeature {
             return RadialMenuSupport.opensFromMouseOrTrackpad(
                 UserDefaults.standard.data(forKey: DefaultsKey.radialMenuProfiles))
                 ? .mouse : .idle
-        case .notchNotifications, .notchGestures, .notchTimer, .notchQueue, .notchDownloads: return .idle
+        case .notchNotifications, .notchGestures, .notchTimer, .notchQueue, .notchDownloads,
+             .notchAgentApprovals: return .idle
+        // Spotify is asked once when the song changes, and again when the music page opens.
+        case .notchSpotify: return .idle
         // It reads only while something is being watched, and stops on its own.
-        case .notchWatch: return .idle
+        case .notchWatch, .notchHomeAssistant: return .idle
         // A blink every few seconds and a visit every few minutes, both
         // drawn by Core Animation, with one timer waiting for the next visit.
         case .notchMascot: return .periodic
@@ -130,7 +134,7 @@ extension AppFeature {
         // Log changes arrive as file events; a timer keeps countdowns and
         // limits current while the section is on.
         case .notch, .notchCalendar, .notchLyrics, .notchLiveEqualizer, .notchAgents: return .periodic
-        case .clipboardHistory, .urlCleaner, .extraBrightness,
+        case .menuBarOrganizer, .clipboardHistory, .urlCleaner, .extraBrightness, .batteryCare,
              .monitorCPU, .monitorGPU, .monitorMemory,
              .monitorNetwork, .monitorDisk, .monitorPower, .connectedDevices:
             return .periodic
@@ -150,16 +154,19 @@ extension AppFeature {
                     defaults.string(forKey: DefaultsKey.brightnessKeyStep)) != .standard
                 ? .keyboard : .idle
         case .mouseAcceleration, .spacesOrder, .pastePlain, .finderNewFile, .soundOutputSwitcher, .audioPriority, .micMute,
-             .bluetoothSleep, .keepAwake, .quickLauncher, .quickToggles, .quitApps, .colorPicker,
+             .bluetoothSleep, .bluetoothMenu, .keepAwake, .quickLauncher, .quickToggles, .quitApps, .colorPicker,
              .screenOCR, .cleaningMode, .mediaTools, .cleaner, .uninstaller, .homebrew, .screenshot,
              .cameraPreview, .scratchpad, .commandBar, .screenRecorder, .wallpaper, .fanControl,
-             .diskImageInstaller, .killProcess, .portManager:
+             .diskImageInstaller, .killProcess, .portManager, .menuBarHider:
             return .idle
         case .appUpdates:
             // The list is on demand; only a background schedule keeps a timer.
             return AppUpdatesSupport.CheckFrequency.sanitized(
                 UserDefaults.standard.string(forKey: DefaultsKey.appUpdatesCheckFrequency)) == .off
                 ? .idle : .periodic
+        case .weather:
+            // A fetch every fifteen minutes while the feature is on.
+            return .periodic
         }
     }
 }

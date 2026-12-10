@@ -56,6 +56,71 @@
 
 Per app volume, a real system monitor, a better app switcher, window snapping, Dock previews, clipboard history, text snippets, a file shelf, an uninstaller. The utilities Mac users usually buy one by one, together behind a single menu bar icon, with no account, no telemetry and no subscription.
 
+## What this fork adds
+
+This is a fork of Vorssaint 3.4.4. Everything below is on top of the upstream app, which is otherwise unchanged. The converter is adapted from Open Tangerine (GPL-3.0-only), so the combined app is GPL-3.0; see `NOTICE`. The release is signed with a local self-signed identity and is not notarized, so right-click Open on first launch.
+
+### Music wallpaper with synced lyrics
+
+While a song plays, the desktop shows the album cover in full quality with its own colours drifting over it and the lyrics in time with the music. It sits behind your icons and goes away when nothing plays.
+
+- **Eight ways to show lyrics.** Graph (a constellation where each word is a star and the sung word glows), Scrolling, Typewriter, Big, Karaoke, Word pop, Highlight and Stack. Switch from the Wallpaper section of the menu bar panel, from the island's lyrics wallpaper page, or from the lock screen.
+- **Cover-driven background.** Dominant colours are pulled from the artwork and animated as soft washes and rising particles, and everything cross-fades on a track change.
+- **Lock screen.** The lyrics show between the clock and the login, with one pill at the bottom holding the song, play/pause/next, the style, timing nudges and an off switch. Tapping the island at the camera opens a style picker that grows from the notch.
+- **Island page.** The lyrics wallpaper button next to the equalizer opens a page like Lyrics or Up next, with every style, the lock screen and keep-awake switches and timing.
+- **Keep the screen on while lyrics play**, on the desktop and the lock screen, without touching your own Keep Awake sessions.
+- **Lyrics finder.** It uses Vorssaint's own lyrics finder, then falls back to a relaxed LRCLIB search and NetEase Cloud Music, which helps with Hindi, Telugu, Tamil, Punjabi and other regional songs whose titles are spelled differently across catalogs.
+- **Starts with the app and asks first.** A dialog on first launch asks before song titles are sent to lyric services. Declining turns the wallpaper off.
+- **Timing.** Catalogs time whole lines, so each word's moment inside a line is estimated. Nudge the offset in 0.25 second steps if a song runs early or late.
+
+Two switches control it in the music settings. **Song wallpaper** puts the cover behind your icons. **Show lyrics** draws the lyrics, over your own wallpaper when Song wallpaper is off. It follows Spotify only. Other players, Netflix and videos leave the desktop alone, and your own wallpaper comes back when the music stops. After two minutes paused, the lyrics leave the lock screen too, and return when the music plays.
+
+### Dynamic Island additions
+
+- **Six buttons under the island:** Home on the left, your three buttons in the middle, then Notifications and Recognize music. Home opens the page the island shows the first time it expands.
+- **Messages behave like an iPhone's.** A WhatsApp message opens the island and further messages stack in the same notice. Clicking a notice opens the island's Notifications page, not the app.
+- **Reply from the island.** A card whose app allows replies in its notification (WhatsApp, Messages and others) has a **Reply** pill. Type, press Enter, and it goes through the app's own reply. macOS removes a banner and its reply after a few seconds, so set the app's alerts to **Persistent** (System Settings → Notifications). Vorssaint keeps the banner hidden but reachable, and the card has a button that opens that setting.
+- **Email.** New mail from Mail, Gmail, Mimestream or Gmail in a browser opens the island too. Add all your accounts to Apple Mail to see every inbox.
+- **Snap layouts while you drag a window**, as in Windows 11. The island opens into layouts to drop the window on, your Spaces to send it to another desktop, and Snap Assist to fill the rest of the screen.
+
+### Music recognition
+
+Tap the Shazam button under the island. It listens to what your Mac is playing (a film, a video, a browser tab) and to the room through the microphone at the same time.
+
+- **Several engines.** A Swift port of [SongRec](https://github.com/marin-m/SongRec)'s fingerprint is the default. It runs alongside ShazamKit when the build has it, and AudD if you add a key. Whichever answers first with confidence is shown, and later windows refine it.
+- **Like Google's song search:** a match percentage, and up to three nearby versions (originals, remixes, covers) to switch to with a tap.
+- **Open it:** Spotify opens the song in the Spotify app. YouTube opens it in Chrome, in the profile named by `musicRecognitionChromeProfile` (a profile name or its account email).
+- **Private.** Only a sound fingerprint is sent, never the audio. Every permission prompt is translated into the app's 15 languages.
+
+### Claude Code on the island
+
+When Claude Code asks a question or for permission, it pops up on the island as a black shape hanging from the camera. Click an answer there and Claude Code carries on as if you had answered in the terminal. "Answer in terminal" hands the question back untouched, and an unanswered question falls back to the terminal after about 100 seconds.
+
+This works through two hooks in `~/.claude/settings.json` and a small local socket that only your account can open. Everything stays on your Mac. It is switched on in the Dynamic Island settings, asks before it edits anything, keeps a backup of the file next to it, and puts your original settings back when you turn it off. It covers Claude Code only.
+
+### AI page
+
+- **Live limits.** The session and weekly percentages come from the numbers Claude Code itself reports to its status line, so they match your terminal. A small wrapper in front of your status line saves them and runs your own script unchanged.
+- **Claude's card is expanded** with the model, branch, how full the context is, tokens in and out, cache, session cost, time and lines changed.
+- **Layout.** Claude's card runs tall on the left with Resets at the top right at half width, and a card left without a partner keeps its half of the row.
+- **Used by default.** Limits show how much is used, not how much is left. Switch it back in the AI settings.
+- **Kilo Code card.** Kilo's free models always cost $0, so the card skips money. It shows tokens with the cache share, in and out, prompts and agent steps, lines changed, and a green dot while Kilo is working (otherwise how long ago it ran). It reads Kilo's own database read-only, counting messages by role without reading their text.
+- **Resets.** Codex's banked resets sit under Spending. Claude's card shows its weekly reset.
+
+### File converter
+
+Drag a file toward the island and its drop area splits in two: *Drop files here* and *Convert here*. Drop on Convert and the island opens full size with the formats the file can become, then the options for the one you choose (image quality, video resolution, GIF frame rate, bitrate…), a live progress bar and the results. Or hold a key while you drag and drop straight onto a tile: **⇧ Shift** for formats, **⌘ Command** (or **⌥ Option + ⇧ Shift**) for tools, **⌃ Control** for file actions.
+
+- **Convert** images, audio, video, PDFs, documents, subtitles and archives, with picture and scanned-PDF → text by on-device OCR.
+- **Tools:** compress, resize, rotate, crop, edit, add a background, collage, upscale, remove background, redact faces or text, merge and split PDFs, organize pages, trim, crop, speed up and join video, save video frames, split video, normalize and trim audio, strip metadata and more.
+- **Actions:** reveal, copy files and paths, duplicate, SHA-256, zip, move to, copy to, Terminal.
+- **Everything is configurable** in Settings → Shelf → Convert: keys, output folder, quality, which formats show, ffmpeg, a self-test button and recent results.
+- **Offline and private.** ffmpeg and 7-Zip are bundled; archives are checked before they are opened. See [docs/CONVERT.md](docs/CONVERT.md).
+
+### Build it
+
+You need Xcode: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./build.sh --install`. To bundle the converters, first `brew install ffmpeg sevenzip dylibbundler`. `./Tools/make-dmg.sh` then packages the DMG into `dist/`. Check the converters with `Vorssaint --convert-selftest`.
+
 ## Install only what you use
 
 Choose individual features or start with a preset. Uninstalled features stop loading and disappear from the interface; reinstalling restores their settings. Setup asks only for the permissions your choices need.
@@ -81,6 +146,9 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 - **System monitor.** CPU, GPU, memory, temperatures, battery health and power use, with history graphs and a view of energy-hungry apps.
 - **Fan Control (beta).** Set manual fan speeds or temperature curves and monitor live RPM.
 - **Menu bar readouts.** Put your chosen readings, usage bars, battery time or fan speed directly in the menu bar.
+- **Menu bar organizer (experimental).** Install it in Features, then enable it in Menu Bar settings. The app list contains only applications with actual menu bar icons. Click the arrow to open hidden icons in a horizontal bar below the menu bar; Option-click includes Always Hidden icons. The shelf uses application icons; click an icon to open its real menu, or right-click to change its section. Accessibility is required for discovery and interaction. The organizer does not require Screen Recording or capture screen pixels, even when that permission is available to other features. Right-click the arrow or any Vorssaint menu bar icon for Reveal All and, on macOS 27, saved per-app Visible / Hidden / Always Hidden choices. Keep the arrow in the visible part of the bar with Command-drag. Earlier systems use the ‖ and │ dividers with Command-drag to assign sections. Command-drag still reorders icons on all versions. macOS 27 applies visibility per app rather than per icon, and may also remove some additional system indicators while hiding is active.
+  On macOS 27, run the registered installed copy. A duplicate development build with the same bundle identifier leaves icons visible and displays guidance, because the system can otherwise hide its recovery arrow.
+  The hidden bar follows the system status bar's light/dark appearance using AppKit's clear glass on macOS 26 and later, and a native translucent material on earlier systems. AppKit handles Reduce Transparency. Appearance changes are event-driven, with no background capture timer. Its color can differ from the main bar because the material blends with the content behind the shelf.
 - **Network.** See live traffic, session totals and your local IP address, or run a speed test.
 - **Alerts.** Get notified about sustained CPU load, high temperatures, memory pressure, low disk space or low battery.
 
@@ -115,6 +183,7 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 - **Side buttons.** Use mouse Back and Forward buttons in Finder, browsers and compatible apps.
 - **Mouse button shortcuts.** Assign keys to extra buttons and side wheels, or use button-drag gestures for Spaces and Mission Control.
 - **Middle click.** Turn a three-finger trackpad press into a middle click.
+- **Trackpad edge sliders.** Slide one finger along the left or right edge of the trackpad to change brightness or volume.
 - **Apps to leave alone.** Exclude chosen apps from mouse enhancements.
 - **Extra click filter.** Ignore accidental rapid clicks from worn mouse buttons without delaying normal clicks.
 - **Key debounce.** Filter repeated letters caused by a worn keyboard.
@@ -133,8 +202,13 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 
 ### Everyday tools
 
-- **Dynamic Island.** Keep music, notifications, calendars, timers, downloads and everyday controls around the camera cutout, or a simulated one on other Macs. Customize sections and shortcuts, with optional lyrics, a live equalizer, camera preview and file tools.
+- **Dynamic Island.** Keep music, notifications, calendars, timers, downloads and everyday controls around the camera cutout, or a simulated one on other Macs. Customize sections and shortcuts, with optional lyrics, [Spotify likes](docs/SPOTIFY.md), a live equalizer, camera preview and file tools.
 - **AI agents.** Follow Claude, Codex, OpenCode, GitHub Copilot and Cursor in the Dynamic Island: plan limits and when they reset where available, tokens, API value, models, projects and live work, with a notice when a long task finishes. Codex's banked resets can be used from there too, and each extra Codex account (`CODEX_HOME`) can have a limits card of its own. Copilot uses local CLI/app session logs; its token totals update when shutdown metrics arrive, and aggregate API-value estimates use base rates. Cursor follows local agent transcripts under `~/.cursor/projects/*/agent-transcripts/` for live work and finish notices. Replies that include token counts, a message ID and a timestamp also contribute to usage history. Cursor plan credits are not read from the network.
+- **Dynamic Island.** Keep music, notifications, calendars, timers, downloads and everyday controls around the camera cutout, or a simulated one on other Macs. Customize sections and shortcuts, with optional lyrics, a live equalizer, camera preview and file tools.
+- **AI agents.** Follow Claude, Codex, OpenCode, GitHub Copilot, Gemini CLI and Antigravity in the Dynamic Island: plan limits and when they reset where available, tokens, API value, models, projects and live work, with a notice when a long task finishes. Codex's banked resets can be used from there too, and each extra Codex account (`CODEX_HOME`) can have a limits card of its own. Antigravity reads local Desktop, IDE and `agy` CLI session transcripts and checks account quotas through `agy`. Copilot uses local CLI/app session logs; its token totals update when shutdown metrics arrive, and aggregate API-value estimates use base rates. Gemini CLI shows usage from local session logs. Its live indicator clears after a quiet period following a reply. For Gemini CLI quotas, use the CLI’s interactive `/stats model` command.
+- **AI agents.** Follow Claude, Codex, OpenCode, GitHub Copilot and DeepSeek Harness in the Dynamic Island: plan limits and when they reset where available, tokens, API value, models, projects and live work, with a notice when a long task finishes. Codex's banked resets can be used from there too, and each extra Codex account (`CODEX_HOME`) can have a limits card of its own. Copilot uses local CLI/app session logs; its token totals update when shutdown metrics arrive, and aggregate API-value estimates use base rates.
+
+- **AI agents.** Follow Claude, Codex, OpenCode, GitHub Copilot and Kiro in the Dynamic Island: plan limits and when they reset where available, tokens, API value, models, projects and live work, with a notice when a long task finishes. Codex's banked resets can be used from there too, and each extra Codex account (`CODEX_HOME`) can have a limits card of its own. Copilot uses local CLI/app session logs; its token totals update when shutdown metrics arrive, and aggregate API-value estimates use base rates. Kiro reads its local session logs for credits per turn, and its CLI for the month's plan credits, what is left and any overage.
 - **Command Bar.** Search apps, windows, files, clipboard history, snippets and app menu commands from one field. Calculate, convert units, find emoji or run saved scripts.
 - **Quick panel.** Open a floating palette of favorite tools with ⌃⌘V.
 - **Quick toggles.** Switch appearance, hide desktop icons, eject disks, empty the Trash, lock the screen and more.
@@ -142,6 +216,12 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 - **Radial menu.** Open a customizable wheel of apps, files, shortcuts and tools around the pointer, with profiles and submenus.
 - **Scratchpad.** Keep autosaved notes in tabs, with Markdown preview and export, in a floating window or Dynamic Island.
 - **Cleaning Mode.** Lock keyboard input while cleaning, with a black screen or a small visible indicator.
+
+#### DeepSeek Harness (local builds)
+
+DeepSeek Harness v4 session logs are read from `~/.dsh/sessions`, including uncompressed `session.v4.jsonl` and incrementally written `session.v4.jsonl.zstd`. Compressed logs require Homebrew's `zstd` library (`brew install zstd`); local builds look for it under `/opt/homebrew/lib` or `/usr/local/lib`. This optional library is not bundled, and hardened-runtime release distribution is not supported by this local integration. No DeepSeek credentials or configuration are changed. Unsupported log versions are ignored, and inherited fork history is not counted twice. Token counters and completion events come from committed logs, not process existence; streamed work before the next persisted event may not be visible. DeepSeek plan limits are not available, and costs remain unknown for models absent from the price list.
+
+The compressed reader bounds both compressed and decoded frames to 32 MiB. An incomplete, invalid or oversized frame is not consumed, so subsequent frames wait rather than producing partial counters.
 
 ### Capture and create
 
@@ -197,7 +277,7 @@ To remove Vorssaint completely, including its settings and permissions:
 
 ## Private by default
 
-Vorssaint is local-first, with no account, analytics or tracking. The network is touched only by things you can see: update checks, the speed test, Homebrew actions, optional online lyric lookup, temporary screenshot or recording links and feedback you explicitly send. The full story is in the [privacy notes](docs/PRIVACY.md).
+Vorssaint is local-first, with no Vorssaint account, analytics or tracking. The network is touched only by things you can see: update checks, the speed test, Homebrew actions, optional online lyric lookup and connected Spotify likes, temporary screenshot or recording links and feedback you explicitly send. The full story is in the [privacy notes](docs/PRIVACY.md).
 
 Permissions get the same treatment. Every one is optional, the app explains each in plain words, shows which features actually use it, and even tells you when a permission you granted is no longer needed by anything, with a shortcut to revoke it.
 

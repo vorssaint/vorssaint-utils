@@ -98,9 +98,17 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
         // URL enumeration can resolve a symlink in the home path. Preserve
         // its spelling: Claude keys its sign-in to the config directory.
         let names = (try? FileManager.default.contentsOfDirectory(atPath: home.path)) ?? []
-        let candidates = names.filter { $0 == ".claude" || $0.hasPrefix(".claude-") }
+        let tops = names.filter { $0 == ".claude" || $0.hasPrefix(".claude-") }
             .map { home.appending(path: $0, directoryHint: .isDirectory) }
-            + [home.appending(path: ".config/claude")]
+        // Logins are often kept together, as in `~/.claude-accounts/<name>`:
+        // a `.claude-` folder that is not a login itself is looked into once.
+        let grouped = tops.filter { $0.lastPathComponent != ".claude" && !Self(directory: $0.path).isAvailable(home: home) }
+            .flatMap { folder in
+                ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
+                    .filter { !$0.hasPrefix(".") }.sorted().prefix(32)
+                    .map { folder.appending(path: $0, directoryHint: .isDirectory) }
+            }
+        let candidates = tops + grouped + [home.appending(path: ".config/claude")]
         return candidates.sorted { $0.path < $1.path }.prefix(32).map { Self(directory: $0.path) }
             .filter { $0.isAvailable(home: home) }
     }

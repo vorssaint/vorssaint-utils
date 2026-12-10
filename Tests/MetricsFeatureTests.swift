@@ -538,6 +538,49 @@ enum MetricsFeatureTests {
         let menuMetric = PeripheralBatterySupport.menuBarMetric(for: [keyboard, mouse])
         suite.expect(menuMetric?.label == "MOU" && menuMetric?.value == "24%+1",
                "peripheral battery menu metric shows the lowest device and extra count")
+
+        // MARK: Bluetooth menu devices
+
+        let menuDevices = BluetoothMenuSupport.devices(fromSystemProfilerJSON: bluetoothJSON)
+        suite.expect(menuDevices.map(\.name) == ["AirPods Pro", "soundcore Space Q45", "Travel Pointer", "Old Mouse"],
+               "bluetooth menu lists connected devices first, then by name")
+        suite.expect(menuDevices.first { $0.name == "Old Mouse" }?.isConnected == false,
+               "bluetooth menu keeps paired devices that are not connected")
+        let menuRows = BluetoothMenuSupport.rows(menuDevices, disconnectedLabel: "Not connected")
+        suite.expect(menuRows.first { $0.title == "soundcore Space Q45" }?.detail == "100%",
+               "bluetooth menu shows the battery of a connected device")
+        suite.expect(menuRows.first { $0.title == "Travel Pointer" }?.detail == "—",
+               "bluetooth menu shows a dash when a connected device reports no battery")
+        suite.expect(menuRows.first { $0.title == "Old Mouse" }?.detail == "Not connected",
+               "bluetooth menu labels a paired device that is not connected")
+        let duplicatedJSON = Data("""
+        {"SPBluetoothDataType":[{"device_connected":[
+          {"Travel Pointer":{"device_address":"F0:00:00:00:00:01","device_minorType":"Mouse"}}
+        ],"device_not_connected":[
+          {"Travel Pointer":{"device_address":"F0:00:00:00:00:01","device_minorType":"Mouse"}}
+        ]}]}
+        """.utf8)
+        suite.expect(BluetoothMenuSupport.devices(fromSystemProfilerJSON: duplicatedJSON).count == 1,
+               "bluetooth menu keeps one row per device address")
+        suite.expect(menuRows.first { $0.title == "AirPods Pro" }?.address == "E5:04:BE:68:C2:93",
+               "bluetooth menu keeps the address a click needs")
+        let connectedRow = menuRows.first { $0.title == "soundcore Space Q45" }!
+        suite.expect(BluetoothMenuSupport.actionTitle(connectedRow, connect: "Connect", disconnect: "Disconnect")
+                     == "Disconnect soundcore Space Q45 — 100%",
+               "bluetooth menu leads a connected row with the verb that disconnects")
+        let pairedRow = menuRows.first { $0.title == "Old Mouse" }!
+        suite.expect(BluetoothMenuSupport.actionTitle(pairedRow, connect: "Connect", disconnect: "Disconnect")
+                     == "Connect Old Mouse — Not connected",
+               "bluetooth menu leads a paired row with the verb that connects")
+        suite.expect(BluetoothMenuSupport.menuTitle(pairedRow, connect: "Connect", disconnect: "Disconnect", canAct: false)
+                     == "Old Mouse — Not connected",
+               "bluetooth menu keeps the plain reading when a row cannot act")
+        suite.expect(BluetoothMenuSupport.menuTitle(connectedRow, connect: "Connect", disconnect: "Disconnect", canAct: true)
+                     == "Disconnect soundcore Space Q45 — 100%",
+               "bluetooth menu promises the click only when the row can act")
+        suite.expect(BluetoothDeviceActions.action(isConnected: true) == .disconnect
+                     && BluetoothDeviceActions.action(isConnected: false) == .connect,
+               "bluetooth actions disconnect a connected device and connect a paired one")
         suite.expect(PeripheralBatteryRefreshPolicy.shouldStartBluetoothRefresh(
             now: 300,
             lastStartedAt: -.greatestFiniteMagnitude,
@@ -1261,6 +1304,24 @@ enum MetricsFeatureTests {
         suite.expect(USBDeviceSampler.parseDevice(properties: nonRemovableProps) == nil,
                      "non-removable USB hardware is excluded")
 
+        // An Android phone with USB debugging on adds the ADB interface: vendor class 255, subclass 66, protocol 1.
+        suite.expect(USBDeviceSampler.isDebugInterface(class: 255, subclass: 66, protocol: 1)
+                     && !USBDeviceSampler.isDebugInterface(class: 255, subclass: 66, protocol: 3)
+                     && !USBDeviceSampler.isDebugInterface(class: 8, subclass: 6, protocol: 80),
+                     "only the ADB interface marks a phone as in USB debugging")
+        let phone = USBDeviceSampler.parseDevice(properties: ["USB Product Name": "Pixel 8", "idVendor": 0x18d1,
+                                                              "idProduct": 0x4ee7, "locationID": 9], debugging: true)
+        suite.expect(phone?.debugging == true && phone?.transport == .usb, "a phone in USB debugging is marked so")
+        let order = ConnectedDeviceOrder.sorted([
+            ConnectedUSBDevice(id: "b", name: "Buds", vendorName: nil, vendorId: 0, productId: 0, locationId: 0,
+                               transport: .bluetooth),
+            ConnectedUSBDevice(id: "z", name: "Zip", vendorName: nil, vendorId: 1, productId: 1, locationId: 1),
+            ConnectedUSBDevice(id: "p", name: "Pixel", vendorName: nil, vendorId: 1, productId: 2, locationId: 2,
+                               debugging: true),
+        ])
+        suite.expect(order.map(\.id) == ["p", "z", "b"],
+                     "debugging phones lead, then USB, then Bluetooth: \(order.map(\.id))")
+
         let duplicateUSB = ConnectedUSBDevice(id: "same", name: "First", vendorName: nil,
                                               vendorId: 1, productId: 1, locationId: 1)
         let uniqueUSB = ConnectedUSBDevice(id: "other", name: "Second", vendorName: nil,
@@ -1272,7 +1333,8 @@ enum MetricsFeatureTests {
             let strings = FeatureStrings.connectedDevices(language)
             suite.expect(!strings.title.isEmpty && !strings.hubDescription.isEmpty
                     && !strings.noDevices.isEmpty && !strings.unnamedDevice.isEmpty
-                    && !strings.menuBarLabel.isEmpty && !strings.oneConnected.isEmpty,
+                    && !strings.menuBarLabel.isEmpty && !strings.oneConnected.isEmpty
+                    && !strings.usbDebugging.isEmpty && !strings.bluetooth.isEmpty,
                          "connected device strings are complete for \(language.rawValue)")
         }
 

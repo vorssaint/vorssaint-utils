@@ -9,6 +9,15 @@ struct NotchQueueView: View {
     @ObservedObject private var l10n = L10n.shared
     private var text: NotchMusicExtrasStrings { FeatureStrings.notchMusicExtras(l10n.language) }
 
+    @ObservedObject private var spotify = NotchSpotifyService.shared
+
+    /// Spotify shares its queue only through the account sign-in.
+    private var unavailableMessage: String {
+        playback.track.appBundleIdentifier == NotchSpotifySupport.bundleIdentifier && spotify.connection != .connected
+            ? "Connect Spotify in Settings → Dynamic Island → Music to see the queue."
+            : text.queueUnavailable
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -41,13 +50,20 @@ struct NotchQueueView: View {
                                     .disabled(service.queueActionPending || service.upcomingIsHeld)
                                     .help(text.playNow).accessibilityLabel("\(text.playNow): \(item.title)")
                                 }
-                            }.padding(.vertical, 8)
+                            }
+                            .padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                if queue.canPlay, !service.queueActionPending, !service.upcomingIsHeld {
+                                    service.playQueued(item)
+                                }
+                            }
                         }
                     }
                 }
                 .notchScrollEdgeFade()
             } else if !service.queueLoading {
-                NotchEmptyView(symbol: "list.bullet", message: service.upcoming == nil ? text.queueUnavailable : text.queueEmpty) {
+                NotchEmptyView(symbol: "list.bullet", message: service.upcoming == nil ? unavailableMessage : text.queueEmpty) {
                     NotchPillButton(title: text.openPlayer, prominent: true) { RadialNowPlayingApplication.open(playback.track) }
                 }
             }

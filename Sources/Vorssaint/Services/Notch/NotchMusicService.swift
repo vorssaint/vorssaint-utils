@@ -56,6 +56,7 @@ final class NotchMusicService: ObservableObject {
     private var gapWork: DispatchWorkItem?
     private var queueVisible = false
     private var queueRequest: UUID?
+    private var spotifyQueueSongKey: String?
     private var queueReply: [String: Any]?
     private var process: Process?
     private var output: Pipe?
@@ -85,6 +86,8 @@ final class NotchMusicService: ObservableObject {
         let availability: NotchMusicAutomation.Availability
     }
     private var automationAction: AutomationAction?
+    private var spotify: NotchSpotifyPlayback?
+    private var nativeReading: Reading?
     private var awaitingAutomationValidation = false
     private let queue = DispatchQueue(label: "com.vorssaint.notch-music", qos: .utility)
     private lazy var commandWriter = NotchMusicCommandWriter { [queue = self.queue] action in queue.async(execute: action) }
@@ -271,6 +274,12 @@ final class NotchMusicService: ObservableObject {
     }
 
     private func apply(_ reading: Reading) {
+        let reading = spotifyReading(reading)
+        publishReading(reading)
+        syncSpotify()
+    }
+
+    private func publishReading(_ reading: Reading) {
         let first = awaitingPlayback
         if trackChange.isNewSong(reading.playback, first: first) { trackChanges.send() }
         else if !first, let current = playback, NotchTrackChange.isBetweenSongs(reading.playback, after: current) {
@@ -286,6 +295,56 @@ final class NotchMusicService: ObservableObject {
         updateAutomation(for: reading.playback)
         NotchLyricsService.shared.playbackChanged(reading.playback)
         updateQueue()
+    }
+
+    private func spotifyReading(_ reading: Reading) -> Reading {
+        nativeReading = reading
+        if reading.playback?.track.appPID != spotify?.target.pid {
+            spotify?.stop(); spotify = nil
+        }
+        guard let fresh = spotify?.playback else {
+            // A rejected transition snapshot must not briefly replace verified
+            // Spotify artwork with the native session's stale cover or nil.
+            // Commands still require the reader's fresh command context.
+            if spotify != nil, let held = playback, held.commandContext != nil,
+               Date().timeIntervalSince(held.sampledAt) < NotchPlayback.gapGracePeriod {
+                return readingWithSpotify(held, native: reading)
+            }
+            return reading
+        }
+        return readingWithSpotify(fresh, native: reading)
+    }
+
+    private func readingWithSpotify(_ fresh: NotchPlayback, native: Reading) -> Reading {
+        let image = fresh.track.artworkData.flatMap { ImageThumbnailer.thumbnail(data: $0, pointSize: 160, scale: 2) }
+        let sources = native.sources.map { source in
+            guard source.pid == fresh.track.appPID else { return source }
+            return NotchPlaybackSource(pid: source.pid, bundleIdentifier: source.bundleIdentifier,
+                isMusicApp: source.isMusicApp, isPlaying: fresh.isPlaying, hasTrack: true, displayName: source.displayName)
+        }
+        return Reading(playback: fresh, artwork: image, tint: image.flatMap(Self.artworkTint(of:)),
+                       sources: sources, automatic: native.automatic, selectedPID: native.selectedPID)
+    }
+
+    private func syncSpotify() {
+        guard let available = automationAvailability, available.access == .granted,
+              available.target.bundleIdentifier == "com.spotify.client",
+              playback?.track.appPID == available.target.pid else {
+            spotify?.stop(); spotify = nil
+            return
+        }
+        guard spotify?.target != available.target else { return }
+        spotify?.stop()
+        let target = available.target
+        spotify = NotchSpotifyPlayback(target: target) { [weak self] fresh in
+            guard let self, self.spotify?.target == target, let native = self.nativeReading,
+                  native.playback?.track.appPID == target.pid else { return }
+            // Do not feed the authoritative reading back as native discovery.
+            let reading = fresh.map { self.readingWithSpotify($0, native: native) } ?? self.spotifyReading(native)
+            if fresh != nil { self.endPlaybackGap() }
+            self.publishReading(reading)
+            if fresh == nil { self.refreshAutomation() }
+        }
     }
 
     private func connectionEnded() {
@@ -352,25 +411,47 @@ final class NotchMusicService: ObservableObject {
     }
 
     /// One averaged pixel is all a halo needs, and it costs nothing next to
-    /// decoding the cover itself. Runs on the reader's queue, once per cover.
+    /// decoding the cover itself. A few more pixels say how vivid the cover
+    /// is, give a cover that averages to grey the colour it does have, and
+    /// blur into the field the music bars are cut from.
+    /// Runs on the reader's queue, once per cover.
     private static func artworkTint(of image: NSImage) -> NotchArtworkTint? {
-        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
-              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-        var pixel = [UInt8](repeating: 0, count: 4)
-        let drawn = pixel.withUnsafeMutableBytes { buffer -> Bool in
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        guard let average = pixels(of: cgImage, side: 1)?.first,
+              let sample = pixels(of: cgImage, side: 12) else { return nil }
+        let tint = NotchArtworkTint.from(red: average.red, green: average.green, blue: average.blue)
+            ?? NotchArtworkTint.accent(in: sample)
+        let vibrance = NotchArtworkTint.vibrance(of: sample)
+        // A cover with no colour has no halo, but its light and dark still
+        // shade the bars, as they do on the phone.
+        guard let tint else {
+            let greys = NotchArtworkTint.field(of: sample, side: 12, vibrance: vibrance, greyed: true)
+            return greys.isEmpty ? nil : NotchArtworkTint.neutral(field: greys)
+        }
+        return tint.with(vibrance: vibrance)
+            .with(field: NotchArtworkTint.field(of: sample, side: 12, vibrance: vibrance))
+    }
+
+    private static func pixels(of image: CGImage, side: Int) -> [(red: Double, green: Double, blue: Double)]? {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        var bytes = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
             guard let base = buffer.baseAddress,
-                  let context = CGContext(data: base, width: 1, height: 1, bitsPerComponent: 8,
-                                          bytesPerRow: 4, space: space,
+                  let context = CGContext(data: base, width: side, height: side, bitsPerComponent: 8,
+                                          bytesPerRow: side * 4, space: space,
                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             else { return false }
             context.interpolationQuality = .medium
-            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
             return true
         }
         guard drawn else { return nil }
-        return NotchArtworkTint.from(red: Double(pixel[0]) / 255,
-                                     green: Double(pixel[1]) / 255,
-                                     blue: Double(pixel[2]) / 255)
+        return stride(from: 0, to: bytes.count, by: 4).map { offset -> (red: Double, green: Double, blue: Double) in
+            let red = Double(bytes[offset]) / 255
+            let green = Double(bytes[offset + 1]) / 255
+            let blue = Double(bytes[offset + 2]) / 255
+            return (red, green, blue)
+        }
     }
 
     func stop() {
@@ -384,6 +465,8 @@ final class NotchMusicService: ObservableObject {
     }
 
     private func disconnect() {
+        spotify?.stop(); spotify = nil
+        nativeReading = nil
         endPlaybackGap()
         artworkWork?.cancel()
         artworkWork = nil
@@ -435,6 +518,8 @@ final class NotchMusicService: ObservableObject {
             : !sourceIsAutomatic && selectedSourcePID == selection?.pid { return }
         guard selection == nil || sources.contains(where: { $0.selection == selection }),
               send(.source(selection)) else { return }
+        spotify?.stop(); spotify = nil
+        nativeReading = nil
         chosenSource = selection
         cancelAutomationAction()
         setQueueVisible(false)
@@ -472,9 +557,45 @@ final class NotchMusicService: ObservableObject {
         queueCovers = .init()
     }
 
+    /// Spotify does not share its queue with the island, so with the account
+    /// connected the queue is read from Spotify's Web API instead.
+    private var readsSpotifyQueue: Bool {
+        guard playback?.track.appBundleIdentifier == NotchSpotifySupport.bundleIdentifier else { return false }
+        return MainActor.assumeIsolated { NotchSpotifyService.shared.connection == .connected }
+    }
+
+    private func refreshSpotifyQueue(_ request: UUID) {
+        guard let playback else { return }
+        let song = spotifyQueueSong(playback)
+        spotifyQueueSongKey = song
+        queueLoading = true
+        Task { @MainActor [weak self] in
+            let items = await NotchSpotifyService.shared.upcomingSongs()
+            guard let self, self.queueRequest == request, self.spotifyQueueSongKey == song,
+                  let playback = self.playback else { return }
+            self.queueLoading = false
+            guard let items else { self.upcoming = nil; return }
+            self.upcoming = NotchQueueSnapshot(requestID: request, currentIdentifier: playback.itemIdentifier ?? "",
+                                               pid: playback.track.appPID ?? 0, items: items, canPlay: true)
+        }
+    }
+
+    private func spotifyQueueSong(_ playback: NotchPlayback) -> String {
+        "\(playback.track.title ?? "")|\(playback.track.artist ?? "")"
+    }
+
     func refreshQueue() {
         guard queueVisible, NotchQueueSupport.isEnabled(), playback != nil else { return }
         let request = UUID()
+        if readsSpotifyQueue {
+            queueRequest = request
+            queueReply = nil
+            upcoming = nil
+            queueActionFailed = false
+            queueActionPending = false
+            refreshSpotifyQueue(request)
+            return
+        }
         queueRequest = request
         commandWriter.setQueueRequest(request)
         queueReply = nil
@@ -487,6 +608,7 @@ final class NotchMusicService: ObservableObject {
 
     var upcomingIsHeld: Bool {
         guard let upcoming else { return false }
+        if readsSpotifyQueue { return false }
         return upcoming.currentIdentifier != playback?.itemIdentifier || upcoming.pid != playback?.track.appPID
     }
 
@@ -494,7 +616,28 @@ final class NotchMusicService: ObservableObject {
         upcoming?.items.filter { $0.id != playback?.itemIdentifier } ?? []
     }
 
+    /// Spotify plays a queued song when asked for it by its address, through
+    /// the app's own scripting. No Premium or extra sign-in scope is needed.
+    private func playSpotifyQueued(_ item: NotchQueueItem) {
+        guard let uri = item.id.split(separator: "#").first.map(String.init),
+              NotchSpotifySupport.validItemURI(uri), !queueActionPending else { return }
+        queueActionFailed = false
+        queueActionPending = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = AppleScriptRunner.run("tell application id \"com.spotify.client\" to play track \"\(uri)\"")
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.queueActionPending = false
+                self.queueActionFailed = !result.ok
+            }
+        }
+    }
+
     func playQueued(_ item: NotchQueueItem) {
+        if queueVisible, readsSpotifyQueue, upcoming?.items.contains(where: { $0.id == item.id }) == true {
+            playSpotifyQueued(item)
+            return
+        }
         guard queueVisible, NotchQueueSupport.isEnabled(), let request = queueRequest, let upcoming,
               let playback, upcoming.currentIdentifier == playback.itemIdentifier,
               upcoming.pid == playback.track.appPID, upcoming.canPlay,
@@ -520,6 +663,11 @@ final class NotchMusicService: ObservableObject {
     }
 
     private func updateQueue() {
+        // Spotify's queue comes from its Web API: a new song asks again.
+        if queueVisible, readsSpotifyQueue, let request = queueRequest, let playback {
+            if spotifyQueueSongKey != spotifyQueueSong(playback) { refreshSpotifyQueue(request) }
+            return
+        }
         guard let request = queueRequest, let playback, let queueReply, NotchQueueSupport.isEnabled() else {
             upcoming = nil
             return
@@ -584,14 +732,31 @@ final class NotchMusicService: ObservableObject {
         })
     }
 
+    var playbackControlsBusy: Bool {
+        commandPending || (spotify != nil && spotify?.playback == nil)
+    }
+
+    /// Layout follows the player's declared capability, not the transient
+    /// validity of the current recording. A stale slider remains disabled.
+    var showsSeekControl: Bool {
+        guard let playback, playback.hasPosition, playback.duration > 0 else { return false }
+        return playback.canSendCommandsDirectly ? playback.canSeek
+            : automationAvailability?.access == .granted && automationAvailability?.capabilities.position != nil
+    }
+
     var canSeek: Bool {
         guard let playback, playback.hasPosition, playback.duration > 0 else { return false }
+        if playback.track.appBundleIdentifier == "com.spotify.client" {
+            guard let context = playback.commandContext, spotify?.playback?.commandContext == context else { return false }
+        }
         return playback.canSendCommandsDirectly ? playback.canSeek
             : automationAvailability?.access == .granted && automationAvailability?.capabilities.position != nil
     }
 
     func canPerform(_ command: Command) -> Bool {
         guard let playback, playback.commandContext != nil, !commandPending else { return false }
+        if playback.track.appBundleIdentifier == "com.spotify.client",
+           spotify?.playback?.commandContext != playback.commandContext { return false }
         if case .seek = command { return canSeek }
         if playback.canSendCommandsDirectly { return !lacksTrackSkipping(command) }
         guard let available = automationAvailability, available.access == .granted else { return false }
@@ -643,6 +808,7 @@ final class NotchMusicService: ObservableObject {
                 guard let self, self.generation == requested, self.automationTarget == target,
                       !cancellation.isCancelled else { return }
                 self.automationAvailability = available
+                self.syncSpotify()
             }
         }
     }
@@ -687,8 +853,18 @@ final class NotchMusicService: ObservableObject {
         }
         automationTimeout = timeout
         DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: timeout)
-        guard send(.validate(action.id, context)) else {
+        guard validateAutomation(action.id, context: context) else {
             cancelAutomationAction(); commandFailed = true; return false
+        }
+        return true
+    }
+
+    private func validateAutomation(_ id: UUID, context: NotchPlaybackContext) -> Bool {
+        guard let spotify, spotify.playback?.commandContext == context else {
+            return send(.validate(id, context))
+        }
+        spotify.validate(context) { [weak self] valid in
+            self?.receiveValidation(["validationRequest": id.uuidString, "validationOK": valid])
         }
         return true
     }
@@ -710,6 +886,7 @@ final class NotchMusicService: ObservableObject {
                 guard let self, !cancellation.isCancelled, self.automationAction?.id == action.id else { return }
                 self.cancelAutomationAction()
                 self.commandFailed = !succeeded
+                self.spotify?.refresh()
                 if !succeeded { self.refreshAutomation() }
             }
         }

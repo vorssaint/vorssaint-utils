@@ -8,29 +8,44 @@ struct NotchMusicView: View {
     /// Room lyrics or the queue may add below the player.
     let extrasHeight: CGFloat
     @ObservedObject private var service = NotchMusicService.shared
+    @AppStorage(DefaultsKey.lyricsWallpaperEnabled) private var lyricsWallpaperOn = true
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var features = FeatureRuntime.shared
     @ObservedObject private var shuffle = NotchShuffleService.shared
+    @ObservedObject private var spotify = NotchSpotifyService.shared
     @AppStorage(DefaultsKey.notchLyricsEnabled) private var lyricsEnabled = true
     @AppStorage(DefaultsKey.notchQueueEnabled) private var queueEnabled = true
     @AppStorage(DefaultsKey.notchMusicShowVolume) private var showVolume = false
     @State private var extra: MusicExtra?
-    private enum MusicExtra { case lyrics, queue }
+    private enum MusicExtra { case lyrics, queue, wallpaper }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.notchSettingsPreview) private var preview
     @Environment(\.notchBand) private var band
     private var text: RadialMenuFeatureStrings { FeatureStrings.radialMenu(l10n.language) }
     /// The cover's own colour, used for the moving parts that belong to this
     /// track. Neutral covers keep them white.
-    private var accent: Color { service.artworkTint?.color ?? .white }
+    private var accent: Color { service.artworkTint?.controlColor ?? .white }
     private var showsLyrics: Bool { lyricsEnabled && AppFeature.notchLyrics.isAvailable }
     private var showsQueue: Bool { queueEnabled && AppFeature.notchQueue.isAvailable }
     private var showsVolume: Bool { showVolume && AppFeature.mixer.isAvailable }
+    /// A verse can only move playback when the song is reachable: the seek
+    /// permission alone is not enough without a command context or while
+    /// another command is already in flight.
+    private func canSeekVerses(_ playback: NotchPlayback) -> Bool {
+        service.canSeek && playback.commandContext != nil && !service.commandPending
+    }
+    /// A positively matched browser keeps its retry/reconnect action when
+    /// Spotify rejects a request; a new recording must establish its own match.
+    private var showsHeart: Bool {
+        spotify.offersHeart(for: service.playback)
+    }
+    private var heartAnswered: Bool { spotify.hasSavedAnswer(for: service.playback) }
     private var openExtra: MusicExtra? {
         guard service.playback != nil else { return nil }
         switch extra {
         case .lyrics: return showsLyrics ? .lyrics : nil
         case .queue: return showsQueue ? .queue : nil
+        case .wallpaper: return .wallpaper
         case nil: return nil
         }
     }
@@ -72,8 +87,9 @@ struct NotchMusicView: View {
             if let openExtra, let playback = service.playback {
                 Group {
                     switch openExtra {
-                    case .lyrics: NotchLyricsView(playback: playback)
+                    case .lyrics: NotchLyricsView(playback: playback, canSeek: canSeekVerses(playback))
                     case .queue: NotchQueueView(playback: playback)
+                    case .wallpaper: NotchLyricsStylesView()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .top)
@@ -92,6 +108,7 @@ struct NotchMusicView: View {
             syncExtras()
             service.refreshAutomation()
             shuffle.refresh(for: service.playback)
+            spotify.reload()
         }
         .onChange(of: extra) { syncExtras() }
         .onChange(of: service.playback.map(NotchMusicIdentity.init)) {
@@ -223,6 +240,12 @@ struct NotchMusicView: View {
         }
     }
 
+    /// Opens the song wallpaper page, as Lyrics and Up next open theirs.
+    private var wallpaperButton: some View {
+        extraButton(.wallpaper, title: "Song wallpaper",
+                    symbol: lyricsWallpaperOn || NotchLyricsSupport.showsLyricsOnDesktop() ? "sparkles.tv.fill" : "sparkles.tv")
+    }
+
     /// The island's way to its sections where its row does not hold it.
     @ViewBuilder private var sectionsButton: some View {
         if band.pageSectionsButton { NotchSectionsButton(action: NotchService.shared.toggleSections) }
@@ -244,8 +267,33 @@ struct NotchMusicView: View {
             .disabled(shuffle.requestingAccess || !shuffle.allowed)
     }
 
+    private var heartButton: some View {
+        let strings = FeatureStrings.notchSpotify(l10n.language)
+        let connected = spotify.connection == .connected
+        let liked = connected && heartAnswered && spotify.saved == true
+        let title = spotify.needsReconnect ? strings.accessLost
+            : !connected ? strings.connect
+            : spotify.busy ? strings.updating
+            : spotify.actionFailed ? strings.likeFailed
+            : liked ? strings.unlike : strings.like
+        // Until Spotify answers, a tap has nothing to change; the heart stays
+        // in the row rather than arriving after everything else.
+        return NotchMusicSideButton(symbol: spotify.busy ? "arrow.triangle.2.circlepath"
+                                    : spotify.actionFailed ? "exclamationmark.triangle" : liked ? "heart.fill" : "heart",
+                                    title: title, active: liked, tint: accent) {
+            if !connected {
+                NotchService.shared.openSettings(showing: .music)
+            } else if heartAnswered {
+                spotify.toggleSaved()
+            } else if spotify.actionFailed {
+                spotify.reload()
+            }
+        }
+        .disabled(spotify.busy || (connected && !heartAnswered && !spotify.actionFailed))
+    }
+
     /// One row of five equal places across the island, the transport in the
-    /// middle three: shuffle before it and the output after it, each place
+    /// middle three: shuffle before it and the heart or output after it, each place
     /// kept when its button is not offered so play stays in the middle.
     private func transportRow<Leading: View, Middle: View>(
         @ViewBuilder leading: () -> Leading, @ViewBuilder middle: (CGFloat) -> Middle) -> some View {
@@ -256,7 +304,11 @@ struct NotchMusicView: View {
             Color.clear.frame(width: slot).overlay { leading() }
             middle(slot).frame(width: slot * 3)
             Color.clear.frame(width: slot).overlay {
-                if AppFeature.mixer.isAvailable { NotchMusicOutputButton() }
+                if showsHeart {
+                    heartButton
+                } else if AppFeature.mixer.isAvailable {
+                    NotchMusicOutputButton()
+                }
             }
         }
         .frame(height: NotchLayout.musicTransportHeight)
@@ -292,10 +344,13 @@ struct NotchMusicView: View {
                 if service.sources.count > 1 || !service.sourceIsAutomatic {
                     sourceMenu(playback)
                 }
-                // Quiet beside the song, as the timeline's times are. The
-                // bars rest flat while paused, so the title keeps its width.
-                NotchLiveEqualizerBars(isPlaying: playback.isPlaying, bars: 4, barWidth: 2.5, height: 15,
-                                       tint: .white.opacity(0.5))
+                // The same bars as the closed island. They rest flat while
+                // paused, so the title keeps its width.
+                NotchLiveEqualizerBars(isPlaying: playback.isPlaying, bars: NotchLayout.compactMusicBarCount,
+                                       barWidth: NotchLayout.compactMusicBarWidth, height: 15,
+                                       tint: service.artworkTint?.barColor ?? .white,
+                                       field: service.artworkTint?.field ?? [])
+                wallpaperButton
                 if band.besideCamera { sectionsButton }
             } corner: {
                 extraButtons
@@ -587,7 +642,7 @@ private struct NotchMusicTransport: View {
                 .frame(width: height, height: height)
                 .contentShape(Circle())
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: height / 2))
+        .buttonStyle(NotchButtonStyle(cornerRadius: height / 2, dimsWhenDisabled: !service.playbackControlsBusy))
         // A second tap before the player answers asks for the state after it,
         // so only the player reaching what was asked ends the early word.
         .onChange(of: playback.isPlaying) { if playback.isPlaying == requestedPlaying { requestedPlaying = nil } }
@@ -615,7 +670,7 @@ private struct NotchMusicTransport: View {
                 .frame(width: height, height: height)
                 .contentShape(Circle())
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: height / 2))
+        .buttonStyle(NotchButtonStyle(cornerRadius: height / 2, dimsWhenDisabled: !service.playbackControlsBusy))
         .disabled(!service.canPerform(command))
         .accessibilityLabel(title)
         .help(title)
@@ -688,7 +743,7 @@ struct NotchMusicTimeline: View {
     }
 
     @ViewBuilder private func bar(_ position: TimeInterval) -> some View {
-        if service.canSeek {
+        if service.showsSeekControl {
             NotchLevelSlider(
                 value: Binding(get: { position }, set: {
                     if scrubTrack == nil {
@@ -700,6 +755,7 @@ struct NotchMusicTimeline: View {
                 label: FeatureStrings.notch(l10n.language).playbackPosition,
                 range: 0...playback.duration,
                 tint: tint,
+                dimsWhenDisabled: !service.playbackControlsBusy,
                 valueLabel: timestamp(position),
                 scrollable: false,
                 onEditingChanged: { editing in
@@ -711,7 +767,7 @@ struct NotchMusicTimeline: View {
                     }
                 })
                 .frame(height: 10)
-                .disabled(service.commandPending)
+                .disabled(service.commandPending || !service.canSeek)
         } else {
             NotchMeter(value: position / playback.duration, height: 6, tint: tint)
         }

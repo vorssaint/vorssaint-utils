@@ -14,6 +14,10 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsOpenCode) private var opencode = true
     @AppStorage(DefaultsKey.notchAgentsCopilot) private var copilot = true
     @AppStorage(DefaultsKey.notchAgentsCursor) private var cursor = true
+    @AppStorage(DefaultsKey.notchAgentsAntigravity) private var antigravity = true
+    @AppStorage(DefaultsKey.notchAgentsGemini) private var gemini = true
+    @AppStorage(DefaultsKey.notchAgentsDeepSeek) private var deepseek = true
+    @AppStorage(DefaultsKey.notchAgentsKiro) private var kiro = true
     @AppStorage(DefaultsKey.notchAgentsCardOrder) private var cardOrder = ""
     @AppStorage(DefaultsKey.notchAgentsHiddenCards) private var hiddenCards = ""
     @AppStorage(DefaultsKey.notchAgentsLimitDisplay) private var limitDisplay = NotchAgentLimitDisplay.remaining.rawValue
@@ -21,11 +25,21 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsLiveActivity) private var liveActivity = true
     @AppStorage(DefaultsKey.notchAgentsReadout) private var readout = NotchAgentReadout.elapsed.rawValue
     @AppStorage(DefaultsKey.notchAgentsFinishAlert) private var finishAlert = true
+    @AppStorage(DefaultsKey.notchAgentsNeedsInput) private var needsInput = true
+    @AppStorage(DefaultsKey.notchAgentsNeedsInputAlert) private var needsInputAlert = true
+    @State private var needsInputHookStatus: ClaudeHookSetup.Status?
+    @State private var hookFailed = false
     @AppStorage(DefaultsKey.notchAgentsFinishMinimum) private var finishMinimum = NotchAgentSupport.defaultFinishMinimum
     @AppStorage(DefaultsKey.notchAgentsLimitAlert) private var limitAlert = true
     @AppStorage(DefaultsKey.notchAgentsLimitThreshold) private var limitThreshold = NotchAgentSupport.defaultLimitThreshold
     @AppStorage(DefaultsKey.notchAgentsDailyBudget) private var dailyBudget = 0.0
     @AppStorage(DefaultsKey.notchAgentsPriceUpdates) private var priceUpdates = true
+    @AppStorage(DefaultsKey.notchAgentApprovalsEnabled) private var approvalsEnabled = true
+    @AppStorage(AppFeature.notchAgentApprovals.availabilityKey) private var approvalsInstalled = false
+    @State private var hookStatus: [AgentProvider: ClaudeHookStatus] = [:]
+    @State private var foreignHooks: [String] = []
+    @State private var review: ClaudeApprovalReview?
+    @State private var writeFailed: AgentProvider?
     @State private var dragging: NotchAgentCard?
     @State private var roots: [AgentProvider: Bool] = [:]
     @State private var claudeApp: URL?
@@ -52,8 +66,13 @@ struct NotchAgentsSettingsControls: View {
             providerRow(.opencode, isOn: $opencode)
             providerRow(.copilot, isOn: $copilot)
             providerRow(.cursor, isOn: $cursor)
+            providerRow(.antigravity, isOn: $antigravity)
+            providerRow(.gemini, isOn: $gemini)
+            providerRow(.deepseek, isOn: $deepseek)
+            providerRow(.kiro, isOn: $kiro)
             if claude { ClaudeAccountSettings() }
             if codex { CodexAccountsSettings() }
+            if claude || codex { AgentAccountsSettings(showsClaude: claude) }
 
             Divider()
             Text(text.cardsTitle).font(.subheadline.weight(.medium))
@@ -103,8 +122,10 @@ struct NotchAgentsSettingsControls: View {
                                       display: NotchAgentLimitDisplay(rawValue: limitDisplay) ?? .remaining,
                                       focus: NotchAgentLimitFocus(rawValue: limitFocus) ?? .mostUsed,
                                       provider: claude ? .claude : codex ? .codex : opencode ? .opencode
-                                        : copilot ? .copilot : .cursor)
+                                        : copilot ? .copilot : cursor ? .cursor : antigravity ? .antigravity
+                                        : gemini ? .gemini : deepseek ? .deepseek : .kiro)
                     .padding(.leading, settingsRowTextInset)
+                if claude { needsInputSettings }
             }
 
             Divider()
@@ -118,6 +139,9 @@ struct NotchAgentsSettingsControls: View {
                     }
                 }
                 .padding(.leading, settingsRowTextInset)
+            }
+            if claude, liveActivity, needsInput {
+                switchRow("questionmark.bubble", inputText.alertTitle, isOn: $needsInputAlert)
             }
             switchRow("exclamationmark.triangle", text.limitAlert, isOn: $limitAlert)
             if limitAlert {
@@ -151,10 +175,35 @@ struct NotchAgentsSettingsControls: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            if antigravity {
+                Divider()
+                Text(text.antigravityLimitsTitle).font(.subheadline.weight(.medium))
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    antigravityLimitsStatus(now: context.date)
+                }
+                if usage.antigravityAccountChecking { ProgressView().controlSize(.small) }
+                Text(text.antigravityLimitsPrivacy).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if approvalsInstalled {
+                Divider()
+                approvalsSection
+            }
         }
         .toggleStyle(.switch)
+        .sheet(item: $review) { review in
+            ClaudeApprovalPreviewSheet(review: review, text: approvalText) { confirmed in
+                self.review = nil
+                guard confirmed else { return }
+                writeFailed = ClaudeApprovalService.shared.writeSettings(agent: review.agent, installing: review.installing)
+                    ? nil : review.agent
+                readHookStatus()
+            }
+        }
         .onAppear {
             findRoots()
+            if approvalsInstalled { readHookStatus() }
             // An agent turned off is not read at all, not even for its status.
             if claude { findClaudeApp() }
         }
@@ -168,9 +217,91 @@ struct NotchAgentsSettingsControls: View {
         // Cards and agents set the page's height, and the live reading the
         // closed island's width, which the island follows.
         .onChange(of: [cardOrder, hiddenCards, String(claude), String(codex), String(opencode), String(copilot),
-                       String(cursor), String(liveActivity), readout, limitDisplay, limitFocus]) { _, _ in
+                       String(cursor), String(antigravity), String(gemini), String(deepseek), String(kiro), String(liveActivity), readout, limitDisplay, limitFocus, String(approvalsEnabled)]) { _, _ in
             NotchService.shared.syncWithPreferences()
         }
+    }
+
+    private var approvalText: ClaudeApprovalStrings { FeatureStrings.claudeApprovals(l10n.language) }
+
+    @ViewBuilder private var approvalsSection: some View {
+        let approval = approvalText
+        Text(approval.title).font(.subheadline.weight(.medium))
+        Text(approval.explanation).font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        switchRow("checkmark.shield", approval.toggle, isOn: $approvalsEnabled)
+        if ClaudeApprovalService.shared.socketPath == nil {
+            Label(approval.socketTooLong, systemImage: "exclamationmark.triangle.fill")
+                .font(.callout).foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            ForEach(AgentProvider.allCases) { agent in
+                if let status = hookStatus[agent] { hookRow(agent, status, approval) }
+            }
+            Text(approval.codexUntested).font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if let writeFailed {
+            Text(String(format: approval.writeFailedFormat, settingsPath(writeFailed)))
+                .font(.caption).foregroundStyle(.red)
+        }
+        if !foreignHooks.isEmpty {
+            Label(String(format: approval.foreignHooksFormat, foreignHooks.joined(separator: ", ")),
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.caption).foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        Text(approval.newSessionsOnly).font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func hookRow(_ agent: AgentProvider, _ status: ClaudeHookStatus, _ approval: ClaudeApprovalStrings) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: status == .installed ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .foregroundStyle(status == .installed ? .green : .orange)
+            Text(hookStatusText(agent, status, approval))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if status == .notInstalled || status == .otherCopy || status == .outdated {
+                Button(status == .notInstalled ? approval.install : approval.update) { prepareReview(agent, installing: true) }
+            }
+            if status == .installed || status == .otherCopy || status == .outdated {
+                Button(approval.remove) { prepareReview(agent, installing: false) }
+            }
+        }
+        .font(.callout)
+    }
+
+    private func hookStatusText(_ agent: AgentProvider, _ status: ClaudeHookStatus, _ approval: ClaudeApprovalStrings) -> String {
+        let product = ClaudeApprovalSupport.productName(agent)
+        switch status {
+        case .notInstalled: return String(format: approval.statusNotInstalledFormat, product)
+        case .installed: return String(format: approval.statusInstalledFormat, product)
+        case .otherCopy: return product + ": " + approval.statusOtherCopy
+        case .outdated: return product + ": " + approval.statusOutdated
+        case .unreadable: return String(format: approval.statusUnreadableFormat, settingsPath(agent))
+        }
+    }
+
+    private func settingsPath(_ agent: AgentProvider) -> String {
+        (ClaudeApprovalService.shared.settingsURL(for: agent).path as NSString).abbreviatingWithTildeInPath
+    }
+
+    /// Read from the file each time the page opens or a write lands; no
+    /// preference mirrors it, so an edit made elsewhere is never contradicted.
+    private func readHookStatus() {
+        let service = ClaudeApprovalService.shared
+        hookStatus = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, service.hookStatus(for: $0)) })
+        foreignHooks = AgentProvider.allCases.flatMap(service.foreignHooks(for:))
+    }
+
+    private func prepareReview(_ agent: AgentProvider, installing: Bool) {
+        writeFailed = nil
+        guard let proposed = ClaudeApprovalService.shared.proposedSettings(agent: agent, installing: installing) else {
+            return readHookStatus()
+        }
+        review = ClaudeApprovalReview(agent: agent, path: settingsPath(agent), installing: installing,
+                                      lines: ClaudeApprovalSupport.diff(proposed.old, proposed.new))
     }
 
     private var priceCaption: String {
@@ -224,6 +355,31 @@ struct NotchAgentsSettingsControls: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    @ViewBuilder private func antigravityLimitsStatus(now: Date) -> some View {
+        let account = usage.snapshot.limits[.antigravity]?.observedAt
+        let fresh = account.map { now.timeIntervalSince($0) < AgentClaudeAppUsage.freshness } == true
+        let failure = fresh ? nil : usage.antigravityAccountFailure.map { text.antigravity($0) }
+        HStack(alignment: .top, spacing: 10) {
+            if let account {
+                Image(systemName: fresh ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    .foregroundStyle(fresh ? .green : .orange)
+                explained(failure) { Text("Antigravity CLI · " + text.updated(relative(account, now: now))) }
+                Spacer(minLength: 0)
+            } else if let failure {
+                Image(systemName: usage.antigravityAccountFailure == .missing ? "info.circle.fill" : "exclamationmark.circle.fill")
+                    .foregroundStyle(usage.antigravityAccountFailure == .missing ? Color.secondary : Color.orange)
+                Text(failure)
+                Spacer(minLength: 0)
+            } else {
+                Image(systemName: "info.circle.fill").foregroundStyle(.secondary)
+                Text(text.waitingForLimits)
+                Spacer(minLength: 0)
+            }
+        }
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
     /// A status's words, and why Claude Code could not check when it failed.
     private func explained<Content: View>(_ failure: String?, @ViewBuilder _ status: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -263,7 +419,7 @@ struct NotchAgentsSettingsControls: View {
             Spacer(minLength: 12)
             // One agent stays on; turning the section off stops all.
             Toggle(provider.displayName, isOn: isOn).labelsHidden().toggleStyle(.switch)
-                .disabled(isOn.wrappedValue && [claude, codex, opencode, copilot, cursor].filter { $0 }.count <= 1)
+                .disabled(isOn.wrappedValue && [claude, codex, opencode, copilot, cursor, antigravity, gemini, deepseek, kiro].filter { $0 }.count <= 1)
         }
     }
 
@@ -271,6 +427,58 @@ struct NotchAgentsSettingsControls: View {
     private func findRoots() {
         let found = AgentLogRoot.all(claudeProfile: ClaudeAccountProfile(directory: claudeProfile)).filter(\.exists).map(\.provider)
         roots = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
+    }
+
+    private var inputText: AgentInputStrings { FeatureStrings.agentInput(l10n.language) }
+
+    /// Claude waiting on its person: the option, then whether Claude Code
+    /// is connected, with the button that connects or disconnects it.
+    @ViewBuilder private var needsInputSettings: some View {
+        SettingsRow(symbol: "questionmark.circle", title: inputText.settingTitle, caption: inputText.settingCaption) {
+            Toggle(inputText.settingTitle, isOn: $needsInput).labelsHidden().toggleStyle(.switch)
+        }
+        if needsInput {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    let connected = needsInputHookStatus == .connected
+                    Label(needsInputHookStatus == .unreadable ? inputText.unreadable
+                          : connected ? inputText.connected : inputText.notConnected,
+                          systemImage: connected ? "checkmark.circle.fill" : "exclamationmark.circle")
+                        .font(.callout)
+                        .foregroundStyle(connected ? Color.green : Color.orange)
+                    Spacer(minLength: 12)
+                    Button(connected ? inputText.remove : inputText.setUp) {
+                        changeHook(connect: !connected)
+                    }
+                    .disabled(needsInputHookStatus == nil || needsInputHookStatus == .unreadable)
+                }
+                Text(hookFailed ? inputText.setupFailed : inputText.setupCaption)
+                    .font(.caption)
+                    .foregroundStyle(hookFailed ? Color.red : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, settingsRowTextInset)
+            .onAppear { refreshHookStatus() }
+            // Each Claude profile has its own hook.
+            .onChange(of: claudeProfile) { _, _ in refreshHookStatus() }
+        }
+    }
+
+    private func refreshHookStatus() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let status = ClaudeHookSetup.status()
+            DispatchQueue.main.async { needsInputHookStatus = status }
+        }
+    }
+
+    private func changeHook(connect: Bool) {
+        hookFailed = false
+        do {
+            if connect { try ClaudeHookSetup.connect() } else { try ClaudeHookSetup.disconnect() }
+        } catch {
+            hookFailed = true
+        }
+        refreshHookStatus()
     }
 
     private func switchRow(_ symbol: String, _ title: String, isOn: Binding<Bool>) -> some View {
@@ -336,5 +544,69 @@ private struct NotchAgentStripSample: View {
     private func reading(at now: Date) -> String {
         let snapshot = NotchAgentSupport.stripSampleSnapshot(usage.snapshot, provider: provider, focus: focus, now: now)
         return NotchAgentSupport.stripReading(snapshot, readout: readout, display: display, focus: focus, now: now)
+    }
+}
+
+
+private struct ClaudeApprovalReview: Identifiable {
+    let id = UUID()
+    let agent: AgentProvider
+    let path: String
+    let installing: Bool
+    let lines: [ClaudeSettingsDiffLine]
+}
+
+/// What installing or removing writes to Claude Code's or Codex's hooks, shown as a
+/// diff before anything is touched.
+private struct ClaudeApprovalPreviewSheet: View {
+    let review: ClaudeApprovalReview
+    let text: ClaudeApprovalStrings
+    let finish: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(String(format: text.reviewTitleFormat, review.path)).font(.headline)
+            ScrollView([.vertical, .horizontal]) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(review.lines.enumerated()), id: \.offset) { _, line in
+                        Text(prefix(line.kind) + line.text)
+                            .foregroundStyle(color(line.kind))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(color(line.kind).opacity(line.kind == .same ? 0 : 0.12))
+                    }
+                }
+                .font(.system(size: 11, design: .monospaced))
+                .textSelection(.enabled)
+                .padding(8)
+            }
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            Text(text.reviewNote).font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button(text.cancel, role: .cancel) { finish(false) }
+                    .keyboardShortcut(.cancelAction)
+                Button(review.installing ? text.confirmInstall : text.confirmRemove) { finish(true) }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 600, height: 460)
+    }
+
+    private func prefix(_ kind: ClaudeSettingsDiffLine.Kind) -> String {
+        switch kind {
+        case .same: return "  "
+        case .added: return "+ "
+        case .removed: return "- "
+        }
+    }
+
+    private func color(_ kind: ClaudeSettingsDiffLine.Kind) -> Color {
+        switch kind {
+        case .same: return .secondary
+        case .added: return .green
+        case .removed: return .red
+        }
     }
 }

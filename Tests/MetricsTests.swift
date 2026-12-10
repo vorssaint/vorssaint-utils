@@ -15,59 +15,68 @@ struct MetricsTests {
         }
         let groups: [(String, () -> Void)] = [
             ("harness", {
-                TestHarnessTests.run(suite)
-                PreferenceNamespaceTests.run(suite)
+                suite.mark("TestHarnessTests"); TestHarnessTests.run(suite)
+                suite.mark("PreferenceNamespaceTests"); PreferenceNamespaceTests.run(suite)
             }),
+            ("battery-care", { BatteryControlTests.run(suite); BatteryControlHardwareTests.run(suite); BatterySettingsApplyTests.run(suite) }),
             ("metrics", {
-                MetricsFeatureTests.run(suite)
-                DiskCapacityTests.run(suite)
-                MenuBarBatteryWarningTests.run(suite)
+                suite.mark("MetricsFeatureTests"); MetricsFeatureTests.run(suite)
+                suite.mark("DiskCapacityTests"); DiskCapacityTests.run(suite)
+                suite.mark("MenuBarBatteryWarningTests"); MenuBarBatteryWarningTests.run(suite)
                 ProcessNameContract.run(suite)
-                SystemMonitorCPUTests.run(suite)
-                SystemMonitorPlanTests.run(suite)
-                SystemSectionBreakdownTests.run(suite)
+                suite.mark("SystemMonitorCPUTests"); SystemMonitorCPUTests.run(suite)
+                suite.mark("SystemMonitorPlanTests"); SystemMonitorPlanTests.run(suite)
+                suite.mark("SystemSectionBreakdownTests"); SystemSectionBreakdownTests.run(suite)
             }),
             ("clipboard", {
-                ClipboardFeatureTests.run(suite)
-                PastePlainTests.run(suite)
-                ThumbnailCacheTests.run(suite)
+                suite.mark("ClipboardFeatureTests"); ClipboardFeatureTests.run(suite)
+                suite.mark("PastePlainTests"); PastePlainTests.run(suite)
+                suite.mark("ThumbnailCacheTests"); ThumbnailCacheTests.run(suite)
             }),
             ("pointer-input", {
                 PointerOnDisplayContract.run(suite)
-                PointerInputFeatureTests.run(suite)
-                EventTapLifetimeTests.run(suite)
-                EventTapInstallationTests.run(suite)
+                suite.mark("PointerInputFeatureTests"); PointerInputFeatureTests.run(suite)
+                suite.mark("EventTapLifetimeTests"); EventTapLifetimeTests.run(suite)
+                suite.mark("EventTapInstallationTests"); EventTapInstallationTests.run(suite)
                 MouseNavigationTapTransitionContract.MouseNavigationService.transitionChecks(suite)
-                MouseSpacesGestureTapTests.run(suite)
-                SmoothScrollRoutingTests.run(suite)
-                KeyboardDebounceTapTests.run(suite)
+                suite.mark("MouseSpacesGestureTapTests"); MouseSpacesGestureTapTests.run(suite)
+                suite.mark("SmoothScrollRoutingTests"); SmoothScrollRoutingTests.run(suite)
+                suite.mark("KeyboardDebounceTapTests"); KeyboardDebounceTapTests.run(suite)
+                suite.mark("TrackpadEdgeSliderTests"); TrackpadEdgeSliderTests.run(suite)
                 PointerDisplayLookupContract.run(suite)
                 SuperKeyTapContract.run(suite)
                 PointerScreenContract.run(suite)
             }),
             ("scroll-modifier", {
-                ScrollHorizontalModifierTests.run(suite)
-                ScrollZoomFocusTests.run(suite)
-                DragSelectionWheelTests.run(suite)
+                suite.mark("ScrollHorizontalModifierTests"); ScrollHorizontalModifierTests.run(suite)
+                suite.mark("ScrollZoomFocusTests"); ScrollZoomFocusTests.run(suite)
+                suite.mark("DragSelectionWheelTests"); DragSelectionWheelTests.run(suite)
             }),
             ("scroll-speed", { ScrollSpeedTests.run(suite) }),
             ("linear-scroll", { LinearScrollTapTests.run(suite) }),
+            ("menu-bar-hider", {
+                suite.mark("MenuBarHiderTests"); MenuBarHiderTests.run(suite)
+                suite.mark("MenuBarHiderRuntimeTests"); MenuBarHiderRuntimeTests.run(suite)
+            }),
             ("preferences", { PreferencesFeatureTests.run(suite) }),
             ("app-management", {
-                AppManagementFeatureTests.run(suite)
-                DiskImageHomebrewTests.run(suite)
-                AppUsageMeasurementTests.run(suite)
+                suite.mark("AppManagementFeatureTests"); AppManagementFeatureTests.run(suite)
+                suite.mark("DiskImageHomebrewTests"); DiskImageHomebrewTests.run(suite)
+                suite.mark("AppUsageMeasurementTests"); AppUsageMeasurementTests.run(suite)
+                suite.mark("LargeFileSupportTests"); LargeFileSupportTests.run(suite)
+                suite.mark("DuplicateFileSupportTests"); DuplicateFileSupportTests.run(suite)
+                suite.mark("StartupItemSupportTests"); StartupItemSupportTests.run(suite)
             }),
             ("window-layout", { WindowLayoutFeatureTests.run(suite) }),
             ("media", { MediaFeatureTests.run(suite) }),
             ("media-layout", { MediaWorkspaceLayoutTests.run(suite) }),
             ("mixer", {
-                MixerRenderContinuityTests.run(suite)
-                MixerNativeDragTests.run(suite)
+                suite.mark("MixerRenderContinuityTests"); MixerRenderContinuityTests.run(suite)
+                suite.mark("MixerNativeDragTests"); MixerNativeDragTests.run(suite)
                 MixerOutputAdjustmentContract.run(suite)
                 MixerHeadphonesDisconnectContract.run(suite)
                 MixerLevelCompensationContract.run(suite)
-                MixerTapConfigurationTests.run(suite)
+                suite.mark("MixerTapConfigurationTests"); MixerTapConfigurationTests.run(suite)
                 MixerGainRampContract.run(suite)
                 SoundOutputSwitchContract.run(suite)
                 MixerUniversalRoutingContract.run(suite)
@@ -83,118 +92,123 @@ struct MetricsTests {
                 AirPlayBacklogContract.run(suite)
                 AirPlayIdleContract.run(suite)
                 MixerInputVolumeContract.run(suite)
-                MixerPercentKeyTests.run(suite)
-                MixerFeatureTests.run(suite)
+                suite.mark("MixerPercentKeyTests"); MixerPercentKeyTests.run(suite)
+                suite.mark("MixerFeatureTests"); MixerFeatureTests.run(suite)
             }),
             ("audio-priority", { AudioPriorityTests.run(suite) }),
             ("shelf", { ShelfFeatureTests.run(suite) }),
             ("overlays", { OverlayPanelTests.run(suite) }),
             ("updates", {
-                UpdateFeatureTests.run(suite)
-                LaunchAtLoginSettingsTests.run(suite)
-                PostUpdateStatusItemRecoveryTests.run(suite)
+                suite.mark("UpdateFeatureTests"); UpdateFeatureTests.run(suite)
+                suite.mark("LaunchAtLoginSettingsTests"); LaunchAtLoginSettingsTests.run(suite)
+                suite.mark("PostUpdateStatusItemRecoveryTests"); PostUpdateStatusItemRecoveryTests.run(suite)
                 UpdateAdminInstallContract.run(suite)
-                UpdateHighlightsTests.run(suite)
-                UpdateIntroFlowTests.run(suite)
-                ReleaseDigestTests.run(suite)
+                suite.mark("UpdateHighlightsTests"); UpdateHighlightsTests.run(suite)
+                suite.mark("UpdateIntroFlowTests"); UpdateIntroFlowTests.run(suite)
+                suite.mark("ReleaseDigestTests"); ReleaseDigestTests.run(suite)
             }),
             ("repository", { RepositoryFeatureTests.run(suite) }),
             ("screenshots", {
-                ScreenshotClipboardTests.run(suite)
-                ScreenshotAutoCopyTests.run(suite)
-                ScreenshotCanvasSupportTests.run(suite)
-                ScreenshotImageLayerTests.run(suite)
-                ScreenshotImageImportTests.run(suite)
-                ScreenshotImageFileTests.run(suite)
-                ScreenshotCanvasModelTests.run(suite)
-                ScreenTextCompletionTests.run(suite)
-                ScreenshotOCRControlTests.run(suite)
-                ScreenshotPreviewHoverTests.run(suite)
-                ScreenshotWatermarkTests.run(suite)
-                ScreenshotFeatureTests.run(suite)
-                RecentCapturePanelTests.run(suite)
-                ScreenshotSpotlightEditingTests.run(suite)
-                ScreenshotShareCompletionTests.run(suite)
-                ScreenshotAutoShelfTests.run(suite)
-                ScreenshotScrollingCaptureTests.run(suite)
-                ScreenshotAttachedCaptureTests.run(suite)
-                ScreenCaptureToolPickerTests.run(suite)
+                suite.mark("ScreenshotClipboardTests"); ScreenshotClipboardTests.run(suite)
+                suite.mark("ScreenshotAutoCopyTests"); ScreenshotAutoCopyTests.run(suite)
+                suite.mark("ScreenshotCanvasSupportTests"); ScreenshotCanvasSupportTests.run(suite)
+                suite.mark("ScreenshotImageLayerTests"); ScreenshotImageLayerTests.run(suite)
+                suite.mark("ScreenshotImageImportTests"); ScreenshotImageImportTests.run(suite)
+                suite.mark("ScreenshotImageFileTests"); ScreenshotImageFileTests.run(suite)
+                suite.mark("ScreenshotCanvasModelTests"); ScreenshotCanvasModelTests.run(suite)
+                suite.mark("ScreenTextCompletionTests"); ScreenTextCompletionTests.run(suite)
+                suite.mark("ScreenshotOCRControlTests"); ScreenshotOCRControlTests.run(suite)
+                suite.mark("ScreenshotPreviewHoverTests"); ScreenshotPreviewHoverTests.run(suite)
+                suite.mark("ScreenshotWatermarkTests"); ScreenshotWatermarkTests.run(suite)
+                suite.mark("ScreenshotFeatureTests"); ScreenshotFeatureTests.run(suite)
+                suite.mark("RecentCapturePanelTests"); RecentCapturePanelTests.run(suite)
+                suite.mark("ScreenshotSpotlightEditingTests"); ScreenshotSpotlightEditingTests.run(suite)
+                suite.mark("ScreenshotShareCompletionTests"); ScreenshotShareCompletionTests.run(suite)
+                suite.mark("ScreenshotAutoShelfTests"); ScreenshotAutoShelfTests.run(suite)
+                suite.mark("ScreenshotScrollingCaptureTests"); ScreenshotScrollingCaptureTests.run(suite)
+                suite.mark("ScreenshotAttachedCaptureTests"); ScreenshotAttachedCaptureTests.run(suite)
+                suite.mark("ScreenCaptureToolPickerTests"); ScreenCaptureToolPickerTests.run(suite)
             }),
             ("recorder", {
-                RecorderGIFWriterTests.run(suite)
-                RecorderFastGIFWriterTests.run(suite)
-                RecorderFeatureTests.run(suite)
-                RecorderZoomAimingTests.run(suite)
-                RecorderExportSpeedTests.run(suite)
-                RecorderExportControlsTests.run(suite)
-                RecorderExportRenderingTests.run(suite)
-                RecorderFastGIFExportTests.run(suite)
+                suite.mark("RecorderGIFWriterTests"); RecorderGIFWriterTests.run(suite)
+                suite.mark("RecorderFastGIFWriterTests"); RecorderFastGIFWriterTests.run(suite)
+                suite.mark("RecorderFeatureTests"); RecorderFeatureTests.run(suite)
+                suite.mark("RecorderZoomAimingTests"); RecorderZoomAimingTests.run(suite)
+                suite.mark("RecorderExportSpeedTests"); RecorderExportSpeedTests.run(suite)
+                suite.mark("RecorderExportControlsTests"); RecorderExportControlsTests.run(suite)
+                suite.mark("RecorderExportRenderingTests"); RecorderExportRenderingTests.run(suite)
+                suite.mark("RecorderFastGIFExportTests"); RecorderFastGIFExportTests.run(suite)
             }),
             ("command-bar", {
-                CommandBarFeatureTests.run(suite)
-                CommandBarSelectionTests.run(suite)
+                suite.mark("CommandBarFeatureTests"); CommandBarFeatureTests.run(suite)
+                suite.mark("CommandBarSelectionTests"); CommandBarSelectionTests.run(suite)
             }),
+            ("home-assistant", { HomeAssistantTests.run(suite) }),
+            ("dictation", { DictationTests.run { passed, message in suite.expect(passed, message) } }),
             ("transient-paste", { TransientPasteTests.run(suite) }),
             ("notch-music", { NotchMusicExtrasTests.run(suite) }),
             ("notch", {
-                NotchTests.run(suite)
-                NotchCompactTests.run(suite)
-                NotchCapsuleTests.run(suite)
-                PlainTextLineMoverTests.run(suite)
-                NotchVolumeKeyTests.run(suite)
-                NotchSettingsTabRowTests.run(suite)
-                NotchPresentationProbeArgumentTests.run(suite)
+                suite.mark("NotchTests"); NotchTests.run(suite)
+                suite.mark("NotchCompactTests"); NotchCompactTests.run(suite)
+                suite.mark("NotchCapsuleTests"); NotchCapsuleTests.run(suite)
+                suite.mark("PlainTextLineMoverTests"); PlainTextLineMoverTests.run(suite)
+                suite.mark("NotchVolumeKeyTests"); NotchVolumeKeyTests.run(suite)
+                suite.mark("NotchSettingsTabRowTests"); NotchSettingsTabRowTests.run(suite)
+                suite.mark("NotchPresentationProbeArgumentTests"); NotchPresentationProbeArgumentTests.run(suite)
+                suite.mark("NotchLightsTests"); NotchLightsTests.run(suite)
+                suite.mark("NotchInputFeedbackTests"); NotchInputFeedbackTests.run(suite)
             }),
             ("switcher-model", { SwitcherModelFeatureTests.run(suite) }),
             ("notch-level", { NotchSliderEditingTests.run(suite) }),
             ("agents", { NotchAgentTests.run(suite) }),
+            ("claude-approvals", { ClaudeApprovalTests.run(suite) }),
             ("features", {
-                FeatureCatalogTests.run(suite)
+                suite.mark("FeatureCatalogTests"); FeatureCatalogTests.run(suite)
                 MenuPanelSectionGateContract.run(suite)
-                StartupGatingTests.run(suite)
+                suite.mark("StartupGatingTests"); StartupGatingTests.run(suite)
             }),
             ("shortcut-clearing", { ShortcutClearingTests.run(suite) }),
             ("utilities", {
-                UtilitiesFeatureTests.run(suite)
-                TextSnippetExpansionTests.run(suite)
-                QuickTogglesAlertTests.run(suite)
-                QuickTogglesQuitAllTests.run(suite)
-                QuitAppsRuntimeTests.run(suite)
-                PortManagerRefreshTests.run(suite)
+                suite.mark("UtilitiesFeatureTests"); UtilitiesFeatureTests.run(suite)
+                suite.mark("TextSnippetExpansionTests"); TextSnippetExpansionTests.run(suite)
+                suite.mark("QuickTogglesAlertTests"); QuickTogglesAlertTests.run(suite)
+                suite.mark("QuickTogglesQuitAllTests"); QuickTogglesQuitAllTests.run(suite)
+                suite.mark("QuitAppsRuntimeTests"); QuitAppsRuntimeTests.run(suite)
+                suite.mark("PortManagerRefreshTests"); PortManagerRefreshTests.run(suite)
             }),
             ("settings", {
-                SettingsFeatureTests.run(suite)
-                SettingsSearchCoverageTests.run(suite)
-                RadialFilePickerTests.run(suite)
+                suite.mark("SettingsFeatureTests"); SettingsFeatureTests.run(suite)
+                suite.mark("SettingsSearchCoverageTests"); SettingsSearchCoverageTests.run(suite)
+                suite.mark("RadialFilePickerTests"); RadialFilePickerTests.run(suite)
                 SettingsWindowTests.run { suite.expect($0, $1) }
-                NotchSettingsChoiceTests.run(suite)
-                MonitorTokenTests.run(suite)
+                suite.mark("NotchSettingsChoiceTests"); NotchSettingsChoiceTests.run(suite)
+                suite.mark("MonitorTokenTests"); MonitorTokenTests.run(suite)
             }),
             ("feature-hub-layout", { FeatureHubLayoutTests.run(suite) }),
             ("display-restoration", {
-                DisplayRestorationTests.run(suite)
-                BrightnessStepTests.run(suite)
-                BrightnessKeyRoutingTests.run(suite)
+                suite.mark("DisplayRestorationTests"); DisplayRestorationTests.run(suite)
+                suite.mark("BrightnessStepTests"); BrightnessStepTests.run(suite)
+                suite.mark("BrightnessKeyRoutingTests"); BrightnessKeyRoutingTests.run(suite)
             }),
             ("speaker-volume", {
-                DisplaySpeakerVolumeTests.run(suite)
-                MonitorVolumeKeySettingsTests.run(suite)
+                suite.mark("DisplaySpeakerVolumeTests"); DisplaySpeakerVolumeTests.run(suite)
+                suite.mark("MonitorVolumeKeySettingsTests"); MonitorVolumeKeySettingsTests.run(suite)
             }),
             ("software-dimming", { SoftwareDimmingRouteTests.run { suite.expect($0, $1) } }),
             ("capture", {
                 ScreenshotSelectionRefreshContract.run(suite)
-                ScreenshotCountdownTests.run(suite)
+                suite.mark("ScreenshotCountdownTests"); ScreenshotCountdownTests.run(suite)
             }),
             ("keyboard", {
-                KeyboardFeatureTests.run(suite)
-                AssistiveKeyboardTests.run(suite)
-                ScreenshotToolShortcutTests.run(suite)
+                suite.mark("KeyboardFeatureTests"); KeyboardFeatureTests.run(suite)
+                suite.mark("AssistiveKeyboardTests"); AssistiveKeyboardTests.run(suite)
+                suite.mark("ScreenshotToolShortcutTests"); ScreenshotToolShortcutTests.run(suite)
             }),
             ("storage", {
-                RecentCaptureStoreTests.run(suite)
-                RecorderPresetImageStoreTests.run(suite)
-                StorageFeatureTests.run(suite)
-                ScratchpadStoreContractTests.run(suite)
+                suite.mark("RecentCaptureStoreTests"); RecentCaptureStoreTests.run(suite)
+                suite.mark("RecorderPresetImageStoreTests"); RecorderPresetImageStoreTests.run(suite)
+                suite.mark("StorageFeatureTests"); StorageFeatureTests.run(suite)
+                suite.mark("ScratchpadStoreContractTests"); ScratchpadStoreContractTests.run(suite)
             }),
             ("quit-protection", {
                 QuitProtectionHUD.progressChecks(suite)
@@ -203,60 +217,61 @@ struct MetricsTests {
             }),
             ("scratchpad", { ScratchpadMarkTests.run { suite.expect($0, $1) } }),
             ("recording", {
-                RecorderPreparationTests.run(suite)
-                RecorderSampleTimingTests.run(suite)
-                RecorderWriterTests.run(suite)
+                suite.mark("RecorderPreparationTests"); RecorderPreparationTests.run(suite)
+                suite.mark("RecorderSampleTimingTests"); RecorderSampleTimingTests.run(suite)
+                suite.mark("RecorderWriterTests"); RecorderWriterTests.run(suite)
                 RecorderExportChipTests.run { suite.expect($0, $1) }
             }),
             ("network", {
-                NetworkFeatureTests.run(suite)
-                SpeedTestTests.run(suite)
+                suite.mark("NetworkFeatureTests"); NetworkFeatureTests.run(suite)
+                suite.mark("NetworkUsageTests"); NetworkUsageTests.run(suite)
+                suite.mark("SpeedTestTests"); SpeedTestTests.run(suite)
                 NetworkAddressTests.run { suite.expect($0, $1) }
             }),
             ("app-updates", {
-                AppUpdateHandoffTests.run(suite)
+                suite.mark("AppUpdateHandoffTests"); AppUpdateHandoffTests.run(suite)
                 AppUpdatesContract.run(suite)
                 AppUpdateRulesContract.run(suite)
             }),
             ("localization", {
-                LocalizationTests.run(suite)
-                LocalizationFeatureContractTests.run(suite)
+                suite.mark("LocalizationTests"); LocalizationTests.run(suite)
+                suite.mark("LocalizationFeatureContractTests"); LocalizationFeatureContractTests.run(suite)
             }),
             ("cleaner", {
-                CleanerEligibilityTests.run(suite)
+                suite.mark("CleanerEligibilityTests"); CleanerEligibilityTests.run(suite)
                 CleanerLastRunContract.run(suite)
-                CleanerScanFlowTests.run(suite)
-                CleanerLayoutTests.run(suite)
+                suite.mark("CleanerScanFlowTests"); CleanerScanFlowTests.run(suite)
+                suite.mark("CleanerLayoutTests"); CleanerLayoutTests.run(suite)
             }),
             ("homebrew-filter", { PanelHomebrewFilterPickerTests.run(suite) }),
             ("uninstaller", {
-                HomebrewOwnershipTests.run(suite)
-                HomebrewOperationLogRetentionTests.run(suite)
-                UninstallerFlowTests.run(suite)
-                UninstallerTrashTests.run(suite)
-                UninstallerBulkSelectionTests.run(suite)
-                MixedStateCheckboxTests.run(suite)
-                UninstallerCommandBarCleanupTests.run(suite)
+                suite.mark("HomebrewOwnershipTests"); HomebrewOwnershipTests.run(suite)
+                suite.mark("HomebrewOperationLogRetentionTests"); HomebrewOperationLogRetentionTests.run(suite)
+                suite.mark("UninstallerFlowTests"); UninstallerFlowTests.run(suite)
+                suite.mark("UninstallerTrashTests"); UninstallerTrashTests.run(suite)
+                suite.mark("UninstallerBulkSelectionTests"); UninstallerBulkSelectionTests.run(suite)
+                suite.mark("MixedStateCheckboxTests"); MixedStateCheckboxTests.run(suite)
+                suite.mark("UninstallerCommandBarCleanupTests"); UninstallerCommandBarCleanupTests.run(suite)
                 SelfUninstallContract.run(suite)
             }),
             ("force-quit", { ProcessForceQuitTests.run(suite) }),
             ("launcher", { QuickLauncherContract.run(suite) }),
             ("dock-autohide", {
-                DockPreviewPositionTests.run(suite)
-                DockPreviewScrollTests.run(suite)
-                DockAutohideHoldTests.run(suite)
-                DockPreviewFrameRestorationTests.run(suite)
+                suite.mark("DockPreviewPositionTests"); DockPreviewPositionTests.run(suite)
+                suite.mark("DockPreviewScrollTests"); DockPreviewScrollTests.run(suite)
+                suite.mark("DockAutohideHoldTests"); DockAutohideHoldTests.run(suite)
+                suite.mark("DockPreviewFrameRestorationTests"); DockPreviewFrameRestorationTests.run(suite)
             }),
             ("spaces-order", { SpacesOrderTests.run(suite) }),
             ("switcher", {
-                SwitcherHoverSelectionTests.run(suite)
-                SwitcherAllWindowsTests.run(suite)
-                AXWindowResolverTests.run(suite)
-                SwitcherSearchLayoutTests.run(suite)
+                suite.mark("SwitcherHoverSelectionTests"); SwitcherHoverSelectionTests.run(suite)
+                suite.mark("SwitcherAllWindowsTests"); SwitcherAllWindowsTests.run(suite)
+                suite.mark("AXWindowResolverTests"); AXWindowResolverTests.run(suite)
+                suite.mark("SwitcherSearchLayoutTests"); SwitcherSearchLayoutTests.run(suite)
                 SwitcherScrollContract.run(suite)
-                SwitcherActivationTests.run(suite)
-                AXHiddenSpaceLookupTests.run(suite)
-                SwitcherWindowCloseTests.run(suite)
+                suite.mark("SwitcherActivationTests"); SwitcherActivationTests.run(suite)
+                suite.mark("AXHiddenSpaceLookupTests"); AXHiddenSpaceLookupTests.run(suite)
+                suite.mark("SwitcherWindowCloseTests"); SwitcherWindowCloseTests.run(suite)
                 WindowServerCaptureContract.run(suite)
             }),
             ("keep-awake", {
@@ -267,8 +282,10 @@ struct MetricsTests {
             }),
             ("wallpaper", {
                 WallpaperContract.run(suite)
-                WallpaperThumbnailTests.run(suite)
+                suite.mark("WallpaperThumbnailTests"); WallpaperThumbnailTests.run(suite)
             }),
+            ("weather", { WeatherTests.run(suite) }),
+            ("agent-input", { AgentInputContract.run(suite) }),
             ("emoji", { CommandBarEmojiContract.run(suite) }),
         ]
         var selected = Set<String>()

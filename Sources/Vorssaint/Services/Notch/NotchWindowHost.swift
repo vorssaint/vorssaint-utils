@@ -11,6 +11,8 @@ struct NotchFileDropActions {
     let accept: (NSPasteboard) -> Bool
     let exit: () -> Void
     var update: ((CGPoint) -> Bool)? = nil
+    /// A file drag is over the window's margin, outside the island itself.
+    var overMargin: (() -> Void)? = nil
 }
 
 /// `depart` keeps the leaving content on screen while the shape closes
@@ -46,6 +48,10 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private var overviewWasVisible = false
     private var restoringFromMissionControl = false
     var missionControlDidRestore: (() -> Void)?
+    var onSilhouetteChange: ((CGRect, CGFloat?, Int, NSWindow.Level, NSScreen?) -> Void)?
+    private weak var backgroundOverlayWindow: NSWindow?
+    private var lastReportedSilhouetteRect: CGRect = .null
+    private var lastReportedFloatingGap: CGFloat? = nil
     private let overlaySpace = NotchOverlaySpace()
     private var concealedForFrameChange = false
     private var restoresKeyAfterFrameChange = false
@@ -98,7 +104,49 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         canvas.layoutSubtreeIfNeeded()
         appliedFrame = panel.frame
         overlaySpace?.add(panel)
-        panel.visibilityDidChange = { [weak self] in self?.syncMissionControlMonitoring() }
+        canvas.onContourUpdated = { [weak self] path in self?.notifySilhouette(canvasPath: path) }
+        panel.visibilityDidChange = { [weak self] in
+            self?.syncMissionControlMonitoring()
+            self?.notifySilhouette()
+        }
+    }
+
+    func attachBackgroundOverlay(_ window: NSWindow) {
+        if backgroundOverlayWindow !== window {
+            backgroundOverlayWindow = window
+            overlaySpace?.add(window)
+        }
+        window.level = panel.level
+        window.collectionBehavior = NotchPanel.overlayCollectionBehavior
+    }
+
+    func orderBackgroundOverlay(_ window: NSWindow, visible: Bool) {
+        attachBackgroundOverlay(window)
+        guard visible, panel.isVisible, panel.windowNumber > 0 else {
+            window.orderOut(nil)
+            return
+        }
+        window.order(.below, relativeTo: panel.windowNumber)
+    }
+
+    private func notifySilhouette(canvasPath: CGPath? = nil) {
+        let gap = currentGeometry.floatingGap
+        let rect: CGRect
+        if let path = canvasPath ?? canvas.visiblePath, !path.boundingBoxOfPath.isNull, path.boundingBoxOfPath.width > 0.5 {
+            let box = path.boundingBoxOfPath
+            let size = canvas.surfaceSize(of: path)
+            let shoulderInset = gap != nil ? NotchLayout.shoulder(height: size.height) : 0
+            let rectInCanvas = CGRect(x: box.minX - shoulderInset, y: 0, width: size.width, height: size.height)
+            let inWindow = canvas.convert(rectInCanvas, to: nil)
+            rect = pixelAligned(panel.convertToScreen(inWindow))
+        } else {
+            rect = pixelAligned(currentGeometry.frame(for: targetSize))
+        }
+        guard rect.width > 1, rect.height > 1 else { return }
+        if lastReportedSilhouetteRect == rect, lastReportedFloatingGap == gap { return }
+        lastReportedSilhouetteRect = rect
+        lastReportedFloatingGap = gap
+        onSilhouetteChange?(rect, gap, panel.windowNumber, panel.level, panel.screen ?? NSScreen.main)
     }
 
     /// Whether leaving content is fading out with the shape rather than hidden at once.
@@ -604,6 +652,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         // AppKit aligns the backing window to pixels; its accepted frame is
         // the baseline for detecting a later move by the window server.
         appliedFrame = panel.frame
+        notifySilhouette()
     }
 
     private func configureQuickAccess() {
@@ -685,6 +734,10 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     }
 
     private func refreshMissionControlState(now immediate: Bool = false) {
+        // Reading the window list waits on the window server, which is busiest while a file is held
+        // over the island. With the button down and no overview up there is nothing to learn, so the
+        // main thread is not left waiting; the timer keeps running and reads again once the button is up.
+        if !immediate, !overviewWasVisible, !concealedForMissionControl, NSEvent.pressedMouseButtons & 1 == 1 { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard immediate || now - lastMissionControlCheck >= missionControlCheckInterval else { return }
         lastMissionControlCheck = now
@@ -1204,6 +1257,7 @@ private final class NotchCanvas: NSView {
     private var activationRect = CGRect.zero
     private var hoverTrackingArea: NSTrackingArea?
     var hoverChanged: ((Bool) -> Void)?
+    var onContourUpdated: ((CGPath) -> Void)?
     private let silhouette = CAShapeLayer()
     private let edge = CAShapeLayer()
     private let edgeMask = CALayer()
@@ -1373,6 +1427,14 @@ private final class NotchCanvas: NSView {
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard containsVisiblePoint(convert(sender.draggingLocation, from: nil)) else {
             if acceptingDrag { acceptingDrag = false; dropActions?.exit() }
+            // Over this window's transparent margin the drag belongs to the window,
+            // and the global monitor that revealed the island hears nothing of it.
+            // The reveal is kept alive here, or it would drop away on the approach
+            // and come back only over the island itself.
+            if dropActions != nil, sender.draggingSource == nil,
+               sender.draggingPasteboard.types?.contains(.fileURL) == true {
+                dropActions?.overMargin?()
+            }
             return []
         }
         let operation = acceptingDrag ? .copy : beginDrop(sender.draggingPasteboard, localSource: sender.draggingSource != nil)
@@ -1638,6 +1700,7 @@ private final class NotchCanvas: NSView {
         transaction.disablesAnimations = true
         withTransaction(transaction) { backdropPresentation.contour = contour }
         updateCanvasBlack()
+        onContourUpdated?(path)
     }
 
     deinit { backdropDisplayLink?.invalidate() }

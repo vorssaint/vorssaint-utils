@@ -26,6 +26,7 @@ struct NotchEditorStrings {
     let hiddenUntilHover: String
     let hiddenShowsActivity: String
     let hiddenShowsActivityHint: String
+    let growOnHover: String
     let resting: String
     let destinations: String
     let separate: String
@@ -71,21 +72,25 @@ struct NotchEditorStrings {
     let scratchpadSummary: String
     let agentsSummary: String
     let watchSummary: String
+    var homeAssistantSummary = "Lights, switches, climate, scenes and sensors from your Home Assistant."
 
     func enableFeature(_ title: String) -> String { String(format: enableFeatureFormat, title) }
     func enableSetting(_ title: String) -> String { String(format: enableSettingFormat, title) }
     func showPage(_ title: String) -> String { String(format: showPageFormat, title) }
 
     /// One line on what a section of the island shows.
-    func summary(_ module: NotchModule) -> String {
+    func summary(_ module: NotchModule, language: AppLanguage) -> String {
         switch module {
         case .controls: return controlsSummary
         case .mixer: return mixerSummary
         case .music: return musicSummary
         case .clipboard: return clipboardSummary
+        case .dictation: return DictationStrings.localized(L10n.shared.language).history
+        case .themes: return "Outline and halo themes, glass and blur for the island."
         case .captures: return capturesSummary
         case .files: return filesSummary
         case .system: return systemSummary
+        case .weather: return FeatureStrings.weather(language).description
         case .tools: return toolsSummary
         case .calendar: return calendarSummary
         case .notifications: return notificationsSummary
@@ -95,6 +100,7 @@ struct NotchEditorStrings {
         case .scratchpad: return scratchpadSummary
         case .agents: return agentsSummary
         case .watch: return watchSummary
+        case .homeAssistant: return homeAssistantSummary
         }
     }
 }
@@ -125,6 +131,7 @@ extension FeatureStrings {
             hiddenUntilHover: "Hidden until hover",
             hiddenShowsActivity: "Show activity and indicators",
             hiddenShowsActivityHint: "Comes into view while an activity runs or an indicator shows, then hides again.",
+            growOnHover: "Grow on hover",
             resting: "At rest",
             destinations: "Where things open",
             separate: "Separate window",
@@ -194,6 +201,7 @@ extension FeatureStrings {
             hiddenUntilHover: "Ocultar até aproximar",
             hiddenShowsActivity: "Mostrar atividade e indicadores",
             hiddenShowsActivityHint: "Aparece durante uma atividade ou enquanto um indicador é exibido, e depois se oculta de novo.",
+            growOnHover: "Aumentar ao aproximar",
             resting: "Em repouso",
             destinations: "Onde abrir",
             separate: "Janela separada",
@@ -263,6 +271,7 @@ extension FeatureStrings {
             hiddenUntilHover: "Ocultar hasta acercarse",
             hiddenShowsActivity: "Mostrar actividad e indicadores",
             hiddenShowsActivityHint: "Aparece durante una actividad o mientras se muestra un indicador, y luego se oculta de nuevo.",
+            growOnHover: "Agrandar al acercarse",
             resting: "En reposo",
             destinations: "Dónde abrir",
             separate: "Ventana separada",
@@ -332,6 +341,7 @@ extension FeatureStrings {
             hiddenUntilHover: "Skryté, kým naň neprejdete myšou",
             hiddenShowsActivity: "Zobraziť aktivitu a indikátory",
             hiddenShowsActivityHint: "Zobrazí sa počas aktivity alebo kým je zobrazený indikátor, a potom sa znova skryje.",
+            growOnHover: "Zväčšiť pri prejdení myšou",
             resting: "V pokoji",
             destinations: "Kde sa veci otvárajú",
             separate: "Samostatné okno",
@@ -401,6 +411,7 @@ extension FeatureStrings {
             hiddenUntilHover: "Bis zur Annäherung ausblenden",
             hiddenShowsActivity: "Aktivität und Anzeigen einblenden",
             hiddenShowsActivityHint: "Erscheint während einer Aktivität oder solange eine Anzeige zu sehen ist, und blendet sich danach wieder aus.",
+            growOnHover: "Bei Annäherung vergrößern",
             resting: "Im Ruhezustand",
             destinations: "Öffnungsort",
             separate: "Eigenes Fenster",
@@ -470,6 +481,7 @@ extension FeatureStrings {
             hiddenUntilHover: "Masquer jusqu’au survol",
             hiddenShowsActivity: "Afficher l’activité et les indicateurs",
             hiddenShowsActivityHint: "Apparaît pendant une activité ou tant qu’un indicateur s’affiche, puis se masque à nouveau.",
+            growOnHover: "Agrandir au survol",
             resting: "Au repos",
             destinations: "Lieu d’ouverture",
             separate: "Fenêtre séparée",
@@ -539,6 +551,7 @@ extension FeatureStrings {
             hiddenUntilHover: "Nascondi fino al passaggio",
             hiddenShowsActivity: "Mostra attività e indicatori",
             hiddenShowsActivityHint: "Compare durante un’attività o mentre è visibile un indicatore, poi si nasconde di nuovo.",
+            growOnHover: "Ingrandisci al passaggio",
             resting: "A riposo",
             destinations: "Dove aprire",
             separate: "Finestra separata",
@@ -608,6 +621,7 @@ extension FeatureStrings {
             hiddenUntilHover: "Скрывать до наведения",
             hiddenShowsActivity: "Показывать активность и индикаторы",
             hiddenShowsActivityHint: "Появляется во время активности или пока виден индикатор, затем снова скрывается.",
+            growOnHover: "Увеличивать при наведении",
             resting: "В покое",
             destinations: "Где открывать",
             separate: "Отдельное окно",
@@ -677,6 +691,7 @@ extension FeatureStrings {
             hiddenUntilHover: "Üzerine gelene kadar gizle",
             hiddenShowsActivity: "Etkinliği ve göstergeleri göster",
             hiddenShowsActivityHint: "Bir etkinlik sürerken veya bir gösterge görünürken belirir, ardından yeniden gizlenir.",
+            growOnHover: "Üzerine gelince büyüt",
             resting: "Beklerken",
             destinations: "Açılacak yer",
             separate: "Ayrı pencere",
@@ -746,6 +761,7 @@ extension FeatureStrings {
             hiddenUntilHover: "ポイントするまで非表示",
             hiddenShowsActivity: "アクティビティとインジケータを表示",
             hiddenShowsActivityHint: "アクティビティの実行中やインジケータの表示中に現れ、終わると再び隠れます。",
+            growOnHover: "ポイントで拡大",
             resting: "待機中",
             destinations: "開く場所",
             separate: "別のウインドウ",
@@ -815,6 +831,7 @@ extension FeatureStrings {
             hiddenUntilHover: "포인터를 올릴 때만 표시",
             hiddenShowsActivity: "활동 및 표시기 보기",
             hiddenShowsActivityHint: "활동이 진행 중이거나 표시기가 보이는 동안 나타나고, 끝나면 다시 숨겨집니다.",
+            growOnHover: "포인터로 확대",
             resting: "대기 중",
             destinations: "열리는 위치",
             separate: "별도 윈도우",
@@ -884,6 +901,7 @@ extension FeatureStrings {
             hiddenUntilHover: "悬停时才显示",
             hiddenShowsActivity: "显示活动和提示",
             hiddenShowsActivityHint: "有活动进行或显示提示时出现，结束后再次隐藏。",
+            growOnHover: "悬停时放大",
             resting: "空闲时",
             destinations: "打开位置",
             separate: "单独窗口",
@@ -953,6 +971,7 @@ extension FeatureStrings {
             hiddenUntilHover: "停留時才顯示",
             hiddenShowsActivity: "顯示活動與提示",
             hiddenShowsActivityHint: "有活動進行或顯示提示時出現，結束後再次隱藏。",
+            growOnHover: "停留時放大",
             resting: "閒置時",
             destinations: "開啟位置",
             separate: "獨立視窗",
@@ -1022,6 +1041,7 @@ extension FeatureStrings {
             hiddenUntilHover: "停留時才顯示",
             hiddenShowsActivity: "顯示活動與提示",
             hiddenShowsActivityHint: "有活動進行或顯示提示時出現，結束後再次隱藏。",
+            growOnHover: "停留時放大",
             resting: "閒置時",
             destinations: "開啟位置",
             separate: "獨立視窗",
@@ -1091,6 +1111,7 @@ extension FeatureStrings {
             hiddenUntilHover: "Приховано до наведення",
             hiddenShowsActivity: "Показувати активність та індикатори",
             hiddenShowsActivityHint: "З’являється під час активності або поки видно індикатор, а потім знову ховається.",
+            growOnHover: "Збільшувати при наведенні",
             resting: "У стані спокою",
             destinations: "Де відкривається",
             separate: "Окреме вікно",

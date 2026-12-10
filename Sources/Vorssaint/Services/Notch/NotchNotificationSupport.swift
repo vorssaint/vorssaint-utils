@@ -3,6 +3,54 @@
 
 import AppKit
 
+extension NotchNotificationSupport {
+    /// Chat apps whose messages open the island's full preview as they arrive,
+    /// the way a phone shows a message, instead of only its compact banner.
+    static let openOnArrivalApps: Set<String> = ["whatsapp"]
+
+    /// Mail apps by the name their banners carry, without spaces: Apple Mail
+    /// fetching the person's Gmail and other accounts in the background, a Gmail
+    /// web app made by Chrome or Safari, or Mimestream, a native Gmail client.
+    static let mailApps: Set<String> = ["mail", "gmail", "mimestream"]
+    /// Gmail open in a browser, as the browser names it on its banners.
+    static let webMailSites = ["mail.google.com", "gmail.com"]
+    static let browsers: Set<String> = ["googlechrome", "chrome", "safari", "arc", "microsoftedge", "brave",
+                                        "bravebrowser", "firefox", "opera", "vivaldi", "orion", "dia", "zen"]
+
+    /// How long an opened message stays before the island closes again; the
+    /// pointer over it keeps it open.
+    static let openPreviewDuration: TimeInterval = 5
+
+    private static func key(_ text: String) -> String { text.lowercased().filter { !$0.isWhitespace } }
+
+    static func opensOnArrival(app: String?) -> Bool {
+        guard let app else { return false }
+        let name = key(app)
+        return openOnArrivalApps.contains { name.hasPrefix($0) } || mailApps.contains(name)
+    }
+
+    /// An email: from a mail app, or from Gmail in a browser.
+    static func isMail(_ content: NotchNotificationContent) -> Bool {
+        let app = key(content.app)
+        if mailApps.contains(app) { return true }
+        guard browsers.contains(app) else { return false }
+        let text = [content.title, content.subtitle, content.body].joined(separator: " ").lowercased()
+        return webMailSites.contains { text.contains($0) }
+    }
+
+    /// Messages and emails open the island as they arrive, and stack while it is open.
+    static func opensOnArrival(_ content: NotchNotificationContent?) -> Bool {
+        guard let content else { return false }
+        return opensOnArrival(app: content.app) || isMail(content)
+    }
+
+    /// Whether a new message joins the open one: the same chat app, or email after email.
+    static func stacks(_ next: NotchNotificationContent, onto previous: NotchNotificationContent) -> Bool {
+        guard opensOnArrival(next), opensOnArrival(previous) else { return false }
+        return isMail(next) ? isMail(previous) : previous.app == next.app
+    }
+}
+
 struct NotchNotificationContent: Equatable, Sendable {
     let app: String
     let title: String
@@ -25,6 +73,8 @@ struct NotchSystemNotification: Equatable, Identifiable, Sendable {
     let content: NotchNotificationContent
     let received: Date
     var canOpen: Bool
+    /// The app offers a reply right in its notification, as WhatsApp does for a message.
+    var canReply = false
 }
 
 struct NotchNotificationInbox {
@@ -41,6 +91,9 @@ struct NotchNotificationInbox {
     /// cannot evict saved messages or publish its list in the island.
     private(set) var pendingItems: [NotchSystemNotification] = []
     private var seen = Set<UUID>()
+    /// Notices that came from the database. Banners no longer show them, so
+    /// the banner reader must not mark them expired.
+    private var databaseIDs = Set<UUID>()
     private var primed = false
     private var opening: ArrivalCheck?
 
@@ -53,6 +106,7 @@ struct NotchNotificationInbox {
     mutating func update(_ live: [NotchSystemNotification]) -> [NotchSystemNotification] {
         let byID = Dictionary(live.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         func refreshed(_ item: NotchSystemNotification) -> NotchSystemNotification {
+            if databaseIDs.contains(item.id) { return item }
             if let current = byID[item.id] { return current }
             var expired = item; expired.canOpen = false
             return expired
@@ -62,6 +116,8 @@ struct NotchNotificationInbox {
         var arrivals: [NotchSystemNotification] = []
         for item in live where seen.insert(item.id).inserted {
             guard primed else { continue }
+            // The database already gave this notice, before or as its banner showed.
+            guard !hasDatabaseTwin(of: item) else { continue }
             if opening != nil {
                 pendingItems.append(item)
                 if pendingItems.count > NotchNotificationSupport.maximumItems { pendingItems.removeFirst() }
@@ -90,6 +146,35 @@ struct NotchNotificationInbox {
             if items.count > NotchNotificationSupport.maximumItems { items.removeLast() }
         }
         return arrivals
+    }
+
+    /// Adds a notice read from the database. Returns false when its banner
+    /// already put the same notice in the inbox a moment ago.
+    mutating func receiveFromDatabase(_ item: NotchSystemNotification) -> Bool {
+        let banners = (items + pendingItems).filter { !databaseIDs.contains($0.id) }
+        guard !banners.contains(where: { Self.sameNotice($0, item) }) else { return false }
+        databaseIDs.insert(item.id)
+        items.insert(item, at: 0)
+        if items.count > NotchNotificationSupport.maximumItems { items.removeLast() }
+        return true
+    }
+
+    private func hasDatabaseTwin(of item: NotchSystemNotification) -> Bool {
+        (items + pendingItems).contains { databaseIDs.contains($0.id) && Self.sameNotice($0, item) }
+    }
+
+    private static func plain(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.filter {
+            ![0x061C, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069]
+                .contains($0.value)
+        })).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The same words from the same app within a minute.
+    private static func sameNotice(_ a: NotchSystemNotification, _ b: NotchSystemNotification) -> Bool {
+        a.content.app.caseInsensitiveCompare(b.content.app) == .orderedSame
+            && plain(a.content.title) == plain(b.content.title) && plain(a.content.body) == plain(b.content.body)
+            && abs(a.received.timeIntervalSince(b.received)) < 60
     }
 
     mutating func dismiss(_ id: UUID) {
@@ -172,10 +257,33 @@ enum NotchNotificationSupport {
         isEnabled(in: defaults) && defaults.bool(forKey: DefaultsKey.notchDismissNativeNotifications)
     }
 
+    /// A notification's action by its title, as macOS names it: "Name:Reply", often with an
+    /// invisible direction mark before the title. Nil when there is none, or more than one.
+    static func namedAction(in actions: [String], titles: [String]) -> String? {
+        let wanted = Set(titles.map(plainTitle))
+        let matches = actions.filter { action in
+            guard let first = action.components(separatedBy: "\n").first, first.hasPrefix("Name:") else { return false }
+            return wanted.contains(plainTitle(String(first.dropFirst(5))))
+        }
+        return matches.count == 1 ? matches.first : nil
+    }
+
+    /// A title without direction marks or surrounding space, compared without case.
+    static func plainTitle(_ title: String) -> String {
+        title.unicodeScalars.filter { !["\u{200E}", "\u{200F}", "\u{202A}", "\u{202C}"].contains($0) }
+            .map(String.init).joined().trimmingCharacters(in: .whitespaces).lowercased()
+    }
+
     static func closeAction(in actions: [String], title: String) -> String? {
         guard !title.isEmpty else { return nil }
         let matches = actions.filter { $0.components(separatedBy: "\n").first == "Name:" + title }
         return matches.count == 1 ? matches.first : nil
+    }
+
+    /// Mail and chat notices also come from the system's notification
+    /// database, banner or not. Off until the person turns it on.
+    static func readsDatabase(in defaults: UserDefaults = .standard) -> Bool {
+        isEnabled(in: defaults) && defaults.bool(forKey: DefaultsKey.notchNotificationsFromDatabase)
     }
 
     static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
@@ -276,6 +384,24 @@ enum NotchNotificationPreviewLayout {
                       textHeight(content.subtitle, font: subtitleFont, lines: subtitleLines, width: width),
                       textHeight(content.body, font: bodyFont, lines: bodyLines, width: width)].filter { $0 > 0 }
         return headerHeight + (blocks + [actionHeight]).reduce(0) { $0 + spacing + $1 }
+    }
+
+    /// How many earlier messages stay above the newest in an open stack.
+    static let stackLimit = 3
+    static let stackTitleFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
+    static let stackBodyFont = NSFont.systemFont(ofSize: 12)
+    static let stackBodyLines = 2
+    static let stackRowPadding: CGFloat = 8
+
+    /// The earlier messages of a stack, each a compact row above the newest.
+    static func stackHeight(for earlier: [NotchNotificationContent], width: CGFloat) -> CGFloat {
+        earlier.reduce(0) { total, message in
+            let rowWidth = max(0, width - stackRowPadding * 2)
+            let title = textHeight(message.title.isEmpty ? message.app : message.title, font: stackTitleFont,
+                                   lines: 1, width: rowWidth)
+            let body = textHeight(message.compactDetail, font: stackBodyFont, lines: stackBodyLines, width: rowWidth)
+            return total + title + (body > 0 ? 2 + body : 0) + stackRowPadding * 2 + spacing
+        }
     }
 
     static func textHeight(_ text: String, font: NSFont, lines: Int, width: CGFloat) -> CGFloat {

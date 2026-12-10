@@ -24,7 +24,7 @@ enum AgentUsageArchive {
 
     private static let fileName = "agent-usage.bin"
     private static let magic: [UInt8] = Array("VAUA".utf8)
-    private static let format = 8
+    private static let format = 10
 
     /// The parser and the store change between versions; what one build
     /// read is not taken for what another would have.
@@ -99,7 +99,7 @@ enum AgentUsageArchive {
         let sharedTranscripts = Set(contents.store.records.lazy
             .filter { $0.record.provider == .cursor && $0.key.hasPrefix("cursor-transcript:") && $0.sources.count > 1 }
             .flatMap(\.sources))
-        var gone = store.files.subtracting(cursors.keys)
+        var gone = store.files.subtracting(cursors.keys).subtracting([AgentKiroServer.accountSource])
         let sharing = store.files(sharingWith: gone).subtracting(gone).subtracting(sharedTranscripts)
         for file in sharing { cursors[file] = nil }
         gone.formUnion(sharing)
@@ -317,6 +317,10 @@ enum AgentUsageArchive {
             tokens(value.tokens)
             optional(value.cost) { $0.double($1) }
             double(value.savings)
+            // Kiro's charges come as credits without tokens; repriced from
+            // the list after a resume, they would fall to nothing.
+            bool(value.reportedCost)
+            double(value.credits)
         }
 
         mutating func limits(_ value: AgentLimits) {
@@ -330,6 +334,10 @@ enum AgentUsageArchive {
                 double(window.usedPercent)
                 optional(window.resetsAt) { $0.date($1) }
                 optional(window.estimatedResetsAt) { $0.date($1) }
+                optional(window.credits) { writer, credits in
+                    for value in [credits.used, credits.limit, credits.overage, credits.overageRate,
+                                  credits.overageCharges] { writer.double(value) }
+                }
             }
             date(value.observedAt)
             switch value.source {
@@ -351,6 +359,9 @@ enum AgentUsageArchive {
         }
 
         mutating func state(_ value: AgentLogState, provider: AgentProvider) {
+            bool(value.deepseekReady)
+            bool(value.deepseekSeeded)
+            bool(value.deepseekSubagent)
             string(value.session)
             string(value.project)
             string(value.model)
@@ -385,6 +396,14 @@ enum AgentUsageArchive {
                     writer.string(gap.model)
                     writer.optional(gap.undatedThrough) { $0.date($1) }
                 }
+            }
+            string(value.antigravityNamedWorkspace)
+            bool(value.antigravitySubagent)
+            string(value.antigravityRoot)
+            count(value.antigravityModels.count)
+            for change in value.antigravityModels {
+                date(change.date)
+                string(change.model)
             }
         }
     }
@@ -504,7 +523,8 @@ enum AgentUsageArchive {
             AgentUsageRecord(provider: try provider(), date: try date(), model: try string(), project: try string(),
                              session: try string(), requests: try amount(),
                              tokens: try tokens(), cost: try optional { try $0.double() },
-                             savings: try double())
+                             savings: try double(), reportedCost: try bool(),
+                             credits: try double())
         }
 
         mutating func limits() throws -> AgentLimits {
@@ -516,7 +536,12 @@ enum AgentUsageArchive {
                 windows.append(AgentLimitWindow(id: id, kind: kind, minutes: try optional { try $0.int() },
                                                 scope: try optional { try $0.string() }, usedPercent: try double(),
                                                 resetsAt: try optional { try $0.date() },
-                                                estimatedResetsAt: try optional { try $0.date() }))
+                                                estimatedResetsAt: try optional { try $0.date() },
+                                                credits: try optional {
+                                                    AgentCredits(used: try $0.double(), limit: try $0.double(),
+                                                                 overage: try $0.double(), overageRate: try $0.double(),
+                                                                 overageCharges: try $0.double())
+                                                }))
             }
             let observed = try date()
             let source: AgentLimits.Source
@@ -536,8 +561,10 @@ enum AgentUsageArchive {
         }
 
         mutating func state(provider: AgentProvider, offset: UInt64) throws -> AgentLogState {
-            var value = AgentLogState(session: try string(), project: try string(), model: try string(), turnOpen: try bool(),
-                                      sawUsageRecords: try bool(), lastTotal: try optional { try $0.tokens() }, serviceTier: try optional { try $0.serviceTier() })
+            var value = AgentLogState(deepseekReady: try bool(), deepseekSeeded: try bool(), deepseekSubagent: try bool(),
+                                      session: try string(), project: try string(), model: try string(), turnOpen: try bool(),
+                                      sawUsageRecords: try bool(), lastTotal: try optional { try $0.tokens() },
+                                      serviceTier: try optional { try $0.serviceTier() })
             value.codexSubagent = try bool()
             value.codexHeaderRead = try bool()
             value.codexRoot = try string()
@@ -580,6 +607,12 @@ enum AgentUsageArchive {
                         && (gap.minute == nil) != (gap.undatedThrough == nil) && gap.minute != Int.max
                 }) else { throw Malformed() }
                 value.restoreUnmeteredResponses(responses)
+            }
+            value.antigravityNamedWorkspace = try string()
+            value.antigravitySubagent = try bool()
+            value.antigravityRoot = try string()
+            for _ in 0..<(try count()) {
+                value.antigravityModels.append(AntigravityModelChange(date: try date(), model: try string()))
             }
             return value
         }

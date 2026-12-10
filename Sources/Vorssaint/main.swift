@@ -3,6 +3,7 @@
 
 import AppKit
 
+ClaudeApprovalRelay.runIfRequestedAndExit()
 // Select backup mode before cleanup and diagnostic arguments can act. Invalid
 // backup commands must leave files, input mappings and recovery journals alone.
 if let command = SettingsBackupSupport.command(in: CommandLine.arguments) {
@@ -11,6 +12,7 @@ if let command = SettingsBackupSupport.command(in: CommandLine.arguments) {
 
 SuperKeyMappingGuard.runIfRequestedAndExit()
 Defaults.register()
+BatteryControlCLI.runIfRequestedAndExit()
 let configuredFeatureKeys = SettingsBackup.applyConfigFileAtLaunch()
 NotchControlItem.keyboardLightIsSupported = { BrightnessService.keyboardLightIsSupported }
 MouseAccelerationGuard.runIfRequestedAndExit()
@@ -18,6 +20,9 @@ MouseAccelerationService.recoverPendingAtLaunch()
 
 if CommandLine.arguments.contains("--selftest") {
     SelfTest.runAndExit()
+}
+if CommandLine.arguments.contains("--convert-selftest") {
+    ConvertSelfTest.runAndExit()
 }
 if CommandLine.arguments.contains("--sensors") {
     SensorDump.runAndExit()
@@ -27,6 +32,9 @@ if CommandLine.arguments.contains("--uninstall") {
 }
 
 #if VORSSAINT_DEVELOPMENT
+if CommandLine.arguments.contains("--dictation-presentation-test") {
+    DictationPresentationProbe.runAndExit()
+}
 // A probe mode on its own would otherwise launch the whole app, and TCC kills
 // that from a shell whose host app lacks a Bluetooth usage description. The
 // commands above come first, so `--selftest` beside a probe mode runs the

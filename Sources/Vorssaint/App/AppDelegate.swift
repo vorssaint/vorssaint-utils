@@ -86,6 +86,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        if Permissions.launchDumpsPermissions {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { Permissions.shared.dumpPermissions() }
+        }
+        if Permissions.launchRequestsEverything {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { Permissions.shared.requestEverything() }
+        }
         // Before any window exists, so nothing is ever built with the wrong
         // appearance and then repainted.
         AppAppearanceController.shared.apply()
@@ -105,6 +111,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // build, or retire a leftover old-named bundle. Returns true when we are
         // quitting to relaunch under the new name, so skip the rest of startup.
         if BundleMigration.run() { return }
+
+        // Daily network usage (Today / 7 / 30 days) for the Network card.
+        NetworkUsageRecorder.shared.syncWithFeatures()
 
         DispatchQueue.global(qos: .utility).async {
             RecorderGIFWorkspace.sweep()
@@ -150,7 +159,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         statusController.onMetricClick = { [weak self] metric, button, anchorRect in
             self?.captureStatusClick()
+            // A weather run in a combined title has no metric breakdown to open.
+            if metric == .weather { self?.showWeatherPanel(anchoredTo: button); return }
             self?.showMetricPanel(for: metric, anchoredTo: button, anchorRect: anchorRect)
+        }
+        statusController.onWeatherClick = { [weak self] button in
+            self?.captureStatusClick()
+            self?.showWeatherPanel(anchoredTo: button)
         }
         statusController.onClipboardPreviewClick = {
             // No captureStatusClick() here, unlike the other click handlers:
@@ -193,6 +208,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // One binding per feature: only available features are touched, so a
         // feature switched off in the hub never even instantiates here.
         FeatureRuntime.shared.syncAtLaunch()
+        LyricsWallpaperService.shared.sync()
+        AgentAskService.shared.sync()
+        ConvertDragMonitor.shared.onKeyDown = { NotchService.shared.presentConvertDrag($0, mode: $1) }
+        ConvertDragMonitor.shared.onModeChange = { NotchService.shared.switchConvertDrag(to: $0) }
+        ConvertDragMonitor.shared.onKeyUp = { NotchService.shared.dismissConvertDrag() }
+        ConvertDragMonitor.shared.onEnd = { NotchService.shared.dismissConvertDrag() }
+        ConvertDragMonitor.shared.sync()
         if !AppFeature.finderNewFile.isAvailable { FinderNewFileService.suspend() }
         if AppFeature.monitorPower.isAvailable, PowerSampler.hasInternalBattery {
             MaxCapacityProbe.shared.refreshIfStale()
@@ -213,6 +235,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                     .middleClick, .windowMaximizer, .keyboardDebounce, .windowLayout,
                     .textSnippets, .brightness, .radialMenu, .mouseButtonShortcuts,
                     .mouseClickDebounce, .superKey, .quitWindowProtection, .mixer, .musicBlock, .notch,
+                    .trackpadEdgeSliders,
+                    .selectionBar,
                 ])
             }
             .store(in: &cancellables)
@@ -360,6 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func applicationWillTerminate(_ notification: Notification) {
         isTerminating = true
+        if AppFeature.menuBarOrganizer.isAvailable { MenuBarOrganizerService.shared.setEnabled(false) }
         CommandBarService.shared.restoreBorrowedInputSource()
         if AppFeature.notch.isAvailable { NotchService.shared.stop(restoreCapture: false) }
         // Quitting properly means the start worked, whenever it happened.
@@ -369,12 +394,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         ExtraBrightnessService.shared.stop()
         ProcessUsageService.shared.stopNetworkMonitoring(force: true)
+        NetworkUsageRecorder.shared.stop()
         URLCleanerService.shared.stop()
         FocusFollowsMouseService.shared.stop()
         WindowMaximizer.shared.stop()
         WindowLayoutService.shared.suspend()
         KeyboardDebounceService.shared.suspend()
         MouseClickDebounceService.shared.suspend()
+        SelectionBarService.shared.suspend()
         TextSnippetService.shared.suspend()
         // Takes the Super key mapping back out before the process goes away.
         SuperKeyService.shared.suspend()
@@ -399,6 +426,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         AudioInputDeviceManager.shared.stop()
         // Flushes any scratchpad edit still inside the save debounce.
         ScratchpadService.shared.suspend()
+        DictationService.shared.stop()
+        DictationHistoryStore.shared.flush()
         // Every macOS shortcut a feature took over goes back now, whichever
         // feature held it; not all of them suspend here.
         SystemShortcutTakeover.restoreAll()
@@ -427,7 +456,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             window.makeKeyAndOrderFront(nil)
             return false
         }
-        guard !flag else { return true }
+        // The island and overlay panels count as visible windows, which made a
+        // second click do nothing: only a shown Settings window or panel is a reason to stay put.
+        _ = flag
+        guard !(settingsWindow?.isVisible == true || popover.isShown) else {
+            settingsWindow?.makeKeyAndOrderFront(nil)
+            sender.activate(ignoringOtherApps: true)
+            return false
+        }
         // A deliberate reopen with no windows showing is the user's recovery action.
         // Rebuild the menu bar item only when it is actually missing: the
         // pre-rebuild item has a settled frame, so iconIsOnScreen() is trustworthy
@@ -496,7 +532,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             .joined(separator: ",")
         let visible = statusController?.statusItem.isVisible ?? false
         let manager = Self.runningMenuBarManagerName() ?? "none"
-        Self.menuBarLog.log("reshow \(stage, privacy: .public) window=\(window != nil) frame=\(placement, privacy: .public) visible=\(visible) screens=\(screens, privacy: .public) organizer=\(manager, privacy: .public)")
+        let hiderState: String
+        if AppFeature.menuBarHider.isAvailable {
+            let hider = MenuBarHiderService.shared
+            hiderState = hider.isEnabled ? (hider.isCollapsed ? "collapsed" : "expanded") : "off"
+        } else {
+            hiderState = "off"
+        }
+        Self.menuBarLog.log("reshow \(stage, privacy: .public) window=\(window != nil) frame=\(placement, privacy: .public) visible=\(visible) screens=\(screens, privacy: .public) organizer=\(manager, privacy: .public) hider=\(hiderState, privacy: .public)")
     }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
@@ -571,6 +614,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         togglePopover(anchorRect: statusController?.mainItemAnchorRect())
     }
 
+    /// The weather block has no System Monitor breakdown, so it opens the
+    /// Weather panel section through the same focus request as a metric.
+    private func showWeatherPanel(anchoredTo button: NSStatusBarButton) {
+        MenuPanelFocus.shared.focus(.weather)
+        if !popoverIsOpen { showPopover(anchor: button) }
+    }
+
     /// Moves an open panel from a reading to the main status icon without
     /// closing it, so the main menu and a reading chain both ways.
     private func reanchorMainPopover() {
@@ -614,7 +664,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private func showMetricPanel(for metric: MenuBarMetric,
                                  anchoredTo button: NSStatusBarButton,
                                  anchorRect: NSRect) {
-        let detailKind = metric.detailKind
+        guard let detailKind = metric.detailKind else { return }
         if NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback,
            NotchSupport.modules().contains(.system) {
             NotchService.shared.showMetric(detailKind, fromMenuBar: metric); return
@@ -1764,6 +1814,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let strings = L10n.shared.s
         let menu = NSMenu()
 
+        if AppFeature.menuBarOrganizer.isAvailable && MenuBarOrganizerService.shared.isEnabled {
+            let organizer = NSMenuItem(title: MenuBarOrganizerStrings.localized(L10n.shared.language).title,
+                                       action: nil, keyEquivalent: "")
+            organizer.submenu = MenuBarOrganizerService.shared.makeMenu(anchor: button)
+            menu.addItem(organizer)
+            menu.addItem(.separator())
+        }
+
         if AppFeature.keepAwake.isAvailable {
             let toggleItem = NSMenuItem(title: manager.isActive ? strings.menuDisableAwake : strings.menuEnableAwake,
                                         action: #selector(menuToggleAwake),
@@ -1938,6 +1996,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         appMenu.addItem(.separator())
         appMenu.addItem(NSMenuItem(title: strings.menuQuit,
                                    action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+
+        // Also available in the app's menu bar when a status item is in the
+        // system overflow. Rebuild on opening so its state never goes stale.
+        if AppFeature.menuBarOrganizer.isAvailable {
+            let organizer = NSMenuItem(title: MenuBarOrganizerStrings.localized(L10n.shared.language).title,
+                                       action: nil, keyEquivalent: "")
+            organizer.submenu = MenuBarOrganizerService.shared.makeDynamicMenu()
+            mainMenu.addItem(organizer)
+        }
 
         // Edit menu, so text fields in Settings respond to the editing shortcuts.
         let editMenuItem = NSMenuItem()
@@ -2187,6 +2254,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         UserDefaults.standard.set(false, forKey: DefaultsKey.notchHidesMenuBarIcon)
         guard !isReshowingStatusItem else { return }
         isReshowingStatusItem = true
+        if AppFeature.menuBarHider.isAvailable {
+            MenuBarHiderService.shared.revealForStatusItemRecovery()
+        }
         statusController?.recreateStatusItem()
         verifyIconReappeared(attemptsLeft: Self.reshowVerifyAttempts)
     }

@@ -47,6 +47,14 @@ def availability_declaration(path, prefix):
 
 def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
+    write("MenuBarOrganizerLifecycle.swift", "import AppKit\nimport Foundation\n"
+          + "extension MenuBarOrganizerLifecycleTests {\nfinal class Host: Fixture {\n"
+          + "".join(declaration("Sources/Vorssaint/App/MenuBarOrganizerService.swift", prefix)
+                    .replace("private func", "func", 1) for prefix in [
+                        "    private func synchronizeVisibility(", "    private func completeRefresh(",
+                        "    private func clockHoverChanged(", "    private func toggleHiddenBar(",
+                        "    private func presentHiddenBar("])
+          + "}\n}\n")
     write("NotchCalendarRestart.swift", "import AppKit\nimport Combine\nimport EventKit\n"
           + "extension NotchCalendarRestartTests {\n"
           + declaration("Sources/Vorssaint/Services/Notch/NotchCalendarService.swift", "final class NotchCalendarService:")
@@ -322,6 +330,27 @@ def main():
           + declaration("Sources/Vorssaint/Services/Snippets/TextSnippetService.swift",
                         "    static func postExpansion(")
           + "}\n")
+    hider = "Sources/Vorssaint/Services/MenuBarHider/MenuBarHiderService.swift"
+    write("MenuBarHiderRuntime.swift", "import AppKit\nimport Foundation\nextension MenuBarHiderRuntimeTests {\n"
+          + "final class Host: Fixture {\n"
+          + "".join(declaration(hider, prefix).replace("private ", "", 1)
+                    .replace("UserDefaults.standard", "defaults")
+                    .replace("AppFeature.menuBarHider.isAvailable", "AppFeature.menuBarHider.isAvailable(in: defaults)")
+                    .replace("GlobalShortcut.saved(for: DefaultsKey.menuBarHiderShortcut,\n                                            fallback: .menuBarHiderDefault)",
+                             "GlobalShortcut(storageValue: defaults.string(forKey: DefaultsKey.menuBarHiderShortcut) ?? \"\") ?? .menuBarHiderDefault")
+                    .replace("for: shortcut, excluding: .menuBarHider, includeInactive: true)",
+                             "for: shortcut, excluding: .menuBarHider, isAvailable: { $0.isAvailable(in: self.defaults) }, includeInactive: true)")
+                    for prefix in [
+                        "    func syncWithPreferences()", "    func resetSeparatorPositions()",
+                        "    private func syncHotkey()", "    private func teardown()", "    private func setupScrollMonitor()",
+                        "    func toggle()", "    func expand(", "    func collapse()", "    func showAll(",
+                        "    private func applySeparatorOrder(", "    private func repairSeparatorOrder()", "    private func applyFallbackSeparatorOrder(", "    private func cancelPendingClick()", "    private func finishPendingClick(",
+                        "    private func handleToggleClick(", "    private func performSingleClickToggle()",
+                        "    func beginConfigurationMode()", "    func endConfigurationMode()",
+                        "    func revealForStatusItemRecovery()", "    private func persistCollapsedState()",
+                        "    private func restartAutoCollapseTimerIfNeeded()", "    private func autoCollapseIfCurrent(",
+                        "    private func stopAutoCollapseTimer()", "    private func setReorderingItems(_"])
+          + "}\n}\n")
     general = "Sources/Vorssaint/UI/Settings/GeneralSettings.swift"
     write("LaunchAtLoginSettings.swift", "import Foundation\n"
           + "extension LaunchAtLoginSettingsTests.View {\n"
@@ -684,6 +713,15 @@ def main():
                     .replace("private func", "func", 1) for prefix in [
                         "    private func choose(applications:", "    private func applyChosen("])
           + "}\n}\n")
+    write("BatterySettingsApply.swift", "import Foundation\nextension BatterySettingsApplyTests {\n"
+          + "final class Controller: ControllerState {\n"
+          + declaration("Sources/FanControlHelper/BatteryController.swift", "    func request(")
+          + "}\nfinal class Service: ServiceState {\n"
+          + declaration("Sources/Vorssaint/Services/BatteryControl/BatteryControlService.swift", "    func save(")
+          + "}\nfinal class Settings: SettingsState {\n"
+          + "".join(declaration("Sources/Vorssaint/UI/Settings/BatteryCareSettings.swift", prefix)
+                    .replace("private func", "func", 1) for prefix in ["    private func apply()", "    private func receive("])
+          + "}\n}\n")
     fan_control = "Sources/Vorssaint/Services/FanControl/FanControlService.swift"
     fan_panel = "Sources/Vorssaint/UI/MenuPanel"
     write("FanControlCard.swift", (ROOT / fan_panel / "FanControlCurveEditor.swift").read_text()
@@ -714,6 +752,7 @@ def main():
                         "    func refresh()", "    func panelDidAppear()", "    func panelDidDisappear()",
                         "    private func replaceRegistrationIfNeeded(",
                         "    private func replaceReservedRegistration(",
+                        "    private func replaceUnreachableRegistrationIfNeeded(",
                         "    func returnToSystem(", "    func forgetResume(", "    private func dismissStop(",
                         "    func resumePreferenceDidChange(",
                         "    private static var resumableConfiguration:", "    private func resume(",
@@ -742,6 +781,7 @@ def main():
           + "extension FanControlRecoveryContract {\ntypealias FanControlIPC = FanControlResumeContract.FanControlIPC\n"
           + "final class Controller: Fixture {\n"
           + declaration("Sources/FanControlHelper/main.swift", "    func connectionClosed(")
+              .replace("BatteryController.shared.closed(id)", "", 1)
           + declaration("Sources/FanControlHelper/main.swift", "    func shutdown(")
           + declaration("Sources/FanControlHelper/main.swift", "    func status(reply:")
           + declaration("Sources/FanControlHelper/main.swift", "    func prepareForUnregister(session")
@@ -961,13 +1001,15 @@ def main():
               "private final class", "final class", 1)
           + "}\n")
     paste_plain = "Sources/Vorssaint/Services/QuickTools/PastePlainService.swift"
-    write("PastePlain.swift", "import AppKit\nimport UniformTypeIdentifiers\n"
+    write("PastePlain.swift", "import AppKit\nimport Carbon.HIToolbox\nimport UniformTypeIdentifiers\n"
           + "extension PastePlainTests {\nfinal class Service: Fixture {\n"
           + "".join(declaration(paste_plain, prefix).replace("private func", "func", 1)
                     for prefix in ["    func performPastePlain()", "    private func pastePlain(",
                                    "    static func plainText("])
           + "}\n}\nextension PastePlainTests.OriginalPasteHost {\n"
-          + declaration("Sources/Vorssaint/Services/TransientPaste.swift", "    func pasteCurrentContents(")
+          + "".join(declaration("Sources/Vorssaint/Services/TransientPaste.swift", prefix).replace(
+              "private func", "func", 1)
+                    for prefix in ["    func pasteCurrentContents(", "    private func forwardShortcut("])
           + "}\n")
     write("URLCleanerSiteSwitch.swift", "import Foundation\n"
           + "extension RepositoryFeatureTests.URLCleanerSiteSwitchHost {\n"
@@ -1807,6 +1849,7 @@ def main():
           + declaration("Sources/Vorssaint/UI/Notch/NotchCalendarView.swift", "private struct NotchCalendarEventRow:")
               .replace("private struct", "struct", 1)
           + declaration("Sources/Vorssaint/UI/Notch/NotchCalendarView.swift", "private struct NotchCalendarEventMenu:")
+              .replace("NotchIslandContextMenu()", "EmptyView()")
               .replace("private struct", "struct", 1)
           + declaration("Sources/Vorssaint/UI/Notch/NotchCalendarView.swift", "private struct NotchJoinAccessibilityAction:")
               .replace("private struct", "struct", 1)
@@ -1869,6 +1912,7 @@ def main():
           + "".join(declaration(canvas, prefix).replace("    private ", "    ", 1) for prefix in [
               "    private func syncMissionControlMonitoring()", "    private var missionControlCheckInterval:",
               "    private func updateMissionControlTimer()", "    private func refreshMissionControlState("])
+              .replace("NSEvent.pressedMouseButtons & 1 == 1", "primaryButtonDown")
           + "}\n}\n")
     # Exercise the capsule's production music branch with the hover fixture.
     # Other activity services are unrelated to this sizing contract.
@@ -1890,7 +1934,10 @@ def main():
           + "extension NotchHoverTests {\nfinal class Service: State {\n"
           + declaration(notch, "    func show(_ incoming:").replace("NotchSupport.routes(incoming.event)", "true")
             .replace("    func", "    @discardableResult\n    func", 1)
-          + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
+          + "".join(declaration(notch, prefix).replace("    private ", "    ", 1)
+                    # The fork's AirDrop drop target is not part of this fixture.
+                    .replace("let airDrop = NotchAirDrop.shared.canSend(NSPasteboard(name: .drag))\n", "")
+                    .replace("dragOffersAirDrop = airDrop; ", "") for prefix in [
               "    private var hiddenUntilHover:", "    private var hiddenAtRestInFullscreen:",
               "    private var hoverOpeningEnabled:", "    private var closesAfterClick:",
               "    private var watchesHiddenHover:", "    func hover(",
@@ -1955,7 +2002,7 @@ def main():
           + "func refreshPresentation(animated: Bool) { syncScreenEdgeClicks() }\n"
           + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
               "    var stripNotice:", "    private var noticeCanPresent:", "    var acceptsUserInteraction:",
-              "    var acceptsSystemFeedback:", "    func activateNotice(",
+              "    var acceptsSystemFeedback:", "    func activateNotice(", "    func openNotice(",
               "    private func applyMenuSpace(",
               "    private func applyEffectiveMenuSpace(",
               "    private var screenEdgeClickArea:", "    private func syncScreenEdgeClicks(",
@@ -2122,8 +2169,10 @@ def main():
           + "".join(declaration(renderer, prefix).replace("private static", "static")
                     .replace("UserDefaults.standard", "ReviewDefaults.current!") for prefix in [
                         "    static func attributed(", "    private static func metricBlockAttachment(",
+                        "    private static func metricBlockAttachmentOffset(",
                         "    private static func metricBlockImage(", "    private static func batteryBlockAttachment(",
                         "    private static func batteryBlockImage(", "    private static func blockImageCost(",
+                        "    private static func weatherBlockAttachment(", "    private static func weatherBlockImage(",
                         "    private static func dynamicTextAttributes(", "    static func nsColor(for warning:",
                         "    static func nsColor(for pressure:", "    private static func temperatureCompact(",
                         "    private static func temperatureLabel(", "    private static func combinedComponentValue("])
@@ -2763,6 +2812,22 @@ def main():
           + declaration(dock, "    private func isNearDock(").replace("private func", "func", 1)
           + "}\n")
 
+    write("NotchSpotifyVisibility.swift", "import Foundation\nextension NotchSpotifyRequestTests.MusicView {\n"
+          + declaration("Sources/Vorssaint/UI/Notch/NotchMusicView.swift", "    private var showsHeart:").replace("private var", "var", 1)
+          + "}\n")
+    spotify = "Sources/Vorssaint/Services/Notch/NotchSpotifyService.swift"
+    write("NotchSpotifyRequests.swift", "import Foundation\nextension NotchSpotifyRequestTests.Service {\n"
+          + "".join(declaration(spotify, prefix).replace("private func", "func", 1)
+                    for prefix in ["    struct Song: Equatable", "    func offersHeart(", "    func hasSavedAnswer(",
+                                   "    func toggleSaved()", "    private func send(",
+                                   "    private func api(", "    private func accessToken()",
+                                   "    private func tokenRequest(", "    private func store(",
+                                   "    func disconnect()", "    private func currentItem()",
+                                   "    private func contains(", "    private func refresh(",
+                                   "    func reload()", "    private func cancelMutation()",
+                                   "    private func invalidateRequests()", "    private func accessLost()"])
+          + "}\n")
+
     lyrics = "Sources/Vorssaint/Services/Notch/NotchLyricsService.swift"
     write("NotchLyricsLifecycle.swift", "import Foundation\nimport UniformTypeIdentifiers\n\nextension NotchLyricsContract {\n"
           + "final class Service {\nvar memory = NotchLyricsMemory()\n"
@@ -2815,6 +2880,24 @@ def main():
           + "var cachedTint: NotchArtworkTint?\n"
           + declaration(music, "        let reader = NotchMusicPipeReader {")
           + "return reader\n}\n}\n}\n")
+    spotify = "Sources/Vorssaint/Services/Notch/NotchSpotifyPlayback.swift"
+    write("NotchSpotifySubscription.swift", "import AppKit\nextension NotchSpotifyContract {\nfinal class Reader {\n"
+          + "typealias State = NotchSpotifyContract.State\nlet target: NotchMusicAutomation.Target\n"
+          + "var playback: NotchPlayback?\nlet receive: (NotchPlayback?) -> Void\nlet queue = Scheduler()\n"
+          + "var stopped = false\nvar work: DispatchWorkItem?\nvar reading = false\nvar refreshWanted = false\n"
+          + "var observer: NSObjectProtocol?\nvar state: State?\nvar sampledAt = Date()\nvar revision = UUID()\n"
+          + "var artwork: Data?\nvar artworkURL: URL?\nvar coverRequest: UUID?\nvar session: URLSession?\n"
+          + "var nextCoverAttemptAt: TimeInterval = 0\nvar consecutiveMisses = 0\n"
+          + declaration(spotify, "    private func nextReadDelay(").replace("private func", "func", 1)
+          + "static var next: State?\nstatic func read(_ target: NotchMusicAutomation.Target) -> State? { next }\n"
+          + "static func currentIdentifier(_ target: NotchMusicAutomation.Target) -> String? { next?.identifier }\n"
+          + declaration(spotify, "    init(target:")
+          + declaration(spotify, "    func stop()")
+          + declaration(spotify, "    func refresh()")
+          + declaration(spotify, "    func validate(")
+          + declaration(spotify, "    private func accept(").replace("private func", "func", 1)
+          + declaration(spotify, "    private func publish()").replace("private func", "func", 1)
+          + "}\n}\n")
     write("NotchMusicControls.swift", "import AppKit\n\nextension NotchMusicCommandContract {\n"
           + "final class Service {\ntypealias Command = NotchPlaybackCommand\n"
           + "var playback: NotchPlayback?\nvar generation = UUID()\nvar queueRequest: UUID?\n"
@@ -2823,6 +2906,7 @@ def main():
           + "func updateArtwork(_ image: NSImage?, tint: NotchArtworkTint?, playback: NotchPlayback?) { artwork = image; artworkTint = tint }\n"
           + "let trackChanges = TrackChanges()\nlet trackEnds = TrackChanges()\nvar gapReading: Reading?\nvar gapWork: DispatchWorkItem?\nfunc updateQueue() {}\n"
           + "func updateAutomation(for playback: NotchPlayback?) {}\nfunc setQueueVisible(_ visible: Bool) { queueVisible = visible }\n"
+          + "var spotify: NotchSpotifyPlayback?\nvar nativeReading: Reading?\nfunc spotifyReading(_ reading: Reading) -> Reading { reading }\nfunc syncSpotify() {}\n"
           + "var queueVisible = true\nvar queueLoading = false\nvar queueActionPending = false\n"
           + "var commandFailed = false\nvar queueActionFailed = false\nvar commandPending = false\n"
           + "var canSeek: Bool { playback?.canSeek == true }\n"
@@ -2847,6 +2931,7 @@ def main():
           + declaration(music, "    private func receive(").replace("private func", "func", 1)
           + declaration(music, "    private func endPlaybackGap()").replace("private func", "func", 1)
           + declaration(music, "    private func apply(").replace("private func", "func", 1)
+          + declaration(music, "    private func publishReading(").replace("private func", "func", 1)
           + declaration(music, "    func seek(")
           + declaration(music, "    func selectSource(")
           + declaration(music, "    func send(_ command: Command)").replace("    func", "    @discardableResult\n    func", 1)
@@ -2857,12 +2942,15 @@ def main():
           + "var upcoming: NotchQueueSnapshot?\nvar playback: NotchPlayback?\n"
           + "var queueActionFailed = false\nvar queueActionPending = false\nvar sendAllowed = true\n"
           + "var commands: [NotchPlaybackCommand] = []\n"
+          + "var readsSpotifyQueue: Bool { false }\nfunc playSpotifyQueued(_ item: NotchQueueItem) {}\n"
           + "func send(_ command: NotchPlaybackCommand) -> Bool { commands.append(command); return sendAllowed && command.message != nil }\n"
           + declaration(music, "    func playQueued(")
           + "}\n}\n")
     write("NotchQueueHold.swift", "import Foundation\n\nextension NotchQueueHoldContract {\n"
           + "final class Service {\nvar queueEnabled = true\nvar queueRequest: UUID?\nvar queueReply: [String: Any]?\n"
           + "var playback: NotchPlayback?\nvar queueCovers = NotchQueueCovers<Data>()\nvar upcomingArtwork: [String: Data] = [:]\n"
+          + "var queueVisible = true\nvar readsSpotifyQueue: Bool { false }\nvar spotifyQueueSongKey: String?\n"
+          + "func spotifyQueueSong(_ playback: NotchPlayback) -> String { \"\" }\nfunc refreshSpotifyQueue(_ request: UUID) {}\n"
           + declaration(music, "    @Published private(set) var upcoming:")
             .replace("@Published private(set) ", "", 1).replace("NSImage.init(data:)", "{ $0 }", 1)
           + declaration(music, "    var upcomingIsHeld:")
@@ -2877,13 +2965,17 @@ def main():
           + "var automationCancellation = DispatchWorkItem {}\nvar automationConsentCancellation = DispatchWorkItem {}\n"
           + "var automationTimeout: DispatchWorkItem?\nvar automationAction: AutomationAction?\nvar awaitingAutomationValidation = false\n"
           + "let queue = Scheduler()\nvar refreshes = 0\nfunc refreshAutomation() { refreshes += 1 }\n"
+          + "var spotify: NotchSpotifyPlayback?\n"
           + "var validationRequests: [Command] = []\nfunc send(_ command: Command) -> Bool { validationRequests.append(command); return true }\n"
           + declaration(music, "    private struct AutomationAction {").replace("private struct", "struct", 1)
+          + declaration(music, "    var playbackControlsBusy:")
+          + declaration(music, "    var showsSeekControl:")
           + declaration(music, "    var canSeek:")
           + declaration(music, "    func canPerform(")
           + declaration(music, "    func lacksTrackSkipping(")
           + declaration(music, "    func requestAutomationAccess()")
           + declaration(music, "    private func beginAutomation(").replace("private func", "func", 1)
+          + declaration(music, "    private func validateAutomation(").replace("private func", "func", 1)
           + declaration(music, "    private func receiveValidation(").replace("private func", "func", 1)
           + declaration(music, "    private func cancelAutomationAction()").replace("private func", "func", 1)
           + "}\n}\nextension NotchMusicAutomationFlowContract.NotchMusicAutomation {\n"
@@ -2894,6 +2986,7 @@ def main():
           + "var automationAvailability: NotchMusicAutomation.Availability?\nvar automationTarget: NotchMusicAutomation.Target?\n"
           + "var automationDiscovery = DispatchWorkItem {}\nvar automationConsentCancellation = DispatchWorkItem {}\n"
           + "var generation = UUID()\nlet queue = Scheduler()\nfunc cancelAutomationAction() { automationAction = nil }\n"
+          + "func syncSpotify() {}\n"
           + declaration(music, "    func refreshAutomation()")
           + declaration(music, "    private func updateAutomation(").replace("private func", "func", 1)
           + "}\n}\n")
@@ -3033,6 +3126,8 @@ def main():
           + "var hasSystemAssertion = false\nvar hasDisplayAssertion = false\n"
           + "var systemAssertion = IOPMAssertionID(0)\nvar displayAssertion = IOPMAssertionID(0)\n"
           + "let powerAssertions = PowerAssertions()\nvar automationSuppressedUntilConditionsClear = false\n"
+          + "var agentsIdle = false\nfunc agentWorkHolds() -> Bool { false }\n"
+          + "func syncAgentIdleDisplay(matching matches: Set<KeepAwakeAutomationCondition>) {}\n"
           + "var powerDisconnectGrace = KeepAwakePowerDisconnectGrace()\n"
           + "var powerDisconnectEvaluation: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?\n"
           + "var endTimer: Timer?\nvar batteryTimer: Timer?\nvar endDate: Date?\nvar sessionTrigger: SessionTrigger?\nvar sessionMinutes: Int?\n"
@@ -3122,6 +3217,8 @@ def main():
           + "enum FanControlRemoval {\n"
           + declaration(fan_control, "    static var hasRegisteredHelperForRemoval:")
           + declaration(fan_control, "    static func restoreAndUnregisterForRemoval()")
+            # The fork's battery care restores itself on its own path, outside this fixture.
+            .replace("guard BatteryControlService.restoreForRemoval() else { return false }\n", "")
           + declaration(fan_control, "    private static func unregisterForRemoval(")
           + "}\n}\n")
 
@@ -3194,6 +3291,14 @@ def main():
               "    private func applyEdgeSnap(",
               "    private func cancelEdgeSnapTracking()",
               "    private var edgeSnapCanTrack:",
+              "    private var edgeSnapZonesRun:",
+              "    private var snapLayoutsRun:",
+              "    private var edgeSnapProtectedZones:",
+              "    private func appKitPoint(",
+              "    private func snapLayoutsHit(",
+              "    private func edgeSnapWindowIsEligibleForLayouts(",
+              "    private func snapLayoutPlacement(",
+              "    private func applySnapLayout(",
               "    private func forwardToEdgeSnap(",
               "    private var gestureState:",
               "    private var trackedGestureButton:",
@@ -3202,6 +3307,12 @@ def main():
               "    private func arm(",
               "    private func promote("])
           + "}\n}\n")
+    # The sliced snap code asks for a new desktop; the tests never open Mission Control.
+    write("NewDesktopCreatorStub.swift", "import Foundation\nenum NewDesktopCreator {\n"
+          + "static func create(completion: @escaping (UInt64?) -> Void) { completion(nil) }\n}\n")
+    # The sliced clipboard history starts and stops this; the tests never touch the screenshot folder.
+    write("NativeScreenshotWatcherStub.swift", "import Foundation\nfinal class NativeScreenshotWatcher {\n"
+          + "static let shared = NativeScreenshotWatcher()\nfunc start() {}\nfunc stop() {}\n}\n")
     write("WindowGestureTargetRuntime.swift", "import AppKit\nimport ApplicationServices\nimport CoreGraphics\nimport Foundation\n"
           + "extension WindowGestureTargetRuntimeTests {\n"
           + "".join(declaration(window_directional, prefix).replace("private ", "", 1)
@@ -3338,6 +3449,7 @@ def main():
                     for prefix in ["    private func readClaudePlan(", "    private func readClaudeApp(", "    private func checkLimits(",
                                    "    private func reportRenewals(", "    private func claudeLimitsDue(",
                                    "    private func noteClaudeCheck(", "    private func networkChanged("])
+              .replace("ClaudeStatus.latest(now: now, profile: readerClaudeProfile).flatMap { $0.limits(now: now) }", "claudeStatusLimits")
           + "}\n}\n")
 
     write("AgentUsagePolling.swift", "import Foundation\n"

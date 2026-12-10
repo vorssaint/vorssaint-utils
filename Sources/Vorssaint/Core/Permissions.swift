@@ -7,6 +7,7 @@ import AVFoundation
 import Combine
 import CoreGraphics
 import EventKit
+import ScreenCaptureKit
 import UserNotifications
 
 /// Central place to check, request and watch the TCC permissions the app uses.
@@ -132,7 +133,9 @@ final class Permissions: ObservableObject {
     }
 
     /// Full refresh including Full Disk Access. Runs at launch and on activation.
-    func refresh() {
+    /// `listsProtectedFolders` false skips the folder listings the Full Disk Access
+    /// check falls back on, which can make macOS ask for consent on a fresh profile.
+    func refresh(listsProtectedFolders: Bool = true) {
         refreshActivePermissions()
         refreshNotificationPermission()
         refreshCameraPermission()
@@ -148,7 +151,7 @@ final class Permissions: ObservableObject {
         // app is starting up holds back the menu bar icon, so it moves off
         // and reports back.
         DispatchQueue.global(qos: .utility).async {
-            let granted = Self.probeFullDiskAccess()
+            let granted = Self.probeFullDiskAccess(listsFolders: listsProtectedFolders)
             DispatchQueue.main.async {
                 if self.fullDiskAccess != granted { self.fullDiskAccess = granted }
             }
@@ -236,7 +239,7 @@ final class Permissions: ObservableObject {
     /// missing file would read as "no access" forever, even once granted). The
     /// dependable fallback is to list a protected directory that exists: that
     /// listing is denied without Full Disk Access and succeeds with it.
-    private static func probeFullDiskAccess() -> Bool {
+    private static func probeFullDiskAccess(listsFolders: Bool = true) -> Bool {
         let home = NSHomeDirectory()
         let fm = FileManager.default
 
@@ -251,6 +254,7 @@ final class Permissions: ObservableObject {
 
         // Works on every version: each of these is gated by Full Disk Access, so
         // a successful listing (even of an empty directory) means it is granted.
+        guard listsFolders else { return false }
         let gatedDirs = fdaGatedDirectories.map { (home as NSString).appendingPathComponent($0) }
         return gatedDirs.contains { (try? fm.contentsOfDirectory(atPath: $0)) != nil }
     }
@@ -270,6 +274,9 @@ final class Permissions: ObservableObject {
     /// floats the guide card, like the Accessibility path.
     func requestScreenRecording() {
         CGRequestScreenCaptureAccess()
+        // macOS 27 may not list the app after the call above. Asking for the
+        // shareable content is what the system lists an app for and prompts on.
+        Task { _ = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) }
         refreshActivePermissions()
         if !screenRecording {
             PermissionGuideOverlay.shared.show(for: .screenRecording)
@@ -351,8 +358,11 @@ final class Permissions: ObservableObject {
     }
 
     /// Reading calendar events requires full access even though the app never writes them.
-    func requestCalendar() {
-        guard !requestingCalendar else { return }
+    func requestCalendar(completion: (() -> Void)? = nil) {
+        guard !requestingCalendar else {
+            completion?()
+            return
+        }
         requestingCalendar = true
         calendarRequestFailed = false
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -366,6 +376,7 @@ final class Permissions: ObservableObject {
                         self.calendarRequestFailed = NotchCalendarSupport.requestFailed(status: status, hasError: error != nil)
                         self.calendarAccess = status
                         self.requestingCalendar = false
+                        completion?()
                     }
                 }
             }
@@ -376,9 +387,12 @@ final class Permissions: ObservableObject {
         open(pane: "Privacy_Calendars")
     }
 
-    func requestCamera() {
+    func requestCamera(completion: (() -> Void)? = nil) {
         AVCaptureDevice.requestAccess(for: .video) { [weak self] _ in
-            DispatchQueue.main.async { self?.refresh() }
+            DispatchQueue.main.async {
+                self?.refresh()
+                completion?()
+            }
         }
     }
 

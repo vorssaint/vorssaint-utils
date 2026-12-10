@@ -109,6 +109,46 @@ struct WallpaperSection: View {
             .toggleStyle(.switch)
             .controlSize(.small)
 
+            Toggle("Song wallpaper", isOn: Binding(
+                get: { UserDefaults.standard.bool(forKey: DefaultsKey.lyricsWallpaperEnabled) },
+                set: { LyricsWallpaperService.shared.setEnabled($0) }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            // Over the song wallpaper, or over the normal one while that is off.
+            Toggle("Show lyrics on the wallpaper", isOn: Binding(
+                get: { NotchLyricsSupport.showsLyricsOnDesktop() },
+                set: { LyricsWallpaperService.shared.setShowLyrics($0) }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            Toggle("Show lyrics on the lock screen", isOn: Binding(
+                get: { UserDefaults.standard.bool(forKey: DefaultsKey.lyricsLockScreenEnabled) },
+                set: { UserDefaults.standard.set($0, forKey: DefaultsKey.lyricsLockScreenEnabled) }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            Toggle("Keep the screen on while lyrics play", isOn: Binding(
+                get: { UserDefaults.standard.bool(forKey: DefaultsKey.lyricsKeepAwake) },
+                set: {
+                    UserDefaults.standard.set($0, forKey: DefaultsKey.lyricsKeepAwake)
+                    LyricsWallpaperService.shared.refreshAwake()
+                }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            Picker("Lyrics style", selection: Binding(
+                get: { LyricsMode.current.rawValue },
+                set: { UserDefaults.standard.set($0, forKey: DefaultsKey.lyricsWallpaperStyle) }
+            )) {
+                ForEach(LyricsMode.allCases) { mode in Text(mode.title).tag(mode.rawValue) }
+            }
+            .pickerStyle(.menu).controlSize(.small)
+
             HStack(spacing: 8) {
                 Button(text.addImage) { service.addImages(inNotch: inNotch) }
                     .buttonStyle(.bordered)

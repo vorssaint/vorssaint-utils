@@ -10,8 +10,10 @@ import SwiftUI
 struct NotchButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = 10
     var lifts = true
+    var dimsWhenDisabled = true
     /// A light wash under the pointer.
     var highlights = true
+    var disabledOpacity: Double = 0.4
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -24,7 +26,7 @@ struct NotchButtonStyle: ButtonStyle {
                     .fill(.white.opacity(active && highlights ? 0.09 : 0))
                     .allowsHitTesting(false)
             }
-            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : (dimsWhenDisabled ? 0.4 : 1))
             .scaleEffect(reduceMotion || !lifts ? 1
                          : configuration.isPressed ? 0.965 : (active ? 1.022 : 1))
             .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.7),
@@ -36,6 +38,25 @@ struct NotchButtonStyle: ButtonStyle {
 
 extension NotchArtworkTint {
     var color: Color { Color(.sRGB, red: red, green: green, blue: blue, opacity: 1) }
+
+    /// The colour the music bars start their gradient from: the tint muted
+    /// and lightened as much as the cover is soft. A pale cover gives a soft
+    /// shade; hot pink on black stays hot pink.
+    var barColor: Color {
+        let rgb = NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        rgb.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        let ceiling = 0.35 + 0.65 * CGFloat(vibrance)
+        return Color(nsColor: NSColor(hue: hue, saturation: min(saturation, ceiling),
+                                      brightness: CGFloat(barBrightness), alpha: 1))
+    }
+
+    /// The colour of the controls beside the bars, so the progress bar, the
+    /// shuffle and play buttons read as one with them.
+    var controlColor: Color {
+        guard let shade = fieldControlColor else { return barColor }
+        return Color(.sRGB, red: shade.red, green: shade.green, blue: shade.blue, opacity: 1)
+    }
 }
 
 /// The bars with the live levels attached. Only this small view observes the
@@ -43,14 +64,16 @@ extension NotchArtworkTint {
 struct NotchLiveEqualizerBars: View {
     var isPlaying = true
     var bars = 4
-    var barWidth: CGFloat = 2.5
+    var barWidth: CGFloat = 2.1
     var height: CGFloat = 14
     var tint: Color = .white
+    var field: [Double] = []
     @ObservedObject private var audio = NotchAudioLevelService.shared
 
     var body: some View {
         NotchEqualizerBars(isPlaying: isPlaying, bars: bars, barWidth: barWidth, height: height, tint: tint,
-                           live: audio.levels)
+                           field: field, live: audio.levels ?? (audio.hearsNothing ? [0] : nil),
+                           liveReadAt: audio.levelsReadAt, onPainted: audio.painted)
     }
 }
 
@@ -73,6 +96,224 @@ struct NotchMeter: View {
         }
         .frame(height: height)
         .accessibilityHidden(true)
+    }
+}
+
+private struct NotchFluidBarFillShape: Shape {
+    var fraction: Double
+    var minWidth: CGFloat
+
+    var animatableData: Double {
+        get { fraction }
+        set { fraction = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let clamped = fraction.isFinite ? min(1, max(0, fraction)) : 0
+        guard clamped > 0.0001 else { return Path() }
+        let width = min(rect.width, max(minWidth, rect.width * CGFloat(clamped)))
+        return Capsule(style: .continuous).path(in: CGRect(x: 0, y: 0, width: width, height: rect.height))
+    }
+}
+
+private struct NotchFluidTipDotShape: Shape {
+    var fraction: Double
+    var minWidth: CGFloat
+
+    var animatableData: Double {
+        get { fraction }
+        set { fraction = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let clamped = fraction.isFinite ? min(1, max(0, fraction)) : 0
+        let width = min(rect.width, max(minWidth, rect.width * CGFloat(clamped)))
+        let dotSize = max(2.5, rect.height - 1)
+        guard clamped > 0.0001, width > rect.height * 1.6 else { return Path() }
+        let x = width - dotSize - 1
+        let y = (rect.height - dotSize) * 0.5
+        return Path(ellipseIn: CGRect(x: x, y: y, width: dotSize, height: dotSize))
+    }
+}
+
+/// Luminous prism bar used for Audio (Volume/Mute) and Brightness /
+/// Keyboard-Light HUD overlays inside the notch.
+struct NotchPrismLevelBar: View {
+    let value: Double
+    let kind: NotchLevelBarKind
+    var muted: Bool = false
+    var height: CGFloat = 5
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let fraction = muted ? 0.0 : (value.isFinite ? min(1, max(0, value)) : 0)
+        let prism = NotchLevelPrismPalette.palette(for: kind, muted: muted)
+        let gradient = LinearGradient(
+            colors: [prism.trail.color, prism.lead.color, prism.core.color],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+        ZStack(alignment: .leading) {
+            Capsule(style: .continuous)
+                .fill(.white.opacity(0.14))
+                .overlay {
+                    Capsule(style: .continuous)
+                        .strokeBorder(.white.opacity(0.10), lineWidth: 0.5)
+                }
+            if muted && kind == .volume {
+                GeometryReader { proxy in
+                    Capsule(style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [prism.trail.color.opacity(0.45), prism.lead.color.opacity(0.55)],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: max(height * 1.4, proxy.size.width * 0.08))
+                        .shadow(color: prism.lead.color.opacity(0.55), radius: 3)
+                }
+            } else {
+                ZStack {
+                    NotchFluidBarFillShape(fraction: fraction, minWidth: height)
+                        .fill(gradient)
+                        .shadow(color: prism.lead.color.opacity(0.65), radius: 4, x: 0, y: 0)
+                    NotchFluidTipDotShape(fraction: fraction, minWidth: height)
+                        .fill(Color.white.opacity(0.9))
+                }
+            }
+        }
+        .frame(height: height)
+        .animation(reduceMotion ? nil : .interpolatingSpring(stiffness: 240, damping: 27), value: fraction)
+        .accessibilityHidden(true)
+    }
+
+    static func levelKind(for event: NotchEvent) -> NotchLevelBarKind? {
+        switch event {
+        case .volume: return .volume
+        case .brightness: return .brightness
+        case .keyboardLight: return .keyboardLight
+        default: return nil
+        }
+    }
+
+    static func usesPrismBars() -> Bool {
+        NotchLightsSupport.isEnabled() && NotchLightsSupport.tracksLevelBars()
+    }
+
+    static func displaySymbol(for notice: NotchNotice) -> String {
+        guard usesPrismBars(), let level = notice.level else { return notice.symbol }
+        switch notice.event {
+        case .volume:
+            guard notice.symbol == "speaker.wave.2.fill" || notice.symbol == "speaker.slash.fill" else {
+                return notice.symbol
+            }
+            if level <= 0.001 { return "speaker.slash.fill" }
+            if level < 0.34 { return "speaker.wave.1.fill" }
+            if level < 0.67 { return "speaker.wave.2.fill" }
+            return "speaker.wave.3.fill"
+        case .brightness:
+            guard notice.symbol == "sun.max.fill" else { return notice.symbol }
+            return level < 0.5 ? "sun.min.fill" : "sun.max.fill"
+        default:
+            return notice.symbol
+        }
+    }
+
+    static func accentColor(for notice: NotchNotice) -> Color {
+        guard usesPrismBars(), let kind = levelKind(for: notice.event) else { return .white }
+        let muted = kind == .volume && (notice.level ?? 0) <= 0.001
+        return NotchLevelPrismPalette.palette(for: kind, muted: muted).lead.color
+    }
+}
+
+/// Dynamic Island wing strip indicating Caps Lock ON and/or Shift held on notched displays.
+struct NotchModifierStrip: View {
+    let indicator: NotchModifierIndicator
+    let geometry: NotchGeometry
+    @ObservedObject private var l10n = L10n.shared
+
+    var body: some View {
+        let wings = indicator.wings
+        let tint = indicator.tint
+        let label = indicator.label(NotchInputFeedbackStrings.localized(l10n.language))
+        HStack(spacing: 0) {
+            Group {
+                switch indicator {
+                case .capsLock:
+                    Image(systemName: "capslock.fill")
+                case .shift:
+                    Image(systemName: "shift.fill")
+                case .both:
+                    HStack(spacing: 4) {
+                        Image(systemName: "capslock.fill")
+                        Image(systemName: "shift.fill")
+                    }
+                }
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(tint)
+            .shadow(color: tint.opacity(0.65), radius: 4)
+            .padding(.leading, 13)
+            .frame(width: wings.leading, height: geometry.stripHeight, alignment: .leading)
+            .clipped()
+
+            Color.clear.frame(width: geometry.noticeCameraGap)
+
+            Text(label)
+                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                .tracking(0.35)
+                .foregroundStyle(tint.opacity(0.95))
+                .lineLimit(1)
+                .padding(.trailing, 13)
+                .frame(width: wings.trailing, height: geometry.stripHeight, alignment: .trailing)
+                .clipped()
+        }
+        .frame(height: geometry.stripHeight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+    }
+}
+
+/// Floating capsule strip indicating Caps Lock ON and/or Shift held on non-notched displays.
+struct NotchCapsuleModifierStrip: View {
+    let indicator: NotchModifierIndicator
+    let geometry: NotchGeometry
+    let size: CGSize
+    @ObservedObject private var l10n = L10n.shared
+
+    var body: some View {
+        let side = NotchCapsuleLayout.side(geometry)
+        let tint = indicator.tint
+        let label = indicator.label(NotchInputFeedbackStrings.localized(l10n.language))
+        HStack(spacing: NotchCapsuleLayout.spacing) {
+            Group {
+                switch indicator {
+                case .capsLock:
+                    Image(systemName: "capslock.fill")
+                case .shift:
+                    Image(systemName: "shift.fill")
+                case .both:
+                    HStack(spacing: 3) {
+                        Image(systemName: "capslock.fill")
+                        Image(systemName: "shift.fill")
+                    }
+                }
+            }
+            .font(.system(size: NotchCapsuleLayout.symbolSize, weight: .semibold))
+            .foregroundStyle(tint)
+            .shadow(color: tint.opacity(0.6), radius: 3)
+
+            Text(label)
+                .font(Font(NotchCapsuleLayout.titleFont as CTFont))
+                .foregroundStyle(tint.opacity(0.95))
+                .lineLimit(1)
+        }
+        .padding(.leading, side + NotchCapsuleLayout.endPadding)
+        .padding(.trailing, side + NotchCapsuleLayout.endPadding)
+        .frame(width: size.width, height: geometry.stripHeight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
     }
 }
 

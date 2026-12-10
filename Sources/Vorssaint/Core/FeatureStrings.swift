@@ -297,6 +297,9 @@ extension WindowLayoutFeatureStrings {
         maximize: "최대화",
         center: "가운데",
         nextDisplay: "다음 디스플레이",
+        decreaseSize: "윈도우 크기 줄이기",
+        increaseSize: "윈도우 크기 늘리기",
+        resizeStep: "크기 조절 단계",
         restore: "복원",
         fullScreen: "전체 화면",
         previousDisplay: "이전 디스플레이",
@@ -310,10 +313,21 @@ extension WindowLayoutFeatureStrings {
         edgeSnapAreasOnEdge: "이 가장자리의 영역",
         marginMaximize: "여백 두고 최대화",
         marginPerEdge: "가장자리별 여백",
+        marginSameOnAllEdges: "모든 가장자리에 같은 여백",
+        marginTop: "위쪽",
+        marginBottom: "아래쪽",
+        marginLeft: "왼쪽",
+        marginRight: "오른쪽",
         gapsSection: "간격",
         gapsCaption: "스냅된 윈도우 사이, 그리고 윈도우와 화면 가장자리 사이의 간격입니다.",
         windowGap: "윈도우 간격",
         screenGap: "화면 간격",
+        edgeGaps: "가장자리별 화면 간격",
+        gapTop: "위",
+        gapBottom: "아래",
+        gapLeft: "왼쪽",
+        gapRight: "오른쪽",
+        gapSameAsScreen: "화면 간격과 동일",
         sideRepeatCycle: "왼쪽/오른쪽 반복 시 크기 순환",
         sideRepeatCycleCaption: "같은 디스플레이에서 절반, 2/3, 1/3 순으로 바뀝니다. 끄면 디스플레이가 여러 개일 때 그 방향의 다음 디스플레이로 이동합니다.",
         gapNone: "없음",
@@ -321,7 +335,14 @@ extension WindowLayoutFeatureStrings {
         gapSmall: "작게",
         gapMedium: "중간",
         gapLarge: "크게",
-        gapExtraLarge: "아주 크게"
+        gapExtraLarge: "아주 크게",
+        nudgeSection: "픽셀 단위 이동",
+        nudgeCaption: "활성 윈도우를 정확한 픽셀 수만큼 이동합니다. 화면 가장자리 밖으로 일부 이동할 수도 있습니다.",
+        nudgeLeft: "왼쪽으로 %d px 이동",
+        nudgeRight: "오른쪽으로 %d px 이동",
+        nudgeUp: "위로 %d px 이동",
+        nudgeDown: "아래로 %d px 이동",
+        nudgeStep: "1회 이동 픽셀"
     )
 }
 
@@ -1590,6 +1611,9 @@ struct WindowLayoutFeatureStrings {
     let maximize: String
     let center: String
     let nextDisplay: String
+    let decreaseSize: String
+    let increaseSize: String
+    let resizeStep: String
     let restore: String
     let fullScreen: String
     let previousDisplay: String
@@ -1603,10 +1627,21 @@ struct WindowLayoutFeatureStrings {
     let edgeSnapAreasOnEdge: String
     let marginMaximize: String
     let marginPerEdge: String
+    let marginSameOnAllEdges: String
+    let marginTop: String
+    let marginBottom: String
+    let marginLeft: String
+    let marginRight: String
     let gapsSection: String
     let gapsCaption: String
     let windowGap: String
     let screenGap: String
+    let edgeGaps: String
+    let gapTop: String
+    let gapBottom: String
+    let gapLeft: String
+    let gapRight: String
+    let gapSameAsScreen: String
     let sideRepeatCycle: String
     let sideRepeatCycleCaption: String
     let gapNone: String
@@ -1615,6 +1650,13 @@ struct WindowLayoutFeatureStrings {
     let gapMedium: String
     let gapLarge: String
     let gapExtraLarge: String
+    let nudgeSection: String
+    let nudgeCaption: String
+    let nudgeLeft: String
+    let nudgeRight: String
+    let nudgeUp: String
+    let nudgeDown: String
+    let nudgeStep: String
 
     static let enUS = WindowLayoutFeatureStrings(
         title: "Window layout",
@@ -1682,6 +1724,9 @@ struct WindowLayoutFeatureStrings {
         maximize: "Maximize",
         center: "Center",
         nextDisplay: "Next display",
+        decreaseSize: "Decrease Window Size",
+        increaseSize: "Increase Window Size",
+        resizeStep: "Resize step",
         restore: "Restore",
         fullScreen: "Full Screen",
         previousDisplay: "Previous display",
@@ -1695,10 +1740,21 @@ struct WindowLayoutFeatureStrings {
         edgeSnapAreasOnEdge: "Areas on this edge",
         marginMaximize: "Maximize with Margin",
         marginPerEdge: "Margin per edge",
+        marginSameOnAllEdges: "Same margin on all edges",
+        marginTop: "Top",
+        marginBottom: "Bottom",
+        marginLeft: "Left",
+        marginRight: "Right",
         gapsSection: "Gaps",
         gapsCaption: "Space between snapped windows, and between windows and the screen edge.",
         windowGap: "Window gap",
         screenGap: "Screen gap",
+        edgeGaps: "Screen gap per edge",
+        gapTop: "Top",
+        gapBottom: "Bottom",
+        gapLeft: "Left",
+        gapRight: "Right",
+        gapSameAsScreen: "Same as screen gap",
         sideRepeatCycle: "Repeat Left or Right to cycle sizes",
         sideRepeatCycleCaption: "Half, then two thirds, then one third on the same display. Off, with more than one display, the repeat moves the window to the next display on that side.",
         gapNone: "None",
@@ -1706,7 +1762,14 @@ struct WindowLayoutFeatureStrings {
         gapSmall: "Small",
         gapMedium: "Medium",
         gapLarge: "Large",
-        gapExtraLarge: "Extra large"
+        gapExtraLarge: "Extra large",
+        nudgeSection: "Move by pixels",
+        nudgeCaption: "Move the active window by an exact number of pixels, even partly past the screen edge.",
+        nudgeLeft: "Move by %d px left",
+        nudgeRight: "Move by %d px right",
+        nudgeUp: "Move by %d px up",
+        nudgeDown: "Move by %d px down",
+        nudgeStep: "Pixels per move"
     )
 
     static let ptBR = WindowLayoutFeatureStrings(
@@ -1775,6 +1838,9 @@ struct WindowLayoutFeatureStrings {
         maximize: "Maximizar",
         center: "Centralizar",
         nextDisplay: "Próximo display",
+        decreaseSize: "Diminuir tamanho da janela",
+        increaseSize: "Aumentar tamanho da janela",
+        resizeStep: "Etapa de redimensionamento",
         restore: "Restaurar",
         fullScreen: "Tela cheia",
         previousDisplay: "Display anterior",
@@ -1788,10 +1854,21 @@ struct WindowLayoutFeatureStrings {
         edgeSnapAreasOnEdge: "Áreas nesta borda",
         marginMaximize: "Maximizar com margem",
         marginPerEdge: "Margem por borda",
+        marginSameOnAllEdges: "Mesma margem em todas as bordas",
+        marginTop: "Superior",
+        marginBottom: "Inferior",
+        marginLeft: "Esquerda",
+        marginRight: "Direita",
         gapsSection: "Espaçamento",
         gapsCaption: "Espaço entre janelas ajustadas e entre as janelas e a borda da tela.",
         windowGap: "Espaço entre janelas",
         screenGap: "Espaço até a borda da tela",
+        edgeGaps: "Espaço por borda",
+        gapTop: "Superior",
+        gapBottom: "Inferior",
+        gapLeft: "Esquerda",
+        gapRight: "Direita",
+        gapSameAsScreen: "Igual ao espaço da tela",
         sideRepeatCycle: "Repetir Esquerda ou Direita alterna os tamanhos",
         sideRepeatCycleCaption: "Metade, depois dois terços e um terço na mesma tela. Desligado e com mais de uma tela, a repetição move a janela para a próxima tela daquele lado.",
         gapNone: "Nenhum",
@@ -1799,7 +1876,14 @@ struct WindowLayoutFeatureStrings {
         gapSmall: "Pequeno",
         gapMedium: "Médio",
         gapLarge: "Grande",
-        gapExtraLarge: "Extragrande"
+        gapExtraLarge: "Extragrande",
+        nudgeSection: "Mover por pixels",
+        nudgeCaption: "Move a janela ativa um número exato de pixels, mesmo que parte dela passe da borda da tela.",
+        nudgeLeft: "Mover %d px para a esquerda",
+        nudgeRight: "Mover %d px para a direita",
+        nudgeUp: "Mover %d px para cima",
+        nudgeDown: "Mover %d px para baixo",
+        nudgeStep: "Pixels por movimento"
     )
 
     static let tr = WindowLayoutFeatureStrings(
@@ -1868,6 +1952,9 @@ struct WindowLayoutFeatureStrings {
         maximize: "Büyüt",
         center: "Ortala",
         nextDisplay: "Sonraki ekran",
+        decreaseSize: "Pencere boyutunu küçült",
+        increaseSize: "Pencere boyutunu büyüt",
+        resizeStep: "Yeniden boyutlandırma adımı",
         restore: "Geri yükle",
         fullScreen: "Tam ekran",
         previousDisplay: "Önceki ekran",
@@ -1881,10 +1968,21 @@ struct WindowLayoutFeatureStrings {
         edgeSnapAreasOnEdge: "Bu kenardaki alanlar",
         marginMaximize: "Kenar boşluklu büyüt",
         marginPerEdge: "Her kenardaki boşluk",
+        marginSameOnAllEdges: "Tüm kenarlarda aynı boşluk",
+        marginTop: "Üst",
+        marginBottom: "Alt",
+        marginLeft: "Sol",
+        marginRight: "Sağ",
         gapsSection: "Boşluklar",
         gapsCaption: "Yaslanan pencereler arasındaki ve pencerelerle ekran kenarı arasındaki boşluk.",
         windowGap: "Pencere boşluğu",
         screenGap: "Ekran boşluğu",
+        edgeGaps: "Kenar başına ekran boşluğu",
+        gapTop: "Üst",
+        gapBottom: "Alt",
+        gapLeft: "Sol",
+        gapRight: "Sağ",
+        gapSameAsScreen: "Ekran boşluğuyla aynı",
         sideRepeatCycle: "Sol veya Sağ tekrarında boyutları döndür",
         sideRepeatCycleCaption: "Aynı ekranda yarım, ardından üçte iki ve üçte bir. Kapalıyken ve birden fazla ekran varken tekrar, pencereyi o yöndeki sonraki ekrana taşır.",
         gapNone: "Yok",
@@ -1892,7 +1990,14 @@ struct WindowLayoutFeatureStrings {
         gapSmall: "Küçük",
         gapMedium: "Orta",
         gapLarge: "Büyük",
-        gapExtraLarge: "Çok büyük"
+        gapExtraLarge: "Çok büyük",
+        nudgeSection: "Piksel ile taşı",
+        nudgeCaption: "Etkin pencereyi tam piksel sayısı kadar taşır; pencere kısmen ekran kenarının dışına da çıkabilir.",
+        nudgeLeft: "%d px sola taşı",
+        nudgeRight: "%d px sağa taşı",
+        nudgeUp: "%d px yukarı taşı",
+        nudgeDown: "%d px aşağı taşı",
+        nudgeStep: "Hareket başına piksel"
     )
 
     static let ru = WindowLayoutFeatureStrings(
@@ -1961,6 +2066,9 @@ struct WindowLayoutFeatureStrings {
         maximize: "Развернуть",
         center: "По центру",
         nextDisplay: "Следующий дисплей",
+        decreaseSize: "Уменьшить размер окна",
+        increaseSize: "Увеличить размер окна",
+        resizeStep: "Шаг изменения размера",
         restore: "Восстановить",
         fullScreen: "Во весь экран",
         previousDisplay: "Предыдущий дисплей",
@@ -1974,10 +2082,21 @@ struct WindowLayoutFeatureStrings {
         edgeSnapAreasOnEdge: "Области на этом краю",
         marginMaximize: "Развернуть с отступом",
         marginPerEdge: "Отступ с каждой стороны",
+        marginSameOnAllEdges: "Одинаковый отступ со всех сторон",
+        marginTop: "Сверху",
+        marginBottom: "Снизу",
+        marginLeft: "Слева",
+        marginRight: "Справа",
         gapsSection: "Отступы",
         gapsCaption: "Расстояние между прикреплёнными окнами и между окнами и краем экрана.",
         windowGap: "Отступ между окнами",
         screenGap: "Отступ от края экрана",
+        edgeGaps: "Отступ по краям",
+        gapTop: "Сверху",
+        gapBottom: "Снизу",
+        gapLeft: "Слева",
+        gapRight: "Справа",
+        gapSameAsScreen: "Как общий отступ",
         sideRepeatCycle: "Повтор «Влево» или «Вправо» меняет размер",
         sideRepeatCycleCaption: "Половина, затем две трети и треть на том же дисплее. Если выключено и дисплеев несколько, повтор переносит окно на следующий дисплей с той стороны.",
         gapNone: "Нет",
@@ -1985,7 +2104,14 @@ struct WindowLayoutFeatureStrings {
         gapSmall: "Маленький",
         gapMedium: "Средний",
         gapLarge: "Большой",
-        gapExtraLarge: "Очень большой"
+        gapExtraLarge: "Очень большой",
+        nudgeSection: "Сдвиг на пиксели",
+        nudgeCaption: "Сдвигает активное окно на точное число пикселей, даже частично за край экрана.",
+        nudgeLeft: "Сдвинуть влево на %d px",
+        nudgeRight: "Сдвинуть вправо на %d px",
+        nudgeUp: "Сдвинуть вверх на %d px",
+        nudgeDown: "Сдвинуть вниз на %d px",
+        nudgeStep: "Пикселей за сдвиг"
     )
 
     static let es = WindowLayoutFeatureStrings(
@@ -2054,6 +2180,9 @@ struct WindowLayoutFeatureStrings {
         maximize: "Maximizar",
         center: "Centrar",
         nextDisplay: "Siguiente pantalla",
+        decreaseSize: "Reducir tamaño de ventana",
+        increaseSize: "Aumentar tamaño de ventana",
+        resizeStep: "Paso de cambio de tamaño",
         restore: "Restaurar",
         fullScreen: "Pantalla completa",
         previousDisplay: "Pantalla anterior",
@@ -2067,10 +2196,21 @@ struct WindowLayoutFeatureStrings {
         edgeSnapAreasOnEdge: "Áreas en este borde",
         marginMaximize: "Maximizar con margen",
         marginPerEdge: "Margen por borde",
+        marginSameOnAllEdges: "Mismo margen en todos los bordes",
+        marginTop: "Arriba",
+        marginBottom: "Abajo",
+        marginLeft: "Izquierda",
+        marginRight: "Derecha",
         gapsSection: "Espaciado",
         gapsCaption: "Espacio entre ventanas ajustadas y entre las ventanas y el borde de la pantalla.",
         windowGap: "Espacio entre ventanas",
         screenGap: "Espacio hasta el borde de la pantalla",
+        edgeGaps: "Espacio por borde",
+        gapTop: "Superior",
+        gapBottom: "Inferior",
+        gapLeft: "Izquierdo",
+        gapRight: "Derecho",
+        gapSameAsScreen: "Igual que el espacio de pantalla",
         sideRepeatCycle: "Repetir Izquierda o Derecha alterna los tamaños",
         sideRepeatCycleCaption: "Mitad, luego dos tercios y un tercio en la misma pantalla. Desactivado y con más de una pantalla, la repetición mueve la ventana a la siguiente pantalla de ese lado.",
         gapNone: "Ninguno",
@@ -2078,7 +2218,14 @@ struct WindowLayoutFeatureStrings {
         gapSmall: "Pequeño",
         gapMedium: "Mediano",
         gapLarge: "Grande",
-        gapExtraLarge: "Extragrande"
+        gapExtraLarge: "Extragrande",
+        nudgeSection: "Mover por píxeles",
+        nudgeCaption: "Mueve la ventana activa un número exacto de píxeles, incluso en parte fuera del borde de la pantalla.",
+        nudgeLeft: "Mover %d px a la izquierda",
+        nudgeRight: "Mover %d px a la derecha",
+        nudgeUp: "Mover %d px hacia arriba",
+        nudgeDown: "Mover %d px hacia abajo",
+        nudgeStep: "Píxeles por movimiento"
     )
 
     static let sk = WindowLayoutFeatureStrings(
@@ -2147,6 +2294,9 @@ struct WindowLayoutFeatureStrings {
         maximize: "Maximalizovať",
         center: "Vycentrovať",
         nextDisplay: "Ďalší displej",
+        decreaseSize: "Zmenšiť veľkosť okna",
+        increaseSize: "Zväčšiť veľkosť okna",
+        resizeStep: "Krok zmeny veľkosti",
         restore: "Obnoviť",
         fullScreen: "Celá obrazovka",
         previousDisplay: "Predchádzajúci displej",
@@ -2160,10 +2310,21 @@ struct WindowLayoutFeatureStrings {
         edgeSnapAreasOnEdge: "Oblasti na tomto okraji",
         marginMaximize: "Maximalizovať s okrajom",
         marginPerEdge: "Okraj na každej strane",
+        marginSameOnAllEdges: "Rovnaký okraj na všetkých stranách",
+        marginTop: "Hore",
+        marginBottom: "Dole",
+        marginLeft: "Vľavo",
+        marginRight: "Vpravo",
         gapsSection: "Medzery",
         gapsCaption: "Priestor medzi priťahovanými oknami a medzi oknami a okrajom obrazovky.",
         windowGap: "Medzera medzi oknami",
         screenGap: "Medzera od okraja obrazovky",
+        edgeGaps: "Medzera podľa okraja",
+        gapTop: "Hore",
+        gapBottom: "Dole",
+        gapLeft: "Vľavo",
+        gapRight: "Vpravo",
+        gapSameAsScreen: "Rovnaká ako medzera obrazovky",
         sideRepeatCycle: "Opakovaním „Vľavo“ alebo „Vpravo“ striedať veľkosti",
         sideRepeatCycleCaption: "Polovica, potom dve tretiny, potom jedna tretina na tom istom displeji. Keď je to vypnuté a máte viac ako jeden displej, opakovanie presunie okno na ďalší displej na tej strane.",
         gapNone: "Žiadna",
@@ -2171,7 +2332,14 @@ struct WindowLayoutFeatureStrings {
         gapSmall: "Malá",
         gapMedium: "Stredná",
         gapLarge: "Veľká",
-        gapExtraLarge: "Extra veľká"
+        gapExtraLarge: "Extra veľká",
+        nudgeSection: "Posun o pixely",
+        nudgeCaption: "Posunie aktívne okno o presný počet pixelov, aj čiastočne za okraj obrazovky.",
+        nudgeLeft: "Posunúť o %d px doľava",
+        nudgeRight: "Posunúť o %d px doprava",
+        nudgeUp: "Posunúť o %d px nahor",
+        nudgeDown: "Posunúť o %d px nadol",
+        nudgeStep: "Pixely na posun"
     )
 
     static let de = WindowLayoutFeatureStrings(
@@ -2240,6 +2408,9 @@ struct WindowLayoutFeatureStrings {
         maximize: "Maximieren",
         center: "Zentrieren",
         nextDisplay: "Nächstes Display",
+        decreaseSize: "Fenster verkleinern",
+        increaseSize: "Fenster vergrößern",
+        resizeStep: "Schrittweite der Größenänderung",
         restore: "Wiederherstellen",
         fullScreen: "Vollbild",
         previousDisplay: "Vorheriges Display",
@@ -2253,10 +2424,21 @@ struct WindowLayoutFeatureStrings {
         edgeSnapAreasOnEdge: "Bereiche an diesem Rand",
         marginMaximize: "Mit Rand maximieren",
         marginPerEdge: "Rand pro Seite",
+        marginSameOnAllEdges: "Gleicher Rand auf allen Seiten",
+        marginTop: "Oben",
+        marginBottom: "Unten",
+        marginLeft: "Links",
+        marginRight: "Rechts",
         gapsSection: "Abstände",
         gapsCaption: "Abstand zwischen angedockten Fenstern sowie zwischen Fenstern und dem Bildschirmrand.",
         windowGap: "Fensterabstand",
         screenGap: "Abstand zum Bildschirmrand",
+        edgeGaps: "Abstand pro Rand",
+        gapTop: "Oben",
+        gapBottom: "Unten",
+        gapLeft: "Links",
+        gapRight: "Rechts",
+        gapSameAsScreen: "Wie Bildschirmrand-Abstand",
         sideRepeatCycle: "Links oder Rechts wiederholen wechselt die Größe",
         sideRepeatCycleCaption: "Hälfte, dann zwei Drittel und ein Drittel auf demselben Bildschirm. Ausgeschaltet und bei mehr als einem Bildschirm schiebt die Wiederholung das Fenster auf den nächsten Bildschirm auf dieser Seite.",
         gapNone: "Kein",
@@ -2264,7 +2446,14 @@ struct WindowLayoutFeatureStrings {
         gapSmall: "Klein",
         gapMedium: "Mittel",
         gapLarge: "Groß",
-        gapExtraLarge: "Sehr groß"
+        gapExtraLarge: "Sehr groß",
+        nudgeSection: "Um Pixel verschieben",
+        nudgeCaption: "Verschiebt das aktive Fenster um eine genaue Anzahl Pixel, auch teilweise über den Bildschirmrand hinaus.",
+        nudgeLeft: "Um %d px nach links verschieben",
+        nudgeRight: "Um %d px nach rechts verschieben",
+        nudgeUp: "Um %d px nach oben verschieben",
+        nudgeDown: "Um %d px nach unten verschieben",
+        nudgeStep: "Pixel pro Verschiebung"
     )
 
     static let fr = WindowLayoutFeatureStrings(
@@ -2333,6 +2522,9 @@ struct WindowLayoutFeatureStrings {
         maximize: "Agrandir",
         center: "Centrer",
         nextDisplay: "Écran suivant",
+        decreaseSize: "Réduire la taille de la fenêtre",
+        increaseSize: "Agrandir la fenêtre",
+        resizeStep: "Pas de redimensionnement",
         restore: "Restaurer",
         fullScreen: "Plein écran",
         previousDisplay: "Écran précédent",
@@ -2346,10 +2538,21 @@ struct WindowLayoutFeatureStrings {
         edgeSnapAreasOnEdge: "Zones sur ce bord",
         marginMaximize: "Agrandir avec marge",
         marginPerEdge: "Marge de chaque côté",
+        marginSameOnAllEdges: "Même marge sur tous les côtés",
+        marginTop: "Haut",
+        marginBottom: "Bas",
+        marginLeft: "Gauche",
+        marginRight: "Droite",
         gapsSection: "Espacements",
         gapsCaption: "Espace entre les fenêtres ancrées et entre les fenêtres et le bord de l’écran.",
         windowGap: "Espace entre fenêtres",
         screenGap: "Espace au bord de l’écran",
+        edgeGaps: "Espace par bord",
+        gapTop: "Haut",
+        gapBottom: "Bas",
+        gapLeft: "Gauche",
+        gapRight: "Droite",
+        gapSameAsScreen: "Identique à l’espace d’écran",
         sideRepeatCycle: "Répéter Gauche ou Droite alterne les tailles",
         sideRepeatCycleCaption: "Moitié, puis deux tiers et un tiers sur le même écran. Désactivé et avec plusieurs écrans, la répétition déplace la fenêtre vers l’écran suivant de ce côté.",
         gapNone: "Aucun",
@@ -2357,7 +2560,14 @@ struct WindowLayoutFeatureStrings {
         gapSmall: "Petit",
         gapMedium: "Moyen",
         gapLarge: "Grand",
-        gapExtraLarge: "Très grand"
+        gapExtraLarge: "Très grand",
+        nudgeSection: "Déplacer par pixels",
+        nudgeCaption: "Déplace la fenêtre active d’un nombre exact de pixels, même en partie au-delà du bord de l’écran.",
+        nudgeLeft: "Déplacer de %d px à gauche",
+        nudgeRight: "Déplacer de %d px à droite",
+        nudgeUp: "Déplacer de %d px vers le haut",
+        nudgeDown: "Déplacer de %d px vers le bas",
+        nudgeStep: "Pixels par déplacement"
     )
 
     static let it = WindowLayoutFeatureStrings(
@@ -2426,6 +2636,9 @@ struct WindowLayoutFeatureStrings {
         maximize: "Massimizza",
         center: "Centra",
         nextDisplay: "Display successivo",
+        decreaseSize: "Riduci dimensioni finestra",
+        increaseSize: "Aumenta dimensioni finestra",
+        resizeStep: "Incremento di ridimensionamento",
         restore: "Ripristina",
         fullScreen: "Schermo intero",
         previousDisplay: "Display precedente",
@@ -2439,10 +2652,21 @@ struct WindowLayoutFeatureStrings {
         edgeSnapAreasOnEdge: "Aree su questo bordo",
         marginMaximize: "Massimizza con margine",
         marginPerEdge: "Margine per lato",
+        marginSameOnAllEdges: "Stesso margine su tutti i lati",
+        marginTop: "Alto",
+        marginBottom: "Basso",
+        marginLeft: "Sinistra",
+        marginRight: "Destra",
         gapsSection: "Spaziatura",
         gapsCaption: "Spazio tra le finestre agganciate e tra le finestre e il bordo dello schermo.",
         windowGap: "Spazio tra finestre",
         screenGap: "Spazio dal bordo dello schermo",
+        edgeGaps: "Spazio per bordo",
+        gapTop: "Alto",
+        gapBottom: "Basso",
+        gapLeft: "Sinistra",
+        gapRight: "Destra",
+        gapSameAsScreen: "Uguale allo spazio schermo",
         sideRepeatCycle: "Ripetere Sinistra o Destra alterna le dimensioni",
         sideRepeatCycleCaption: "Metà, poi due terzi e un terzo sullo stesso schermo. Se disattivato e con più di uno schermo, la ripetizione sposta la finestra sullo schermo successivo da quel lato.",
         gapNone: "Nessuno",
@@ -2450,7 +2674,14 @@ struct WindowLayoutFeatureStrings {
         gapSmall: "Piccolo",
         gapMedium: "Medio",
         gapLarge: "Grande",
-        gapExtraLarge: "Molto grande"
+        gapExtraLarge: "Molto grande",
+        nudgeSection: "Sposta di pixel",
+        nudgeCaption: "Sposta la finestra attiva di un numero esatto di pixel, anche in parte oltre il bordo dello schermo.",
+        nudgeLeft: "Sposta di %d px a sinistra",
+        nudgeRight: "Sposta di %d px a destra",
+        nudgeUp: "Sposta di %d px in alto",
+        nudgeDown: "Sposta di %d px in basso",
+        nudgeStep: "Pixel per spostamento"
     )
 
     static let ja = WindowLayoutFeatureStrings(
@@ -2519,6 +2750,9 @@ struct WindowLayoutFeatureStrings {
         maximize: "最大化",
         center: "中央",
         nextDisplay: "次のディスプレイ",
+        decreaseSize: "ウインドウサイズを縮小",
+        increaseSize: "ウインドウサイズを拡大",
+        resizeStep: "サイズ変更の幅",
         restore: "復元",
         fullScreen: "フルスクリーン",
         previousDisplay: "前のディスプレイ",
@@ -2532,10 +2766,21 @@ struct WindowLayoutFeatureStrings {
         edgeSnapAreasOnEdge: "この端の領域",
         marginMaximize: "余白付きで最大化",
         marginPerEdge: "各辺の余白",
+        marginSameOnAllEdges: "すべての辺に同じ余白",
+        marginTop: "上",
+        marginBottom: "下",
+        marginLeft: "左",
+        marginRight: "右",
         gapsSection: "間隔",
         gapsCaption: "スナップしたウインドウ同士、およびウインドウと画面端の間隔です。",
         windowGap: "ウインドウの間隔",
         screenGap: "画面端との間隔",
+        edgeGaps: "端ごとの画面間隔",
+        gapTop: "上",
+        gapBottom: "下",
+        gapLeft: "左",
+        gapRight: "右",
+        gapSameAsScreen: "画面間隔と同じ",
         sideRepeatCycle: "左/右の繰り返しでサイズを切り替える",
         sideRepeatCycleCaption: "同じディスプレイで半分、2/3、1/3の順に変わります。オフでディスプレイが複数ある場合、繰り返すとその方向の次のディスプレイへ移動します。",
         gapNone: "なし",
@@ -2543,7 +2788,14 @@ struct WindowLayoutFeatureStrings {
         gapSmall: "小",
         gapMedium: "中",
         gapLarge: "大",
-        gapExtraLarge: "特大"
+        gapExtraLarge: "特大",
+        nudgeSection: "ピクセル単位で移動",
+        nudgeCaption: "アクティブウインドウを指定したピクセル数だけ移動します。画面の端から一部はみ出す位置にも移動できます。",
+        nudgeLeft: "左へ%d px移動",
+        nudgeRight: "右へ%d px移動",
+        nudgeUp: "上へ%d px移動",
+        nudgeDown: "下へ%d px移動",
+        nudgeStep: "1回の移動量"
     )
 
     static let zhHans = WindowLayoutFeatureStrings(
@@ -2612,6 +2864,9 @@ struct WindowLayoutFeatureStrings {
         maximize: "最大化",
         center: "居中",
         nextDisplay: "下一台显示器",
+        decreaseSize: "缩小窗口",
+        increaseSize: "放大窗口",
+        resizeStep: "调整尺寸步长",
         restore: "恢复",
         fullScreen: "全屏幕",
         previousDisplay: "上一台显示器",
@@ -2625,10 +2880,21 @@ struct WindowLayoutFeatureStrings {
         edgeSnapAreasOnEdge: "此边缘的区域",
         marginMaximize: "带边距最大化",
         marginPerEdge: "每侧边距",
+        marginSameOnAllEdges: "所有边使用相同边距",
+        marginTop: "上",
+        marginBottom: "下",
+        marginLeft: "左",
+        marginRight: "右",
         gapsSection: "间距",
         gapsCaption: "贴靠窗口之间以及窗口与屏幕边缘之间的间距。",
         windowGap: "窗口间距",
         screenGap: "屏幕边距",
+        edgeGaps: "各边屏幕边距",
+        gapTop: "上",
+        gapBottom: "下",
+        gapLeft: "左",
+        gapRight: "右",
+        gapSameAsScreen: "与屏幕边距相同",
         sideRepeatCycle: "重复左/右时循环尺寸",
         sideRepeatCycleCaption: "在同一显示器上依次切换为一半、三分之二和三分之一。关闭且有多台显示器时，重复操作会把窗口移到该侧的下一台显示器。",
         gapNone: "无",
@@ -2636,7 +2902,14 @@ struct WindowLayoutFeatureStrings {
         gapSmall: "小",
         gapMedium: "中",
         gapLarge: "大",
-        gapExtraLarge: "特大"
+        gapExtraLarge: "特大",
+        nudgeSection: "按像素移动",
+        nudgeCaption: "将当前窗口移动精确的像素数，也可以部分移出屏幕边缘。",
+        nudgeLeft: "向左移动 %d px",
+        nudgeRight: "向右移动 %d px",
+        nudgeUp: "向上移动 %d px",
+        nudgeDown: "向下移动 %d px",
+        nudgeStep: "每次移动像素"
     )
 
     static let zhTW = WindowLayoutFeatureStrings(
@@ -2705,6 +2978,9 @@ struct WindowLayoutFeatureStrings {
         maximize: "最大化",
         center: "置中",
         nextDisplay: "下一台顯示器",
+        decreaseSize: "縮小視窗",
+        increaseSize: "放大視窗",
+        resizeStep: "調整大小幅度",
         restore: "還原",
         fullScreen: "全螢幕",
         previousDisplay: "上一台顯示器",
@@ -2718,10 +2994,21 @@ struct WindowLayoutFeatureStrings {
         edgeSnapAreasOnEdge: "此邊緣的區域",
         marginMaximize: "保留邊距最大化",
         marginPerEdge: "每側邊距",
+        marginSameOnAllEdges: "所有邊使用相同邊距",
+        marginTop: "上",
+        marginBottom: "下",
+        marginLeft: "左",
+        marginRight: "右",
         gapsSection: "間距",
         gapsCaption: "貼齊視窗之間以及視窗與螢幕邊緣之間的間距。",
         windowGap: "視窗間距",
         screenGap: "螢幕邊距",
+        edgeGaps: "各邊螢幕邊距",
+        gapTop: "上",
+        gapBottom: "下",
+        gapLeft: "左",
+        gapRight: "右",
+        gapSameAsScreen: "與螢幕邊距相同",
         sideRepeatCycle: "重複左/右時循環尺寸",
         sideRepeatCycleCaption: "在同一顯示器上依序切換為一半、三分之二和三分之一。關閉且有多部顯示器時，重複操作會把視窗移到該側的下一部顯示器。",
         gapNone: "無",
@@ -2729,7 +3016,14 @@ struct WindowLayoutFeatureStrings {
         gapSmall: "小",
         gapMedium: "中",
         gapLarge: "大",
-        gapExtraLarge: "特大"
+        gapExtraLarge: "特大",
+        nudgeSection: "依像素移動",
+        nudgeCaption: "將目前視窗移動精確的像素數，也可以部分移出螢幕邊緣。",
+        nudgeLeft: "向左移動 %d px",
+        nudgeRight: "向右移動 %d px",
+        nudgeUp: "向上移動 %d px",
+        nudgeDown: "向下移動 %d px",
+        nudgeStep: "每次移動像素"
     )
 
     static let zhHK = WindowLayoutFeatureStrings(
@@ -2798,6 +3092,9 @@ struct WindowLayoutFeatureStrings {
         maximize: "最大化",
         center: "置中",
         nextDisplay: "下一部顯示器",
+        decreaseSize: "縮細視窗",
+        increaseSize: "放大視窗",
+        resizeStep: "調整大小幅度",
         restore: "還原",
         fullScreen: "全螢幕",
         previousDisplay: "上一部顯示器",
@@ -2811,10 +3108,21 @@ struct WindowLayoutFeatureStrings {
         edgeSnapAreasOnEdge: "此邊緣的區域",
         marginMaximize: "保留邊距最大化",
         marginPerEdge: "每側邊距",
+        marginSameOnAllEdges: "所有邊使用相同邊距",
+        marginTop: "上",
+        marginBottom: "下",
+        marginLeft: "左",
+        marginRight: "右",
         gapsSection: "間距",
         gapsCaption: "貼齊視窗之間以及視窗與螢幕邊緣之間的間距。",
         windowGap: "視窗間距",
         screenGap: "螢幕邊距",
+        edgeGaps: "各邊螢幕邊距",
+        gapTop: "上",
+        gapBottom: "下",
+        gapLeft: "左",
+        gapRight: "右",
+        gapSameAsScreen: "與螢幕邊距相同",
         sideRepeatCycle: "重複左/右時循環尺寸",
         sideRepeatCycleCaption: "在同一顯示器上依序切換為一半、三分之二和三分之一。關閉且有多部顯示器時，重複操作會把視窗移到該側的下一部顯示器。",
         gapNone: "無",
@@ -2822,7 +3130,14 @@ struct WindowLayoutFeatureStrings {
         gapSmall: "小",
         gapMedium: "中",
         gapLarge: "大",
-        gapExtraLarge: "特大"
+        gapExtraLarge: "特大",
+        nudgeSection: "依像素移動",
+        nudgeCaption: "將目前視窗移動精確的像素數，也可以部分移出螢幕邊緣。",
+        nudgeLeft: "向左移動 %d px",
+        nudgeRight: "向右移動 %d px",
+        nudgeUp: "向上移動 %d px",
+        nudgeDown: "向下移動 %d px",
+        nudgeStep: "每次移動像素"
     )
 }
 
@@ -3470,6 +3785,9 @@ extension WindowLayoutFeatureStrings {
         maximize: "Розгорнути",
         center: "Центр",
         nextDisplay: "Наступний дисплей",
+        decreaseSize: "Зменшити розмір вікна",
+        increaseSize: "Збільшити розмір вікна",
+        resizeStep: "Крок зміни розміру",
         restore: "Відновити",
         fullScreen: "На весь екран",
         previousDisplay: "Попередній дисплей",
@@ -3483,10 +3801,21 @@ extension WindowLayoutFeatureStrings {
         edgeSnapAreasOnEdge: "Області на цьому краю",
         marginMaximize: "Розгорнути з полем",
         marginPerEdge: "Відступ з кожного боку",
+        marginSameOnAllEdges: "Однаковий відступ з усіх боків",
+        marginTop: "Зверху",
+        marginBottom: "Знизу",
+        marginLeft: "Ліворуч",
+        marginRight: "Праворуч",
         gapsSection: "Проміжки",
         gapsCaption: "Проміжок між прилиплими вікнами та між вікнами та краєм екрана.",
         windowGap: "Проміжок між вікнами",
         screenGap: "Проміжок екрана",
+        edgeGaps: "Проміжок за краями",
+        gapTop: "Угорі",
+        gapBottom: "Внизу",
+        gapLeft: "Ліворуч",
+        gapRight: "Праворуч",
+        gapSameAsScreen: "Як загальний проміжок екрана",
         sideRepeatCycle: "Повтор «Ліворуч» або «Праворуч» змінює розмір",
         sideRepeatCycleCaption: "Половина, потім дві третини й третина на тому самому дисплеї. Якщо вимкнено й дисплеїв кілька, повтор переносить вікно на наступний дисплей із того боку.",
         gapNone: "Немає",
@@ -3494,7 +3823,14 @@ extension WindowLayoutFeatureStrings {
         gapSmall: "Малий",
         gapMedium: "Середній",
         gapLarge: "Великий",
-        gapExtraLarge: "Дуже великий"
+        gapExtraLarge: "Дуже великий",
+        nudgeSection: "Зсув на пікселі",
+        nudgeCaption: "Зсуває активне вікно на точну кількість пікселів, навіть частково за край екрана.",
+        nudgeLeft: "Зсунути ліворуч на %d px",
+        nudgeRight: "Зсунути праворуч на %d px",
+        nudgeUp: "Зсунути вгору на %d px",
+        nudgeDown: "Зсунути вниз на %d px",
+        nudgeStep: "Пікселів за зсув"
     )
 }
 

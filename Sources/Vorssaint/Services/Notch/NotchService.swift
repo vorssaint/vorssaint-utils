@@ -17,12 +17,20 @@ struct NotchNotice: Equatable {
     var notificationID: UUID? = nil
     /// The agent an AI notice is about, which tints its mark.
     var agent: AgentProvider? = nil
+    /// A session waiting on its person: a click brings its app forward.
+    var inputRequest: AgentInputRequest? = nil
     /// With the companion on, it takes the symbol's place in the notice and
     /// plays this, so the notice itself is its reaction.
     var mascot: NotchMascotReaction? = nil
     /// A banner that replaces one still on screen keeps at least its wings,
     /// so a burst of messages does not resize the island with each one.
     var minimumWings = NotchNoticeWings.zero
+    /// Messages from the same chat app that came before this one while its
+    /// preview was open, oldest first: they stack above it, as a phone shows them.
+    var earlier: [NotchNotificationContent] = []
+    /// The open stack this message joined, so the preview keeps its place
+    /// and only the newest message slides in.
+    var threadID: UUID? = nil
     /// A centered preview must still cover the point on the banner that opened it.
     var minimumPreviewWidth: CGFloat = 0
 
@@ -121,6 +129,7 @@ struct NotchNotice: Equatable {
     func previewContentHeight(width: CGFloat) -> CGFloat {
         guard let notification else { return 0 }
         return NotchNotificationPreviewLayout.contentHeight(for: notification, width: width)
+            + NotchNotificationPreviewLayout.stackHeight(for: earlier, width: width)
     }
 }
 
@@ -133,15 +142,21 @@ final class NotchService: ObservableObject {
     @Published private(set) var geometry = NotchGeometry(
         screen: CGRect(x: 0, y: 0, width: 1440, height: 900), safeAreaTop: 0, cameraWidth: 0)
     @Published private(set) var expanded = false
+    @Published private(set) var dictationPhase: DictationPhase = .idle
+    var showsDictation: Bool { dictationPhase.presentsIsland && AppFeature.dictation.isAvailable }
     @Published private(set) var showsKeyboardFocus = false
     /// True when macOS refused the island's own shortcut, so Settings can say so.
     @Published private(set) var shortcutRegistrationFailed = false
     private let hotkey = QuickToolHotkey(id: 81)
     @Published private(set) var peeking = false
     @Published private(set) var dragPlaceholder = false
+    /// The file being dragged can be sent with AirDrop, so the drag preview offers that box too.
+    @Published private(set) var dragOffersAirDrop = false
     weak var directMediaDropWorkspace: MediaWorkspaceSelection?
     @Published private(set) var choosingFileDropDestination = false
-    @Published private(set) var targetsMediaDrop = false
+    @Published private(set) var fileDropZones: [NotchFileToolsSupport.DropZone] = [.shelf]
+    @Published private(set) var fileDropZone: NotchFileToolsSupport.DropZone = .shelf
+    var targetsMediaDrop: Bool { fileDropZone == .media }
     @Published private(set) var selectedMetric: MetricDetailKind?
     private var menuBarReading: MenuBarMetric?
     @Published private(set) var captureControls: ScreenCaptureSelectionOptions?
@@ -157,6 +172,7 @@ final class NotchService: ObservableObject {
     @Published private(set) var sectionRow = 0
     @Published private(set) var modules: [NotchModule] = []
     @Published private(set) var notice: NotchNotice?
+    @Published private(set) var modifierIndicator: NotchModifierIndicator? = nil
     @Published private(set) var noticeExpanded = false
     /// A compact notice stays drawn while the island closes around it.
     @Published private(set) var departingNotice: NotchNotice?
@@ -232,8 +248,13 @@ final class NotchService: ObservableObject {
     private var captureHover: ((Bool) -> Void)?
     private var captureClosesOnCollapse = false
     private var inside = false {
-        didSet { windowHost?.setPointerOver(inside) }
+        didSet {
+            if pointerOver != inside { pointerOver = inside }
+            windowHost?.setPointerOver(inside)
+        }
     }
+    /// Whether the pointer is over the island, published for resting brightness.
+    @Published private(set) var pointerOver = false
     private var hoverEmphasized = false
     private var activitySelection = NotchActivitySelection()
     private var activityPickerMenuOpen = false
@@ -386,6 +407,9 @@ final class NotchService: ObservableObject {
     private var musicRequestWork: DispatchWorkItem?
     /// The next refresh fits the strip to its name, or back, without a swing.
     private var musicStripFitsInPlace = false
+    /// The agent strip trading "Needs you" for a reading, or back: it stays
+    /// on screen and only fits its new width.
+    private var agentStripFitsInPlace = false
     /// The companion's stroll through the closed island, or its moment out
     /// over what the island shows.
     @Published private(set) var mascotVisit: NotchMascotVisit? {
@@ -502,7 +526,7 @@ final class NotchService: ObservableObject {
     private var hiddenUntilHover: Bool {
         !hiddenInFullscreen && UserDefaults.standard.bool(forKey: DefaultsKey.notchHideUntilHover)
             && UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover)
-            && !expanded && !peeking && !dragPlaceholder && captureControls == nil
+            && !expanded && !peeking && !dragPlaceholder && captureControls == nil && !showsDictation
             // Set to show activity, it comes into sight while one runs or a
             // notice shows. Closed beside a simulated cutout with no room
             // from the menus, it draws no activity, so it keeps waiting for
@@ -513,7 +537,7 @@ final class NotchService: ObservableObject {
 
     /// Full screen keeps a clickable black cutout until the user opens it.
     var fullscreenCompact: Bool {
-        hiddenInFullscreen && !expanded && !peeking
+        hiddenInFullscreen && !expanded && !peeking && !showsDictation
     }
 
     /// A simulated cutout covers no camera, so in full screen it stays out
@@ -590,6 +614,11 @@ final class NotchService: ObservableObject {
             && NotchDownloadService.shared.items.contains { $0.active && !$0.completed }
     }
 
+    /// A conversion is under way and the Files page that shows it is not open.
+    var hasConvertActivity: Bool {
+        NotchSupport.showsConvertProgress() && MainActor.assumeIsolated { ConvertProgress.shared.active }
+    }
+
     var hasMusicActivity: Bool {
         let playback = NotchMusicService.shared.playback
         // A song paused from the strip's button counts as playing while the pointer stays.
@@ -598,7 +627,8 @@ final class NotchService: ObservableObject {
     }
 
     var hasAgentActivity: Bool {
-        NotchAgentSupport.showsLiveActivity() && !AgentUsageService.shared.snapshot.live.isEmpty
+        NotchAgentSupport.showsLiveActivity()
+            && (!AgentUsageService.shared.snapshot.live.isEmpty || !NotchAgentSupport.waitingRequests().isEmpty)
     }
 
     var hasCalendarActivity: Bool {
@@ -621,7 +651,7 @@ final class NotchService: ObservableObject {
 
     var compactActivities: [NotchCompactActivity] {
         NotchSupport.compactActivities(timer: hasTimerActivity, watch: hasWatchActivity, downloads: hasDownloadActivity,
-                                      agents: hasAgentActivity, calendar: hasCalendarActivity,
+                                      convert: hasConvertActivity, agents: hasAgentActivity, calendar: hasCalendarActivity,
                                       music: hasMusicActivity, keepAwake: hasKeepAwakeActivity)
     }
 
@@ -741,6 +771,7 @@ final class NotchService: ObservableObject {
         case .downloads:
             let name = NotchDownloadService.shared.items.first { $0.active && !$0.completed }?.name
             return geometry.compactDownloadGeometry(wing: NotchDownloadSupport.compactWing(for: name, in: geometry))
+        case .convert: return geometry.compactDownloadGeometry(wing: NotchConvertSupport.stripWing)
         case .agents: return geometry.compactAgentGeometry(wing: agentStripWing(in: geometry))
         case .watch: return geometry.compactWatchGeometry(wing: watchStripWing(in: geometry))
         case .calendar:
@@ -785,6 +816,7 @@ final class NotchService: ObservableObject {
         guard let countdown = NotchCalendarService.shared.countdown else {
             return NotchGeometry.calendarWingRange.upperBound
         }
+        let showsJoin = NotchCalendarSupport.showsJoinButton(for: countdown)
         // Measured at the narrowest wing the strip may take.
         let provisional = geometry.compactCalendarGeometry(wing: 0, paired: companion != nil, showsJoin: showsJoin)
         let inset = provisional.compactActivityEdgeInset(boxHeight: 9, radius: 0)
@@ -874,9 +906,10 @@ final class NotchService: ObservableObject {
     /// and air beside the camera.
     private func agentStripWing(in geometry: NotchGeometry) -> CGFloat {
         let provisional = geometry.compactAgentGeometry(wing: NotchAgentSupport.stripWingRange.lowerBound)
-        let size = NotchAgentSupport.stripTextSize(height: provisional.compactActivityContentHeight)
-        let shape = NotchAgentSupport.readingShape(NotchAgentSupport.stripReading(
-            AgentUsageService.shared.snapshot, readout: NotchAgentSupport.readout(),
+        let size = NotchAgentSupport.agentStripTextSize(height: provisional.compactActivityContentHeight)
+        let shape = NotchAgentSupport.readingShape(NotchAgentSupport.liveReading(
+            AgentUsageService.shared.snapshot, waiting: NotchAgentSupport.waitingRequests(),
+            readout: NotchAgentSupport.readout(),
             display: NotchAgentSupport.limitDisplay(), focus: NotchAgentSupport.limitFocus(), now: Date()))
         let width = (shape as NSString).size(withAttributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
@@ -930,7 +963,9 @@ final class NotchService: ObservableObject {
                         detail: selectedMetric != nil, panel: showingAppPanel,
                         detailHeight: selectedMetric == .fan ? fanDetailHeight : nil,
                         musicExtraHeight: musicExtras && musicDetailVisible ? geometry.musicExtrasHeight : 0,
-                        fileMediaHeight: !choosingFileDropDestination && AppFeature.mediaTools.isAvailable
+                        fileMediaHeight: !choosingFileDropDestination && MainActor.assumeIsolated({ ConvertService.shared.isOpen })
+                            ? MainActor.assumeIsolated({ ConvertService.shared.currentPageHeight })
+                            : !choosingFileDropDestination && AppFeature.mediaTools.isAvailable
                             && NotchFileToolsService.shared.mediaPresented ? NotchFileToolsService.shared.mediaContentHeight : nil,
                         toolCount: launcher.isEditing || launcher.activeUtility != nil ? nil : launcher.visibleItems.count,
                         capturePreviewHeight: captureContent == nil ? nil : captureContentHeight)
@@ -986,12 +1021,36 @@ final class NotchService: ObservableObject {
                                      timerMode: NotchTimerService.shared.session.hasSession
                                         ? NotchTimerService.shared.session.mode : NotchTimerSupport.savedMode(),
                                      agentsHeight: module == .agents && !detail && !panel
-                                        ? agentsContentHeight(width: geometry.contentWidth) : nil)
+                                        ? agentsContentHeight(width: geometry.contentWidth) : nil,
+                                     homeAssistantCount: homeAssistantCount, homeAssistantColumns: homeAssistantColumns,
+                                     homeAssistantPageCount: homeAssistantPageCount)
+    }
+
+    private var homeAssistantCount: Int {
+        HomeAssistantService.current?.visibleEntityIDs.count
+            ?? HomeAssistantPages.selected(in: .standard).entities.count
+    }
+    private var homeAssistantColumns: Int {
+        HomeAssistantService.current?.effectiveColumns
+            ?? HomeAssistantPages.selected(in: .standard).effectiveColumns(default:
+                UserDefaults.standard.integer(forKey: DefaultsKey.notchHomeAssistantColumns))
+    }
+    private var homeAssistantPageCount: Int {
+        HomeAssistantService.current?.pages.count ?? HomeAssistantPages.load(in: .standard).count
     }
 
     /// The AI page is as tall as the cards it shows; nil while the logs are
     /// first read, when the page fills the island with its progress.
     private func agentsContentHeight(width: CGFloat) -> CGFloat? {
+        // Waiting requests sit above the page's cards and add to its height.
+        let pending = ClaudeApprovalService.shared.pending
+        let waiting = NotchAgentSupport.approvalsHeight(pending)
+        guard let cards = agentCardsHeight(width: width) else { return pending.isEmpty ? nil : waiting }
+        guard !pending.isEmpty else { return cards }
+        return cards > 0 ? waiting + NotchAgentSupport.spacing + cards : waiting
+    }
+
+    private func agentCardsHeight(width: CGFloat) -> CGFloat? {
         let usage = AgentUsageService.shared.snapshot
         // Added Codex accounts have cards before, or without, any log.
         let accounts = NotchAgentSupport.showsCodexAccounts() ? CodexProfileLimitsService.shared.states.map(\.id) : []
@@ -1066,13 +1125,14 @@ final class NotchService: ObservableObject {
             return captureControlsLayout.size
         }
         if expanded { return showingCommandBar ? commandBarSurfaceSize : expandedSize }
-        if dragPlaceholder { return CGSize(width: geometry.peek.width, height: geometry.safeContentTop + 66) }
+        if dragPlaceholder { return CGSize(width: geometry.peek.width, height: geometry.safeContentTop + (convertDragHint ? 74 : 66)) }
         if let notice {
             guard noticeExpanded else { return geometry.noticeSize(wings: notice.wings(in: geometry)) }
             return geometry.notificationPreviewSize(minimumWidth: notice.minimumPreviewWidth,
                                                     contentHeight: notice.previewContentHeight)
         }
         if peeking { return geometry.peek }
+        if let modifier = modifierIndicator { return geometry.noticeSize(wings: modifier.wings) }
         if showsCompactActivityPicker { return compactActivityPickerLayout.size }
         if compactActivity != nil {
             var resting = compactActivityGeometry.compactActivitySize
@@ -1114,6 +1174,14 @@ final class NotchService: ObservableObject {
         if captureControls != nil { return captureControlsCollapsed ? NotchCapsuleLayout.captureSurface(geometry: geometry) : nil }
         if let notice { return noticeExpanded ? nil : capsuleNoticeSize(notice) }
         if peeking || showsCompactActivityPicker { return nil }
+        if let modifier = modifierIndicator {
+            let label = modifier.label(NotchInputFeedbackStrings.localized(L10n.shared.language))
+            return NotchCapsuleLayout.surface(
+                content: NotchCapsuleLayout.noticeContent(title: label, detail: "", level: false),
+                maximum: NotchCapsuleLayout.Maximum.notice,
+                geometry: geometry
+            )
+        }
         // At rest the charge or the allowance fits inside the bare capsule.
         let resting = compactActivity.map { capsuleStripSize(for: $0, companion: compactCompanion) }
             ?? geometry.restingSize(showsContent: false)
@@ -1182,10 +1250,15 @@ final class NotchService: ObservableObject {
         case .downloads:
             return layout.downloadSurface(name: download?.name ?? FeatureStrings.notchFiles(language).downloadsTitle,
                                           hasProgress: download?.fraction != nil, geometry: geometry, language: language)
+        case .convert:
+            let convert = MainActor.assumeIsolated { (ConvertProgress.shared.name, ConvertProgress.shared.fraction != nil) }
+            return layout.downloadSurface(name: convert.0, hasProgress: convert.1, geometry: geometry, language: language)
         case .agents:
-            let reading = NotchAgentSupport.stripReading(AgentUsageService.shared.snapshot, readout: NotchAgentSupport.readout(),
-                                                         display: NotchAgentSupport.limitDisplay(),
-                                                         focus: NotchAgentSupport.limitFocus(), now: Date())
+            let reading = NotchAgentSupport.liveReading(AgentUsageService.shared.snapshot,
+                                                        waiting: NotchAgentSupport.waitingRequests(),
+                                                        readout: NotchAgentSupport.readout(),
+                                                        display: NotchAgentSupport.limitDisplay(),
+                                                        focus: NotchAgentSupport.limitFocus(), now: Date())
             return layout.agentSurface(reading: reading, working: working, geometry: geometry)
         case .calendar:
             guard let countdown = NotchCalendarService.shared.countdown else { return geometry.restingSize(showsContent: false) }
@@ -1253,6 +1326,7 @@ final class NotchService: ObservableObject {
     }
 
     func syncWithPreferences() {
+        HomeAssistantService.current?.syncWithPreferences()
         preferenceSyncWork?.cancel(); preferenceSyncWork = nil
         guard NotchSupport.isEnabled() else { stop(); return }
         if !running {
@@ -1271,6 +1345,9 @@ final class NotchService: ObservableObject {
         // Paused while the island is away, the section still stops at once
         // when it is turned off.
         if !NotchAgentSupport.isEnabled() { AgentUsageService.shared.stop() }
+        // Not paused with the island: a waiting session should not depend on
+        // the display being awake to get its terminal prompt back.
+        ClaudeApprovalService.shared.syncWithPreferences()
         guard !suspended else {
             if session.canRunTimer { NotchTimerService.shared.syncWithPreferences() }
             else { NotchTimerService.shared.suspend() }
@@ -1316,6 +1393,10 @@ final class NotchService: ObservableObject {
         }
         if captureControls != nil, !NotchSupport.routesCaptureControls() { cancelCaptureControls() }
         syncNoticeWithPreferences()
+        NotchHaloController.shared.syncWithPreferences()
+        NotchBrightnessObserver.shared.syncWithPreferences()
+        syncHaloLayout()
+        NotchInputFeedbackService.shared.syncWithPreferences()
         syncVisibleConsumers()
         // Turning the companion on or off grows or folds the wings it rests
         // in, in view, as music arriving does, and so does hiding it in the
@@ -1371,12 +1452,14 @@ final class NotchService: ObservableObject {
     }
 
     func stop(restoreCapture: Bool = true) {
+        HomeAssistantService.current?.stop()
         preferenceSyncWork?.cancel(); preferenceSyncWork = nil
         hotkey.unregister()
         if shortcutRegistrationFailed { shortcutRegistrationFailed = false }
         NotchLyricsService.shared.stop()
         NotchFileToolsService.shared.stop()
         AgentUsageService.shared.stop()
+        ClaudeApprovalService.shared.stop()
         guard running else { return }
         running = false
         NotchTimerService.shared.stop()
@@ -1436,6 +1519,7 @@ final class NotchService: ObservableObject {
         heldMusic = nil
         awaitsTrackNotice = false
         subscriptions.removeAll()
+        AgentInputMonitor.shared.stop()
         stopPower()
         NotchMusicService.shared.stop()
         NotchAudioLevelService.shared.stop()
@@ -1445,6 +1529,10 @@ final class NotchService: ObservableObject {
         NotchCalendarService.shared.stop()
         NotchNotificationService.shared.stop()
         AgentUsageService.shared.pause()
+        NotchHaloController.shared.stop()
+        NotchBrightnessObserver.shared.stop()
+        NotchInputFeedbackService.shared.stop()
+        modifierIndicator = nil
         settingsSignature = ""
         expanded = false
         peeking = false
@@ -1723,6 +1811,7 @@ final class NotchService: ObservableObject {
             && UserDefaults.standard.bool(forKey: DefaultsKey.notchHoverExpands) && !showsCompactActivityPicker
         let emphasize = inside && !hiddenInFullscreen && !hiddenUntilHover && !expanded && !peeking && !dragPlaceholder
             && notice == nil && captureControls == nil && !opensOnHover
+            && UserDefaults.standard.bool(forKey: DefaultsKey.notchHoverGrows)
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if hoverEmphasized != emphasize || showedPicker != showsCompactActivityPicker || unnamesMusic {
             hoverEmphasized = emphasize
@@ -1742,7 +1831,9 @@ final class NotchService: ObservableObject {
             updateCaptureControlsHover(wasInside: wasInside)
             return
         }
-        guard !pinned, !heldDrag, !keepsWorkingSurface else {
+        // A file drag that revealed the island keeps it until the drag ends: the
+        // pointer crossing its edge on the way must not open or close anything.
+        guard !pinned, !heldDrag, !dragPlaceholder, !keepsWorkingSurface else {
             hoverWork?.cancel(); hoverWork = nil
             // A dialog or menu keeps the island, not a banner the pointer left.
             if !inside { releaseNotification() }
@@ -2071,9 +2162,32 @@ final class NotchService: ObservableObject {
         return true
     }
 
+    /// The page the island first opens on: Controls, or the one chosen as home in Settings.
+    var homeDestination: (module: NotchModule, appPanel: Bool, sections: Bool) {
+        let saved = UserDefaults.standard.bool(forKey: DefaultsKey.notchReturnHome)
+            ? UserDefaults.standard.string(forKey: DefaultsKey.notchHomeModule) ?? "" : ""
+        switch NotchReopeningDestination(rawValue: saved) {
+        case .appPanel: return (modules.contains(.controls) ? .controls : modules.first ?? .controls, true, false)
+        case .explore: return (selected, false, true)
+        case nil:
+            let home = NotchModule(rawValue: saved) ?? .controls
+            return (modules.contains(home) ? home : modules.first ?? .controls, false, false)
+        }
+    }
+
+    func openHome() {
+        let home = homeDestination
+        open(home.module, appPanel: home.appPanel, sections: home.sections)
+    }
+
     func activateQuickAction(_ action: NotchQuickAction) {
         guard NotchSupport.isEnabled(), action.isAvailable() else { return }
         switch action {
+        case .home: openHome()
+        case .recognizeMusic:
+            // The island steps back and grows again from the camera to listen.
+            collapse()
+            MainActor.assumeIsolated { MusicRecognitionPanel.shared.show() }
         case .explore: toggleSections()
         case .settings: openSettings()
         case .pin: pinned.toggle()
@@ -2174,6 +2288,7 @@ final class NotchService: ObservableObject {
     /// button does, a page closes the layer it shows, and the island closes
     /// once nothing lies behind.
     private func stepBack() {
+        // Escape is never a Deny.
         guard captureControls == nil, !heldDrag else { return }
         if showingAppPanel || selectedMetric != nil {
             if detailHasPage { goBack() } else { collapse() }
@@ -2203,9 +2318,13 @@ final class NotchService: ObservableObject {
         heldDrag = active && internalDrag
         if !heldDrag { shelfDragExitWork?.cancel(); shelfDragExitWork = nil }
         if active, !internalDrag, NotchSupport.revealsShelfDrag(), !expanded {
-            mutatePresentation { dragPlaceholder = true; peeking = false }
+            // Reported on every move of the drag: lay the island out once, not on each event.
+            if !dragPlaceholder || peeking {
+                let airDrop = NotchAirDrop.shared.canSend(NSPasteboard(name: .drag))
+                mutatePresentation { dragOffersAirDrop = airDrop; dragPlaceholder = true; peeking = false }
+            }
         } else if !active {
-            mutatePresentation { dragPlaceholder = false }
+            if dragPlaceholder { mutatePresentation { dragPlaceholder = false } }
             inside = windowHost?.containsHover(NSEvent.mouseLocation) == true
             if !inside, !pinned { hover(false, afterIslandDrag: finishedIslandDrag) }
         }
@@ -2464,25 +2583,103 @@ final class NotchService: ObservableObject {
             && UserDefaults.standard.bool(forKey: DefaultsKey.shelfEnabled)
     }
 
-    func beginFileDrop(_ pasteboard: NSPasteboard) {
-        guard canAcceptFileDrop(pasteboard) else { return }
-        choosingFileDropDestination = NotchFileToolsService.shared.mediaDropContent(for: pasteboard) != nil
-        targetsMediaDrop = false
+    // MARK: Convert drag (the Convert key held)
+
+    /// The island opened for a drag with the key held, so it closes again if the drag ends elsewhere.
+    private var convertDragOpened = false
+
+    /// The key went down during a file drag: open on the formats, ready to drop on.
+    func presentConvertDrag(_ urls: [URL], mode: ConvertService.Mode = .convert) {
+        DiagnosticLog.log("convert-drag: present \(urls.count) urls mode=\(mode) canAccept=\(canAcceptFileDrop(NSPasteboard(name: .drag)))")
+        guard canAcceptFileDrop(NSPasteboard(name: .drag)), MainActor.assumeIsolated({ ConvertService.shared.beginDrag(urls, mode: mode) }) else { return }
+        choosingFileDropDestination = false
+        convertDragOpened = true
         open(.files, takeFocus: false)
     }
 
+    /// The converter is finished with the island: it goes back to its normal state.
+    func closeConvertPage() {
+        convertDragOpened = false
+        if !pinned { collapse() }
+    }
+
+    /// A different key was pressed mid-drag: the page switches to its mode.
+    func switchConvertDrag(to mode: ConvertService.Mode) {
+        guard convertDragOpened else { return }
+        MainActor.assumeIsolated { ConvertService.shared.setMode(mode) }
+    }
+
+    /// The key came up or the drag ended without a drop on a format.
+    func dismissConvertDrag() {
+        guard convertDragOpened else { return }
+        convertDragOpened = false
+        MainActor.assumeIsolated { ConvertService.shared.cancelDrag() }
+        if !pinned { collapse() }
+    }
+
+    /// The format tile under a point of the island, from the same layout the page draws.
+    private func convertTile(at point: CGPoint) -> ConvertService.Tile? {
+        MainActor.assumeIsolated {
+            let tiles = ConvertService.shared.tiles
+            guard !tiles.isEmpty else { return nil }
+            let content = expandedGeometry.contentSize(for: surfaceSize)
+            let local = CGPoint(x: point.x - (surfaceSize.width - content.width) / 2,
+                                y: point.y - (expandedGeometry.pageTopInset + ConvertLayout.headerHeight + ConvertLayout.spacing))
+            for (index, tile) in tiles.enumerated()
+            where ConvertLayout.frame(index: index, count: tiles.count, width: content.width).contains(local) {
+                return tile
+            }
+            return nil
+        }
+    }
+
+    func beginFileDrop(_ pasteboard: NSPasteboard) {
+        guard canAcceptFileDrop(pasteboard) else { return }
+        // Held with the key, the formats are already up and the drag simply carries on over them.
+        if MainActor.assumeIsolated({ ConvertService.shared.dragging }) { choosingFileDropDestination = false; return }
+        // Anything the converter can turn into something else offers a Convert zone beside the shelf.
+        let convertible = MainActor.assumeIsolated { ConvertService.shared.canConvert(pasteboard) }
+        var zones: [NotchFileToolsSupport.DropZone] = [.shelf]
+        if convertible || NotchFileToolsService.shared.mediaDropContent(for: pasteboard) != nil { zones.append(.media) }
+        if NotchAirDrop.shared.canSend(pasteboard) { zones.append(.airDrop) }
+        fileDropZones = zones
+        choosingFileDropDestination = zones.count > 1
+        fileDropZone = .shelf
+        open(.files, takeFocus: false)
+    }
+
+    private var dropSplitX: CGFloat = 0
+    private var dropSplitReadAt: TimeInterval = 0
+
     @discardableResult
     func updateFileDrop(at point: CGPoint) -> Bool {
-        let targeted = choosingFileDropDestination
-            && NotchFileToolsSupport.mediaDropArea(in: expandedGeometry, size: surfaceSize).contains(point)
-        if targetsMediaDrop != targeted { targetsMediaDrop = targeted }
-        return !targeted || NotchFileToolsService.shared.canAcceptMediaDrop
+        if MainActor.assumeIsolated({ ConvertService.shared.dragging }) {
+            let tile = convertTile(at: point)
+            MainActor.assumeIsolated { ConvertService.shared.setHover(tile) }
+            return true
+        }
+        // The boxes are equal columns across the island. Only the column is tested, so the
+        // highlight follows the file even while the island is still growing under it.
+        // The island's width is worked out from many settings, so it is read a few times a second,
+        // not on every move of the drag.
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - dropSplitReadAt > 0.1 || dropSplitX == 0 { dropSplitX = surfaceSize.width; dropSplitReadAt = now }
+        let zones = fileDropZones
+        var zone = NotchFileToolsSupport.DropZone.shelf
+        if choosingFileDropDestination, zones.count > 1, dropSplitX > 0 {
+            let column = Int(max(0, point.x) / (dropSplitX / CGFloat(zones.count)))
+            zone = zones[min(zones.count - 1, column)]
+        }
+        if fileDropZone != zone { fileDropZone = zone }
+        // The Convert zone takes any drop; a media drop it cannot convert fails softly in accept().
+        return true
     }
 
     func endFileDrop() {
+        dropSplitX = 0
         let changed = choosingFileDropDestination
         if changed { choosingFileDropDestination = false }
-        if targetsMediaDrop { targetsMediaDrop = false }
+        if fileDropZone != .shelf { fileDropZone = .shelf }
         if changed, acceptsUserInteraction { refreshPresentation() }
     }
 
@@ -2492,10 +2689,27 @@ final class NotchService: ObservableObject {
     }
 
     func accept(_ pasteboard: NSPasteboard) -> Bool {
+        let zone = choosingFileDropDestination ? fileDropZone : .shelf
         defer { endFileDrop() }
         guard canAcceptFileDrop(pasteboard) else { return false }
-        let optimize = choosingFileDropDestination && targetsMediaDrop
-        let accepted = optimize
+        if MainActor.assumeIsolated({ ConvertService.shared.dragging }) {
+            let dropped = MainActor.assumeIsolated { ConvertService.shared.dropOnHover() }
+            if dropped { convertDragOpened = false; heldDrag = false; dragPlaceholder = false; open(.files) }
+            else { dismissConvertDrag() }
+            return dropped
+        }
+        if zone == .airDrop {
+            guard NotchAirDrop.shared.send(pasteboard) else { return false }
+            heldDrag = false
+            dragPlaceholder = false
+            collapse()
+            return true
+        }
+        let rightZone = zone == .media
+        // The Convert zone converts; media the converter cannot take still goes to Optimize.
+        let convert = rightZone && MainActor.assumeIsolated { ConvertService.shared.begin(pasteboard) }
+        let optimize = rightZone && !convert
+        let accepted = convert ? true : optimize
             ? NotchFileToolsService.shared.openMediaDrop(pasteboard)
             : ShelfService.shared.acceptDrop(pasteboard: pasteboard)
         if accepted {
@@ -2523,20 +2737,38 @@ final class NotchService: ObservableObject {
         if incoming.notification != nil, let shown = notice, shown.notification != nil, noticeCanPresent, !noticeExpanded {
             incoming.minimumWings = shown.wings(in: geometry)
         }
+        // Another message from the same chat app while its preview is open joins
+        // it: the earlier ones stay above, the island grows, the new one slides in.
+        var joinsStack = false
+        if noticeExpanded, let shown = notice, let previous = shown.notification, let next = incoming.notification,
+           NotchNotificationSupport.stacks(next, onto: previous) {
+            incoming.earlier = Array((shown.earlier + [previous]).suffix(NotchNotificationPreviewLayout.stackLimit))
+            incoming.threadID = shown.threadID ?? shown.notificationID
+            joinsStack = true
+        }
         let keepsPreview = noticeExpanded && incoming.notificationID != nil
             && windowHost?.containsHover(NSEvent.mouseLocation) == true
+        // A chat message opens the whole preview at once, as on a phone, rather
+        // than waiting for the pointer.
+        let opensPreview = incoming.notificationID != nil && noticeCanPresent && !hiddenUntilHover
+            && !expanded && !keepsWorkingSurface
+            && NotchNotificationSupport.opensOnArrival(incoming.notification)
         if keepsPreview, let shown = notice { incoming.minimumPreviewWidth = shown.minimumPreviewWidth }
         // Slider and key bursts only replace the displayed value. They never
         // restart a window resize or enqueue another layout animation.
-        let transition: NotchContentTransition = !noticeCanPresent ? .none
+        let transition: NotchContentTransition = !noticeCanPresent || joinsStack ? .none
+            : opensPreview ? (noticeExpanded ? .replace : .reveal)
             : notice == nil ? .reveal : notice?.event != incoming.event || noticeExpanded ? .replace : .none
         let mascotFrom = mascotNoticeBridgeStart(for: incoming)
         // The same notice with a new reading only fits its width, steadily.
-        noticeFitsInPlace = noticeCanPresent && !noticeExpanded && !keepsPreview && notice?.event == incoming.event
+        noticeFitsInPlace = noticeCanPresent && !noticeExpanded && !keepsPreview && !opensPreview
+            && notice?.event == incoming.event
         mutatePresentation(transitionContent: transition) {
             notice = incoming
-            noticeExpanded = keepsPreview
+            noticeExpanded = keepsPreview || opensPreview
+            if opensPreview { peeking = false }
         }
+        if opensPreview, !keepsPreview { provideHapticFeedback() }
         if let mascotFrom { bridgeMascotIntoNotice(incoming, from: mascotFrom) }
         // A banner arriving under the pointer is held at once, whether the
         // pointer was already inside or an opening was pending. A hold that
@@ -2547,7 +2779,7 @@ final class NotchService: ObservableObject {
             inside = true
             if !holdNotification(id) { scheduleNoticeDismissal(after: incoming.event.duration) }
         } else {
-            scheduleNoticeDismissal(after: incoming.event.duration)
+            scheduleNoticeDismissal(after: opensPreview ? NotchNotificationSupport.openPreviewDuration : incoming.event.duration)
         }
         return true
     }
@@ -2562,6 +2794,26 @@ final class NotchService: ObservableObject {
         let shown = stripNotice
         guard shown?.clickTarget == selectedNotice.clickTarget
             || (fromEdgePress && shown == nil) else { return }
+        if let request = selectedNotice.inputRequest {
+            // The answer is given in the session's own app, not the island.
+            dismissNotice()
+            AgentInputMonitor.bringForward(request)
+            return
+        }
+        // A message opens the island on its notifications, as a phone does;
+        // the app itself is one more click away, from the message there.
+        if selectedNotice.notificationID != nil {
+            settleNotificationHover()
+            open(.notifications)
+            if notice?.clickTarget == selectedNotice.clickTarget { dismissNotice() }
+            return
+        }
+        openNotice(selectedNotice)
+    }
+
+    /// Opens what a notice is about: a mirrored message's own app, or the page for anything else.
+    func openNotice(_ selectedNotice: NotchNotice) {
+        guard acceptsSystemFeedback, NotchSupport.routes(selectedNotice.event) else { return }
         if let id = selectedNotice.notificationID {
             guard NotchNotificationService.shared.openingID == nil else { return }
             // The pointer stays where the banner was; like a click on the
@@ -2835,13 +3087,22 @@ final class NotchService: ObservableObject {
         presentedMusic = shown
     }
 
+    /// The agent strip's reading changed shape, as "Needs you" giving way
+    /// to the time or a timer gaining a digit: it eases to its new width.
+    func fitAgentStrip() {
+        agentStripFitsInPlace = true
+        refreshPresentation()
+    }
+
     func refreshPresentation(animated: Bool = true, transitionContent: NotchContentTransition = .none) {
         // A notice with a new reading, or the music strip naming its song,
         // fits its new width in place.
         let fitsInPlace = noticeFitsInPlace && notice != nil && !noticeExpanded
             || musicStripFitsInPlace && compactMusicIsVisible
+            || agentStripFitsInPlace && compactActivity == .agents && notice == nil && !expanded && !peeking
         noticeFitsInPlace = false
         musicStripFitsInPlace = false
+        agentStripFitsInPlace = false
         // SwiftUI reports no exit from a view it removes, so whatever takes
         // the strip's place ends the part under the pointer. A name and a held
         // song stay through a notice or an opening while the pointer does, and
@@ -3902,10 +4163,14 @@ final class NotchService: ObservableObject {
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastHostedStatusRead >= (nearMenus ? 0.25 : 5) else { return }
         lastHostedStatusRead = now
+        var cameras: [CGDirectDisplayID: CGRect] = [:]
+        for screen in NSScreen.screens where bars[screen.notchDisplayID] != nil {
+            cameras[screen.notchDisplayID] = baseGeometry(for: screen).physicalCamera
+        }
         let generation = hostedStatusGeneration
         readingHostedStatusItems = true
         menuSpaceQueue.async { [weak self] in
-            let frames = NotchMenuBarSpace.hostedStatusItems(bars: bars, primaryTop: primaryTop)
+            let frames = NotchMenuBarSpace.hostedStatusItems(bars: bars, primaryTop: primaryTop, cameras: cameras)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.readingHostedStatusItems = false
@@ -4139,6 +4404,10 @@ final class NotchService: ObservableObject {
             windowHost?.missionControlDidRestore = { [weak self] in self?.missionControlDidRestore() }
             windowHost?.setHoverHandler { [weak self] in self?.hover($0) }
             panel?.title = FeatureStrings.notch(L10n.shared.language).title
+            if let host = windowHost {
+                NotchHaloController.shared.attach(to: host)
+                syncHaloLayout()
+            }
         }
         if modules.contains(.files), AppFeature.shelf.isAvailable {
             windowHost?.setFileDropActions(NotchFileDropActions(
@@ -4153,7 +4422,8 @@ final class NotchService: ObservableObject {
                     self.endFileDrop()
                     self.hover(self.windowHost?.contains(NSEvent.mouseLocation) == true)
                 },
-                update: { [weak self] in self?.updateFileDrop(at: $0) == true }))
+                update: { [weak self] in self?.updateFileDrop(at: $0) == true },
+                overMargin: { [weak self] in self?.fileDragChanged(true) }))
         } else { windowHost?.setFileDropActions(nil) }
         panel?.sharingType = NotchSupport.showsInCaptures() ? .readOnly : .none
         updateFullscreenVisibility(displayID: screen.notchDisplayID)
@@ -4532,10 +4802,52 @@ final class NotchService: ObservableObject {
         panel?.handleScroll = { [weak self] event in self?.handleScroll(event) ?? false }
     }
 
-    /// The gallery steps its rows from the wheel; every other scroll over the
-    /// island is a gesture candidate.
+    /// The gallery steps rows; Home keeps native scrolling and momentum in its
+    /// body, while the header remains available for island gestures.
     private func handleScroll(_ event: NSEvent) -> Bool {
-        handleSectionScroll(event) || handleGesture(event)
+        if running, !suspended, expanded, selected == .homeAssistant,
+           !showingSections, !showingAppPanel, !showingCommandBar, let panel {
+            let point = panel.convertPoint(toScreen: event.locationInWindow)
+            if windowHost?.containsSurface(point) == true,
+               panel.frame.maxY - point.y > expandedGeometry.headerTopInset + expandedGeometry.headerRowHeight {
+                // Never finish a header gesture from a wheel event over a card
+                // or a gap. AppKit delivers the complete sequence to ScrollView.
+                gesture = NotchGestureSupport()
+                return false
+            }
+        }
+        return handleConvertSwipe(event) || handleSectionScroll(event) || handleGesture(event)
+    }
+
+    private var convertSwipe = ConvertSwipe()
+
+    /// The taller pair of drop boxes shows while a drag is up and the converter is on.
+    private var convertDragHint: Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.convertEnabled) || dragOffersAirDrop
+    }
+
+    /// Two fingers swiping sideways over the converter's tiles move between Convert, Tools and Actions.
+    private func handleConvertSwipe(_ event: NSEvent) -> Bool {
+        guard running, !suspended, expanded, let panel, !trackingMenu, !heldDrag,
+              event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+              MainActor.assumeIsolated({ ConvertService.shared.isOpen && ConvertService.shared.stage == .tiles }),
+              windowHost?.containsSurface(panel.convertPoint(toScreen: event.locationInWindow)) == true else {
+            convertSwipe = ConvertSwipe()
+            return false
+        }
+        let result = convertSwipe.handle(deltaX: Double(event.scrollingDeltaX), deltaY: Double(event.scrollingDeltaY),
+                                         began: event.phase.contains(.began),
+                                         ended: !event.phase.intersection([.ended, .cancelled]).isEmpty
+                                            || !event.momentumPhase.intersection([.ended, .cancelled]).isEmpty,
+                                         momentum: !event.momentumPhase.isEmpty, precise: event.hasPreciseScrollingDeltas,
+                                         hasPhase: !event.phase.isEmpty,
+                                         fingersMoveWithContent: event.isDirectionInvertedFromDevice)
+        if result.step != 0 {
+            MainActor.assumeIsolated {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.72)) { _ = ConvertService.shared.stepMode(by: result.step) }
+            }
+        }
+        return result.consumed
     }
 
     private func handleSectionScroll(_ event: NSEvent) -> Bool {
@@ -4651,6 +4963,35 @@ final class NotchService: ObservableObject {
 
     private func bindEvents() {
         subscriptions.removeAll()
+        if modules.contains(.homeAssistant) {
+            let home = HomeAssistantService.shared
+            Publishers.CombineLatest3(home.$pages, home.$activePageID, home.$columns)
+                .map { pages, id, columns in
+                    let page = pages.first { $0.id == id }
+                    return (page?.entities.count ?? 0, page?.effectiveColumns(default: columns) ?? columns, pages.count)
+                }
+                .removeDuplicates { $0 == $1 }
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    self?.objectWillChange.send()
+                    self?.refreshPresentation()
+                }.store(in: &subscriptions)
+        }
+        if AppFeature.dictation.isAvailable {
+            DictationService.shared.$phase.removeDuplicates().receive(on: DispatchQueue.main)
+                .sink { [weak self] phase in
+                    guard let self else { return }
+                    if phase.presentsIsland {
+                        self.noticeWork?.cancel()
+                        self.notice = nil
+                        self.departingNotice = nil
+                        if self.expanded { self.collapse() }
+                        self.peeking = false
+                    }
+                    self.dictationPhase = phase
+                    self.refreshPresentation()
+                }.store(in: &subscriptions)
+        } else { dictationPhase = .idle }
         if modules.contains(.timer) {
             NotchTimerService.shared.$session.removeDuplicates().receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
@@ -4753,6 +5094,15 @@ final class NotchService: ObservableObject {
                     self.refreshPresentation()
                 }.store(in: &subscriptions)
         }
+        // A conversion in the background widens the closed island like a download does.
+        ConvertProgress.shared.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.syncMenuSpaceMonitoring()
+                self.objectWillChange.send()
+                self.refreshPresentation()
+            }
+        }.store(in: &subscriptions)
         if NotchSupport.routes(.download) {
             NotchDownloadService.shared.$items.receive(on: DispatchQueue.main).sink { [weak self] _ in
                 self?.syncMenuSpaceMonitoring()
@@ -4767,6 +5117,26 @@ final class NotchService: ObservableObject {
             }
             NotchDownloadService.shared.onFailure = { [weak self] in self?.reactMascot(.confused) }
         }
+        // Sessions waiting on the person come from Claude Code's hook, not
+        // the logs, and only matter while live activity shows.
+        if modules.contains(.agents), NotchAgentSupport.showsNeedsInput() {
+            AgentInputMonitor.shared.start()
+            AgentInputMonitor.shared.$requests
+                .map { $0.map(\.session) }
+                .removeDuplicates()
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    self?.syncMenuSpaceMonitoring()
+                    self?.objectWillChange.send()
+                    // Between waiting and working the strip's mark and reading
+                    // both change, and so does its width: cross-fade them while
+                    // the silhouette eases to its new width without a swing.
+                    self?.agentStripFitsInPlace = true
+                    self?.refreshPresentation(transitionContent: .replace)
+                }.store(in: &subscriptions)
+        } else {
+            AgentInputMonitor.shared.stop()
+        }
         if modules.contains(.agents) {
             // Only what changes the island's size or strip: a turn starting or
             // ending, the first read landing, which agents have cards, and
@@ -4779,7 +5149,12 @@ final class NotchService: ObservableObject {
                     self?.syncMenuSpaceMonitoring()
                     self?.objectWillChange.send()
                     self?.refreshPresentation()
+                    NotchHaloController.shared.updateAgentSessions(AgentUsageService.shared.snapshot.live)
                 }.store(in: &subscriptions)
+            AgentUsageService.shared.events
+                .receive(on: DispatchQueue.main)
+                .sink { NotchHaloController.shared.triggerAgentEvent($0) }
+                .store(in: &subscriptions)
             // An added or removed Codex account adds or removes a card.
             CodexProfileLimitsService.shared.$states
                 .map { $0.map(\.id) }
@@ -4788,6 +5163,18 @@ final class NotchService: ObservableObject {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
                     guard let self, self.selected == .agents else { return }
+                    self.objectWillChange.send()
+                    self.refreshPresentation()
+                }.store(in: &subscriptions)
+            // A new request announces itself and then waits on the AI page; the
+            // island never opens on its own, so the terminal keeps the keyboard.
+            ClaudeApprovalService.shared.$pending
+                .scan(([ClaudeApprovalRequest](), [ClaudeApprovalRequest]())) { ($0.1, $1) }
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] previous, current in
+                    guard let self else { return }
+                    let shown = Set(previous.map(\.id))
+                    if let request = current.last(where: { !shown.contains($0.id) }) { self.announceApproval(request) }
                     self.objectWillChange.send()
                     self.refreshPresentation()
                 }.store(in: &subscriptions)
@@ -4822,6 +5209,9 @@ final class NotchService: ObservableObject {
         if NotchSupport.routes(.agents) {
             AgentUsageService.shared.events.receive(on: DispatchQueue.main)
                 .sink { [weak self] in self?.showAgentEvent($0) }
+                .store(in: &subscriptions)
+            AgentInputMonitor.shared.arrived.receive(on: DispatchQueue.main)
+                .sink { [weak self] in self?.showInputRequest($0) }
                 .store(in: &subscriptions)
         }
         stopPower()
@@ -4858,8 +5248,107 @@ final class NotchService: ObservableObject {
                                       detail: text.title, symbol: "doc.on.clipboard"))
             }.store(in: &subscriptions)
         }
+        if AppFeature.clipboardHistory.isAvailable {
+            ClipboardHistoryService.shared.capturedEntry
+                .receive(on: DispatchQueue.main)
+                .sink { _ in NotchHaloController.shared.triggerCopySweep() }
+                .store(in: &subscriptions)
+        }
+        NotchMusicService.shared.$playback.combineLatest(NotchMusicService.shared.$artworkTint)
+            .receive(on: DispatchQueue.main)
+            .sink { playback, tint in
+                NotchHaloController.shared.updateMusic(playing: playback?.isPlaying == true, tint: tint)
+            }.store(in: &subscriptions)
+        $notice.compactMap { $0 }
+            .receive(on: DispatchQueue.main)
+            .sink { NotchHaloController.shared.triggerNotice($0) }
+            .store(in: &subscriptions)
+        NotchBrightnessObserver.shared.brightnessChanged
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] level in
+                let shown = self?.showBrightness(level) ?? false
+                if !shown {
+                    NotchHaloController.shared.triggerLevelHUD(kind: .brightness, level: level, muted: false)
+                }
+            }.store(in: &subscriptions)
+        NotchBrightnessObserver.shared.keyboardLightKeyPressed
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                BrightnessService.shared.refreshKeyboardLight()
+                guard let level = BrightnessService.shared.keyboardLightLevel else { return }
+                let shown = self?.showKeyboardLight(Double(level)) ?? false
+                if !shown {
+                    NotchHaloController.shared.triggerLevelHUD(kind: .keyboardLight, level: Double(level), muted: false)
+                }
+            }.store(in: &subscriptions)
+        Publishers.MergeMany([
+            $geometry.map { _ in () }.eraseToAnyPublisher(),
+            $expanded.map { _ in () }.eraseToAnyPublisher(),
+            $peeking.map { _ in () }.eraseToAnyPublisher(),
+            $hiddenInFullscreen.map { _ in () }.eraseToAnyPublisher(),
+            $departingNotice.map { _ in () }.eraseToAnyPublisher(),
+            $dragPlaceholder.map { _ in () }.eraseToAnyPublisher(),
+            $musicStripNamed.map { _ in () }.eraseToAnyPublisher()
+        ])
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+            DispatchQueue.main.async { self?.syncHaloLayout() }
+        }.store(in: &subscriptions)
+        syncHaloLayout()
+        NotchInputFeedbackService.shared.$modifierIndicator
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] indicator in
+                self?.modifierIndicator = indicator
+                self?.refreshPresentation()
+            }.store(in: &subscriptions)
+        NotchInputFeedbackService.shared.pasteTriggered
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let clipText = FeatureStrings.clipboard(L10n.shared.language)
+                let feedbackText = NotchInputFeedbackStrings.localized(L10n.shared.language)
+                _ = self.show(NotchNotice(event: .clipboard, title: feedbackText.pasted,
+                                          detail: clipText.title, symbol: "clipboard.fill"))
+            }.store(in: &subscriptions)
         // The companion loves being plugged in, so it listens for the charger too.
         if NotchSupport.routes(.battery) || idleContent == .battery || NotchMascotSupport.isEnabled() { startPower() }
+    }
+
+    private func syncHaloLayout() {
+        if let host = windowHost {
+            NotchHaloController.shared.attach(to: host)
+        }
+        var haloGeometry = geometry
+        haloGeometry.surfaceShift = surfaceShift
+        let haloClosedSize = surfaceSize
+        NotchHaloController.shared.updateLayout(
+            geometry: haloGeometry,
+            closedSize: haloClosedSize,
+            notchWindowNumber: panel?.windowNumber,
+            visible: running && !fullscreenCompact && !hiddenUntilHover && !hiddenInFullscreen && panel?.isVisible == true,
+            fullscreenHidden: hiddenInFullscreen,
+            screen: panel?.screen ?? NSScreen.main
+        )
+    }
+
+    private func announceApproval(_ request: ClaudeApprovalRequest) {
+        let text = FeatureStrings.claudeApprovals(L10n.shared.language)
+        show(NotchNotice(event: .agents,
+                         title: String(format: text.noticeTitleFormat, ClaudeApprovalSupport.productName(request.agent)),
+                         detail: [request.project, request.toolName].filter { !$0.isEmpty }.joined(separator: " · "),
+                         symbol: "checkmark.shield", agent: request.agent))
+    }
+
+    /// A session has just started waiting: one notice that says why, and a
+    /// click on it brings the session's app forward.
+    private func showInputRequest(_ request: AgentInputRequest) {
+        guard NotchAgentSupport.needsInputAlert() else { return }
+        let text = FeatureStrings.agentInput(L10n.shared.language)
+        show(NotchNotice(event: .agents, title: text.noticeTitle(AgentProvider.claude.displayName),
+                         detail: [text.reason(request.reason), request.project]
+                            .filter { !$0.isEmpty }.joined(separator: " · "),
+                         symbol: "questionmark", agent: .claude, inputRequest: request))
     }
 
     private func showAgentEvent(_ event: AgentUsageEvent) {

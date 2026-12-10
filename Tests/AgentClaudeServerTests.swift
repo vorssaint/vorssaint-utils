@@ -10,6 +10,14 @@ enum AgentClaudeServerTests {
         /// Whether anything but the page's Limits card uses the limits.
         static var used = true
         static func limitsInUse(pageShown: Bool) -> Bool { used || pageShown }
+        enum Readout { case elapsed, limit }
+        static func showsLiveActivity() -> Bool { false }
+        static func readout() -> Readout { .elapsed }
+    }
+
+    enum NotchSupport {
+        enum Idle { case agents, other }
+        static func idleContent() -> Idle { .other }
     }
 
     class Fixture {
@@ -18,10 +26,14 @@ enum AgentClaudeServerTests {
         var online = true
         var providers: [AgentProvider] = [.claude]
         var pageVisible = false
+        var snapshot = AgentUsageSnapshot()
         var claudeAccountRequest: AgentClaudeServer.Request?
         var claudeAccountAttempted = Date.distantPast
+        var claudeIdentityChangedAt = Date.distantPast
+        func refreshClaudeLimits(now: Date = Date(), pageShows: Bool = false) {}
         var claudeAccountFailure: AgentClaudeServer.Failure?
         var claudeAccountUnreachable = 0
+        var antigravityAccountUnreachable = 0
         var home = FileManager.default.temporaryDirectory
         var enabled: Set<AgentProvider> = [.claude]
         var claudeOrganization: String? = "account"
@@ -32,6 +44,8 @@ enum AgentClaudeServerTests {
         var claudeAppModified: Date?
         var claudeAppSamples: [AgentClaudeAppUsage.Sample] = []
         var claudeAccountLimits: AgentLimits?
+        /// Stands in for the limits Claude Code last wrote to its status line.
+        var claudeStatusLimits: AgentLimits?
         let store = AgentUsageStore()
         var previousLimits: [AgentProvider: AgentLimits] = [:]
         var warned: [String: (provider: AgentProvider, window: AgentLimitWindow)] = [:]

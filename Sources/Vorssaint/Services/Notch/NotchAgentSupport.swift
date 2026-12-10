@@ -7,7 +7,7 @@ import Foundation
 /// The cards the AI page can show, in the order a person arranges them. Raw
 /// values are stored in the saved order, so cases are never renamed.
 enum NotchAgentCard: String, CaseIterable, Identifiable {
-    case limits, spend, live, trend, models, projects, activity, resets
+    case limits, spend, live, trend, models, projects, activity, resets, kilo
 
     var id: String { rawValue }
 
@@ -21,6 +21,7 @@ enum NotchAgentCard: String, CaseIterable, Identifiable {
         case .projects: return "folder"
         case .activity: return "square.grid.3x3.fill"
         case .resets: return "arrow.counterclockwise.circle"
+        case .kilo: return "k.circle"
         }
     }
 
@@ -28,7 +29,7 @@ enum NotchAgentCard: String, CaseIterable, Identifiable {
     var fullWidth: Bool { self == .trend || self == .activity }
 
     /// Cards that cover the period chosen in the island's top row.
-    var followsPeriod: Bool { self == .spend || self == .trend || self == .models || self == .projects }
+    var followsPeriod: Bool { self == .spend || self == .trend || self == .models || self == .projects || self == .kilo }
 }
 
 /// What the closed island shows beside the camera while an agent works.
@@ -58,6 +59,10 @@ struct NotchAgentTile: Identifiable, Equatable {
     let provider: AgentProvider?
     /// An explicitly chosen account's card; nil for the default reading.
     var accountID: String? = nil
+    /// The accounts one card holds, in the order a swipe steps through them: an
+    /// empty string is the signed-in login the agent's own logs describe. Empty
+    /// when the agent has a single account.
+    var pages: [String] = []
     /// The Resets card beside added Codex homes, which says whose resets they are.
     var namesDefaultAccount = false
     /// When nothing is running, the Now card lists each visible provider.
@@ -108,6 +113,10 @@ enum NotchAgentSupport {
         case .opencode: return DefaultsKey.notchAgentsOpenCode
         case .copilot: return DefaultsKey.notchAgentsCopilot
         case .cursor: return DefaultsKey.notchAgentsCursor
+        case .antigravity: return DefaultsKey.notchAgentsAntigravity
+        case .gemini: return DefaultsKey.notchAgentsGemini
+        case .deepseek: return DefaultsKey.notchAgentsDeepSeek
+        case .kiro: return DefaultsKey.notchAgentsKiro
         }
     }
 
@@ -156,13 +165,25 @@ enum NotchAgentSupport {
     /// The plan-wide window of the chosen kind; nil for the most used one or
     /// while the account reports no such window.
     private static func chosenLimit(_ limits: AgentLimits?, focus: NotchAgentLimitFocus, now: Date) -> AgentLimitWindow? {
+        guard let limits else { return nil }
         let kind: AgentLimitWindow.Kind
         switch focus {
         case .mostUsed: return nil
         case .session: kind = .session
         case .weekly: kind = .weekly
         }
-        return limits?.windows.first { $0.kind == kind && $0.scope == nil }.map { AgentLimitSupport.current($0, at: now) }
+        let direct = limits.windows
+            .filter { $0.kind == kind && (limits.provider == .antigravity || $0.scope == nil) }
+            .map { AgentLimitSupport.current($0, at: now) }
+            .max { $0.usedPercent < $1.usedPercent }
+        if let direct { return direct }
+        if limits.provider == .antigravity, kind == .session {
+            return limits.windows
+                .filter { $0.kind == .other && ($0.minutes ?? 0) <= 1_440 }
+                .map { AgentLimitSupport.current($0, at: now) }
+                .max { $0.usedPercent < $1.usedPercent }
+        }
+        return nil
     }
 
     /// The resting island's allowance across every account: the most spent
@@ -178,6 +199,24 @@ enum NotchAgentSupport {
         }
         return mostSpent { chosenLimit($0, focus: focus, now: now) }
             ?? mostSpent { AgentLimitSupport.binding($0, now: now) }
+    }
+
+    /// The sessions waiting on their person that the island shows: only
+    /// Claude's hook reports them, so none while Claude is left out.
+    static func waitingRequests(_ requests: [AgentInputRequest] = AgentInputMonitor.shared.requests,
+                                in defaults: UserDefaults = .standard) -> [AgentInputRequest] {
+        showsNeedsInput(in: defaults) ? requests : []
+    }
+
+    /// Whether Claude waiting on its person shows: live activity on, Claude
+    /// followed and the option itself on. The hook may still be missing.
+    static func showsNeedsInput(in defaults: UserDefaults = .standard) -> Bool {
+        showsLiveActivity(in: defaults) && providers(in: defaults).contains(.claude)
+            && (defaults.object(forKey: DefaultsKey.notchAgentsNeedsInput) as? Bool ?? true)
+    }
+
+    static func needsInputAlert(in defaults: UserDefaults = .standard) -> Bool {
+        showsNeedsInput(in: defaults) && (defaults.object(forKey: DefaultsKey.notchAgentsNeedsInputAlert) as? Bool ?? true)
     }
 
     static func showsLiveActivity(in defaults: UserDefaults = .standard) -> Bool {
@@ -231,6 +270,14 @@ enum NotchAgentSupport {
     static let stripCameraGap: CGFloat = 6
 
     static func stripTextSize(height: CGFloat) -> CGFloat { min(15, height - 7) }
+
+    /// The agent strip's reading, "Needs you" included, at the size of a
+    /// notice's title (NotchCapsuleLayout.titleFont), so the strip and the
+    /// notices it leads to read as one voice.
+    static let agentReadingMaximum: CGFloat = 12
+    static func agentStripTextSize(height: CGFloat) -> CGFloat {
+        min(agentReadingMaximum, stripTextSize(height: height))
+    }
 
     /// What the strip shows beside the camera while agents work: the reading
     /// the person chose, or the time elapsed while that one is unknown.
@@ -291,6 +338,17 @@ enum NotchAgentSupport {
             : text.usedShare(AgentFormat.percent(window.usedFraction))
     }
 
+    /// What the strip's reading side shows: the waiting sessions while any
+    /// wait on their person, otherwise the chosen reading. The island
+    /// measures and draws this same text.
+    static func liveReading(_ snapshot: AgentUsageSnapshot, waiting: [AgentInputRequest],
+                            readout: NotchAgentReadout, display: NotchAgentLimitDisplay,
+                            focus: NotchAgentLimitFocus, now: Date,
+                            language: AppLanguage = L10n.shared.language) -> String {
+        guard waiting.isEmpty else { return FeatureStrings.agentInput(language).waiting(count: waiting.count) }
+        return stripReading(snapshot, readout: readout, display: display, focus: focus, now: now)
+    }
+
     /// Every digit takes the same width, so a reading's shape, not its value,
     /// sets the strip's width: "12:34" and "59:59" match, "1:00:00" is wider.
     static func readingShape(_ reading: String) -> String {
@@ -300,6 +358,25 @@ enum NotchAgentSupport {
     // MARK: Layout
 
     static let spacing: CGFloat = 10
+    /// A request shows alone, so the page is only as tall as its card. The
+    /// layout clamps it to the island and the card's middle scrolls.
+    static func approvalCardHeight(for request: ClaudeApprovalRequest) -> CGFloat {
+        switch request.kind {
+        // A line more for the rule "Always" would save.
+        case .tool: return request.canAlways ? 150 : 132
+        case .plan: return 300
+        // One question shows at a time, so the tallest one sets the height:
+        // its text and the Other row, then a two-line row per option.
+        case .questions(let questions):
+            let options = questions.map(\.options.count).max() ?? 0
+            return min(380, 176 + 50 * CGFloat(options))
+        }
+    }
+    /// Every waiting request's card, oldest first, above the page's own cards.
+    static func approvalsHeight(_ requests: [ClaudeApprovalRequest]) -> CGFloat {
+        guard !requests.isEmpty else { return 0 }
+        return requests.map(approvalCardHeight).reduce(0, +) + spacing * CGFloat(requests.count - 1)
+    }
     static let cardHeight: CGFloat = 96
     static let chartHeight: CGFloat = 118
     /// An account card also says when it was checked, and the Resets card
@@ -314,17 +391,29 @@ enum NotchAgentSupport {
     /// card, the usual home among them when they add it.
     static func tiles(cards: [NotchAgentCard], providers: [AgentProvider],
                       codexAccounts: [String] = [], claudeAccount: String? = nil,
+                      claudeExtra: [String] = [], remembered: [AgentProvider: [String]] = [:],
                       snapshot: AgentUsageSnapshot = AgentUsageSnapshot()) -> [NotchAgentTile] {
         let activityOnly = providers == [.cursor] && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
         let shown = activityOnly ? cards.filter { $0 == .live } : cards
         return shown.flatMap { card -> [NotchAgentTile] in
             switch card {
-            case .limits: return providers.filter(\.reportsLimits).flatMap { provider -> [NotchAgentTile] in
-                if provider == .claude, let claudeAccount {
-                    return [NotchAgentTile(card: .limits, provider: provider, accountID: claudeAccount)]
+            case .limits: return providers.filter(\.reportsLimits).map { provider -> NotchAgentTile in
+                // One card per agent; each account it has is a page of it, the
+                // live ones first and then those that signed out, newest first.
+                var pages: [String]
+                var primary: String?
+                if provider == .claude {
+                    primary = claudeAccount
+                    pages = [claudeAccount ?? ""] + claudeExtra
+                } else if provider == .codex, !codexAccounts.isEmpty {
+                    primary = codexAccounts[0]
+                    pages = codexAccounts
+                } else {
+                    pages = [""]
                 }
-                guard provider == .codex, !codexAccounts.isEmpty else { return [NotchAgentTile(card: .limits, provider: provider)] }
-                return codexAccounts.map { NotchAgentTile(card: .limits, provider: provider, accountID: $0) }
+                pages += remembered[provider] ?? []
+                return NotchAgentTile(card: .limits, provider: provider, accountID: primary,
+                                      pages: pages.count > 1 ? pages : [])
             }
             // Banked resets belong to a Codex account: the default one, which
             // the card names once others have cards.
@@ -340,29 +429,100 @@ enum NotchAgentSupport {
 
     /// Cards pair up in reading order; a chart, or a card left without a
     /// partner, takes the whole row.
+    /// Codex's Resets card is small and stands on its own, so it fills the
+    /// first half row a chart or the end would otherwise leave empty. With
+    /// no such gap it keeps its place in the order.
     static func rows(_ tiles: [NotchAgentTile], width: CGFloat) -> [[NotchAgentTile]] {
         let pairs = width >= pairWidth
+        guard pairs, let index = tiles.firstIndex(where: { $0.card == .resets }) else { return pairedRows(tiles, pairs: pairs) }
+        var rest = tiles
+        let resets = rest.remove(at: index)
+        var filled = false
+        let rows = pairedRows(rest, pairs: pairs) { _ in
+            guard !filled else { return nil }
+            filled = true
+            return resets
+        }
+        return filled ? rows : pairedRows(tiles, pairs: pairs)
+    }
+
+    /// `partner` offers a card for a half-width card left alone in its row.
+    private static func pairedRows(_ tiles: [NotchAgentTile], pairs: Bool,
+                                   partner: (NotchAgentTile) -> NotchAgentTile? = { _ in nil }) -> [[NotchAgentTile]] {
         var rows: [[NotchAgentTile]] = []
         var waiting: NotchAgentTile?
+        func flush() {
+            guard let lone = waiting else { return }
+            rows.append(pairs ? [lone] + [partner(lone)].compactMap { $0 } : [lone])
+            waiting = nil
+        }
         for tile in tiles {
             if tile.card.fullWidth || !pairs {
-                if let waiting { rows.append([waiting]) }
-                waiting = nil
+                flush()
                 rows.append([tile])
-            } else if let partner = waiting {
-                rows.append([partner, tile])
+            } else if let first = waiting {
+                rows.append([first, tile])
                 waiting = nil
             } else {
                 waiting = tile
             }
         }
-        if let waiting { rows.append([waiting]) }
+        flush()
         return rows
+    }
+
+    /// The top block of the page: Claude's card on the left, tall, and two
+    /// half-width cards stacked beside it, the Codex card first, taller than the
+    /// rest for its details, then the Kilo Code card (or, without it, the Resets
+    /// card). Kilo Code takes the place Codex would have had. Nil when the page is too narrow to pair,
+    /// or there are not two cards to stack.
+    struct Lead {
+        let claude: NotchAgentTile
+        let stack: [NotchAgentTile]
+        let rest: [NotchAgentTile]
+        var height: CGFloat { stack.map { NotchAgentSupport.stackedHeight(of: $0) }.reduce(0, +) + NotchAgentSupport.spacing }
+    }
+
+    static func lead(_ tiles: [NotchAgentTile], width: CGFloat) -> Lead? {
+        guard width >= pairWidth,
+              let index = tiles.firstIndex(where: { $0.card == .limits && $0.provider == .claude && $0.accountID == nil })
+        else { return nil }
+        var rest = tiles
+        let claude = rest.remove(at: index)
+        var stack: [NotchAgentTile] = []
+        let isCodex: (NotchAgentTile) -> Bool = { $0.card == .limits && $0.provider == .codex && $0.accountID == nil }
+        if let codex = rest.firstIndex(where: isCodex) {
+            // Codex goes beside Claude; Kilo Code, if shown, takes its old place in the rows.
+            let kilo = rest.firstIndex { $0.card == .kilo }
+            let card = rest.remove(at: codex)
+            if let kilo {
+                let moved = kilo > codex ? kilo - 1 : kilo
+                rest.insert(rest.remove(at: moved), at: min(codex, rest.count))
+            }
+            stack.append(card)
+            if let second = rest.firstIndex(where: { $0.card == .kilo }) ?? rest.firstIndex(where: { $0.card == .resets }) {
+                stack.append(rest.remove(at: second))
+            }
+        } else if let first = rest.firstIndex(where: { $0.card == .kilo }) ?? rest.firstIndex(where: { $0.card == .resets }) {
+            stack.append(rest.remove(at: first))
+        }
+        while stack.count < 2, let next = rest.firstIndex(where: { !$0.card.fullWidth }) { stack.append(rest.remove(at: next)) }
+        return stack.count == 2 ? Lead(claude: claude, stack: stack, rest: rest) : nil
+    }
+
+    /// What Codex's card adds under its limits when it sits beside Claude's.
+    static let codexDetailHeight: CGFloat = 64
+
+    /// A card in the stack beside Claude's: Codex's runs taller, for its details.
+    static func stackedHeight(of tile: NotchAgentTile) -> CGFloat {
+        let base = height(of: [tile])
+        return tile.card == .limits && tile.provider == .codex && tile.accountID == nil
+            ? base + codexDetailHeight : base
     }
 
     static func height(of row: [NotchAgentTile]) -> CGFloat {
         if row.contains(where: \.card.fullWidth) { return chartHeight }
-        let base = row.contains { $0.accountID != nil || $0.namesDefaultAccount } ? accountCardHeight : cardHeight
+        let base = row.contains { $0.accountID != nil || $0.pages.count > 1 || $0.namesDefaultAccount } ? accountCardHeight : cardHeight
         guard let count = row.first(where: { $0.idleProviderCount > 0 })?.idleProviderCount else { return base }
         // Vertical padding, header and header gap take 44 points. Each idle
         // mark needs 15 points, with a 5-point gap between providers.
@@ -432,9 +592,30 @@ enum AgentFormat {
         return rounded.formatted(.number.precision(.fractionLength(0...digits)).locale(locale))
     }
 
-    static func percent(_ fraction: Double, locale: Locale = .autoupdatingCurrent) -> String {
-        let value = fraction.isFinite ? min(1, max(0, fraction)) : 0
+    /// Kept below 100% unless `capped` is off, as for credits spent past
+    /// their limit.
+    static func percent(_ fraction: Double, capped: Bool = true, locale: Locale = .autoupdatingCurrent) -> String {
+        let value = fraction.isFinite ? min(capped ? 1 : .greatestFiniteMagnitude, max(0, fraction)) : 0
         return value.formatted(.percent.precision(.fractionLength(0)).locale(locale))
+    }
+
+    /// Use in the unit it was counted in: dollars or tokens, and Kiro's
+    /// credits beside them, never priced, since its plan covers them.
+    static func use(_ totals: AgentTotals, byCost: Bool, credits format: (String) -> String,
+                    locale: Locale = .autoupdatingCurrent) -> String {
+        let measured = byCost ? cost(totals.cost, locale: locale) : tokens(totals.tokens.total, locale: locale)
+        guard totals.credits > 0 else { return measured }
+        let counted = format(credits(totals.credits, locale: locale))
+        let other = byCost ? totals.cost > 0 : totals.tokens.total > 0
+        return other ? measured + " · " + counted : counted
+    }
+
+    /// Whole credits from a hundred on, as Kiro bills them in fractions:
+    /// "1,045", "12.5".
+    static func credits(_ value: Double, locale: Locale = .autoupdatingCurrent) -> String {
+        let value = value.isFinite ? max(0, value) : 0
+        return value.formatted(.number.precision(.fractionLength(0...(value >= 100 ? 0 : 1)))
+            .grouping(.automatic).locale(locale))
     }
 
     /// "4m 12s", "1h 05m", "2d 3h", in the app's language.

@@ -112,6 +112,11 @@ struct NotchQuickAccessView: View {
         let isBack = action == .explore && service.showingSections
         let selected: Bool = {
             if action == .explore { return service.showingSections }
+            if action == .home {
+                let home = service.homeDestination
+                return !home.sections && service.showingSections == home.sections
+                    && service.showingAppPanel == home.appPanel && service.selected == home.module
+            }
             if action == .pin { return service.pinned }
             if action == .control(.keepAwake) { return awake.isActive }
             if action == .control(.microphone) { return microphone.isMuted }
@@ -151,6 +156,12 @@ struct NotchQuickAccessView: View {
                 .overlay {
                     Circle().strokeBorder(.white.opacity(selected || contrast == .increased ? 0.6 : 0.16), lineWidth: 0.75)
                         .allowsHitTesting(false)
+                }
+                .overlay(alignment: .topTrailing) {
+                    // A Claude Code request is waiting on the AI page.
+                    if action == .module(.agents), !ClaudeApprovalService.shared.pending.isEmpty {
+                        Circle().fill(.orange).frame(width: 8, height: 8).allowsHitTesting(false)
+                    }
                 }
                 .contentShape(Circle())
         }
@@ -264,6 +275,8 @@ struct NotchQuickAccessDrop: Shape {
 extension NotchQuickAction {
     var symbol: String {
         switch self {
+        case .home: return "house"
+        case .recognizeMusic: return "shazam.logo"
         case .explore: return "square.grid.2x2"
         case .settings: return "gearshape"
         case .pin: return "pin"
@@ -274,6 +287,8 @@ extension NotchQuickAction {
 
     func title(_ l10n: L10n) -> String {
         switch self {
+        case .home: return FeatureStrings.notch(l10n.language).home
+        case .recognizeMusic: return MusicRecognitionStrings.localized(l10n.language).title
         case .explore: return FeatureStrings.notch(l10n.language).sectionsTitle
         case .settings: return l10n.s.menuSettings
         case .pin: return FeatureStrings.notch(l10n.language).pin

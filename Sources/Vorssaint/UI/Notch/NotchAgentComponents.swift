@@ -13,6 +13,10 @@ extension AgentProvider {
         case .opencode: return Color(red: 0.06, green: 0.73, blue: 0.51)
         case .copilot: return Color(red: 0.30, green: 0.78, blue: 0.68)
         case .cursor: return Color(red: 0.42, green: 0.48, blue: 0.78)
+        case .antigravity: return Color(red: 0.26, green: 0.52, blue: 0.96)
+        case .gemini: return Color(red: 0.72, green: 0.45, blue: 0.92)
+        case .deepseek: return Color(red: 0.30, green: 0.45, blue: 0.96)
+        case .kiro: return Color(red: 0.56, green: 0.27, blue: 1.0)
         }
     }
 }
@@ -20,9 +24,13 @@ extension AgentProvider {
 /// Green reads as fine and red as trouble only when it earns it: the agent's
 /// own color while there is room, orange once a window runs low.
 func agentLimitTint(_ provider: AgentProvider, usedFraction: Double) -> Color {
+    agentLimitTint(provider.tint, usedFraction: usedFraction)
+}
+
+func agentLimitTint(_ base: Color, usedFraction: Double) -> Color {
     if usedFraction >= 0.95 { return .red }
     if usedFraction >= 0.8 { return .orange }
-    return provider.tint
+    return base
 }
 
 /// A card on the AI page: the same surface as the island's system cards.
@@ -33,7 +41,12 @@ struct NotchAgentCardChrome<Content: View>: View {
         content
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // A card never grows past the row it was given: content that runs long
+            // is cut at the bottom, where it would otherwise push the whole row
+            // off its top edge.
+            .frame(minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity)
+            .clipped()
             .modifier(NotchControlSurface(cornerRadius: 18, interactive: false))
     }
 }
@@ -207,10 +220,32 @@ struct NotchAgentBars: View {
     let providers: [AgentProvider]
     let byCost: Bool
     @Binding var hovered: Date?
+    /// One colour for every bar, over the agents' own, for a chart of a single agent.
+    var tint: Color? = nil
+    /// Another agent's own history, drawn as a top segment by date: Kilo Code keeps
+    /// no price, so it cannot share the dollar scale and gets a fixed-scale slice.
+    var overlay: [AgentBucket] = []
+    var overlayTint: Color = Color(red: 0.96, green: 0.84, blue: 0.2)
+    /// An agent's bar told apart by login: for each bucket's start, the use of
+    /// each account, drawn as that agent's color in one shade per account.
+    var accountParts: [AgentProvider: [Date: [Double]]] = [:]
+    var accountTints: [AgentProvider: [Color]] = [:]
 
     var body: some View {
-        let values = buckets.map { bucket in providers.map { bucket.byProvider[$0]?.weight(byCost: byCost) ?? 0 } }
-        let peak = max(values.map { $0.reduce(0, +) }.max() ?? 0, .leastNonzeroMagnitude)
+        let raw = buckets.map { bucket in providers.map { bucket.byProvider[$0]?.use(byCost: byCost) ?? 0 } }
+        let peak = max(raw.map { $0.reduce(0, +) }.max() ?? 0, .leastNonzeroMagnitude)
+        // An agent that worked but reports no price still shows, as a thin sliver, so no
+        // day of AI work reads as empty.
+        let values = zip(buckets, raw).map { bucket, parts in
+            providers.indices.map { slot -> Double in
+                guard parts[slot] <= 0, let totals = bucket.byProvider[providers[slot]],
+                      totals.tokens.total > 0 || totals.requests > 0 else { return parts[slot] }
+                return peak * 0.04
+            }
+        }
+        let overlayByStart = Dictionary(overlay.map { ($0.start, $0.byProvider[.opencode]?.tokens.total ?? 0) },
+                                        uniquingKeysWith: max)
+        let overlayPeak = max(Double(overlayByStart.values.max() ?? 0), 1)
         GeometryReader { proxy in
             let count = CGFloat(max(1, buckets.count))
             let gap: CGFloat = count > 24 ? 2 : 4
@@ -219,17 +254,42 @@ struct NotchAgentBars: View {
                 ForEach(Array(buckets.enumerated()), id: \.element.id) { index, bucket in
                     let parts = values[index]
                     let total = parts.reduce(0, +)
+                    let extra = Double(overlayByStart[bucket.start] ?? 0)
+                    let extraHeight = extra > 0 ? max(2, proxy.size.height * 0.28 * extra / overlayPeak) : 0
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
-                        if total <= 0 {
+                        if total <= 0 && extra <= 0 {
                             Capsule().fill(.white.opacity(0.1)).frame(height: 2)
                         } else {
                             VStack(spacing: 0) {
+                                if extra > 0 {
+                                    Rectangle()
+                                        .fill(overlayTint.opacity(hovered == nil || hovered == bucket.start ? 0.95 : 0.5))
+                                        .frame(height: extraHeight)
+                                }
                                 ForEach(providers.indices.reversed(), id: \.self) { slot in
                                     if parts[slot] > 0 {
-                                        Rectangle()
-                                            .fill(providers[slot].tint.opacity(hovered == nil || hovered == bucket.start ? 0.95 : 0.5))
-                                            .frame(height: max(1, proxy.size.height * parts[slot] / peak))
+                                        let opacity = hovered == nil || hovered == bucket.start ? 0.95 : 0.5
+                                        let height = max(1, proxy.size.height * parts[slot] / peak)
+                                        let pieces = accountParts[providers[slot]]?[bucket.start] ?? []
+                                        let shades = accountTints[providers[slot]] ?? []
+                                        let sum = pieces.reduce(0, +)
+                                        if sum > 0, !shades.isEmpty {
+                                            VStack(spacing: 0) {
+                                                ForEach(pieces.indices.reversed(), id: \.self) { account in
+                                                    if pieces[account] > 0 {
+                                                        Rectangle()
+                                                            .fill(shades[account % shades.count].opacity(opacity))
+                                                            .frame(height: max(0.5, height * pieces[account] / sum))
+                                                    }
+                                                }
+                                            }
+                                            .frame(height: height)
+                                        } else {
+                                            Rectangle()
+                                                .fill((tint ?? providers[slot].tint).opacity(opacity))
+                                                .frame(height: height)
+                                        }
                                     }
                                 }
                             }
@@ -253,6 +313,7 @@ struct NotchAgentHeatmap: View {
     let days: [AgentBucket]
     let byCost: Bool
     @Binding var hovered: Date?
+    var tint: Color = .white
     var calendar: Calendar = .autoupdatingCurrent
     static let spacing: CGFloat = 2.5
 
@@ -275,9 +336,9 @@ struct NotchAgentHeatmap: View {
                     VStack(spacing: spacing) {
                         ForEach(0..<7, id: \.self) { row in
                             if let day = week[row] {
-                                let value = day.total.weight(byCost: byCost)
+                                let value = day.total.use(byCost: byCost)
                                 RoundedRectangle(cornerRadius: min(2.5, cell / 3), style: .continuous)
-                                    .fill(.white.opacity(opacity(value, levels: levels)))
+                                    .fill(tint.opacity(opacity(value, levels: levels)))
                                     .overlay {
                                         if hovered == day.start || calendar.isDateInToday(day.start) {
                                             RoundedRectangle(cornerRadius: min(2.5, cell / 3), style: .continuous)
@@ -319,7 +380,7 @@ struct NotchAgentHeatmap: View {
 
     /// Quartiles of the active days, so one heavy day does not wash out the rest.
     private var thresholds: [Double] {
-        let values = days.map { $0.total.weight(byCost: byCost) }.filter { $0 > 0 }.sorted()
+        let values = days.map { $0.total.use(byCost: byCost) }.filter { $0 > 0 }.sorted()
         guard !values.isEmpty else { return [] }
         return [0.25, 0.5, 0.75].map { values[min(values.count - 1, Int(Double(values.count) * $0))] }
     }
@@ -377,6 +438,11 @@ private extension AgentProvider {
         case .opencode: return ["ai.opencode.desktop", "ai.opencode.desktop.beta", "ai.opencode.desktop.dev"]
         case .copilot: return ["com.github.githubapp"]
         case .cursor: return ["com.todesktop.230313mzl4w4u92"]
+        case .antigravity: return ["com.google.antigravity", "com.google.antigravity-ide", "com.google.antigravity.ide"]
+        case .gemini: return ["com.google.GeminiMacOS"]
+        case .deepseek: return ["com.deepseek.dsh"]
+        // Kiro CLI.app keeps the bundle identifier of Amazon Q, its predecessor.
+        case .kiro: return ["com.amazon.codewhisperer"]
         }
     }
 
@@ -391,8 +457,9 @@ private extension AgentProvider {
         case .codex: return ["chatgptTemplate"]
         // The OpenCode app shows nothing in the menu bar; its icon stands in.
         case .opencode: return []
-        case .copilot: return []
-        case .cursor: return []
+        case .copilot, .cursor, .gemini, .antigravity, .deepseek: return []
+        case .copilot, .cursor, .gemini, .antigravity: return []
+        case .copilot, .kiro: return []
         }
     }
 }
@@ -425,5 +492,31 @@ struct NotchAgentMark: View {
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(tint ?? provider.tint)
         }
+    }
+}
+
+/// Names the logins behind a chart's shades: a dot in each shade and the start
+/// of the account's address.
+struct NotchAgentAccountLegend: View {
+    let labels: [String]
+    let tints: [Color]
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(labels.indices.prefix(4), id: \.self) { index in
+                HStack(spacing: 2) {
+                    Circle().fill(tints[index % max(1, tints.count)]).frame(width: 4.5, height: 4.5)
+                    Text(Self.short(labels[index]))
+                        .font(.system(size: 8.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .help(labels.joined(separator: " · "))
+    }
+
+    static func short(_ label: String) -> String {
+        String(label.split(separator: "@").first.map(String.init)?.prefix(9) ?? "")
     }
 }

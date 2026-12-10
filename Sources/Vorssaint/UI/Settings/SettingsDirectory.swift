@@ -34,7 +34,7 @@ struct SettingsSearchState: Equatable {
             DefaultsKey.notchHideUntilHover, DefaultsKey.notchHoverExpands, DefaultsKey.notchAgentsClaude,
             DefaultsKey.notchRestingGlass,
             DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsLimitAlert,
-            DefaultsKey.notchCommandBar, DefaultsKey.notchMascotVisits, DefaultsKey.monitorAlertCPU,
+            DefaultsKey.notchCommandBar, DefaultsKey.notchLightsEnabled, DefaultsKey.notchMascotVisits, DefaultsKey.monitorAlertCPU,
             DefaultsKey.monitorAlertCPUTemperature, DefaultsKey.monitorAlertDisk,
             DefaultsKey.monitorAlertBattery, DefaultsKey.monitorAlertBatteryTemperature,
             DefaultsKey.notchVolume, DefaultsKey.notchBrightness, DefaultsKey.notchKeyboardLight,
@@ -132,12 +132,12 @@ enum SettingsDirectory {
             }
         guard let essentials = grouped.first(where: { $0.id == 0 }) else { return grouped }
         let categories = FeatureStrings.settingsCategories(language)
-        // Monitor keeps its tool rows, such as Fan Control, beside it.
+        // Monitor and Weather keep their tool rows, such as Fan Control, beside them.
         let core = essentials.items.filter { item in
             switch item.id {
             case .page(.general), .page(.features),
                  .setting(.panelConfiguration): return true
-            default: return item.destination.page == .monitor
+            default: return item.destination.page == .monitor || item.destination.page == .weather
             }
         }
         // The companion lives in the island, and its settings in a tab of the
@@ -147,9 +147,10 @@ enum SettingsDirectory {
             islandPages.contains($0.id)
         } ?? []
         let sound: [SettingsSidebarItem] = essentials.items.filter { item in
-            item.destination.page == .general
+            item.destination.page == .dictation
+                || (item.destination.page == .general
                 && item.destination.sectionAnchor != nil
-                && item.destination.sectionAnchor != .panelConfiguration
+                && item.destination.sectionAnchor != .panelConfiguration)
         }
         let energy: [SettingsSidebarItem] = essentials.items.filter {
             $0.destination.page == .energy
@@ -244,8 +245,10 @@ enum SettingsDirectory {
         let quitProtection = FeatureStrings.quitProtection(language)
         let brightness = FeatureStrings.brightness(language)
         let bluetooth = FeatureStrings.bluetoothSleep(language)
+        let bluetoothMenu = FeatureStrings.bluetoothMenu(language)
         let barStyle = FeatureStrings.menuBarAppearance(language)
         let previews = FeatureStrings.windowPreviewExclusions(language)
+        let weather = FeatureStrings.weather(language)
         let notch = FeatureStrings.notch(language)
         let notchEditor = FeatureStrings.notchEditor(language)
         let notchMusic = FeatureStrings.notchMusicExtras(language)
@@ -260,6 +263,7 @@ enum SettingsDirectory {
         }
 #endif
         let mascot = FeatureStrings.notchMascot(language)
+        let notchLights = NotchLightsStrings.localized(language)
         let activities = FeatureStrings.notchActivities(language)
         let lockScreen = FeatureStrings.notchLockScreen(language)
         let hover = state.on(DefaultsKey.notchOpenOnHover)
@@ -293,16 +297,30 @@ enum SettingsDirectory {
             .init([FeatureStrings.notchClipboardSize(language).entrySize], feature: .clipboardHistory,
                   notch: .module(.clipboard), when: state.on(DefaultsKey.notchClipboardWindow)),
             .init(["camera"], feature: .cameraPreview, notch: .module(.camera)),
-            .init([notchAgents.title, "Claude", "Codex", "OpenCode", "GitHub Copilot", "Cursor", "AI", "tokens", notchAgents.resetsCard,
+            .init([notchAgents.title, "Claude", "Codex", "OpenCode", "GitHub Copilot", "Cursor", "Antigravity", "agy", "Gemini", "DeepSeek Harness", "AI", "tokens", notchAgents.resetsCard,
                    notchAgents.limitsAs, notchAgents.limitFocus, notchAgents.liveActivity, notchAgents.finishAlert,
                    notchAgents.limitAlert, notchAgents.budget, notchAgents.priceUpdates], feature: .notchAgents, notch: .module(.agents)),
+            .init([FeatureStrings.claudeApprovals(language).title, FeatureStrings.claudeApprovals(language).toggle, "Claude Code", "permission", "approval", "hook", "question", "plan"],
+                  feature: .notchAgentApprovals, notch: .module(.agents)),
             .init([notchAgents.readout], feature: .notchAgents, notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsLiveActivity)),
+            .init([FeatureStrings.agentInput(language).settingTitle, "needs you", "question", "permission", "hook"],
+                  feature: .notchAgents, notch: .module(.agents),
+                  when: state.on(DefaultsKey.notchAgentsLiveActivity) && state.on(DefaultsKey.notchAgentsClaude)),
+            .init([FeatureStrings.agentInput(language).alertTitle], feature: .notchAgents, notch: .module(.agents),
+                  when: state.on(DefaultsKey.notchAgentsLiveActivity) && state.on(DefaultsKey.notchAgentsClaude)
+                    && state.on(DefaultsKey.notchAgentsNeedsInput)),
             .init([notchAgents.finishAfter], feature: .notchAgents, notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsFinishAlert)),
             .init([notchAgents.limitAt], feature: .notchAgents, notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsLimitAlert)),
             .init([FeatureStrings.claudeAccount(language).title], feature: .notchAgents,
                   notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsClaude)),
             .init([notchEditor.activity, notchEditor.resting, notch.coverMenus, notchEditor.feedback, notch.inputSource,
                    notch.newTrack, lockScreen.title, lockScreen.sounds, lockScreen.show], notch: .activity),
+            .init([notchLights.title, notchLights.enable, "laser", "halo", "edge wave"], notch: .activity),
+            .init([notchLights.style, notchLights.outlineTheme, notchLights.restingOutline, notchLights.armWidth,
+                   notchLights.thickness, notchLights.entry, notchLights.motion, notchLights.transition,
+                   notchLights.edgeWave, notchLights.lightSurface, notchLights.levelBars, notchLights.agentActivity,
+                   notchLights.musicActivity, notchLights.copySweep, notchLights.notices, notchLights.preview],
+                  notch: .activity, when: state.on(DefaultsKey.notchLightsEnabled)),
             .init([notch.levelBelow], feature: .mixer, notch: .activity, when: state.on(DefaultsKey.notchVolume)),
             .init([notch.levelBelow], feature: .brightness, notch: .activity,
                   when: (state.on(DefaultsKey.notchBrightness) && state.on(DefaultsKey.brightnessControlEnabled))
@@ -318,6 +336,8 @@ enum SettingsDirectory {
                    notch.panel, notch.tools, notch.files, notch.captures, notchEditor.privacy, notch.showInCaptures,
                    notchEditor.hideMenuBarIcon], notch: .behavior),
             .init([notchEditor.hiddenShowsActivity], notch: .behavior, when: hover && state.on(DefaultsKey.notchHideUntilHover)),
+            .init([notchEditor.growOnHover], notch: .behavior,
+                  when: !hover || (!state.on(DefaultsKey.notchHoverExpands) && !state.on(DefaultsKey.notchHideUntilHover))),
             .init([notchEditor.activationTime], notch: .behavior, when: hoverDelay),
             .init([notchEditor.closeOnPointerExit], notch: .behavior, when: !hover),
             .init([notchEditor.closeTime], notch: .behavior,
@@ -343,6 +363,9 @@ enum SettingsDirectory {
                                         (.audioPriority, [s.audioPrioritySection]),
                                         (.keepAwake, [s.globalHotkeySection, s.hotkeyToggle]),
                                        ]),
+                SettingsDirectoryItem(page: .dictation, title: DictationStrings.localized(language).title,
+                                      icon: "waveform", keywords: ["Handy", "speech to text", "dictation", "microphone", "Fn", "Whisper", "Parakeet",
+                                                                  DictationStrings.localized(language).history]),
                 // Searching any feature name lands here even when the feature
                 // is hidden, so the hub is always the way back.
                 SettingsDirectoryItem(page: .features, title: FeatureStrings.hub(language).pageTitle,
@@ -369,7 +392,9 @@ enum SettingsDirectory {
                                                       s.keepAwakeRightClickToggle, s.keepAwakeMouseJiggle]),
                                         (.brightness, [brightness.pageTitle, brightness.enable]),
                                         (.extraBrightness, [s.extraBrightnessName]),
+                                        (.batteryCare, [BatteryControlStrings.text("title", language)]),
                                         (.bluetoothSleep, [bluetooth.pageTitle]),
+                                        (.bluetoothMenu, [bluetoothMenu.pageTitle]),
                                        ], terms: [
                                         .init([s.dimScreenOnLidCloseTitle], feature: .keepAwake,
                                               when: state.on(DefaultsKey.clamshellPreferred)),
@@ -387,6 +412,7 @@ enum SettingsDirectory {
                                         .init([brightness.osdToggle], feature: .brightness,
                                               when: state.hardware.brightnessOSD && state.on(DefaultsKey.brightnessControlEnabled)),
                                         .init([bluetooth.enable], feature: .bluetoothSleep, when: state.hardware.bluetoothSleep),
+                                        .init([bluetoothMenu.enable], feature: .bluetoothMenu),
                                         .init([bluetooth.restoreToggle], feature: .bluetoothSleep,
                                               when: state.hardware.bluetoothSleep && state.on(DefaultsKey.bluetoothSleepEnabled)),
                                        ]),
@@ -403,6 +429,34 @@ enum SettingsDirectory {
                                         .init([barStyle.customize, barStyle.normalColor, barStyle.mediumColor, barStyle.highColor,
                                                barStyle.mediumFrom, barStyle.highFrom], when: state.bars),
                                        ]),
+                SettingsDirectoryItem(page: .weather, title: weather.title, icon: "cloud.sun.fill",
+                                       keywords: [weather.description, weather.location,
+                                                  weather.currentLocation, weather.noLocationTitle,
+                                                  weather.searchLocation, weather.searchPrompt,
+                                                  weather.searchNoResults, weather.useCurrentLocation,
+                                                  weather.locationRequired, weather.unitsTitle,
+                                                  weather.temperatureCelsius, weather.temperatureFahrenheit,
+                                                  weather.windLabel, weather.windKph, weather.windMph,
+                                                  weather.windMps, weather.windKnots,
+                                                  weather.precipitationLabel,
+                                                  weather.precipitationMillimeters,
+                                                  weather.precipitationInches, weather.pressureLabel,
+                                                  weather.pressureHectopascals,
+                                                  weather.pressureInchesOfMercury, weather.visibilityLabel,
+                                                  weather.distanceKilometers, weather.distanceMiles,
+                                                  weather.showInMenuBar, weather.menuBarStyle,
+                                                  weather.showTemperatureUnit,
+                                                  weather.showInPanel, weather.hourlyTitle,
+                                                  weather.graphsTitle, weather.radarTitle,
+                                                  weather.detailsTitle, weather.dailyTitle,
+                                                  weather.showInNotch, weather.dataSourceTitle,
+                                                  weather.refresh, weather.loading, weather.attribution,
+                                                  weather.alertsTitle, weather.alertsEnable,
+                                                  weather.alertsUSOnly,
+                                                  s.temperatures, s.monitorIntervalLabel,
+                                                  "temperature", "wind", "precipitation", "pressure",
+                                                  "distance", "units", "celsius", "fahrenheit",
+                                                  "forecast", "open-meteo"]),
             ]),
             (categories.windowsControls, [
                 SettingsDirectoryItem(page: .mouse, title: s.tabMouse, icon: "computermouse",
@@ -434,6 +488,15 @@ enum SettingsDirectory {
                                          [FeatureStrings.mouseClickDebounce(language).title,
                                           FeatureStrings.mouseClickDebounce(language).windowLabel,
                                           "debounce"]),
+                                        (.trackpadEdgeSliders,
+                                         [FeatureStrings.trackpadEdgeSliders(language).title,
+                                          FeatureStrings.trackpadEdgeSliders(language).widthLabel,
+                                          FeatureStrings.trackpadEdgeSliders(language).sensitivityLabel,
+                                          FeatureStrings.trackpadEdgeSliders(language).hapticsLabel,
+                                          "trackpad edge", "volume", "brightness"]),
+                                        (.selectionBar,
+                                         [FeatureStrings.selectionBar(language).title,
+                                          "selection", "selected text"]),
                                        ]),
                 SettingsDirectoryItem(page: .switcher, title: s.tabSwitcher, icon: "rectangle.on.rectangle",
                                        featureKeywords: [
@@ -484,6 +547,7 @@ enum SettingsDirectory {
                                         (.windowLayout, [s.dockClickCycleWindows,
                                                          FeatureStrings.windowLayout(language).edgeSnapEnable,
                                                          WindowEdgeSnapRestoreStrings.localized(language).title,
+                                                         WindowSnapLayoutsStrings.localized(language).title,
                                                          FeatureStrings.windowLayout(language).gestureEnable,
                                                          FeatureStrings.windowLayout(language).gestureResize,
                                                          FeatureStrings.windowLayoutIgnoredApps(language).listTitle]),
@@ -578,7 +642,7 @@ enum SettingsDirectory {
                                       icon: "macbook",
                                       keywords: [notch.description, "notch"], terms: islandTerms),
                 SettingsDirectoryItem(page: .notchMascot, title: mascot.title,
-                                      icon: AppFeature.notchMascot.symbolName, keywords: mascot.searchKeywords,
+                                      icon: AppFeature.notchMascot.symbolName, keywords: mascot.searchKeywords + [FeatureStrings.notchCompanion(language).character],
                                       terms: [
                                         .init([mascot.shape], when: state.minimalMascot),
                                         .init([mascot.side], when: state.hardware.notchedDisplay || !state.capsule),
@@ -642,6 +706,12 @@ enum SettingsDirectory {
                                                  FeatureStrings.radialMenu(language).kindMedia,
                                                  FeatureStrings.radialMenu(language).kindSubmenu,
                                                  FeatureStrings.radialMenu(language).mouseTriggerRequirement]),
+                SettingsDirectoryItem(page: .menuBarHider,
+                                      title: FeatureStrings.menuBarHider(language).pageTitle,
+                                      icon: "chevron.left.circle",
+                                      keywords: [FeatureStrings.menuBarHider(language).enable,
+                                                 FeatureStrings.menuBarHider(language).autoCollapseSection,
+                                                 FeatureStrings.menuBarHider(language).alwaysHiddenSection]),
             ]),
             (categories.app, [
                 SettingsDirectoryItem(page: .shortcuts, title: s.shortcutsPageTitle, icon: "command"),

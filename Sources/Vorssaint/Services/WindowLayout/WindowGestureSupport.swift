@@ -894,8 +894,8 @@ enum WindowEdgeSnapSupport {
                                                         current: screen.visibleFrame,
                                                         visibleFrame: screen.visibleFrame,
                                                         windowGap: WindowLayoutGaps.windowGap,
-                                                        screenGap: WindowLayoutGaps.screenGap,
-                                                        marginPercent: WindowLayoutMargin.percent)
+                                                        screenInsets: WindowLayoutGaps.screenInsets,
+                                                        margin: WindowLayoutMargin.edges)
             return WindowEdgeSnapTarget(zone: zone,
                                         action: action,
                                         frame: targetFrame.integral,

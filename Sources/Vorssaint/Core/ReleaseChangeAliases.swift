@@ -84,6 +84,8 @@ enum ReleaseChangeAliases {
         case .middleClick: return ["middle click", "middle-click", "middle clicks"]
         case .mouseClickDebounce: return ["extra click filter", "extra-click filter", "click filter",
             "mouse debounce", "keyboard and mouse debounce", "worn-button click filtering", "extra clicks"]
+        case .trackpadEdgeSliders: return ["trackpad edge sliders", "trackpad edge slider", "edge sliders",
+            "edge slider", "trackpad edges"]
         case .keyboardDebounce: return ["keyboard debounce", "key debounce", "debounce",
             "keyboard and mouse debounce"]
         case .textSnippets: return ["text snippets", "snippets", "snippet"]
@@ -106,6 +108,7 @@ enum ReleaseChangeAliases {
         case .soundOutputSwitcher: return ["output switcher", "sound output switcher"]
         case .audioPriority: return ["audio device priority"]
         case .micMute: return ["mute microphone", "mic mute", "microphone mute", "muting the microphone"]
+        case .dictation: return ["dictation", "speech to text", "voice transcription", "voice typing"]
         case .musicBlock: return ["music app blocker", "replacement for music", "music launch blocking",
             "music from opening", "unwanted music launches"]
         case .keepAwake: return ["keep awake", "closed lid mode", "keep going with lid closed", "keep-awake"]
@@ -113,7 +116,9 @@ enum ReleaseChangeAliases {
             "brightness shortcuts", "control displays", "display controls", "extra dimming", "closed-lid dimming",
             "brightness overlay", "brightness panel"]
         case .extraBrightness: return ["extra brightness", "xdr"]
+        case .batteryCare: return ["battery care", "charge limit", "battery charging", "battery calibration"]
         case .bluetoothSleep: return ["bluetooth on sleep", "bluetooth power", "bluetooth off during sleep"]
+        case .bluetoothMenu: return ["bluetooth devices", "bluetooth in menu bar", "bluetooth battery"]
         case .quickLauncher: return ["quick panel", "quick launcher"]
         case .quickToggles: return ["quick toggles"]
         case .quitApps: return ["quit apps", "quit all apps"]
@@ -136,11 +141,14 @@ enum ReleaseChangeAliases {
         case .radialMenu: return ["radial menu", "radial menus"]
         case .scratchpad: return ["scratchpad"]
         case .commandBar: return ["command bar", "calculator"]
+        case .selectionBar: return ["selection bar", "selection bars"]
         case .screenRecorder: return ["screen recording", "screen recordings", "recording", "recordings",
             "recorder", "recording editor", "gif export", "gif exports"]
         case .wallpaper: return [.exact("Wallpaper"), "wallpaper gallery", "wallpapers"]
         case .killProcess: return ["kill process", "force kill", "process tree"]
         case .portManager: return ["port manager"]
+        case .menuBarOrganizer: return ["menu bar organizer", "hide menu bar icons", "menu bar icons"]
+        case .menuBarHider: return ["menu bar hider", "hide menu bar icons", "menu bar icons"]
         case .notch: return ["dynamic island", "island", "islands", "notch", "volume keys", "volume key",
             "mute key", "volume feedback", "volume indicator", "volume notice", "new track indicator",
             "displays without a notch", "displays without a camera cutout"]
@@ -156,13 +164,16 @@ enum ReleaseChangeAliases {
         case .notchAccessories: return ["accessory alerts", "accessory notices", .island("accessory")]
         case .notchLyrics: return ["lyrics", "lyric"]
         case .notchQueue: return ["up next", .island("queue")]
+        case .notchSpotify: return ["spotify likes", "liked songs", .island("spotify")]
         case .notchLiveEqualizer: return ["bars follow the music", "live music bars",
             "music bars that follow playback"]
         case .notchDownloads: return [.island("downloads"), .island("download"), "safari downloads",
             "downloads folder", "downloads page", "completed download", "completed downloads"]
         case .notchAgents: return ["ai agents", "ai agent", "claude code", "claude code timer", "codex", "ai usage",
-            "opencode", "github copilot", .island("agent"), .island("agents")]
+            "opencode", "github copilot", "gemini cli", "antigravity", "google antigravity", "agy", .island("agent"), .island("agents")]
+        case .notchAgentApprovals: return ["agent approvals", "claude code approvals", "permission requests"]
         case .notchWatch: return [.exact("Watch")]
+        case .notchHomeAssistant: return ["home assistant", "smart home", "lights"]
         case .notchMascot: return ["companion"]
         case .monitorCPU: return ["cpu temperature", "cpu load", "cpu readings", "per core", "per-core",
             "processor temperature", "process breakdowns", "cpu alert", "cpu and gpu temperatures"]
@@ -180,6 +191,7 @@ enum ReleaseChangeAliases {
         case .connectedDevices: return ["connected devices", "usb devices"]
         case .fanControl: return ["fan control", "fan curves", "fan curve", "fan speed", "fan speeds",
             "cooling curve"]
+        case .weather: return ["weather", "forecast", "temperature", "rain chance"]
         }
     }
 

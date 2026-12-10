@@ -81,6 +81,7 @@ struct MenuPanelView: View {
     @AppStorage(DefaultsKey.panelShowFanControl) private var showFanControl = true
     @AppStorage(DefaultsKey.panelShowKeepAwake) private var showKeepAwake = true
     @AppStorage(DefaultsKey.panelShowBrightness) private var showBrightness = true
+    @AppStorage(DefaultsKey.panelShowWeather) private var showWeather = true
     @AppStorage(DefaultsKey.brightnessControlEnabled) private var brightnessEnabled = false
     @AppStorage(DefaultsKey.panelShowUtilities) private var showUtilities = true
     @AppStorage(DefaultsKey.panelShowControls) private var showControls = true
@@ -295,6 +296,7 @@ struct MenuPanelView: View {
         switch activeSection {
         case .keepAwake: return 250
         case .brightness: return 140
+        case .weather: return 480
         case .mixer: return 250
         case .system: return 460
         case .network: return 190
@@ -327,6 +329,7 @@ struct MenuPanelView: View {
         switch id {
         case .keepAwake: KeepAwakeCard(collapsible: collapsible)
         case .brightness: if showBrightness { BrightnessSection(collapsible: collapsible) }
+        case .weather: if showWeather { WeatherPanelSection(collapsible: collapsible) }
         case .mixer: if showMixer { mixerOrPrioritySection(collapsible: collapsible) }
         case .system:
             if showSystem {
@@ -365,7 +368,8 @@ struct MenuPanelView: View {
     /// what keeps the tabs refreshing when Settings flips one of them.
     private func isSectionVisible(_ id: PanelSectionID) -> Bool {
         _ = (showKeepAwake, showBrightness, brightnessEnabled, showMixer, showSystem, showNetwork,
-             showDisk, showPower, showFanControl, showUtilities, showControls, showToggles, showWallpaper)
+             showDisk, showPower, showFanControl, showUtilities, showControls, showToggles, showWallpaper,
+             showWeather)
         return PanelLayout.isVisibleInPanel(id)
     }
 
@@ -472,6 +476,10 @@ struct MenuPanelView: View {
                          horizontalPadding: 7) {
                 NSApp.terminate(nil)
             }
+            // Closes the panel; a click anywhere else does the same.
+            footerButton("Close", systemImage: "xmark", horizontalPadding: 7) {
+                appDelegate()?.closePopover()
+            }
         }
         .frame(maxWidth: .infinity)
         .frame(height: 30)
@@ -557,7 +565,7 @@ private enum UtilityPanelItem: String, PanelOrderItem, Identifiable {
     // are migrated once without disturbing the rest of the user's layout.
     case screenshot, quickLauncher, appUpdates, cleaner, homebrew, media, clipboard, windowLayout,
          uninstaller, cleanURL, cleaning, screenOCR, colorPicker, cameraPreview, scratchpad,
-         commandBar, screenRecorder, portManager
+         commandBar, screenRecorder, portManager, bluetooth
 
     var id: String { rawValue }
 
@@ -583,6 +591,7 @@ private enum UtilityPanelItem: String, PanelOrderItem, Identifiable {
         case .scratchpad: return .scratchpad
         case .commandBar: return .commandBar
         case .portManager: return .portManager
+        case .bluetooth: return .bluetoothMenu
         }
     }
 }
@@ -602,6 +611,8 @@ struct UtilitiesSection: View {
     @State private var showRecentCapturesPanel = false
     @State private var showWindowLayoutPanel = false
     @State private var showPortManagerPanel = false
+    @State private var showBluetoothPanel = false
+    @AppStorage(DefaultsKey.panelUtilityBluetooth) private var showBluetooth = true
     @AppStorage(DefaultsKey.panelUtilityCleaning) private var showCleaning = true
     @AppStorage(DefaultsKey.panelUtilityURLCleaner) private var showCleanURL = true
     @AppStorage(DefaultsKey.panelUtilityUninstaller) private var showUninstallerAction = true
@@ -678,6 +689,10 @@ struct UtilitiesSection: View {
                     PanelInteractionState.shared.viewKeepsPopoverOpen = false
                     showPortManagerPanel = false
                 }
+            } else if showBluetoothPanel {
+                PanelBluetoothView {
+                    showBluetoothPanel = false
+                }
             } else {
                 PanelRowGroup(items: items(editing: editing), showsDragHandles: editing) { item in
                     PanelReorderableItem(item: item,
@@ -728,7 +743,7 @@ struct UtilitiesSection: View {
     private var isHostingUtility: Bool {
         showUninstaller || showCleanerPanel || showURLCleaner || showHomebrewPanel
             || showMediaPanel || showClipboardPanel || showRecentCapturesPanel
-            || showWindowLayoutPanel || showAppUpdatesPanel || showPortManagerPanel
+            || showWindowLayoutPanel || showAppUpdatesPanel || showPortManagerPanel || showBluetoothPanel
     }
 
     /// Homebrew browsing behaves like an ordinary popover. Other hosted tools
@@ -784,6 +799,7 @@ struct UtilitiesSection: View {
         case .screenshot: return showScreenshot
         case .screenRecorder: return showScreenRecorder
         case .portManager: return showPortManager
+        case .bluetooth: return showBluetooth
         }
     }
 
@@ -1028,6 +1044,14 @@ struct UtilitiesSection: View {
                                 showsDragHandle: true,
                                 visibility: $showPortManager,
                                 action: { showPortManagerPanel = true })
+        case .bluetooth:
+            UtilityActionButton(title: FeatureStrings.bluetoothMenu(l10n.language).pageTitle,
+                                caption: FeatureStrings.bluetoothMenu(l10n.language).hubDescription,
+                                systemImage: "dot.radiowaves.left.and.right",
+                                isEditing: editing,
+                                showsDragHandle: true,
+                                visibility: $showBluetooth,
+                                action: { showBluetoothPanel = true })
         }
     }
 
@@ -1105,6 +1129,7 @@ struct UtilitiesSection: View {
         showQuickLauncher = true
         showCommandBar = true
         showPortManager = true
+        showBluetooth = true
     }
 
     private func grantAccessibility() {
@@ -2721,6 +2746,7 @@ struct KeepAwakeCard: View {
     @AppStorage(DefaultsKey.keepAwakeExternalDisplay) private var keepAwakeExternalDisplay = false
     @AppStorage(DefaultsKey.keepAwakeConnectedToPower) private var keepAwakeConnectedToPower = false
     @AppStorage(DefaultsKey.keepAwakeRunningApps) private var keepAwakeRunningApps = false
+    @AppStorage(DefaultsKey.keepAwakeAgentsWorking) private var keepAwakeAgentsWorking = false
     @AppStorage(DefaultsKey.keepAwakePauseWhenLocked) private var keepAwakePauseWhenLocked = false
     @AppStorage(DefaultsKey.keepAwakeIconTint) private var keepAwakeIconTint = KeepAwakeIconTint.orange.rawValue
     @AppStorage(DefaultsKey.keepAwakeActiveIcon) private var keepAwakeActiveIcon = KeepAwakeActiveIcon.vorssaint.rawValue
@@ -2752,7 +2778,7 @@ struct KeepAwakeCard: View {
         PanelSection(.keepAwake, title: l10n.s.keepAwakeTitle, collapsible: collapsible) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    if awake.isActive, awake.endDate != nil {
+                    if awake.isActive, awake.sessionTrigger != .automation, awake.endDate != nil {
                         // Beside the extend chips a narrow panel has no room for the
                         // status; the highlighted chip already shows the countdown
                         // or the end time.
@@ -2937,6 +2963,7 @@ struct KeepAwakeCard: View {
         if !keepAwakeExternalDisplay,
            !keepAwakeConnectedToPower,
            !keepAwakeRunningApps,
+           !keepAwakeAgentsWorking,
            !keepAwakePauseWhenLocked {
             Text(automationStrings.automationOff)
                 .font(.system(size: 9.5, weight: .medium))
@@ -2951,6 +2978,9 @@ struct KeepAwakeCard: View {
                 }
                 if keepAwakeRunningApps {
                     automationSystemBadge("app.fill")
+                }
+                if keepAwakeAgentsWorking {
+                    automationSystemBadge("sparkle")
                 }
                 if keepAwakePauseWhenLocked {
                     automationSystemBadge("lock.fill")
@@ -3020,7 +3050,11 @@ struct KeepAwakeCard: View {
     private var statusLine: some View {
         Group {
             if awake.isActive {
-                if awake.sessionTrigger == .automation {
+                if awake.sessionTrigger == .automation, awake.agentsIdle, let end = awake.endDate {
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        Text("\(automationStrings.agentsIdleEndsIn) \(Self.remainingText(until: end))")
+                    }
+                } else if awake.sessionTrigger == .automation {
                     Text(automationStrings.activeStatus(for: awake.activeAutomationConditions,
                                                         waitingForPower: awake.waitingForPower))
                 } else if let end = awake.endDate {

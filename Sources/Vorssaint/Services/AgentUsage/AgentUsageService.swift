@@ -5,15 +5,16 @@ import Combine
 import Foundation
 import Network
 
-/// Reads Claude Code, Codex and GitHub Copilot usage from local session logs, and
-/// OpenCode usage from its database, while the AI section is on, along with
-/// the plan limits the Claude app saves. The files are read where they are,
-/// incrementally, and nothing is copied or sent: only counters are kept, in
-/// memory and in the app's private folder so the next launch reads only what
-/// the agents wrote meanwhile. OpenCode's stay in memory only, and its
-/// database is read again at each launch. Claude Code checks account-wide
-/// limits through its own CLI, including use on other machines. The public
-/// price list is fetched only when the person keeps prices up to date.
+/// Reads Claude Code, Codex, GitHub Copilot, Antigravity, Gemini CLI and Kiro usage from local
+/// session logs, and OpenCode usage from its database, while the AI section is
+/// on, along with the plan limits the Claude app saves. The files are read
+/// where they are, incrementally, and nothing is copied or sent: only counters
+/// are kept, in memory and in the app's private folder so the next launch
+/// reads only what the agents wrote meanwhile. OpenCode's stay in memory only,
+/// and its database is read again at each launch. Claude Code and Antigravity
+/// check account-wide limits through their own CLIs, including use on other
+/// machines. The public price list is fetched only when the person keeps
+/// prices up to date.
 ///
 /// Reading happens on a private queue; the main thread and that queue hand
 /// work to each other asynchronously, except that a stop waits for progress
@@ -28,6 +29,11 @@ final class AgentUsageService: ObservableObject {
     @Published private(set) var claudeAccountFailure: AgentClaudeServer.Failure?
     @Published private(set) var claudeProfile = ClaudeAccountProfile()
     @Published private(set) var claudeAccountIdentity: ClaudeAccountProfile.Identity?
+    /// Who is signed in to the usual Codex home, when its sign-in can be read.
+    @Published private(set) var codexAccountIdentity: CodexIdentity?
+    @Published private(set) var antigravityAccountChecking = false
+    @Published private(set) var antigravityAccountFailure: AgentAntigravityServer.Failure?
+    @Published private(set) var kiroAccountFailure: AgentKiroServer.Failure?
     /// The day of the price list in use.
     @Published private(set) var pricesUpdated: Date?
     let events = PassthroughSubject<AgentUsageEvent, Never>()
@@ -76,8 +82,15 @@ final class AgentUsageService: ObservableObject {
     /// Checks in a row that Claude Code did not answer, counted again from
     /// zero once the Mac is back online.
     private var claudeAccountUnreachable = 0
+    private let antigravityAccountQueue = DispatchQueue(label: "com.vorssaint.antigravity-limits", qos: .utility)
+    private var antigravityAccountRequest: AgentAntigravityServer.Request?
+    private var antigravityAccountAttempted = Date.distantPast
+    private var antigravityAccountUnreachable = 0
     /// Whether the Mac has a network, as the reading queue last heard.
     private var online = true
+    private let kiroAccountQueue = DispatchQueue(label: "com.vorssaint.kiro-limits", qos: .utility)
+    private var kiroAccountRequest: AgentKiroServer.Request?
+    private var kiroAccountAttempted = Date.distantPast
     /// The AI page is on the island, which asks Claude Code more often.
     private var pageVisible = false
 
@@ -102,11 +115,20 @@ final class AgentUsageService: ObservableObject {
     /// The organization Claude Code signs in to, when its profile says.
     private var claudeOrganization: String?
     private var claudeIdentity: ClaudeAccountProfile.Identity?
+    private var codexIdentity: CodexIdentity?
+    private var codexAuthModified: Date?
+    private var splitCache: (key: SplitKey, value: [AgentProvider: AgentAccountSplit])?
     private var readerClaudeProfile = ClaudeAccountProfile()
     private var claudeProfileModified: Date?
     private var claudeAppModified: Date?
     private var claudeAppSamples: [AgentClaudeAppUsage.Sample] = []
     private var claudeAccountLimits: AgentLimits?
+    /// When the signed-in Claude account last changed. Readings older than this belong to
+    /// the account before it: the status line and the desktop app's history carry no account.
+    private var claudeIdentityChangedAt = Date.distantPast
+    private var antigravityAccountLimits: AgentLimits?
+    private var kiroAccountLimits: AgentLimits?
+    private var kiroPlan: AgentPlan?
     private var shippedPrices: AgentPriceList?
     private var previousLimits: [AgentProvider: AgentLimits] = [:]
     /// Warned windows, each waiting for its renewal.
@@ -123,6 +145,8 @@ final class AgentUsageService: ObservableObject {
 
     func syncWithPreferences() {
         CodexProfileLimitsService.shared.synchronize()
+        ClaudeExtraAccountsService.shared.synchronize()
+        AgentAccountMemory.shared.synchronize()
         guard NotchAgentSupport.isEnabled() else { stop(); return }
         let wanted = NotchAgentSupport.providers()
         let profile = ClaudeAccountProfile.selected()
@@ -147,6 +171,8 @@ final class AgentUsageService: ObservableObject {
         }
         syncPrices()
         refreshClaudeLimits()
+        refreshAntigravityLimits()
+        refreshKiroLimits()
     }
 
     /// Stops reading while the island is away, as with the display asleep or
@@ -154,12 +180,18 @@ final class AgentUsageService: ObservableObject {
     /// way back costs far more than the pause saves.
     func pause() {
         CodexProfileLimitsService.shared.pause()
+        ClaudeExtraAccountsService.shared.pause()
         // A page torn down with the island never reports leaving, so the
         // minute cadence would outlive it.
         pageVisible = false
+        // Keep Awake follows the AI agents from here while the display is
+        // asleep or the Mac is locked, which is when it matters most.
+        guard !KeepAwakeAgentWork.isWatched() else { return }
         guard running, !paused else { return }
         paused = true
         cancelClaudeLimits()
+        cancelAntigravityLimits()
+        cancelKiroLimits()
         timer?.invalidate()
         timer = nil
         queue.async { [self] in
@@ -185,7 +217,10 @@ final class AgentUsageService: ObservableObject {
     }
 
     func stop(keepingProgress keeps: Bool = true, pausingAccounts: Bool = true) {
-        if pausingAccounts { CodexProfileLimitsService.shared.pause() }
+        if pausingAccounts {
+            CodexProfileLimitsService.shared.pause()
+            ClaudeExtraAccountsService.shared.pause()
+        }
         pageVisible = false
         // A first read still going stops at its next chunk, so the wait
         // below is short.
@@ -194,10 +229,17 @@ final class AgentUsageService: ObservableObject {
         guard running else { return }
         running = false
         cancelClaudeLimits()
+        cancelAntigravityLimits()
         claudeAccountAttempted = .distantPast
         claudeAccountFailure = nil
         claudeAccountUnreachable = 0
+        antigravityAccountAttempted = .distantPast
+        antigravityAccountFailure = nil
+        antigravityAccountUnreachable = 0
         online = true
+        cancelKiroLimits()
+        kiroAccountAttempted = .distantPast
+        kiroAccountFailure = nil
         paused = false
         session += 1
         timer?.invalidate()
@@ -208,6 +250,7 @@ final class AgentUsageService: ObservableObject {
         snapshot = AgentUsageSnapshot()
         claudeAppChecked = nil
         claudeAccountIdentity = nil
+        codexAccountIdentity = nil
         queue.async { [self] in
             readerSession = -1
             readerCancellation = nil
@@ -228,10 +271,15 @@ final class AgentUsageService: ObservableObject {
             claudePlan = nil
             claudeOrganization = nil
             claudeIdentity = nil
+            codexIdentity = nil
+            codexAuthModified = nil
             claudeProfileModified = nil
             claudeAppModified = nil
             claudeAppSamples = []
             claudeAccountLimits = nil
+            antigravityAccountLimits = nil
+            kiroAccountLimits = nil
+            kiroPlan = nil
             savedMark = nil
             lastSave = .distantPast
         }
@@ -255,10 +303,15 @@ final class AgentUsageService: ObservableObject {
         if !preview { pageVisible = true }
         guard running else { return }
         refreshClaudeLimits(pageShows: true)
+        refreshAntigravityLimits(pageShows: true)
+        refreshClaudeLimits()
+        refreshKiroLimits()
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             readClaudePlan()
+            readCodexIdentity()
             readClaudeApp(now: Date())
+            readAntigravityLimits(now: Date())
             checkLimits()
             publish()
         }
@@ -325,7 +378,14 @@ final class AgentUsageService: ObservableObject {
             closeEndedTurns(roots, atLaunch: true)
             // The account Claude Code uses picks the Claude app's readings.
             readClaudePlan()
+            readCodexIdentity()
             readClaudeApp(now: now)
+            // The last launch's reading stands until Kiro answers again; one
+            // that answered while the logs were read is newer.
+            if let saved = store.limits[.kiro], (kiroAccountLimits?.observedAt ?? .distantPast) < saved.observedAt {
+                kiroAccountLimits = saved
+            }
+            readKiroAccount(now: now)
             store.reportsTransitions = true
             previousLimits = store.limits
             // A budget already passed before launch is history, not news.
@@ -541,7 +601,8 @@ final class AgentUsageService: ObservableObject {
     /// True when the log had entries to apply, or was gone and took a
     /// working turn with it.
     @discardableResult
-    private func read(_ changedPath: String, provider: AgentProvider, cursorRoot: URL? = nil) -> Bool {
+    private func read(_ changedPath: String, provider: AgentProvider, cursorRoot: URL? = nil,
+                      startedBy children: Set<String> = []) -> Bool {
         guard let cancellation = readerCancellation, !cancellation.isCancelled else { return false }
         if provider == .cursor {
             guard let root = cursorRoot ?? watchedRoots.first(where: { $0.provider == .cursor })?.url,
@@ -561,9 +622,40 @@ final class AgentUsageService: ObservableObject {
         }
         let cursor = cursors[path] ?? AgentLogCursor(path: path, provider: provider)
         cursors[path] = cursor
-        let now = Date()
         var changed = false
+        // A subagent or swarm worker has no model line: it runs on the model
+        // its launch names, or on the one the conversation that started it ran
+        // on then, which that conversation's log says once it is read.
+        var launched: (model: String, date: Date)?
+        if provider == .antigravity, !children.contains(path),
+           let launch = AgentAntigravityLaunch.launch(forTranscript: path) {
+            switch launch.model {
+            case .named(let model):
+                launched = (model, launch.date)
+            case .inherited:
+                if let parent = AgentLogCursor.antigravityParent(of: path, root: launch.parent) {
+                    if read(parent, provider: provider, startedBy: children.union([path])) { changed = true }
+                    launched = cursors[parent]?.state.antigravityModel(at: launch.date).map { ($0, launch.date) }
+                }
+            case nil:
+                break
+            }
+        }
+        // agy 1.5 keeps the workspace in its own index, not in the transcript.
+        // Both are given as a line arrives, not before the read: a log read
+        // from its start begins with an empty state.
+        var seeded = provider != .antigravity
+        let now = Date()
         let consume: (Data) -> Void = { [self] line in
+            if !seeded {
+                seeded = true
+                if cursor.state.project.isEmpty, let project = AgentAntigravityIndex.project(forTranscript: path) {
+                    cursor.state.project = project
+                }
+                if cursor.state.model.isEmpty, let launched {
+                    cursor.state.adoptAntigravityModel(launched.model, at: launched.date)
+                }
+            }
             // Apply in log order while the chunk is alive instead of retaining
             // every parsed entry until a potentially multi-gigabyte file ends.
             let entries = provider.reader.parse(line, state: &cursor.state, now: now)
@@ -574,6 +666,7 @@ final class AgentUsageService: ObservableObject {
             let tracksTurns = isSubagent ? false : cursor.tracksTurns
             let parent = isSubagent ? "\(path)#\(cursor.state.parentSession)"
                 : cursor.parent ?? cursor.codexParent(among: cursors)
+                    ?? cursor.geminiParent(among: cursors)
             let finished = store.apply(entries, file: turnFile, provider: provider, tracksTurns: tracksTurns,
                                        parent: parent, modified: cursor.modified, now: now)
             finished.forEach(report)
@@ -647,6 +740,8 @@ final class AgentUsageService: ObservableObject {
         guard running else { return }
         syncPrices()
         refreshClaudeLimits()
+        refreshAntigravityLimits()
+        refreshKiroLimits()
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             let now = Date()
@@ -672,7 +767,10 @@ final class AgentUsageService: ObservableObject {
                 lastRootCheck = now
             }
             readClaudePlan()
+            readCodexIdentity()
             readClaudeApp(now: now)
+            readAntigravityLimits(now: now)
+            readKiroAccount(now: now)
             checkLimits()
             reportRenewals(now: now)
             if now.timeIntervalSince(lastSave) >= Self.saveInterval { saveProgress(now: now) }
@@ -692,14 +790,25 @@ final class AgentUsageService: ObservableObject {
         let claudePlan: AgentPlan?
         let claudeOrganization: String?
         let claudeIdentity: ClaudeAccountProfile.Identity?
+        let codexIdentity: CodexIdentity?
         let claudeApp: [AgentClaudeAppUsage.Sample]
+        let kiroPlan: AgentPlan?
+        let claudeCommandWaiting: Bool
     }
 
     /// Runs on `queue`.
     private var inputs: Inputs {
         Inputs(records: store.records.count, turns: store.turns, limits: store.limits, codexPlan: store.codexPlan,
                claudePlan: claudePlan, claudeOrganization: claudeOrganization, claudeIdentity: claudeIdentity,
-               claudeApp: claudeAppSamples)
+               codexIdentity: codexIdentity,
+               claudeApp: claudeAppSamples, kiroPlan: kiroPlan, claudeCommandWaiting: claudeWaitsOnCommand)
+    }
+
+    /// A quiet Claude turn still waits on a shell command of its own. Runs
+    /// on `queue`.
+    private var claudeWaitsOnCommand: Bool {
+        let commands = runningCommands
+        return store.waiting.contains { $0.value.provider == .claude && commands.contains($0.key) }
     }
 
     /// Runs on `queue` and hands the finished snapshot to the main thread.
@@ -708,12 +817,15 @@ final class AgentUsageService: ObservableObject {
         guard session >= 0 else { return }
         var plans: [AgentProvider: AgentPlan] = [:]
         if let claudePlan { plans[.claude] = claudePlan }
+        if let kiroPlan { plans[.kiro] = kiroPlan }
         if let codex = AgentPlans.codex(planType: store.codexPlan) { plans[.codex] = codex }
         let hasCursor = watchedRoots.contains { $0.provider == .cursor }
         let transcripts = hasCursor ? cursors.values.filter { $0.provider == .cursor } : []
-        let next = store.snapshot(plans: plans, providers: enabled, now: Date(), cursorProjectsFound: hasCursor,
+        var next = store.snapshot(plans: plans, providers: enabled, now: Date(), cursorProjectsFound: hasCursor,
                                   cursorActivity: transcripts.map { $0.transcriptActivity(in: store) },
                                   cursorLastActivity: transcripts.compactMap(\.state.cursorLastActivity).max())
+        next.claudeCommandWaiting = enabled.contains(.claude) && claudeWaitsOnCommand
+        next.accountSplits = accountSplits(for: next)
         published = next
         checkBudget(next)
         let checked = enabled.contains(.claude) ? claudeAppSamples.last(where: {
@@ -722,13 +834,47 @@ final class AgentUsageService: ObservableObject {
         let listed = AgentPricing.list.updated
         let prices = listed == AgentPriceList.empty.updated ? nil : listed
         let identity = claudeIdentity
+        let codexLogin = codexIdentity
         DispatchQueue.main.async { [weak self] in
             guard let self, self.running, self.session == session else { return }
             if self.claudeAppChecked != checked { self.claudeAppChecked = checked }
             if self.claudeAccountIdentity != identity { self.claudeAccountIdentity = identity }
+            if self.codexAccountIdentity != codexLogin { self.codexAccountIdentity = codexLogin }
             if self.pricesUpdated != prices { self.pricesUpdated = prices }
             if self.snapshot != next { self.snapshot = next }
         }
+    }
+
+    /// Splits an agent's use by login once it has had two. Runs on `queue`; a
+    /// split is reused until the records, the logins or the days change.
+    private func accountSplits(for snapshot: AgentUsageSnapshot) -> [AgentProvider: AgentAccountSplit] {
+        let periods = AgentAccountMemory.shared.periods()
+        let providers = Set(periods.map(\.provider)).filter { provider in
+            Set(periods.filter { $0.provider == provider }.map(\.account)).count > 1 && enabled.contains(provider)
+        }
+        guard !providers.isEmpty else { splitCache = nil; return [:] }
+        let key = SplitKey(records: store.records.count, last: store.records.last?.date, periods: periods,
+                           firstDay: snapshot.days.first?.start, hours: snapshot.hours.first?.start)
+        if let splitCache, splitCache.key == key { return splitCache.value }
+        var ledger = AgentAccountLedger()
+        ledger.periods = periods
+        var result: [AgentProvider: AgentAccountSplit] = [:]
+        for provider in providers {
+            if let split = AgentAccountSplit.build(provider: provider, records: store.records, ledger: ledger,
+                                                   days: snapshot.days, hours: snapshot.hours) {
+                result[provider] = split
+            }
+        }
+        splitCache = (key, result)
+        return result
+    }
+
+    private struct SplitKey: Equatable {
+        let records: Int
+        let last: Date?
+        let periods: [AgentAccountPeriod]
+        let firstDay: Date?
+        let hours: Date?
     }
 
     // MARK: Alerts
@@ -766,9 +912,11 @@ final class AgentUsageService: ObservableObject {
         // news now rather than at the renewal it replaced or, as a Claude
         // week keeps its renewal, at that one.
         for (id, entry) in warned {
+            // Every notice reads the one merged reading the cards show, so two sources
+            // that differ a little can never read as a renewal.
             guard let reading = store.limits[entry.provider],
                   let window = reading.windows.first(where: { $0.id == id }), window.usedPercent < threshold,
-                  AgentLimitSupport.renewed(entry.window, to: window, observedAt: reading.observedAt) else { continue }
+                  AgentLimitSupport.bankedReset(entry.window, to: window, observedAt: reading.observedAt) else { continue }
             warned[id] = nil
             report(.limitReset(provider: entry.provider, window: window))
         }
@@ -779,6 +927,15 @@ final class AgentUsageService: ObservableObject {
     private func reportRenewals(now: Date) {
         for (id, entry) in warned {
             guard let resets = entry.window.resetsAt, resets <= now else { continue }
+            // The merged reading has the last word once it was taken after the renewal time. A window it still shows running, with
+            // use that has not fallen, has not renewed: the warning's renewal time came
+            // from another reading of it, so the window is followed on from the one shown.
+            if let reading = store.limits[entry.provider], reading.observedAt >= resets,
+               let current = reading.windows.first(where: { $0.id == id }),
+               !AgentLimitSupport.renewalIsReal(entry.window, current: current, now: now) {
+                if current.resetsAt.map({ $0 > now }) == true { warned[id] = (entry.provider, current) }
+                continue
+            }
             warned[id] = nil
             report(.limitReset(provider: entry.provider, window: entry.window))
         }
@@ -805,10 +962,23 @@ final class AgentUsageService: ObservableObject {
         claudeProfileModified = modified
         let reading = readerClaudeProfile.read(home: home)
         if reading.identity != claudeIdentity {
+            // The account leaving keeps its last reading beside the new one.
+            if let leaving = claudeIdentity, let key = leaving.account ?? leaving.email {
+                AgentAccountMemory.shared.remember(provider: .claude, id: key, label: leaving.email ?? key,
+                                                   plan: claudePlan?.name, limits: store.limits[.claude])
+            }
             claudeAccountLimits = nil
+            claudeIdentityChangedAt = Date()
             store.clearLimits(.claude)
             previousLimits[.claude] = nil
             warned = warned.filter { $0.value.provider != .claude }
+            // Ask the new account now, not after the wait the old one had earned.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.running else { return }
+                self.claudeAccountAttempted = .distantPast
+                self.claudeAccountFailure = nil
+                self.refreshClaudeLimits(pageShows: true)
+            }
         }
         guard let identity = reading.identity else {
             claudePlan = nil
@@ -819,8 +989,41 @@ final class AgentUsageService: ObservableObject {
             return
         }
         claudeIdentity = identity
+        if let key = identity.account ?? identity.email {
+            AgentAccountMemory.shared.began(provider: .claude, account: key, label: identity.email ?? key)
+        }
         claudeOrganization = identity.organization
         claudePlan = reading.plan
+    }
+
+    /// Who is signed in to the usual Codex home. When the login changes, the one
+    /// leaving keeps its last limits beside the new one, as Claude's does, and the
+    /// agent's use is told apart by login from here on. Runs on `queue`.
+    private func readCodexIdentity() {
+        guard enabled.contains(.codex) else { return }
+        let url = CodexIdentity.authURL()
+        let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        guard modified != codexAuthModified else { return }
+        codexAuthModified = modified
+        let next = CodexIdentity.read(at: url)
+        if next != codexIdentity {
+            if let leaving = codexIdentity, let key = leaving.key, next?.key != key {
+                AgentAccountMemory.shared.remember(provider: .codex, id: key, label: leaving.email ?? key,
+                                                   plan: AgentPlans.codex(planType: store.codexPlan)?.name,
+                                                   limits: store.limits[.codex])
+            }
+            // Limits are read from Codex's own session files, so the last login's reading
+            // must not stand for the new one.
+            if codexIdentity != nil, next?.key != codexIdentity?.key {
+                store.clearLimits(.codex)
+                previousLimits[.codex] = nil
+                warned = warned.filter { $0.value.provider != .codex }
+            }
+            codexIdentity = next
+        }
+        if let key = next?.key {
+            AgentAccountMemory.shared.began(provider: .codex, account: key, label: next?.email ?? key)
+        }
     }
 
     /// Reads the limits the Claude app saved when the file changes, and
@@ -864,8 +1067,21 @@ final class AgentUsageService: ObservableObject {
         // the latest the session can end, so trading places with the exact
         // one at each save the app makes would read as a new window and warn
         // again; newer wins once the account reading is old.
+        // Readings from before the account changed belong to another account.
+        let changed = claudeIdentityChangedAt
         let recent = account.flatMap { now.timeIntervalSince($0.observedAt) < AgentClaudeAppUsage.freshness ? $0 : nil }
-        if let latest = recent ?? [desktop, account].compactMap({ $0 }).max(by: { $0.observedAt < $1.observedAt }) {
+        // Claude Code reports the plan's allowances to its own status line with
+        // every refresh: the account's own numbers, a minute old at most while
+        // a session is open.
+        let live = ClaudeStatus.latest(now: now, profile: readerClaudeProfile).flatMap { $0.limits(now: now) }
+            .flatMap { now.timeIntervalSince($0.observedAt) < AgentClaudeAppUsage.freshness && $0.observedAt >= changed ? $0 : nil }
+        let desktopNow = desktop.flatMap { $0.observedAt >= changed ? $0 : nil }
+        // While the account's own check is recent it holds its place against the app's
+        // save, which would otherwise trade places with it and repeat a warning. The status
+        // line used to outrank it for half an hour, which kept an old figure on screen after
+        // the account had answered; now the newer of the two wins.
+        let pool = recent != nil ? [live, recent] : [live, desktopNow, account]
+        if let latest = pool.compactMap({ $0 }).max(by: { $0.observedAt < $1.observedAt }) {
             store.setLimits(latest)
         } else {
             store.clearLimits(.claude)
@@ -928,8 +1144,13 @@ final class AgentUsageService: ObservableObject {
     private func claudeLimitsDue(at now: Date, pageShows: Bool) -> Bool {
         guard running, !paused, online, providers.contains(.claude), claudeAccountRequest == nil,
               NotchAgentSupport.limitsInUse(pageShown: pageVisible || pageShows) else { return false }
+        // An agent working with the closed island reading its limit is on screen as much as
+        // the page is, so it follows the page's pace rather than the background one.
+        let stripShowsLimit = (NotchAgentSupport.showsLiveActivity() && NotchAgentSupport.readout() == .limit
+            && !snapshot.live.isEmpty) || NotchSupport.idleContent() == .agents
         return now.timeIntervalSince(claudeAccountAttempted) >= AgentClaudeServer.interval(
-            after: claudeAccountFailure, repeated: claudeAccountUnreachable, pageVisible: pageVisible)
+            after: claudeAccountFailure, repeated: claudeAccountUnreachable,
+            pageVisible: pageVisible || stripShowsLimit)
     }
 
     /// Main thread.
@@ -944,6 +1165,145 @@ final class AgentUsageService: ObservableObject {
         guard online != self.online else { return }
         self.online = online
         if online { claudeAccountUnreachable = 0 }
+        if online { antigravityAccountUnreachable = 0 }
+    }
+
+    /// Expires Antigravity account windows at `now`. Runs on `queue`.
+    private func readAntigravityLimits(now: Date) {
+        guard enabled.contains(.antigravity) else {
+            store.clearLimits(.antigravity)
+            antigravityAccountLimits = nil
+            return
+        }
+        if let reading = AgentAntigravityServer.current(antigravityAccountLimits, now: now) {
+            store.setLimits(reading)
+        } else {
+            store.clearLimits(.antigravity)
+        }
+    }
+
+    // Main thread. Every minute only while the page shows; failures back off.
+    func refreshAntigravityLimits(now: Date = Date(), pageShows: Bool = false) {
+        guard antigravityLimitsDue(at: now, pageShows: pageShows) else { return }
+        antigravityAccountAttempted = now
+        antigravityAccountChecking = true
+        let request = AgentAntigravityServer.Request()
+        antigravityAccountRequest = request
+        let session = self.session
+        let home = self.home
+        antigravityAccountQueue.async { [weak self] in
+            let result: Result<AgentAntigravityServer.Summary, AgentAntigravityServer.Failure>
+            if let executable = AgentAntigravityServer.executable(
+                home: home, searchPath: ProcessInfo.processInfo.environment["PATH"]
+            ) {
+                var environment = AgentCodexServer.environment(for: executable, searchPath: nil)
+                environment["PATH"] = AgentClaudeServer.searchPath(after: environment["PATH"] ?? "", home: home)
+                result = request.run(executable, home: home, environment: environment)
+            } else {
+                result = .failure(.missing)
+            }
+            DispatchQueue.main.async {
+                guard let self, self.running, !self.paused, self.session == session,
+                      self.antigravityAccountRequest === request else { return }
+                self.antigravityAccountRequest = nil
+                self.antigravityAccountChecking = false
+                switch result {
+                case .failure(let failure):
+                    self.noteAntigravityCheck(failure)
+                case .success(let summary):
+                    self.noteAntigravityCheck(nil)
+                    self.queue.async {
+                        guard self.readerSession == session, self.enabled.contains(.antigravity) else { return }
+                        self.antigravityAccountLimits = summary.limits
+                        self.readAntigravityLimits(now: Date())
+                        self.checkLimits()
+                        self.schedulePublish()
+                    }
+                }
+            }
+        }
+    }
+
+    /// The month's credits as Kiro last answered, until the month renews.
+    /// Runs on `queue`.
+    private func readKiroAccount(now: Date) {
+        guard enabled.contains(.kiro), let current = AgentKiroServer.current(kiroAccountLimits, now: now) else {
+            store.clearLimits(.kiro)
+            if !enabled.contains(.kiro) { kiroAccountLimits = nil; kiroPlan = nil }
+            return
+        }
+        store.setLimits(current)
+    }
+
+    // Main thread. Same rhythm as Claude's check: every minute while the
+    // page shows, every five otherwise, and backing off after a failure.
+    func refreshKiroLimits(now: Date = Date()) {
+        guard running, !paused, providers.contains(.kiro), kiroAccountRequest == nil else { return }
+        let interval = AgentKiroServer.interval(after: kiroAccountFailure, pageVisible: pageVisible)
+        guard now.timeIntervalSince(kiroAccountAttempted) >= interval else { return }
+        kiroAccountAttempted = now
+        let request = AgentKiroServer.Request()
+        kiroAccountRequest = request
+        let session = self.session
+        let home = self.home
+        kiroAccountQueue.async { [weak self] in
+            let result: Result<AgentKiroServer.Summary, AgentKiroServer.Failure>
+            if let executable = AgentKiroServer.executable(home: home, searchPath: ProcessInfo.processInfo.environment["PATH"]) {
+                result = request.run(executable, environment: AgentCodexServer.environment(for: executable, searchPath: nil))
+            } else { result = .failure(.missing) }
+            DispatchQueue.main.async {
+                guard let self, self.running, !self.paused, self.session == session,
+                      self.kiroAccountRequest === request else { return }
+                self.kiroAccountRequest = nil
+                switch result {
+                case .failure(let failure): self.kiroAccountFailure = failure
+                case .success(let summary):
+                    self.kiroAccountFailure = nil
+                    self.queue.async {
+                        guard self.readerSession == session, self.enabled.contains(.kiro) else { return }
+                        self.kiroAccountLimits = summary.limits
+                        self.kiroPlan = summary.plan
+                        if let charge = AgentKiroServer.overage(summary.limits, recorded: self.store.records) {
+                            self.store.apply([charge], file: AgentKiroServer.accountSource, provider: .kiro,
+                                             tracksTurns: false, modified: summary.limits.observedAt)
+                        }
+                        self.readKiroAccount(now: Date())
+                        self.checkLimits()
+                        self.schedulePublish()
+                    }
+                }
+            }
+        }
+    }
+
+    private func cancelAntigravityLimits() {
+        guard let request = antigravityAccountRequest else { return }
+        request.cancel()
+        antigravityAccountRequest = nil
+        antigravityAccountChecking = false
+        antigravityAccountAttempted = .distantPast
+    }
+
+    /// Main thread.
+    private func antigravityLimitsDue(at now: Date, pageShows: Bool) -> Bool {
+        let shown = pageVisible || pageShows
+        guard running, !paused, online, providers.contains(.antigravity), antigravityAccountRequest == nil,
+              NotchAgentSupport.limitsInUse(pageShown: shown) else { return false }
+        return now.timeIntervalSince(antigravityAccountAttempted) >= AgentAntigravityServer.interval(
+            after: antigravityAccountFailure, repeated: antigravityAccountUnreachable, pageVisible: pageVisible)
+    }
+
+    /// Main thread.
+    private func noteAntigravityCheck(_ failure: AgentAntigravityServer.Failure?) {
+        antigravityAccountFailure = failure
+        antigravityAccountUnreachable = failure == .unreachable ? antigravityAccountUnreachable + 1 : 0
+    }
+
+    private func cancelKiroLimits() {
+        guard let request = kiroAccountRequest else { return }
+        request.cancel()
+        kiroAccountRequest = nil
+        kiroAccountAttempted = .distantPast
     }
 
     // MARK: Prices

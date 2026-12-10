@@ -74,6 +74,7 @@ enum SettingsBackupSupport {
     /// Preferences stored without a registered default (absence means "use
     /// the built-in behavior"), still part of how the user set the app up.
     static let unregisteredPreferenceKeys: Set<String> = [
+        DefaultsKey.batteryCareConfiguration,
         DefaultsKey.autoQuitEnabled,
         DefaultsKey.shelfEnabled,
         DefaultsKey.finderCutPasteEnabled,
@@ -129,12 +130,19 @@ enum SettingsBackupSupport {
     /// out by construction (they are not preference keys), listed here only
     /// when they would otherwise slip in through the registered set.
     static let machineStateKeys: Set<String> = [
+        DefaultsKey.dictationModel,
+        DefaultsKey.dictationMicrophone,
+        DefaultsKey.dictationVocabulary,
+        DefaultsKey.dictationReplacements,
         DefaultsKey.displaysSwitchedOff,
         DefaultsKey.displaysSwitchedOffFingerprints,
         // Agent profiles are folders on this Mac whose sign-in the cards use,
         // never settings to bring to another one.
         DefaultsKey.notchAgentsCodexProfiles,
         DefaultsKey.notchAgentsClaudeProfile,
+        DefaultsKey.notchAgentsClaudeExtraProfiles,
+        DefaultsKey.notchAgentsClaudeFindAccounts,
+        DefaultsKey.notchAgentsClaudeHiddenProfiles,
         DefaultsKey.dockPreviewRestoreAutohide,
         // The Space arrangement setting to put back, and a Dock restart still
         // owed, belong to this Mac's Dock.
@@ -214,6 +222,7 @@ enum SettingsBackupSupport {
         // Whether the audio system let a recording hear the Mac's sound is a
         // grant this Mac gave, not a setting.
         DefaultsKey.recorderSystemAudioTapVerified,
+        DefaultsKey.batteryCareEnabled,
         DefaultsKey.fanControlRecoveryNeeded,
         DefaultsKey.fanControlUnregisterPending,
         DefaultsKey.fanControlInterruptedStop,
@@ -271,7 +280,14 @@ enum SettingsBackupSupport {
               let settings = payload[settingsKey] as? [String: Any]
         else { return nil }
         let allowed = exportKeys()
-        let filtered = settings.filter { allowed.contains($0.key) && valueLooksRight($0.key, $0.value) }
+        var filtered = settings.filter { allowed.contains($0.key) && valueLooksRight($0.key, $0.value) }
+        // A backup predating pages replaces the flat selection, rather than
+        // silently keeping the pages already configured on this Mac.
+        if filtered[DefaultsKey.notchHomeAssistantFavorites] != nil,
+           filtered[DefaultsKey.notchHomeAssistantPages] == nil {
+            filtered[DefaultsKey.notchHomeAssistantPages] = [[String: Any]]()
+            filtered[DefaultsKey.notchHomeAssistantActivePage] = ""
+        }
         return portableNotchDisplay(portableThumbnailPauseLists(portableWindowLayoutIgnoredApps(
             portableMouseExceptions(portableMediaSettings(filtered)))))
     }
@@ -365,6 +381,10 @@ enum SettingsBackupSupport {
             case DefaultsKey.textSnippets:
                 guard let data = value as? Data else { return false }
                 return (try? JSONDecoder().decode([TextSnippet].self, from: data)) != nil
+            case DefaultsKey.batteryCareConfiguration:
+                guard let data = value as? Data,
+                      let configuration = try? JSONDecoder().decode(BatteryConfiguration.self, from: data) else { return false }
+                return configuration.valid && !configuration.enabled
             case DefaultsKey.recorderEditorPresets:
                 guard let data = value as? Data else { return false }
                 return data.isEmpty || (try? JSONDecoder().decode([RecorderEditPreset].self, from: data)) != nil
@@ -604,6 +624,10 @@ enum SettingsBackupSupport {
     /// code that trusts its own settings.
     static func valueLooksRight(_ key: String, _ value: Any) -> Bool {
         switch key {
+        case DefaultsKey.notchHomeAssistantPages:
+            return value is [[String: Any]]
+        case DefaultsKey.notchHomeAssistantSensors:
+            return value is [String: [String]]
         case DefaultsKey.notchQuickAccessSide, DefaultsKey.notchQuickAccessSecond, DefaultsKey.notchQuickAccessThird:
             return value is String
         default: break

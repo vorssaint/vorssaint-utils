@@ -32,6 +32,10 @@ enum DefaultsKey {
     static let keepAwakePowerDisconnectDelay = "keepAwakePowerDisconnectDelaySeconds"
     static let keepAwakeRunningApps = "keepAwakeRunningApps"
     static let keepAwakeRunningAppBundleIDs = "keepAwakeRunningAppBundleIDs"
+    // AI agents as an automation condition, and the minutes it keeps
+    // holding after the agents go quiet.
+    static let keepAwakeAgentsWorking = "keepAwakeAgentsWorking"
+    static let keepAwakeAgentsGrace = "keepAwakeAgentsGraceMinutes"
     // Match mode over the automation conditions: false is Any (one matching
     // condition starts a session), true is All (every enabled condition has
     // to match, and losing one ends the session). Issue #1587.
@@ -100,6 +104,7 @@ enum DefaultsKey {
     static let mouseButtonExceptions = "mouseButtonExceptions"
     static let middleClickExceptions = "middleClickExceptions"
     static let superKeyExceptions = "superKeyExceptions"
+    static let selectionBarExceptions = "selectionBarExceptions"
     static let switcherEnabled = "switcherEnabled"
     static let switcherTakeOverSystemShortcuts = "switcherTakeOverSystemShortcuts"
     // Machine state, never exported: the system shortcuts this process owns,
@@ -148,8 +153,18 @@ enum DefaultsKey {
     static let spacesOrderEnabled = "spacesOrderEnabled" // keeps macOS from rearranging Spaces by recent use (Dock mru-spaces)
     static let spacesOrderRestore = "spacesOrderRestore" // local recovery; never backed up: "absent" or "on", the mru-spaces state to put back, or "off" when there was nothing to put back
     static let spacesOrderRestartPending = "spacesOrderRestartPending" // local recovery; never backed up: "<Dock pid> <fixed|rearranging> <absent|on|off>…", the Dock process that owes the restart reading a written mru-spaces, what it runs and the values written under it
+    static let selectionBarEnabled = "selectionBarEnabled"  // a small bar of actions appears next to text selected with the mouse
+    static let selectionBarActions = "selectionBarActions"  // ids of the tools kept on the selection bar
+    static let selectionBarDoubleClickEnabled = "selectionBarDoubleClickEnabled"  // a double or triple click also opens the bar
     static let middleClickEnabled = "middleClickEnabled"  // three-finger PHYSICAL click on the trackpad acts as a middle click
     static let middleClickTapFingers = "middleClickTapFingers"  // 0 = off (default); 3 or 4 = a light tap with that many fingers also middle-clicks (issue #161)
+    static let trackpadEdgeSlidersEnabled = "trackpadEdgeSlidersEnabled"  // one finger sliding along the left or right trackpad edge changes brightness or volume (issue #3700)
+    static let trackpadEdgeSlidersLeft = "trackpadEdgeSlidersLeft"  // what the left edge adjusts: "brightness" (default), "volume" or "off"
+    static let trackpadEdgeSlidersRight = "trackpadEdgeSlidersRight"  // what the right edge adjusts: "volume" (default), "brightness" or "off"
+    static let trackpadEdgeSlidersWidth = "trackpadEdgeSlidersWidth"  // percent of the pad's width, from each side, that counts as the edge
+    static let trackpadEdgeSlidersSensitivity = "trackpadEdgeSlidersSensitivity"  // percent: 200 covers the whole range in half the travel
+    static let trackpadEdgeSlidersHaptics = "trackpadEdgeSlidersHaptics"  // a light tick as the slide passes each step of the system keys
+    static let trackpadEdgeSlidersReversed = "trackpadEdgeSlidersReversed"  // slide down to raise the level instead of up
     static let previewSize = "previewSize"                // dock preview thumbnail size (once shared with the app switcher)
     static let switcherPreviewSize = "switcherPreviewSize" // app switcher thumbnail size
     static let autoCheckUpdates = "autoCheckUpdates"
@@ -288,6 +303,7 @@ enum DefaultsKey {
     // Set only while Vorssaint owes a Bluetooth restore, so a Mac shut down
     // while asleep still gets it back on the next launch.
     static let bluetoothSleepRestorePending = "bluetoothSleepRestorePending"
+    static let bluetoothMenuEnabled = "bluetoothMenuEnabled"
     static let musicBlockEnabled = "musicBlockEnabled"
     static let musicBlockReplacementPath = "musicBlockReplacementPath"  // app bundle path ("" = none)
     static let musicBlockPlayReplacement = "musicBlockPlayReplacement" // play after Play/Pause opens the replacement
@@ -444,9 +460,12 @@ enum DefaultsKey {
     static let menuBarUsageBarHighThreshold = "menuBarUsageBarHighThreshold" // percent
     static let menuBarHideIconWithMetrics = "menuBarHideIconWithMetrics" // glyph hides while metrics render in the main item
     static let menuBarIconSymbol = "menuBarIconSymbol" // system symbol name drawn instead of the glyph; empty keeps the glyph
+    static let menuBarIconAnimation = "menuBarIconAnimation" // MenuBarIconAnimation.rawValue; empty uses the static icon
     static let menuBarMetricOrder = "menuBarMetricOrder" // comma-separated MenuBarMetric raw values
     static let menuBarCombineTemperatures = "menuBarCombineTemperatures" // usage/charge + temperature in one block when possible
     static let menuBarSeparateMetrics = "menuBarSeparateMetrics" // one status item per active metric
+    static let menuBarOrganizerEnabled = "menuBarOrganizerEnabled"
+    static let menuBarOrganizerSections = "menuBarOrganizerSections"
     static let menuBarNetworkUploadFirst = "menuBarNetworkUploadFirst" // network menu bar block shows upload above download
     static let menuBarLabelStyle = "menuBarLabelStyle"     // compact | classic
     static let menuBarMemoryStyle = "menuBarMemoryStyle"   // dot | percent | both
@@ -461,6 +480,8 @@ enum DefaultsKey {
     static let monitorShowPower = "monitorShowPower"
     static let monitorShowMixer = "monitorShowMixer"
     static let panelShowFanControl = "panelShowFanControl"
+    static let batteryCareEnabled = "batteryCareEnabled"
+    static let batteryCareConfiguration = "batteryCareConfiguration"
     static let fanControlMode = "fanControlMode"
     static let fanControlCoolingLevel = "fanControlCoolingLevel"
     static let fanControlCurves = "fanControlCurves"
@@ -500,6 +521,7 @@ enum DefaultsKey {
     static let monitorNetApps = "monitorNetApps"
     static let monitorNetTotals = "monitorNetTotals"
     static let monitorNetAddresses = "monitorNetAddresses"
+    static let monitorNetUsage = "monitorNetUsage"
     static let monitorNetTest = "monitorNetTest"
     static let networkSpeedUnit = "networkSpeedUnit" // bytes | bits, for every live network speed readout
     static let monitorDiskUsage = "monitorDiskUsage"
@@ -527,6 +549,32 @@ enum DefaultsKey {
     static let monitorAlertDiskFreePercent = "monitorAlertDiskFreePercent"
     static let monitorAlertBatteryPercent = "monitorAlertBatteryPercent"
     static let monitorAlertCooldownMinutes = "monitorAlertCooldownMinutes"
+    // Weather. Units are stored per quantity so one changed preference never
+    // resets the rest; location names and coordinates mirror the last choice.
+    static let weatherEnabled = "weatherEnabled"
+    static let weatherLocationMode = "weatherLocationMode" // manual | current
+    static let weatherLocationName = "weatherLocationName"
+    static let weatherLatitude = "weatherLatitude"
+    static let weatherLongitude = "weatherLongitude"
+    static let weatherTimezone = "weatherTimezone"
+    static let weatherTemperatureUnit = "weatherTemperatureUnit"   // celsius | fahrenheit
+    static let weatherWindUnit = "weatherWindUnit"                 // kph | mph | mps | kn
+    static let weatherPrecipitationUnit = "weatherPrecipitationUnit" // mm | in
+    static let weatherPressureUnit = "weatherPressureUnit"         // hPa | inHg
+    static let weatherDistanceUnit = "weatherDistanceUnit"         // km | mi
+    static let weatherMenuBarStyle = "weatherMenuBarStyle"         // symbolOnly | temperatureOnly | symbolTemperature | highLow | precipitationChance
+    static let weatherMenuBarShowsUnit = "weatherMenuBarShowsUnit"
+    static let weatherAlertsEnabled = "weatherAlertsEnabled"
+    static let weatherPanelHourly = "weatherPanelHourly"
+    static let weatherPanelGraphs = "weatherPanelGraphs"
+    static let weatherPanelRadar = "weatherPanelRadar"
+    static let weatherPanelDetails = "weatherPanelDetails"
+    static let weatherPanelDaily = "weatherPanelDaily"
+    static let weatherNotchHourly = "weatherNotchHourly"
+    static let weatherNotchGraphs = "weatherNotchGraphs"
+    static let weatherNotchDetails = "weatherNotchDetails"
+    static let menuBarWeather = "menuBarWeather"
+    static let panelShowWeather = "panelShowWeather"
     // Menu panel layout — the order the major sections appear in and which are
     // collapsed, both comma-joined section ids (see PanelSectionID). Absent keys
     // mean the canonical order and nothing collapsed, so no defaults registration.
@@ -535,6 +583,7 @@ enum DefaultsKey {
     static let panelControlOrder = "panelControlOrder"
     static let panelToggleOrder = "panelToggleOrder"
     static let panelSystemOrder = "panelSystemOrder"
+    static let panelWeatherOrder = "panelWeatherOrder"
     static let panelNetworkOrder = "panelNetworkOrder"
     static let panelDiskOrder = "panelDiskOrder"
     static let panelPowerOrder = "panelPowerOrder"
@@ -544,7 +593,18 @@ enum DefaultsKey {
     static let windowLayoutWindowGap = "windowLayoutWindowGap" // px between adjacent snapped windows
     static let windowLayoutScreenGap = "windowLayoutScreenGap" // px between a snapped window and the visible frame edge
     static let windowReserveStageManagerSpace = "windowReserveStageManagerSpace"
-    static let windowLayoutMarginPercent = "windowLayoutMarginPercent" // per-edge percentage for margin maximize
+    static let windowLayoutScreenGapTop = "windowLayoutScreenGapTop" // px override for the top edge, -1 follows the screen gap
+    static let windowLayoutScreenGapBottom = "windowLayoutScreenGapBottom"
+    static let windowLayoutScreenGapLeft = "windowLayoutScreenGapLeft"
+    static let windowLayoutScreenGapRight = "windowLayoutScreenGapRight"
+    static let windowLayoutNudgeStep = "windowLayoutNudgeStep" // points one nudge moves the active window
+    static let windowLayoutResizeStepPercent = "windowLayoutResizeStepPercent" // display-relative size change per shortcut press
+    static let windowLayoutMarginPercent = "windowLayoutMarginPercent" // percentage on every edge for margin maximize when the edges share one margin
+    static let windowLayoutMarginUniform = "windowLayoutMarginUniform" // margin maximize uses windowLayoutMarginPercent on every edge
+    static let windowLayoutMarginTopPercent = "windowLayoutMarginTopPercent" // margin maximize top edge percentage when not uniform
+    static let windowLayoutMarginBottomPercent = "windowLayoutMarginBottomPercent"
+    static let windowLayoutMarginLeftPercent = "windowLayoutMarginLeftPercent"
+    static let windowLayoutMarginRightPercent = "windowLayoutMarginRightPercent"
     static let windowLayoutSideRepeatCyclesThirds = "windowLayoutSideRepeatCyclesThirds" // repeated Left/Right cycles half, 2/3, 1/3 on the same display
     static let windowLayoutIgnoredApps = "windowLayoutIgnoredApps" // apps that temporarily disable window layout while focused
     static let panelCollapsedSections = "panelCollapsedSections"
@@ -778,6 +838,7 @@ enum DefaultsKey {
     static let screenshotCopyToClipboard = "screenshotCopyToClipboard"
     static let screenshotCopyImageOnly = "screenshotCopyImageOnly"
     static let screenshotAddToShelf = "screenshotAddToShelf"
+    static let screenshotAddToClipboardHistory = "screenshotAddToClipboardHistory"
     static let screenshotPreviewPosition = "screenshotPreviewPosition"
     static let screenshotPreviewTakesFocus = "screenshotPreviewTakesFocus"
     static let screenshotUploadShortcutEnabled = "screenshotUploadShortcutEnabled"
@@ -812,6 +873,7 @@ enum DefaultsKey {
     static let recorderSharingEnabled = "recorderSharingEnabled"
     static let panelUtilityScreenRecorder = "panelUtilityScreenRecorder"
     static let panelUtilityPortManager = "panelUtilityPortManager"
+    static let panelUtilityBluetooth = "panelUtilityBluetooth"
 
     // Window Layout — snapping, global shortcuts and optional pointer gestures.
     static let windowLayoutShortcutsEnabled = "windowLayoutShortcutsEnabled"
@@ -820,6 +882,9 @@ enum DefaultsKey {
     static let pointerDisplayEnabled = "pointerDisplayEnabled"
     static let pointerDisplayShortcut = "pointerDisplayShortcut"
     static let windowEdgeSnapEnabled = "windowEdgeSnapEnabled"
+    static let musicRecognitionAudDKey = "musicRecognitionAudDKey" // optional AudD API key, a third engine when set
+    static let musicRecognitionChromeProfile = "musicRecognitionChromeProfile" // the Chrome profile, by name or account, YouTube opens in
+    static let windowSnapLayoutsEnabled = "windowSnapLayoutsEnabled" // dragging a window opens the island's snap-layout picker
     static let windowEdgeSnapDisabledZones = "windowEdgeSnapDisabledZones" // comma-separated visual zone ids
     static let windowEdgeSnapZoneActions = "windowEdgeSnapZoneActions" // zone=action entries, + between split areas
     static let windowEdgeSnapRestoreOnDrag = "windowEdgeSnapRestoreOnDrag" // dragging a snapped window away restores its earlier size
@@ -860,6 +925,8 @@ enum DefaultsKey {
     static let windowLayoutShortcutRightQuarter = "windowLayoutShortcutRightQuarter"
     static let windowLayoutShortcutPreviousDisplay = "windowLayoutShortcutPreviousDisplay"
     static let windowLayoutShortcutNextDisplay = "windowLayoutShortcutNextDisplay"
+    static let windowLayoutShortcutDecreaseSize = "windowLayoutShortcutDecreaseSize"
+    static let windowLayoutShortcutIncreaseSize = "windowLayoutShortcutIncreaseSize"
     static let windowLayoutShortcutFullScreen = "windowLayoutShortcutFullScreen"
     static let windowLayoutShortcutTopLeftSixth = "windowLayoutShortcutTopLeftSixth"
     static let windowLayoutShortcutTopCenterSixth = "windowLayoutShortcutTopCenterSixth"
@@ -867,6 +934,10 @@ enum DefaultsKey {
     static let windowLayoutShortcutBottomLeftSixth = "windowLayoutShortcutBottomLeftSixth"
     static let windowLayoutShortcutBottomCenterSixth = "windowLayoutShortcutBottomCenterSixth"
     static let windowLayoutShortcutBottomRightSixth = "windowLayoutShortcutBottomRightSixth"
+    static let windowLayoutShortcutNudgeLeft = "windowLayoutShortcutNudgeLeft"
+    static let windowLayoutShortcutNudgeRight = "windowLayoutShortcutNudgeRight"
+    static let windowLayoutShortcutNudgeUp = "windowLayoutShortcutNudgeUp"
+    static let windowLayoutShortcutNudgeDown = "windowLayoutShortcutNudgeDown"
 
     // Text snippets: type a trigger, get the expansion.
     static let textSnippetsEnabled = "textSnippetsEnabled"
@@ -904,6 +975,8 @@ enum DefaultsKey {
     static let notchRestingGlass = "notchRestingGlass"
     static let notchRestingGlassTint = "notchRestingGlassTint"
     static let notchRestingGlassFrost = "notchRestingGlassFrost"
+    // How bright the closed island's icons and text are, from dim to full.
+    static let notchRestingBrightness = "notchRestingBrightness"
     static let notchShelf = "notchShelf"
     static let notchDragReveal = "notchDragReveal"
     static let notchCaptureControls = "notchCaptureControls"
@@ -913,10 +986,12 @@ enum DefaultsKey {
     static let notchKeepAwakeActivity = "notchKeepAwakeActivity" // a running Keep Awake session in the closed island
     static let notchScratchpad = "notchScratchpad"
     static let notchHoverExpands = "notchHoverExpands"
+    static let notchHoverGrows = "notchHoverGrows" // the closed island's hover emphasis in Click to open and Preview on hover
     static let notchGesturesEnabled = "notchGesturesEnabled"
     static let notchKeyboardLight = "notchKeyboardLight"
     static let notchNotificationsEnabled = "notchNotificationsEnabled"
     static let notchDismissNativeNotifications = "notchDismissNativeNotifications"
+    static let notchNotificationsFromDatabase = "notchNotificationsFromDatabase"
     static let notchTimerEnabled = "notchTimerEnabled"
     static let notchTimerMode = "notchTimerMode"
     static let notchTimerMinutes = "notchTimerMinutes"
@@ -931,12 +1006,42 @@ enum DefaultsKey {
     static let notchAccessoriesEnabled = "notchAccessoriesEnabled"
     static let notchLyricsEnabled = "notchLyricsEnabled"
     static let notchLyricsOnline = "notchLyricsOnline"
+    static let lyricsWallpaperEnabled = "lyricsWallpaperEnabled" // the song wallpaper: the cover across the desktop
+    static let lyricsOnWallpaper = "lyricsOnWallpaper" // synced lyrics on the desktop, over the song wallpaper or the normal one
+    static let lyricsWallpaperStyle = "lyricsWallpaperStyle"
+    static let lyricsLockScreenEnabled = "lyricsLockScreenEnabled"
+    static let lyricsKeepAwake = "lyricsKeepAwake"
+    static let agentAskEnabled = "agentAskEnabled"
+    static let convertJPEGQuality = "convertJPEGQuality"
+    static let convertEnabled = "convertEnabled"
+    static let convertHiddenFormats = "convertHiddenFormats"
+    static let convertKeyConvert = "convertKeyConvert"
+    static let convertKeyTools = "convertKeyTools"
+    static let convertKeyActions = "convertKeyActions"
+    static let convertRecents = "convertRecents"
+    static let convertFFmpegPath = "convertFFmpegPath"
+    static let convertOutputLocation = "convertOutputLocation"
+    static let convertRevealInFinder = "convertRevealInFinder"
+    static let convertCompressionPreset = "convertCompressionPreset"
+    static let convertResizeLongEdge = "convertResizeLongEdge"
+    static let agentAskConsentAsked = "agentAskConsentAsked"
+    static let lyricsWallpaperConsentAsked = "lyricsWallpaperConsentAsked"
     static let notchBrowserCovers = "notchBrowserCovers"
     static let notchLiveEqualizer = "notchLiveEqualizer"
     static let notchQueueEnabled = "notchQueueEnabled"
+    /// The Client ID of the Spotify app the person registered for the heart button.
+    static let notchSpotifyClientID = "notchSpotifyClientID"
     static let notchDownloadsEnabled = "notchDownloadsEnabled"
     static let notchDownloadsFolderBookmark = "notchDownloadsFolderBookmark"
     // Watch: any part of any window read live in the island.
+    static let notchHomeAssistantEnabled = "notchHomeAssistantEnabled"
+    static let notchHomeAssistantURL = "notchHomeAssistantURL"
+    static let notchHomeAssistantFavorites = "notchHomeAssistantFavorites"
+    static let notchHomeAssistantColumns = "notchHomeAssistantColumns"
+    static let notchHomeAssistantNames = "notchHomeAssistantNames"
+    static let notchHomeAssistantSensors = "notchHomeAssistantSensors"
+    static let notchHomeAssistantPages = "notchHomeAssistantPages"
+    static let notchHomeAssistantActivePage = "notchHomeAssistantActivePage"
     static let notchWatchEnabled = "notchWatchEnabled"
     static let notchWatchSound = "notchWatchSound"
     static let notchWatchCondition = "notchWatchCondition"
@@ -949,16 +1054,29 @@ enum DefaultsKey {
     static let notchCalendarExcluded = "notchCalendarExcluded" // [EKCalendar.calendarIdentifier] left out of the island
     // [countdown key: event end] chosen from an event's menu; unregistered, so it stays out of backups
     static let notchCalendarChosenCountdowns = "notchCalendarChosenCountdowns"
-    // AI agents: what the island reads from Claude Code, Codex, OpenCode and GitHub Copilot, and shows.
+    // AI agents: what the island reads from Claude Code, Codex, OpenCode, GitHub Copilot and Gemini CLI and Antigravity, and shows.
+    // AI agents: what the island reads from Claude Code, Codex, OpenCode, GitHub Copilot and DeepSeek Harness, and shows.
     static let notchAgentsEnabled = "notchAgentsEnabled"
     static let notchAgentsClaude = "notchAgentsClaude"
     static let notchAgentsClaudeProfile = "notchAgentsClaudeProfile"
     static let notchAgentsCodex = "notchAgentsCodex"
     /// The Codex homes, `CODEX_HOME` folders, that get limits cards of their own.
     static let notchAgentsCodexProfiles = "notchAgentsCodexProfiles"
+    /// Further Claude folders, beside the one the island follows, that get limits cards of their own.
+    static let notchAgentsClaudeExtraProfiles = "notchAgentsClaudeExtraProfiles"
+    /// Show every signed-in Claude folder found in the usual places, without adding it by hand.
+    static let notchAgentsClaudeFindAccounts = "notchAgentsClaudeFindAccounts"
+    /// Found Claude folders the person removed from the AI page.
+    static let notchAgentsClaudeHiddenProfiles = "notchAgentsClaudeHiddenProfiles"
+    /// Keep the last reading of an account that signed out, so its card stays beside the new one.
+    static let notchAgentsRememberAccounts = "notchAgentsRememberAccounts"
     static let notchAgentsOpenCode = "notchAgentsOpenCode"
     static let notchAgentsCopilot = "notchAgentsCopilot"
     static let notchAgentsCursor = "notchAgentsCursor"
+    static let notchAgentsAntigravity = "notchAgentsAntigravity"
+    static let notchAgentsGemini = "notchAgentsGemini"
+    static let notchAgentsDeepSeek = "notchAgentsDeepSeek"
+    static let notchAgentsKiro = "notchAgentsKiro"
     static let notchAgentsCardOrder = "notchAgentsCardOrder"
     static let notchAgentsHiddenCards = "notchAgentsHiddenCards"
     static let notchAgentsPeriod = "notchAgentsPeriod"
@@ -967,11 +1085,15 @@ enum DefaultsKey {
     static let notchAgentsLiveActivity = "notchAgentsLiveActivity"
     static let notchAgentsReadout = "notchAgentsReadout"
     static let notchAgentsFinishAlert = "notchAgentsFinishAlert"
+    // Claude waiting on its person: the strip and row signal, and its notice.
+    static let notchAgentsNeedsInput = "notchAgentsNeedsInput"
+    static let notchAgentsNeedsInputAlert = "notchAgentsNeedsInputAlert"
     static let notchAgentsFinishMinimum = "notchAgentsFinishMinimum"
     static let notchAgentsLimitAlert = "notchAgentsLimitAlert"
     static let notchAgentsLimitThreshold = "notchAgentsLimitThreshold"
     static let notchAgentsDailyBudget = "notchAgentsDailyBudget"
     static let notchAgentsPriceUpdates = "notchAgentsPriceUpdates"
+    static let notchAgentApprovalsEnabled = "notchAgentApprovalsEnabled"
     static let notchEnabled = "notchEnabled"
     static let notchDisplay = "notchDisplay"
     // How the island looks on a display without a camera housing.
@@ -990,6 +1112,22 @@ enum DefaultsKey {
     static let notchCoversMenus = "notchCoversMenus"
     static let notchLowBatteryTint = "notchLowBatteryTint"
     static let notchLowBatteryThreshold = "notchLowBatteryThreshold"
+    static let notchLightsEnabled = "notchLightsEnabled"
+    static let notchHaloStyle = "notchHaloStyle"
+    static let notchHaloArmWidth = "notchHaloArmWidth"
+    static let notchHaloThickness = "notchHaloThickness"
+    static let notchHaloEntry = "notchHaloEntry"
+    static let notchHaloMotion = "notchHaloMotion"
+    static let notchHaloTransition = "notchHaloTransition"
+    static let notchEdgeWaveEnabled = "notchEdgeWaveEnabled"
+    static let notchLightSurfaceStyle = "notchLightSurfaceStyle"
+    static let notchLightsAgentActivity = "notchLightsAgentActivity"
+    static let notchLightsMusicActivity = "notchLightsMusicActivity"
+    static let notchLightsCopySweep = "notchLightsCopySweep"
+    static let notchLightsNotices = "notchLightsNotices"
+    static let notchOutlineTheme = "notchOutlineTheme"
+    static let notchLightsRestingOutline = "notchLightsRestingOutline"
+    static let notchLightsLevelBars = "notchLightsLevelBars"
     static let notchLowBatteryEarly = "notchLowBatteryEarly"
     static let notchLowBatteryEarlyThreshold = "notchLowBatteryEarlyThreshold"
     static let notchLowBatteryMenuBar = "notchLowBatteryMenuBar"
@@ -1028,6 +1166,7 @@ enum DefaultsKey {
     static let notchMascotStyle = "notchMascotStyle" // NotchMascotStyle.rawValue
     static let notchMascotShape = "notchMascotShape" // NotchMascotShape.rawValue
     static let notchMascotPalette = "notchMascotPalette" // NotchMascotPalette.rawValue
+    static let notchMascotCharacter = "notchMascotCharacter" // NotchCompanionPack.id, for the character style
     static let notchMascotSide = "notchMascotSide" // NotchMascotSide.rawValue, beside the camera
     static let notchMascotVisitFrequency = "notchMascotVisitFrequency" // NotchMascotVisitFrequency.rawValue
     static let notchMascotHidesWhenIdle = "notchMascotHidesWhenIdle" // hops into the island after a quiet while
@@ -1045,6 +1184,19 @@ enum DefaultsKey {
     static let radialMenuActivationMode = "radialMenuActivationMode" // RadialMenuActivationMode.rawValue
     static let radialMenuItems = "radialMenuItems"        // Data: [RadialMenuItem] JSON
     static let radialMenuProfiles = "radialMenuProfiles"  // Data: [RadialMenuProfile] JSON
+
+    // Menu Bar Hider
+    static let menuBarHiderEnabled = "menuBarHiderEnabled"
+    static let menuBarHiderCollapsed = "menuBarHiderCollapsed"
+    static let menuBarHiderAlwaysHiddenEnabled = "menuBarHiderAlwaysHiddenEnabled"
+    static let menuBarHiderAutoCollapse = "menuBarHiderAutoCollapse"
+    static let menuBarHiderAutoCollapseDelay = "menuBarHiderAutoCollapseDelay"
+    static let menuBarHiderExpandOnHover = "menuBarHiderExpandOnHover"
+    static let menuBarHiderScrollToToggle = "menuBarHiderScrollToToggle"
+    static let menuBarHiderHapticFeedback = "menuBarHiderHapticFeedback"
+    static let menuBarHiderIconStyle = "menuBarHiderIconStyle"
+    static let menuBarHiderShortcutEnabled = "menuBarHiderShortcutEnabled"
+    static let menuBarHiderShortcut = "menuBarHiderShortcut"
 
     // Dev-build only: force the "update available" UI for local testing.
     static let simulateUpdate = "simulateUpdate"
@@ -1161,8 +1313,44 @@ enum KeepAwakeIconTint: String, CaseIterable, Identifiable {
     }
 }
 
-enum KeepAwakeActiveIcon: String, CaseIterable, Identifiable {
+enum MenuBarIconAnimation: String, CaseIterable, Identifiable {
+    case cat, dog, slime, drop, coffee
+    case newtonCradle = "newton-cradle"
+    case engine, mochi
+
+    var id: String { rawValue }
+
+    static var current: Self? {
+        Self(rawValue: UserDefaults.standard.string(forKey: DefaultsKey.menuBarIconAnimation) ?? "")
+    }
+}
+
+enum KeepAwakeActiveIcon: RawRepresentable, CaseIterable, Equatable, Identifiable {
     case vorssaint, coffee, eye, moon, light
+    case animated(MenuBarIconAnimation)
+
+    static let staticIcons: [Self] = [.vorssaint, .coffee, .eye, .moon, .light]
+    static let allCases = staticIcons + MenuBarIconAnimation.allCases.map(Self.animated)
+    private static let iconsByRawValue = Dictionary(uniqueKeysWithValues: allCases.map { ($0.rawValue, $0) })
+
+    init?(rawValue: String) {
+        guard let icon = Self.iconsByRawValue[rawValue] else { return nil }
+        self = icon
+    }
+
+    var rawValue: String {
+        switch self {
+        case .vorssaint: return "vorssaint"
+        case .coffee: return "coffee"
+        case .eye: return "eye"
+        case .moon: return "moon"
+        case .light: return "light"
+        // Keep the keys already written by the first animation build.
+        case .animated(.cat): return "animatedCat"
+        case .animated(.coffee): return "animatedCoffee"
+        case let .animated(runner): return "animated:\(runner.rawValue)"
+        }
+    }
 
     var id: String { rawValue }
 
@@ -1174,7 +1362,7 @@ enum KeepAwakeActiveIcon: String, CaseIterable, Identifiable {
 
     var systemSymbolName: String? {
         switch self {
-        case .vorssaint: return nil
+        case .vorssaint, .animated: return nil
         case .coffee: return "cup.and.saucer.fill"
         case .eye: return "eye.fill"
         case .moon: return "moon.fill"
@@ -1189,17 +1377,23 @@ enum KeepAwakeActiveIcon: String, CaseIterable, Identifiable {
         switch self {
         case .coffee: return 1
         case .light: return 0.5
-        case .vorssaint, .eye, .moon: return 0
+        case .vorssaint, .eye, .moon, .animated: return 0
         }
     }
 
-    func title(_ strings: Strings) -> String {
+    var animation: MenuBarIconAnimation? {
+        if case let .animated(runner) = self { return runner }
+        return nil
+    }
+
+    func title(_ strings: Strings, language: AppLanguage) -> String {
         switch self {
         case .vorssaint: return strings.keepAwakeActiveIconVorssaint
         case .coffee: return strings.keepAwakeActiveIconCoffee
         case .eye: return strings.keepAwakeActiveIconEye
         case .moon: return strings.keepAwakeActiveIconMoon
         case .light: return strings.keepAwakeActiveIconLight
+        case let .animated(runner): return MenuBarIconStrings.localized(language).title(for: runner)
         }
     }
 }
@@ -1243,6 +1437,7 @@ enum Defaults {
 
     static let allowedDurations = [0, 15, 30, 60, 120, 240, 480]
     static let allowedKeepAwakeMouseJiggleIntervals = [1, 2, 5, 10, 15]
+    static let allowedKeepAwakeAgentsGraceMinutes = [0, 2, 5, 10, 15, 30]
     static let allowedBatteryLimits = [0, 5, 10, 15, 20]
     static let allowedKeepAwakePowerDisconnectDelays = Array(stride(from: 0, through: 60, by: 5))
     static let allowedMonitorIntervals = [1, 2, 5]
@@ -1255,13 +1450,17 @@ enum Defaults {
     static let keyboardDebounceWindowStep = 1
     static let defaultMouseClickDebounceWindowMs = 25
     static let allowedMouseClickDebounceWindowRange = 5...100
+    static let defaultTrackpadEdgeSliderWidth = 12
+    static let allowedTrackpadEdgeSliderWidthRange = 6...25
+    static let defaultTrackpadEdgeSliderSensitivity = 100
+    static let allowedTrackpadEdgeSliderSensitivityRange = 50...200
     static let allowedMenuBarPresets = ["dense"]
     static let allowedMenuBarMetricSpacings = ["standard", "compact"]
     static let allowedMenuBarMetricAppearances = ["values", "bars"]
     static let defaultMenuBarMetricOrder = [
         "cpu", "cpuTemperature",
         "gpu", "gpuTemperature",
-        "memory",
+        "memory", "weather",
         "battery", "batteryTime", "batteryTemperature", "peripheralBattery",
         "network", "diskUsage", "diskActivity", "connectedDevices", "power", "fanSpeed",
     ]
@@ -1278,6 +1477,28 @@ enum Defaults {
     static let allowedMonitorAlertCooldowns = [2, 5, 15, 30, 60]
 
     static let registeredDefaults: [String: Any] = [
+        DefaultsKey.dictationEnabled: false,
+        DefaultsKey.dictationActivation: "hybrid",
+        DefaultsKey.dictationShortcut: "fn",
+        DefaultsKey.dictationModel: "",
+        DefaultsKey.dictationLanguage: "",
+        DefaultsKey.dictationTranslate: false,
+        DefaultsKey.dictationMicrophone: "",
+        DefaultsKey.dictationDelivery: "paste",
+        DefaultsKey.dictationRetainAudio: 0,
+        DefaultsKey.dictationHistoryLimit: 200,
+        DefaultsKey.dictationVocabulary: "",
+        DefaultsKey.dictationReplacements: "",
+        DefaultsKey.dictationRemoveFillers: false,
+        DefaultsKey.dictationTrailingSpace: false,
+        DefaultsKey.dictationSound: false,
+        DefaultsKey.dictationSilenceStop: 0.0,
+        DefaultsKey.dictationUnload: 300.0,
+        DefaultsKey.dictationCPUOnly: false,
+        DefaultsKey.dictationCleanupEnabled: false,
+        DefaultsKey.dictationCleanupURL: "http://localhost:1234/v1/chat/completions",
+        DefaultsKey.dictationCleanupModel: "",
+        DefaultsKey.dictationCleanupPrompt: DictationSupport.defaultCleanupPrompt,
         DefaultsKey.appearance: AppAppearance.fallback.rawValue,
         DefaultsKey.liquidGlassEnabled: false,
         DefaultsKey.notchLiquidGlassEnabled: false,
@@ -1293,6 +1514,8 @@ enum Defaults {
         DefaultsKey.keepAwakePowerDisconnectDelay: 0,
         DefaultsKey.keepAwakeRunningApps: false,
         DefaultsKey.keepAwakeRunningAppBundleIDs: [String](),
+        DefaultsKey.keepAwakeAgentsWorking: false,
+        DefaultsKey.keepAwakeAgentsGrace: 5,
         DefaultsKey.keepAwakeAutomationRequireAll: false,
         DefaultsKey.keepAwakePauseWhenLocked: false,
         DefaultsKey.keepAwakeSwitchUsesUntil: false,
@@ -1346,6 +1569,7 @@ enum Defaults {
         DefaultsKey.mouseButtonExceptions: [String](),
         DefaultsKey.middleClickExceptions: [String](),
         DefaultsKey.superKeyExceptions: [String](),
+        DefaultsKey.selectionBarExceptions: [String](),
         DefaultsKey.switcherEnabled: true,
         DefaultsKey.switcherTakeOverSystemShortcuts: false,
         DefaultsKey.switcherShortcut: "command:48",
@@ -1382,8 +1606,18 @@ enum Defaults {
         DefaultsKey.dockClickHide: false,
         DefaultsKey.dockClickCycleWindows: false,
         DefaultsKey.spacesOrderEnabled: false,
+        DefaultsKey.selectionBarEnabled: false,
+        DefaultsKey.selectionBarActions: SelectionBarSupport.actionIDs,
+        DefaultsKey.selectionBarDoubleClickEnabled: true,
         DefaultsKey.middleClickEnabled: false,
         DefaultsKey.middleClickTapFingers: 0,
+        DefaultsKey.trackpadEdgeSlidersEnabled: false,
+        DefaultsKey.trackpadEdgeSlidersLeft: "brightness",
+        DefaultsKey.trackpadEdgeSlidersRight: "volume",
+        DefaultsKey.trackpadEdgeSlidersWidth: defaultTrackpadEdgeSliderWidth,
+        DefaultsKey.trackpadEdgeSlidersSensitivity: defaultTrackpadEdgeSliderSensitivity,
+        DefaultsKey.trackpadEdgeSlidersHaptics: true,
+        DefaultsKey.trackpadEdgeSlidersReversed: false,
         DefaultsKey.previewSize: "normal",
         DefaultsKey.switcherPreviewSize: "normal",
         DefaultsKey.autoCheckUpdates: true,
@@ -1470,6 +1704,7 @@ enum Defaults {
         DefaultsKey.bluetoothSleepEnabled: false,
         DefaultsKey.bluetoothSleepRestoreOnWake: true,
         DefaultsKey.bluetoothSleepRestorePending: false,
+        DefaultsKey.bluetoothMenuEnabled: false,
         DefaultsKey.musicBlockEnabled: false,
         DefaultsKey.musicBlockReplacementPath: "",
         DefaultsKey.musicBlockPlayReplacement: true,
@@ -1539,6 +1774,7 @@ enum Defaults {
         DefaultsKey.notchRestingGlass: false,
         DefaultsKey.notchRestingGlassTint: NotchRestingGlass.defaultTint,
         DefaultsKey.notchRestingGlassFrost: NotchRestingGlass.defaultFrost,
+        DefaultsKey.notchRestingBrightness: NotchRestingBrightness.full,
         DefaultsKey.notchShelf: true,
         DefaultsKey.notchDragReveal: true,
         DefaultsKey.notchCaptureControls: true,
@@ -1548,10 +1784,12 @@ enum Defaults {
         DefaultsKey.notchKeepAwakeActivity: false,
         DefaultsKey.notchScratchpad: true,
         DefaultsKey.notchHoverExpands: true,
+        DefaultsKey.notchHoverGrows: true,
         DefaultsKey.notchGesturesEnabled: true,
         DefaultsKey.notchKeyboardLight: true,
         DefaultsKey.notchNotificationsEnabled: true,
         DefaultsKey.notchDismissNativeNotifications: false,
+        DefaultsKey.notchNotificationsFromDatabase: false,
         DefaultsKey.notchTimerEnabled: true,
         DefaultsKey.notchTimerMode: NotchTimerMode.timer.rawValue,
         DefaultsKey.notchTimerMinutes: 15,
@@ -1576,28 +1814,59 @@ enum Defaults {
         DefaultsKey.notchAgentsClaudeProfile: "",
         DefaultsKey.notchAgentsCodex: true,
         DefaultsKey.notchAgentsCodexProfiles: "",
+        DefaultsKey.notchAgentsClaudeExtraProfiles: "",
+        DefaultsKey.notchAgentsClaudeFindAccounts: true,
+        DefaultsKey.notchAgentsClaudeHiddenProfiles: "",
+        DefaultsKey.notchAgentsRememberAccounts: true,
         DefaultsKey.notchAgentsOpenCode: true,
         DefaultsKey.notchAgentsCopilot: true,
         DefaultsKey.notchAgentsCursor: true,
+        DefaultsKey.notchAgentsAntigravity: true,
+        DefaultsKey.notchAgentsGemini: true,
+        DefaultsKey.notchAgentsDeepSeek: true,
+        DefaultsKey.notchAgentsKiro: true,
         DefaultsKey.notchAgentsCardOrder: "",
         DefaultsKey.notchAgentsHiddenCards: "",
         DefaultsKey.notchAgentsPeriod: AgentPeriod.today.rawValue,
-        DefaultsKey.notchAgentsLimitDisplay: NotchAgentLimitDisplay.remaining.rawValue,
+        DefaultsKey.notchAgentsLimitDisplay: NotchAgentLimitDisplay.used.rawValue,
         DefaultsKey.notchAgentsLimitFocus: NotchAgentLimitFocus.mostUsed.rawValue,
         DefaultsKey.notchAgentsLiveActivity: true,
         DefaultsKey.notchAgentsReadout: NotchAgentReadout.elapsed.rawValue,
         DefaultsKey.notchAgentsFinishAlert: true,
+        DefaultsKey.notchAgentsNeedsInput: true,
+        DefaultsKey.notchAgentsNeedsInputAlert: true,
         DefaultsKey.notchAgentsFinishMinimum: NotchAgentSupport.defaultFinishMinimum,
         DefaultsKey.notchAgentsLimitAlert: true,
         DefaultsKey.notchAgentsLimitThreshold: NotchAgentSupport.defaultLimitThreshold,
         DefaultsKey.notchAgentsDailyBudget: 0.0,
         DefaultsKey.notchAgentsPriceUpdates: true,
+        DefaultsKey.notchAgentApprovalsEnabled: true,
         DefaultsKey.notchLyricsEnabled: true,
         DefaultsKey.notchLyricsOnline: false,
+        DefaultsKey.lyricsWallpaperEnabled: true,
+        DefaultsKey.lyricsWallpaperStyle: "constellation",
+        DefaultsKey.lyricsLockScreenEnabled: true,
+        DefaultsKey.lyricsKeepAwake: true,
+        DefaultsKey.agentAskEnabled: true,
+        DefaultsKey.convertEnabled: true,
+        DefaultsKey.convertKeyConvert: true,
+        DefaultsKey.convertKeyTools: true,
+        DefaultsKey.convertKeyActions: true,
+        DefaultsKey.agentAskConsentAsked: false,
+        DefaultsKey.lyricsWallpaperConsentAsked: false,
         DefaultsKey.notchBrowserCovers: false,
         DefaultsKey.notchLiveEqualizer: false,
         DefaultsKey.notchQueueEnabled: true,
+        DefaultsKey.notchSpotifyClientID: "",
         DefaultsKey.notchDownloadsEnabled: true,
+        DefaultsKey.notchHomeAssistantEnabled: false,
+        DefaultsKey.notchHomeAssistantURL: "",
+        DefaultsKey.notchHomeAssistantFavorites: [String](),
+        DefaultsKey.notchHomeAssistantColumns: 2,
+        DefaultsKey.notchHomeAssistantNames: [String: String](),
+        DefaultsKey.notchHomeAssistantSensors: [String: [String]](),
+        DefaultsKey.notchHomeAssistantPages: [[String: Any]](),
+        DefaultsKey.notchHomeAssistantActivePage: "",
         DefaultsKey.notchWatchEnabled: true,
         DefaultsKey.notchWatchSound: true,
         DefaultsKey.notchWatchCondition: NotchWatchCondition.changes.rawValue,
@@ -1607,10 +1876,26 @@ enum Defaults {
         DefaultsKey.notchCapsuleFitWidth: 0.0,
         DefaultsKey.notchCapsuleFitHeight: 0.0,
         DefaultsKey.notchCapsuleFitDrop: 0.0,
+        DefaultsKey.notchLightsEnabled: true,
+        DefaultsKey.notchHaloStyle: NotchHaloStyle.rays.rawValue,
+        DefaultsKey.notchHaloArmWidth: NotchHaloArmWidth.medium.rawValue,
+        DefaultsKey.notchHaloThickness: 1.0,
+        DefaultsKey.notchHaloEntry: NotchHaloEntryMode.sweep.rawValue,
+        DefaultsKey.notchHaloMotion: NotchHaloMotion.ondulation.rawValue,
+        DefaultsKey.notchHaloTransition: NotchHaloTransitionEffect.hybrid.rawValue,
+        DefaultsKey.notchEdgeWaveEnabled: true,
+        DefaultsKey.notchLightSurfaceStyle: NotchLightSurfaceStyle.neon.rawValue,
+        DefaultsKey.notchLightsAgentActivity: true,
+        DefaultsKey.notchLightsMusicActivity: true,
+        DefaultsKey.notchLightsCopySweep: true,
+        DefaultsKey.notchLightsNotices: true,
+        DefaultsKey.notchOutlineTheme: NotchOutlineTheme.adaptive.rawValue,
+        DefaultsKey.notchLightsRestingOutline: false,
+        DefaultsKey.notchLightsLevelBars: true,
         DefaultsKey.notchOpenOnHover: false,
         DefaultsKey.notchShortcutEnabled: false,
         DefaultsKey.notchShortcut: GlobalShortcut.notchDefault.storageValue,
-        DefaultsKey.notchHideInFullscreen: false,
+        DefaultsKey.notchHideInFullscreen: true,
         DefaultsKey.notchHoverInFullscreen: false,
         DefaultsKey.notchHideUntilHover: false,
         DefaultsKey.notchHiddenShowsActivity: false,
@@ -1642,7 +1927,7 @@ enum Defaults {
         DefaultsKey.notchTrackChange: true,
         DefaultsKey.notchMusicActivity: false,
         DefaultsKey.notchShowInCaptures: true,
-        DefaultsKey.notchLockScreen: false,
+        DefaultsKey.notchLockScreen: true,
         DefaultsKey.notchLockSounds: false,
         DefaultsKey.notchMascotEnabled: false,
         DefaultsKey.notchMascotVisits: true,
@@ -1650,6 +1935,7 @@ enum Defaults {
         DefaultsKey.notchMascotStyle: NotchMascotStyle.minimal.rawValue,
         DefaultsKey.notchMascotShape: NotchMascotShape.ball.rawValue,
         DefaultsKey.notchMascotPalette: NotchMascotPalette.pearl.rawValue,
+        DefaultsKey.notchMascotCharacter: "",
         DefaultsKey.notchMascotSide: NotchMascotSide.left.rawValue,
         DefaultsKey.notchMascotVisitFrequency: NotchMascotVisitFrequency.normal.rawValue,
         DefaultsKey.notchMascotHidesWhenIdle: true,
@@ -1703,6 +1989,17 @@ enum Defaults {
         DefaultsKey.panelControlCutPaste: true,
         DefaultsKey.panelControlAutoQuit: true,
         DefaultsKey.panelControlShelf: true,
+        DefaultsKey.menuBarHiderEnabled: false,
+        DefaultsKey.menuBarHiderCollapsed: false,
+        DefaultsKey.menuBarHiderAlwaysHiddenEnabled: true,
+        DefaultsKey.menuBarHiderAutoCollapse: false,
+        DefaultsKey.menuBarHiderAutoCollapseDelay: MenuBarHiderSupport.defaultAutoCollapseDelay,
+        DefaultsKey.menuBarHiderExpandOnHover: false,
+        DefaultsKey.menuBarHiderScrollToToggle: true,
+        DefaultsKey.menuBarHiderHapticFeedback: true,
+        DefaultsKey.menuBarHiderIconStyle: MenuBarHiderIconStyle.chevron.rawValue,
+        DefaultsKey.menuBarHiderShortcutEnabled: false,
+        DefaultsKey.menuBarHiderShortcut: GlobalShortcut.menuBarHiderDefault.storageValue,
         DefaultsKey.panelControlWindowMaximize: true,
         DefaultsKey.panelControlKeyDebounce: true,
         DefaultsKey.panelControlDockClick: true,
@@ -1762,15 +2059,29 @@ enum Defaults {
         DefaultsKey.menuBarUsageBarHighThreshold: 90,
         DefaultsKey.menuBarHideIconWithMetrics: false,
         DefaultsKey.menuBarIconSymbol: "",
+        DefaultsKey.menuBarIconAnimation: "",
         DefaultsKey.windowLayoutHiddenActions: "",
         DefaultsKey.windowLayoutWindowGap: 0,
         DefaultsKey.windowLayoutScreenGap: 0,
         DefaultsKey.windowReserveStageManagerSpace: false,
+        DefaultsKey.windowLayoutScreenGapTop: -1,
+        DefaultsKey.windowLayoutScreenGapBottom: -1,
+        DefaultsKey.windowLayoutScreenGapLeft: -1,
+        DefaultsKey.windowLayoutScreenGapRight: -1,
         DefaultsKey.windowLayoutMarginPercent: 5.0,
+        DefaultsKey.windowLayoutResizeStepPercent: 5.0,
+        DefaultsKey.windowLayoutMarginUniform: true,
+        DefaultsKey.windowLayoutMarginTopPercent: 5.0,
+        DefaultsKey.windowLayoutMarginBottomPercent: 5.0,
+        DefaultsKey.windowLayoutMarginLeftPercent: 5.0,
+        DefaultsKey.windowLayoutMarginRightPercent: 5.0,
         DefaultsKey.windowLayoutSideRepeatCyclesThirds: false,
+        DefaultsKey.windowLayoutNudgeStep: WindowLayoutNudge.defaultStep,
         DefaultsKey.menuBarMetricOrder: defaultMenuBarMetricOrder.joined(separator: ","),
         DefaultsKey.menuBarCombineTemperatures: true,
         DefaultsKey.menuBarSeparateMetrics: false,
+        DefaultsKey.menuBarOrganizerEnabled: false,
+        DefaultsKey.menuBarOrganizerSections: [String: String](),
         DefaultsKey.menuBarNetworkUploadFirst: false,
         DefaultsKey.menuBarLabelStyle: "compact",
         DefaultsKey.menuBarMemoryStyle: "percent",
@@ -1782,6 +2093,7 @@ enum Defaults {
         DefaultsKey.monitorShowPower: true,
         DefaultsKey.monitorShowMixer: true,
         DefaultsKey.panelShowFanControl: true,
+        DefaultsKey.batteryCareEnabled: false,
         DefaultsKey.fanControlMode: FanControlMode.system.rawValue,
         DefaultsKey.fanControlCoolingLevel: FanControlPolicy.defaultCoolingLevel,
         DefaultsKey.fanControlCurves: FanControlConfiguration.defaultCurvesStorage,
@@ -1812,6 +2124,7 @@ enum Defaults {
         DefaultsKey.monitorNetApps: true,
         DefaultsKey.monitorNetTotals: true,
         DefaultsKey.monitorNetAddresses: true,
+        DefaultsKey.monitorNetUsage: true,
         DefaultsKey.monitorNetTest: true,
         DefaultsKey.networkSpeedUnit: NetworkSpeedUnit.bytes.rawValue,
         DefaultsKey.monitorDiskUsage: true,
@@ -1838,6 +2151,30 @@ enum Defaults {
         DefaultsKey.monitorAlertDiskFreePercent: 10,
         DefaultsKey.monitorAlertBatteryPercent: 15,
         DefaultsKey.monitorAlertCooldownMinutes: 15,
+        DefaultsKey.weatherEnabled: true,
+        DefaultsKey.weatherLocationMode: "manual",
+        DefaultsKey.weatherLocationName: "",
+        DefaultsKey.weatherLatitude: 0.0,
+        DefaultsKey.weatherLongitude: 0.0,
+        DefaultsKey.weatherTimezone: "",
+        DefaultsKey.weatherTemperatureUnit: WeatherUnitPreferences.localeDefault.temperature.rawValue,
+        DefaultsKey.weatherWindUnit: WeatherUnitPreferences.localeDefault.wind.rawValue,
+        DefaultsKey.weatherPrecipitationUnit: WeatherUnitPreferences.localeDefault.precipitation.rawValue,
+        DefaultsKey.weatherPressureUnit: WeatherUnitPreferences.localeDefault.pressure.rawValue,
+        DefaultsKey.weatherDistanceUnit: WeatherUnitPreferences.localeDefault.distance.rawValue,
+        DefaultsKey.weatherMenuBarStyle: WeatherMenuBarStyle.symbolTemperature.rawValue,
+        DefaultsKey.weatherMenuBarShowsUnit: false,
+        DefaultsKey.weatherAlertsEnabled: false,
+        DefaultsKey.weatherPanelHourly: true,
+        DefaultsKey.weatherPanelGraphs: true,
+        DefaultsKey.weatherPanelRadar: true,
+        DefaultsKey.weatherPanelDetails: true,
+        DefaultsKey.weatherPanelDaily: true,
+        DefaultsKey.weatherNotchHourly: true,
+        DefaultsKey.weatherNotchGraphs: true,
+        DefaultsKey.weatherNotchDetails: true,
+        DefaultsKey.menuBarWeather: false,
+        DefaultsKey.panelShowWeather: true,
         DefaultsKey.mediaLastTool: MediaTool.videoCompressor.rawValue,
         DefaultsKey.mediaVideoStart: 0.0,
         DefaultsKey.mediaVideoEnd: 0.0,
@@ -1987,6 +2324,7 @@ enum Defaults {
         DefaultsKey.recorderSharingEnabled: true,
         DefaultsKey.panelUtilityScreenRecorder: true,
         DefaultsKey.panelUtilityPortManager: true,
+        DefaultsKey.panelUtilityBluetooth: true,
         DefaultsKey.screenshotShowCaptureMenuOnShortcut: true,
         DefaultsKey.recorderShowCaptureMenuOnShortcut: true,
         DefaultsKey.screenOCRShowCaptureMenuOnShortcut: false,
@@ -2045,9 +2383,10 @@ enum Defaults {
         DefaultsKey.screenshotWatermarkStyle: "",
         DefaultsKey.screenshotWatermarkPresets: "[]",
         DefaultsKey.screenshotOpenEditorDirectly: false,
-        DefaultsKey.screenshotCopyToClipboard: false,
+        DefaultsKey.screenshotCopyToClipboard: true,
         DefaultsKey.screenshotCopyImageOnly: false,
         DefaultsKey.screenshotAddToShelf: false,
+        DefaultsKey.screenshotAddToClipboardHistory: true,
         DefaultsKey.screenshotPreviewPosition: ScreenshotSupport.QuickPreviewPosition.automatic.rawValue,
         DefaultsKey.screenshotPreviewTakesFocus: true,
         DefaultsKey.screenshotUploadShortcutEnabled: false,
@@ -2063,6 +2402,7 @@ enum Defaults {
         DefaultsKey.pointerDisplayEnabled: false,
         DefaultsKey.pointerDisplayShortcut: GlobalShortcut.pointerNextDisplayDefault.storageValue,
         DefaultsKey.windowEdgeSnapEnabled: false,
+        DefaultsKey.windowSnapLayoutsEnabled: false,
         DefaultsKey.windowEdgeSnapDisabledZones: "",
         DefaultsKey.windowEdgeSnapZoneActions: "",
         DefaultsKey.windowEdgeSnapRestoreOnDrag: false,
@@ -2103,6 +2443,8 @@ enum Defaults {
         DefaultsKey.windowLayoutShortcutRightQuarter: WindowLayoutAction.clearedShortcutStorageValue,
         DefaultsKey.windowLayoutShortcutPreviousDisplay: WindowLayoutAction.clearedShortcutStorageValue,
         DefaultsKey.windowLayoutShortcutNextDisplay: GlobalShortcut.windowLayoutNextDisplayDefault.storageValue,
+        DefaultsKey.windowLayoutShortcutDecreaseSize: GlobalShortcut.windowLayoutDecreaseSizeDefault.storageValue,
+        DefaultsKey.windowLayoutShortcutIncreaseSize: GlobalShortcut.windowLayoutIncreaseSizeDefault.storageValue,
         DefaultsKey.windowLayoutShortcutTopLeftSixth: WindowLayoutAction.clearedShortcutStorageValue,
         DefaultsKey.windowLayoutShortcutTopCenterSixth: WindowLayoutAction.clearedShortcutStorageValue,
         DefaultsKey.windowLayoutShortcutTopRightSixth: WindowLayoutAction.clearedShortcutStorageValue,
@@ -2110,6 +2452,10 @@ enum Defaults {
         DefaultsKey.windowLayoutShortcutBottomCenterSixth: WindowLayoutAction.clearedShortcutStorageValue,
         DefaultsKey.windowLayoutShortcutBottomRightSixth: WindowLayoutAction.clearedShortcutStorageValue,
         DefaultsKey.windowLayoutShortcutFullScreen: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutNudgeLeft: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutNudgeRight: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutNudgeUp: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutNudgeDown: WindowLayoutAction.clearedShortcutStorageValue,
     ]
 
     static func register() {
@@ -2121,6 +2467,7 @@ enum Defaults {
         migrateFanControlVisibility(in: defaults)
         migrateScrollInverterAxes(in: defaults)
         migrateLinearScrollAvailability(in: defaults)
+        migrateMenuBarHiderAvailability(in: defaults)
         migrateWhatsAppDownloadsEnabled(in: defaults)
         migrateBatteryTemperatureVisibility(in: defaults)
         migratePowerPeripheralsVisibility(in: defaults)
@@ -2406,6 +2753,13 @@ enum Defaults {
         defaults.set(true, forKey: AppFeature.linearScroll.availabilityKey)
     }
 
+    /// Existing development installs keep the hider when they already enabled it.
+    static func migrateMenuBarHiderAvailability(in defaults: UserDefaults) {
+        guard defaults.object(forKey: AppFeature.menuBarHider.availabilityKey) == nil,
+              defaults.object(forKey: DefaultsKey.menuBarHiderEnabled) as? Bool == true
+        else { return }
+        defaults.set(true, forKey: AppFeature.menuBarHider.availabilityKey)
+    }
 
     static func migrateFanControlVisibility(in defaults: UserDefaults) {
         if let oldValue = defaults.object(forKey: DefaultsKey.monitorShowFanControlBeta) as? Bool {
@@ -2606,6 +2960,10 @@ enum Defaults {
         allowedKeepAwakePowerDisconnectDelays.contains(seconds) ? seconds : 0
     }
 
+    static func sanitizedKeepAwakeAgentsGrace(_ minutes: Int) -> Int {
+        allowedKeepAwakeAgentsGraceMinutes.contains(minutes) ? minutes : 5
+    }
+
     static func sanitizedKeepAwakeMouseJiggleInterval(_ minutes: Int) -> Int {
         allowedKeepAwakeMouseJiggleIntervals.contains(minutes) ? minutes : 5
     }
@@ -2665,6 +3023,18 @@ enum Defaults {
     /// else means the option is off.
     static func sanitizedMiddleClickTapFingers(_ raw: Int) -> Int {
         raw == 3 || raw == 4 ? raw : 0
+    }
+
+    static func sanitizedTrackpadEdgeSliderWidth(_ percent: Int) -> Int {
+        allowedTrackpadEdgeSliderWidthRange.contains(percent)
+            ? percent
+            : defaultTrackpadEdgeSliderWidth
+    }
+
+    static func sanitizedTrackpadEdgeSliderSensitivity(_ percent: Int) -> Int {
+        allowedTrackpadEdgeSliderSensitivityRange.contains(percent)
+            ? percent
+            : defaultTrackpadEdgeSliderSensitivity
     }
 
     static func sanitizedKeyboardDebounceWindow(_ milliseconds: Int) -> Int {

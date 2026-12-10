@@ -26,6 +26,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchCalendarJoinButton) private var calendarJoinButton = false
     @AppStorage(DefaultsKey.notchCalendarWeekNumbers) private var calendarWeekNumbers = false
     @AppStorage(DefaultsKey.notchAgentsEnabled) private var agentsEnabled = false
+    @AppStorage(DefaultsKey.notchHomeAssistantEnabled) private var homeAssistantEnabled = false
     @AppStorage(DefaultsKey.notchWatchEnabled) private var watchEnabled = true
     @AppStorage(DefaultsKey.notchLyricsEnabled) private var lyricsEnabled = true
     @AppStorage(DefaultsKey.notchLyricsOnline) private var lyricsOnline = false
@@ -38,12 +39,13 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchMascotStyle) private var mascotStyle = NotchMascotStyle.minimal.rawValue
     @AppStorage(DefaultsKey.notchMascotShape) private var mascotShape = NotchMascotShape.ball.rawValue
     @AppStorage(DefaultsKey.notchMascotPalette) private var mascotPalette = NotchMascotPalette.pearl.rawValue
+    @AppStorage(DefaultsKey.notchMascotCharacter) private var mascotCharacter = ""
     @AppStorage(DefaultsKey.notchMascotSide) private var mascotSide = NotchMascotSide.left.rawValue
     @AppStorage(DefaultsKey.notchDisplay) private var display = NotchDisplay.automatic.rawValue
     @AppStorage(DefaultsKey.notchSilhouette) private var silhouette = NotchSilhouette.capsule.rawValue
     @AppStorage(DefaultsKey.notchOpenOnHover) private var hover = false
     @AppStorage(DefaultsKey.notchShortcutEnabled) private var shortcutEnabled = false
-    @AppStorage(DefaultsKey.notchHideInFullscreen) private var hideInFullscreen = false
+    @AppStorage(DefaultsKey.notchHideInFullscreen) private var hideInFullscreen = true
     @AppStorage(DefaultsKey.notchHoverInFullscreen) private var hoverInFullscreen = false
     @AppStorage(DefaultsKey.notchHideUntilHover) private var hideUntilHover = false
     @AppStorage(DefaultsKey.notchHiddenShowsActivity) private var hiddenShowsActivity = false
@@ -99,6 +101,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchRestingGlass) private var restingGlass = false
     @AppStorage(DefaultsKey.notchRestingGlassTint) private var restingGlassTint = NotchRestingGlass.defaultTint
     @AppStorage(DefaultsKey.notchRestingGlassFrost) private var restingGlassFrost = NotchRestingGlass.defaultFrost
+    @AppStorage(DefaultsKey.notchRestingBrightness) private var restingBrightness = NotchRestingBrightness.full
     @AppStorage(DefaultsKey.notchShelf) private var shelfWindow = true
     @AppStorage(DefaultsKey.notchDragReveal) private var dragReveal = true
     @AppStorage(DefaultsKey.notchCaptureControls) private var captureControls = true
@@ -110,6 +113,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.brightnessControlEnabled) private var brightnessControlEnabled = false
     @AppStorage(DefaultsKey.clipboardHistoryEnabled) private var clipboardHistoryEnabled = false
     @AppStorage(DefaultsKey.notchHoverExpands) private var hoverExpand = true
+    @AppStorage(DefaultsKey.notchHoverGrows) private var growsOnHover = true
     @AppStorage(DefaultsKey.notchQuickAccessLayout) private var accessData = Data()
     @State private var tab = NotchSettingsTab.layout
     @State private var selectedModule = NotchModule.controls
@@ -132,14 +136,14 @@ struct NotchSettings: View {
          String(customWidth), String(customHeight), String(cameraFitWidth), String(cameraFitHeight),
          String(capsuleFitWidth), String(capsuleFitHeight), String(capsuleFitDrop), String(hapticFeedback),
          String(shelfWindow), String(dragReveal), String(captureControls), String(quickPanel), String(appPanel),
-         String(hoverExpand), String(hideUntilHover), String(hiddenShowsActivity), String(hideInFullscreen),
+         String(hoverExpand), String(growsOnHover), String(hideUntilHover), String(hiddenShowsActivity), String(hideInFullscreen),
          String(hoverInFullscreen), String(coversMenus),
          display, silhouette, String(hover), String(closeOnPointerExit), hidden, order, String(volume), String(inputSource),
          String(brightness), String(keyboardLight),
          String(microphone), String(battery), String(clipboard), String(clipboardWindow), clipboardCardSize,
          String(capture), String(trackChange), captureAction, String(showInCaptures),
          String(returnHome), homeModule, String(opensActivity), String(scratchpad),
-         String(agentsEnabled), String(watchEnabled), String(keepAwakeActivity), String(shortcutEnabled)]
+         String(agentsEnabled), String(watchEnabled), String(homeAssistantEnabled), String(keepAwakeActivity), String(shortcutEnabled)]
     }
 
     private var access: Binding<NotchQuickAccessConfiguration> {
@@ -171,6 +175,7 @@ struct NotchSettings: View {
                     PermissionRow(kind: .accessibility)
                 }
             }
+            // Claude Code questions moved to AI Agents: approvals and the Needs you mark.
             NotchSettingsTabRow(tab: $tab, language: l10n.language, showsCompanion: features.isAvailable(.notchMascot),
                                 canOpen: enabled) { NotchService.shared.open() }
             if tab == .content {
@@ -269,6 +274,10 @@ struct NotchSettings: View {
                                            get: { NotchRestingGlass.level(restingGlassFrost, fallback: NotchRestingGlass.defaultFrost) },
                                            set: { restingGlassFrost = NotchRestingGlass.level($0, fallback: NotchRestingGlass.defaultFrost) }))
                 }
+                restingGlassSlider(text.restingBrightness, hint: text.restingBrightnessHint,
+                                   value: Binding(get: { NotchRestingBrightness.level(restingBrightness) },
+                                                  set: { restingBrightness = NotchRestingBrightness.level($0) }),
+                                   range: NotchRestingBrightness.range)
             }
             // Only a display without a camera can float the island.
             if NotchSupport.hasDisplayWithoutNotch {
@@ -412,9 +421,10 @@ struct NotchSettings: View {
         module.isAvailable() && moduleBinding(module).wrappedValue
     }
 
-    /// The mixer, the system page and the tools arrange themselves in the island.
+    /// The mixer, the system page and the tools arrange themselves in the island;
+    /// weather has no options yet.
     private func hasOptions(_ module: NotchModule) -> Bool {
-        ![.mixer, .system, .tools].contains(module)
+        ![.mixer, .system, .weather, .tools].contains(module)
     }
 
     @ViewBuilder private func moduleOptions(_ module: NotchModule) -> some View {
@@ -474,10 +484,14 @@ struct NotchSettings: View {
             SettingsFeatureSwitchRow(symbol: "waveform", title: music.liveEqualizer,
                                      caption: NotchAudioLevelSupport.isSupported ? music.liveEqualizerHint : music.liveEqualizerUnavailable,
                                      isOn: $liveEqualizer, feature: .notchLiveEqualizer, enabled: NotchAudioLevelSupport.isSupported)
+            Divider()
+            NotchSpotifySettings()
+                .disabled(!AppFeature.notchSpotify.isAvailable)
         case .notifications:
             let notifications = FeatureStrings.notchNotifications(l10n.language)
             switchRow("bell.slash", notifications.hideSystemBanner, caption: notifications.hideSystemBannerHint,
                       isOn: $dismissNativeNotifications)
+            NotchNotificationDatabaseSettings()
             if notificationsEnabled, !permissions.accessibility { PermissionRow(kind: .accessibility) }
         case .downloads:
             NotchDownloadsSettingsControls()
@@ -490,7 +504,7 @@ struct NotchSettings: View {
             } else if permissions.calendarAccess == nil {
                 ProgressView().controlSize(.small)
             } else {
-                Button(calendar.allow, action: permissions.requestCalendar).disabled(permissions.requestingCalendar)
+                Button(calendar.allow) { permissions.requestCalendar() }.disabled(permissions.requestingCalendar)
                 Button(calendar.settings, action: permissions.openCalendarSettings)
             }
             Divider()
@@ -522,7 +536,7 @@ struct NotchSettings: View {
             if permissions.camera == .granted {
                 Label(l10n.s.permissionGranted, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             } else {
-                Button(l10n.s.permissionRequest, action: permissions.requestCamera)
+                Button(l10n.s.permissionRequest) { permissions.requestCamera() }
                 Button(l10n.s.permissionOpenSettings, action: permissions.openCameraSettings)
             }
         case .files:
@@ -560,12 +574,20 @@ struct NotchSettings: View {
             }
         case .scratchpad:
             destination(FeatureStrings.scratchpad(l10n.language).pageTitle, symbol: "note.text", value: $scratchpad)
+        case .themes:
+            EmptyView()
+        case .dictation:
+            Button(DictationStrings.localized(l10n.language).title) {
+                SettingsRouter.shared.request(FeatureSettingsDestination(.dictation))
+            }
         case .agents:
             NotchAgentsSettingsControls()
+        case .homeAssistant:
+            NotchHomeAssistantSettingsControls()
         case .watch:
             NotchWatchSettingsControls()
                 .toggleStyle(TrailingSwitchToggleStyle())
-        case .mixer, .system, .tools:
+        case .mixer, .system, .weather, .tools:
             EmptyView()
         }
     }
@@ -671,6 +693,7 @@ struct NotchSettings: View {
                 switchRow("lock.display", locked.show, caption: locked.showHint, isOn: $lockScreen)
                 switchRow("speaker.wave.2", locked.sounds, caption: locked.soundsHint, isOn: $lockSounds)
             }
+            NotchLightsSettingsCard()
         }
     }
 
@@ -682,6 +705,10 @@ struct NotchSettings: View {
                     choice(editor.hoverPreview, symbol: "rectangle.topthird.inset.filled", selected: hover && !hoverExpand && !hideUntilHover) { hideUntilHover = false; hover = true; hoverExpand = false }
                     choice(editor.hoverExpand, symbol: "arrow.up.left.and.arrow.down.right", selected: hover && hoverExpand && !hideUntilHover) { hideUntilHover = false; hover = true; hoverExpand = true }
                     choice(editor.hiddenUntilHover, symbol: "eye.slash", selected: hover && hideUntilHover) { hover = true; hoverExpand = true; hideUntilHover = true }
+                }
+                // Only Click to open and Preview on hover grow the closed island under the pointer.
+                if !hover || (!hoverExpand && !hideUntilHover) {
+                    switchRow("arrow.up.and.down.and.arrow.left.and.right", editor.growOnHover, isOn: $growsOnHover)
                 }
                 if hover && hideUntilHover {
                     switchRow("sparkles", editor.hiddenShowsActivity,
@@ -900,8 +927,11 @@ struct NotchSettings: View {
     private func moduleFeature(_ module: NotchModule) -> AppFeature? {
         switch module {
         case .controls, .music, .captures, .system: return nil
+        case .weather: return .weather
         case .mixer: return .mixer
         case .clipboard: return .clipboardHistory
+        case .dictation: return .dictation
+        case .themes: return nil
         case .files: return .shelf
         case .tools: return .quickLauncher
         case .calendar: return .notchCalendar
@@ -912,6 +942,7 @@ struct NotchSettings: View {
         case .scratchpad: return .scratchpad
         case .agents: return .notchAgents
         case .watch: return .notchWatch
+        case .homeAssistant: return .notchHomeAssistant
         }
     }
 
@@ -968,7 +999,8 @@ struct NotchSettings: View {
     private var restingMascot: some View {
         let look = NotchMascotLook(style: NotchMascotStyle(rawValue: mascotStyle) ?? .minimal,
                                    shape: NotchMascotShape(rawValue: mascotShape) ?? .ball,
-                                   palette: NotchMascotPalette(rawValue: mascotPalette) ?? .pearl)
+                                   palette: NotchMascotPalette(rawValue: mascotPalette) ?? .pearl,
+                                   character: mascotCharacter)
         let right = NotchMascotSide(rawValue: mascotSide) == .right
         return HStack(spacing: 14) {
             if right { Color.clear.frame(width: 12, height: 12) }
@@ -1028,7 +1060,8 @@ struct NotchSettings: View {
         }.disabled(!available)
     }
 
-    private func restingGlassSlider(_ title: String, hint: String, value: Binding<Double>) -> some View {
+    private func restingGlassSlider(_ title: String, hint: String, value: Binding<Double>,
+                                    range: ClosedRange<Double> = 0...1) -> some View {
         let formatted = value.wrappedValue.formatted(.percent.precision(.fractionLength(0))
             .locale(Locale(identifier: l10n.language.rawValue)))
         return VStack(alignment: .leading, spacing: 6) {
@@ -1037,7 +1070,7 @@ struct NotchSettings: View {
                 Spacer()
                 Text(formatted).monospacedDigit().foregroundStyle(.secondary)
             }
-            Slider(value: value, in: 0...1, step: 0.05) {
+            Slider(value: value, in: range, step: 0.05) {
                 Text(title)
             }.labelsHidden().accessibilityValue(formatted)
             Text(hint).font(.caption).foregroundStyle(.secondary)
@@ -1102,6 +1135,7 @@ struct NotchSettings: View {
             (module != .timer || timerEnabled) && (module != .camera || cameraEnabled)
                 && (module != .calendar || calendarEnabled) && (module != .notifications || notificationsEnabled)
                 && (module != .agents || agentsEnabled) && (module != .watch || watchEnabled)
+                && (module != .homeAssistant || homeAssistantEnabled)
                 && !hidden.split(separator: ",").contains(Substring(module.rawValue))
         } set: { shown in
             if module == .timer { timerEnabled = shown }
@@ -1110,6 +1144,7 @@ struct NotchSettings: View {
             if module == .notifications { notificationsEnabled = shown }
             if module == .agents { agentsEnabled = shown }
             if module == .watch { watchEnabled = shown }
+            if module == .homeAssistant { homeAssistantEnabled = shown }
             var values = Set(hidden.split(separator: ",").map(String.init))
             if shown { values.remove(module.rawValue) } else { values.insert(module.rawValue) }
             hidden = values.sorted().joined(separator: ",")

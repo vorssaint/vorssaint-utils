@@ -8,6 +8,7 @@ enum CodexAccountLimitsTests {
     static func run(_ suite: TestSuite) {
         strings(suite)
         rules(suite)
+        identity(suite)
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appendingPathComponent("codex-accounts-" + UUID().uuidString)
         defer { try? manager.removeItem(at: root) }
@@ -23,6 +24,36 @@ enum CodexAccountLimitsTests {
             try conversations(suite, root: root, profiles: profiles)
             lifecycle(suite, profiles: profiles)
         } catch { suite.expect(false, "Codex account contract: \(error)") }
+    }
+
+    private static func identity(_ suite: TestSuite) {
+        func token(_ claims: [String: Any]) -> String {
+            func part(_ object: [String: Any]) -> String {
+                let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
+                return data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+                    .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+            }
+            return part(["alg": "none"]) + "." + part(claims) + ".sig"
+        }
+        func file(_ claims: [String: Any]) -> Data {
+            (try? JSONSerialization.data(withJSONObject: ["tokens": ["id_token": token(claims)]])) ?? Data()
+        }
+        let both = CodexIdentity.decode(file(["email": "me@example.com",
+                                              "https://api.openai.com/auth": ["chatgpt_account_id": "acct-1"]]))
+        suite.expect(both?.email == "me@example.com" && both?.account == "acct-1" && both?.key == "acct-1",
+                     "a Codex login is told by its account id, with its address to show")
+        let onlyEmail = CodexIdentity.decode(file(["email": "me@example.com"]))
+        suite.expect(onlyEmail?.key == "me@example.com", "without an account id the address tells the login")
+        suite.expect(CodexIdentity.decode(file(["sub": "x"])) == nil, "a token with neither claim names no login")
+        suite.expect(CodexIdentity.decode(Data("{\"OPENAI_API_KEY\":\"k\"}".utf8)) == nil, "an API key names no login")
+        suite.expect(CodexIdentity.decode(Data("not json".utf8)) == nil, "unreadable data names no login")
+        let home = URL(fileURLWithPath: "/Users/someone", isDirectory: true)
+        suite.expect(CodexIdentity.authURL(home: home, environment: [:]).path == "/Users/someone/.codex/auth.json",
+                     "the sign-in is in the usual Codex home")
+        suite.expect(CodexIdentity.authURL(home: home, environment: ["CODEX_HOME": "/tmp/codex-x"]).path == "/tmp/codex-x/auth.json",
+                     "CODEX_HOME moves it")
+        suite.expect(CodexIdentity.authURL(home: home, environment: ["CODEX_HOME": "relative"]).path == "/Users/someone/.codex/auth.json",
+                     "a CODEX_HOME that is not a full path is ignored")
     }
 
     private static func strings(_ suite: TestSuite) {
@@ -65,17 +96,18 @@ enum CodexAccountLimitsTests {
 
         let ids = [UUID().uuidString, UUID().uuidString]
         let tiles = NotchAgentSupport.tiles(cards: [.limits, .resets], providers: [.claude, .codex, .opencode], codexAccounts: ids)
-        suite.expect(tiles.map(\.accountID) == [nil, ids[0], ids[1], nil, nil]
-                        && tiles.map(\.provider) == [.claude, .codex, .codex, .opencode, .codex]
-                        && Set(tiles.map(\.id)).count == 5 && tiles.last?.card == .resets,
-                     "each Codex account has a card of its own in place of the logs' one, and the Resets card stays")
+        suite.expect(tiles.map(\.accountID) == [nil, ids[0], nil, nil]
+                        && tiles.map(\.provider) == [.claude, .codex, .opencode, .codex]
+                        && tiles[1].pages == ids
+                        && Set(tiles.map(\.id)).count == 4 && tiles.last?.card == .resets,
+                     "the Codex accounts are the pages of one card in place of the logs' one, and the Resets card stays")
         suite.expect(NotchAgentSupport.tiles(cards: [.limits, .resets], providers: [.claude, .codex], codexAccounts: [])
                         == NotchAgentSupport.tiles(cards: [.limits, .resets], providers: [.claude, .codex])
                         && NotchAgentSupport.height(of: [tiles[1], tiles[2]]) == NotchAgentSupport.accountCardHeight
-                        && NotchAgentSupport.height(of: [tiles[0], tiles[3]]) == NotchAgentSupport.cardHeight,
+                        && NotchAgentSupport.height(of: [tiles[0], tiles[2]]) == NotchAgentSupport.cardHeight,
                      "without accounts the page is unchanged, and a row with an account card makes room for its time")
         suite.expect(tiles.last?.namesDefaultAccount == true
-                        && NotchAgentSupport.height(of: [tiles[4]]) == NotchAgentSupport.accountCardHeight,
+                        && NotchAgentSupport.height(of: [tiles[3]]) == NotchAgentSupport.accountCardHeight,
                      "the Resets card beside accounts makes room for the account it names")
         func notes(windows: Bool, checking: Bool = false, failure: String?) -> (placeholder: String?, caption: String?) {
             NotchAgentSupport.accountNotes(hasWindows: windows, checking: checking, failure: failure, hint: "Refresh",
