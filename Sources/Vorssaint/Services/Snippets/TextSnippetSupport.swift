@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Carbon.HIToolbox
+import CoreGraphics
 import Foundation
 
 /// One text snippet: typing the trigger inserts the replacement. Stored as
@@ -180,6 +182,27 @@ enum TextSnippetSupport {
     /// this first, so a replacement without the variable pays nothing.
     static func needsClipboard(_ replacement: String) -> Bool {
         replacement.contains("{{clipboard}}")
+    }
+
+    /// The text an expansion left in the field, when Delete right after it
+    /// may take it back: typed (single-line) expansions only, and only when
+    /// what completed the trigger stays in the field. A paste goes through
+    /// the pasteboard and an editor may reindent it, and a Return or Tab
+    /// after the trigger may already have sent the message or moved focus,
+    /// so neither leaves text the backspaces can be sure of. nil arms nothing.
+    static func undoableInsertion(text: String, trailingText: String) -> String? {
+        guard !text.isEmpty, !requiresPaste(text),
+              !trailingText.contains(where: { $0.isNewline || $0 == "\t" }) else { return nil }
+        return text + trailingText
+    }
+
+    /// Whether a key pressed right after an expansion takes it back and
+    /// restores the trigger, the way Delete reverts an autocorrection: plain
+    /// Delete only. Option and Command delete words and lines, which the
+    /// user meant as such.
+    static func undoesExpansion(keyCode: Int, flags: CGEventFlags) -> Bool {
+        keyCode == kVK_Delete
+            && flags.intersection([.maskShift, .maskAlternate, .maskCommand, .maskControl]).isEmpty
     }
 
     static func requiresPaste(_ text: String) -> Bool {
