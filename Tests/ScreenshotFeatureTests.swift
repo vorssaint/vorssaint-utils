@@ -1204,10 +1204,29 @@ enum ScreenshotFeatureTests {
                 && recentCaptureServiceSource.contains("pasteboard.writeObjects([url as NSURL])"),
                "each recent capture copies a screenshot as a direct copy and a recording as its file")
         suite.expect(recentCaptureServiceSource.contains(
-                    "guard ScreenshotService.shared.copyRestored(capture) else { return }")
+                    "if copied { self?.closeAfterCopy() }")
                 && recentCaptureServiceSource.components(separatedBy: "closeAfterCopy()").count == 4
                 && recentCaptureServiceSource.contains("appDelegate()?.closePopover()"),
                "a successful copy from the history closes the history and the island")
+        let screenshotServiceSource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/Services/QuickTools/ScreenshotService.swift",
+            encoding: .utf8)) ?? ""
+        let editorCopySource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/Services/QuickTools/ScreenshotEditorController.swift",
+            encoding: .utf8)) ?? ""
+        let copyRestoredBody = screenshotServiceSource
+            .components(separatedBy: "func copyRestored(").dropFirst().first?
+            .components(separatedBy: "    private func presentPreview(").first ?? ""
+        suite.expect(copyRestoredBody.contains("DispatchQueue.global(qos: .userInitiated).async")
+                && copyRestoredBody.contains("ScreenshotEditorController.prepareCopy(")
+                && copyRestoredBody.contains("GeneralPasteboardAccess.shared.async(")
+                && copyRestoredBody.contains("ScreenshotEditorController.publishCopy(prepared)")
+                && !copyRestoredBody.contains("copyDirect("),
+               "a history copy renders, encodes and stages its file off the main thread")
+        suite.expect(editorCopySource.contains(
+                    "guard let prepared = prepareCopy(export, fileNamePrefix: fileNamePrefix,")
+                && editorCopySource.contains("return publishCopy(prepared)"),
+               "every image copy shares one prepare and publish path")
         suite.expect(recentCapturesViewSource.contains("if notchSize == nil {\n            Button(title)")
                 && recentCapturesViewSource.contains(".help(title)"),
                "island cards show Restore or Open as an icon so the label is never truncated")

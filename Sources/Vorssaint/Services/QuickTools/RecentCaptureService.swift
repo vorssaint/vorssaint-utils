@@ -381,8 +381,9 @@ final class RecentCaptureService: ObservableObject {
                         NSSound.beep()
                         return
                     }
-                    guard ScreenshotService.shared.copyRestored(capture) else { return }
-                    self?.closeAfterCopy()
+                    ScreenshotService.shared.copyRestored(capture) { copied in
+                        if copied { self?.closeAfterCopy() }
+                    }
                 }
             }
         case .recording:
