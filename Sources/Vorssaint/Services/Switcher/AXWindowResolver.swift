@@ -29,8 +29,19 @@ enum AXWindowResolver {
         return id
     }
 
-    private static let remoteElementIDLimit: UInt64 = 3_000
+    /// A safety bound only: the deadline ends every real scan. Element ids
+    /// grow for as long as the app runs, so a window opened late in a long
+    /// session sits far past the first few thousand. Measured on macOS 26.7:
+    /// a Safari private window opened after two others resolved at element
+    /// 5385, after 0.17 s, with the two older windows near 300 and 400.
+    private static let remoteElementIDLimit: UInt64 = 100_000
+    /// Shared by every hidden-Space title read while the switcher opens.
     static let remoteLookupBudget: TimeInterval = 0.15
+    /// One window the user chose. Without its element the switcher cannot raise
+    /// it across Spaces and falls back to replaying "move a space" one desktop
+    /// at a time, which costs seconds, so the lookup may run longer. About
+    /// 25 µs per candidate covers roughly the first 20,000 elements.
+    static let activationLookupBudget: TimeInterval = 0.5
 
     /// Resolves the Accessibility element representing `windowID` within `axApp`.
     /// Some apps omit off-Space and fullscreen windows from their published list.
@@ -123,7 +134,8 @@ enum AXWindowResolver {
     /// Adapts the shared scan for activation, position and minimize callers.
     /// Restore their ordinary timeout after the short lookup requests.
     private static func resolveRemoteElement(windowID: CGWindowID, pid: pid_t) -> AXUIElement? {
-        guard let element = elementsOnHiddenSpace(windowIDs: [windowID], pid: pid)[windowID],
+        guard let element = elementsOnHiddenSpace(windowIDs: [windowID], pid: pid,
+                                                  budget: activationLookupBudget)[windowID],
               AXUIElementSetMessagingTimeout(element, 0.35) == .success else { return nil }
         return element
     }

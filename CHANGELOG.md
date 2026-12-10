@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- The window switcher brings a window on another desktop straight forward even when its app opened it late in a long session, such as a Safari private window. It no longer steps through every desktop in between to reach it.
+
 ## [3.4.6] - 2026-12-05
 
 ### Summary

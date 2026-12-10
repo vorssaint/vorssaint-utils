@@ -107,6 +107,16 @@ enum AXHiddenSpaceLookupTests {
         suite.expect(Resolver.probes.count == Int(Resolver.remoteElementIDLimit) && Resolver.calls.isEmpty,
                      "a missing remote element stops at the candidate cap without AX reads")
 
+        // Element ids keep growing while the app runs. On macOS 26.7 a Safari
+        // private window opened after two older windows answered at 5385;
+        // the old cap of 3000 never reached it, so the switcher stepped
+        // through every desktop instead of raising it.
+        Resolver.reset()
+        let late = Element(5385, windowID: 10)
+        Resolver.elements = [5385: late]
+        suite.expect(Resolver.elementsOnHiddenSpace(windowIDs: [10], pid: 9)[10] === late,
+                     "a window opened late in a long session is found past the first few thousand elements")
+
         Resolver.reset()
         for budget: TimeInterval in [0, -1, .infinity, .nan] {
             _ = Resolver.elementsOnHiddenSpace(windowIDs: [10], pid: 9, budget: budget)

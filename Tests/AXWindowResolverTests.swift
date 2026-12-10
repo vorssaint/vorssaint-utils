@@ -250,22 +250,36 @@ enum AXWindowResolverTests {
         let slow = Element(windowID: 88)
         slow.windowDuration = 0.06
         Resolver.remoteDefault = slow
-        suite.expect(Resolver.element(for: 77, in: app, pid: 10) == nil && Resolver.tokens.count == 3,
+        let slowCandidates = Int((Resolver.activationLookupBudget / 0.06).rounded(.up))
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10) == nil && Resolver.tokens.count == slowCandidates,
                      "the remote deadline is checked per candidate instead of after hundreds of messages")
         let slowCalls = Resolver.calls.filter { $0.element === slow }
-        suite.expect(slowCalls.count == 3 && slowCalls.last?.timeout.map { $0 > 0 && $0 < 0.031 } == true,
+        suite.expect(slowCalls.count == slowCandidates && slowCalls.last?.timeout.map { $0 > 0 && $0 < 0.031 } == true,
                      "the last candidate receives only the remaining budget")
+
+        // A window the user picked can sit behind more elements than the
+        // switcher's shared title budget reaches: Safari's private window
+        // answered after 0.17 s on 26.7. Activation gets its own budget.
+        Resolver.reset()
+        let older = Element(windowID: 88)
+        older.windowDuration = 0.03
+        Resolver.remoteDefault = older
+        Resolver.remote[10] = target
+        suite.expect(Resolver.activationLookupBudget > 0.3 && Resolver.remoteLookupBudget < 0.3
+                        && Resolver.element(for: 77, in: app, pid: 10) === target,
+                     "activation finds a window past the switcher's shared title budget")
 
         Resolver.reset()
         let expired = Element(windowID: 77)
-        expired.windowDuration = 0.2
+        expired.windowDuration = Resolver.activationLookupBudget + 0.05
         Resolver.remoteDefault = expired
         suite.expect(Resolver.element(for: 77, in: app, pid: 10) == nil
                         && !Resolver.calls.contains { $0.element === expired && $0.operation == kAXRoleAttribute as String },
                      "a spent deadline prevents a role query and never publishes a partial match")
 
         Resolver.reset()
-        suite.expect(Resolver.element(for: 77, in: app, pid: 10) == nil && Resolver.tokens.count == 3000,
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10) == nil
+                        && Resolver.tokens.count == Int(Resolver.remoteElementIDLimit),
                      "fast absent candidates still stop at the bounded probe count")
     }
 }
