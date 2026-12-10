@@ -2252,8 +2252,9 @@ def main():
           + declaration(settings_card, "struct SettingsChoiceRow<")
           + declaration(settings_card, "struct SettingsMenuRow<")
           + declaration(settings_card, "struct SettingsActionRow<")
+          + declaration("Sources/Vorssaint/UI/SharedUI.swift", "struct DisclosureHeaderRow<")
           + declaration("Sources/Vorssaint/UI/Settings/AgentInteractionSettings.swift",
-                        "private struct AgentSessionIntegrationRow:").replace("private struct", "struct", 1)
+                        "private struct AgentSessionIntegrationRow<").replace("private struct", "struct", 1)
           + "struct Destination: View {\nlet language: AppLanguage\nlet title: String\n"
           + "var text: NotchStrings { FeatureStrings.notch(language) }\n"
           + "var editor: NotchEditorStrings { FeatureStrings.notchEditor(language) }\n"

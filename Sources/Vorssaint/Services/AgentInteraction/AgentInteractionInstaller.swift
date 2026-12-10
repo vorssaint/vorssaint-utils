@@ -10,6 +10,20 @@ protocol AgentInteractionInstalling {
     func uninstall() throws
 }
 
+extension AgentProvider {
+    var supportsSessionSetup: Bool { self == .claude || self == .codex }
+
+    /// Called only when the user enables monitoring or requests setup in Settings.
+    /// Desktop monitoring can operate even if the CLI configuration needs repair.
+    func configureSessions(using installer: any AgentInteractionInstalling, in defaults: UserDefaults = .standard) throws {
+        guard supportsSessionSetup else { return }
+        if self == .claude && !defaults.bool(forKey: DefaultsKey.notchAgentsClaudeDesktop) {
+            defaults.set(true, forKey: DefaultsKey.notchAgentsClaudeDesktop)
+        }
+        if !installer.isInstalled { try installer.install() }
+    }
+}
+
 /// Installation is an explicit settings action. It never replaces somebody
 /// else's hooks or writes session content; removal matches our exact command.
 struct AgentInteractionInstaller: AgentInteractionInstalling {

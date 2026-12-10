@@ -3,7 +3,6 @@
 
 import SwiftUI
 
-/// Installation is explicit and independent for every selected provider.
 struct AgentInteractionSettings: View {
     let providers: [AgentProvider]
     @AppStorage(DefaultsKey.notchAgentSessionMonitor) private var enabled = false
@@ -12,17 +11,12 @@ struct AgentInteractionSettings: View {
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var interaction = AgentInteractionService.shared
     @ObservedObject private var l10n = L10n.shared
-    @State private var installationFailed = false
+    @State private var detailedProvider: AgentProvider?
+    @State private var showsTerminalAccess = false
 
     private var text: AgentInteractionStrings { FeatureStrings.agentInteraction(l10n.language) }
     private var capabilities: AgentInteractionProviderStrings { FeatureStrings.agentInteractionProviders(l10n.language) }
-    private var newIntegrations: [AgentProvider] {
-        providers.filter { AgentSessionIntegrationRow.offeredProviders.contains($0) }
-    }
-
-    private var visibleIntegrations: [AgentProvider] {
-        AgentProvider.allCases.filter { newIntegrations.contains($0) || interaction.installedProviders.contains($0) }
-    }
+    private var supported: [AgentProvider] { providers.filter(\.supportsSessionSetup) }
 
     var body: some View {
         let title = FeatureStrings.agentSessions(l10n.language).sessions
@@ -30,176 +24,164 @@ struct AgentInteractionSettings: View {
             HStack {
                 Label(title, systemImage: "rectangle.stack").font(.headline)
                 Spacer(minLength: 12)
-                Toggle(title, isOn: $enabled).labelsHidden().toggleStyle(.switch)
-                    .accessibilityHint(text.title)
+                Toggle(title, isOn: Binding(get: { enabled }, set: { on in
+                    enabled = on
+                    if on { supported.forEach { interaction.configureSessions(for: $0) } }
+                }))
+                .labelsHidden().toggleStyle(.switch)
+                .accessibilityHint(capabilities.sessionSetupHint)
             }
-            .help(text.setupHint)
+            .help(text.setupHint + " " + capabilities.sessionSetupHint)
             .contextMenu {
-                if !enabled {
-                    if !interaction.installedProviders.isEmpty {
-                        Menu(text.uninstall) {
-                            ForEach(AgentProvider.allCases.filter { interaction.installedProviders.contains($0) }) { provider in
-                                Button(AgentSessionIntegrationRow.title(for: provider)) { updateHooks(provider, install: false) }
-                            }
+                if !interaction.installedProviders.isEmpty {
+                    Menu(text.uninstall) {
+                        ForEach(AgentProvider.allCases.filter { interaction.installedProviders.contains($0) }) { provider in
+                            Button(provider.sessionCLIName) { try? interaction.uninstall(provider) }
                         }
                     }
-                    if sharedCodexSessions {
-                        Toggle(capabilities.sharedCodexSessions, isOn: $sharedCodexSessions)
-                            .toggleStyle(.automatic)
-                    }
+                }
+                if sharedCodexSessions {
+                    Toggle(capabilities.sharedCodexSessions, isOn: $sharedCodexSessions).toggleStyle(.automatic)
                 }
             }
             if enabled {
-                if providers.contains(.claude) || providers.contains(.codex) || sharedCodexSessions {
-                    Divider()
-                    Text(capabilities.desktopApps).font(.subheadline.weight(.medium))
-                    desktopSettings
+                Text(supported.isEmpty ? capabilities.selectSupportedAgent : capabilities.sessionSetupHint)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(supported) { provider in
+                    providerCard(provider)
                 }
-                if !visibleIntegrations.isEmpty {
-                    Divider()
-                    terminalSettings
+                if !supported.isEmpty {
+                    automationSettings
                 }
                 Divider()
                 AgentAlertSoundSettings()
-                hint(text.privacyHint)
+                Text(text.privacyHint).font(.caption).foregroundStyle(.secondary)
             }
-            if installationFailed {
-                hint(text.installationFailed, color: .orange)
-            } else if enabled && interaction.failure != nil {
-                hint(text.connectionFailed, color: .orange)
+            if !interaction.configurationFailures.isSubset(of: enabled ? Set(supported) : []) {
+                Text(text.installationFailed).font(.caption).foregroundStyle(.orange)
+            }
+            if enabled && interaction.failure != nil {
+                Text(text.connectionFailed).font(.caption).foregroundStyle(.orange)
             }
         }
-        .onAppear {
-            interaction.refreshHookStatus()
-            NotchService.shared.syncWithPreferences()
-        }
-        .onChange(of: enabled) { _, _ in
-            installationFailed = false
-            NotchService.shared.syncWithPreferences()
-        }
+        .onAppear { interaction.refreshHookStatus() }
+        .onChange(of: enabled) { _, _ in NotchService.shared.syncWithPreferences() }
         .onChange(of: claudeDesktop) { _, _ in NotchService.shared.syncWithPreferences() }
         .onChange(of: sharedCodexSessions) { _, _ in NotchService.shared.syncWithPreferences() }
-        .onChange(of: providers) { _, _ in NotchService.shared.syncWithPreferences() }
     }
 
-    @ViewBuilder private var desktopSettings: some View {
-        if providers.contains(.claude) {
-            SettingsRow(symbol: "bubble.left.and.bubble.right", title: capabilities.claudeDesktopChat, caption: capabilities.desktopHint) {
-                Toggle(capabilities.claudeDesktopChat, isOn: $claudeDesktop).labelsHidden().toggleStyle(.switch)
+    private func providerCard(_ provider: AgentProvider) -> some View {
+        let installed = interaction.installedProviders.contains(provider)
+        let isClaude = provider == .claude
+        let needsAccess = isClaude && claudeDesktop && !permissions.accessibility
+        let subtitle = (isClaude ? capabilities.claudeDesktopChat : capabilities.codexDesktop) + " · " + provider.sessionCLIName
+        return AgentSessionIntegrationRow(provider: provider, subtitle: subtitle, settingsLabel: capabilities.manageIntegration,
+                                         showsDetails: Binding(get: { detailedProvider == provider },
+                                                               set: { detailedProvider = $0 ? provider : nil })) {
+            if interaction.configurationFailures.contains(provider) {
+                Text(text.installationFailed).font(.caption).foregroundStyle(.orange)
             }
-            if claudeDesktop {
-                PermissionRow(kind: .accessibility)
-                    .padding(.leading, settingsRowTextInset)
+            if !installed || (isClaude && !claudeDesktop) {
+                Button(capabilities.completeSetup) { interaction.configureSessions(for: provider) }
+                    .controlSize(.small)
             }
-        }
-        if providers.contains(.codex) {
-            SettingsRow(symbol: "desktopcomputer", title: capabilities.codexDesktop, caption: capabilities.codexDesktopHint) {
-                EmptyView()
+            if needsAccess { PermissionRow(kind: .accessibility) }
+            if provider == .codex && installed { note(capabilities.codexSupport) }
+        } details: {
+            if isClaude {
+                note(capabilities.desktopHint)
+                if claudeDesktop && !needsAccess { PermissionRow(kind: .accessibility) }
+                note(text.defaultProfileHint)
+            } else {
+                note(capabilities.codexDesktopHint)
+                if sharedCodexSessions {
+                    Toggle(capabilities.sharedCodexSessions, isOn: $sharedCodexSessions)
+                    note(capabilities.sharedCodexSessionsHint)
+                }
             }
-        }
-        // Keep the off switch available for an existing shared-server connection.
-        if sharedCodexSessions {
-            SettingsRow(symbol: "server.rack", title: capabilities.sharedCodexSessions, caption: capabilities.sharedCodexSessionsHint) {
-                Toggle(capabilities.sharedCodexSessions, isOn: $sharedCodexSessions).labelsHidden().toggleStyle(.switch)
-            }
-        }
-    }
-
-    @ViewBuilder private var terminalSettings: some View {
-        Text("Terminal · iTerm2").font(.subheadline.weight(.medium))
-        ForEach(visibleIntegrations) { provider in
-            AgentSessionIntegrationRow(provider: provider,
-                                       installed: interaction.installedProviders.contains(provider),
-                                       canInstall: newIntegrations.contains(provider),
-                                       language: l10n.language) { install in
-                updateHooks(provider, install: install)
-            }
-        }
-        hint(text.restartHint)
-        if !newIntegrations.isEmpty {
-            hint(capabilities.hookPermissionsHint)
-            SettingsRow(symbol: "terminal", title: capabilities.terminalAutomationTitle,
-                        caption: capabilities.terminalAutomationHint) { EmptyView() }
-            Button(l10n.s.permissionOpenSettings) { permissions.openAutomationSettings() }
+            Label(provider.sessionCLIName + " · " + (installed ? text.installed : text.notInstalled),
+                  systemImage: installed ? "checkmark.circle" : "circle")
+                .font(.caption).foregroundStyle(.secondary)
+            if installed {
+                SettingsActionRow {
+                    Button(capabilities.reinstall) { try? interaction.install(provider) }
+                    Button(text.uninstall) { try? interaction.uninstall(provider) }
+                }
                 .controlSize(.small)
-                .accessibilityHint(capabilities.terminalAutomationTitle)
-                .padding(.leading, settingsRowTextInset)
+                note(text.restartHint)
+            }
         }
     }
 
-    private func hint(_ value: String, color: Color = .secondary) -> some View {
-        Text(value).font(.caption).foregroundStyle(color)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.leading, settingsRowTextInset)
+    private var automationSettings: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            DisclosureHeaderRow(isExpanded: $showsTerminalAccess) {
+                Label(capabilities.terminalAutomationTitle, systemImage: "terminal").font(.subheadline.weight(.medium))
+                Spacer()
+            }
+            if showsTerminalAccess {
+                note(capabilities.terminalAutomationHint)
+                Button(l10n.s.permissionOpenSettings) { permissions.openAutomationSettings() }
+                    .controlSize(.small)
+                    .accessibilityHint(capabilities.terminalAutomationTitle)
+            }
+        }
     }
 
-    private func updateHooks(_ provider: AgentProvider, install: Bool) {
-        do {
-            if install { try interaction.install(provider) }
-            else { try interaction.uninstall(provider) }
-            interaction.refreshHookStatus()
-            NotchService.shared.syncWithPreferences()
-            installationFailed = false
-        } catch {
-            installationFailed = true
+    private func note(_ value: String) -> some View {
+        Text(value).font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private extension AgentProvider {
+    var sessionCLIName: String {
+        switch self {
+        case .claude: return "Claude Code"
+        case .codex: return "Codex CLI"
+        default: return displayName
         }
     }
 }
 
-/// Installed integrations stay removable even if the provider or session monitor is off.
-private struct AgentSessionIntegrationRow: View {
-    static let offeredProviders: Set<AgentProvider> = [.claude, .codex]
+private struct AgentSessionIntegrationRow<Requirements: View, Details: View>: View {
     let provider: AgentProvider
-    let installed: Bool
-    let canInstall: Bool
-    let language: AppLanguage
-    let update: (Bool) -> Void
-
-    private var text: AgentInteractionStrings { FeatureStrings.agentInteraction(language) }
-    private var capabilities: AgentInteractionProviderStrings { FeatureStrings.agentInteractionProviders(language) }
+    let subtitle: String
+    let settingsLabel: String
+    @Binding var showsDetails: Bool
+    @ViewBuilder var requirements: Requirements
+    @ViewBuilder var details: Details
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
-                Image(systemName: provider.symbol)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 26, height: 26)
-                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+        VStack(alignment: .leading, spacing: 9) {
+            DisclosureHeaderRow(isExpanded: $showsDetails) {
+                NotchAgentMark(provider: provider, size: 19)
+                    .frame(width: 36, height: 36)
+                    .background(provider.tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Self.title(for: provider))
-                    Text(installed ? text.installed : text.notInstalled)
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                if canInstall {
-                    Text(provider == .claude ? text.defaultProfileHint : capabilities.codexSupport)
-                        .font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(provider.displayName).font(.headline)
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                SettingsActionRow { actions }
-                    .controlSize(.small)
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
             }
-            .padding(.leading, settingsRowTextInset)
+            .help(settingsLabel)
+            requirements
+            if showsDetails {
+                Divider()
+                details
+            }
         }
-    }
-
-    static func title(for provider: AgentProvider) -> String {
-        switch provider {
-        case .claude: return "Claude Code"
-        case .codex: return "Codex CLI"
-        default: return provider.displayName
-        }
-    }
-
-    @ViewBuilder private var actions: some View {
-        if canInstall {
-            Button(installed ? capabilities.reinstall : text.install) { update(true) }
-        }
-        if installed {
-            Button(text.uninstall) { update(false) }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(provider.tint.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(provider.tint.opacity(0.22))
+                .allowsHitTesting(false)
         }
     }
 }

@@ -19,7 +19,7 @@ enum NotchSettingsChoiceTests {
         // under a switch as the AI agents card indents its menus.
         let column = 16 + settingsRowTextInset
         let indentedColumn = column + settingsRowTextInset
-        suite.expect(AgentSessionIntegrationRow.offeredProviders == [.claude, .codex],
+        suite.expect(AgentProvider.allCases.filter(\.supportsSessionSetup) == [.claude, .codex],
                      "session settings offer installation for Claude Code and Codex CLI")
         for (language, _) in LocalizationTests.languages {
             checkIntegrationRow(suite, language: language, width: narrowest)
@@ -76,10 +76,23 @@ enum NotchSettingsChoiceTests {
     }
 
     private static func checkIntegrationRow(_ suite: TestSuite, language: AppLanguage, width: CGFloat) {
-        for (provider, installed, canInstall) in [(AgentProvider.claude, false, true), (.codex, true, true),
-                                                  (.cursor, true, false)] {
-            let row = AgentSessionIntegrationRow(provider: provider, installed: installed, canInstall: canInstall,
-                                                 language: language, update: { _ in })
+        let strings = FeatureStrings.agentInteractionProviders(language)
+        let actions = FeatureStrings.agentInteraction(language)
+        for (provider, expanded) in [(AgentProvider.claude, false), (.claude, true), (.codex, false), (.codex, true)] {
+            let subtitle = provider == .claude ? strings.claudeDesktopChat + " · Claude Code" : strings.codexDesktop + " · Codex CLI"
+            let row = AgentSessionIntegrationRow(provider: provider, subtitle: subtitle, settingsLabel: strings.manageIntegration,
+                                                 showsDetails: .constant(expanded)) {
+                Button(strings.completeSetup) {}.controlSize(.small)
+                if provider == .codex {
+                    Text(strings.codexSupport).font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
+            } details: {
+                SettingsActionRow {
+                    Button(strings.reinstall) {}
+                    Button(actions.uninstall) {}
+                }
+                .controlSize(.small)
+            }
             let measured = NSHostingController(rootView: SettingsCard { row })
                 .sizeThatFits(in: CGSize(width: width, height: 1000))
             suite.expect(measured.width <= width + 0.5,
@@ -93,12 +106,12 @@ enum NotchSettingsChoiceTests {
         let wide = CGSize(width: 1000, height: 500)
         let first = NSHostingController(rootView: Button(reinstall) {}.controlSize(.small)).sizeThatFits(in: wide)
         let second = NSHostingController(rootView: Button(remove) {}.controlSize(.small)).sizeThatFits(in: wide)
-        let actions = NSHostingController(rootView: SettingsActionRow {
+        let actionRow = NSHostingController(rootView: SettingsActionRow {
             Button(reinstall) {}
             Button(remove) {}
         }.controlSize(.small))
-        let stacked = actions.sizeThatFits(in: CGSize(width: max(first.width, second.width) + 1, height: 500))
-        let inline = actions.sizeThatFits(in: wide)
+        let stacked = actionRow.sizeThatFits(in: CGSize(width: max(first.width, second.width) + 1, height: 500))
+        let inline = actionRow.sizeThatFits(in: wide)
         suite.expect(stacked.height > inline.height + 5,
                      "\(language.rawValue): integration actions wrap to two rows at narrow widths")
     }

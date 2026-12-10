@@ -13,6 +13,7 @@ enum AgentInteractionTests {
     static func run(_ suite: TestSuite) {
         sessionEvents(suite)
         configuration(suite)
+        providerSetup(suite)
         transport(suite)
     }
 
@@ -101,6 +102,58 @@ enum AgentInteractionTests {
             do { try installer.install(); suite.expect(false, "symlinked settings require manual configuration") }
             catch { suite.expect(try Data(contentsOf: target) == Data("{}".utf8), "installation never replaces a settings symlink or its target") }
         } catch { suite.expect(false, "configuration test: \(error)") }
+    }
+
+    private static func providerSetup(_ suite: TestSuite) {
+        let name = "vorssaint.tests.agent-session-setup." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let home = temporary("setup")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let helper = home.appendingPathComponent("helper")
+        let claude = AgentInteractionInstaller(home: home, helper: helper)
+        let codex = AgentInteractionInstaller(home: home, helper: helper, provider: .codex)
+        do {
+            try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+            let executable = Data("#!/bin/sh\nexit 0\n".utf8)
+            try executable.write(to: helper)
+            chmod(helper.path, 0o700)
+
+            for other in AgentProvider.allCases where !other.supportsSessionSetup {
+                try other.configureSessions(using: codex, in: defaults)
+            }
+            suite.expect(!codex.isInstalled && !claude.isInstalled
+                         && Set(AgentProvider.allCases.filter(\.supportsSessionSetup)) == [.claude, .codex],
+                         "unsupported providers leave desktop and CLI setup alone")
+
+            try AgentProvider.codex.configureSessions(using: codex, in: defaults)
+            suite.expect(codex.isInstalled && !claude.isInstalled
+                         && !defaults.bool(forKey: DefaultsKey.notchAgentsClaudeDesktop)
+                         && !defaults.bool(forKey: DefaultsKey.notchAgentSharedCodexSessions),
+                         "enabling Codex configures its CLI alongside automatic local desktop monitoring")
+            try FileManager.default.removeItem(at: helper)
+            try AgentProvider.codex.configureSessions(using: codex, in: defaults)
+            suite.expect(codex.isInstalled, "re-enabling Codex keeps its existing hooks without copying the helper again")
+
+            do {
+                try AgentProvider.claude.configureSessions(using: claude, in: defaults)
+                suite.expect(false, "missing Claude CLI setup must be reported")
+            } catch {
+                suite.expect(defaults.bool(forKey: DefaultsKey.notchAgentsClaudeDesktop) && !claude.isInstalled && codex.isInstalled,
+                             "Claude Desktop remains enabled when its CLI setup fails, without disturbing Codex")
+            }
+            try executable.write(to: helper)
+            chmod(helper.path, 0o700)
+            try AgentProvider.claude.configureSessions(using: claude, in: defaults)
+            suite.expect(claude.isInstalled && defaults.bool(forKey: DefaultsKey.notchAgentsClaudeDesktop),
+                         "retrying a partial Claude setup installs the missing CLI hooks")
+
+            defaults.set(false, forKey: DefaultsKey.notchAgentsClaudeDesktop)
+            try FileManager.default.removeItem(at: helper)
+            try AgentProvider.claude.configureSessions(using: claude, in: defaults)
+            suite.expect(claude.isInstalled && defaults.bool(forKey: DefaultsKey.notchAgentsClaudeDesktop),
+                         "an explicit setup also completes an existing CLI-only Claude configuration")
+        } catch { suite.expect(false, "provider setup test: \(error)") }
     }
 
     private static func temporary(_ suffix: String) -> URL {

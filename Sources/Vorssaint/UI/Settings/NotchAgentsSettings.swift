@@ -271,7 +271,12 @@ struct NotchAgentsSettingsControls: View {
             }
             Spacer(minLength: 12)
             // One agent stays on; turning the section off stops all.
-            Toggle(provider.displayName, isOn: isOn).labelsHidden().toggleStyle(.switch)
+            Toggle(provider.displayName, isOn: Binding(get: { isOn.wrappedValue }, set: { on in
+                isOn.wrappedValue = on
+                if on && UserDefaults.standard.bool(forKey: DefaultsKey.notchAgentSessionMonitor) {
+                    AgentInteractionService.shared.configureSessions(for: provider)
+                }
+            })).labelsHidden().toggleStyle(.switch)
                 .disabled(isOn.wrappedValue && [claude, codex, opencode, copilot, cursor].filter { $0 }.count <= 1)
         }
     }

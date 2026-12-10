@@ -19,6 +19,7 @@ final class AgentInteractionService: ObservableObject {
     private var monitor = AgentSessionMonitor()
     @Published private(set) var failure: String?
     @Published private(set) var installedProviders: Set<AgentProvider> = []
+    @Published private(set) var configurationFailures: Set<AgentProvider> = []
     private var server: AgentInteractionSocket?
     private var generation = 0
     private var latestFocusRequest = UUID()
@@ -107,22 +108,36 @@ final class AgentInteractionService: ObservableObject {
 
     func pause() { stop() }
 
+    func configureSessions(for provider: AgentProvider) {
+        guard provider.supportsSessionSetup else { return }
+        try? updateConfiguration(for: provider) {
+            try provider.configureSessions(using: installer(for: provider))
+        }
+    }
+
     func install(_ provider: AgentProvider) throws {
-        do {
+        try updateConfiguration(for: provider) {
             try installer(for: provider).install()
-            refreshHookStatus()
-            failure = nil
-        } catch { failure = error.localizedDescription; throw error }
+        }
     }
 
     func uninstall(_ provider: AgentProvider) throws {
-        do {
+        try updateConfiguration(for: provider) {
             try installer(for: provider).uninstall()
-            refreshHookStatus()
-            failure = nil
-            monitor.remove(provider: provider, keeping: provider == .claude ? Set(desktopSessions.keys) : [])
-            syncSessions()
-        } catch { failure = error.localizedDescription; throw error }
+        }
+        monitor.remove(provider: provider, keeping: provider == .claude ? Set(desktopSessions.keys) : [])
+        syncSessions()
+    }
+
+    private func updateConfiguration(for provider: AgentProvider, _ update: () throws -> Void) rethrows {
+        defer { refreshHookStatus() }
+        do {
+            try update()
+            configurationFailures.remove(provider)
+        } catch {
+            configurationFailures.insert(provider)
+            throw error
+        }
     }
 
     private func receive(_ data: Data) {
