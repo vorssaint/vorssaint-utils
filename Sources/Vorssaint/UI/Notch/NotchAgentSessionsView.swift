@@ -7,6 +7,7 @@ struct NotchAgentSessionsView: View {
     let size: CGSize
     @ObservedObject private var interaction = AgentInteractionService.shared
     @ObservedObject private var l10n = L10n.shared
+    @Environment(\.notchSettingsPreview) private var preview
     @State private var codexInstalled = false
     @State private var openingSession: AgentSessionKey?
     @State private var openingRequest = UUID()
@@ -28,7 +29,12 @@ struct NotchAgentSessionsView: View {
                     ScrollView {
                         LazyVStack(spacing: 10) {
                             ForEach(interaction.sessions) { session in
-                                sessionRow(session, now: context.date)
+                                if preview {
+                                    rowContent(session, now: context.date, canOpen: false)
+                                        .accessibilityElement(children: .combine)
+                                } else {
+                                    sessionRow(session, now: context.date)
+                                }
                             }
                         }
                         .padding(6) // Keep the first, last and side glows inside the scroll viewport.
@@ -38,7 +44,7 @@ struct NotchAgentSessionsView: View {
             }
         }
         .frame(width: size.width, height: size.height, alignment: .top)
-        .onAppear { codexInstalled = CodexDesktopJump.applicationURL != nil }
+        .onAppear { if !preview { codexInstalled = CodexDesktopJump.applicationURL != nil } }
     }
 
     @ViewBuilder private func sessionRow(_ session: AgentSessionSnapshot, now: Date) -> some View {

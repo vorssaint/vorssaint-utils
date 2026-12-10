@@ -51,18 +51,19 @@ struct NotchAgentsView: View {
                                       width: size.width)
     }
 
-    private var hasSessionMonitor: Bool { sessionMonitorEnabled && !preview }
     private var contentSize: CGSize {
-        CGSize(width: size.width, height: max(0, size.height - (hasSessionMonitor ? 32 : 0)))
+        CGSize(width: size.width, height: max(0, size.height - (sessionMonitorEnabled ? 32 : 0)))
     }
 
     var body: some View {
         VStack(spacing: 8) {
-            if hasSessionMonitor { viewPicker }
-            if hasSessionMonitor && !showingUsage {
+            if sessionMonitorEnabled { viewPicker }
+            if sessionMonitorEnabled && !showingUsage {
                 NotchAgentSessionsView(size: contentSize)
             } else {
                 usageContent
+                    .allowsHitTesting(!preview)
+                    .accessibilityHidden(preview)
             }
         }
         .frame(width: size.width, height: size.height, alignment: .top)
@@ -122,9 +123,11 @@ struct NotchAgentsView: View {
                 }
                 .foregroundStyle(showingUsage ? .secondary : .primary)
             }
+            .accessibilityAddTraits(showingUsage ? [] : .isSelected)
             Button { showingUsage = true } label: {
                 Text(labels.usage).foregroundStyle(showingUsage ? .primary : .secondary)
             }
+            .accessibilityAddTraits(showingUsage ? .isSelected : [])
             Spacer(minLength: 0)
         }
         .font(.system(size: 11, weight: .semibold))
