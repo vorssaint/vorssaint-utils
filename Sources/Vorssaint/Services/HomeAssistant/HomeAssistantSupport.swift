@@ -86,7 +86,8 @@ struct HomeAssistantEntity: Codable, Identifiable, Equatable, Sendable {
         return minimum...maximum
     }
     var eligible: Bool {
-        guard ["light", "switch", "sensor", "binary_sensor", "scene", "script", "climate", "cover"].contains(domain) else { return false }
+        guard ["light", "switch", "sensor", "binary_sensor", "scene", "script", "climate", "cover",
+               "media_player"].contains(domain) else { return false }
         return domain != "cover" || !["garage", "gate", "door"].contains(attributes["device_class"]?.string ?? "")
     }
     var symbol: String {
@@ -98,6 +99,7 @@ struct HomeAssistantEntity: Codable, Identifiable, Equatable, Sendable {
         case "scene": return "sparkles"
         case "script": return "play.circle"
         case "binary_sensor": return "sensor"
+        case "media_player": return "hifispeaker"
         default: return "gauge.with.dots.needle.50percent"
         }
     }
@@ -109,6 +111,8 @@ struct HomeAssistantEntity: Codable, Identifiable, Equatable, Sendable {
         switch domain {
         case "light", "switch": return state == "on" ? "turn_off" : "turn_on"
         case "scene", "script": return "turn_on"
+        // A speaker such as an Echo: a tap plays or pauses what it has queued.
+        case "media_player": return ["playing", "paused"].contains(state) ? "media_play_pause" : nil
         default: return nil
         }
     }
@@ -386,6 +390,9 @@ struct HomeAssistantAction: Equatable, Sendable {
             // render the actual color from subsequent server events.
             if let brightness = data["brightness"] { expected["brightness"] = brightness }
         case ("scene", "turn_on"), ("script", "turn_on"):
+            allowed = data.isEmpty
+        case ("media_player", "media_play_pause"):
+            // The next state comes from the player's own events.
             allowed = data.isEmpty
         case ("cover", "open_cover"), ("cover", "close_cover"), ("cover", "stop_cover"):
             allowed = data.isEmpty && entity.supports(service == "open_cover" ? 1 : service == "close_cover" ? 2 : 8)

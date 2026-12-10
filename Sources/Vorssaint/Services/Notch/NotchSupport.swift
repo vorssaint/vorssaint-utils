@@ -3408,6 +3408,17 @@ enum NotchMenuBarLayout {
         }
     }
 
+    /// The menu bar hider's separator widens to push hidden items past the
+    /// notch, so its blank slot runs from under the camera out beside it.
+    /// macOS never places a real item of ours under the camera, so our own
+    /// slot reaching under it is that spacer: nothing there takes a click,
+    /// and counting it cancelled the island's sideways hover growth.
+    static func isOwnSpacer(_ frame: CGRect, ownedBySelf: Bool, physicalCamera: CGRect?) -> Bool {
+        guard ownedBySelf, let camera = physicalCamera else { return false }
+        let under = frame.intersection(camera)
+        return !under.isNull && under.width >= minimumExposedReach
+    }
+
     /// Less than this much of an item outside the camera is a rounding sliver,
     /// not something a pointer can click: an item parked behind the camera can
     /// reach a point below it, and the island growing under a hovering pointer

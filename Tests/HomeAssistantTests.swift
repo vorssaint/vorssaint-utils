@@ -69,9 +69,17 @@ enum HomeAssistantTests {
                      "unavailable entities cannot be controlled")
         for (id, attributes) in [("lock.front", [String: HomeAssistantValue]()),
                                  ("cover.garage", ["device_class": .string("garage")]),
-                                 ("camera.front", [:]), ("media_player.tv", [:])] {
+                                 ("camera.front", [:])] {
             suite.expect(!entity(id, attributes: attributes).eligible, "out-of-scope entity is excluded")
         }
+        // A speaker such as an Echo plays or pauses from its card, and nothing else.
+        let speaker = entity("media_player.echo_dot", state: "paused")
+        suite.expect(speaker.eligible && speaker.primaryService == "media_play_pause"
+                     && (try? HomeAssistantAction.make("media_play_pause", entity: speaker)) != nil
+                     && (try? HomeAssistantAction.make("volume_set", entity: speaker,
+                                                       data: ["volume_level": .number(1)])) == nil
+                     && entity("media_player.echo_dot", state: "idle").primaryService == nil,
+                     "a media player only plays or pauses, and only while it has something to resume")
         let cover = entity("cover.blind", state: "open", attributes: ["supported_features": .number(3)])
         suite.expect((try? HomeAssistantAction.make("close_cover", entity: cover)) != nil
                      && (try? HomeAssistantAction.make("stop_cover", entity: cover)) == nil

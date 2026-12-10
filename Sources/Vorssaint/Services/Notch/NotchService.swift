@@ -4163,10 +4163,14 @@ final class NotchService: ObservableObject {
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastHostedStatusRead >= (nearMenus ? 0.25 : 5) else { return }
         lastHostedStatusRead = now
+        var cameras: [CGDirectDisplayID: CGRect] = [:]
+        for screen in NSScreen.screens where bars[screen.notchDisplayID] != nil {
+            cameras[screen.notchDisplayID] = baseGeometry(for: screen).physicalCamera
+        }
         let generation = hostedStatusGeneration
         readingHostedStatusItems = true
         menuSpaceQueue.async { [weak self] in
-            let frames = NotchMenuBarSpace.hostedStatusItems(bars: bars, primaryTop: primaryTop)
+            let frames = NotchMenuBarSpace.hostedStatusItems(bars: bars, primaryTop: primaryTop, cameras: cameras)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.readingHostedStatusItems = false

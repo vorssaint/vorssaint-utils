@@ -50,6 +50,7 @@ struct NotchHomeAssistantEntityTile: View, Equatable {
     private var entitySymbol: String {
         if entity?.domain == "light", entity?.state == "on" { return "lightbulb.fill" }
         if entity?.domain == "switch", entity?.state == "on" { return "powerplug.fill" }
+        if entity?.domain == "media_player", entity?.state == "playing" { return "hifispeaker.fill" }
         return entity?.symbol ?? "house"
     }
     private var tint: Color {
@@ -69,7 +70,7 @@ struct NotchHomeAssistantEntityTile: View, Equatable {
     private var fill: Double {
         guard entity?.available == true else { return 0 }
         if dimmable { return percent / 100 }
-        return entity?.state == "on" ? 1 : 0
+        return entity?.state == "on" || entity?.state == "playing" ? 1 : 0
     }
     private var displayedValue: String {
         guard columns >= 4, let entity, entity.available, entity.domain != "climate" else { return reading.value }

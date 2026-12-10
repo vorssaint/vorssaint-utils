@@ -1486,6 +1486,15 @@ enum NotchTests {
         let hoveredIsland = CGRect(x: 663, y: 945, width: 185, height: 37)
         suite.expect(!NotchMenuBarLayout.statusItemOverlaps(hoveredIsland, statusItems: [parkedItem], physicalCamera: realCamera),
                      "a one-point sliver of an item parked behind the camera never takes the island's clicks")
+        // Measured on a 14-inch MacBook Pro: the hider's expanded separator ran from
+        // under the camera to past its right edge, and hover growth met it and lost its width.
+        let ownSeparator = CGRect(x: 752, y: 949, width: 224, height: 33)
+        let ownIcon = CGRect(x: 959, y: 950, width: 18, height: 30)
+        suite.expect(NotchMenuBarLayout.isOwnSpacer(ownSeparator, ownedBySelf: true, physicalCamera: realCamera)
+                     && !NotchMenuBarLayout.isOwnSpacer(ownSeparator, ownedBySelf: false, physicalCamera: realCamera)
+                     && !NotchMenuBarLayout.isOwnSpacer(ownIcon, ownedBySelf: true, physicalCamera: realCamera)
+                     && !NotchMenuBarLayout.isOwnSpacer(ownSeparator, ownedBySelf: true, physicalCamera: nil),
+                     "only our own slot reaching under the camera is the hider's spacer; other apps' items and our icons still count")
         let upperScreen = screen.offsetBy(dx: 0, dy: screen.height)
         suite.expect(NotchMenuBarLayout.visibleStatusItem(protruding, screen: upperScreen, barHeight: barHeight,
                                                           physicalCamera: nil) == nil,

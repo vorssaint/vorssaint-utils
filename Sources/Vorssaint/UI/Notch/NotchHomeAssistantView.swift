@@ -215,6 +215,7 @@ struct NotchHomeAssistantView: View {
     let size: CGSize
     @StateObject private var model = HomeAssistantIslandModel(service: HomeAssistantService.shared)
     @StateObject private var paging = HomeAssistantPagingSession()
+    @StateObject private var speakers = NotchBluetoothSpeakersModel()
     private var service: HomeAssistantService { .shared }
     private var state: HomeAssistantIslandState { model.state }
     @ObservedObject private var l10n = L10n.shared
@@ -238,6 +239,7 @@ struct NotchHomeAssistantView: View {
                     .help(text[.setup]).accessibilityLabel(text[.setup]).disabled(preview)
             }
             if selected == nil && state.pages.count > 1 { pageNavigation }
+            if showsSpeakers { NotchBluetoothSpeakersRow(model: speakers, text: text, disabled: preview) }
             if let selected {
                 Button { self.selected = nil } label: { Label(l10n.s.actionBack, systemImage: "chevron.left") }
                 ScrollView {
@@ -252,7 +254,8 @@ struct NotchHomeAssistantView: View {
                 }
             } else {
                 NotchHomeAssistantGallery(ids: state.favorites, columns: state.columns, fillLastRow: state.fillLastRow, layout: grid,
-                                          availableHeight: max(0, size.height - NotchHomeAssistantLayout.toolbarHeight - grid.navigationHeight),
+                                          availableHeight: max(0, size.height - NotchHomeAssistantLayout.toolbarHeight - grid.navigationHeight
+                                                                  - (showsSpeakers ? NotchBluetoothSpeakersRow.height + 10 : 0)),
                                           pageID: state.activePageID, preview: preview, empty: text[.empty], session: paging,
                                           changePage: changePage, tile: tile)
                     .id(state.activePageID)
@@ -270,14 +273,17 @@ struct NotchHomeAssistantView: View {
                 NotchService.shared.setPageLayer(.homeAssistant, close: selected == nil ? nil : { selected = nil })
             }
         }
-        .onAppear { if !preview { service.setVisible(true, surface: surface) } }
+        .onAppear { if !preview { service.setVisible(true, surface: surface); speakers.start() } }
         .onDisappear {
             if !preview {
                 service.setVisible(false, surface: surface)
+                speakers.stop()
                 NotchService.shared.setPageLayer(.homeAssistant, close: nil)
             }
         }
     }
+    /// This Mac's paired Bluetooth speakers, shown above the entity cards.
+    private var showsSpeakers: Bool { selected == nil && !speakers.speakers.isEmpty }
     private var pageNavigation: some View {
         let index = state.pages.firstIndex { $0.id == state.activePageID } ?? 0
         let page = state.pages.first { $0.id == state.activePageID }

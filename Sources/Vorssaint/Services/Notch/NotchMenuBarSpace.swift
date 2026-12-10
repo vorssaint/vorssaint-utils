@@ -47,8 +47,12 @@ enum NotchMenuBarSpace {
     /// On modern systems Window Server may expose a single window for the bar.
     /// Its AX host has a direct child for each slot. Read each bar once, keeping
     /// individual positive results even if a different slot cannot be measured.
-    static func hostedStatusItems(bars: [CGDirectDisplayID: CGRect], primaryTop: CGFloat) -> [CGDirectDisplayID: [CGRect]] {
+    /// `cameras` holds each display's physical camera, so our own slot that
+    /// reaches under it can be recognised as the menu bar hider's spacer.
+    static func hostedStatusItems(bars: [CGDirectDisplayID: CGRect], primaryTop: CGFloat,
+                                  cameras: [CGDirectDisplayID: CGRect] = [:]) -> [CGDirectDisplayID: [CGRect]] {
         let reader = NotchMenuBarAXReader(primaryTop: primaryTop)
+        let ownPID = ProcessInfo.processInfo.processIdentifier
         var result: [CGDirectDisplayID: [CGRect]] = [:]
         for host in NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent") {
             let app = AXUIElementCreateApplication(host.processIdentifier)
@@ -66,6 +70,13 @@ enum NotchMenuBarSpace {
                           NotchMenuBarLayout.isClickableStatusItem(width: frame.width, height: frame.height, alpha: 1,
                                                                   screen: bar, barHeight: bar.height),
                           bar.contains(CGPoint(x: frame.midX, y: frame.midY)) else { continue }
+                    // A slot's first child belongs to the app that owns it.
+                    var owner: pid_t = 0
+                    let ownsSlot = reader.children(slot)?.first.map {
+                        AXUIElementGetPid($0, &owner) == .success && owner == ownPID
+                    } ?? false
+                    guard !NotchMenuBarLayout.isOwnSpacer(frame, ownedBySelf: ownsSlot,
+                                                          physicalCamera: cameras[id]) else { continue }
                     result[id, default: []].append(frame.intersection(bar))
                 }
             }

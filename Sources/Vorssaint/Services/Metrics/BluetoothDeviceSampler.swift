@@ -45,7 +45,7 @@ final class BluetoothDeviceSampler {
             (.trackpad, ["trackpad"]), (.mouse, ["mouse", "mx master", "mx anywhere"]),
             (.keyboard, ["keyboard", "keys"]), (.gamepad, ["controller", "gamepad", "dualsense", "xbox"]),
             (.headphones, ["airpods", "buds", "headphone", "headset", "wh-", "wf-", "beats", "airdopes"]),
-            (.speaker, ["speaker", "stone", "soundlink", "homepod"]),
+            (.speaker, ["speaker", "stone", "soundlink", "homepod", "echo"]),
             (.watch, ["watch"]), (.tablet, ["ipad"]), (.phone, ["iphone", "pixel", "galaxy", "phone"]),
         ]
         return guesses.first { $0.1.contains(where: lower.contains) }?.0 ?? .other

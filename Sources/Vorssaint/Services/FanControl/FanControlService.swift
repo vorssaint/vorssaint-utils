@@ -638,6 +638,20 @@ final class FanControlService: ObservableObject {
     private func requestStatus(checkRegistration: Bool = false) {
         guard accessState == .enabled, requestInFlight == nil else { return }
         let generation = beginRequest()
+        // launchd holds a message for a daemon it cannot spawn without failing
+        // it, so an outdated helper that never starts would stall every
+        // request. Give up on it and register the bundled one.
+        if Self.helperAwaitsRegistration {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                guard let self, generation == self.requestGeneration, self.requestInFlight == .read else { return }
+                Self.log.notice("Outdated fan helper did not answer")
+                let stalled = self.connection
+                self.connection = nil
+                stalled?.invalidate()
+                _ = self.finishRequest(generation, response: nil)
+                self.replaceUnreachableRegistrationIfNeeded()
+            }
+        }
         send { proxy, reply in proxy.status(withReply: reply) } completion: { response in
             guard self.finishRequest(generation, response: response) else { return }
             if !AppFeature.fanControl.isAvailable || self.checkingUnregister {
@@ -645,7 +659,10 @@ final class FanControlService: ObservableObject {
                 else { self.checkUnregisterStatus(response) }
                 return
             }
-            guard let response else { return }
+            guard let response else {
+                self.replaceUnreachableRegistrationIfNeeded()
+                return
+            }
             self.applyStatus(response)
             // Bootstrap unversioned registrations. A compatible reply can also
             // come from an older daemon awaiting replacement after recovery.
@@ -834,6 +851,43 @@ final class FanControlService: ObservableObject {
                 return
             }
             self.replaceReservedRegistration(using: reservation)
+        }
+    }
+
+    /// A rebuilt app re-signs its helper, and launchd then refuses to spawn the
+    /// daemon registered by the old build (EX_CONFIG). That daemon can never
+    /// answer, so the reserved swap above, and any pending recovery waiting on
+    /// its reply, would wait forever. Register the bundled helper instead: it
+    /// restores automatic control itself when it finds an abandoned session.
+    private func replaceUnreachableRegistrationIfNeeded() {
+        let current = Self.helperVersion
+        guard Self.helperAwaitsRegistration, registrationAttemptedVersion != current,
+              AppFeature.fanControl.isAvailable, !checkingUnregister,
+              accessState == .enabled, requestInFlight == nil else { return }
+        registrationAttemptedVersion = current
+        Self.log.notice("Registered fan helper is unreachable and outdated; replacing it")
+        connection?.invalidate()
+        connection = nil
+        let generation = beginRequest(.replaceRegistration)
+        isWorking = true
+        Self.appService.unregister { error in
+            DispatchQueue.main.async {
+                guard generation == self.requestGeneration else { return }
+                self.requestInFlight = nil
+                self.isWorking = self.awaitingSystemControl
+                if error == nil {
+                    UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlHelperVersion)
+                }
+                do {
+                    try Self.appService.register()
+                    UserDefaults.standard.set(current, forKey: DefaultsKey.fanControlHelperVersion)
+                } catch {
+                    Self.log.error("Fan helper re-registration failed: \(error.localizedDescription, privacy: .public)")
+                }
+                self.refreshAccessState()
+                if self.accessState == .enabled { self.requestStatus() }
+                else if self.accessState == .requiresApproval { self.error = .helperUnavailable }
+            }
         }
     }
 
