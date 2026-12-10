@@ -144,11 +144,12 @@ extension AppFeature {
             let defaults = UserDefaults.standard
             return defaults.bool(forKey: DefaultsKey.brightnessKeysEnabled)
                 || defaults.bool(forKey: DefaultsKey.brightnessOSDEnabled)
-                || defaults.bool(forKey: DefaultsKey.displayVolumeKeysEnabled)
+                || (defaults.bool(forKey: DefaultsKey.displayVolumeEnabled)
+                    && defaults.bool(forKey: DefaultsKey.displayVolumeKeysEnabled))
                 || BrightnessSupport.KeyStep.sanitized(
                     defaults.string(forKey: DefaultsKey.brightnessKeyStep)) != .standard
                 ? .keyboard : .idle
-        case .mouseAcceleration, .spacesOrder, .pastePlain, .soundOutputSwitcher, .audioPriority, .micMute,
+        case .mouseAcceleration, .spacesOrder, .pastePlain, .finderNewFile, .soundOutputSwitcher, .audioPriority, .micMute,
              .bluetoothSleep, .keepAwake, .quickLauncher, .quickToggles, .quitApps, .colorPicker,
              .screenOCR, .cleaningMode, .mediaTools, .cleaner, .uninstaller, .homebrew, .screenshot,
              .cameraPreview, .scratchpad, .commandBar, .screenRecorder, .wallpaper, .fanControl,

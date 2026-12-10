@@ -134,12 +134,24 @@ enum SettingsSearchSupport {
         }
     }
 
-    static func scrollingScreenshotItem(language: AppLanguage) -> SettingsSearchItem {
+    static func qrScanItem(_ strings: Strings) -> SettingsSearchItem {
         SettingsSearchItem(
+            id: .setting(.screenQR),
+            destination: ScreenCaptureTool.qr.settingsDestination,
+            title: strings.qrScanName,
+            icon: ScreenCaptureTool.qr.systemImageName,
+            keywords: [strings.qrScanCaption],
+            feature: .screenOCR)
+    }
+
+    static func scrollingScreenshotItem(language: AppLanguage) -> SettingsSearchItem {
+        let strings = FeatureStrings.screenshot(language)
+        return SettingsSearchItem(
             id: .setting(.screenshotScrolling),
             destination: ScreenCaptureTool.scrolling.settingsDestination,
-            title: FeatureStrings.screenshot(language).scrollingCaptureTitle,
+            title: strings.scrollingCaptureTitle,
             icon: ScreenCaptureTool.scrolling.systemImageName,
+            keywords: [strings.scrollingAutoScrollToggle],
             feature: .screenshot)
     }
 
@@ -388,7 +400,9 @@ enum SettingsSearchSupport {
             (.screenRecorder, [recorder.pageTitle, recorder.startButton,
                                recorder.systemAudioToggle, recorder.microphoneToggle,
                                recorder.qualityLabel, recorder.frameRateLabel]),
-            (.screenOCR, [strings.ocrName, strings.ocrRemoveLineBreaksToggle, strings.ocrQRToggle]),
+            (.screenOCR, [strings.ocrName, strings.ocrRemoveLineBreaksToggle, strings.ocrQRToggle,
+                          strings.qrScanName, strings.ocrCaption,
+                          "OCR", "Recognize text", "Copy text", "Text recognition"]),
             (.colorPicker, [strings.colorPickerName, strings.colorPickerFormatLabel]),
         ]
     }

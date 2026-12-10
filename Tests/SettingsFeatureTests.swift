@@ -52,10 +52,10 @@ enum SettingsFeatureTests {
             DefaultsKey.monitorAlertBattery: true, DefaultsKey.monitorAlertBatteryTemperature: true,
         ], forName: domain)
 
-        func state(battery: Bool = true) -> SettingsSearchState {
+        func state(battery: Bool = true, keyboardLight: Bool = true) -> SettingsSearchState {
             SettingsSearchState(defaults: defaults, hardware: .init(
                 battery: battery, notchedDisplay: true, plainDisplay: false,
-                keyboardLight: true, bluetoothSleep: true, brightnessOSD: true))
+                keyboardLight: keyboardLight, bluetoothSleep: true, brightnessOSD: true))
         }
         for (language, strings) in LocalizationTests.languages {
             let mouse = SettingsDirectory.sections(strings, language: language, state: state())
@@ -105,6 +105,26 @@ enum SettingsFeatureTests {
                     .contains(.screenshotScrolling)
                     && ScreenCaptureTool.scrolling.settingsTitle(strings, language: language) == search.title,
                          "Keyboard shortcuts includes scrolling screenshot among installed capture tools")
+            let qrSearch = SettingsSearchSupport.qrScanItem(strings)
+            suite.expect(qrSearch.destination == ScreenCaptureTool.qr.settingsDestination
+                    && qrSearch.destination.hasValidSectionAnchor
+                    && qrSearch.title == ScreenCaptureTool.qr.settingsTitle(strings, language: language)
+                    && SettingsSearchSupport.route(for: qrSearch, isAvailable: { _ in false })
+                        .targetFeature == .screenOCR,
+                         "QR scan search opens its own tool or the screen text installation page")
+            let captureSearchItems = SettingsDirectory.searchItems(strings, language: language,
+                                                                   state: state())
+            for query in ["OCR", "recognize text", "copy text"] {
+                let opensCopyText = SettingsSearchSupport.groupedMatchingItems(
+                    query: query, items: captureSearchItems, isAvailable: { _ in true })
+                    .flatMap(\.suggestions)
+                    .contains { suggestion in
+                        SettingsSearchSupport.route(for: suggestion, isAvailable: { _ in true })
+                            .destination == AppFeature.screenOCR.settingsDestination
+                    }
+                suite.expect(opensCopyText,
+                             "searching \"\(query)\" opens Copy text from screen in \(language.rawValue)")
+            }
         }
         let captureRouter = SettingsRouter()
         captureRouter.request(ScreenCaptureTool.screenshot.settingsDestination)
@@ -141,6 +161,17 @@ enum SettingsFeatureTests {
                 .flatMap(\.suggestions).filter { $0.title == label }
                 .map { SettingsSearchSupport.route(for: $0, isAvailable: isAvailable).destination.page })
         }
+        let editor = FeatureStrings.notchEditor(.enUS)
+        suite.expect(pages(of: editor.closeOnPointerExit) == [.notch] && pages(of: editor.closeTime).isEmpty,
+                     "click mode offers the pointer-exit switch before a close time is selected")
+        defaults.set(true, forKey: DefaultsKey.notchCloseOnPointerExit)
+        suite.expect(pages(of: editor.closeTime) == [.notch], "enabling pointer-exit closing offers its delay")
+        defaults.set(true, forKey: DefaultsKey.notchOpenOnHover)
+        suite.expect(pages(of: editor.closeOnPointerExit).isEmpty && pages(of: editor.closeTime).isEmpty,
+                     "hover mode hides click-only options even with the preference saved")
+        defaults.removeObject(forKey: DefaultsKey.notchCloseOnPointerExit)
+        defaults.removeObject(forKey: DefaultsKey.notchOpenOnHover)
+
         let music = FeatureStrings.notchMusicExtras(.enUS)
         let notch = FeatureStrings.notch(.enUS)
         let lowBattery = NotchLowBatteryStrings.localized(.enUS)
@@ -149,6 +180,8 @@ enum SettingsFeatureTests {
         // off, and hidden once `hiddenWithout` goes too or the Mac has no battery.
         let visibility: [(label: String, page: SettingsPage, shownWithout: Set<AppFeature>,
                           hiddenWithout: Set<AppFeature>?, needsBattery: Bool)] = [
+            (FeatureStrings.screenshot(.enUS).scrollingAutoScrollToggle, .screenshot, [], [.screenshot], false),
+            (Strings.enUS.uninstallerWatchTrashToggle, .uninstaller, [], [.uninstaller], false),
             (music.enableLyrics, .notch, [.notchLyrics], nil, false),
             (music.enableQueue, .notch, [.notchQueue], nil, false),
             (music.online, .notch, [], [.notchLyrics], false),
@@ -233,6 +266,31 @@ enum SettingsFeatureTests {
             verify(displays.volumeKeysToggle, opens: AppFeature.brightness.settingsDestination,
                    commandID: "settings.feature.brightness", shown: enabled && speakers)
         }
+        let activity = FeatureSettingsDestination(notch: .activity)
+        for key in [DefaultsKey.notchVolume, DefaultsKey.notchBrightness, DefaultsKey.notchKeyboardLight] {
+            defaults.set(false, forKey: key)
+        }
+        verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity", shown: false)
+        defaults.set(true, forKey: DefaultsKey.notchVolume)
+        verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity")
+        verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity", shown: false, without: [.mixer])
+        defaults.set(false, forKey: DefaultsKey.notchVolume)
+        defaults.set(true, forKey: DefaultsKey.notchBrightness)
+        for enabled in [false, true] {
+            defaults.set(enabled, forKey: DefaultsKey.brightnessControlEnabled)
+            verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity", shown: enabled)
+        }
+        verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity", shown: false, without: [.brightness])
+        defaults.set(false, forKey: DefaultsKey.notchBrightness)
+        defaults.set(true, forKey: DefaultsKey.notchKeyboardLight)
+        for supported in [false, true] {
+            let items = SettingsDirectory.searchItems(.enUS, language: .enUS, state: state(keyboardLight: supported))
+            let matches = SettingsSearchSupport.groupedMatchingItems(query: notch.levelBelow, items: items, isAvailable: { _ in true })
+                .flatMap(\.suggestions).filter { $0.title == notch.levelBelow }
+            suite.expect(matches.count == (supported ? 1 : 0), "the keyboard light alone offers level placement only on supported hardware")
+        }
+        verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity", shown: false, without: [.brightness])
+
         let colors = FeatureStrings.menuBarAppearance(.enUS)
         for bars in [false, true, false] {
             defaults.set(bars ? "bars" : "values", forKey: DefaultsKey.menuBarMetricAppearance)
@@ -249,6 +307,12 @@ enum SettingsFeatureTests {
         verify(alerts.diskThreshold, opens: monitorAlerts, commandID: alertID, shown: false)
         verify(alerts.disk, opens: monitorAlerts, commandID: alertID)
 
+        for enabled in [false, true, false] {
+            defaults.set(enabled, forKey: DefaultsKey.notchRestingGlass)
+            for label in [notch.restingGlassTransparency, notch.restingGlassFrost] {
+                verify(label, opens: FeatureSettingsDestination(notch: .layout), commandID: "settings.notch.layout", shown: enabled)
+            }
+        }
         let musicDestination = FeatureSettingsDestination(notch: .module(.music))
         verify(music.online, opens: musicDestination, commandID: "settings.feature.notchLyrics")
         defaults.set(false, forKey: DefaultsKey.notchLyricsEnabled)
@@ -344,6 +408,11 @@ enum SettingsFeatureTests {
                      "a real cleanup invocation remains on its normal startup path")
         let startup = (try? String(contentsOfFile: "Sources/Vorssaint/main.swift", encoding: .utf8)) ?? ""
         let backupDispatch = startup.range(of: "if let command = SettingsBackupSupport.command(")
+        if let migrate = startup.range(of: "Defaults.register()"),
+           let overlay = startup.range(of: "SettingsBackup.applyConfigFileAtLaunch()") {
+            suite.expect(migrate.lowerBound < overlay.lowerBound,
+                         "local preferences migrate before applying a partial startup declaration")
+        } else { suite.expect(false, "startup runs local migrations and declarative settings") }
         suite.expect(backupDispatch != nil && ["SuperKeyMappingGuard.", "Defaults.register()",
                      "MouseAccelerationGuard.", "MouseAccelerationService.", "SelfTest.", "Uninstaller."]
             .allSatisfy { name in
@@ -496,6 +565,27 @@ enum SettingsFeatureTests {
         suite.expect(backupKeys.contains(DefaultsKey.finderRenameEnabled)
                 && backupKeys.contains(DefaultsKey.finderRenameShortcut),
                "the Finder rename choice and shortcut travel with the settings backup")
+        suite.expect(backupKeys.contains(DefaultsKey.finderNewFileEnabled)
+                     && backupKeys.contains(DefaultsKey.finderNewFileKinds)
+                     && backupKeys.contains(DefaultsKey.finderNewFileCustomItems)
+                     && backupKeys.contains(DefaultsKey.finderNewFileItems)
+                     && backupKeys.contains(AppFeature.finderNewFile.availabilityKey),
+                     "new file choices and availability travel with settings backup")
+        let newFileItem = FinderNewFileItem(title: "Report", filename: "Monthly", suffix: "docx",
+            template: .init(id: UUID(), name: "source.docx"), enabled: false)
+        let newFileItems = FinderNewFileItem.encode([newFileItem] + FinderNewFileItem.defaults(nil))
+        let newFileBackup = SettingsBackupSupport.payload(appVersion: "test") { key in
+            switch key {
+            case DefaultsKey.finderNewFileItems: return newFileItems
+            case DefaultsKey.finderNewFileEnabled, AppFeature.finderNewFile.availabilityKey: return true
+            default: return nil
+            }
+        }
+        let newFileRestored = SettingsBackupSupport.sanitizedSettings(from: newFileBackup) ?? [:]
+        suite.expect(newFileRestored[DefaultsKey.finderNewFileEnabled] as? Bool == true
+                     && newFileRestored[AppFeature.finderNewFile.availabilityKey] as? Bool == true
+                     && FinderNewFileItem.items(newFileRestored[DefaultsKey.finderNewFileItems] as? String ?? "").first == newFileItem,
+                     "new file backup round trips ordered metadata, visibility, and template references")
         suite.expect(backupKeys.contains(DefaultsKey.textSnippets)
                 && backupKeys.contains(DefaultsKey.textSnippetsEnabled),
                "snippets travel with the settings backup")
@@ -688,6 +778,7 @@ enum SettingsFeatureTests {
                 && backupKeys.contains(DefaultsKey.menuBarFanSpeed)
                 && backupKeys.contains(DefaultsKey.fanControlResume)
                 && !backupKeys.contains(DefaultsKey.fanControlRecoveryNeeded)
+                && !backupKeys.contains(DefaultsKey.fanControlUnregisterPending)
                 && !backupKeys.contains(DefaultsKey.fanControlHelperVersion)
                 && !backupKeys.contains(DefaultsKey.fanControlResumeConfiguration),
                "fan display and cooling preferences travel while helper recovery state stays on one Mac")
@@ -700,9 +791,17 @@ enum SettingsFeatureTests {
                 && !backupKeys.contains(DefaultsKey.sleepDisabledFlag)
                 && !backupKeys.contains(DefaultsKey.keepAwakeSessionEnd)
                 && !backupKeys.contains(DefaultsKey.micMuteActive)
+                && !backupKeys.contains(DefaultsKey.micMuteReleasePending)
+                && SettingsBackupSupport.machineStateKeys.contains(DefaultsKey.micMuteReleasedUIDs)
+                && !backupKeys.contains(DefaultsKey.micMuteReleasedUIDs)
                 && !backupKeys.contains(DefaultsKey.micMuteSavedVolumes)
                 && !backupKeys.contains(DefaultsKey.micMuteSavedChannelVolumes)
+                && !backupKeys.contains(DefaultsKey.micMutePendingLegacyControls)
+                && SettingsBackupSupport.machineStateKeys.contains(DefaultsKey.micMuteMixerHandoffUID)
+                && !backupKeys.contains(DefaultsKey.micMuteMixerHandoffUID)
+                && !backupKeys.contains(DefaultsKey.micMuteManualCheckNeeded)
                 && !backupKeys.contains(DefaultsKey.micMuteSavedControls)
+                && !backupKeys.contains(DefaultsKey.micMuteProtectedChannels)
                 && !backupKeys.contains(DefaultsKey.micMuteMutedDevices)
                 && !backupKeys.contains(DefaultsKey.cleanerLastAutoRun)
                 && !backupKeys.contains(DefaultsKey.statusItemPlacementGeneration)
@@ -971,13 +1070,17 @@ enum SettingsFeatureTests {
         let tampered: [String: Any] = [
             SettingsBackupSupport.formatVersionKey: 1,
             SettingsBackupSupport.settingsKey: ["evilKey": "x", DefaultsKey.autoQuitEnabled: true,
+                                                DefaultsKey.micMuteMixerHandoffUID: "another-microphone",
+                                                DefaultsKey.micMuteReleasedUIDs: ["another-microphone"],
                                                 DefaultsKey.keepAwakeSessionEnd: ["end": 0.0, "minutes": 0]] as [String: Any],
         ]
         let filteredImport = SettingsBackupSupport.sanitizedSettings(from: tampered)
         suite.expect(filteredImport?["evilKey"] == nil
+                && filteredImport?[DefaultsKey.micMuteMixerHandoffUID] == nil
+                && filteredImport?[DefaultsKey.micMuteReleasedUIDs] == nil
                 && filteredImport?[DefaultsKey.keepAwakeSessionEnd] == nil
                 && filteredImport?[DefaultsKey.autoQuitEnabled] as? Bool == true,
-               "unknown keys and live Keep Awake sessions are dropped on import")
+               "unknown keys, microphone recovery state and live Keep Awake sessions are dropped on import")
         suite.expect(SettingsBackupSupport.sanitizedSettings(from: [
             SettingsBackupSupport.formatVersionKey: 99,
             SettingsBackupSupport.settingsKey: [String: Any](),
