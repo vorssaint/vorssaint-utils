@@ -44,8 +44,6 @@ struct NotchAgentsSettingsControls: View {
     var body: some View {
         let labels = FeatureStrings.agentSessions(l10n.language)
         VStack(alignment: .leading, spacing: 16) {
-            AgentInteractionSettings(providers: NotchAgentSupport.providers())
-
             SettingsCard(title: text.agents) {
                 Text(text.settingsDescription)
                     .font(.callout)
@@ -60,6 +58,7 @@ struct NotchAgentsSettingsControls: View {
                 if codex { CodexAccountsSettings() }
             }
 
+            AgentInteractionSettings(providers: NotchAgentSupport.providers())
             usageCard(title: labels.usage)
         }
         .toggleStyle(.switch)

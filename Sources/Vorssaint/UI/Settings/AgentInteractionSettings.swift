@@ -12,13 +12,12 @@ struct AgentInteractionSettings: View {
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var interaction = AgentInteractionService.shared
     @ObservedObject private var l10n = L10n.shared
-    @State private var showsSessions = false
     @State private var installationFailed = false
 
     private var text: AgentInteractionStrings { FeatureStrings.agentInteraction(l10n.language) }
     private var capabilities: AgentInteractionProviderStrings { FeatureStrings.agentInteractionProviders(l10n.language) }
     private var newIntegrations: [AgentProvider] {
-        enabled ? providers.filter { AgentSessionIntegrationRow.offeredProviders.contains($0) } : []
+        providers.filter { AgentSessionIntegrationRow.offeredProviders.contains($0) }
     }
 
     private var visibleIntegrations: [AgentProvider] {
@@ -26,20 +25,32 @@ struct AgentInteractionSettings: View {
     }
 
     var body: some View {
+        let title = FeatureStrings.agentSessions(l10n.language).sessions
         SettingsCard {
-            DisclosureHeaderRow(isExpanded: $showsSessions) {
-                Text(FeatureStrings.agentSessions(l10n.language).sessions).font(.headline)
-                Spacer()
-                Text(enabled ? capabilities.monitorOn : capabilities.monitorOff)
-                    .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Label(title, systemImage: "rectangle.stack").font(.headline)
+                Spacer(minLength: 12)
+                Toggle(title, isOn: $enabled).labelsHidden().toggleStyle(.switch)
+                    .accessibilityHint(text.title)
             }
-            if showsSessions {
-                Divider()
-                SettingsRow(symbol: "rectangle.stack", title: text.title, caption: text.setupHint) {
-                    Toggle(text.title, isOn: $enabled).labelsHidden().toggleStyle(.switch)
+            .help(text.setupHint)
+            .contextMenu {
+                if !enabled {
+                    if !interaction.installedProviders.isEmpty {
+                        Menu(text.uninstall) {
+                            ForEach(AgentProvider.allCases.filter { interaction.installedProviders.contains($0) }) { provider in
+                                Button(AgentSessionIntegrationRow.title(for: provider)) { updateHooks(provider, install: false) }
+                            }
+                        }
+                    }
+                    if sharedCodexSessions {
+                        Toggle(capabilities.sharedCodexSessions, isOn: $sharedCodexSessions)
+                            .toggleStyle(.automatic)
+                    }
                 }
-                hint(text.privacyHint)
-                if (enabled && (providers.contains(.claude) || providers.contains(.codex))) || sharedCodexSessions {
+            }
+            if enabled {
+                if providers.contains(.claude) || providers.contains(.codex) || sharedCodexSessions {
                     Divider()
                     Text(capabilities.desktopApps).font(.subheadline.weight(.medium))
                     desktopSettings
@@ -50,11 +61,12 @@ struct AgentInteractionSettings: View {
                 }
                 Divider()
                 AgentAlertSoundSettings()
-                if installationFailed {
-                    hint(text.installationFailed, color: .orange)
-                } else if enabled && interaction.failure != nil {
-                    hint(text.connectionFailed, color: .orange)
-                }
+                hint(text.privacyHint)
+            }
+            if installationFailed {
+                hint(text.installationFailed, color: .orange)
+            } else if enabled && interaction.failure != nil {
+                hint(text.connectionFailed, color: .orange)
             }
         }
         .onAppear {
@@ -71,7 +83,7 @@ struct AgentInteractionSettings: View {
     }
 
     @ViewBuilder private var desktopSettings: some View {
-        if enabled && providers.contains(.claude) {
+        if providers.contains(.claude) {
             SettingsRow(symbol: "bubble.left.and.bubble.right", title: capabilities.claudeDesktopChat, caption: capabilities.desktopHint) {
                 Toggle(capabilities.claudeDesktopChat, isOn: $claudeDesktop).labelsHidden().toggleStyle(.switch)
             }
@@ -80,7 +92,7 @@ struct AgentInteractionSettings: View {
                     .padding(.leading, settingsRowTextInset)
             }
         }
-        if enabled && providers.contains(.codex) {
+        if providers.contains(.codex) {
             SettingsRow(symbol: "desktopcomputer", title: capabilities.codexDesktop, caption: capabilities.codexDesktopHint) {
                 EmptyView()
             }
@@ -156,7 +168,7 @@ private struct AgentSessionIntegrationRow: View {
                     .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
+                    Text(Self.title(for: provider))
                     Text(installed ? text.installed : text.notInstalled)
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -174,7 +186,7 @@ private struct AgentSessionIntegrationRow: View {
         }
     }
 
-    private var title: String {
+    static func title(for provider: AgentProvider) -> String {
         switch provider {
         case .claude: return "Claude Code"
         case .codex: return "Codex CLI"
