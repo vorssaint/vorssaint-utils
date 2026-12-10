@@ -735,11 +735,28 @@ enum NotchActivityTests {
         suite.expect(value == 1 && NotchTimerRulerScale.moving(value, by: -14) == 2,
                "dragging beyond the minimum does not leave a dead zone when reversing")
         value = NotchTimerRulerScale.moving(1439, by: -10_000)
-suite.expect(value == 1439 && NotchTimerRulerScale.moving(value, by: 14) == 1438,
-    "dragging beyond the maximum allows an immediate reversal")
+        suite.expect(value == 1439 && NotchTimerRulerScale.moving(value, by: 14) == 1438,
+                     "dragging beyond the maximum allows an immediate reversal")
         suite.expect(NotchTimerRulerScale.minute(.nan) == 1 && NotchTimerRulerScale.minute(.infinity) == 1
                && NotchTimerRulerScale.minute(.greatestFiniteMagnitude) == 1439,
                "invalid or excessive ruler values cannot escape the supported duration range")
+
+        // Verify the Pomodoro ruler respects its own duration limit.
+        let focusMaximum = NotchPomodoroConfiguration.focusRange.upperBound
+
+        suite.expect(NotchTimerRulerScale.minute(1439, maximum: focusMaximum) == 180,
+                     "Pomodoro focus cannot exceed 180 minutes")
+
+        let focusValue = NotchTimerRulerScale.moving(180, by: -10_000, maximum: focusMaximum)
+        suite.expect(focusValue == 180
+                     && NotchTimerRulerScale.moving(focusValue, by: 14, maximum: focusMaximum) == 179,
+                     "Pomodoro dragging beyond the maximum allows immediate reversal")
+
+        suite.expect(NotchTimerRulerScale.selectionX(selected: 180, width: 300, maximum: focusMaximum) == 276,
+                     "Pomodoro maximum reaches the trailing edge")
+
+        suite.expect(NotchTimerRulerScale.minute(1439, maximum: 1439) == 1439,
+                     "Countdown retains its extended duration range")
     }
 
     private static func compactTimerContracts(_ suite: TestSuite) {

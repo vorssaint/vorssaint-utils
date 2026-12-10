@@ -62,7 +62,8 @@ struct NotchTimerView: View {
             HStack(spacing: 12) {
                 switch mode {
                 case .timer:
-                    NotchTimerRuler(minutes: timerMinutes, label: text.timer, locale: locale)
+                    NotchTimerRuler(minutes: timerMinutes, label: text.timer, locale: locale,
+                maximum: Int(NotchTimerSupport.timerLimit / 60))
                         .frame(height: rulerHeight)
 
                     Stepper(value: $savedSeconds, in: 0...59) {
@@ -72,7 +73,8 @@ struct NotchTimerView: View {
                     }
                     .fixedSize()
                 case .pomodoro:
-                    NotchTimerRuler(minutes: binding(.focus), label: text.focus, locale: locale)
+                    NotchTimerRuler(minutes: binding(.focus), label: text.focus, locale: locale,
+                maximum: NotchPomodoroConfiguration.focusRange.upperBound)
                         .frame(height: rulerHeight)
                 case .stopwatch:
                     Spacer(minLength: 0)
