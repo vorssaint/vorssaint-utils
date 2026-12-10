@@ -524,8 +524,7 @@ private struct NotchAgentLimitsCard: View {
         Button {
             NotchService.shared.openSettings(showing: .agents)
         } label: {
-            Label(text.claudeLimitsHint, systemImage: "arrow.up.forward")
-                .labelStyle(NotchAgentInlineLabel())
+            Text(text.claudeLimitsHint)
                 .font(.system(size: 9.5, weight: .medium))
                 .foregroundStyle(provider.tint)
                 .lineLimit(1)

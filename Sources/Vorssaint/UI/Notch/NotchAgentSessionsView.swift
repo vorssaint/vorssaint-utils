@@ -105,9 +105,6 @@ struct NotchAgentSessionsView: View {
                     .font(.system(size: 10)).monospacedDigit().foregroundStyle(.secondary)
                 if openingSession == session.key {
                     ProgressView().controlSize(.mini).accessibilityLabel(text.open)
-                } else if canOpen {
-                    Image(systemName: "arrow.up.forward").font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.secondary).accessibilityHidden(true)
                 }
             }
             HStack(spacing: 5) {
@@ -175,7 +172,6 @@ struct NotchCompletedSessionView: View {
                     }
                     .lineLimit(1)
                     Spacer(minLength: 4)
-                    Image(systemName: "arrow.up.forward").font(.system(size: 10, weight: .semibold))
                 }
                 .padding(.horizontal, 10)
                 .frame(maxHeight: .infinity)
