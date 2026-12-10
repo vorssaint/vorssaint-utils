@@ -49,6 +49,15 @@ struct ClaudeStatus: Equatable {
         return "latest-\(digest).json"
     }
 
+    /// Whether `profile`'s login has a session open: its status line was written
+    /// within the last two and a half minutes (Claude Code refreshes it every minute).
+    static func isLive(profile: ClaudeAccountProfile, now: Date = Date()) -> Bool {
+        let url = directoryURL.appendingPathComponent(fileName(for: profile))
+        guard let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        else { return false }
+        return now.timeIntervalSince(modified) < 150
+    }
+
     /// The most recent status of `profile`'s login, if one arrived in the last day.
     static func latest(now: Date = Date(), profile: ClaudeAccountProfile = .selected()) -> ClaudeStatus? {
         let url = directoryURL.appendingPathComponent(fileName(for: profile))

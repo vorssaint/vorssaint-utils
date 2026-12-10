@@ -565,7 +565,7 @@ private enum UtilityPanelItem: String, PanelOrderItem, Identifiable {
     // are migrated once without disturbing the rest of the user's layout.
     case screenshot, quickLauncher, appUpdates, cleaner, homebrew, media, clipboard, windowLayout,
          uninstaller, cleanURL, cleaning, screenOCR, colorPicker, cameraPreview, scratchpad,
-         commandBar, screenRecorder, portManager
+         commandBar, screenRecorder, portManager, bluetooth
 
     var id: String { rawValue }
 
@@ -591,6 +591,7 @@ private enum UtilityPanelItem: String, PanelOrderItem, Identifiable {
         case .scratchpad: return .scratchpad
         case .commandBar: return .commandBar
         case .portManager: return .portManager
+        case .bluetooth: return .bluetoothMenu
         }
     }
 }
@@ -610,6 +611,8 @@ struct UtilitiesSection: View {
     @State private var showRecentCapturesPanel = false
     @State private var showWindowLayoutPanel = false
     @State private var showPortManagerPanel = false
+    @State private var showBluetoothPanel = false
+    @AppStorage(DefaultsKey.panelUtilityBluetooth) private var showBluetooth = true
     @AppStorage(DefaultsKey.panelUtilityCleaning) private var showCleaning = true
     @AppStorage(DefaultsKey.panelUtilityURLCleaner) private var showCleanURL = true
     @AppStorage(DefaultsKey.panelUtilityUninstaller) private var showUninstallerAction = true
@@ -686,6 +689,10 @@ struct UtilitiesSection: View {
                     PanelInteractionState.shared.viewKeepsPopoverOpen = false
                     showPortManagerPanel = false
                 }
+            } else if showBluetoothPanel {
+                PanelBluetoothView {
+                    showBluetoothPanel = false
+                }
             } else {
                 PanelRowGroup(items: items(editing: editing), showsDragHandles: editing) { item in
                     PanelReorderableItem(item: item,
@@ -736,7 +743,7 @@ struct UtilitiesSection: View {
     private var isHostingUtility: Bool {
         showUninstaller || showCleanerPanel || showURLCleaner || showHomebrewPanel
             || showMediaPanel || showClipboardPanel || showRecentCapturesPanel
-            || showWindowLayoutPanel || showAppUpdatesPanel || showPortManagerPanel
+            || showWindowLayoutPanel || showAppUpdatesPanel || showPortManagerPanel || showBluetoothPanel
     }
 
     /// Homebrew browsing behaves like an ordinary popover. Other hosted tools
@@ -792,6 +799,7 @@ struct UtilitiesSection: View {
         case .screenshot: return showScreenshot
         case .screenRecorder: return showScreenRecorder
         case .portManager: return showPortManager
+        case .bluetooth: return showBluetooth
         }
     }
 
@@ -1036,6 +1044,14 @@ struct UtilitiesSection: View {
                                 showsDragHandle: true,
                                 visibility: $showPortManager,
                                 action: { showPortManagerPanel = true })
+        case .bluetooth:
+            UtilityActionButton(title: FeatureStrings.bluetoothMenu(l10n.language).pageTitle,
+                                caption: FeatureStrings.bluetoothMenu(l10n.language).hubDescription,
+                                systemImage: "dot.radiowaves.left.and.right",
+                                isEditing: editing,
+                                showsDragHandle: true,
+                                visibility: $showBluetooth,
+                                action: { showBluetoothPanel = true })
         }
     }
 
@@ -1113,6 +1129,7 @@ struct UtilitiesSection: View {
         showQuickLauncher = true
         showCommandBar = true
         showPortManager = true
+        showBluetooth = true
     }
 
     private func grantAccessibility() {

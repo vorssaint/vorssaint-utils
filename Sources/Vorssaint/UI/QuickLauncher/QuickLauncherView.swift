@@ -119,6 +119,8 @@ struct QuickLauncherView: View {
                     PanelWindowLayoutView { launcher.closeUtility() }
                 case .toggles:
                     PanelQuickTogglesView { launcher.closeUtility() }
+                case .bluetooth:
+                    PanelBluetoothView { launcher.closeUtility() }
                 default:
                     EmptyView()
                 }
@@ -518,6 +520,7 @@ struct QuickLauncherView: View {
             return recorder.isRecording ? strings.stopButton : strings.pageTitle
         case .cameraPreview: return FeatureStrings.cameraPreview(l10n.language).pageTitle
         case .scratchpad: return FeatureStrings.scratchpad(l10n.language).pageTitle
+        case .bluetooth: return FeatureStrings.bluetoothMenu(l10n.language).pageTitle
         }
     }
 
@@ -540,6 +543,7 @@ struct QuickLauncherView: View {
         case .screenRecorder: return recorder.isRecording ? "stop.circle" : "record.circle"
         case .cameraPreview: return "web.camera"
         case .scratchpad: return "note.text"
+        case .bluetooth: return "dot.radiowaves.left.and.right"
         }
     }
 

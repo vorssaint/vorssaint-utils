@@ -226,7 +226,18 @@ struct NotchAgentsView: View {
                                     overview: multiple && provider == .claude && expanded
                                         ? overview(provider, now: now) : [],
                                     statusProfile: id.hasPrefix(Self.extraPrefix)
-                                        ? ClaudeAccountProfile(directory: String(id.dropFirst(Self.extraPrefix.count))) : nil)
+                                        ? ClaudeAccountProfile(directory: String(id.dropFirst(Self.extraPrefix.count))) : nil,
+                                    live: multiple && provider == .claude ? claudeLoginIsLive(id, now: now) : nil)
+    }
+
+    /// A login is live while its own status line was written lately: Claude Code
+    /// refreshes it at least every minute while a session is open. A signed-out
+    /// login kept in memory never is.
+    private func claudeLoginIsLive(_ id: String, now: Date) -> Bool {
+        if id.hasPrefix(Self.memoryPrefix) { return false }
+        let profile = id.isEmpty ? usage.claudeProfile
+            : ClaudeAccountProfile(directory: String(id.dropFirst(Self.extraPrefix.count)))
+        return ClaudeStatus.isLive(profile: profile, now: now)
     }
 
     /// Every account of the agent in one list, for the pages of the tall card
@@ -496,6 +507,8 @@ private struct NotchAgentLimitsCard: View {
     var overview: [NotchAgentAccountLine] = []
     /// Another login's folder, whose own session details this page shows when it has some.
     var statusProfile: ClaudeAccountProfile? = nil
+    /// Set on the pages of several Claude logins: whether this login has a session open now.
+    var live: Bool? = nil
     @ObservedObject private var service = AgentUsageService.shared
     @Environment(\.locale) private var locale
 
@@ -535,7 +548,25 @@ private struct NotchAgentLimitsCard: View {
                 NotchAgentCardHeader(title: account?.name ?? accountName ?? provider.displayName,
                                      symbol: provider.symbol, tint: tint, provider: provider) {
                     HStack(spacing: 4) {
-                        if let account {
+                        if let live {
+                            // Several logins: the one with a session open wears the working dot,
+                            // the others the reload button, each from its own status line.
+                            if let plan = account?.plan ?? snapshot.plans[provider]?.name { NotchAgentChip(text: plan, tint: tint) }
+                            if live {
+                                NotchAgentPulse(tint: tint, size: 5)
+                                    .help("A session is open with this login")
+                            } else if account?.checking ?? service.claudeAccountChecking {
+                                ProgressView().controlSize(.mini).scaleEffect(0.65).frame(width: 12, height: 12)
+                            } else {
+                                Button(action: account?.refresh ?? service.checkClaudeAccount) {
+                                    Image(systemName: account?.remembered == nil ? "arrow.clockwise" : "xmark")
+                                        .font(.system(size: 10))
+                                }
+                                .buttonStyle(.plain)
+                                .help(account?.checkLabel ?? "Check now")
+                                .accessibilityLabel(account?.checkLabel ?? "Check now")
+                            }
+                        } else if let account {
                             if let plan = account.plan { NotchAgentChip(text: plan, tint: tint) }
                             // A check waiting its turn shows as one under way.
                             if account.checking {
