@@ -152,6 +152,7 @@ enum DefaultsKey {
     static let trackpadEdgeSlidersEnabled = "trackpadEdgeSlidersEnabled"  // one finger sliding along the left or right trackpad edge changes brightness or volume (issue #3700)
     static let trackpadEdgeSlidersLeft = "trackpadEdgeSlidersLeft"  // what the left edge adjusts: "brightness" (default), "volume" or "off"
     static let trackpadEdgeSlidersRight = "trackpadEdgeSlidersRight"  // what the right edge adjusts: "volume" (default), "brightness" or "off"
+    static let trackpadEdgeSlidersBottom = "trackpadEdgeSlidersBottom"  // what the bottom edge adjusts, sliding left and right: "off" (default), "seek", "volume" or "brightness"
     static let trackpadEdgeSlidersWidth = "trackpadEdgeSlidersWidth"  // percent of the pad's width, from each side, that counts as the edge
     static let trackpadEdgeSlidersSensitivity = "trackpadEdgeSlidersSensitivity"  // percent: 200 covers the whole range in half the travel
     static let trackpadEdgeSlidersHaptics = "trackpadEdgeSlidersHaptics"  // a light tick as the slide passes each step of the system keys
@@ -1362,6 +1363,7 @@ enum Defaults {
         DefaultsKey.trackpadEdgeSlidersEnabled: false,
         DefaultsKey.trackpadEdgeSlidersLeft: "brightness",
         DefaultsKey.trackpadEdgeSlidersRight: "volume",
+        DefaultsKey.trackpadEdgeSlidersBottom: "off",
         DefaultsKey.trackpadEdgeSlidersWidth: defaultTrackpadEdgeSliderWidth,
         DefaultsKey.trackpadEdgeSlidersSensitivity: defaultTrackpadEdgeSliderSensitivity,
         DefaultsKey.trackpadEdgeSlidersHaptics: true,

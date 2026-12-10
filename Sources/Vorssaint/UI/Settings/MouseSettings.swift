@@ -51,6 +51,8 @@ struct MouseSettings: View {
         TrackpadEdgeSliderAction.brightness.rawValue
     @AppStorage(DefaultsKey.trackpadEdgeSlidersRight) private var trackpadEdgeRight =
         TrackpadEdgeSliderAction.volume.rawValue
+    @AppStorage(DefaultsKey.trackpadEdgeSlidersBottom) private var trackpadEdgeBottom =
+        TrackpadEdgeSliderAction.off.rawValue
     @AppStorage(DefaultsKey.trackpadEdgeSlidersWidth) private var trackpadEdgeWidth =
         Defaults.defaultTrackpadEdgeSliderWidth
     @AppStorage(DefaultsKey.trackpadEdgeSlidersSensitivity) private var trackpadEdgeSensitivity =
@@ -635,6 +637,8 @@ struct MouseSettings: View {
                                   selection: $trackpadEdgeLeft, fallback: .brightness)
                     edgeActionRow(trackpadEdgeSliderText.rightLabel,
                                   selection: $trackpadEdgeRight, fallback: .volume)
+                    edgeActionRow(trackpadEdgeSliderText.bottomLabel,
+                                  selection: $trackpadEdgeBottom, fallback: .off)
                     sliderRow(trackpadEdgeSliderText.widthLabel,
                               value: trackpadEdgeWidthBinding,
                               range: Double(Defaults.allowedTrackpadEdgeSliderWidthRange.lowerBound)

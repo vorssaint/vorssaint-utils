@@ -7,6 +7,8 @@ import Foundation
 enum TrackpadEdgeSliderTarget: Equatable {
     case brightness
     case volume
+    /// Steps the frontmost app's video back or forward with the arrow keys.
+    case seek
 }
 
 /// What one edge does, as stored in preferences.
@@ -14,12 +16,14 @@ enum TrackpadEdgeSliderAction: String, CaseIterable {
     case off
     case brightness
     case volume
+    case seek
 
     var target: TrackpadEdgeSliderTarget? {
         switch self {
         case .off: return nil
         case .brightness: return .brightness
         case .volume: return .volume
+        case .seek: return .seek
         }
     }
 
@@ -29,15 +33,20 @@ enum TrackpadEdgeSliderAction: String, CaseIterable {
 }
 
 /// Which side of the trackpad a finger is on.
-enum TrackpadEdge: Equatable {
+enum TrackpadEdge: Equatable, CaseIterable {
     case left
     case right
+    case bottom
+
+    /// Side edges follow the finger up and down, the bottom edge left and right.
+    var isVertical: Bool { self != .bottom }
 }
 
 /// Everything the user can choose about edge sliders.
 struct TrackpadEdgeSliderConfig: Equatable {
     var left = TrackpadEdgeSliderAction.brightness
     var right = TrackpadEdgeSliderAction.volume
+    var bottom = TrackpadEdgeSliderAction.off
     /// How much of the pad's width, from each side, counts as the edge.
     var zone = Float(Defaults.defaultTrackpadEdgeSliderWidth) / 100
     /// 1 is the default travel; 2 covers the whole range in half of it.
@@ -50,6 +59,7 @@ struct TrackpadEdgeSliderConfig: Equatable {
     init(defaults: UserDefaults) {
         left = .sanitized(defaults.string(forKey: DefaultsKey.trackpadEdgeSlidersLeft), fallback: .brightness)
         right = .sanitized(defaults.string(forKey: DefaultsKey.trackpadEdgeSlidersRight), fallback: .volume)
+        bottom = .sanitized(defaults.string(forKey: DefaultsKey.trackpadEdgeSlidersBottom), fallback: .off)
         zone = Float(Defaults.sanitizedTrackpadEdgeSliderWidth(
             defaults.integer(forKey: DefaultsKey.trackpadEdgeSlidersWidth))) / 100
         sensitivity = Float(Defaults.sanitizedTrackpadEdgeSliderSensitivity(
@@ -64,6 +74,7 @@ struct TrackpadEdgeSliderConfig: Equatable {
         switch edge {
         case .left: return left
         case .right: return right
+        case .bottom: return bottom
         }
     }
 }
@@ -81,6 +92,9 @@ struct TrackpadEdgeSliderOutput: Equatable {
     var holdsPointer = false
 
     static let idle = TrackpadEdgeSliderOutput()
+    /// A finger in a corner that has not yet picked its edge: nothing to
+    /// adjust, but the pointer already stays put.
+    static let pendingCorner = TrackpadEdgeSliderOutput(holdsPointer: true)
 }
 
 enum TrackpadEdgeSliderSupport {
@@ -100,6 +114,15 @@ enum TrackpadEdgeSliderSupport {
     static let fineStepsPerRange = 64
     static let stepTravel: Float = fullRangeTravel / Float(fineStepsPerRange)
 
+    /// Seeking presses an arrow key per step, and players jump several seconds
+    /// per press, so a step takes far more travel than a fine level step: the
+    /// whole width of the pad is about twenty presses.
+    static let seekStepTravel: Float = 0.05
+
+    static func stepTravel(for target: TrackpadEdgeSliderTarget?) -> Float {
+        target == .seek ? seekStepTravel : stepTravel
+    }
+
     /// Fine steps that make one step of the system keys, which is when a
     /// slide gives its light tick.
     static let fineStepsPerNotch = 4
@@ -115,27 +138,48 @@ enum TrackpadEdgeSliderSupport {
         return nil
     }
 
+    /// Every edge a touch at (`x`, `y`) is in (y from the bottom). A corner
+    /// is in two, and the first move along one of them decides.
+    static func edges(atX x: Float, y: Float, zone: Float) -> [TrackpadEdge] {
+        var edges: [TrackpadEdge] = []
+        if let side = edge(atX: x, zone: zone) { edges.append(side) }
+        if y <= zone { edges.append(.bottom) }
+        return edges
+    }
+
     static func isStillInside(_ edge: TrackpadEdge, x: Float, zone: Float) -> Bool {
+        isStillInside(edge, x: x, y: 0, zone: zone)
+    }
+
+    static func isStillInside(_ edge: TrackpadEdge, x: Float, y: Float, zone: Float) -> Bool {
         switch edge {
         case .left: return x <= zone + zoneExitMargin
         case .right: return x >= 1 - zone - zoneExitMargin
+        case .bottom: return y <= zone + zoneExitMargin
         }
     }
 
+    /// Arrow keys a seek step presses: left goes back, right goes forward.
+    static func seekKeyCode(forward: Bool) -> UInt16 {
+        forward ? 124 : 123
+    }
+
     /// The system media key a step of `target` presses: volume up and down are
-    /// 0 and 1, brightness up and down 2 and 3 (NX_KEYTYPE_*).
-    static func keyCode(for target: TrackpadEdgeSliderTarget, raising: Bool) -> Int32 {
+    /// 0 and 1, brightness up and down 2 and 3 (NX_KEYTYPE_*). Seeking
+    /// presses arrow keys instead, see `seekKeyCode`.
+    static func keyCode(for target: TrackpadEdgeSliderTarget, raising: Bool) -> Int32? {
         switch (target, raising) {
         case (.volume, true): return 0
         case (.volume, false): return 1
         case (.brightness, true): return 2
         case (.brightness, false): return 3
+        case (.seek, _): return nil
         }
     }
 }
 
-/// Follows one finger along the left or right edge of the trackpad and turns
-/// its vertical travel into fine volume or brightness steps.
+/// Follows one finger along the left, right or bottom edge of the trackpad and
+/// turns its travel along that edge into volume, brightness or seek steps.
 ///
 /// A slide only starts when a single finger lands in an edge zone on an empty
 /// pad and nothing was typed just before. A second finger, a physical click, a
@@ -147,9 +191,12 @@ struct TrackpadEdgeSliderEngine {
         /// Waiting for the pad to empty before another touch may count.
         case blocked
         case idle
-        /// A finger landed in the edge and has not moved far enough to commit.
-        case pending(edge: TrackpadEdge, startY: Float)
-        case sliding(edge: TrackpadEdge, lastY: Float)
+        /// A finger landed in one edge, or two in a corner, and has not moved
+        /// far enough along either to commit.
+        case pending(edges: [TrackpadEdge], startX: Float, startY: Float)
+        /// `last` is the finger's position along the edge: y for a side, x
+        /// for the bottom.
+        case sliding(edge: TrackpadEdge, last: Float)
     }
 
     private var phase = Phase.blocked
@@ -194,40 +241,55 @@ struct TrackpadEdgeSliderEngine {
             return .idle
 
         case .idle:
-            guard let edge = TrackpadEdgeSliderSupport.edge(atX: position.x, zone: config.zone),
-                  config.action(for: edge) != .off,
-                  !typedRecently() else {
+            let edges = TrackpadEdgeSliderSupport.edges(atX: position.x, y: position.y, zone: config.zone)
+                .filter { config.action(for: $0) != .off }
+            guard !edges.isEmpty, !typedRecently() else {
                 block()
                 return .idle
             }
-            phase = .pending(edge: edge, startY: position.y)
-            return output(for: edge)
+            phase = .pending(edges: edges, startX: position.x, startY: position.y)
+            return edges.count == 1 ? output(for: edges[0]) : .pendingCorner
 
-        case let .pending(edge, startY):
-            guard TrackpadEdgeSliderSupport.isStillInside(edge, x: position.x, zone: config.zone) else {
+        case let .pending(edges, startX, startY):
+            let inside = edges.filter {
+                TrackpadEdgeSliderSupport.isStillInside($0, x: position.x, y: position.y, zone: config.zone)
+            }
+            guard !inside.isEmpty else {
                 block()
                 return .idle
             }
-            if abs(position.y - startY) >= TrackpadEdgeSliderSupport.commitTravel {
+            let dx = abs(position.x - startX)
+            let dy = abs(position.y - startY)
+            if let edge = inside.first(where: { edge in
+                let along = edge.isVertical ? dy : dx
+                let across = edge.isVertical ? dx : dy
+                return along >= TrackpadEdgeSliderSupport.commitTravel && along > across
+            }) {
                 // Counting starts where the slide commits, so crossing the
                 // dead zone never jumps the level.
-                phase = .sliding(edge: edge, lastY: position.y)
+                phase = .sliding(edge: edge, last: edge.isVertical ? position.y : position.x)
                 carry = 0
                 stepsSinceTick = 0
+                return output(for: edge)
             }
-            return output(for: edge)
+            phase = .pending(edges: inside, startX: startX, startY: startY)
+            return inside.count == 1 ? output(for: inside[0]) : .pendingCorner
 
-        case let .sliding(edge, lastY):
-            let travel = TrackpadEdgeSliderSupport.stepTravel / config.sensitivity
-            carry += position.y - lastY
-            phase = .sliding(edge: edge, lastY: position.y)
+        case let .sliding(edge, last):
+            let target = config.action(for: edge).target
+            let travel = TrackpadEdgeSliderSupport.stepTravel(for: target) / config.sensitivity
+            let now = edge.isVertical ? position.y : position.x
+            carry += now - last
+            phase = .sliding(edge: edge, last: now)
             let whole = Int((carry / travel).rounded(.towardZero))
             carry -= Float(whole) * travel
             let limit = TrackpadEdgeSliderSupport.maxStepsPerFrame
             let raised = max(-limit, min(limit, whole))
             stepsSinceTick += abs(raised)
-            let notches = stepsSinceTick / TrackpadEdgeSliderSupport.fineStepsPerNotch
-            stepsSinceTick %= TrackpadEdgeSliderSupport.fineStepsPerNotch
+            // Each seek step is a whole key press, so each one ticks.
+            let perNotch = target == .seek ? 1 : TrackpadEdgeSliderSupport.fineStepsPerNotch
+            let notches = stepsSinceTick / perNotch
+            stepsSinceTick %= perNotch
             return output(for: edge, steps: config.reversed ? -raised : raised,
                           haptic: config.haptics && notches > 0)
         }

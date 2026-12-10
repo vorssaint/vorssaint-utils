@@ -18,7 +18,8 @@ import IOKit
 /// the event tap. The same tap recognizer also opens the radial menu from a
 /// four-finger tap, and the same contact stream drives the trackpad edge
 /// sliders (one finger sliding along the left or right edge changes brightness
-/// or volume), so the service runs for any of the three features.
+/// or volume, and along the bottom edge can seek in a video), so the service
+/// runs for any of the three features.
 final class MiddleClickService: ObservableObject {
     static let shared = MiddleClickService()
 
@@ -101,6 +102,8 @@ final class MiddleClickService: ObservableObject {
     /// Where the pointer sat when the finger touched down in the edge, put back
     /// on every frame of the touch so a slide never drags it along.
     private var edgePointerAnchor: CGPoint?
+    /// When a seek slide last pressed an arrow key, under `stateLock`.
+    private var edgeSeekKeyUptime: TimeInterval = -10
 
     private init() {
         // Multitouch callbacks and the filter tap belong only to the login
@@ -398,7 +401,7 @@ final class MiddleClickService: ObservableObject {
                 : nil
             edgeOutput = edgeEngine.update(fingerCount: count,
                                            position: position,
-                                           typedRecently: Self.typedRecently())
+                                           typedRecently: typedRecentlyLocked())
             if edgeOutput.holdsPointer {
                 if edgePointerAnchor == nil { edgePointerAnchor = CGEvent(source: nil)?.location }
                 pointerAnchor = edgePointerAnchor
@@ -429,9 +432,12 @@ final class MiddleClickService: ObservableObject {
 
     /// Typing right before a touch means the contact is a palm or a resting
     /// hand, not a deliberate slide.
-    private static func typedRecently() -> Bool {
-        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
-            < MiddleClickSupport.tapKeyboardIdle
+    /// The arrow keys a seek slide presses are key downs too, so they are
+    /// not counted. Under `stateLock`.
+    private func typedRecentlyLocked() -> Bool {
+        let sinceKeyDown = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+        guard sinceKeyDown < MiddleClickSupport.tapKeyboardIdle else { return false }
+        return ProcessInfo.processInfo.systemUptime - edgeSeekKeyUptime > sinceKeyDown + 0.05
     }
 
     private func resetEdgeSlidersLocked() {
@@ -447,11 +453,28 @@ final class MiddleClickService: ObservableObject {
     private func postEdgeSliderSteps(target: TrackpadEdgeSliderTarget, steps: Int) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.tapStateLock.withLock({ self.tap }) != nil else { return }
-            let code = TrackpadEdgeSliderSupport.keyCode(for: target, raising: steps > 0)
+            guard let code = TrackpadEdgeSliderSupport.keyCode(for: target, raising: steps > 0) else {
+                self.postSeekSteps(steps)
+                return
+            }
             for _ in 0..<abs(steps) {
                 for event in PreciseVolumeKeyEvents.fineStep(code) {
                     event.post(tap: .cghidEventTap)
                 }
+            }
+        }
+    }
+
+    /// Seeking presses the left or right arrow key once per step, which video
+    /// players and web players take as a jump back or forward.
+    private func postSeekSteps(_ steps: Int) {
+        let key = TrackpadEdgeSliderSupport.seekKeyCode(forward: steps > 0)
+        let source = CGEventSource(stateID: .hidSystemState)
+        stateLock.withLock { edgeSeekKeyUptime = ProcessInfo.processInfo.systemUptime }
+        for _ in 0..<abs(steps) {
+            for down in [true, false] {
+                CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)?
+                    .post(tap: .cghidEventTap)
             }
         }
     }

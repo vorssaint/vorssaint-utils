@@ -420,6 +420,7 @@ enum SettingsDirectory {
                                           "debounce"]),
                                         (.trackpadEdgeSliders,
                                          [FeatureStrings.trackpadEdgeSliders(language).title,
+                                          FeatureStrings.trackpadEdgeSliders(language).actionSeek,
                                           FeatureStrings.trackpadEdgeSliders(language).widthLabel,
                                           FeatureStrings.trackpadEdgeSliders(language).sensitivityLabel,
                                           FeatureStrings.trackpadEdgeSliders(language).hapticsLabel,

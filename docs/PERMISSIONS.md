@@ -33,7 +33,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 - **Dock Preview**, which reads Dock items and brings windows forward for a temporary peek.
 - **Dock click to minimize**, which spots clicks on the Dock icon of the active app and minimizes or restores its windows.
 - **Middle click**, which turns a three finger press on the trackpad into a middle click.
-- **Trackpad edge sliders**, which turn one finger sliding along the left or right trackpad edge into volume or brightness key presses.
+- **Trackpad edge sliders**, which turn one finger sliding along the left or right trackpad edge into volume or brightness key presses, and along the bottom edge, when chosen, into left and right arrow presses that seek in a video.
 - **Paste as plain text**, which presses ⌘V for you after stripping the formatting.
 - **Finder cut and paste**, which steps in on ⌘X and ⌘V while Finder is in front.
 - **Quit on close**, which spots when an app's last window goes away.

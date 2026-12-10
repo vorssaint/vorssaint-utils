@@ -286,6 +286,7 @@ enum TrackpadEdgeSliderTests {
             // Not register(defaults:): the registration domain is shared by
             // every UserDefaults in the process and would leak into other tests.
             for key in [DefaultsKey.trackpadEdgeSlidersLeft, DefaultsKey.trackpadEdgeSlidersRight,
+                        DefaultsKey.trackpadEdgeSlidersBottom,
                         DefaultsKey.trackpadEdgeSlidersWidth, DefaultsKey.trackpadEdgeSlidersSensitivity,
                         DefaultsKey.trackpadEdgeSlidersHaptics, DefaultsKey.trackpadEdgeSlidersReversed] {
                 saved.set(Defaults.registeredDefaults[key], forKey: key)
@@ -294,12 +295,13 @@ enum TrackpadEdgeSliderTests {
                    "the registered defaults give the built-in choices")
             saved.set("volume", forKey: DefaultsKey.trackpadEdgeSlidersLeft)
             saved.set("off", forKey: DefaultsKey.trackpadEdgeSlidersRight)
+            saved.set("seek", forKey: DefaultsKey.trackpadEdgeSlidersBottom)
             saved.set(20, forKey: DefaultsKey.trackpadEdgeSlidersWidth)
             saved.set(150, forKey: DefaultsKey.trackpadEdgeSlidersSensitivity)
             saved.set(false, forKey: DefaultsKey.trackpadEdgeSlidersHaptics)
             saved.set(true, forKey: DefaultsKey.trackpadEdgeSlidersReversed)
             let read = Config(defaults: saved)
-            suite.expect(read.left == .volume && read.right == .off
+            suite.expect(read.left == .volume && read.right == .off && read.bottom == .seek
                     && abs(read.zone - 0.20) < 0.0001 && abs(read.sensitivity - 1.5) < 0.0001
                     && !read.haptics && read.reversed,
                    "saved choices are what the engine runs with")
@@ -324,6 +326,7 @@ enum TrackpadEdgeSliderTests {
         suite.expect(registered[DefaultsKey.trackpadEdgeSlidersEnabled] as? Bool == false
                 && registered[DefaultsKey.trackpadEdgeSlidersLeft] as? String == "brightness"
                 && registered[DefaultsKey.trackpadEdgeSlidersRight] as? String == "volume"
+                && registered[DefaultsKey.trackpadEdgeSlidersBottom] as? String == "off"
                 && registered[DefaultsKey.trackpadEdgeSlidersWidth] as? Int
                     == Defaults.defaultTrackpadEdgeSliderWidth
                 && registered[DefaultsKey.trackpadEdgeSlidersSensitivity] as? Int
@@ -333,7 +336,8 @@ enum TrackpadEdgeSliderTests {
                "edge sliders start off, left brightness and right volume, with a light tick")
         suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: [
             DefaultsKey.trackpadEdgeSlidersEnabled, DefaultsKey.trackpadEdgeSlidersLeft,
-            DefaultsKey.trackpadEdgeSlidersRight, DefaultsKey.trackpadEdgeSlidersWidth,
+            DefaultsKey.trackpadEdgeSlidersRight, DefaultsKey.trackpadEdgeSlidersBottom,
+            DefaultsKey.trackpadEdgeSlidersWidth,
             DefaultsKey.trackpadEdgeSlidersSensitivity, DefaultsKey.trackpadEdgeSlidersHaptics,
             DefaultsKey.trackpadEdgeSlidersReversed,
         ]), "settings backup carries every edge slider choice")
@@ -367,17 +371,66 @@ enum TrackpadEdgeSliderTests {
                 && frameCode.contains("edgeOutput.haptic"),
                "contact frames only read edge positions while the feature is on")
 
+        // MARK: Bottom edge and seeking
+
+        suite.expect(Support.edges(atX: 0.5, y: 0.03, zone: defaultZone) == [.bottom]
+                && Support.edges(atX: 0.03, y: 0.03, zone: defaultZone) == [.left, .bottom]
+                && Support.edges(atX: 0.5, y: 0.5, zone: defaultZone).isEmpty,
+               "the bottom slice is an edge, and a corner is in two")
+        suite.expect(Config().bottom == .off,
+               "the bottom edge is off until chosen")
+        var seeking = Config()
+        seeking.bottom = .seek
+        engine = readyEngine()
+        suite.expect(touch(&engine, x: 0.5, y: 0.03) == .idle,
+               "with the bottom edge off, a touch there is ordinary")
+        engine = readyEngine(seeking)
+        suite.expect(touch(&engine, x: 0.5, y: 0.03).target == .seek,
+               "a finger landing on the bottom edge seeks once chosen")
+        engine = readyEngine(seeking)
+        _ = touch(&engine, x: 0.40, y: 0.03)
+        let seekStart = 0.40 + Support.commitTravel + 0.001
+        _ = touch(&engine, x: seekStart, y: 0.03)
+        let forward = touch(&engine, x: seekStart + Support.seekStepTravel * 2.5, y: 0.035)
+        suite.expect(forward.target == .seek && forward.steps == 2 && forward.haptic,
+               "sliding right along the bottom seeks forward, one tick per press")
+        let back = touch(&engine, x: seekStart + Support.seekStepTravel * 2.5 - Support.seekStepTravel * 2.6,
+                         y: 0.035)
+        suite.expect(back.steps == -2,
+               "sliding left seeks back")
+        engine = readyEngine(seeking)
+        _ = touch(&engine, x: 0.40, y: 0.03)
+        suite.expect(touch(&engine, x: 0.40, y: defaultZone + Support.zoneExitMargin + 0.02) == .idle,
+               "a finger that leaves the bottom edge upward is pointing")
+        engine = readyEngine(seeking)
+        let corner = touch(&engine, x: 0.03, y: 0.03)
+        suite.expect(corner.target == nil && corner.holdsPointer,
+               "a corner touch waits for its first move to pick an edge")
+        let cornerUp = touch(&engine, x: 0.03, y: 0.03 + Support.commitTravel + 0.001)
+        suite.expect(cornerUp.target == .brightness,
+               "moving up from the corner slides the side edge")
+        engine = readyEngine(seeking)
+        _ = touch(&engine, x: 0.03, y: 0.03)
+        suite.expect(touch(&engine, x: 0.03 + Support.commitTravel + 0.001, y: 0.03).target == .seek,
+               "moving sideways from the corner slides the bottom edge")
+        suite.expect(Support.seekKeyCode(forward: true) == 124 && Support.seekKeyCode(forward: false) == 123,
+               "seek steps press the right and left arrow keys")
+        suite.expect(TrackpadEdgeSliderAction.seek.target == .seek
+                && TrackpadEdgeSliderAction.sanitized("seek", fallback: .off) == .seek,
+               "seeking is a saved edge action")
+
         // MARK: Strings
 
         let english = FeatureStrings.trackpadEdgeSliders(.enUS)
         for language in AppLanguage.allCases {
             let text = FeatureStrings.trackpadEdgeSliders(language)
-            let all = [text.title, text.caption, text.leftLabel, text.rightLabel, text.actionOff,
-                       text.actionBrightness, text.actionVolume, text.widthLabel, text.sensitivityLabel,
+            let all = [text.title, text.caption, text.leftLabel, text.rightLabel, text.bottomLabel,
+                       text.actionOff, text.actionBrightness, text.actionVolume, text.actionSeek, text.widthLabel, text.sensitivityLabel,
                        text.hapticsLabel, text.reverseLabel]
             suite.expect(all.allSatisfy { !$0.trimmingCharacters(in: .whitespaces).isEmpty },
                          "edge slider strings exist for \(language.rawValue)")
-            suite.expect(Set([text.actionOff, text.actionBrightness, text.actionVolume]).count == 3
+            suite.expect(Set([text.actionOff, text.actionBrightness, text.actionVolume, text.actionSeek]).count == 4
+                    && text.label(for: .seek) == text.actionSeek
                     && text.label(for: .off) == text.actionOff
                     && text.label(for: .brightness) == text.actionBrightness
                     && text.label(for: .volume) == text.actionVolume,
