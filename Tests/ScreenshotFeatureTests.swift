@@ -1211,6 +1211,17 @@ enum ScreenshotFeatureTests {
         suite.expect(recentCapturesViewSource.contains("if notchSize == nil {\n            Button(title)")
                 && recentCapturesViewSource.contains(".help(title)"),
                "island cards show Restore or Open as an icon so the label is never truncated")
+        suite.expect(recentCapturesViewSource.contains("RecentCaptureThumbnailButton(title: openTitle(entry)")
+                && recentCapturesViewSource.contains("history.open(entry)")
+                && recentCapturesViewSource.contains("\"arrow.up.left.and.arrow.down.right\"")
+                && !recentCapturesViewSource.contains("arrow.uturn.backward"),
+               "a thumbnail reopens its capture and restoring reads as expand, not undo")
+        suite.expect(recentCapturesViewSource.contains("final class SurfaceView: NSView, NSDraggingSource")
+                && recentCapturesViewSource.contains("var dragWriter: (() -> NSPasteboardWriting?)?")
+                && recentCapturesViewSource.contains("override func mouseUp(with event: NSEvent)")
+                && recentCapturesViewSource.contains("onClick?()")
+                && recentCapturesViewSource.components(separatedBy: "NSViewRepresentable").count == 2,
+               "one AppKit surface reads both the thumbnail click and an optional drag, so a drag source cannot take the click")
         suite.expect(AppLanguage.allCases.allSatisfy {
                     !FeatureStrings.recentCaptures($0).copy.isEmpty },
                "every language labels the recent capture copy button")
