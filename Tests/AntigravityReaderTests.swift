@@ -72,5 +72,27 @@ enum AntigravityReaderTests {
         suite.expect(reader.parse(failed, state: &state, now: now) == [.turnEnded(failDate, completed: false, duration: nil)]
                         && !state.turnOpen,
                      "a cancelled Antigravity planner response closes the turn without marking it completed")
+
+        // IDE transcripts interleave non-envelope tool step types that are ignored while tool_calls keeps the turn open.
+        var ideState = AgentLogState()
+        ideState.session = "ide-conv-1"
+        let idePrompt = Data(#"{"step_index":0,"type":"USER_INPUT","status":"DONE","created_at":"2026-12-07T11:00:00Z"}"#.utf8)
+        let idePlan = Data(#"{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-07T11:00:02Z","model":"gemini-4-neon-medium","input_tokens":500,"cache_read_tokens":1000,"output_tokens":120,"tool_calls":[{"name":"view_file"}]}"#.utf8)
+        let ideSteps = [
+            Data(#"{"step_index":2,"type":"VIEW_FILE","status":"DONE","created_at":"2026-12-07T11:00:03Z"}"#.utf8),
+            Data(#"{"step_index":3,"type":"GREP_SEARCH","status":"DONE","created_at":"2026-12-07T11:00:04Z"}"#.utf8),
+            Data(#"{"step_index":4,"type":"RUN_COMMAND","status":"DONE","created_at":"2026-12-07T11:00:05Z"}"#.utf8),
+            Data(#"{"step_index":5,"type":"CODE_ACTION","status":"DONE","created_at":"2026-12-07T11:00:06Z"}"#.utf8)
+        ]
+        let ideFinal = Data(#"{"step_index":6,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-07T11:00:08Z","model":"gemini-4-neon-medium","input_tokens":200,"cache_read_tokens":1400,"output_tokens":80}"#.utf8)
+        _ = reader.parse(idePrompt, state: &ideState, now: now)
+        _ = reader.parse(idePlan, state: &ideState, now: now)
+        let ignoredEntries = ideSteps.flatMap { reader.parse($0, state: &ideState, now: now) }
+        let ideStillOpen = ideState.turnOpen
+        let ideEndEntries = reader.parse(ideFinal, state: &ideState, now: now)
+        let ideEndDate = AgentLogParser.timestamp("2026-12-07T11:00:08Z")!
+        suite.expect(ignoredEntries.isEmpty && ideStillOpen && !ideState.turnOpen
+                        && ideEndEntries.last == .turnEnded(ideEndDate, completed: true, duration: nil),
+                     "IDE-style step types are ignored while tool_calls keeps the turn open until the final response")
     }
 }

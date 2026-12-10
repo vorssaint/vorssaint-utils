@@ -2476,6 +2476,20 @@ enum NotchAgentTests {
                         && AgentLimitSupport.crossings(previous: limits(95, resets: 100), current: limits(85, resets: 100, observed: 50),
                                                        threshold: 80).count == 1,
                      "a later renewal read before the old one goes by is the same window, and usage that fell is a new one")
+        func antigravity(gemini: Double, claude: Double, resets: TimeInterval, observed: TimeInterval = 0) -> AgentLimits {
+            AgentLimits(provider: .antigravity,
+                        windows: [window(gemini, resetsIn: resets, id: "antigravity.gemini-models.gemini-weekly"),
+                                  window(claude, resetsIn: resets, id: "antigravity.claude-and-gpt-models.3p-weekly")],
+                        observedAt: now.addingTimeInterval(observed), source: .account)
+        }
+        let crossed = AgentLimitSupport.crossings(previous: antigravity(gemini: 70, claude: 10, resets: 100),
+                                                  current: antigravity(gemini: 85, claude: 10, resets: 100), threshold: 80)
+        let renewedAgain = AgentLimitSupport.crossings(previous: antigravity(gemini: 85, claude: 10, resets: 100),
+                                                       current: antigravity(gemini: 85, claude: 10, resets: 9000, observed: 200),
+                                                       threshold: 80)
+        suite.expect(crossed.map(\.id) == ["antigravity.gemini-models.gemini-weekly"]
+                        && renewedAgain.map(\.id) == ["antigravity.gemini-models.gemini-weekly"],
+                     "Antigravity warns for the model group that crossed, and again after that group renews")
     }
 
     // MARK: Reading files

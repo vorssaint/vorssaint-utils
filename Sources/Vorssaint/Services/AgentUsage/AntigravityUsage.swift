@@ -112,8 +112,9 @@ enum AntigravityUsageParser {
             scope = label.isEmpty ? nil : label
         }
 
-        // Antigravity reports Unix epoch (1970-01-01T00:00:00Z) when a window
-        // has not been consumed yet; treat that as no active reset timestamp.
+        // Antigravity either omits reset_time or reports Unix epoch
+        // (1970-01-01T00:00:00Z) when a window has not been consumed yet;
+        // treat both as no active reset timestamp.
         let resetsAt = AgentLogParser.timestamp(item["reset_time"]).flatMap {
             $0.timeIntervalSince1970 > 0 ? $0 : nil
         }
