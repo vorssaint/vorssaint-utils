@@ -44,6 +44,10 @@ final class AgentAlertSoundService {
         return audio.play()
     }
 
+    func stopPreview() {
+        if isPreview { stop() }
+    }
+
     func stop() {
         player?.stop()
         player = nil

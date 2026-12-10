@@ -7,16 +7,22 @@ import UniformTypeIdentifiers
 
 struct AgentAlertSoundSettings: View {
     @ObservedObject private var l10n = L10n.shared
+    @State private var showsSoundOptions = false
     private var text: AgentAlertSoundStrings { FeatureStrings.agentAlertSounds(l10n.language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(text.title).font(.subheadline.weight(.medium))
-            Text(text.help).font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            ForEach(AgentAlertEvent.allCases) { event in AgentAlertSoundEventSettings(event: event) }
+            DisclosureHeaderRow(isExpanded: $showsSoundOptions) {
+                Label(text.title, systemImage: "speaker.wave.2").font(.subheadline.weight(.medium))
+                Spacer()
+            }
+            if showsSoundOptions {
+                Text(text.help).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(AgentAlertEvent.allCases) { event in AgentAlertSoundEventSettings(event: event) }
+                    .onDisappear { AgentAlertSoundService.shared.stopPreview() }
+            }
         }
-        .onDisappear { AgentAlertSoundService.shared.stop() }
     }
 }
 
