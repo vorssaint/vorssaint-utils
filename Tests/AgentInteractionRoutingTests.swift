@@ -195,8 +195,14 @@ enum AgentInteractionRoutingTests {
         read(8, .finishedReply)
         suite.expect(service.sessions.first?.phase == .completed && service.sessions.first?.needsAttention == false,
                      "the final actions after observed work alert only once")
+        var generating = ClaudeDesktopMessage.GeneratingReply()
+        _ = generating.observe("Message en cours de génération")
+        _ = generating.observe("Message 3 sur 8")
+        suite.expect(generating.message == nil, "a streaming placeholder without its preceding numbered message stays unverified")
+        _ = generating.observe("Message 7 sur 8")
         chat.working = true
-        read(8, .assistant)
+        chat.latestMessage = generating.message
+        service.receiveDesktop([chat], complete: true)
         chat.working = false
         read(8, .finishedReply)
         suite.expect(service.sessions.first?.needsAttention == true, "regenerating a reply observed streaming can complete at the same ordinal")

@@ -45,6 +45,28 @@ struct ClaudeDesktopMessage: Equatable {
         return (ordinal, total)
     }
 
+    struct GeneratingReply {
+        private var ordinal: Int?
+        private var generating = false
+
+        mutating func observe(_ label: String) -> (ordinal: Int, total: Int)? {
+            let position = ClaudeDesktopMessage.position(label)
+            if let position, position.ordinal == position.total - 1 {
+                ordinal = position.total
+            } else if ["message en cours de génération", "message being generated"].contains(label.lowercased()) {
+                generating = true
+            }
+            return position
+        }
+
+        // During regeneration Claude replaces its last numbered group with an
+        // unnumbered progress group. The preceding message still names the total.
+        var message: ClaudeDesktopMessage? {
+            guard generating, let ordinal else { return nil }
+            return ClaudeDesktopMessage(ordinal: ordinal, kind: .assistant)
+        }
+    }
+
     static func author(_ heading: String) -> Kind? {
         let normalized = heading.lowercased().replacingOccurrences(of: "\u{00a0}", with: " ")
             .replacingOccurrences(of: "\u{202f}", with: " ").replacingOccurrences(of: " :", with: ":")
@@ -375,6 +397,7 @@ final class ClaudeDesktopSessions {
         var stack: [(AXUIElement, Scope)] = [(content, .document)]
         let readsTurns = session.surface == "Chat"
         var latestOrdinal: Int?
+        var generatingReply = ClaudeDesktopMessage.GeneratingReply()
         var author: ClaudeDesktopMessage.Kind?
         var conflictingAuthors = false
         var hasReplyAction = false
@@ -384,6 +407,8 @@ final class ClaudeDesktopSessions {
             if stack.isEmpty, let ordinal = latestOrdinal, let author, !conflictingAuthors {
                 let finished = author == .assistant && (hasReplyAction || announcedFinish)
                 session.latestMessage = ClaudeDesktopMessage(ordinal: ordinal, kind: finished ? .finishedReply : author)
+            } else if stack.isEmpty, latestOrdinal == nil, session.working {
+                session.latestMessage = generatingReply.message
             }
         }
         for _ in 0..<1600 {
@@ -398,7 +423,7 @@ final class ClaudeDesktopSessions {
                    ["messages de la conversation", "conversation messages", "chat messages"].contains(name(element).lowercased()) {
                     scope = .transcript
                 } else if scope == .transcript, ["AXGroup", "AXListItem"].contains(role),
-                          let position = ClaudeDesktopMessage.position(name(element)) {
+                          let position = generatingReply.observe(name(element)) {
                     // Older messages can contain questions, action bars and even
                     // quoted status announcements. Only inspect the latest group.
                     guard position.ordinal == position.total else { continue }
