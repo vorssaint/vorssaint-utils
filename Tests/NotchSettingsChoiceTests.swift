@@ -21,6 +21,18 @@ enum NotchSettingsChoiceTests {
         let indentedColumn = column + settingsRowTextInset
         suite.expect(AgentProvider.allCases.filter(\.supportsSessionSetup) == [.claude, .codex],
                      "session settings offer installation for Claude Code and Codex CLI")
+        for selected in [true, false] {
+            let row = AgentSessionIntegrationRow(provider: .claude, selected: selected, subtitle: "Claude Code",
+                                                 settingsLabel: "Settings", showsDetails: .constant(true)) {
+                Toggle("Setup", isOn: .constant(false)).toggleStyle(.switch)
+            } details: {
+                Toggle("Details", isOn: .constant(true)).toggleStyle(.switch)
+            }
+            let size = NSHostingController(rootView: row).sizeThatFits(in: CGSize(width: narrowest, height: 1000))
+            let options = switches(in: host(AnyView(row), width: narrowest))
+            suite.expect(size.height >= 36 && options.count == (selected ? 2 : 0),
+                         "the session card remains visible, and only a selected agent exposes setup and detail controls")
+        }
         for (language, _) in LocalizationTests.languages {
             checkIntegrationRow(suite, language: language, width: narrowest)
             let destinations = [FeatureStrings.notch(language).files, FeatureStrings.clipboard(language).title,
@@ -80,7 +92,7 @@ enum NotchSettingsChoiceTests {
         let actions = FeatureStrings.agentInteraction(language)
         for (provider, expanded) in [(AgentProvider.claude, false), (.claude, true), (.codex, false), (.codex, true)] {
             let subtitle = provider == .claude ? strings.claudeDesktopChat + " · Claude Code" : strings.codexDesktop + " · Codex CLI"
-            let row = AgentSessionIntegrationRow(provider: provider, subtitle: subtitle, settingsLabel: strings.manageIntegration,
+            let row = AgentSessionIntegrationRow(provider: provider, selected: true, subtitle: subtitle, settingsLabel: strings.manageIntegration,
                                                  showsDetails: .constant(expanded)) {
                 Button(strings.completeSetup) {}.controlSize(.small)
                 if provider == .codex {

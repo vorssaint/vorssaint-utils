@@ -4,7 +4,7 @@
 import SwiftUI
 
 struct AgentInteractionSettings: View {
-    let providers: [AgentProvider]
+    let selectedProviders: [AgentProvider]
     @AppStorage(DefaultsKey.notchAgentSessionMonitor) private var enabled = false
     @AppStorage(DefaultsKey.notchAgentSharedCodexSessions) private var sharedCodexSessions = false
     @AppStorage(DefaultsKey.notchAgentsClaudeDesktop) private var claudeDesktop = false
@@ -16,7 +16,7 @@ struct AgentInteractionSettings: View {
 
     private var text: AgentInteractionStrings { FeatureStrings.agentInteraction(l10n.language) }
     private var capabilities: AgentInteractionProviderStrings { FeatureStrings.agentInteractionProviders(l10n.language) }
-    private var supported: [AgentProvider] { providers.filter(\.supportsSessionSetup) }
+    private var selectedSessionProviders: [AgentProvider] { selectedProviders.filter(\.supportsSessionSetup) }
 
     var body: some View {
         let title = FeatureStrings.agentSessions(l10n.language).sessions
@@ -26,7 +26,7 @@ struct AgentInteractionSettings: View {
                 Spacer(minLength: 12)
                 Toggle(title, isOn: Binding(get: { enabled }, set: { on in
                     enabled = on
-                    if on { supported.forEach { interaction.configureSessions(for: $0) } }
+                    if on { selectedSessionProviders.forEach { interaction.configureSessions(for: $0) } }
                 }))
                 .labelsHidden().toggleStyle(.switch)
                 .accessibilityHint(capabilities.sessionSetupHint)
@@ -45,20 +45,20 @@ struct AgentInteractionSettings: View {
                 }
             }
             if enabled {
-                Text(supported.isEmpty ? capabilities.selectSupportedAgent : capabilities.sessionSetupHint)
+                Text(selectedSessionProviders.isEmpty ? capabilities.selectSupportedAgent : capabilities.sessionSetupHint)
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                ForEach(supported) { provider in
+                ForEach(AgentProvider.allCases.filter(\.supportsSessionSetup)) { provider in
                     providerCard(provider)
                 }
-                if !supported.isEmpty {
+                if !selectedSessionProviders.isEmpty {
                     automationSettings
                 }
                 Divider()
                 AgentAlertSoundSettings()
                 Text(text.privacyHint).font(.caption).foregroundStyle(.secondary)
             }
-            if !interaction.configurationFailures.isSubset(of: enabled ? Set(supported) : []) {
+            if !interaction.configurationFailures.isSubset(of: enabled ? Set(selectedSessionProviders) : []) {
                 Text(text.installationFailed).font(.caption).foregroundStyle(.orange)
             }
             if enabled && interaction.failure != nil {
@@ -66,6 +66,9 @@ struct AgentInteractionSettings: View {
             }
         }
         .onAppear { interaction.refreshHookStatus() }
+        .onChange(of: selectedProviders) { _, selected in
+            if let detailedProvider, !selected.contains(detailedProvider) { self.detailedProvider = nil }
+        }
         .onChange(of: enabled) { _, _ in NotchService.shared.syncWithPreferences() }
         .onChange(of: claudeDesktop) { _, _ in NotchService.shared.syncWithPreferences() }
         .onChange(of: sharedCodexSessions) { _, _ in NotchService.shared.syncWithPreferences() }
@@ -76,7 +79,8 @@ struct AgentInteractionSettings: View {
         let isClaude = provider == .claude
         let needsAccess = isClaude && claudeDesktop && !permissions.accessibility
         let subtitle = (isClaude ? capabilities.claudeDesktopChat : capabilities.codexDesktop) + " · " + provider.sessionCLIName
-        return AgentSessionIntegrationRow(provider: provider, subtitle: subtitle, settingsLabel: capabilities.manageIntegration,
+        return AgentSessionIntegrationRow(provider: provider, selected: selectedProviders.contains(provider),
+                                         subtitle: subtitle, settingsLabel: capabilities.manageIntegration,
                                          showsDetails: Binding(get: { detailedProvider == provider },
                                                                set: { detailedProvider = $0 ? provider : nil })) {
             if interaction.configurationFailures.contains(provider) {
@@ -147,6 +151,7 @@ private extension AgentProvider {
 
 private struct AgentSessionIntegrationRow<Requirements: View, Details: View>: View {
     let provider: AgentProvider
+    let selected: Bool
     let subtitle: String
     let settingsLabel: String
     @Binding var showsDetails: Bool
@@ -169,10 +174,12 @@ private struct AgentSessionIntegrationRow<Requirements: View, Details: View>: Vi
                 Spacer(minLength: 4)
             }
             .help(settingsLabel)
-            requirements
-            if showsDetails {
-                Divider()
-                details
+            if selected {
+                requirements
+                if showsDetails {
+                    Divider()
+                    details
+                }
             }
         }
         .padding(12)
@@ -183,5 +190,7 @@ private struct AgentSessionIntegrationRow<Requirements: View, Details: View>: Vi
                 .strokeBorder(provider.tint.opacity(0.22))
                 .allowsHitTesting(false)
         }
+        .disabled(!selected)
+        .saturation(selected ? 1 : 0)
     }
 }

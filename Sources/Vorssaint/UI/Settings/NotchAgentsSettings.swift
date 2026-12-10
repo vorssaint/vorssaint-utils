@@ -58,7 +58,7 @@ struct NotchAgentsSettingsControls: View {
                 if codex { CodexAccountsSettings() }
             }
 
-            AgentInteractionSettings(providers: NotchAgentSupport.providers())
+            AgentInteractionSettings(selectedProviders: NotchAgentSupport.providers())
             usageCard(title: labels.usage)
         }
         .toggleStyle(.switch)
