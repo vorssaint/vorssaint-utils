@@ -6,9 +6,6 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Added
-- AI Agents can explicitly enable Oh My Pi session activity, tokens, API value and live work, with a separate plan-limits card for every account reported by `omp usage`.
-
 ## [3.4.6] - 2026-12-05
 
 ### Summary
