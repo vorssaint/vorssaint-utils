@@ -82,13 +82,13 @@ enum LowPowerModeContract {
                 && !feature.isBeta
                 && !feature.installedByDefault,
                "Low Power Mode is an opt-in energy feature that costs nothing at rest")
-        let installDefaults = UserDefaults(suiteName: "LowPowerModeContract.install")!
-        installDefaults.removePersistentDomain(forName: "LowPowerModeContract.install")
+        let installDefaults = UserDefaults(suiteName: "com.vorssaint.tests.low-power-install")!
+        installDefaults.removePersistentDomain(forName: "com.vorssaint.tests.low-power-install")
         feature.enableOnFirstInstall(in: installDefaults, savedValues: [:])
         suite.expect(!installDefaults.bool(forKey: DefaultsKey.lowPowerModeAutoEnable)
                 && !installDefaults.bool(forKey: DefaultsKey.lowPowerModeShortcutEnabled),
                "installing Low Power Mode turns on no option that would need a password")
-        installDefaults.removePersistentDomain(forName: "LowPowerModeContract.install")
+        installDefaults.removePersistentDomain(forName: "com.vorssaint.tests.low-power-install")
         suite.expect(feature.settingsDestination == FeatureSettingsDestination(.energy, sectionAnchor: .lowPowerMode)
                 && feature.settingsDestination.hasValidSectionAnchor
                 && FeatureVisibilitySupport.features(for: .energy).contains(.lowPowerMode),
