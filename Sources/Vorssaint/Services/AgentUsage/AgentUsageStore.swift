@@ -37,6 +37,11 @@ final class AgentUsageStore {
     /// response from before then belongs to that finished turn and must not
     /// show the session working again.
     private var ended: [String: Date] = [:]
+    /// Turns a subagent opened after its session's own turn ended, by log file.
+    private var revived: Set<String> = []
+    /// Claude subagents at work, by their own log, with the log of the
+    /// session they serve and when they last replied.
+    private var subagents: [String: (session: String, replied: Date)] = [:]
     /// Off while the logs are first read, so history never replays as news.
     var reportsTransitions = false
     /// A turn that ended longer ago than this is history found late, like a
@@ -104,6 +109,8 @@ final class AgentUsageStore {
     func apply(_ entries: [AgentLogEntry], file: String, provider: AgentProvider,
                tracksTurns: Bool, parent: String? = nil, modified: Date, now: Date = Date()) -> [AgentUsageEvent] {
         var events: [AgentUsageEvent] = []
+        // Work in the session's own log makes its turn its own again.
+        if tracksTurns { revived.remove(file) }
         for entry in entries {
             switch entry {
             case .usage(let key, let record, let billable):
@@ -186,6 +193,17 @@ final class AgentUsageStore {
                 events.append(.finished(provider: provider,
                                         duration: max(0, duration ?? end.timeIntervalSince(turn.started)),
                                         cost: turn.cost, tokens: turn.tokens.total, project: turn.project))
+            case .subagentEnded:
+                // A turn a subagent opened ends with the last of the session's
+                // subagents at work, without a notice: the session's own turn
+                // finished before. A lone final reply, like a helper run after
+                // a reply, so never shows the session working.
+                guard !tracksTurns, let parent else { continue }
+                subagents[file] = nil
+                guard revived.contains(parent), !subagents.values.contains(where: { $0.session == parent }) else { continue }
+                revived.remove(parent)
+                turns[parent] = nil
+                waiting[parent] = nil
             case .reset:
                 let baseFile = file.components(separatedBy: "#").first ?? file
                 ended = ended.filter { $0.key != baseFile && !$0.key.hasPrefix(baseFile + "#") }
@@ -200,6 +218,8 @@ final class AgentUsageStore {
     @discardableResult
     func forget(file: String) -> Bool {
         waiting[file] = nil
+        revived.remove(file)
+        subagents = subagents.filter { $0.key != file && $0.value.session != file }
         settled = settled.filter { $0.key != file && !$0.key.hasPrefix(file + "#") }
         var removed = turns.removeValue(forKey: file) != nil
         for key in turns.keys where key.hasPrefix(file + "#") {
@@ -323,6 +343,10 @@ final class AgentUsageStore {
         // Noted before the turn check, which skips a reply dated before its
         // turn started: the model answered all the same.
         replies[file] = max(replies[file] ?? record.date, record.date)
+        let fresh = now.timeIntervalSince(record.date) < NotchAgentSupport.idleTurn
+        if subagent, record.provider == .claude, fresh {
+            subagents[source] = (file, max(subagents[source]?.replied ?? record.date, record.date))
+        }
         var open = turns[file] ?? waiting[file]
         // A background subagent works on after the turn that started it has
         // ended, so its fresh responses show that session working again. Old
@@ -330,11 +354,11 @@ final class AgentUsageStore {
         // from before the parent's turn ended: a session's own log is read
         // before its subagents', so a foreground subagent's last reply can
         // arrive after the finish it preceded.
-        if open == nil, subagent, record.provider == .claude,
-           now.timeIntervalSince(record.date) < NotchAgentSupport.idleTurn,
+        if open == nil, subagent, record.provider == .claude, fresh,
            record.date > ended[file] ?? .distantPast {
             open = AgentLiveSession(id: file, provider: record.provider, started: record.date,
                                     lastActivity: record.date, model: "", project: "", tokens: AgentTokens(), cost: 0)
+            revived.insert(file)
         }
         guard var turn = open, record.date >= turn.started.addingTimeInterval(-1) else { return }
         waiting[file] = nil
@@ -454,6 +478,10 @@ final class AgentUsageStore {
         // A response older than the idle wait never reopens a turn, so older
         // finishes no longer need remembering.
         ended = ended.filter { now.timeIntervalSince($0.value) < idle }
+        revived = revived.filter { turns[$0] != nil || waiting[$0] != nil }
+        // A subagent quiet this long, as when it was stopped, no longer keeps
+        // its session's turn open; the turn itself has gone quiet too.
+        subagents = subagents.filter { now.timeIntervalSince($0.value.replied) < idle }
     }
 
     /// A turn whose last step ended expecting more, with nothing after it
@@ -548,11 +576,14 @@ final class AgentUsageStore {
         let kept = records.indices.filter { records[$0].provider != .opencode }.map {
             Saved.Record(key: keys[$0], record: records[$0], billable: billables[$0], sources: sources[$0])
         }
+        // A turn a subagent opened is not kept either: what would end it is
+        // not, and the subagent's next response opens it again.
+        let keepsTurn = { (turn: AgentLiveSession) in turn.provider != .opencode && !self.revived.contains(turn.id) }
         return Saved(records: kept,
                      limits: limits.values.sorted { $0.provider.rawValue < $1.provider.rawValue },
                      codexPlan: codexPlan, codexPlanObserved: codexPlanObserved,
-                     turns: turns.values.filter { $0.provider != .opencode }.sorted { $0.id < $1.id },
-                     waiting: waiting.values.filter { $0.provider != .opencode }.sorted { $0.id < $1.id })
+                     turns: turns.values.filter(keepsTurn).sorted { $0.id < $1.id },
+                     waiting: waiting.values.filter(keepsTurn).sorted { $0.id < $1.id })
     }
 
     convenience init(saved: Saved) {
