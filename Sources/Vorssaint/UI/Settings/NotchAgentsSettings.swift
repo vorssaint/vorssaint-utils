@@ -42,23 +42,53 @@ struct NotchAgentsSettingsControls: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let labels = FeatureStrings.agentSessions(l10n.language)
+        VStack(alignment: .leading, spacing: 16) {
+            SettingsCard {
+                providerRow(.claude, isOn: $claude)
+                providerRow(.codex, isOn: $codex)
+                providerRow(.opencode, isOn: $opencode)
+                providerRow(.copilot, isOn: $copilot)
+                providerRow(.cursor, isOn: $cursor)
+                if claude { ClaudeAccountSettings() }
+                if codex { CodexAccountsSettings() }
+            }
+
+            SettingsCard(title: labels.sessions) {
+                AgentInteractionSettings(providers: NotchAgentSupport.providers())
+                Divider()
+                AgentAlertSoundSettings()
+            }
+
+            usageCard(title: labels.usage)
+        }
+        .toggleStyle(.switch)
+        .onAppear {
+            findRoots()
+            // An agent turned off is not read at all, not even for its status.
+            if claude { findClaudeApp() }
+        }
+        .onChange(of: claude) { _, on in if on { findClaudeApp() } }
+        .onChange(of: claudeProfile) { _, _ in
+            claudeAppFileCheck = nil
+            findRoots()
+            if claude { findClaudeApp() }
+            NotchService.shared.syncWithPreferences()
+        }
+        // Cards and agents set the page's height, and the live reading the
+        // closed island's width, which the island follows.
+        .onChange(of: [cardOrder, hiddenCards, String(claude), String(codex), String(opencode), String(copilot),
+                       String(cursor), String(liveActivity), readout, limitDisplay, limitFocus]) { _, _ in
+            NotchService.shared.syncWithPreferences()
+        }
+    }
+
+    private func usageCard(title: String) -> some View {
+        SettingsCard(title: title) {
             Text(text.settingsDescription)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            providerRow(.claude, isOn: $claude)
-            providerRow(.codex, isOn: $codex)
-            providerRow(.opencode, isOn: $opencode)
-            providerRow(.copilot, isOn: $copilot)
-            providerRow(.cursor, isOn: $cursor)
-            if claude { ClaudeAccountSettings() }
-            if codex { CodexAccountsSettings() }
-
-            Divider()
-            AgentInteractionSettings(providers: NotchAgentSupport.providers())
-
-            Divider()
             Text(text.cardsTitle).font(.subheadline.weight(.medium))
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)], spacing: 8) {
                 ForEach(orderedCards) { card in
@@ -122,7 +152,6 @@ struct NotchAgentsSettingsControls: View {
                 }
                 .padding(.leading, settingsRowTextInset)
             }
-            AgentAlertSoundSettings()
             switchRow("exclamationmark.triangle", text.limitAlert, isOn: $limitAlert)
             if limitAlert {
                 SettingsMenuRow(symbol: "gauge.with.dots.needle.67percent", title: text.limitAt, selection: $limitThreshold) {
@@ -155,25 +184,6 @@ struct NotchAgentsSettingsControls: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-        }
-        .toggleStyle(.switch)
-        .onAppear {
-            findRoots()
-            // An agent turned off is not read at all, not even for its status.
-            if claude { findClaudeApp() }
-        }
-        .onChange(of: claude) { _, on in if on { findClaudeApp() } }
-        .onChange(of: claudeProfile) { _, _ in
-            claudeAppFileCheck = nil
-            findRoots()
-            if claude { findClaudeApp() }
-            NotchService.shared.syncWithPreferences()
-        }
-        // Cards and agents set the page's height, and the live reading the
-        // closed island's width, which the island follows.
-        .onChange(of: [cardOrder, hiddenCards, String(claude), String(codex), String(opencode), String(copilot),
-                       String(cursor), String(liveActivity), readout, limitDisplay, limitFocus]) { _, _ in
-            NotchService.shared.syncWithPreferences()
         }
     }
 

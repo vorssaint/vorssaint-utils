@@ -251,6 +251,7 @@ enum SettingsDirectory {
         let notchMusic = FeatureStrings.notchMusicExtras(language)
         let notchCalendar = FeatureStrings.notchCalendar(language)
         let notchAgents = FeatureStrings.notchAgents(language)
+        let agentSessions = FeatureStrings.agentSessions(language)
         let agentInteraction = FeatureStrings.agentInteraction(language)
         let agentInteractionProviders = FeatureStrings.agentInteractionProviders(language)
         let agentSounds = FeatureStrings.agentAlertSounds(language)
@@ -296,13 +297,13 @@ enum SettingsDirectory {
             .init([FeatureStrings.notchClipboardSize(language).entrySize], feature: .clipboardHistory,
                   notch: .module(.clipboard), when: state.on(DefaultsKey.notchClipboardWindow)),
             .init(["camera"], feature: .cameraPreview, notch: .module(.camera)),
-            .init([notchAgents.title, "Claude", "Codex", "OpenCode", "GitHub Copilot", "Cursor", "AI", "tokens", notchAgents.resetsCard,
+            .init([notchAgents.title, agentSessions.usage, "Claude", "Codex", "OpenCode", "GitHub Copilot", "Cursor", "AI", "tokens", notchAgents.resetsCard,
                    notchAgents.limitsAs, notchAgents.limitFocus, notchAgents.liveActivity, notchAgents.finishAlert,
                    notchAgents.limitAlert, notchAgents.budget, notchAgents.priceUpdates], feature: .notchAgents, notch: .module(.agents)),
             .init([notchAgents.readout], feature: .notchAgents, notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsLiveActivity)),
             .init([agentInteraction.title, agentInteraction.install, agentInteraction.uninstall,
                    agentInteractionProviders.sharedCodexSessions, agentInteractionProviders.terminalAutomationTitle,
-                   FeatureStrings.agentSessions(language).sessions,
+                   agentSessions.sessions,
                    "Claude Desktop", "Cowork", "Terminal", "iTerm2"],
                   feature: .notchAgents, notch: .module(.agents)),
             .init([agentSounds.title, agentSounds.inputRequired, agentSounds.completed, agentSounds.sound,
