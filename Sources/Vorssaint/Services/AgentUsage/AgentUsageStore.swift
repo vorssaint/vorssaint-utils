@@ -109,11 +109,18 @@ final class AgentUsageStore {
                 let turn = historyOnly ? nil : tracksTurns ? file : parent
                 add(record, billable: billable, key: key, source: file, turn: turn, subagent: !tracksTurns)
             case .usageModel(let key, let model):
-                guard let position = index[key], records[position].model.isEmpty else { continue }
-                let old = records[position]
-                records[position] = AgentUsageRecord(provider: old.provider, date: old.date, model: model,
-                    project: old.project, session: old.session, requests: old.requests,
-                    tokens: old.tokens, cost: old.cost, savings: old.savings, reportedCost: old.reportedCost)
+                guard let position = index[key] else { continue }
+                if provider == .cursor {
+                    // Keep model attribution with the copy that supplied the counts, including on replay.
+                    guard sources[position].contains(file) else { continue }
+                    var reading = cursorCopies[position]?[file] ?? records[position]
+                    guard reading.model.isEmpty else { continue }
+                    reading.model = model
+                    updateCursorResponse(reading, at: position, from: file)
+                    continue
+                }
+                guard records[position].model.isEmpty else { continue }
+                records[position].model = model
                 // Incremental token updates keep the same model; attribution
                 // changes instead rebuild model buckets from the records.
                 summary.invalidate()
@@ -968,6 +975,13 @@ enum AgentLogReader {
     /// usage record; it is skipped rather than held in memory.
     static let maximumLine = 32 << 20
 
+    /// How far back the slow sweep looks: at every log, however long it was
+    /// quiet. An agent that keeps its log open, as Codex does, can write for
+    /// hours without a file event, and a conversation resumed after days of
+    /// silence was otherwise never read again. A log that has not grown costs
+    /// a `stat`.
+    static let sweepWindow: TimeInterval = .infinity
+
     static func isLog(_ path: String) -> Bool {
         let name = (path as NSString).lastPathComponent
         if name == AgentOpenCodeReader.database || name == AgentOpenCodeReader.database + "-wal" { return true }
@@ -1030,6 +1044,7 @@ enum AgentLogReader {
                     }
                 } else if replay {
                     switch entry {
+                    case .usageModel: apply([entry])
                     case .turnBegan(let date): replayStart = date; succeeded = false
                     case .turnEnded(_, let completed, _): succeeded = completed
                     default: break

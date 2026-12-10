@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Combine
 import CoreAudio
 import Darwin
 import Foundation
@@ -11,11 +12,7 @@ enum DisplaySpeakerVolumeTests {
     typealias DispatchQueue = MixerOutputAdjustmentContract.DispatchQueue
     typealias Queue = MixerOutputAdjustmentContract.Queue
     struct BrightnessDisplay {
-        struct Audio: Equatable {
-            let target: BrightnessSupport.SpeakerTarget
-            var volume: Double
-            var muted: Bool?
-        }
+        typealias Audio = BrightnessSupport.MonitorSpeakerOutput
         let id: UInt32
         var name: String
         var isBuiltIn = false
@@ -101,6 +98,9 @@ enum DisplaySpeakerVolumeTests {
         var running = true
         var brightnessControlsEnabled = true
         var rebuildGeneration = 0
+        var systemRouteRechecks = BrightnessSupport.SystemRouteRechecks()
+        var retryDelay: TimeInterval?
+        func scheduleDDCRetry(after delay: TimeInterval) { retryDelay = delay }
         var wantsMonitorVolume = true
         var wantsMonitorVolumeKeys = true
         var monitorVolumeKeySettings = MonitorVolumeKeySettings()
@@ -705,6 +705,25 @@ enum DisplaySpeakerVolumeTests {
         let volume = BrightnessSupport.audioVolumeCode
         let mute = BrightnessSupport.audioMuteCode
         let chip = BrightnessSupport.chipAddress
+        let readOnly = connect(mixer, raw: 40, muted: true, registryEntryID: nil)
+        var muteRequest: Bool?
+        var raiseRequest: Bool?
+        mixer.requestOutputAdjustment(muted: false) { muteRequest = $0 }
+        mixer.requestOutputAdjustment(volume: 0.5) { raiseRequest = $0 }
+        readOnly.finish()
+        let reported = readOnly.displays.first?.audio
+        suite.expect(muteRequest == false && raiseRequest == false && readOnly.writes.isEmpty && readOnly.refreshes == 0
+                     && reported?.muted == true && reported?.canToggleMute == false
+                     && mixer.systemOutputMuted == true && mixer.systemOutputVolume == 0.4 && !mixer.canToggleOutputMute,
+                     "a physically muted monitor keeps its confirmed state and stored level when an unmute is unavailable")
+        var capabilities: [Bool] = []
+        let subscription = mixer.$canToggleOutputMute.dropFirst().sink { capabilities.append($0) }
+        discover(readOnly, chip: chip, registryEntryID: 1)
+        discover(readOnly, chip: chip, registryEntryID: nil)
+        subscription.cancel()
+        suite.expect(capabilities == [true, false] && mixer.systemOutputMuted == true && mixer.systemOutputVolume == 0.4,
+                     "regaining and losing endpoint identity publishes control availability without changing the physical mute")
+
         for (version, maximum): (UInt16, UInt16) in [
             (0x0200, 65535), (0x0201, 100), (0x0201, 65535), (0x0201, 0), (0x0300, 65535)
         ] {
@@ -1049,6 +1068,34 @@ enum DisplaySpeakerVolumeTests {
                      && BrightnessSupport.shouldProbeLuminance(pathKey: nil, writeOnlyPaths: ["a"],
                         probesAudio: false, recheckedPaths: []),
                      "a remembered write-only path is read again once while speakers are wanted, then trusted")
+        let routeService = Service()
+        routeService.rebuildGeneration = 1
+        func scan(_ now: TimeInterval, online: Set<UInt32> = [7],
+                  fingerprints: [UInt32: String] = [7: "panel-a"],
+                  responses: [UInt32: Bool] = [7: false], generation: Int = 1) -> TimeInterval? {
+            routeService.retryDelay = nil
+            _ = routeService.acceptRebuildForPublication(generation: generation, online: online,
+                fingerprints: fingerprints, systemResponses: responses, ddcRetryDelay: nil, now: now)
+            return routeService.retryDelay
+        }
+        suite.expect(scan(0) == nil, "a monitor the system never controlled does not trigger a retry")
+        suite.expect(scan(0, responses: [7: true]) == nil, "a working system route needs no retry")
+        routeService.systemRouteRechecks.resetDeadlines()
+        suite.expect(scan(0) == 2 && scan(0.5) == 1.5 && scan(1) == 1,
+                     "early scans keep the wake retry due at two seconds")
+        suite.expect(scan(2, online: [7, 8], fingerprints: [7: "panel-a", 8: "panel-b"],
+                          responses: [7: false, 8: false]) == 5
+                     && scan(4) == 3 && scan(7) == 15 && scan(22) == nil,
+                     "another monitor arriving and leaving preserves the original 2, 5 and 15 second retries")
+        suite.expect(scan(22, responses: [7: true], generation: 0) == nil && scan(23) == nil,
+                     "an obsolete system response cannot clear an exhausted retry sequence")
+        suite.expect(scan(23, responses: [7: true]) == nil && scan(24) == 2,
+                     "a system response ends the previous retry sequence")
+        suite.expect(scan(25, fingerprints: [7: "panel-c"]) == nil,
+                     "a new monitor on the old display number does not inherit the retry")
+        _ = scan(26, responses: [7: true])
+        _ = scan(27, online: [], fingerprints: [:], responses: [:])
+        suite.expect(scan(28) == nil, "a disconnected monitor leaves no retry history on its display number")
         suite.expect(BrightnessSupport.ddcRetryDelay(attempt: 1, probesAudio: true, repliedThisSession: true) == 2
                      && BrightnessSupport.ddcRetryDelay(attempt: 2, probesAudio: true, repliedThisSession: true) == 5
                      && BrightnessSupport.ddcRetryDelay(attempt: 3, probesAudio: true, repliedThisSession: true) == 15,
