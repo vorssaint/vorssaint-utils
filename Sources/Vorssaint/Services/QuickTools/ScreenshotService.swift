@@ -482,6 +482,13 @@ final class ScreenshotService: ObservableObject {
                        latestCapture: nil)
     }
 
+    /// A history item copied straight from Recent Captures goes through the
+    /// same flatten and pasteboard path as a direct copy after a capture.
+    @discardableResult
+    func copyRestored(_ capture: ScreenshotSelectionController.Capture) -> Bool {
+        copyDirect(capture)
+    }
+
     private func presentPreview(_ capture: ScreenshotSelectionController.Capture,
                                 defaultAction: ScreenshotDefaultAction,
                                 initialSaved: SaveOutcome?,

@@ -153,6 +153,16 @@ struct RecentCapturesView: View {
                     .buttonStyle(.borderedProminent)
                     .controlSize(.mini)
                     Button {
+                        history.copy(entry)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .help(text.copy)
+                    .accessibilityLabel(text.copy)
+                    Button {
                         history.remove(entry)
                     } label: {
                         Image(systemName: "trash")

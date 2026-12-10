@@ -1194,6 +1194,18 @@ enum ScreenshotFeatureTests {
                 && featureRuntimeSource.components(separatedBy:
                     "RecentCaptureService.shared.syncWithPreferences()").count == 3,
                "the history shortcut opens its window and follows both capture producers")
+        let recentCapturesViewSource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/UI/MenuPanel/PanelRecentCapturesView.swift",
+            encoding: .utf8)) ?? ""
+        suite.expect(recentCapturesViewSource.contains("history.copy(entry)")
+                && recentCapturesViewSource.contains(".accessibilityLabel(text.copy)")
+                && recentCaptureServiceSource.contains("func copy(_ entry: RecentCaptureEntry)")
+                && recentCaptureServiceSource.contains("ScreenshotService.shared.copyRestored(capture)")
+                && recentCaptureServiceSource.contains("pasteboard.writeObjects([url as NSURL])"),
+               "each recent capture copies a screenshot as a direct copy and a recording as its file")
+        suite.expect(AppLanguage.allCases.allSatisfy {
+                    !FeatureStrings.recentCaptures($0).copy.isEmpty },
+               "every language labels the recent capture copy button")
         let recentCapturePaletteCode = recentCaptureServiceSource
             .split(separator: "\n", omittingEmptySubsequences: false)
             .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }

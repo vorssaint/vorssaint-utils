@@ -367,6 +367,40 @@ final class RecentCaptureService: ObservableObject {
         }
     }
 
+    /// Puts the entry on the clipboard without leaving the history: a
+    /// screenshot as the image a direct copy would give, a recording as its file.
+    func copy(_ entry: RecentCaptureEntry) {
+        switch entry.kind {
+        case .screenshot:
+            queue.async { [weak self] in
+                let capture = self?.loadScreenshot(entry)
+                DispatchQueue.main.async { [weak self] in
+                    guard let capture else {
+                        self?.remove(entry)
+                        NSSound.beep()
+                        return
+                    }
+                    ScreenshotService.shared.copyRestored(capture)
+                }
+            }
+        case .recording:
+            guard let url = entry.recordingURL, RecentCaptureStore.isRegularFile(url) else {
+                remove(entry)
+                NSSound.beep()
+                return
+            }
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            guard pasteboard.writeObjects([url as NSURL]) else {
+                NSSound.beep()
+                return
+            }
+            pasteboard.declareVorssaintSource()
+            QuickToolHUD.show(icon: "doc.on.doc",
+                              message: FeatureStrings.recorder(L10n.shared.language).copiedHUD)
+        }
+    }
+
     private func restoreScreenshot(_ entry: RecentCaptureEntry) {
         queue.async { [weak self] in
             guard let self, let capture = self.loadScreenshot(entry) else {
