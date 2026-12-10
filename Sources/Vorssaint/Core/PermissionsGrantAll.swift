@@ -37,7 +37,7 @@ extension Permissions {
                         "microphone: \(self.microphone)",
                         "camera: \(self.camera)",
                         "notifications: \(self.notifications)",
-                        "calendar: \(self.calendarAccess == .fullAccess ? "fullAccess" : "\(self.calendarAccess.rawValue)")",
+                        "calendar: \(self.calendarAccess == .fullAccess ? "fullAccess" : "\(self.calendarAccess.map { String($0.rawValue) } ?? "unknown")")",
                         "automationFinder: \(finder)",
                     ]
                     try? lines.joined(separator: "\n").write(toFile: "/tmp/vorssaint-permissions.txt", atomically: true, encoding: .utf8)

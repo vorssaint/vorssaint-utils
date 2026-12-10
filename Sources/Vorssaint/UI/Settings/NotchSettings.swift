@@ -52,6 +52,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchCoversMenus) private var coversMenus = true
     @AppStorage(DefaultsKey.notchHoverDelay) private var hoverDelay = NotchSupport.defaultHoverDelay
     @AppStorage(DefaultsKey.notchCloseDelay) private var closeDelay = NotchSupport.defaultCloseDelay
+    @AppStorage(DefaultsKey.notchCloseOnPointerExit) private var closeOnPointerExit = false
     @AppStorage(DefaultsKey.notchReturnHome) private var returnHome = false
     @AppStorage(DefaultsKey.notchHomeModule) private var homeModule = NotchModule.controls.rawValue
     @AppStorage(DefaultsKey.notchOpensActivity) private var opensActivity = true
@@ -61,6 +62,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchInputSource) private var inputSource = true
     @AppStorage(DefaultsKey.notchMicrophone) private var microphone = true
     @AppStorage(DefaultsKey.notchBrightness) private var brightness = true
+    @AppStorage(DefaultsKey.notchLevelBelow) private var levelBelow = false
     @AppStorage(DefaultsKey.notchBattery) private var battery = true
     @AppStorage(DefaultsKey.notchClipboard) private var clipboard = true
     @AppStorage(DefaultsKey.notchClipboardWindow) private var clipboardWindow = true
@@ -136,7 +138,7 @@ struct NotchSettings: View {
          String(shelfWindow), String(dragReveal), String(captureControls), String(quickPanel), String(appPanel),
          String(hoverExpand), String(growsOnHover), String(hideUntilHover), String(hiddenShowsActivity), String(hideInFullscreen),
          String(hoverInFullscreen), String(coversMenus),
-         display, silhouette, String(hover), hidden, order, String(volume), String(inputSource),
+         display, silhouette, String(hover), String(closeOnPointerExit), hidden, order, String(volume), String(inputSource),
          String(brightness), String(keyboardLight),
          String(microphone), String(battery), String(clipboard), String(clipboardWindow), clipboardCardSize,
          String(capture), String(trackChange), captureAction, String(showInCaptures),
@@ -500,6 +502,8 @@ struct NotchSettings: View {
             Text(calendar.permission).font(.callout).foregroundStyle(.secondary)
             if permissions.calendarAccess == .fullAccess {
                 Label(l10n.s.permissionGranted, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            } else if permissions.calendarAccess == nil {
+                ProgressView().controlSize(.small)
             } else {
                 Button(calendar.allow) { permissions.requestCalendar() }.disabled(permissions.requestingCalendar)
                 Button(calendar.settings, action: permissions.openCalendarSettings)
@@ -680,6 +684,9 @@ struct NotchSettings: View {
                                available: true, reservesReason: reserves)
                 }
                 if accessoriesEnabled { Text(FeatureStrings.notchActivities(l10n.language).accessoryDescription).font(.caption).foregroundStyle(.secondary) }
+                if (volume && volumeAvailable) || (brightness && brightnessAvailable) || (keyboardLight && keyboardLightAvailable) {
+                    switchRow("arrow.down.to.line", text.levelBelow, caption: text.levelBelowHint, isOn: $levelBelow)
+                }
                 if enabled, (volume || brightness || keyboardLight), !permissions.accessibility { PermissionRow(kind: .accessibility) }
             }
             let locked = FeatureStrings.notchLockScreen(l10n.language)
@@ -710,7 +717,12 @@ struct NotchSettings: View {
                 }
                 if hover || (hideInFullscreen && hoverInFullscreen) {
                     hoverDelayControl
-                    if hoverExpand { closeDelayControl }
+                }
+                if !hover {
+                    switchRow("cursorarrow", editor.closeOnPointerExit, isOn: $closeOnPointerExit)
+                }
+                if (hover || (hideInFullscreen && hoverInFullscreen)) && hoverExpand || !hover && closeOnPointerExit {
+                    closeDelayControl
                 }
                 switchRow("keyboard", l10n.s.quickToolShortcutToggle, isOn: $shortcutEnabled)
                 if shortcutEnabled {

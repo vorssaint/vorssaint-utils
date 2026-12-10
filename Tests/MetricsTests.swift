@@ -9,6 +9,10 @@ import Foundation
 struct MetricsTests {
     static func main() {
         let suite = TestSuite()
+        if Array(CommandLine.arguments.dropFirst()) == ["--finder-run-loop-test"] {
+            FinderNewFileTests.checkMainRunLoopWakeup(suite)
+            suite.finish()
+        }
         let groups: [(String, () -> Void)] = [
             ("harness", {
                 suite.mark("TestHarnessTests"); TestHarnessTests.run(suite)
@@ -27,10 +31,14 @@ struct MetricsTests {
             ("clipboard", {
                 suite.mark("ClipboardFeatureTests"); ClipboardFeatureTests.run(suite)
                 suite.mark("PastePlainTests"); PastePlainTests.run(suite)
+                suite.mark("ThumbnailCacheTests"); ThumbnailCacheTests.run(suite)
             }),
             ("pointer-input", {
                 PointerOnDisplayContract.run(suite)
                 suite.mark("PointerInputFeatureTests"); PointerInputFeatureTests.run(suite)
+                suite.mark("EventTapLifetimeTests"); EventTapLifetimeTests.run(suite)
+                suite.mark("EventTapInstallationTests"); EventTapInstallationTests.run(suite)
+                MouseNavigationTapTransitionContract.MouseNavigationService.transitionChecks(suite)
                 suite.mark("MouseSpacesGestureTapTests"); MouseSpacesGestureTapTests.run(suite)
                 suite.mark("SmoothScrollRoutingTests"); SmoothScrollRoutingTests.run(suite)
                 suite.mark("KeyboardDebounceTapTests"); KeyboardDebounceTapTests.run(suite)
@@ -42,6 +50,7 @@ struct MetricsTests {
             ("scroll-modifier", {
                 suite.mark("ScrollHorizontalModifierTests"); ScrollHorizontalModifierTests.run(suite)
                 suite.mark("ScrollZoomFocusTests"); ScrollZoomFocusTests.run(suite)
+                suite.mark("DragSelectionWheelTests"); DragSelectionWheelTests.run(suite)
             }),
             ("scroll-speed", { ScrollSpeedTests.run(suite) }),
             ("linear-scroll", { LinearScrollTapTests.run(suite) }),
@@ -150,6 +159,7 @@ struct MetricsTests {
                 suite.mark("NotchInputFeedbackTests"); NotchInputFeedbackTests.run(suite)
             }),
             ("switcher-model", { SwitcherModelFeatureTests.run(suite) }),
+            ("notch-level", { NotchSliderEditingTests.run(suite) }),
             ("agents", { NotchAgentTests.run(suite) }),
             ("features", {
                 suite.mark("FeatureCatalogTests"); FeatureCatalogTests.run(suite)
@@ -202,6 +212,7 @@ struct MetricsTests {
             ("quit-protection", {
                 QuitProtectionHUD.progressChecks(suite)
                 QuitProtectionRoutingContract.QuitProtectionService.routingChecks(suite)
+                QuitProtectionRoutingContract.QuitProtectionService.tapRecoveryChecks(suite)
             }),
             ("scratchpad", { ScratchpadMarkTests.run { suite.expect($0, $1) } }),
             ("recording", {
@@ -293,9 +304,9 @@ struct MetricsTests {
             groups.forEach { print($0.0) }
             exit(0)
         }
-        // notch-music is a focused subset already executed by notch. Running it
-        // twice in an unfiltered pass also repeats stateful adapter fixtures.
-        for (name, body) in groups where (selected.isEmpty && name != "notch-music") || selected.contains(name) {
+        // Focused notch subsets already run within notch. Do not repeat their
+        // stateful native controls and adapter fixtures in an unfiltered pass.
+        for (name, body) in groups where (selected.isEmpty && !["notch-music", "notch-level"].contains(name)) || selected.contains(name) {
             suite.run(name, body)
         }
         suite.finish()

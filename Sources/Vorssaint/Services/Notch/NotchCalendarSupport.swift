@@ -360,20 +360,6 @@ enum NotchCalendarSupport {
     static let stripClockSpacing: CGFloat = 4
     static let stripJoinSpacing: CGFloat = 6
 
-    /// Hosts and schemes that open a Teams, Zoom or Google Meet call.
-    private static let meetingHostSuffixes = [
-        "zoom.us", "zoom.com", "zoomgov.com",
-        "teams.microsoft.com", "teams.live.com", "teams.office.com",
-        "meet.google.com",
-    ]
-    private static let meetingSchemes: Set<String> = [
-        "zoommtg", "zoomus", "msteams", "ms-teams", "googlemeet",
-    ]
-    /// Outlook often wraps Teams in aka.ms short links with these paths.
-    private static let meetingPathHosts: [(host: String, pathPrefix: String)] = [
-        ("aka.ms", "/jointeamsmeeting"),
-        ("aka.ms", "/teams"),
-    ]
     private static let linkDetector = try? NSDataDetector(
         types: NSTextCheckingResult.CheckingType.link.rawValue)
     private static let hrefDetector = try? NSRegularExpression(
@@ -391,20 +377,50 @@ enum NotchCalendarSupport {
     }
 
     static func isMeetingURL(_ url: URL) -> Bool {
-        if let scheme = url.scheme?.lowercased(), meetingSchemes.contains(scheme) { return true }
-        guard let host = url.host?.lowercased(), !host.isEmpty else { return false }
-        if meetingHostSuffixes.contains(where: { host == $0 || host.hasSuffix("." + $0) }) { return true }
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        let web = scheme == "http" || scheme == "https"
+        let host = url.host?.lowercased()
+        func hasDomain(_ domain: String) -> Bool {
+            host == domain || host?.hasSuffix("." + domain) == true
+        }
         let path = url.path.lowercased()
-        return meetingPathHosts.contains { host == $0.host && path.hasPrefix($0.pathPrefix) }
+        if hasDomain("zoom.us") || hasDomain("zoom.com") || hasDomain("zoomgov.com") {
+            if scheme == "zoommtg" || scheme == "zoomus" {
+                guard path == "/join",
+                      let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                else { return false }
+                return items.contains { item in
+                    item.name.lowercased() == "confno"
+                        && item.value?.range(of: #"^[0-9]+$"#, options: .regularExpression) != nil
+                }
+            }
+            guard web else { return false }
+            return path.range(of: #"^/(?:[jws]/[0-9]+|my/[a-z0-9._-]+|wc/(?:join/[0-9]+|[0-9]+/(?:join|start)))/?$"#,
+                              options: .regularExpression) != nil
+        }
+        let nativeTeams = scheme == "msteams" || scheme == "ms-teams"
+        if hasDomain("teams.microsoft.com") || hasDomain("teams.live.com") || hasDomain("teams.office.com")
+            || (nativeTeams && host == nil) {
+            guard web || nativeTeams else { return false }
+            return path.range(of: #"^/(?:meet/[0-9]+|(?:l/)?meetup-join/[^/\s]+(?:/[0-9]+)?)/?$"#,
+                              options: .regularExpression) != nil
+        }
+        if hasDomain("meet.google.com"), web || scheme == "googlemeet" {
+            return path.range(of: #"^/(?:[a-z]{3}-[a-z]{4}-[a-z]{3}|lookup/[^/\s]+)/?$"#,
+                              options: .regularExpression) != nil
+        }
+        return false
     }
 
     static func firstMeetingURL(in text: String) -> URL? {
         let trimmed = decodeHTMLEntities(text.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !trimmed.isEmpty else { return nil }
-        if let direct = URL(string: trimmed), isMeetingURL(direct) { return direct }
-        if !trimmed.contains("://"),
-           let https = URL(string: "https://" + trimmed), isMeetingURL(https) {
-            return https
+        // Foundation can encode the remainder of an invitation into a URL.
+        // Let the detector find the link's end when the field contains prose.
+        if !trimmed.contains(where: \.isWhitespace) {
+            if let direct = URL(string: trimmed), isMeetingURL(direct) { return direct }
+            if !trimmed.contains("://"),
+               let https = URL(string: "https://" + trimmed), isMeetingURL(https) { return https }
         }
         for candidate in urls(in: trimmed) where isMeetingURL(candidate) { return candidate }
         return nil

@@ -768,6 +768,8 @@ final class NotchBackdropPresentation: ObservableObject {
     @Published var usesGlass = false
     /// The pointer is on the island, which darkens resting glass.
     @Published var pointerOver = false
+    /// Resting glass is drawn now; the Command Bar keeps the island black.
+    @Published var restingGlass = false
     /// The camera strip's height in points, which the translucent background
     /// keeps black at every island height.
     @Published var stripHeight: CGFloat = 0
@@ -840,6 +842,8 @@ struct NotchSurfaceBackground: View {
     @AppStorage(DefaultsKey.notchRestingGlassFrost) private var restingFrost = NotchRestingGlass.defaultFrost
 
     private var showsGlass: Bool { offersGlass && presentation.usesGlass }
+    /// The host turns resting glass off while the Command Bar is open.
+    private var drawsRestingGlass: Bool { restingGlass && presentation.restingGlass && !reduceTransparency }
     private var showsTranslucent: Bool {
         translucent && !offersGlass && presentation.usesGlass && !reduceTransparency
     }
@@ -851,6 +855,17 @@ struct NotchSurfaceBackground: View {
             // black lets it show, so the window's resizes at either end of a
             // transition happen in plain black.
             restingSurface.opacity(showsGlass || showsTranslucent ? presentation.restingBlack : 1)
+            // Without either, an opening island covers resting glass with
+            // the black an open panel stands on, rising as it opens.
+            let openBlack = NotchRestingGlass.openBlack(restingGlass: drawsRestingGlass,
+                                                        opening: presentation.usesGlass,
+                                                        openSurfaceDrawn: showsGlass || showsTranslucent,
+                                                        openness: presentation.openness)
+            if openBlack > 0 {
+                Color.black
+                    .opacity(openBlack)
+                    .mask(NotchBackdropShape(contour: presentation.contour))
+            }
 #if compiler(>=6.2)
             if #available(macOS 26, *), showsGlass, presentation.restingBlack < 1 {
                 let shape = NotchBackdropShape(contour: presentation.contour)
@@ -894,7 +909,7 @@ extension NotchSurfaceBackground {
     /// system's behind-window blur under a black tint, both adjustable.
     @ViewBuilder var restingSurface: some View {
         let box = presentation.contour.boundingRect.integral
-        if restingGlass, !reduceTransparency, !box.isNull, box.width > 0, box.height > 0 {
+        if drawsRestingGlass, !box.isNull, box.width > 0, box.height > 0 {
             let surface = NotchRestingGlass.surface(tint: restingTint, frost: restingFrost,
                                                     pointerOver: presentation.pointerOver)
             ZStack(alignment: .topLeading) {
@@ -1226,14 +1241,32 @@ extension NSAlert {
         return alert.runAboveIsland() == .alertFirstButtonReturn
     }
 
+    /// One-line text prompt above the window that asked for it; nil when cancelled.
+    static func textAboveIsland(_ title: String, initial: String, placeholder: String,
+                                action: String, cancel: String, over presenter: NSWindow?) -> String? {
+        let alert = NSAlert()
+        alert.messageText = title
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.stringValue = initial
+        field.placeholderString = placeholder
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.addButton(withTitle: action)
+        alert.addButton(withTitle: cancel).keyEquivalent = "\u{1b}"
+        return alert.run(above: presenter) == .alertFirstButtonReturn ? field.stringValue : nil
+    }
+
     private func runAboveIsland() -> NSApplication.ModalResponse {
-        let island = NotchService.shared.presentationWindow
+        run(above: NotchService.shared.presentationWindow)
+    }
+
+    private func run(above presenter: NSWindow?) -> NSApplication.ModalResponse {
         var observers: [NSObjectProtocol] = []
-        if let island {
-            // The modal session puts the alert at the modal panel level, below
-            // the island, and puts it back there when it activates the app or
+        if let presenter {
+            // The modal session puts the alert at the modal panel level, which can
+            // be below the presenter, and puts it back there when it activates the app or
             // makes the alert key. Raise it once running and after each of those.
-            let level = NSWindow.Level(rawValue: island.level.rawValue + 1)
+            let level = NSWindow.Level(rawValue: max(presenter.level.rawValue + 1, NSWindow.Level.modalPanel.rawValue))
             let alertWindow = window
             let raise: (Notification) -> Void = { _ in alertWindow.level = level }
             observers = [NSWindow.didBecomeKeyNotification, NSApplication.didBecomeActiveNotification].map {
@@ -1245,7 +1278,7 @@ extension NSAlert {
         let response = runModal()
         observers.forEach(NotificationCenter.default.removeObserver)
         // A closed island declines key status, so this only returns to an open one.
-        if let island, island.isVisible { island.makeKey() }
+        if let presenter, presenter.isVisible { presenter.makeKey() }
         return response
     }
 }
