@@ -1153,6 +1153,7 @@ private struct NotchAgentLiveCard: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+            }
         }
         .help(session.provider == .cursor ? session.provider.displayName : text.tokens(AgentFormat.tokens(session.tokens.total)) + " · "
               + text.cached(AgentFormat.percent(session.tokens.cacheHitRate ?? 0)))

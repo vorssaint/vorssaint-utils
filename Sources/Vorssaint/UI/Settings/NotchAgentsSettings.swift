@@ -27,7 +27,7 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsFinishAlert) private var finishAlert = true
     @AppStorage(DefaultsKey.notchAgentsNeedsInput) private var needsInput = true
     @AppStorage(DefaultsKey.notchAgentsNeedsInputAlert) private var needsInputAlert = true
-    @State private var hookStatus: ClaudeHookSetup.Status?
+    @State private var needsInputHookStatus: ClaudeHookSetup.Status?
     @State private var hookFailed = false
     @AppStorage(DefaultsKey.notchAgentsFinishMinimum) private var finishMinimum = NotchAgentSupport.defaultFinishMinimum
     @AppStorage(DefaultsKey.notchAgentsLimitAlert) private var limitAlert = true
@@ -440,8 +440,8 @@ struct NotchAgentsSettingsControls: View {
         if needsInput {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    let connected = hookStatus == .connected
-                    Label(hookStatus == .unreadable ? inputText.unreadable
+                    let connected = needsInputHookStatus == .connected
+                    Label(needsInputHookStatus == .unreadable ? inputText.unreadable
                           : connected ? inputText.connected : inputText.notConnected,
                           systemImage: connected ? "checkmark.circle.fill" : "exclamationmark.circle")
                         .font(.callout)
@@ -450,7 +450,7 @@ struct NotchAgentsSettingsControls: View {
                     Button(connected ? inputText.remove : inputText.setUp) {
                         changeHook(connect: !connected)
                     }
-                    .disabled(hookStatus == nil || hookStatus == .unreadable)
+                    .disabled(needsInputHookStatus == nil || needsInputHookStatus == .unreadable)
                 }
                 Text(hookFailed ? inputText.setupFailed : inputText.setupCaption)
                     .font(.caption)
@@ -467,7 +467,7 @@ struct NotchAgentsSettingsControls: View {
     private func refreshHookStatus() {
         DispatchQueue.global(qos: .userInitiated).async {
             let status = ClaudeHookSetup.status()
-            DispatchQueue.main.async { hookStatus = status }
+            DispatchQueue.main.async { needsInputHookStatus = status }
         }
     }
 

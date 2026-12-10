@@ -64,14 +64,19 @@ final class AgentAskService: ObservableObject {
 
     private init() {}
 
-    static var isEnabled: Bool { UserDefaults.standard.bool(forKey: DefaultsKey.agentAskEnabled) }
+    /// Retired: Agent approvals (#4660) answer Claude Code and Codex requests
+    /// from the island's AI page with the hook waiting for the answer, and the
+    /// "Needs you" mark (#4126) shows a waiting session on the closed island.
+    /// Two hooks on one request would show two cards, so this one stays off.
+    static var isEnabled: Bool { false }
 
     // MARK: Switching on and off
 
     /// At launch and when the switch flips. The first run asks before it edits
     /// Claude Code's settings; declining switches the feature off.
     func sync() {
-        guard Self.isEnabled else { stop(); AgentAskInstaller.uninstall(); return }
+        // Its hooks leave Claude Code's settings; the status line the AI page reads stays.
+        guard Self.isEnabled else { stop(); AgentAskInstaller.retire(); return }
         guard UserDefaults.standard.bool(forKey: DefaultsKey.agentAskConsentAsked) else {
             DispatchQueue.main.async { [weak self] in self?.askConsent() }
             return
@@ -403,6 +408,27 @@ enum AgentAskInstaller {
         } catch {
             NSLog("Vorssaint: could not install the Claude Code hooks: \(error)")
         }
+    }
+
+    /// Takes this feature's hooks out of Claude Code's settings and keeps the
+    /// status line wrapper, which the AI page's Claude card and its per-login
+    /// readings depend on, for anyone who had agreed to it before.
+    static func retire() {
+        guard var settings = readSettings() else { return }
+        let before = NSDictionary(dictionary: settings)
+        if var hooks = settings["hooks"] as? [String: Any] {
+            for event in Self.events.map(\.event) {
+                guard let groups = hooks[event] as? [[String: Any]] else { continue }
+                let kept = groups.filter { !isOurs($0) }
+                hooks[event] = kept.isEmpty ? nil : kept
+            }
+            settings["hooks"] = hooks.isEmpty ? nil : hooks
+        }
+        if UserDefaults.standard.bool(forKey: DefaultsKey.agentAskConsentAsked) {
+            try? ClaudeStatusInstaller.install(into: &settings)
+        }
+        guard !before.isEqual(to: settings) else { return }
+        try? write(settings)
     }
 
     static func uninstall() {

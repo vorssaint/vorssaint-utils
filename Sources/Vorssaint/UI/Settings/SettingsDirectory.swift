@@ -276,8 +276,6 @@ enum SettingsDirectory {
             .init([notch.restingGlass], notch: .layout),
             .init([notch.restingGlassTransparency, notch.restingGlassFrost], notch: .layout,
                   when: state.on(DefaultsKey.notchRestingGlass)),
-            // Shown above the tabs, so it belongs to no one tab.
-            .init([notch.claudeQuestions]),
             .init([notch.width, notch.maximumHeight], notch: .layout, when: state.customSize),
             .init([notch.cameraFit, notch.hideMenuBarGap, notch.width, notch.height],
                   notch: .layout, when: state.hardware.notchedDisplay),

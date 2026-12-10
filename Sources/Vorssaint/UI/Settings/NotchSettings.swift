@@ -175,8 +175,7 @@ struct NotchSettings: View {
                     PermissionRow(kind: .accessibility)
                 }
             }
-            switchRow("terminal", text.claudeQuestions, caption: text.claudeQuestionsHint,
-                      isOn: Binding(get: { AgentAskService.isEnabled }, set: { AgentAskService.shared.setEnabled($0) }))
+            // Claude Code questions moved to AI Agents: approvals and the Needs you mark.
             NotchSettingsTabRow(tab: $tab, language: l10n.language, showsCompanion: features.isAvailable(.notchMascot),
                                 canOpen: enabled) { NotchService.shared.open() }
             if tab == .content {
