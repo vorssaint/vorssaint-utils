@@ -34,6 +34,11 @@ enum MixerFeatureTests {
         suite.expectClose(Double(MixerRoutingSupport.gain(forVolume: 2)), 2, "the boost range keeps its ceiling")
         suite.expectClose(Double(MixerRoutingSupport.gain(forVolume: -1)), 0, "a level below zero never plays")
         suite.expect(MixerRoutingSupport.displayPercent(forVolume: 0.456) == 46, "a volume shows as a rounded percent")
+        suite.expect(MixerRoutingSupport.inputPercentText(forVolume: 0) == "0%"
+                    && MixerRoutingSupport.inputPercentText(forVolume: Double(Float(0.005))) == "<1%"
+                    && MixerRoutingSupport.inputPercentText(forVolume: 0.00005) == "<1%"
+                    && MixerRoutingSupport.inputPercentText(forVolume: 0.456) == "46%",
+                    "input gain labels reserve 0% for zero and keep positive residuals visible")
         suite.expect(MixerRoutingSupport.displayPercent(forVolume: 2) == 200, "a boosted volume shows above 100%")
         suite.expect(MixerRoutingSupport.displayPercent(forVolume: .infinity) == 0, "infinity shows as 0% instead of trapping")
         suite.expect(MixerRoutingSupport.displayPercent(forVolume: -.infinity) == 0, "negative infinity shows as 0%")
@@ -326,21 +331,48 @@ enum MixerFeatureTests {
                "a regular app within the depth cap is still found")
         suite.expect(owningApp(of: 0) == nil,
                "a missing responsible pid maps to no app")
-        func resolvedOwningApp(responsible: pid_t, pid: pid_t, regularApps: Set<pid_t> = [100]) -> pid_t? {
-            let isRegular: (pid_t) -> Bool = { regularApps.contains($0) }
-            let parent: (pid_t) -> pid_t = { helperParents[$0] ?? 0 }
-            return MixerRoutingSupport.owningRegularAppPid(
+        func resolvedOwningApp(responsible: pid_t, pid: pid_t, regularApps: Set<pid_t> = [100],
+                               preferProcessItself: Bool = true) -> pid_t? {
+            MixerRoutingSupport.regularAppOwnerPid(
+                of: pid,
                 responsiblePid: responsible,
-                isRegularApp: isRegular,
-                parentPid: parent
-            ) ?? (responsible != pid ? MixerRoutingSupport.owningRegularAppPid(
-                responsiblePid: pid,
-                isRegularApp: isRegular,
-                parentPid: parent
-            ) : nil)
+                preferProcessItself: preferProcessItself,
+                isRegularApp: { regularApps.contains($0) },
+                parentPid: { helperParents[$0] ?? 0 })
         }
         suite.expect(resolvedOwningApp(responsible: 700, pid: 500) == 100,
                "a helper whose responsibility returns a daemon still falls back to its parent app")
+        suite.expect(resolvedOwningApp(responsible: 100, pid: 500) == 100,
+               "a helper is billed to the regular app responsible for it")
+        // Issue #3929: Steam (real pid 14271) and Device Hub (2836) both report
+        // a running-application pid of -1. Rows are keyed by the real pid that
+        // was checked, so they stay apart, and a game Steam launched is a
+        // regular app of its own and gets its own row.
+        let steamApps: Set<pid_t> = [14271, 2836, 44794]
+        let steamOwners = [(responsible: pid_t(14271), pid: pid_t(14271)),
+                           (responsible: 2836, pid: 2836),
+                           (responsible: 14271, pid: 44794)]
+            .map { resolvedOwningApp(responsible: $0.responsible, pid: $0.pid, regularApps: steamApps) }
+        suite.expect(steamOwners == [14271, 2836, 44794],
+               "apps the workspace lists with pid -1 are keyed by their real pids, never merged")
+        suite.expect(resolvedOwningApp(responsible: 14271, pid: 44794, regularApps: steamApps,
+                                       preferProcessItself: false) == 14271,
+               "Secure Input and Now Playing still attribute a regular child to its responsible app")
+        suite.expect(resolvedOwningApp(responsible: 700, pid: 500, preferProcessItself: false) == 100,
+               "a legacy owner lookup still falls back to the child's parent when responsibility dead-ends")
+        suite.expect(resolvedOwningApp(responsible: 14271, pid: 44794, regularApps: [14271]) == 14271,
+               "a non-regular process launched by Steam is still billed to Steam")
+        suite.expect([pid_t(-1), 0].allSatisfy {
+            resolvedOwningApp(responsible: $0, pid: $0, regularApps: [-1, 0]) == nil
+        }, "a non-positive pid is never a row key")
+        suite.expect(MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: true, engineMatchesRoute: true),
+                     "a playing app keeps its tap when the slider passes through 100%, so the sound does not drop")
+        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: false, engineMatchesRoute: true),
+                     "a quiet app at 100% gives its tap back, where the switch cannot be heard")
+        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: true, engineMatchesRoute: false),
+                     "a tap on another output or other objects is not kept at 100%")
+        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 0.99, isPlaying: true, engineMatchesRoute: true),
+                     "below 100% the tap is needed anyway, not merely kept")
         suite.expect(!MixerRoutingSupport.requiresEngine(volume: 1,
                                                    selectedOutputDeviceUID: nil,
                                                    targetOutputDeviceUID: "BuiltInSpeakerDevice",
@@ -794,6 +826,9 @@ enum MixerFeatureTests {
         } ?? ""
         suite.expect(teardownQueueSetup.contains("maxConcurrentOperationCount"),
                "engine teardown runs on a queue with a concurrency bound, not one thread and not one per engine")
+        suite.expect(mixerCode.contains("keepsTapAtUnity(app, engine: engine) {")
+                     && mixerCode.contains("guard appNeedsEngine(app) || (keepsAtUnity && !clockIsGone) else {"),
+                     "both routing and reconcile keep a playing app's tap at 100%")
         suite.expect(mixerCode.contains("let gain = box.value * ramp.next(toward: compensation.value, hostTime: now.pointee.mHostTime)")
                      && mixerCode.contains("let currentGain = box.value * ramp.next(toward: compensation.value, hostTime: now.pointee.mHostTime)")
                      && mixerCode.components(separatedBy: "let ramp = TapLevelRamp()").count == 3,
@@ -809,7 +844,7 @@ enum MixerFeatureTests {
             } ?? ""
         suite.expect(levelWatch.contains("mSelector: kAudioProcessPropertyDevices")
                      && levelWatch.contains("mScope: kAudioObjectPropertyScopeOutput")
-                     && mixerCode.components(separatedBy: "LevelCompensationWatch.started(objects: objects)").count == 3,
+                     && mixerCode.components(separatedBy: "LevelCompensationWatch.started(objects: objects").count == 3,
                      "both engines follow the app to another output, on the scope the HAL announces it")
         let engineInits = ["init?(objects: [AudioObjectID], gain: Float, outputDeviceUID: String)",
                            "init?(appID: String, objects: [AudioObjectID], gain: Float, clockDeviceUID: String)"]
@@ -1697,6 +1732,12 @@ enum MixerFeatureTests {
         // sites for this regression instead of trying to parse arbitrary SwiftUI.
         let panel = (try? String(contentsOfFile: "Sources/Vorssaint/UI/MenuPanel/MixerSection.swift",
                                  encoding: .utf8)) ?? ""
+        let notch = (try? String(contentsOfFile: "Sources/Vorssaint/UI/Notch/NotchMixerView.swift",
+                                 encoding: .utf8)) ?? ""
+        suite.expect(panel.contains("mixer.resetVolume(for: app)")
+                     && notch.components(separatedBy: "mixer.resetVolume(for: app)").count >= 3
+                     && !panel.contains("mixer.setVolume(1, for: app)") && !notch.contains("mixer.setVolume(1, for: app)"),
+                     "all three explicit reset controls release an unnecessary tap")
         func section(from start: String, to end: String) -> String {
             guard let lower = panel.range(of: start),
                   let upper = panel.range(of: end, range: lower.upperBound..<panel.endIndex) else { return "" }
