@@ -29,8 +29,9 @@ struct FinderNewFileSettings: View {
             Text(strings.description)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            FinderNewFileExtensionStatus()
+                .modifier(FinderNewFileExtensionNotice())
             if enabled {
+                FinderNewFileToolbarGuide(strings: strings)
                 VStack(spacing: 0) {
                     ForEach(items) { item in
                         row(item)
@@ -159,6 +160,64 @@ struct FinderNewFileSettings: View {
            !updated.contains(where: { $0.template?.id == template.id }) {
             FinderNewFileService.removeTemplate(template)
         }
+    }
+}
+
+private struct FinderNewFileToolbarGuide: View {
+    let strings: FinderNewFileStrings
+    @State private var restoring = false
+    @State private var showInstructions = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) {
+                    toolbarIllustration
+                    restoreButton
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    toolbarIllustration
+                    restoreButton
+                }
+            }
+            Text(showInstructions ? strings.restoreInstructions : strings.toolbarHint)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 3)
+    }
+
+    // A small map of the two places to look, with the same symbol as the extension.
+    private var toolbarIllustration: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "chevron.left")
+            Text(strings.page).fontWeight(.medium)
+            Divider().frame(height: 16)
+            Label(strings.title, systemImage: "doc.badge.plus")
+                .fontWeight(.semibold)
+                .foregroundStyle(Color.accentColor)
+            Image(systemName: "chevron.right.2")
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 7))
+        .accessibilityHidden(true)
+    }
+
+    private var restoreButton: some View {
+        Button(strings.restoreToolbar) {
+            restoring = true
+            showInstructions = true
+            FinderNewFileToolbarRecovery.restore { restored in
+                restoring = false
+                showInstructions = !restored
+            }
+        }
+        .disabled(restoring)
+        .controlSize(.small)
     }
 }
 
@@ -319,45 +378,29 @@ private struct FinderNewFileDocumentEditor: View {
     }
 }
 
-/// Mirrors PermissionRow's status and actions without treating a Finder
-/// extension as a TCC permission. The management entry stays available even
-/// when the feature switch is off, so the user can disable the extension.
-struct FinderNewFileExtensionStatus: View {
+/// Keep observing the visible row even when there is no warning to display.
+struct FinderNewFileExtensionNotice: ViewModifier {
     @ObservedObject private var l10n = L10n.shared
-    @State private var extensionEnabled: Bool?
+    @State private var extensionMissing = false
     @State private var refreshID = UUID()
 
-    private var strings: FinderNewFileStrings {
-        FeatureStrings.finderNewFile(l10n.language)
-    }
-
-    var body: some View {
+    func body(content: Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                if let enabled = extensionEnabled {
-                    Image(systemName: enabled ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                        .foregroundStyle(enabled ? .green : .orange)
-                } else {
-                    ProgressView().controlSize(.small)
+            content
+            if extensionMissing {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .foregroundStyle(.orange)
+                        .accessibilityHidden(true)
+                    Text(FeatureStrings.finderNewFile(l10n.language).extensionWarning)
+                        .foregroundStyle(.secondary)
+                    Button(FeatureStrings.hub(l10n.language).openSystemSettings) {
+                        FinderNewFileService.openExtensionSettings()
+                    }
+                    .buttonStyle(.link)
                 }
-                Text(strings.extensionName)
-                Spacer()
-                if let enabled = extensionEnabled {
-                    Text(enabled ? strings.extensionEnabled : strings.extensionDisabled)
-                        .font(.caption)
-                        .foregroundStyle(enabled ? .green : .orange)
-                }
+                .font(.caption)
             }
-            if extensionEnabled == false {
-                Text(strings.extensionHelp)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Button(strings.manage) {
-                FinderNewFileService.openExtensionSettings()
-            }
-            .controlSize(.small)
         }
         .onAppear { refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -375,7 +418,7 @@ struct FinderNewFileExtensionStatus: View {
             let enabled = FinderNewFileService.extensionEnabled
             DispatchQueue.main.async {
                 guard refreshID == id else { return }
-                extensionEnabled = enabled
+                extensionMissing = !enabled
             }
         }
     }

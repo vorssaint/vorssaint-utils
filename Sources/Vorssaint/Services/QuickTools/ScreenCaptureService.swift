@@ -9,6 +9,9 @@ import Combine
 final class ScreenCaptureSelectionOptions: ObservableObject {
     let availableTools: [ScreenCaptureTool]
     let showsCaptureMenu: Bool
+    /// The selection was opened by the Copy text shortcut, so confirming
+    /// text reads OCR only. Switching to QR still reads the code.
+    let dedicatedTextCapture: Bool
     let controlsInNotch: Bool
     var hasFocusedControl = false
     var onPresentationReady: (() -> Void)?
@@ -20,12 +23,14 @@ final class ScreenCaptureSelectionOptions: ObservableObject {
     var onSelectionChange: (() -> Void)?
 
     init(availableTools: [ScreenCaptureTool], selectedTool: ScreenCaptureTool,
-         showsCaptureMenu: Bool, controlsInNotch: Bool = false) {
+         showsCaptureMenu: Bool, controlsInNotch: Bool = false,
+         dedicatedTextCapture: Bool = false) {
         precondition(availableTools.contains(selectedTool))
         self.availableTools = availableTools
         self.selectedTool = selectedTool
         self.showsCaptureMenu = showsCaptureMenu
         self.controlsInNotch = controlsInNotch
+        self.dedicatedTextCapture = dedicatedTextCapture
     }
 
     func select(_ tool: ScreenCaptureTool) {
@@ -152,12 +157,17 @@ final class ScreenCaptureService: ObservableObject {
         }
 
         let showsCaptureMenu = selected.showsCaptureMenu(fromShortcut: fromShortcut)
+        // Only the Copy text shortcut forces OCR. Every other text capture
+        // still honors Read QR codes, which is the combined mode.
+        let dedicatedTextCapture = fromShortcut && selected == .text
         let delay = selected == .screenshot || selected == .scrolling
             ? ScreenshotSupport.sanitizedDelay(
                 UserDefaults.standard.integer(forKey: DefaultsKey.screenshotDelay))
             : 0
         performAfterDelay(delay, tools: tools) { [weak self] in
-            self?.beginSelection(tools: tools, selected: selected, showsCaptureMenu: showsCaptureMenu)
+            self?.beginSelection(tools: tools, selected: selected,
+                                 showsCaptureMenu: showsCaptureMenu,
+                                 dedicatedTextCapture: dedicatedTextCapture)
         }
     }
 
@@ -191,12 +201,13 @@ final class ScreenCaptureService: ObservableObject {
     }
 
     private func beginSelection(tools: [ScreenCaptureTool], selected: ScreenCaptureTool,
-                               showsCaptureMenu: Bool) {
+                               showsCaptureMenu: Bool, dedicatedTextCapture: Bool) {
         guard selection == nil, !ScreenshotSelectionController.isSessionOnScreen else { return }
         let options = ScreenCaptureSelectionOptions(availableTools: tools,
                                                     selectedTool: selected,
                                                     showsCaptureMenu: showsCaptureMenu,
-                                                    controlsInNotch: NotchSupport.routesCaptureControls() && NotchService.shared.acceptsSystemFeedback)
+                                                    controlsInNotch: NotchSupport.routesCaptureControls() && NotchService.shared.acceptsSystemFeedback,
+                                                    dedicatedTextCapture: dedicatedTextCapture)
         self.options = options
         startSelection(options: options)
     }
@@ -253,6 +264,7 @@ final class ScreenCaptureService: ObservableObject {
             self.selection = nil
             self.options = nil
             self.route(outcome, selected: options.selectedTool,
+                       dedicatedTextCapture: options.dedicatedTextCapture,
                        recorderAudio: options.recorderAudio)
         }
     }
@@ -270,6 +282,7 @@ final class ScreenCaptureService: ObservableObject {
 
     private func route(_ outcome: ScreenshotSelectionController.Outcome,
                        selected: ScreenCaptureTool,
+                       dedicatedTextCapture: Bool,
                        recorderAudio: RecorderSelectionAudioOptions) {
         guard ScreenshotSupport.captureRouteIsAuthorized(selected: selected) else { return }
         switch outcome {
@@ -277,8 +290,14 @@ final class ScreenCaptureService: ObservableObject {
             switch selected {
             case .screenshot:
                 ScreenshotService.shared.receiveUnifiedCapture(capture)
+            case .qr:
+                ScreenTextService.shared.receiveQRCapture(capture)
             case .text:
-                ScreenTextService.shared.receiveUnifiedCapture(capture)
+                if selected.textCaptureRead(dedicatedTextShortcut: dedicatedTextCapture) == .text {
+                    ScreenTextService.shared.receiveDedicatedTextCapture(capture)
+                } else {
+                    ScreenTextService.shared.receiveUnifiedCapture(capture)
+                }
             case .recording, .color, .scrolling:
                 showFailure(for: selected)
             }
