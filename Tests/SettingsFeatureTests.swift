@@ -728,6 +728,21 @@ enum SettingsFeatureTests {
         suite.expect(backupKeys.contains(DefaultsKey.autoQuitDockApps)
                 && Defaults.registeredDefaults[DefaultsKey.autoQuitDockApps] as? [String] == [],
                "menu bar quit opt-ins are portable and start empty")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.dockClickCycleAcrossDesktops] as? Bool == false
+                && backupKeys.contains(DefaultsKey.dockClickCycleAcrossDesktops),
+               "Dock click cycling stays on the current desktop unless chosen, and the choice is backed up")
+        let englishDockClickCycle = FeatureStrings.dockClickCycle(.enUS)
+        for language in AppLanguage.allCases {
+            let text = FeatureStrings.dockClickCycle(language)
+            suite.expect([text.acrossDesktops, text.acrossDesktopsCaption]
+                .allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },
+                   "the cross-desktop Dock cycle has complete labels in \(language.rawValue)")
+            if language != .enUS {
+                suite.expect(text.acrossDesktops != englishDockClickCycle.acrossDesktops
+                        && text.acrossDesktopsCaption != englishDockClickCycle.acrossDesktopsCaption,
+                       "the cross-desktop Dock cycle does not fall back to English in \(language.rawValue)")
+            }
+        }
         let englishAutoQuitDockApps = FeatureStrings.autoQuitDockApps(.enUS)
         for language in AppLanguage.allCases {
             let text = FeatureStrings.autoQuitDockApps(language)

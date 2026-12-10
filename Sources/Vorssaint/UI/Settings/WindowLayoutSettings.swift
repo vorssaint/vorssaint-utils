@@ -34,6 +34,7 @@ struct WindowLayoutSettings: View {
     // mirrored here because it is a window-juggling behavior people look for
     // on this page too.
     @AppStorage(DefaultsKey.dockClickCycleWindows) private var dockClickCycleWindows = false
+    @AppStorage(DefaultsKey.dockClickCycleAcrossDesktops) private var dockClickCycleAcrossDesktops = false
 
     private var text: WindowLayoutFeatureStrings {
         FeatureStrings.windowLayout(l10n.language)
@@ -225,6 +226,12 @@ struct WindowLayoutSettings: View {
                             DockClickService.shared.syncWithPreferences()
                         }
                     Text(l10n.s.dockClickCycleWindowsCaption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Toggle(FeatureStrings.dockClickCycle(l10n.language).acrossDesktops,
+                           isOn: $dockClickCycleAcrossDesktops)
+                        .disabled(!dockClickCycleWindows)
+                    Text(FeatureStrings.dockClickCycle(l10n.language).acrossDesktopsCaption)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

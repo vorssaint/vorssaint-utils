@@ -4866,6 +4866,43 @@ enum SwitcherModelFeatureTests {
         suite.expect(DockClickSupport.cycleCandidateIndices(windowIDs: [nil, nil],
                                                       onScreenFrontToBack: [1, 2]).isEmpty,
                "windows whose ids cannot be resolved are never guessed at")
+        // Across desktops: Safari with Work and a private window on the first
+        // desktop and Personal on the fifth. Each click on its own used to see
+        // one desktop, so a click from Personal let macOS jump to the first
+        // desktop and every later click rotated Work and the private window
+        // without ever coming back.
+        typealias DesktopWindow = DockClickSupport.DesktopWindow
+        let work = DesktopWindow(id: 14492, spaces: [3])
+        let privateWindow = DesktopWindow(id: 83726, spaces: [3])
+        let personal = DesktopWindow(id: 26862, spaces: [7])
+        let desktops: [UInt64] = [3, 4, 5, 6, 7]
+        func next(after current: CGWindowID?, _ windows: [DesktopWindow] = [personal, privateWindow, work],
+                  visible: Set<UInt64> = [7], order: [UInt64] = desktops) -> CGWindowID? {
+            DockClickSupport.nextWindowAcrossDesktops(windows, desktopOrder: order,
+                                                      visibleDesktops: visible, current: current)
+        }
+        suite.expect(next(after: personal.id) == work.id
+                && next(after: work.id, visible: [3]) == privateWindow.id
+                && next(after: privateWindow.id, visible: [3]) == personal.id,
+               "cycling across desktops visits every window once and comes back to the first")
+        suite.expect(next(after: work.id, [work, personal, privateWindow], visible: [3])
+                == next(after: work.id, [privateWindow, work, personal], visible: [3]),
+               "the order does not depend on how the window server listed the windows")
+        suite.expect(next(after: nil) == work.id && next(after: 999) == work.id,
+               "with no known front window the cycle starts at the first desktop")
+        suite.expect(next(after: personal.id, [personal]) == nil && next(after: nil, []) == nil,
+               "a single window offers nothing to move to")
+        let everywhere = DesktopWindow(id: 1, spaces: [3, 7])
+        suite.expect(next(after: work.id, [everywhere, personal, work], visible: [7]) == 1
+                && next(after: 1, [everywhere, personal, work], visible: [7]) == personal.id
+                && next(after: work.id, [everywhere, personal, work], visible: [3]) == personal.id,
+               "a window on every desktop takes its place on the desktop being looked at")
+        let secondDisplay = DesktopWindow(id: 5, spaces: [20])
+        suite.expect(next(after: personal.id, [work, personal, secondDisplay],
+                          order: desktops + [20, 21]) == secondDisplay.id,
+               "the second display's desktops follow the first display's")
+        suite.expect(next(after: work.id, [work, DesktopWindow(id: 9, spaces: [])], visible: [3]) == 9,
+               "a window on no known desktop is still reachable, last in the order")
         suite.expect(DockClickSupport.repeatDecision(lastAction: .cycleWindows, elapsed: 0.5) == .deriveFromState,
                "a repeated click after a cycle keeps cycling from live state")
         suite.expect(DockClickSupport.repeatDecision(lastAction: .hide, elapsed: 0.5) == .deriveFromState,

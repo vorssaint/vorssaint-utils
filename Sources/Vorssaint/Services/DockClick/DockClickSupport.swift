@@ -226,6 +226,49 @@ enum DockClickSupport {
         return depths.sorted { $0.depth < $1.depth }.map(\.index)
     }
 
+    /// One of the app's windows and the desktop it lives on, for cycling
+    /// across desktops.
+    struct DesktopWindow: Equatable {
+        let id: CGWindowID
+        /// Every Space the window belongs to; more than one for a window
+        /// assigned to all desktops.
+        let spaces: [UInt64]
+    }
+
+    /// The window a click should bring forward when cycling crosses desktops.
+    ///
+    /// Each Dock click on its own only ever saw one desktop: a desktop holding
+    /// a single window passed the click to the Dock, macOS jumped to another
+    /// desktop, and from there the rotation stayed put, so the user could
+    /// travel one way and never back. The order here is stable instead:
+    /// desktops left to right as Mission Control shows them, display by
+    /// display, and windows on one desktop by id. Every click moves one step
+    /// along it and wraps, so repeated clicks visit every window once.
+    ///
+    /// A window on several desktops sorts by the one being looked at, or else
+    /// by its first. Windows on no known desktop go last, by id. Nil when
+    /// there is nothing to move to.
+    static func nextWindowAcrossDesktops(_ windows: [DesktopWindow],
+                                         desktopOrder: [UInt64],
+                                         visibleDesktops: Set<UInt64>,
+                                         current: CGWindowID?) -> CGWindowID? {
+        guard windows.count > 1 else { return nil }
+        let position = Dictionary(desktopOrder.enumerated().map { ($1, $0) },
+                                  uniquingKeysWith: { first, _ in first })
+        func rank(_ window: DesktopWindow) -> Int {
+            let desktop = window.spaces.first(where: visibleDesktops.contains) ?? window.spaces.first
+            return desktop.flatMap { position[$0] } ?? Int.max
+        }
+        let ordered = windows.sorted { lhs, rhs in
+            let left = rank(lhs), right = rank(rhs)
+            return left != right ? left < right : lhs.id < rhs.id
+        }
+        guard let current, let index = ordered.firstIndex(where: { $0.id == current }) else {
+            return ordered.first?.id
+        }
+        return ordered[(index + 1) % ordered.count].id
+    }
+
     static func action(appIsFrontmost: Bool,
                        hasUnminimizedWindows: Bool,
                        hasMinimizedWindows: Bool,
