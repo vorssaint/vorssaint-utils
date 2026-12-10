@@ -61,6 +61,7 @@ enum DisplaySpeakerVolumeTests {
         static func bool(forKey key: String) -> Bool {
             if key == "com.apple.sound.beep.feedback" { return Service.shared.feedbackEnabled }
             if key == DefaultsKey.brightnessControlEnabled { return Service.shared.brightnessControlsEnabled }
+            if key == DefaultsKey.displayVolumeKeysFollowPointer { return Service.shared.volumeKeysFollowPointer }
             return key == DefaultsKey.displayVolumeKeysEnabled && Service.shared.wantsMonitorVolumeKeys
         }
     }
@@ -104,6 +105,8 @@ enum DisplaySpeakerVolumeTests {
         var wantsMonitorVolume = true
         var wantsMonitorVolumeKeys = true
         var monitorVolumeKeySettings = MonitorVolumeKeySettings()
+        var volumeKeysFollowPointer = false
+        var pointerDisplay: UInt32?
         var displayPowerIsSuspended = false
         var displayIsAsleep = false
         var displays: [BrightnessDisplay] = [] { didSet { onDisplayChange?() } }
@@ -170,6 +173,7 @@ enum DisplaySpeakerVolumeTests {
             return (device, Service.shared.monitorOutputNames[device])
         }
         static func restorationDisplayFingerprint(_ id: UInt32) -> String? { Service.shared.displayFingerprint }
+        static func displayUnderPointer() -> UInt32? { Service.shared.pointerDisplay }
         static func speakerEndpointIsConnected(_ id: UInt64?) -> Bool {
             let found = Service.shared.connectedSpeakerEndpointID == id
             Service.shared.onEndpointLookup?()
@@ -1203,5 +1207,36 @@ enum DisplaySpeakerVolumeTests {
         suite.expect(SettingsBackupSupport.machineStateKeys.contains(DefaultsKey.displayAudioSilentPaths)
                      && !SettingsBackupSupport.exportKeys().contains(DefaultsKey.displayAudioSilentPaths),
                      "a monitor's silent-speaker memory stays on this Mac")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.displayVolumeKeysFollowPointer] as? Bool == false
+                     && SettingsBackupSupport.exportKeys().contains(DefaultsKey.displayVolumeKeysFollowPointer)
+                     && !SettingsBackupSupport.machineStateKeys.contains(DefaultsKey.displayVolumeKeysFollowPointer),
+                     "volume keys following the pointer is off until enabled and travels in a settings backup")
+        let speakerA = BrightnessSupport.MonitorSpeakerOutput(target: .init(displayID: 7, path: "port-a"),
+                                                              volume: 0.4, muted: false, canToggleMute: true)
+        let speakerB = BrightnessSupport.MonitorSpeakerOutput(target: .init(displayID: 8, path: "port-b"),
+                                                              volume: 0.2, muted: nil, canToggleMute: false)
+        func pointerTarget(_ action: BrightnessSupport.VolumeKeyAction, _ pointer: UInt32?) -> BrightnessSupport.SpeakerTarget? {
+            BrightnessSupport.pointerSpeakerTarget(action, pointerDisplay: pointer, speakers: [speakerA, speakerB],
+                                                   outputDisplay: 7)
+        }
+        suite.expect(pointerTarget(.step(direction: 1), 8) == speakerB.target && pointerTarget(.step(direction: -1), 8) == speakerB.target
+                     && BrightnessSupport.pointerSpeakerTarget(.step(direction: 1), pointerDisplay: 7, speakers: [speakerA, speakerB],
+                                                               outputDisplay: nil) == speakerA.target,
+                     "a volume key follows the pointer to another monitor's speakers")
+        suite.expect(pointerTarget(.step(direction: 1), 7) == nil && pointerTarget(.step(direction: 1), 9) == nil
+                     && pointerTarget(.step(direction: 1), nil) == nil,
+                     "the pointer over the output's monitor, a display without speakers or no display keeps the output's path")
+        suite.expect(pointerTarget(.toggleMute, 8) == nil
+                     && BrightnessSupport.pointerSpeakerTarget(.toggleMute, pointerDisplay: 7, speakers: [speakerA, speakerB],
+                                                               outputDisplay: 8) == speakerA.target,
+                     "a mute key follows the pointer only to speakers with a mute control")
+        let english = FeatureStrings.brightness(.enUS)
+        suite.expect(AppLanguage.allCases.allSatisfy { language in
+            let strings = FeatureStrings.brightness(language)
+            let texts = [strings.volumeKeysPointerToggle, strings.volumeKeysPointerCaption]
+            let translated = language == .enUS
+                || (texts[0] != english.volumeKeysPointerToggle && texts[1] != english.volumeKeysPointerCaption)
+            return translated && texts.allSatisfy { !$0.isEmpty && !$0.contains("—") }
+        }, "the volume keys pointer setting is translated in every language")
     }
 }

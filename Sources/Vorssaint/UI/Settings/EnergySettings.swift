@@ -20,6 +20,7 @@ struct EnergySettings: View {
     @AppStorage(DefaultsKey.brightnessOSDEnabled) private var brightnessOSDEnabled = false
     @AppStorage(DefaultsKey.displayVolumeEnabled) private var displayVolume = false
     @AppStorage(DefaultsKey.displayVolumeKeysEnabled) private var displayVolumeKeys = false
+    @AppStorage(DefaultsKey.displayVolumeKeysFollowPointer) private var displayVolumeKeysFollowPointer = false
     @AppStorage(DefaultsKey.brightnessKeyStep)
     private var brightnessKeyStep = BrightnessSupport.KeyStep.standard.rawValue
     @AppStorage(DefaultsKey.extraBrightnessEnabled) private var extraBrightnessEnabled = false
@@ -382,6 +383,11 @@ struct EnergySettings: View {
                                     }
                             }
                             if displayVolumeKeys {
+                                SettingsRow(symbol: "cursorarrow.rays", title: strings.volumeKeysPointerToggle,
+                                            caption: strings.volumeKeysPointerCaption) {
+                                    Toggle(strings.volumeKeysPointerToggle, isOn: $displayVolumeKeysFollowPointer)
+                                        .labelsHidden()
+                                }
                                 MonitorVolumeKeyControls(strings: strings)
                             }
                         }

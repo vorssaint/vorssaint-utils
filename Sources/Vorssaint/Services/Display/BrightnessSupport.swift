@@ -944,6 +944,14 @@ enum BrightnessSupport {
         let canToggleMute: Bool
     }
 
+    static func pointerSpeakerTarget(_ action: VolumeKeyAction, pointerDisplay: UInt32?,
+                                     speakers: [MonitorSpeakerOutput], outputDisplay: UInt32?) -> SpeakerTarget? {
+        guard let pointerDisplay, pointerDisplay != outputDisplay,
+              let speaker = speakers.first(where: { $0.target.displayID == pointerDisplay }),
+              action != .toggleMute || speaker.canToggleMute else { return nil }
+        return speaker.target
+    }
+
     /// The mute write that goes with one level change on a monitor's speakers,
     /// or nil for none. Many monitors mute themselves when their volume hits
     /// zero and then ignore volume writes until told to unmute, while the

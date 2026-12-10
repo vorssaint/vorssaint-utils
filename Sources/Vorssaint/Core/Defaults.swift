@@ -236,6 +236,7 @@ enum DefaultsKey {
     static let ddcVolumeStep = "ddcVolumeStep" // Double percent of the monitor's range per key press
     static let ddcVolumeMinimum = "ddcVolumeMinimum" // Int percent the volume keys stop at
     static let ddcVolumeMaximum = "ddcVolumeMaximum" // Int percent the volume keys stop at
+    static let displayVolumeKeysFollowPointer = "displayVolumeKeysFollowPointer" // volume keys reach the speakers of the monitor under the pointer
     static let brightnessKeyStep = "brightnessKeyStep" // BrightnessSupport.KeyStep raw value
     static let displayBrightnessShortcutsEnabled = "displayBrightnessShortcutsEnabled"
     static let displayBrightnessDecreaseShortcut = "displayBrightnessDecreaseShortcut"
@@ -1460,6 +1461,7 @@ enum Defaults {
         DefaultsKey.ddcVolumeStep: MonitorVolumeKeySettings.defaultStepPercent,
         DefaultsKey.ddcVolumeMinimum: 0,
         DefaultsKey.ddcVolumeMaximum: 100,
+        DefaultsKey.displayVolumeKeysFollowPointer: false,
         DefaultsKey.brightnessKeyStep: BrightnessSupport.KeyStep.standard.rawValue,
         DefaultsKey.displayBrightnessShortcutsEnabled: false,
         DefaultsKey.displayBrightnessDecreaseShortcut: "shift+command:27",
