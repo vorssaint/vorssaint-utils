@@ -88,5 +88,7 @@ enum WindowStageManagerSupport {
 }
 
 extension NSScreen {
-    var windowLayoutVisibleFrame: CGRect { WindowStageManagerSupport.visibleFrame(for: self) }
+    var windowLayoutVisibleFrame: CGRect {
+        WindowReservedEdgesSupport.visibleFrame(WindowStageManagerSupport.visibleFrame(for: self), for: self)
+    }
 }

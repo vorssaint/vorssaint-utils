@@ -26,6 +26,11 @@ struct WindowLayoutSettings: View {
     @AppStorage(DefaultsKey.windowLayoutWindowGap) private var windowGap = 0
     @AppStorage(DefaultsKey.windowLayoutScreenGap) private var screenGap = 0
     @AppStorage(DefaultsKey.windowReserveStageManagerSpace) private var reserveStageManagerSpace = false
+    @AppStorage(DefaultsKey.windowLayoutReservedEdgeTop) private var reservedEdgeTop = 0
+    @AppStorage(DefaultsKey.windowLayoutReservedEdgeLeft) private var reservedEdgeLeft = 0
+    @AppStorage(DefaultsKey.windowLayoutReservedEdgeBottom) private var reservedEdgeBottom = 0
+    @AppStorage(DefaultsKey.windowLayoutReservedEdgeRight) private var reservedEdgeRight = 0
+    @AppStorage(DefaultsKey.windowLayoutReservedEdgesBuiltInOnly) private var reservedEdgesBuiltInOnly = true
     @AppStorage(DefaultsKey.windowLayoutMarginPercent) private var marginPercent = WindowLayoutMargin.defaultPercent
     @AppStorage(DefaultsKey.windowLayoutSideRepeatCyclesThirds) private var sideRepeatCyclesThirds = false
     @State private var directionalError: String?
@@ -71,6 +76,17 @@ struct WindowLayoutSettings: View {
                     Toggle(WindowStageManagerStrings.localized(l10n.language).title,
                            isOn: $reserveStageManagerSpace)
                     Text(WindowStageManagerStrings.localized(l10n.language).caption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section(reservedEdgesText.title) {
+                    reservedEdgeField(reservedEdgesText.top, value: $reservedEdgeTop)
+                    reservedEdgeField(reservedEdgesText.left, value: $reservedEdgeLeft)
+                    reservedEdgeField(reservedEdgesText.bottom, value: $reservedEdgeBottom)
+                    reservedEdgeField(reservedEdgesText.right, value: $reservedEdgeRight)
+                    Toggle(reservedEdgesText.builtInOnly, isOn: $reservedEdgesBuiltInOnly)
+                    Text(reservedEdgesText.caption)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -300,6 +316,40 @@ struct WindowLayoutSettings: View {
 
     /// The gaps take effect on the next placement — the engine reads them
     /// per apply — so the pickers need no service sync.
+    private var reservedEdgesText: WindowReservedEdgesStrings {
+        WindowReservedEdgesStrings.localized(l10n.language)
+    }
+
+    private func reservedEdgeField(_ title: String, value: Binding<Int>) -> some View {
+        let points = Binding(
+            get: { WindowReservedEdgesSupport.sanitized(value.wrappedValue) },
+            set: { value.wrappedValue = WindowReservedEdgesSupport.sanitized($0) }
+        )
+        return LabeledContent(title) {
+            HStack(spacing: 6) {
+                TextField("", value: points, formatter: Self.reservedEdgeFormatter)
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 64)
+                Stepper("", value: points, in: WindowReservedEdgesSupport.pointsRange, step: 5)
+                    .labelsHidden()
+                Text(verbatim: "pt")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// Bounded here as well as in the binding: the field rejects an out-of-range
+    /// number as it is typed rather than silently snapping it afterwards.
+    private static let reservedEdgeFormatter: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .none
+        formatter.minimum = NSNumber(value: WindowReservedEdgesSupport.pointsRange.lowerBound)
+        formatter.maximum = NSNumber(value: WindowReservedEdgesSupport.pointsRange.upperBound)
+        formatter.usesGroupingSeparator = false
+        return formatter
+    }()
+
     private func gapPicker(_ title: String, selection: Binding<Int>) -> some View {
         Picker(title, selection: selection) {
             ForEach(WindowLayoutGaps.presets, id: \.self) { value in

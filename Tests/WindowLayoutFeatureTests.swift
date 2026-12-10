@@ -14,6 +14,7 @@ import VMStatisticsCompat
 enum WindowLayoutFeatureTests {
     static func run(_ suite: TestSuite) {
         WindowStageManagerTests.run(suite)
+        WindowReservedEdgesTests.run(suite)
         WindowStageManagerMaximizerTests.run(suite)
         WindowDirectionalModifierRuntimeTests.run(suite)
         WindowEdgeSnapRuntimeTests.run(suite)
