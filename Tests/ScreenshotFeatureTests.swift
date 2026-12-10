@@ -1203,6 +1203,14 @@ enum ScreenshotFeatureTests {
                 && recentCaptureServiceSource.contains("ScreenshotService.shared.copyRestored(capture)")
                 && recentCaptureServiceSource.contains("pasteboard.writeObjects([url as NSURL])"),
                "each recent capture copies a screenshot as a direct copy and a recording as its file")
+        suite.expect(recentCaptureServiceSource.contains(
+                    "guard ScreenshotService.shared.copyRestored(capture) else { return }")
+                && recentCaptureServiceSource.components(separatedBy: "closeAfterCopy()").count == 4
+                && recentCaptureServiceSource.contains("appDelegate()?.closePopover()"),
+               "a successful copy from the history closes the history and the island")
+        suite.expect(recentCapturesViewSource.contains("if notchSize == nil {\n            Button(title)")
+                && recentCapturesViewSource.contains(".help(title)"),
+               "island cards show Restore or Open as an icon so the label is never truncated")
         suite.expect(AppLanguage.allCases.allSatisfy {
                     !FeatureStrings.recentCaptures($0).copy.isEmpty },
                "every language labels the recent capture copy button")

@@ -147,11 +147,7 @@ struct RecentCapturesView: View {
                     .font(.system(size: 9.5))
                     .foregroundStyle(.tertiary)
                 HStack(spacing: 6) {
-                    Button(entry.kind == .screenshot ? text.restore : text.open) {
-                        history.open(entry)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.mini)
+                    openButton(entry)
                     Button {
                         history.copy(entry)
                     } label: {
@@ -177,6 +173,30 @@ struct RecentCapturesView: View {
             Spacer(minLength: 0)
         }
         .panelCard()
+    }
+
+    /// An island card is too narrow for the label next to the copy and remove
+    /// buttons, so there it becomes an icon with the label as its tooltip.
+    @ViewBuilder
+    private func openButton(_ entry: RecentCaptureEntry) -> some View {
+        let title = entry.kind == .screenshot ? text.restore : text.open
+        if notchSize == nil {
+            Button(title) { history.open(entry) }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.mini)
+        } else {
+            Button {
+                history.open(entry)
+            } label: {
+                Image(systemName: entry.kind == .screenshot
+                      ? "arrow.uturn.backward" : "arrow.up.forward.app")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.mini)
+            .help(title)
+            .accessibilityLabel(title)
+        }
     }
 
     @ViewBuilder
