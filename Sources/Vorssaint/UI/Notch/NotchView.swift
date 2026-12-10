@@ -138,14 +138,18 @@ struct NotchView: View {
                     .padding(.bottom, NotchLayout.bottomInset)
                     .frame(width: service.surfaceSize.width, height: service.surfaceSize.height, alignment: .top)
                     .id(notice.clickTarget)
+            } else if let completion = notice.sessionCompletion {
+                NotchCompletedSessionView(notice: notice, provider: completion.key.provider, geometry: service.geometry,
+                                          open: { service.activateNotice(notice) },
+                                          dismiss: { service.dismissSessionBanner(completion) })
+                    .id(notice.clickTarget)
+                    .transition(.opacity)
             } else {
                 Button {
                     service.activateNotice(notice)
                 } label: {
                     Group {
-                        if let completion = notice.sessionCompletion {
-                            NotchCompletedSessionView(notice: notice, provider: completion.key.provider, geometry: service.geometry)
-                        } else if floats {
+                        if floats {
                             // A departing notice keeps its own row while the capsule closes.
                             NotchCapsuleNoticeView(notice: notice, geometry: service.geometry,
                                                    size: service.notice == nil ? service.capsuleNoticeSurface(notice)
@@ -161,7 +165,7 @@ struct NotchView: View {
                 // A floating capsule lights up under the pointer. Beside a
                 // camera the wash would outline the housing, so the notch keeps
                 // its notices plain, as its other strips are.
-                .buttonStyle(NotchButtonStyle(cornerRadius: 14, lifts: false, highlights: floats && notice.sessionCompletion == nil))
+                .buttonStyle(NotchButtonStyle(cornerRadius: 14, lifts: false, highlights: floats))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(notice.accessibilityText)
                 .accessibilityAddTraits(.isButton)

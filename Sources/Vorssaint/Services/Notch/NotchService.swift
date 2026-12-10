@@ -2718,6 +2718,12 @@ final class NotchService: ObservableObject {
         dismissNotice()
     }
 
+    func dismissSessionBanner(_ completion: NotchSessionAttention.Completion) {
+        guard notice?.sessionCompletion == completion else { return }
+        settleNotificationHover()
+        dismissNotice()
+    }
+
     private func settleNotificationHover() {
         hoverWork?.cancel(); hoverWork = nil
         hoverState.close(pointerInside: windowHost?.containsHover(NSEvent.mouseLocation) == true)

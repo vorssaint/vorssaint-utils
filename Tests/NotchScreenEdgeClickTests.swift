@@ -135,9 +135,13 @@ enum NotchScreenEdgeClickTests {
         router.focused = []
         router.result = .opened
         update(claude, .completed, at: 1)
-        guard let first = service.notice else { suite.expect(false, "a completed turn shows a banner"); return }
+        guard let first = service.notice, let firstTarget = first.sessionCompletion else {
+            suite.expect(false, "a completed turn shows a banner"); return
+        }
         update(codex, .completed, at: 2)
         guard let second = service.notice else { suite.expect(false, "the newer completion shows a banner"); return }
+        service.dismissSessionBanner(firstTarget)
+        suite.expect(service.notice == second, "a close press on the replaced banner leaves the new one visible")
         service.activateNotice(first)
         service.activateNotice(second)
         suite.expect(first.title == second.title && router.focused == [codex] && service.openings == 0,
@@ -146,6 +150,15 @@ enum NotchScreenEdgeClickTests {
         service.activateNotice(first)
         suite.expect(router.focused == [codex] && service.notice?.sessionCompletion?.key == claude,
                      "a press from an earlier turn cannot open the next completion in the same chat")
+        if let target = service.notice?.sessionCompletion {
+            service.dismissSessionBanner(target)
+            service.agentSessionsChanged(monitor.sessions)
+            suite.expect(service.notice == nil && service.sessionAttention.isPending(target)
+                         && router.focused == [codex] && service.openings == 0,
+                         "closing hides only the banner and keeps its card pending without opening a session or the island")
+        }
+        update(claude, .newCompletedTurn, at: 3.5)
+        suite.expect(service.notice?.sessionCompletion?.key == claude, "the next completed turn can show another banner")
         update(claude, .working, at: 4)
         suite.expect(service.notice == nil, "resuming work withdraws a completion banner immediately")
         update(claude, .waiting, at: 5)

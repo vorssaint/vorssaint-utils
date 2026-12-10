@@ -1965,6 +1965,7 @@ def main():
           + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
               "    var stripNotice:", "    private var noticeCanPresent:", "    var acceptsUserInteraction:",
               "    var acceptsSystemFeedback:", "    func activateNotice(", "    private func agentSessionsChanged(",
+              "    func dismissSessionBanner(",
               "    private func applyMenuSpace(",
               "    private func applyEffectiveMenuSpace(",
               "    private var screenEdgeClickArea:", "    private func syncScreenEdgeClicks(",

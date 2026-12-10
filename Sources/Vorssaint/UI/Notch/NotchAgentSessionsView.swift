@@ -160,22 +160,34 @@ struct NotchCompletedSessionView: View {
     let notice: NotchNotice
     let provider: AgentProvider
     let geometry: NotchGeometry
+    let open: () -> Void
+    let dismiss: () -> Void
+    @ObservedObject private var l10n = L10n.shared
 
     var body: some View {
-        HStack(spacing: 9) {
-            NotchAgentMark(provider: provider, size: 15)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(notice.title).font(.system(size: 12, weight: .semibold)).truncationMode(.middle)
-                Text(notice.detail).font(.system(size: 10)).foregroundStyle(.secondary)
+        HStack(spacing: 0) {
+            Button(action: open) {
+                HStack(spacing: 9) {
+                    NotchAgentMark(provider: provider, size: 15)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(notice.title).font(.system(size: 12, weight: .semibold)).truncationMode(.middle)
+                        Text(notice.detail).font(.system(size: 10)).foregroundStyle(.secondary)
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Image(systemName: "arrow.up.forward").font(.system(size: 10, weight: .semibold))
+                }
+                .padding(.horizontal, 10)
+                .frame(maxHeight: .infinity)
+                .modifier(NotchSessionHover(cornerRadius: 10))
             }
-            .lineLimit(1)
-            Spacer(minLength: 4)
-            Image(systemName: "arrow.up.forward").font(.system(size: 10, weight: .semibold))
+            .buttonStyle(.plain)
+            .accessibilityLabel(notice.accessibilityText)
+            .accessibilityHint(FeatureStrings.agentSessions(l10n.language).open)
+            NotchIconButton(symbol: "xmark", title: l10n.s.menuClose, action: dismiss)
         }
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay { NotchSessionCardGlow(color: provider.tint).allowsHitTesting(false) }
-        .modifier(NotchSessionHover(cornerRadius: 10))
+        .padding(.trailing, 5)
+        .overlay { NotchSessionCardGlow(color: provider.tint).allowsHitTesting(false).accessibilityHidden(true) }
         .padding(.horizontal, NotchLayout.horizontalInset)
         .padding(.bottom, 8)
         .padding(.top, geometry.safeContentTop)
