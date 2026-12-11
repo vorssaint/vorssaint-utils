@@ -171,6 +171,18 @@ enum T3CodeReaderTests {
         let cancelEvents = drain(at: later)
         suite.expect(store.live.isEmpty && cancelEvents.isEmpty,
                      "an interrupted T3 Code turn closes without emitting a completion notice")
+
+        // Unpriced T3 Code models mark cost partial without flipping the Activity card to tokens.
+        var totals = AgentTotals()
+        totals.add(AgentUsageRecord(provider: .codex, date: now, model: "m", project: "p", session: "s",
+                                    tokens: AgentTokens(input: 10, output: 5), cost: 2, savings: 0, reportedCost: false))
+        totals.add(AgentUsageRecord(provider: .t3code, date: now, model: "gemini-4-neon-low", project: "p", session: "s",
+                                    tokens: AgentTokens(input: 10, output: 5), cost: nil, savings: 0, reportedCost: false))
+        var merged = AgentTotals()
+        merged += totals
+        suite.expect(totals.unpriced == 0 && totals.cost == 2 && totals.hasPartialCost
+                        && merged.unpriced == 0 && merged.hasPartialCost,
+                     "an unpriced T3 Code response keeps money totals and marks the cost partial")
     }
 
     private static func openWritable(_ path: String) -> OpaquePointer? {
