@@ -199,6 +199,10 @@ struct FinderNewFileSnapshot: Codable {
     let enabled: Bool
     let language: String
     let entries: [FinderNewFileMenuItem]
+    // Absent in snapshots published by versions before the icon choice.
+    var showIcons: Bool? = nil
+
+    var showsIcons: Bool { showIcons ?? true }
 }
 
 /// A short-lived request identifies an item and either supplies Finder's
