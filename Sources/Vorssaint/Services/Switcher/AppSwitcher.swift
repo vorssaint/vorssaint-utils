@@ -841,7 +841,8 @@ final class AppSwitcher: ObservableObject {
     /// open, key is not the shortcut — must stay pure math and never wait on
     /// the main thread. Only events the switcher may actually consume hop to
     /// the main thread, and those are rare by definition: one shortcut press,
-    /// then the handful of keys typed while the panel is up.
+    /// then the handful of keys typed while the panel is up. Even those wait
+    /// for it only for a limited time (`verdictFromMain`).
     private func route(type: CGEventType, event: CGEvent, secureInputReplay: Bool = false) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             guard let currentTap = lifecycleLock.withLock({ shouldStopTapThread ? nil : tap }) else {
@@ -906,11 +907,7 @@ final class AppSwitcher: ObservableObject {
                     return true
                 }
                 if stillInactive { return Unmanaged.passUnretained(event) }
-                var verdict: Unmanaged<CGEvent>?
-                DispatchQueue.main.sync {
-                    verdict = self.handle(type: type, event: event)
-                }
-                return verdict
+                return verdictFromMain(type: type, event: event)
             }
             if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown || type == .otherMouseUp {
                 // A click discards a session that is still enumerating, so that
@@ -939,11 +936,7 @@ final class AppSwitcher: ObservableObject {
                     DispatchQueue.main.async { [weak self] in self?.releaseSecureInputActionsIfIdle() }
                 }
                 if stillInactive { return Unmanaged.passUnretained(event) }
-                var verdict: Unmanaged<CGEvent>?
-                DispatchQueue.main.sync {
-                    verdict = self.handle(type: type, event: event)
-                }
-                return verdict
+                return verdictFromMain(type: type, event: event)
             }
             guard type == .keyDown else { return Unmanaged.passUnretained(event) }
             let match = SwitcherSupport.shortcutMatch(event: event,
@@ -977,11 +970,21 @@ final class AppSwitcher: ObservableObject {
             }
         }
 
-        var verdict: Unmanaged<CGEvent>?
-        DispatchQueue.main.sync {
-            verdict = self.handle(type: type, event: event)
-        }
-        return verdict
+        return verdictFromMain(type: type, event: event)
+    }
+
+    /// Asks the main thread what becomes of an event the session may consume,
+    /// and waits for the answer only as long as `MainThreadGate` allows.
+    ///
+    /// A main thread that does not answer in time is not showing a panel
+    /// anyone can steer, so the session is given up the way it is when the
+    /// system switches the tap off: this event and the ones after it go on
+    /// untouched, and the main thread discards the session once it is back.
+    private func verdictFromMain(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        let outcome = MainThreadGate.mainQueue.run { self.handle(type: type, event: event) }
+        if case .completed(let verdict) = outcome { return verdict }
+        _ = route(type: .tapDisabledByTimeout, event: event)
+        return Unmanaged.passUnretained(event)
     }
 
     /// The window scan can hand the keyboard back while the tap is matching
