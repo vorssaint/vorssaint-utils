@@ -132,7 +132,7 @@ final class NotchService: ObservableObject {
 
     @Published private(set) var geometry = NotchGeometry(
         screen: CGRect(x: 0, y: 0, width: 1440, height: 900), safeAreaTop: 0, cameraWidth: 0)
-    @Published private(set) var expanded = false
+    @Published private(set) var expanded = false { didSet { syncShareSendsWithFilesPage() } }
     @Published private(set) var showsKeyboardFocus = false
     /// True when macOS refused the island's own shortcut, so Settings can say so.
     @Published private(set) var shortcutRegistrationFailed = false
@@ -142,15 +142,15 @@ final class NotchService: ObservableObject {
     weak var directMediaDropWorkspace: MediaWorkspaceSelection?
     @Published private(set) var choosingFileDropDestination = false
     @Published private(set) var targetsMediaDrop = false
-    @Published private(set) var selectedMetric: MetricDetailKind?
+    @Published private(set) var selectedMetric: MetricDetailKind? { didSet { syncShareSendsWithFilesPage() } }
     private var menuBarReading: MenuBarMetric?
     @Published private(set) var captureControls: ScreenCaptureSelectionOptions?
     @Published private(set) var captureControlsCollapsed = false
     @Published private(set) var captureSelectionInProgress = false
     @Published var pinned = false
-    @Published private(set) var selected: NotchModule = .controls
-    @Published private(set) var showingAppPanel = false
-    @Published private(set) var showingSections = false
+    @Published private(set) var selected: NotchModule = .controls { didSet { syncShareSendsWithFilesPage() } }
+    @Published private(set) var showingAppPanel = false { didSet { syncShareSendsWithFilesPage() } }
+    @Published private(set) var showingSections = false { didSet { syncShareSendsWithFilesPage() } }
     @Published private(set) var sectionQuery = ""
     @Published var highlightedSection: NotchModule? { didSet { revealHighlightedSection() } }
     /// The gallery's first visible row; the rows above it have stepped away.
@@ -268,6 +268,9 @@ final class NotchService: ObservableObject {
             || (expanded && showingAppPanel && WallpaperService.shared.isChoosingSource)
             || (expanded && !showingSections && selected == .calendar && Permissions.shared.keepsCalendarPrompt)
             || (expanded && !showingSections && selected == .files && fileInteractionActive)
+            // AirDrop's window is drawn by macOS, so a click in it, such as
+            // choosing the device, would read as a click away.
+            || (showsFilesPage && ShelfShareSends.shared.holdsIsland)
             || CameraPreviewService.shared.keepsNotchPermissionPrompt
             || (expanded && !showingSections && selected == .tools && (QuickLauncherService.shared.activeUtility != nil || QuickLauncherService.shared.isEditing))
     }
@@ -484,7 +487,7 @@ final class NotchService: ObservableObject {
         return false
     }
     /// The Command Bar open inside the island, in place of its pages.
-    @Published private(set) var showingCommandBar = false
+    @Published private(set) var showingCommandBar = false { didSet { syncShareSendsWithFilesPage() } }
     @Published private var commandBarHeight: CGFloat?
     /// The bar's height as SwiftUI measured it, until the next turn of the main loop.
     private var measuredCommandBarHeight: CGFloat?
@@ -4378,6 +4381,7 @@ final class NotchService: ObservableObject {
             self?.schedulePreferenceSync()
         }
         observe(.default, .menuPanelWillShow) { [weak self] in self?.collapse() }
+        observe(.default, .shelfAirDropDidFinish) { [weak self] in self?.airDropDidFinish() }
         observe(.default, NSWindow.didBecomeKeyNotification) { [weak self] in self?.syncPanelKey() }
         observe(.default, NSWindow.didResignKeyNotification) { [weak self] in self?.syncPanelKey() }
         session.onConsole = SessionActivity.shared.isActive
@@ -4595,6 +4599,32 @@ final class NotchService: ObservableObject {
             if click, !islandWindow { self.clickedElsewhere() }
             return event
         }) { eventMonitors.append(token) }
+    }
+
+    /// The island stayed open for AirDrop's window; once it has sent or was
+    /// cancelled, the island closes with it, the way a click away would. A
+    /// pinned page, a file dialog or anything else that keeps the island on
+    /// a click keeps it now too, and keeps its pin.
+    private func airDropDidFinish() {
+        guard showsFilesPage, !keepsSurfaceOnClick else { return }
+        collapse()
+    }
+
+    /// The Files page itself is on screen. The command bar, an app panel, a
+    /// metric's detail and the page gallery all take its place while Files
+    /// stays the selected page.
+    private var showsFilesPage: Bool {
+        expanded && selected == .files && !showingSections && !showingCommandBar
+            && !showingAppPanel && selectedMetric == nil
+    }
+
+    /// A send belongs to the Files page that opened its picker. Every property
+    /// that decides whether that page is on screen reports here, so the sends
+    /// know at once when it goes away, by any close (Escape, the notch,
+    /// capture controls, the island stopping) or by anything taking its place
+    /// (another page, the gallery, the command bar, an app panel, a metric).
+    private func syncShareSendsWithFilesPage() {
+        ShelfShareSends.shared.filesPageShowing = showsFilesPage
     }
 
     /// A screenshot preview closes through its controller, which keeps it

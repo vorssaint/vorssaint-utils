@@ -99,6 +99,8 @@ struct ShelfTilesView: NSViewRepresentable {
     /// The island lays tiles out sideways: rows fill its height and columns
     /// continue past its edge, so a short strip never scrolls down.
     var sideways = false
+    /// Whether an AirDrop send chosen from a tile's menu keeps the island open.
+    var shareOrigin: ShelfShareOrigin = .elsewhere
 
     static let tileSize = NSSize(width: 78, height: 88)
     static let spacing: CGFloat = 10
@@ -133,6 +135,7 @@ struct ShelfTilesView: NSViewRepresentable {
         // still offer optimizing instead of landing straight on the shelf.
         document.acceptsDrops = !sideways
         document.sideways = sideways
+        document.shareOrigin = shareOrigin
         scroll.documentView = document
         return scroll
     }
@@ -167,9 +170,11 @@ struct ShelfTilesView: NSViewRepresentable {
         let tile = Self.tileSize
         let inset = Self.inset
         let spacing = Self.spacing
-        // The document remembers its flow, so a rebuild started by a tile
-        // after a merge lays out the same way SwiftUI did.
+        // The document remembers its flow and share origin, so a rebuild
+        // started by a tile after a merge lays out and shares the same way
+        // SwiftUI did.
         let sideways = (document as? FlippedView)?.sideways == true
+        let shareOrigin = (document as? FlippedView)?.shareOrigin ?? .elsewhere
         let contentWidth = max(scroll.contentSize.width, 276)
         let columns = ShelfTileLayout.columnCount(contentWidth: contentWidth,
                                                    tileWidth: tile.width,
@@ -230,7 +235,8 @@ struct ShelfTilesView: NSViewRepresentable {
                tile.updateContent(item, isSelected: selected, isExpanded: expanded, isPinned: pinned) {
                 view = tile
             } else {
-                view = ShelfTileView(item: item, isSelected: selected, isExpanded: expanded, isPinned: pinned)
+                view = ShelfTileView(item: item, isSelected: selected, isExpanded: expanded, isPinned: pinned,
+                                     shareOrigin: shareOrigin)
                 if let old {
                     document.replaceSubview(old, with: view)
                 } else {
@@ -318,6 +324,7 @@ struct ShelfTilesView: NSViewRepresentable {
 
     private final class FlippedView: ShelfPanelMoveView {
         var sideways = false
+        var shareOrigin: ShelfShareOrigin = .elsewhere
         override var isFlipped: Bool { true }
 
         // The island is a fixed window, so its empty tile space must not
@@ -354,9 +361,16 @@ final class ShelfTileView: NSView, NSDraggingSource {
     private var closeButton: NSButton!
     private var pinBadge: NSImageView?
     private var expandButton: NSButton?
-    private let sharePresenter = ShelfSharePresenter()
+    private let sharePresenter: ShelfSharePresenter
+    /// One presenter per origin, outliving every tile: the open share sheet
+    /// holds its delegate weakly, and tiles are rebuilt while it is up, as when
+    /// a file lands on the shelf. Only one sheet is open at a time.
+    private static let islandSharePresenter = ShelfSharePresenter(origin: .island)
+    private static let shelfSharePresenter = ShelfSharePresenter()
 
-    init(item: ShelfService.Item, isSelected: Bool, isExpanded: Bool, isPinned: Bool) {
+    init(item: ShelfService.Item, isSelected: Bool, isExpanded: Bool, isPinned: Bool,
+         shareOrigin: ShelfShareOrigin = .elsewhere) {
+        sharePresenter = shareOrigin == .island ? Self.islandSharePresenter : Self.shelfSharePresenter
         self.item = item
         self.isSelected = isSelected
         self.isExpanded = isExpanded
@@ -648,7 +662,11 @@ final class ShelfTileView: NSView, NSDraggingSource {
             menu.addItem(edit)
         }
 
-        menu.addItem(sharePresenter.shareMenuItem(for: urls, title: strings.shelfActionShare))
+        let share = NSMenuItem(title: strings.shelfActionShare,
+                               action: #selector(shareFiles),
+                               keyEquivalent: "")
+        share.target = self
+        menu.addItem(share)
         menu.addItem(.separator())
 
         let reveal = NSMenuItem(title: strings.cleanerRevealInFinder,
@@ -730,6 +748,15 @@ final class ShelfTileView: NSView, NSDraggingSource {
     @objc private func editImage() {
         guard let url = ShelfInteractionSupport.editableImage(in: actionURLs) else { return }
         ScreenshotService.shared.editImage(at: url)
+    }
+
+    /// The share sheet opens from the tile itself, like the panel's Share
+    /// button. The system's own Share menu item has no window to open its
+    /// sheet from in the island, so choosing it there showed nothing.
+    @objc private func shareFiles() {
+        let urls = ShelfService.shared.fileURLsForActions(startingAt: item)
+        guard !urls.isEmpty else { return }
+        sharePresenter.present(for: urls, from: self)
     }
 
     @objc private func revealFiles() {
