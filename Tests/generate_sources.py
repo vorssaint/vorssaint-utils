@@ -3015,6 +3015,8 @@ def main():
         "    private func finishRecovery(",
         "    private var clamshellNeedsRestore:",
         "    private func finishClamshellRestore(",
+        "    func endForSleep(",
+        "    private func resolveSleepRestoreWaiters(",
         "    private func recoverDimmedDisplayIfNeeded(",
         "    private func syncLidDimmingObserver(",
         "    private func lidStateMayHaveChangedForDimming(",
@@ -3039,6 +3041,7 @@ def main():
           + "var isActive = false\nvar sessionPausedForScreenLock = false\n"
           + "var isTerminating = false\nvar clamshellEnablePending = false\nvar clamshellRestorePending = false\n"
           + "var clamshellOperationGeneration = 0\nvar clamshellSetupID: UUID?\n"
+          + "var sleepRestoreWaiters: [(Bool) -> Void] = []\n"
           + "var lidSleepGeneration = 0\nvar lidSleepAttemptsRemaining = 0\n"
           + "var clamshellSetupInProgress = false\nvar clamshellSetupFailed = false\n"
           + "var clamshellSetupRetried = false\nvar passwordlessClamshell = true\n"

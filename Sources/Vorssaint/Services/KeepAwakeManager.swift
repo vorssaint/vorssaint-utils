@@ -98,6 +98,8 @@ final class KeepAwakeManager: ObservableObject {
     private var clamshellRestorePending = false
     private var clamshellOperationGeneration = 0
     private var clamshellSetupID: UUID?
+    /// Callers waiting for closed-lid mode to hand system sleep back.
+    private var sleepRestoreWaiters: [(Bool) -> Void] = []
     private var lidSleepGeneration = 0
     private var lidSleepAttemptsRemaining = 0
     private var lidDimmingNotificationPort: IONotificationPortRef?
@@ -836,6 +838,28 @@ final class KeepAwakeManager: ObservableObject {
 
     // MARK: - Closed lid (pmset disablesleep)
 
+    /// Ends any session, then replies on the main queue once system sleep is
+    /// actually back: `true` when nothing overrides it, `false` when the
+    /// restore failed or a new session turned it off again. The restore can
+    /// wait on an authorization prompt for as long as that stays open.
+    func endForSleep(_ completion: @escaping (Bool) -> Void) {
+        if isActive { deactivate(reason: .manual) }
+        // A marker left by an earlier failed restore is retried here too.
+        if clamshellNeedsRestore, !clamshellRestorePending, !isTerminating {
+            disableClamshell(synchronous: false)
+        }
+        guard clamshellNeedsRestore else { completion(true); return }
+        sleepRestoreWaiters.append(completion)
+    }
+
+    private func resolveSleepRestoreWaiters() {
+        guard !sleepRestoreWaiters.isEmpty else { return }
+        let waiters = sleepRestoreWaiters
+        sleepRestoreWaiters.removeAll()
+        let allowed = !clamshellNeedsRestore
+        waiters.forEach { $0(allowed) }
+    }
+
     private var clamshellNeedsRestore: Bool {
         clamshellActive || clamshellEnablePending || clamshellRestorePending
             || UserDefaults.standard.bool(forKey: DefaultsKey.sleepDisabledFlag)
@@ -990,6 +1014,8 @@ final class KeepAwakeManager: ObservableObject {
                                         generation: Int, synchronous: Bool) {
         guard clamshellOperationGeneration == generation else { return }
         clamshellRestorePending = false
+        // After a possible re-enable below, so a new session reads as refused.
+        defer { resolveSleepRestoreWaiters() }
         if !usedPasswordless { passwordlessClamshell = false }
         // Keep the recovery marker on failure; never request sleep while the
         // system-wide override may still be set.
