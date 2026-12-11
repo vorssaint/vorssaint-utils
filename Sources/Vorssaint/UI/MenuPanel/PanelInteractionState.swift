@@ -21,24 +21,11 @@ final class PanelInteractionState {
     /// modal state orphaned and make the next panel unresponsive.
     var isPresentingPopoverModal = false
 
-    /// A short hold after an action that hands off to another app (the Finder
-    /// restarting, System Events, the Trash confirmation), so the click that
-    /// activation produces does not close the panel mid-flow. Ends on its own,
-    /// so clicking away closes the panel again moments later.
-    private var holdUntil: Date?
-
-    func holdBriefly(_ seconds: TimeInterval = 4, now: Date = Date()) {
-        holdUntil = now.addingTimeInterval(seconds)
-    }
-
-    func isHolding(now: Date = Date()) -> Bool { holdUntil.map { now < $0 } ?? false }
-
     /// The one answer every AppKit dismissal path uses. Service state lives
     /// here so the generic popover host does not know about individual tools,
     /// and operations stay protected even after the user switches panel tabs.
     var preventsPopoverDismissal: Bool {
         viewKeepsPopoverOpen
-            || isHolding()
             || isPresentingPopoverModal
             || AirPlayRouteManager.isPresentingPicker
             || HomebrewManager.shared.operationStatus?.isActive == true

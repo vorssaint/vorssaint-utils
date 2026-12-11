@@ -17,15 +17,13 @@ struct QuickTogglesSection: View {
                      collapsible: collapsible,
                      supportsEditing: true,
                      resetAction: QuickTogglesList.resetPanelDefaults) { editing in
+            // No dismissal hold here: losing activation does not close the
+            // panel, so a toggle that restarts the Finder leaves a toggle-back
+            // one click away, and the Trash confirmation holds the panel
+            // itself for as long as it asks.
             QuickTogglesList(editing: editing, draggingItem: $draggingItem) {
                 appDelegate()?.closePopover()
             }
-            // Actions here activate other apps (the Finder restarting, System
-            // Events, the Trash confirmation), which would dismiss the panel
-            // mid-flow, so a click in the list holds it a few seconds. Holding it
-            // for as long as the section showed meant the main panel, where the
-            // section lives, never closed on a click away.
-            .simultaneousGesture(TapGesture().onEnded { PanelInteractionState.shared.holdBriefly() })
         }
     }
 }

@@ -1656,6 +1656,18 @@ MUTATIONS = [
      "Sources/Vorssaint/Core/SettingsBackupSupport.swift",
      "        settings = exportedAppVolumes(settings)\n", "",
      "a backup saves app volumes as the gains 3.4.1 plays, at the same loudness"),
+    ("the Quick toggles tab holds the menu panel open", "utilities",
+     "Sources/Vorssaint/UI/MenuPanel/QuickTogglesSection.swift",
+     "            QuickTogglesList(editing: editing, draggingItem: $draggingItem) {\n"
+     "                appDelegate()?.closePopover()\n            }\n",
+     "            QuickTogglesList(editing: editing, draggingItem: $draggingItem) {\n"
+     "                appDelegate()?.closePopover()\n            }\n"
+     "            .onAppear { PanelInteractionState.shared.viewKeepsPopoverOpen = true }\n",
+     "the Quick toggles tab never holds the menu panel open against a click away"),
+    ("the Trash confirmation leaves the menu panel free to close", "utilities",
+     "Sources/Vorssaint/Services/QuickTools/QuickTogglesService.swift",
+     "        interaction.isPresentingPopoverModal = true\n", "",
+     "the menu panel waits behind the Trash confirmation and is released once it answers"),
 ]
 
 
