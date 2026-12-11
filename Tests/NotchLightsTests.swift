@@ -17,6 +17,7 @@ enum NotchLightsTests {
         brightnessChangeDetector(suite)
         contourLineOwnership(suite)
         reviewRegressionGuards(suite)
+        haloSpacePinning(suite)
     }
 
     private static func defaultsAndBackup(_ suite: TestSuite) {
@@ -467,5 +468,35 @@ enum NotchLightsTests {
                         && !NotchLightsSupport.allowsEdgeWave(lightsEnabled: true, edgeWaveEnabled: false, hiddenInFullscreen: false)
                         && NotchLightsSupport.allowsEdgeWave(lightsEnabled: true, edgeWaveEnabled: true, hiddenInFullscreen: false),
                      "edge wave stays suppressed when island is hidden in fullscreen")
+    }
+
+    private static func haloSpacePinning(_ suite: TestSuite) {
+        let overlaySpace = (try? String(contentsOfFile: "Sources/Vorssaint/Services/Notch/NotchOverlaySpace.swift", encoding: .utf8)) ?? ""
+        suite.expect(overlaySpace.contains("CGSCopySpacesForWindows")
+                        && overlaySpace.contains("stripDesktopSpaces")
+                        && overlaySpace.contains("func remove(_ window: NSWindow)"),
+                     "NotchOverlaySpace strips desktop spaces (0x7) and supports window removal")
+
+        let windowHost = (try? String(contentsOfFile: "Sources/Vorssaint/Services/Notch/NotchWindowHost.swift", encoding: .utf8)) ?? ""
+        suite.expect(windowHost.contains("func detachBackgroundOverlay")
+                        && windowHost.contains("func ensureBackgroundOverlayPinned")
+                        && windowHost.contains("syncBackgroundOverlayVisibility")
+                        && windowHost.contains("syncBackgroundOverlayLevel")
+                        && windowHost.contains("backgroundOverlayWindow?.orderOut(nil)"),
+                     "NotchWindowHost synchronizes background overlay space pinning, visibility, level, and teardown")
+
+        let haloController = (try? String(contentsOfFile: "Sources/Vorssaint/Services/Notch/NotchHaloController.swift", encoding: .utf8)) ?? ""
+        suite.expect(haloController.contains("class NotchHaloPanel: OverlayPanel")
+                        && haloController.contains("pan.hidesOnDeactivate = false")
+                        && haloController.contains("pan.animationBehavior = .none")
+                        && haloController.contains("activeSpaceDidChangeNotification")
+                        && haloController.contains("fallbackOverlaySpace"),
+                     "NotchHaloController uses OverlayPanel, space-change re-pinning, and fallback overlay space")
+
+        let edgeWave = (try? String(contentsOfFile: "Sources/Vorssaint/Services/Notch/NotchEdgeWaveController.swift", encoding: .utf8)) ?? ""
+        suite.expect(edgeWave.contains("class NotchEdgeWavePanel: OverlayPanel")
+                        && edgeWave.contains("NotchOverlaySpace()")
+                        && edgeWave.contains("overlaySpace?.add(win)"),
+                     "NotchEdgeWaveController pins its wave panel to NotchOverlaySpace")
     }
 }

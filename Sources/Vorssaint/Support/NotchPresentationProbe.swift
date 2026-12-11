@@ -602,6 +602,21 @@ enum NotchPresentationProbe {
         if host.overlayProbeHolds == false {
             failures.append("the island is not held in a Space of its own, so a desktop swipe would slide it away")
         }
+        let bgOverlay = OverlayPanel(
+            contentRect: host.panel.frame,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        bgOverlay.alphaValue = 0
+        bgOverlay.ignoresMouseEvents = true
+        bgOverlay.hidesOnDeactivate = false
+        bgOverlay.orderFrontRegardless()
+        host.orderBackgroundOverlay(bgOverlay, visible: true)
+        if host.backgroundOverlayProbeHolds == false {
+            failures.append("the background light bar overlay is not pinned exclusively to the island's Space")
+        }
+        host.detachBackgroundOverlay(bgOverlay)
         if host.panel.level.rawValue <= NSWindow.Level.statusBar.rawValue
             || host.panel.level.rawValue >= NSWindow.Level.popUpMenu.rawValue {
             failures.append("top-edge activation must outrank status items while leaving native menus above the island")

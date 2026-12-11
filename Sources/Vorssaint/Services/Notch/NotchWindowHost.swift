@@ -48,6 +48,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     var missionControlDidRestore: (() -> Void)?
     var onSilhouetteChange: ((CGRect, CGFloat?, Int, NSWindow.Level, NSScreen?) -> Void)?
     private weak var backgroundOverlayWindow: NSWindow?
+    private var backgroundOverlayVisible = false
     private var lastReportedSilhouetteRect: CGRect = .null
     private var lastReportedFloatingGap: CGFloat? = nil
     private let overlaySpace = NotchOverlaySpace()
@@ -103,28 +104,98 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         appliedFrame = panel.frame
         overlaySpace?.add(panel)
         canvas.onContourUpdated = { [weak self] path in self?.notifySilhouette(canvasPath: path) }
+        panel.levelDidChange = { [weak self] in self?.syncBackgroundOverlayLevel() }
+        panel.alphaDidChange = { [weak self] in self?.syncBackgroundOverlayAlpha() }
         panel.visibilityDidChange = { [weak self] in
             self?.syncMissionControlMonitoring()
+            self?.syncBackgroundOverlayVisibility()
             self?.notifySilhouette()
         }
     }
 
     func attachBackgroundOverlay(_ window: NSWindow) {
-        if backgroundOverlayWindow !== window {
-            backgroundOverlayWindow = window
-            overlaySpace?.add(window)
+        if window.level != panel.level {
+            window.level = panel.level
         }
-        window.level = panel.level
-        window.collectionBehavior = NotchPanel.overlayCollectionBehavior
+        if window.collectionBehavior != NotchPanel.overlayCollectionBehavior {
+            window.collectionBehavior = NotchPanel.overlayCollectionBehavior
+        }
+        if backgroundOverlayWindow !== window {
+            if let previous = backgroundOverlayWindow {
+                previous.orderOut(nil)
+                overlaySpace?.remove(previous)
+            }
+            backgroundOverlayWindow = window
+        }
+        overlaySpace?.add(window)
+    }
+
+    func detachBackgroundOverlay(_ window: NSWindow) {
+        guard backgroundOverlayWindow === window else { return }
+        window.orderOut(nil)
+        overlaySpace?.remove(window)
+        backgroundOverlayWindow = nil
+        backgroundOverlayVisible = false
     }
 
     func orderBackgroundOverlay(_ window: NSWindow, visible: Bool) {
+        backgroundOverlayVisible = visible
         attachBackgroundOverlay(window)
         guard visible, panel.isVisible, panel.windowNumber > 0 else {
             window.orderOut(nil)
             return
         }
+        let targetAlpha: CGFloat = concealedForMissionControl ? 0 : panel.alphaValue
+        if window.alphaValue != targetAlpha {
+            window.alphaValue = targetAlpha
+        }
         window.order(.below, relativeTo: panel.windowNumber)
+    }
+
+    func ensureBackgroundOverlayPinned() {
+        guard let window = backgroundOverlayWindow else { return }
+        if window.collectionBehavior != NotchPanel.overlayCollectionBehavior {
+            window.collectionBehavior = NotchPanel.overlayCollectionBehavior
+        }
+        overlaySpace?.add(window)
+        if backgroundOverlayVisible, panel.isVisible, panel.windowNumber > 0 {
+            window.order(.below, relativeTo: panel.windowNumber)
+        }
+    }
+
+    private func syncBackgroundOverlayVisibility() {
+        guard let window = backgroundOverlayWindow else { return }
+        guard panel.isVisible, backgroundOverlayVisible, panel.windowNumber > 0 else {
+            window.orderOut(nil)
+            return
+        }
+        if window.level != panel.level {
+            window.level = panel.level
+        }
+        overlaySpace?.add(window)
+        let targetAlpha: CGFloat = concealedForMissionControl ? 0 : panel.alphaValue
+        if window.alphaValue != targetAlpha {
+            window.alphaValue = targetAlpha
+        }
+        window.order(.below, relativeTo: panel.windowNumber)
+    }
+
+    private func syncBackgroundOverlayLevel() {
+        guard let window = backgroundOverlayWindow else { return }
+        if window.level != panel.level {
+            window.level = panel.level
+        }
+        if backgroundOverlayVisible, panel.isVisible, panel.windowNumber > 0 {
+            window.order(.below, relativeTo: panel.windowNumber)
+        }
+    }
+
+    private func syncBackgroundOverlayAlpha() {
+        guard let window = backgroundOverlayWindow else { return }
+        let targetAlpha: CGFloat = concealedForMissionControl ? 0 : panel.alphaValue
+        if window.alphaValue != targetAlpha {
+            window.alphaValue = targetAlpha
+        }
     }
 
     private func notifySilhouette(canvasPath: CGPath? = nil) {
@@ -768,6 +839,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             if panel.isVisible { fadeMissionControl(to: 0) }
             else {
                 panel.alphaValue = 0
+                backgroundOverlayWindow?.alphaValue = 0
                 syncMissionControlMonitoring()
             }
         } else if concealedForMissionControl {
@@ -795,6 +867,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.14
             panel.animator().alphaValue = alpha
+            backgroundOverlayWindow?.animator().alphaValue = alpha
         }, completionHandler: completion)
     }
 
@@ -876,6 +949,9 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     var outlineProbeTopOpen: Bool { canvas.outlineProbeTopOpen }
     /// Nil where this macOS has no overlay Spaces to offer.
     var overlayProbeHolds: Bool? { overlaySpace.map { $0.probeHolds(panel) } }
+    var backgroundOverlayProbeHolds: Bool? {
+        backgroundOverlayWindow.flatMap { window in overlaySpace?.probeHolds(window) }
+    }
     var backdropProbeScheduled: Bool { canvas.backdropDisplayLink != nil }
     var backdropProbeTicks: Int { canvas.backdropTicks }
     func synchronizeBackdropProbe() { canvas.synchronizeBackdrop() }
@@ -921,6 +997,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         missionControlTimer?.invalidate()
         missionControlTimer = nil
         panel.visibilityDidChange = nil
+        panel.levelDidChange = nil
+        panel.alphaDidChange = nil
         cancelRelocation()
         animationGeneration += 1
         isAnimating = false
@@ -928,6 +1006,9 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         canvas.stopMotion()
         quickAccessContainer?.motion.setVisible(false, animated: false)
         quickAccessContainer?.setHoverRects([])
+        backgroundOverlayWindow?.orderOut(nil)
+        backgroundOverlayVisible = false
+        backgroundOverlayWindow = nil
         panel.orderOut(nil)
         panel.contentView = nil
         overlaySpace?.close()
@@ -1068,6 +1149,20 @@ final class NotchPanel: NSPanel, NotchWaveHold, ShelfPresentationWindow {
     }
     var handleScroll: ((NSEvent) -> Bool)?
     var visibilityDidChange: (() -> Void)?
+    var levelDidChange: (() -> Void)?
+    var alphaDidChange: (() -> Void)?
+    override var level: NSWindow.Level {
+        didSet {
+            guard level != oldValue else { return }
+            levelDidChange?()
+        }
+    }
+    override var alphaValue: CGFloat {
+        didSet {
+            guard alphaValue != oldValue else { return }
+            alphaDidChange?()
+        }
+    }
     /// Set while the panel is offscreen only to change displays. The music
     /// wave keeps its pose instead of falling to dots and starting again.
     var holdsWave = false {

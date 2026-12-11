@@ -9,7 +9,8 @@ import QuartzCore
 /// Renders a runtime-compiled Metal screen-edge shockwave across a
 /// click-through transparent borderless overlay window.
 final class NotchEdgeWaveController: NSObject {
-    private var window: NSWindow?
+    private var window: NotchEdgeWavePanel?
+    private var overlaySpace: NotchOverlaySpace?
     private var metalView: NotchEdgeWaveMetalView?
     private var displayLink: CADisplayLink?
     private var device: MTLDevice?
@@ -66,8 +67,15 @@ final class NotchEdgeWaveController: NSObject {
         self.waveColor = SIMD4<Float>(Float(primary.r), Float(primary.g), Float(primary.b), 1.0)
         self.startDate = Date()
 
+        overlaySpace?.add(win)
         win.orderFrontRegardless()
         startDisplayLink(for: win)
+    }
+
+    deinit {
+        displayLink?.invalidate()
+        window?.orderOut(nil)
+        overlaySpace?.close()
     }
 
     func stop() {
@@ -107,25 +115,31 @@ final class NotchEdgeWaveController: NSObject {
         return try? device.makeRenderPipelineState(descriptor: desc)
     }
 
-    private func ensureWindow(frame: CGRect) -> NSWindow {
+    private func ensureWindow(frame: CGRect) -> NotchEdgeWavePanel {
         if let window { return window }
-        let win = NSWindow(
+        let win = NotchEdgeWavePanel(
             contentRect: frame,
-            styleMask: [.borderless],
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
         win.isReleasedWhenClosed = false
+        win.hidesOnDeactivate = false
+        win.animationBehavior = .none
         win.level = .statusBar
         win.ignoresMouseEvents = true
         win.hasShadow = false
         win.isOpaque = false
         win.backgroundColor = .clear
-        win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         win.sharingType = NotchSupport.showsInCaptures() ? .readOnly : .none
+        win.collectionBehavior = NotchPanel.overlayCollectionBehavior
         let view = NotchEdgeWaveMetalView(frame: CGRect(origin: .zero, size: frame.size))
         view.metalLayer?.device = device
         win.contentView = view
+        if overlaySpace == nil {
+            overlaySpace = NotchOverlaySpace()
+        }
+        overlaySpace?.add(win)
         self.window = win
         self.metalView = view
         return win
@@ -221,4 +235,9 @@ private final class NotchEdgeWaveMetalView: NSView {
             height: max(1, (size.height * max(1.0, scale)).rounded())
         )
     }
+}
+
+private final class NotchEdgeWavePanel: OverlayPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
 }

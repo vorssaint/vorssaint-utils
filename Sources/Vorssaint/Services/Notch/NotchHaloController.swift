@@ -15,7 +15,8 @@ final class NotchHaloController {
     private let viewModel = NotchHaloViewModel()
     private let surfaceProbe = NotchLightSurfaceProbe()
     private let edgeWave = NotchEdgeWaveController()
-    private var panel: NSPanel?
+    private var panel: NotchHaloPanel?
+    private var fallbackOverlaySpace: NotchOverlaySpace?
     private var hostingView: NSHostingView<NotchHaloView>?
     private var cancellables: Set<AnyCancellable> = []
     private var accessibilityObserver: NSObjectProtocol?
@@ -81,13 +82,31 @@ final class NotchHaloController {
             self.repositionPanel()
         }
 
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, let panel = self.panel, panel.isVisible else { return }
+                if let host = self.attachedHost {
+                    host.ensureBackgroundOverlayPinned()
+                } else {
+                    self.fallbackOverlaySpace?.add(panel)
+                }
+            }
+            .store(in: &cancellables)
+
         syncWithPreferences()
     }
 
     func attach(to host: NotchWindowHost) {
         if attachedHost !== host {
+            let previousHost = attachedHost
+            previousHost?.onSilhouetteChange = nil
+            if let panel {
+                previousHost?.detachBackgroundOverlay(panel)
+            }
             attachedHost = host
             if let panel {
+                releaseFallbackOverlaySpace(for: panel)
                 host.attachBackgroundOverlay(panel)
             }
             host.onSilhouetteChange = { [weak self] rect, gap, windowNumber, _, screen in
@@ -355,8 +374,12 @@ final class NotchHaloController {
         agentAlertExpiryWork?.cancel()
         agentAlertExpiryWork = nil
         edgeWave.stop()
+        lastVisible = false
         viewModel.deactivate()
         hideOverlayPanel()
+        if let panel {
+            releaseFallbackOverlaySpace(for: panel)
+        }
     }
 
     private func hideOverlayPanel() {
@@ -491,18 +514,29 @@ final class NotchHaloController {
 
         let pan = ensurePanel(frame: layout.overlayScreenRect)
         let sharing: NSWindow.SharingType = NotchSupport.showsInCaptures() ? .readOnly : .none
-        if pan.sharingType != sharing { pan.sharingType = sharing }
-        pan.setFrame(layout.overlayScreenRect, display: false)
+        if pan.sharingType != sharing {
+            pan.sharingType = sharing
+        }
+        if pan.frame != layout.overlayScreenRect {
+            pan.setFrame(layout.overlayScreenRect, display: false)
+        }
         hostingView?.frame = CGRect(origin: .zero, size: layout.overlayScreenRect.size)
         viewModel.islandRect = layout.islandRect
         viewModel.floatingGap = layout.floatingGap
 
         if let host = attachedHost {
+            releaseFallbackOverlaySpace(for: pan)
             host.orderBackgroundOverlay(pan, visible: true)
             return
         }
 
-        pan.level = NotchPanel.normalLevel
+        if pan.level != NotchPanel.normalLevel {
+            pan.level = NotchPanel.normalLevel
+        }
+        if pan.collectionBehavior != NotchPanel.overlayCollectionBehavior {
+            pan.collectionBehavior = NotchPanel.overlayCollectionBehavior
+        }
+        ensureFallbackOverlaySpace(holding: pan)
         if let notchWin = lastNotchWindowNumber, notchWin > 0 {
             pan.order(.below, relativeTo: notchWin)
         } else {
@@ -510,15 +544,17 @@ final class NotchHaloController {
         }
     }
 
-    private func ensurePanel(frame: CGRect) -> NSPanel {
+    private func ensurePanel(frame: CGRect) -> NotchHaloPanel {
         if let panel { return panel }
-        let pan = NSPanel(
+        let pan = NotchHaloPanel(
             contentRect: frame,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
         pan.isReleasedWhenClosed = false
+        pan.hidesOnDeactivate = false
+        pan.animationBehavior = .none
         pan.ignoresMouseEvents = true
         pan.isOpaque = false
         pan.backgroundColor = .clear
@@ -531,10 +567,29 @@ final class NotchHaloController {
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = NSColor.clear.cgColor
         pan.contentView = hosting
-        attachedHost?.attachBackgroundOverlay(pan)
+        if let host = attachedHost {
+            host.attachBackgroundOverlay(pan)
+        } else {
+            ensureFallbackOverlaySpace(holding: pan)
+        }
         self.panel = pan
         self.hostingView = hosting
         return pan
+    }
+
+    private func ensureFallbackOverlaySpace(holding window: NSWindow) {
+        if fallbackOverlaySpace == nil {
+            fallbackOverlaySpace = NotchOverlaySpace()
+        }
+        fallbackOverlaySpace?.add(window)
+    }
+
+    private func releaseFallbackOverlaySpace(for window: NSWindow) {
+        guard let space = fallbackOverlaySpace else { return }
+        window.orderOut(nil)
+        space.remove(window)
+        space.close()
+        fallbackOverlaySpace = nil
     }
 
     private static func levelBarKind(for event: NotchEvent) -> NotchLevelBarKind? {
@@ -554,4 +609,9 @@ final class NotchHaloController {
             b: Double(ns.blueComponent)
         )
     }
+}
+
+private final class NotchHaloPanel: OverlayPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
 }
