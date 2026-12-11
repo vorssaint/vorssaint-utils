@@ -2671,7 +2671,10 @@ enum NotchTests {
                "shortcut ordering tolerates duplicate and obsolete identifiers")
         suite.expect(!controls.contains(.volume) && !controls.contains(.screenshot), "individual controls can be hidden")
         defaults.set("", forKey: DefaultsKey.notchHiddenControls)
-        suite.expect(NotchSupport.controls(in: defaults).last == .scratchpad
+        suite.expect(NotchSupport.controls(in: defaults).suffix(2) == [.scratchpad, .passwordGenerator]
+               && NotchQuickAction(id: NotchQuickAction.control(.passwordGenerator).id) == .control(.passwordGenerator)
+               && NotchQuickAction.optionalActions.contains(.control(.passwordGenerator))
+               && NotchControlItem.passwordGenerator.setupRequirement == .feature(.commandBar)
                && NotchQuickAction(id: NotchQuickAction.control(.scratchpad).id) == .control(.scratchpad)
                && NotchQuickAction.optionalActions.contains(.control(.scratchpad)),
                "the scratchpad shortcut can be shown among the controls and placed as a floating button")
