@@ -552,7 +552,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     private func toggleMainPopover() {
         if NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback {
-            NotchService.shared.openAppPanel(toggle: true); return
+            // The clock still opens in the menu bar panel. Like a reading's
+            // panel without the island, a click on the main icon closes it and
+            // shows the main panel, keeping an open island rather than closing
+            // it too. A plain dismissal: opening the island takes it over.
+            let hadPopover = popoverIsOpen
+            if hadPopover {
+                activeMetricReading = nil
+                metricAnchorSwitchSerial &+= 1
+                closePopover(preservingNotch: true, reason: .statusItem)
+            }
+            NotchService.shared.openAppPanel(toggle: !hadPopover); return
         }
         let wasMetric = MenuPanelFocus.shared.activeMetric != nil
         activeMetricReading = nil
@@ -615,7 +625,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                                  anchoredTo button: NSStatusBarButton,
                                  anchorRect: NSRect) {
         let detailKind = metric.detailKind
-        if NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback,
+        // The island's system page shows readings only; the clock always
+        // opens in the menu bar panel.
+        if detailKind != .worldClock,
+           NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback,
            NotchSupport.modules().contains(.system) {
             NotchService.shared.showMetric(detailKind, fromMenuBar: metric); return
         }
