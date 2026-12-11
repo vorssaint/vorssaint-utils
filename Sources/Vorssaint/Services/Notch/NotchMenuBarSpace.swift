@@ -75,11 +75,14 @@ enum NotchMenuBarSpace {
 
     /// Whether a visible status item covers `frame`. CG-only, so an idle
     /// island can react before the AX menu measurement runs again.
+    /// `physicalCamera` hides a whole window; `cutout` is what the island
+    /// keeps over the bar at rest.
     static func statusItemOverlaps(_ frame: CGRect, screen: CGRect, barHeight: CGFloat,
-                                   primaryTop: CGFloat, ownWindow: Int, physicalCamera: CGRect? = nil) -> Bool? {
+                                   primaryTop: CGFloat, ownWindow: Int, physicalCamera: CGRect? = nil,
+                                   cutout: CGRect? = nil) -> Bool? {
         guard let items = clickableStatusItems(screen: screen, barHeight: barHeight, primaryTop: primaryTop,
                                                ownWindow: ownWindow, physicalCamera: physicalCamera) else { return nil }
-        return NotchMenuBarLayout.statusItemOverlaps(frame, statusItems: items.map { $0.frame }, physicalCamera: physicalCamera)
+        return NotchMenuBarLayout.statusItemOverlaps(frame, statusItems: items.map { $0.frame }, cutout: cutout)
     }
 
     /// The window number of the clickable status item under `point`, or nil.
