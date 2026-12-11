@@ -601,6 +601,7 @@ extension Strings {
         shelfTooltipLinkFew: "%d посилання",
         shelfTooltipLinkPlural: "%d посилань",
         shelfActionOpen: "Відкрити",
+        shelfActionCopyPath: "Скопіювати шлях",
         shelfActionOpenWith: "Відкрити в",
         shelfActionShare: "Поділитися",
         shelfActionPin: "Закріпити",

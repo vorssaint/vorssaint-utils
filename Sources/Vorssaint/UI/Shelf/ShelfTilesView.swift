@@ -656,6 +656,12 @@ final class ShelfTileView: NSView, NSDraggingSource {
                                 keyEquivalent: "")
         reveal.target = self
         menu.addItem(reveal)
+
+        let copyPath = NSMenuItem(title: strings.shelfActionCopyPath,
+                                  action: #selector(copyFilePaths),
+                                  keyEquivalent: "")
+        copyPath.target = self
+        menu.addItem(copyPath)
         return menu
     }
 
@@ -730,6 +736,14 @@ final class ShelfTileView: NSView, NSDraggingSource {
     @objc private func editImage() {
         guard let url = ShelfInteractionSupport.editableImage(in: actionURLs) else { return }
         ScreenshotService.shared.editImage(at: url)
+    }
+
+    @objc private func copyFilePaths() {
+        let text = ShelfInteractionSupport.pathText(for: actionURLs)
+        guard !text.isEmpty else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
     }
 
     @objc private func revealFiles() {

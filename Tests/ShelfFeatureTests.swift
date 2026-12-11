@@ -94,6 +94,11 @@ enum ShelfFeatureTests {
             keyCode: 36, hasSelectionModifiers: false),
                "shelf does not clear selection for an unrelated key")
 
+        suite.expect(ShelfInteractionSupport.pathText(for: [URL(fileURLWithPath: "/tmp/a b.pdf"),
+                                                            URL(string: "https://example.com")!,
+                                                            URL(fileURLWithPath: "/tmp/c.png")])
+                     == "/tmp/a b.pdf\n/tmp/c.png",
+                     "Copy Path puts one path per file on the clipboard and leaves links out")
         suite.expect(ShelfInteractionSupport.allowsAutomaticOpen(
             sourceBundleIdentifier: "com.example.Editor",
             excludedBundleIdentifiers: ["com.example.Browser"]),
