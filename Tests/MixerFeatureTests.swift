@@ -373,6 +373,54 @@ enum MixerFeatureTests {
                      "a tap on another output or other objects is not kept at 100%")
         suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 0.99, isPlaying: true, engineMatchesRoute: true),
                      "below 100% the tap is needed anyway, not merely kept")
+        // A silent app must not hold a tap, and with it the audio hardware, for a slider level.
+        suite.expect(MixerRoutingSupport.canReleaseIdleTap(isPlaying: false, volume: 0.965,
+                                                           selectedOutputDeviceUID: nil,
+                                                           universalOutputRouteUID: nil),
+                     "a silent app with only a volume change gives its tap back")
+        suite.expect(!MixerRoutingSupport.canReleaseIdleTap(isPlaying: true, volume: 0.5,
+                                                            selectedOutputDeviceUID: nil,
+                                                            universalOutputRouteUID: nil),
+                     "a playing app keeps its tap")
+        suite.expect(!MixerRoutingSupport.canReleaseIdleTap(isPlaying: false, volume: 0,
+                                                            selectedOutputDeviceUID: nil,
+                                                            universalOutputRouteUID: nil),
+                     "a muted app keeps its tap so its next sound never starts audible")
+        suite.expect(!MixerRoutingSupport.canReleaseIdleTap(isPlaying: false, volume: 0.5,
+                                                            selectedOutputDeviceUID: "Headphones",
+                                                            universalOutputRouteUID: nil),
+                     "a chosen output keeps its tap while silent")
+        suite.expect(!MixerRoutingSupport.canReleaseIdleTap(isPlaying: false, volume: 1,
+                                                            selectedOutputDeviceUID: nil,
+                                                            universalOutputRouteUID: "Headphones"),
+                     "a universal output route keeps its tap while silent")
+        suite.expect(MixerRoutingSupport.idleTapAction(eligible: false, idleSince: 5, now: 100) == .keep,
+                     "a needed tap restarts the idle clock")
+        suite.expect(MixerRoutingSupport.idleTapAction(eligible: true, idleSince: nil, now: 100)
+                        == .wait(since: 100, recheckAfter: MixerRoutingSupport.idleTapGrace),
+                     "the first silent pass starts the grace without releasing")
+        suite.expect(MixerRoutingSupport.idleTapAction(eligible: true, idleSince: 100, now: 105, grace: 15)
+                        == .wait(since: 100, recheckAfter: 10),
+                     "a pause shorter than the grace keeps the tap and rechecks at its end")
+        suite.expect(MixerRoutingSupport.idleTapAction(eligible: true, idleSince: 100, now: 115, grace: 15) == .release,
+                     "a tap idle for the whole grace is released")
+        suite.expect(MixerRoutingSupport.idleTapAction(eligible: true, idleSince: 100, now: 90, grace: 15)
+                        == .wait(since: 100, recheckAfter: 15),
+                     "a clock that moved back never releases early")
+        // Some macOS 26 systems never deliver IsRunningOutput listener callbacks.
+        suite.expect(MixerRoutingSupport.outputStatePollDelay(appsThatMayNeedATap: 0) == nil,
+                     "nothing is polled while no app could need a tap")
+        suite.expect(MixerRoutingSupport.outputStatePollDelay(appsThatMayNeedATap: 1) == 1,
+                     "an app that could need a tap is polled about once a second")
+        suite.expect(MixerRoutingSupport.polledOutputStateDiffers(known: ["a": false], polled: ["a": true]),
+                     "a polled start of output refreshes like a listener would")
+        suite.expect(MixerRoutingSupport.polledOutputStateDiffers(known: ["a": true], polled: ["a": false]),
+                     "a polled stop of output refreshes like a listener would")
+        suite.expect(!MixerRoutingSupport.polledOutputStateDiffers(known: ["a": true, "b": false],
+                                                                   polled: ["a": true, "b": false]),
+                     "an unchanged state does no work")
+        suite.expect(!MixerRoutingSupport.polledOutputStateDiffers(known: [:], polled: ["a": true]),
+                     "a row that is already gone is left to the next refresh")
         suite.expect(!MixerRoutingSupport.requiresEngine(volume: 1,
                                                    selectedOutputDeviceUID: nil,
                                                    targetOutputDeviceUID: "BuiltInSpeakerDevice",

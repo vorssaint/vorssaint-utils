@@ -132,6 +132,9 @@ final class AppVolumeMixer: ObservableObject {
     /// above: the wait before letting a tap go has to be measured from the
     /// moment the audio disappeared, not from whenever the tap was built.
     private var objectsLostAt: [String: Double] = [:]
+    /// When each row's app last stopped producing output while its tap kept
+    /// running, so the tap is released after a grace and not at every pause.
+    private var idleSince: [String: Double] = [:]
     /// The last render count seen for each row's engine, so reconciliation
     /// can tell an engine that is rendering from one the HAL quietly stopped
     /// driving after sleep or a device reconfiguration (issue #341).
@@ -577,6 +580,66 @@ final class AppVolumeMixer: ObservableObject {
     }
 
     private static let listenerRefreshInterval: CFAbsoluteTime = 0.2
+
+    // MARK: - Output state poll
+
+    /// Fallback for HALs that never send the IsRunningOutput notification.
+    /// Runs only while an app could need a tap, reads on the HAL queue and
+    /// hands a changed state to the same refresh a listener would trigger.
+    private var outputPollPending = false
+
+    private func outputPollTargets() -> [String: [AudioObjectID]] {
+        var targets: [String: [AudioObjectID]] = [:]
+        for app in apps where !app.audioObjects.isEmpty && (appNeedsEngine(app) || engines[app.id] != nil) {
+            targets[app.id] = app.audioObjects
+        }
+        return targets
+    }
+
+    /// Main thread. Starts the poll when an app could need a tap; a running
+    /// poll ends on its own once none does.
+    private func startOutputStatePollIfNeeded() {
+        guard !outputPollPending, listenerInstalled, !stopped, processMonitoringEnabled,
+              let delay = MixerRoutingSupport.outputStatePollDelay(
+                appsThatMayNeedATap: outputPollTargets().count) else { return }
+        outputPollPending = true
+        scheduleOutputStatePoll(after: delay)
+    }
+
+    private func scheduleOutputStatePoll(after delay: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            guard !self.stopped, self.listenerInstalled else {
+                self.outputPollPending = false
+                return
+            }
+            let targets = self.outputPollTargets()
+            guard MixerRoutingSupport.outputStatePollDelay(appsThatMayNeedATap: targets.count) != nil else {
+                self.outputPollPending = false
+                return
+            }
+            self.halQueue.async { [weak self] in
+                var polled: [String: Bool] = [:]
+                for (id, objects) in targets {
+                    polled[id] = objects.contains { object in
+                        var running: UInt32 = 0
+                        _ = Self.read(object, kAudioProcessPropertyIsRunningOutput, &running)
+                        return running != 0
+                    }
+                }
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    // Compared with what is held now: a listener that did fire
+                    // has already updated it, and then nothing more is done.
+                    let known = Dictionary(self.apps.map { ($0.id, $0.isPlaying) }, uniquingKeysWith: { $0 || $1 })
+                    if MixerRoutingSupport.polledOutputStateDiffers(known: known, polled: polled) {
+                        self.refreshApps()
+                    }
+                    self.scheduleOutputStatePoll(after: 1)
+                }
+            }
+        }
+    }
 
     // MARK: - Volume API (panel)
 
@@ -1430,6 +1493,9 @@ final class AppVolumeMixer: ObservableObject {
             scheduleEngineReconcile(after: delay)
             return
         }
+        // A silent app is not tapped: the tap is built when it starts playing,
+        // which the running-output listeners report.
+        guard engines[app.id] != nil || !mayReleaseIdleTap(app) else { return }
         // A tap needs a volume, per-app output or universal output request.
         guard rowMayBeTapped(app) else {
             discardEngine(for: app.id)
@@ -1579,8 +1645,16 @@ final class AppVolumeMixer: ObservableObject {
         configurationRepairs.removeValue(forKey: id)
         engineChangeAt.removeValue(forKey: id)
         objectsLostAt.removeValue(forKey: id)
+        idleSince.removeValue(forKey: id)
         engineRenderProgress.removeValue(forKey: id)
         engineRecovery.clear(id)
+    }
+
+    private func mayReleaseIdleTap(_ app: MixerApp) -> Bool {
+        MixerRoutingSupport.canReleaseIdleTap(isPlaying: app.isPlaying,
+                                              volume: app.volume,
+                                              selectedOutputDeviceUID: app.selectedOutputDeviceUID,
+                                              universalOutputRouteUID: app.universalOutputRouteUID)
     }
 
     /// A format change can briefly refuse a replacement while the device
@@ -1836,6 +1910,7 @@ final class AppVolumeMixer: ObservableObject {
         // The pass resolved volumes from a copy captured when it was requested,
         // and a write made while it read the HAL is newer than that copy.
         let next = applyingCurrentVolumes(to: readApps)
+        defer { startOutputStatePollIfNeeded() }
         guard audioEnvironmentChanged || next != apps else { return }
         if apps != next {
             apps = next
@@ -2308,6 +2383,21 @@ final class AppVolumeMixer: ObservableObject {
             // The audio came back inside the window, so the next disappearance
             // starts its own wait rather than inheriting this one.
             objectsLostAt.removeValue(forKey: id)
+
+            // A tap on an app that stays silent keeps the audio hardware
+            // running; give it back after a grace (issue #3047).
+            switch MixerRoutingSupport.idleTapAction(eligible: mayReleaseIdleTap(app),
+                                                     idleSince: idleSince[id], now: now) {
+            case .keep:
+                idleSince.removeValue(forKey: id)
+            case .wait(let since, let recheckAfter):
+                idleSince[id] = since
+                nextPassDelay = min(nextPassDelay ?? recheckAfter, recheckAfter)
+            case .release:
+                discardEngine(for: id)
+                clearPermissionIfNoActiveAdjustments()
+                continue
+            }
 
             // A deliberately suspended callback is not a wedged engine.
             // Rebuild even when the process and output snapshots did not

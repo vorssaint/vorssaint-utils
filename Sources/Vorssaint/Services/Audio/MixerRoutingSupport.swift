@@ -570,6 +570,66 @@ enum MixerRoutingSupport {
         isUnity(volume) && isPlaying && engineMatchesRoute
     }
 
+    /// How long a volume-only tap may sit on an app that has stopped producing
+    /// output before it is released.
+    static let idleTapGrace: Double = 15
+
+    /// Whether an app's tap may be released while the app is silent. The tap
+    /// keeps an aggregate device and its IO running, which holds the audio
+    /// hardware awake, blocks idle sleep and keeps the recording indicator on
+    /// (issue #3047), so a silent app should not hold one for a slider level.
+    /// Only a plain volume change qualifies: a chosen or universal output route
+    /// and a muted app (level 0) are promises about where, or whether, the app
+    /// is heard, and the first moments of its next sound must not slip past an
+    /// unbuilt tap.
+    static func canReleaseIdleTap(isPlaying: Bool,
+                                  volume: Double,
+                                  selectedOutputDeviceUID: String?,
+                                  universalOutputRouteUID: String?) -> Bool {
+        !isPlaying && volume > 0.001
+            && selectedOutputDeviceUID == nil && universalOutputRouteUID == nil
+    }
+
+    enum IdleTapAction: Equatable {
+        /// The tap is needed now; any idle clock restarts.
+        case keep
+        /// Idle since `since`; look again after `recheckAfter` seconds.
+        case wait(since: Double, recheckAfter: Double)
+        /// Idle for the whole grace: release the tap.
+        case release
+    }
+
+    /// Folds an app's pauses between sounds into one decision.
+    static func idleTapAction(eligible: Bool,
+                              idleSince: Double?,
+                              now: Double,
+                              grace: Double = idleTapGrace) -> IdleTapAction {
+        guard eligible else { return .keep }
+        guard let idleSince else { return .wait(since: now, recheckAfter: grace) }
+        let elapsed = max(0, now - idleSince)
+        guard elapsed < grace else { return .release }
+        return .wait(since: idleSince, recheckAfter: grace - elapsed)
+    }
+
+    /// Seconds between reads of the output state while some app could need a
+    /// tap, or nil when none does and nothing should run at all.
+    ///
+    /// Some macOS 26 systems reportedly never deliver the IsRunningOutput and
+    /// IsRunningInput listener callbacks, so an app that starts or stops
+    /// playing would otherwise go unnoticed: its tap would not be built, and
+    /// an idle one would never be released. A slow read of the few process
+    /// objects involved covers that without a fast timer.
+    static func outputStatePollDelay(appsThatMayNeedATap: Int) -> Double? {
+        appsThatMayNeedATap > 0 ? 1 : nil
+    }
+
+    /// Whether a polled read disagrees with the state the mixer holds, for the
+    /// rows present in both. A difference is handled exactly like a listener
+    /// notification (one refresh); no difference means no work at all.
+    static func polledOutputStateDiffers(known: [String: Bool], polled: [String: Bool]) -> Bool {
+        polled.contains { id, playing in known[id].map { $0 != playing } ?? false }
+    }
+
     /// The last gate before a tap is built: a row is tapped only when the user
     /// adjusted its volume, chose its output, or asked to move all audio to an
     /// output that this process did not follow. Merely listing an app never
