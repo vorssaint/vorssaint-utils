@@ -123,9 +123,17 @@ enum NotchPresentationRefreshContract {
             panel.orderOut(nil)
         }
         var targetSize: CGSize = .zero
-        var frame: CGRect = .zero { didSet { panel.frame = frame } }
+        // In flight, the window spans the bounds it started from as well.
+        var frame: CGRect = .zero { didSet { panel.frame = animatingFrame.map { $0.union(frame) } ?? frame } }
         var isAnimating: Bool { animatingFrame != nil }
-        func settle() { animatingFrame = nil; panel.frame = frame }
+        var settledActions: [() -> Void] = []
+        func settle() {
+            animatingFrame = nil; panel.frame = frame
+            let actions = settledActions; settledActions.removeAll(); actions.forEach { $0() }
+        }
+        func whenSettled(_ action: @escaping () -> Void) {
+            if isAnimating { settledActions.append(action) } else { action() }
+        }
         var animatingFrame: CGRect?
         var activationRect = CGRect.zero
         var willPress: (() -> Void)?
@@ -310,7 +318,8 @@ enum NotchPresentationRefreshContract {
         func joinCountdownMeeting() { meetingJoins += 1 }
         func collapse() { expanded = false }
         var edgeClicksEnabled = false
-        func syncScreenEdgeClicks() { edgeClicksEnabled = true }
+        /// As in the island, a panel that passes its clicks on takes none at the edge.
+        func syncScreenEdgeClicks() { edgeClicksEnabled = panel?.ignoresMouseEvents == false }
         func removeScreenEdgeClickMonitors() { edgeClicksEnabled = false }
     }
 
@@ -702,6 +711,39 @@ enum NotchPresentationRefreshContract {
         resting.refreshPresentation(animated: false)
         suite.expect(resting.panel?.level == NotchPanel.normalLevel && resting.panel?.ignoresMouseEvents == false,
                      "the expanded panel regains normal interaction over a hosted status item")
+        // Closing, the window still spans the open island across the items
+        // beside the camera. The motion runs on; the items take their clicks.
+        let openFrame = resting.windowHost?.frame ?? .zero
+        resting.hostedStatusFrames = [1: [CGRect(x: openFrame.maxX - 20, y: openFrame.maxY - 10, width: 16, height: 10)]]
+        resting.windowHost?.animatingFrame = openFrame
+        resting.expanded = false
+        resting.refreshPresentation(animated: true)
+        suite.expect(resting.windowHost?.isAnimating == true && resting.panel?.ignoresMouseEvents == true,
+                     "closing over a hosted status item keeps its animation and passes the item its clicks")
+        suite.expect(!resting.edgeClicksEnabled,
+                     "the closing window that passes its clicks on takes none at the screen edge")
+        resting.windowHost?.settle()
+        suite.expect(resting.windowHost?.isAnimating == false && resting.panel?.ignoresMouseEvents == false,
+                     "the settled resting island decides again and takes clicks clear of the item")
+        suite.expect(resting.edgeClicksEnabled,
+                     "the settled resting island takes clicks at the screen edge again")
+        // An outlined island reaches two points past the camera on each side. A slot
+        // starting at the camera's edge met that margin and switched the whole panel's
+        // mouse off, though a bare cutout has nowhere to withdraw to.
+        let outlinedCutout = Service()
+        outlinedCutout.geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), safeAreaTop: 32,
+                                          cameraWidth: 185, physicalCameraX: 663.5, menuBarHeight: 33, outline: true)
+        outlinedCutout.expanded = false
+        let cameraEdgeSlot = CGRect(x: 848.5, y: 949, width: 38, height: 33)
+        outlinedCutout.hostedStatusFrames = [1: [cameraEdgeSlot, CGRect(x: 779.5, y: 949, width: 201, height: 33)]]
+        outlinedCutout.refreshPresentation(animated: false)
+        suite.expect(outlinedCutout.panel?.isVisible == true && outlinedCutout.panel?.frame.width == 189
+                     && outlinedCutout.panel?.ignoresMouseEvents == false,
+                     "an outlined cutout keeps its clicks beside hosted slots that only meet its own margin")
+        outlinedCutout.geometry.compactSideRoom = 64
+        outlinedCutout.refreshPresentation(animated: false)
+        suite.expect(outlinedCutout.panel?.frame.width == 277 && outlinedCutout.panel?.ignoresMouseEvents == true,
+                     "the same slots under a wing of the outlined island take their native clicks back")
 
         let missionControl = Service()
         missionControl.windowHost?.concealedForMissionControl = true
