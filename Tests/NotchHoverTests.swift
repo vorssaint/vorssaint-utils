@@ -141,6 +141,8 @@ enum NotchHoverTests {
         func restingMenuItemOwnsPoint(_ point: CGPoint) -> Bool { menuItemAtPointer }
         func startStatusItemOverlapMonitoring() {}
         func stopStatusItemOverlapMonitoring() {}
+        var statusItemOverlapUpdates = 0
+        func updateStatusItemOverlap() { statusItemOverlapUpdates += 1 }
         var shelfDragExitWork: DispatchWorkItem?
         var captureHover: ((Bool) -> Void)?
         func updateCaptureControlsHover(wasInside: Bool) {}
@@ -479,6 +481,20 @@ enum NotchHoverTests {
             suite.expect(NSEvent.global.isEmpty && NSEvent.local.isEmpty,
                    "the first move after the hover-opened island closed releases the pointer observers")
         }
+        // A dialog keeps hover from opening the closed island, not a menu bar
+        // item under it from taking its place when the pointer reaches it.
+        let underDialog = fixture(physical: true)
+        underDialog.keepsWorkingSurface = true
+        underDialog.hover(true)
+        suite.expect(underDialog.inside && underDialog.statusItemOverlapUpdates == 1 && underDialog.hoverWork == nil,
+                     "under a dialog the pointer reaching the closed island still checks the item beneath it")
+        leave(underDialog)
+        suite.expect(underDialog.statusItemOverlapUpdates == 1, "leaving it checks nothing more")
+        let shelfDrag = fixture(physical: true)
+        shelfDrag.heldDrag = true
+        shelfDrag.hover(true)
+        suite.expect(shelfDrag.inside && shelfDrag.statusItemOverlapUpdates == 0,
+                     "a drag held from the shelf keeps the island in place under it")
         for physical in [false, true] {
             let blocked = fixture(physical: physical)
             blocked.statusItemOverlap = true

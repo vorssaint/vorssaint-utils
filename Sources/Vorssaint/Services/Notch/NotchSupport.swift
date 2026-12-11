@@ -3266,8 +3266,13 @@ enum NotchMenuBarLayout {
     /// included (`NotchGeometry.restingCutout`): yielding there frees nothing
     /// for an item, and leaves an island that cannot withdraw without clicks.
     static func statusItemOverlaps(_ frame: CGRect, statusItems: [CGRect], cutout: CGRect? = nil) -> Bool {
-        guard frame.width > 0, frame.height > 0 else { return false }
-        return statusItems.contains {
+        !coveringStatusItems(frame, statusItems: statusItems, cutout: cutout).isEmpty
+    }
+
+    /// The `statusItems` that cover `frame` where the island can give way.
+    static func coveringStatusItems(_ frame: CGRect, statusItems: [CGRect], cutout: CGRect? = nil) -> [CGRect] {
+        guard frame.width > 0, frame.height > 0 else { return [] }
+        return statusItems.filter {
             let overlap = $0.intersection(frame)
             guard !overlap.isEmpty else { return false }
             guard let cutout else { return true }
@@ -3293,6 +3298,35 @@ enum NotchMenuBarLayout {
             CGRect(x: overlap.minX, y: cutout.maxY, width: overlap.width, height: max(0, overlap.maxY - cutout.maxY)),
         ]
         return strips.map { min($0.width, $0.height) }.max() ?? 0
+    }
+
+    /// How far past an item the pointer goes before the island returns, so
+    /// a pointer resting on its edge does not flip the island back and forth.
+    static let statusItemReach: CGFloat = 6
+
+    /// Whether the resting island steps aside for a status item under it:
+    /// only while the pointer is on that item. A menu bar that is always
+    /// full would otherwise keep the island away for good. It steps aside
+    /// when the pointer reaches the part of an item it covers, outside the
+    /// `cutout` it keeps over the bar whatever it gives back, and stays
+    /// aside while the pointer remains on or just beside one of those items.
+    /// A press that began while it was aside keeps it there until the button
+    /// is released: a menu being tracked or an item being dragged no longer
+    /// follows the frame it was read at.
+    /// `covering` comes from `coveringStatusItems` for the same `footprint`.
+    static func yieldsToStatusItem(pointer: CGPoint, footprint: CGRect, covering: [CGRect], cutout: CGRect? = nil,
+                                   yielding: Bool, pressed: Bool = false, screenTop: CGFloat) -> Bool {
+        if yielding, pressed, !covering.isEmpty { return true }
+        // A pointer above the screen's top is on the display over this one,
+        // not on this menu bar.
+        guard pointer.x.isFinite, pointer.y.isFinite, pointer.y <= screenTop else { return false }
+        // The top screen row lies on the bar's half-open upper edge.
+        let point = CGPoint(x: pointer.x, y: min(pointer.y, screenTop - 0.5))
+        if yielding {
+            return covering.contains { $0.insetBy(dx: -statusItemReach, dy: -statusItemReach).contains(point) }
+        }
+        guard cutout?.contains(point) != true else { return false }
+        return covering.contains { $0.intersection(footprint).contains(point) }
     }
 
     static func sideRoom(screen: CGRect, cameraWidth: CGFloat, barHeight: CGFloat,
