@@ -1656,6 +1656,16 @@ MUTATIONS = [
      "Sources/Vorssaint/Core/SettingsBackupSupport.swift",
      "        settings = exportedAppVolumes(settings)\n", "",
      "a backup saves app volumes as the gains 3.4.1 plays, at the same loudness"),
+    ("Mission Control takes the island from under a file", "notch",
+     "Sources/Vorssaint/Services/Notch/NotchWindowHost.swift",
+     "        guard concealedForMissionControl || !holdsFileDrop else {\n",
+     "        guard true else {\n",
+     "an overview that opens under an accepted file leaves the island up and reads no frame"),
+    ("a file no longer in the hand holds the island", "shelf",
+     "Sources/Vorssaint/Services/Notch/NotchWindowHost.swift",
+     "        acceptingDrag && pressedMouseButtons() & 1 != 0\n",
+     "        acceptingDrag\n",
+     "an accepted file no button holds does not hold the island"),
 ]
 
 
