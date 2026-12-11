@@ -13,9 +13,61 @@ import UniformTypeIdentifiers
 import VMStatisticsCompat
 
 enum ScratchpadStoreContractTests {
+    private static func testSwipeNavigation(_ suite: TestSuite) {
+        var swipe = ScratchpadSwipe()
+        swipe.begin()
+        swipe.move(x: -18, y: 2)
+        suite.expect(swipe.finish() == nil, "short movement does not turn a page")
+        for cancelled in [true, false] {
+            swipe.begin()
+            swipe.move(x: -44, y: 3)
+            let direction = swipe.finish(cancelled: cancelled)
+            let expected: ScratchpadDirection? = cancelled ? nil : .next
+            suite.expect(direction == expected && swipe.finish() == nil,
+                         "a completed swipe turns once and a cancelled swipe does not turn")
+        }
+
+        swipe.begin()
+        swipe.move(x: 3, y: 20)
+        swipe.move(x: 66, y: 0)
+        suite.expect(swipe.finish() == nil, "a vertical scroll never turns a page")
+
+        let original = ScratchpadDocument.initial(defaultName: "Notes", text: "Keep this edit")
+        let blank = original.navigating(.next, defaultName: "Notes")
+        let back = blank?.navigating(.previous, defaultName: "Notes")
+        let forwardAgain = back?.navigating(.next, defaultName: "Notes")
+        suite.expect(blank?.pads.count == 2 && blank?.pads.last?.text == ""
+                     && back == original && forwardAgain?.pads.count == 2,
+                     "leaving an empty pad discards it and the next swipe can start a new one")
+        suite.expect(original.navigating(.previous, defaultName: "Notes") == nil
+                     && blank?.navigating(.next, defaultName: "Notes") == nil,
+                     "swiping past the oldest or an already blank newest pad does nothing")
+
+        guard var clearing = blank else { return }
+        clearing.updateSelectedText("Second note", modifiedAt: Date())
+        let filled = clearing.navigating(.previous, defaultName: "Notes")
+        suite.expect(filled?.pads.map(\.text) == ["Keep this edit", "Second note"],
+                     "paging away keeps a draft with text")
+        clearing.updateSelectedText("", modifiedAt: Date())
+        suite.expect(clearing.pads.count == 2
+                     && clearing.navigating(.previous, defaultName: "Notes") == original,
+                     "a cleared paging draft stays while selected and is discarded on departure")
+
+        let explicit = original.addingPad(defaultName: "Notes")
+        let awayFromExplicit = explicit?.selecting(original.selectedID)
+        suite.expect(explicit != nil && awayFromExplicit?.pads == explicit?.pads,
+                     "switching tabs keeps a manually created empty pad with its default name")
+
+        let renamed = clearing.renaming(clearing.selectedID, to: "Ideas")
+        let awayFromRenamed = renamed?.navigating(.previous, defaultName: "Notes")
+        suite.expect(renamed?.pads.last?.name == "Ideas" && awayFromRenamed?.pads == renamed?.pads,
+                     "paging away keeps an empty draft after it is renamed")
+    }
+
     static func run(_ suite: TestSuite) {
         ScratchpadExportContract.run(suite)
         ScratchpadSaveContract.run(suite)
+        testSwipeNavigation(suite)
         let manager = FileManager.default
         let now = Date(timeIntervalSince1970: 1_784_000_000)
         let original = ScratchpadDocument.initial(defaultName: "Scratchpad", text: "Keep these notes",
@@ -38,6 +90,28 @@ enum ScratchpadStoreContractTests {
             } catch {
                 suite.expect(false, "scratchpad fixture completes: \(error)")
             }
+        }
+
+        fixture { directory, _, store in
+            var named = empty.pads[0]
+            named.name = "Ideas"
+            guard var stored = original.navigating(.next, defaultName: "Scratchpad") else {
+                suite.expect(false, "paging forward creates a draft to reopen")
+                return
+            }
+            stored.pads.insert(named, at: 0)
+            let file = directory.appendingPathComponent("Scratchpad.json")
+            try stored.encoded()!.write(to: file)
+            let active = try store.load(defaultName: "Scratchpad", retention: .never, now: now)
+            suite.expect(active == stored, "reopening keeps the selected draft and a legacy named empty pad")
+            stored.selectedID = original.selectedID
+            try stored.encoded()!.write(to: file)
+            let reopened = try store.load(defaultName: "Scratchpad", retention: .never, now: now)
+            let saved = ScratchpadDocument.decoded(try Data(contentsOf: file), defaultName: "Scratchpad")
+            suite.expect(reopened.pads == [named, original.pads[0]]
+                         && reopened.selectedID == original.selectedID
+                         && saved == reopened,
+                         "reopening prunes only the inactive paging draft and preserves the legacy pad on disk")
         }
 
         fixture { directory, _, store in
@@ -400,8 +474,20 @@ enum ScratchpadSaveContract {
         static var messages: [String] = []
         static func show(icon: String, message: String) { messages.append(message) }
     }
+    final class Editor {
+        struct Window { var isVisible = true }
+        var window: Window? = Window()
+        var marked = false
+        func hasMarkedText() -> Bool { marked }
+    }
     class Fixture {
         typealias QuickToolHUD = HUD
+        typealias NSTextView = Editor
+        var textView: Editor?
+        var islandTextView: Editor?
+        var modalInteractionActive = false
+        var isPreviewing = false
+        func focusText() {}
         var store = Store()
         var pendingSave: DispatchWorkItem?
         var hasLoaded = true
@@ -416,6 +502,18 @@ enum ScratchpadSaveContract {
 
     static func run(_ suite: TestSuite) {
         defer { HUD.messages = [] }
+        let navigating = Service()
+        navigating.store.succeeds = true
+        navigating.createPad(defaultName: "Notes")
+        let before = navigating.document
+        let composing = Editor()
+        composing.marked = true
+        navigating.islandTextView = composing
+        navigating.navigate(.previous)
+        navigating.createPad(defaultName: "Notes")
+        suite.expect(navigating.document == before && navigating.store.writes == 1,
+                     "switching or creating a pad leaves both pads intact during composition")
+
         let service = Service()
         let message = FeatureStrings.scratchpad(L10n.shared.language).saveFailed
         service.flushSave()
