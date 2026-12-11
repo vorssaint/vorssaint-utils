@@ -1491,32 +1491,79 @@ final class ClipboardHistoryService: ObservableObject {
     /// No target means the window opened over Vorssaint itself or an app
     /// without a Dock icon, where a pick is only a copy and stays silent.
     private func pasteIntoPreviousApp(_ app: NSRunningApplication?, presentation: UUID, changeCount: Int) {
-        guard let app, presentation == quickWindowPresentationID else { return }
+        withPreviousApp(app, presentation: presentation) { [weak self] app in
+            guard let self else { return }
+            guard AXIsProcessTrusted() else {
+                if promptedForAccessibility {
+                    NSSound.beep()
+                } else {
+                    promptedForAccessibility = true
+                    Permissions.shared.requestAccessibility()
+                }
+                return
+            }
+            self.readPasteboardChangeCount { count in
+                guard count == changeCount,
+                      self.pasteStillLands(in: app, presentation: presentation) else { return }
+                Self.postPasteShortcut(to: app.processIdentifier)
+            }
+        }
+    }
+
+    /// Brings the app the panel was opened over back to the front and waits
+    /// for the shelf to leave the screen and for the activation to land before
+    /// `paste` runs. Returns false when no synthetic paste can be delivered
+    /// there — no target, a window that has been shown again since the pick, a
+    /// terminated app or a remote desktop client that rebuilds the keyboard —
+    /// so a caller can fall back instead of closing the panel and doing
+    /// nothing.
+    @discardableResult
+    private func withPreviousApp(_ app: NSRunningApplication?, presentation: UUID,
+                                 paste: @escaping (NSRunningApplication) -> Void) -> Bool {
+        guard let app, presentation == quickWindowPresentationID else { return false }
         guard !app.isTerminated else {
             NSSound.beep()
-            return
+            return false
         }
         guard app.processIdentifier > 0, !anotherWindowHasKeys,
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return false }
         app.activate(options: [])
-        guard ClipboardHistoryPasteTarget.acceptsSyntheticPaste(bundleID: app.bundleIdentifier) else { return }
-        guard AXIsProcessTrusted() else {
-            if promptedForAccessibility {
-                NSSound.beep()
-            } else {
-                promptedForAccessibility = true
-                Permissions.shared.requestAccessibility()
-            }
-            return
-        }
+        guard ClipboardHistoryPasteTarget.acceptsSyntheticPaste(bundleID: app.bundleIdentifier) else { return false }
         afterShelfLeaves { [weak self] in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
                 guard let self, self.pasteStillLands(in: app, presentation: presentation) else { return }
-                self.readPasteboardChangeCount { count in
-                    guard count == changeCount, self.pasteStillLands(in: app, presentation: presentation) else { return }
-                    Self.postPasteShortcut(to: app.processIdentifier)
-                }
+                paste(app)
             }
+        }
+        return true
+    }
+
+    /// Pastes one entry as plain text, keeping its formatting out of the
+    /// destination. The history stores text only, so the entry's text is
+    /// already what the paste-plain service pastes.
+    func pasteQuickEntryAsPlainText(_ entry: ClipboardHistoryEntry) {
+        guard entry.kind == .text, !entry.text.isEmpty else {
+            NSSound.beep()
+            return
+        }
+        let target = pasteTargetApp
+        let presentation = quickWindowPresentationID
+        hideHistoryWindow()
+        pasteTargetApp = nil
+        guard withPreviousApp(target, presentation: presentation, paste: { target in
+            // A refused admission, a snapshot that could not be taken and a
+            // key post that did not happen all arrive here, and the panel is
+            // already gone: the sound is how the person learns the entry was
+            // not pasted.
+            _ = PastePlainService.shared.pasteAsPlainText(entry.text,
+                                                          targetPID: target.processIdentifier,
+                                                          didFail: { NSSound.beep() })
+        }) else {
+            // Same fallback as an ordinary pick where a synthetic ⌘V cannot
+            // land: leave the entry on the clipboard for a manual paste. The
+            // entry is text, so that copy is already the plain text asked for.
+            copy(entry) { if !$0 { NSSound.beep() } }
+            return
         }
     }
 
