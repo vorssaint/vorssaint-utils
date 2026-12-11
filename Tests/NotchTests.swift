@@ -1493,6 +1493,68 @@ enum NotchTests {
                      "the gap beside the island stays free")
         suite.expect(!NotchMenuBarLayout.statusItemOverlaps(island, statusItems: []),
                      "an empty bar never hides the island")
+
+        // Issues #4796 and #4803: a menu bar that stays full kept the island
+        // away for good. It steps aside only for the item the pointer is on.
+        let covering = NotchMenuBarLayout.coveringStatusItems(island, statusItems: [expandedItem, clearItem])
+        suite.expect(covering == [expandedItem], "only the items under the footprint cover the island")
+        func yields(_ pointer: CGPoint, yielding: Bool, items: [CGRect]? = nil) -> Bool {
+            NotchMenuBarLayout.yieldsToStatusItem(pointer: pointer, footprint: island, covering: items ?? covering,
+                                                  yielding: yielding, screenTop: screen.maxY)
+        }
+        let onItem = CGPoint(x: expandedItem.midX, y: expandedItem.midY)
+        let away = CGPoint(x: screen.midX, y: screen.midY)
+        suite.expect(!yields(away, yielding: false),
+                     "an item under the island leaves it in view while the pointer is elsewhere")
+        suite.expect(yields(onItem, yielding: false), "the pointer reaching a covered item moves the island aside")
+        suite.expect(yields(CGPoint(x: expandedItem.midX, y: screen.maxY), yielding: false),
+                     "the top screen row still belongs to the item under it")
+        let free = CGPoint(x: expandedItem.maxX + 2, y: expandedItem.midY)
+        suite.expect(island.contains(free) && !yields(free, yielding: false),
+                     "the part of the island over no item keeps its own hover and clicks")
+        suite.expect(yields(free, yielding: true),
+                     "a pointer resting on an item's edge does not flip the island back and forth")
+        let past = CGPoint(x: expandedItem.maxX + NotchMenuBarLayout.statusItemReach + 1, y: expandedItem.midY)
+        suite.expect(!yields(past, yielding: true) && !yields(away, yielding: true),
+                     "the island returns once the pointer leaves the item, even though the item stays")
+        suite.expect(!yields(onItem, yielding: true, items: []), "it returns as well when the item goes")
+        // A display stacked above this one: its pointer is not on this menu bar.
+        let above = CGPoint(x: expandedItem.midX, y: screen.maxY + 0.5)
+        suite.expect(!yields(above, yielding: false) && !yields(above, yielding: true)
+                     && !yields(CGPoint(x: expandedItem.midX, y: screen.maxY + 300), yielding: true),
+                     "a pointer on the display above, over the item's column, neither moves the island aside nor keeps it there")
+        func held(_ pointer: CGPoint, yielding: Bool, items: [CGRect]? = nil) -> Bool {
+            NotchMenuBarLayout.yieldsToStatusItem(pointer: pointer, footprint: island, covering: items ?? covering,
+                                                  yielding: yielding, pressed: true, screenTop: screen.maxY)
+        }
+        suite.expect(held(away, yielding: true) && held(above, yielding: true),
+                     "a press that began with the island aside keeps it there while a menu is tracked or the item is dragged")
+        suite.expect(!held(away, yielding: false) && held(onItem, yielding: false) && !held(onItem, yielding: true, items: []),
+                     "a press elsewhere moves nothing, one on a covered item still does, and an item that left ends the hold")
+        // Only its wing lies over the item: the part of the item beside the
+        // island is reached without moving anything.
+        let partial = CGRect(x: island.maxX - 4, y: screen.maxY - barHeight, width: 40, height: barHeight)
+        let beside = CGPoint(x: partial.maxX - 4, y: partial.midY)
+        let partlyCovered = NotchMenuBarLayout.coveringStatusItems(island, statusItems: [partial])
+        suite.expect(partlyCovered == [partial] && !yields(beside, yielding: false, items: partlyCovered)
+                     && yields(CGPoint(x: island.maxX - 2, y: partial.midY), yielding: false, items: partlyCovered)
+                     && yields(beside, yielding: true, items: partlyCovered),
+                     "an item half under a wing moves it aside from its covered part, and keeps it aside across the item")
+        suite.expect(NotchMenuBarLayout.coveringStatusItems(behindCamera, statusItems: [protruding], cutout: camera).isEmpty
+                     && !yields(CGPoint(x: CGFloat.nan, y: 0), yielding: true),
+                     "an item behind the camera covers nothing, and a pointer that cannot be read moves nothing")
+        // What the island keeps over the bar has nothing to give the item
+        // reaching under it: only the pointer on the part a wing covers moves it.
+        let kept = CGRect(x: island.minX, y: island.minY, width: expandedItem.midX + 4 - island.minX, height: island.height)
+        func yieldsBesideCutout(_ pointer: CGPoint, yielding: Bool) -> Bool {
+            NotchMenuBarLayout.yieldsToStatusItem(pointer: pointer, footprint: island, covering: covering, cutout: kept,
+                                                  yielding: yielding, screenTop: screen.maxY)
+        }
+        let underWing = CGPoint(x: expandedItem.maxX - 2, y: expandedItem.midY)
+        suite.expect(kept.contains(onItem) && !yieldsBesideCutout(onItem, yielding: false)
+                     && island.contains(underWing) && yieldsBesideCutout(underWing, yielding: false)
+                     && yieldsBesideCutout(onItem, yielding: true),
+                     "the pointer on an item under the cutout the island keeps moves nothing, and does not flip an island already aside")
     }
 
     private static func menuBarHeightContracts(_ suite: TestSuite) {
