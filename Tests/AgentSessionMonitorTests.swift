@@ -306,8 +306,8 @@ enum AgentSessionMonitorTests {
         suite.expect(monitor.session(provider: .copilot, sessionID: "observed")?.presence == .observed,
             "fresh lifecycle activity clears a stale observation")
         let waitingDate = start.addingTimeInterval(AgentSessionMonitor.staleInterval + 3)
-        monitor.apply(.init(provider: .opencode, sessionID: "known", state: .waiting), now: waitingDate)
-        monitor.apply(.init(provider: .opencode, sessionID: "known", state: .unverified), now: waitingDate)
+        monitor.apply(.init(provider: .opencode, sessionID: "known", state: .waiting, process: identity), now: waitingDate)
+        monitor.apply(.init(provider: .opencode, sessionID: "known", state: .unverified, process: identity), now: waitingDate)
         monitor.prune(now: waitingDate.addingTimeInterval(AgentSessionMonitor.staleInterval + 1)) { _ in .unknown }
         suite.expect(monitor.session(provider: .opencode, sessionID: "known")?.presence == .observed,
             "an outstanding request prevents an unverified session being labelled stale")

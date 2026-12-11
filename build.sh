@@ -332,6 +332,9 @@ if (( TEST )); then
         Sources/Vorssaint/Services/AgentInteraction/AgentInteractionSocket.swift
         Sources/Vorssaint/Services/AgentInteraction/AgentInteractionInstaller.swift
         Sources/Vorssaint/Services/AgentInteraction/ClaudeDesktopSessions.swift
+        Sources/Vorssaint/Services/AgentInteraction/OpenCodeDesktopJump.swift
+        Sources/Vorssaint/Services/ActivationHandoff.swift
+        Sources/Vorssaint/Services/AgentInteraction/OpenCodeDesktopTurnReader.swift
         Sources/Vorssaint/Services/AgentInteraction/ClaudeDesktopCodeWindows.swift
         Sources/Vorssaint/Services/AgentInteraction/AgentSessionModels.swift
         Sources/Vorssaint/Services/AgentInteraction/AgentSessionMonitor.swift

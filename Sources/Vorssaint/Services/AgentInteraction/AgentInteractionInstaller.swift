@@ -11,7 +11,7 @@ protocol AgentInteractionInstalling {
 }
 
 extension AgentProvider {
-    var supportsSessionSetup: Bool { self == .claude || self == .codex }
+    var supportsSessionSetup: Bool { self == .claude || self == .codex || self == .opencode }
 
     /// Called only when the user enables monitoring or requests setup in Settings.
     /// Desktop monitoring can operate even if the CLI configuration needs repair.

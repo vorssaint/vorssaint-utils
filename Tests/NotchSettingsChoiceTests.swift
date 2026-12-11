@@ -19,8 +19,8 @@ enum NotchSettingsChoiceTests {
         // under a switch as the AI agents card indents its menus.
         let column = 16 + settingsRowTextInset
         let indentedColumn = column + settingsRowTextInset
-        suite.expect(AgentProvider.allCases.filter(\.supportsSessionSetup) == [.claude, .codex],
-                     "session settings offer installation for Claude Code and Codex CLI")
+        suite.expect(AgentProvider.allCases.filter(\.supportsSessionSetup) == [.claude, .codex, .opencode],
+                     "session settings offer installation for Claude, Codex and OpenCode")
         for selected in [true, false] {
             let row = AgentSessionIntegrationRow(provider: .claude, selected: selected, subtitle: "Claude Code",
                                                  settingsLabel: "Settings", showsDetails: .constant(true)) {
@@ -90,8 +90,12 @@ enum NotchSettingsChoiceTests {
     private static func checkIntegrationRow(_ suite: TestSuite, language: AppLanguage, width: CGFloat) {
         let strings = FeatureStrings.agentInteractionProviders(language)
         let actions = FeatureStrings.agentInteraction(language)
-        for (provider, expanded) in [(AgentProvider.claude, false), (.claude, true), (.codex, false), (.codex, true)] {
-            let subtitle = provider == .claude ? strings.claudeDesktopChat + " · Claude Code" : strings.codexDesktop + " · Codex CLI"
+        suite.expect(strings.selectSupportedAgent.contains("OpenCode")
+                     && strings.sessionClients(for: .opencode) == "OpenCode Desktop · OpenCode CLI"
+                     && strings.openCodeHint.contains("OpenCode Desktop") && !strings.openCodeHint.contains("Codex"),
+                     "\(language.rawValue): OpenCode setup identifies its two clients and has its own instructions")
+        for (provider, expanded) in AgentProvider.allCases.filter(\.supportsSessionSetup).flatMap({ [($0, false), ($0, true)] }) {
+            let subtitle = strings.sessionClients(for: provider)
             let row = AgentSessionIntegrationRow(provider: provider, selected: true, subtitle: subtitle, settingsLabel: strings.manageIntegration,
                                                  showsDetails: .constant(expanded)) {
                 Button(strings.completeSetup) {}.controlSize(.small)
@@ -99,6 +103,9 @@ enum NotchSettingsChoiceTests {
                     Text(strings.codexSupport).font(.caption).fixedSize(horizontal: false, vertical: true)
                 }
             } details: {
+                if provider == .opencode {
+                    Text(strings.openCodeHint).font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
                 SettingsActionRow {
                     Button(strings.reinstall) {}
                     Button(actions.uninstall) {}

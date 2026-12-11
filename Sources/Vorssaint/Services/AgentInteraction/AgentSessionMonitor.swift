@@ -10,14 +10,27 @@ struct AgentSessionMonitor {
     static let staleInterval: TimeInterval = 24 * 60 * 60
     private var records: [AgentSessionKey: AgentSessionSnapshot] = [:]
     private var aliases: [AgentSessionKey: AgentSessionKey] = [:]
-    private var closed: [AgentSessionKey: Date] = [:]
+    private struct Closure {
+        let date: Date
+        let hadOpenCodeClient: Bool
+    }
+    private var closed: [AgentSessionKey: Closure] = [:]
+    // The plugin buffers 16 transitions per session with a 2s helper timeout.
+    // Fresh authenticated observations can resume the same ID immediately.
+    static let openCodeServerGrace: TimeInterval = 35
 
     private var claudeRegistrations: [AgentSessionKey: ClaudeCLISession] = [:]
     private var registrationOnly: Set<AgentSessionKey> = []
     private var lastRegistrationPoll: Date?
+    private struct OpenCodeDocument {
+        var onlySource: Bool
+        var lastRead: Date?
+        var turn: OpenCodeDesktopTurn?
+    }
+    private var openCodeDocuments: [String: OpenCodeDocument] = [:]
 
     var sessions: [AgentSessionSnapshot] {
-        records.values.map(withClaudeMetadata).sorted {
+        records.values.map(withClientMetadata).sorted {
             if $0.needsAttention != $1.needsAttention { return $0.needsAttention }
             if let lhs = $0.attentionDate, let rhs = $1.attentionDate, lhs != rhs { return lhs > rhs }
             if rank($0.status) != rank($1.status) { return rank($0.status) < rank($1.status) }
@@ -33,7 +46,7 @@ struct AgentSessionMonitor {
     }
 
     func session(provider: AgentProvider, sessionID: String) -> AgentSessionSnapshot? {
-        records[resolveKey(provider: provider, sessionID: sessionID)].map(withClaudeMetadata)
+        records[resolveKey(provider: provider, sessionID: sessionID)].map(withClientMetadata)
     }
 
     @discardableResult
@@ -41,7 +54,43 @@ struct AgentSessionMonitor {
         guard validID(update.sessionID), now.timeIntervalSince1970.isFinite else { return false }
         let key = resolveKey(provider: update.provider, sessionID: update.sessionID)
         registrationOnly.remove(key)
-        if update.state == .ended { return close(key, now: now) }
+        if update.provider == .opencode, update.process?.isValid != true {
+            if !update.fromOpenCodeDesktop, let closure = closed[key], closure.hadOpenCodeClient,
+               now.timeIntervalSince(closure.date) < Self.openCodeServerGrace { return false }
+            if var row = records[key], update.state != .ended,
+               row.process != nil || (!update.fromOpenCodeDesktop && (row.fromOpenCodeDesktop || openCodeDocuments[key.sessionID] != nil)) {
+                // Multiple plugins see each transition on independent queues.
+                // The selected TUI owns activity, then Desktop, then a bare server.
+                if update.fromOpenCodeDesktop { row.fromOpenCodeDesktop = true }
+                openCodeDocuments[key.sessionID]?.onlySource = false
+                if let title = metadata(update.title, limit: 512), !title.isEmpty { row.title = title }
+                let changed = records[key] != row
+                records[key] = row
+                return changed
+            }
+        }
+        if update.state == .ended {
+            if update.provider == .opencode, records[key] == nil, closed[key] != nil { return false }
+            if update.provider == .opencode, var row = records[key] {
+                if update.fromOpenCodeDesktop, row.process != nil {
+                    row.fromOpenCodeDesktop = false
+                    records[key] = row
+                    return true
+                }
+                if let process = update.process, !update.fromOpenCodeDesktop {
+                    guard row.process == process else { return false }
+                    if row.fromOpenCodeDesktop {
+                        detachOpenCodeTerminal(from: &row)
+                        records[key] = row
+                        return true
+                    }
+                } else if !update.fromOpenCodeDesktop, row.process != nil || row.fromOpenCodeDesktop {
+                    // Disposal of an unbound server cannot revoke a verified client.
+                    return false
+                }
+            }
+            return close(key, now: now)
+        }
 
         var row = records[key] ?? blank(key, now: now)
         let mergesExistingAlias = update.aliases.prefix(32).contains { value in
@@ -50,6 +99,9 @@ struct AgentSessionMonitor {
                 && (aliases[alias] == nil || aliases[alias] == key)
         }
         if records[key] == nil, !mergesExistingAlias, !makeRoom() { return false }
+        let attachingToDocument = update.provider == .opencode && openCodeDocuments[key.sessionID] != nil &&
+            row.process == nil && !row.fromOpenCodeDesktop
+        if update.provider == .opencode { openCodeDocuments[key.sessionID]?.onlySource = false }
         closed.removeValue(forKey: key)
         closed.removeValue(forKey: update.key)
 
@@ -68,6 +120,9 @@ struct AgentSessionMonitor {
         if let title = metadata(update.title, limit: 512) { row.title = title }
         if let project = metadata(update.project, limit: 4096) { row.project = project }
         if let detail = metadata(update.detail, limit: 2048) { row.detail = detail }
+        // The Desktop sidecar can also serve an attached TUI. Keep its exact
+        // pane when both sources report the same native conversation.
+        if update.provider == .opencode, update.fromOpenCodeDesktop { row.fromOpenCodeDesktop = true }
         if let process = update.process, process.isValid, row.process != process {
             if row.process != nil {
                 // A resumed conversation may now belong to a different terminal client.
@@ -77,6 +132,11 @@ struct AgentSessionMonitor {
             row.presence = .observed
         }
         if let origin = update.origin, origin.canFocus || !row.origin.canFocus { row.origin = origin }
+        if attachingToDocument, update.state == .opened {
+            // Plugin registration alone says nothing about an already observed turn.
+            records[key] = row
+            return true
+        }
         if let start = update.startedAt, start.timeIntervalSince1970.isFinite, start <= now {
             row.startedAt = min(row.startedAt, start)
         }
@@ -119,7 +179,7 @@ struct AgentSessionMonitor {
         claudeRegistrations.removeAll(keepingCapacity: true)
         for sample in samples {
             let key = resolveKey(provider: .claude, sessionID: sample.id)
-            guard sample.started > (closed[key] ?? .distantPast) else { continue }
+            guard sample.started > (closed[key]?.date ?? .distantPast) else { continue }
             if registrationOnly.contains(key), prior[key]?.process != sample.process {
                 records.removeValue(forKey: key)
                 registrationOnly.remove(key)
@@ -180,13 +240,69 @@ struct AgentSessionMonitor {
         }
     }
 
-    private func withClaudeMetadata(_ row: AgentSessionSnapshot) -> AgentSessionSnapshot {
+    private func withClientMetadata(_ row: AgentSessionSnapshot) -> AgentSessionSnapshot {
+        if row.provider == .opencode, openCodeDocuments[row.sessionID] != nil {
+            var result = row
+            result.fromOpenCodeDesktop = true
+            return result
+        }
         guard let sample = claudeRegistrations[row.key], sample.process == row.process else { return row }
         var result = row
         if result.title.isEmpty { result.title = metadata(sample.title, limit: 512) ?? "" }
         if result.project.isEmpty { result.project = metadata(sample.project, limit: 4096) ?? "" }
         if !result.origin.canFocus { result.origin = sample.origin }
         return result
+    }
+
+    /// AX enrolls exact displayed IDs. When no plugin owns the row, compare
+    /// their latest parent turn across polls. Opening an old document is silent.
+    mutating func syncOpenCodeDocuments(_ ids: Set<String>, metadata: [String: OpenCodeDesktopSessionMetadata],
+                                        complete: Bool, now: Date = Date()) {
+        if complete {
+            for id in Set(openCodeDocuments.keys).subtracting(ids) {
+                if openCodeDocuments.removeValue(forKey: id)?.onlySource == true {
+                    records.removeValue(forKey: .init(provider: .opencode, sessionID: id))
+                }
+            }
+        }
+        for id in ids.sorted().prefix(Self.maximumSessions) where OpenCodeDesktopJump.validID(id) {
+            let key = AgentSessionKey(provider: .opencode, sessionID: id)
+            let initial = records[key] == nil
+            if initial, !makeRoom() { continue }
+            var row = records[key] ?? blank(key, now: now)
+            var document = openCodeDocuments[id] ?? OpenCodeDocument(onlySource: initial)
+            defer {
+                openCodeDocuments[id] = document
+                records[key] = row
+            }
+            guard let sample = metadata[id] else {
+                if row.process == nil, !row.fromOpenCodeDesktop { row.phase = .unknown }
+                continue
+            }
+            if let title = self.metadata(sample.title, limit: 512), !title.isEmpty,
+               row.title.isEmpty || document.onlySource { row.title = title }
+            let previousRead = document.lastRead
+            document.lastRead = now
+            guard let turn = sample.turn else {
+                if row.process == nil, !row.fromOpenCodeDesktop { row.phase = .unknown }
+                continue
+            }
+            let previous = document.turn
+            if let previous, turn.started < previous.started { continue }
+            document.turn = turn
+            guard row.process == nil, !row.fromOpenCodeDesktop else { continue }
+            let phase: AgentSessionStatus = turn.interrupted ? .idle : turn.completed == nil ? .working : .completed
+            let newTurn = previous?.messageID != turn.messageID
+            let changed = newTurn || phase != row.lastConfirmedPhase
+            guard changed else { row.phase = phase; continue }
+            row.phase = phase
+            row.lastConfirmedPhase = phase
+            row.updatedAt = turn.completed ?? turn.started
+            if document.onlySource && previous == nil { row.startedAt = min(turn.started, now) }
+            let sawStart = previous?.messageID == turn.messageID && previous?.completed == nil
+            let beganBetweenPolls = previousRead.map { turn.started >= $0 } == true && newTurn
+            row.attentionDate = phase == .completed && (sawStart || beganBetweenPolls) ? turn.completed : nil
+        }
     }
 
     /// Hooks and shared-server updates own their rows as soon as they arrive.
@@ -203,7 +319,7 @@ struct AgentSessionMonitor {
 
     mutating func applyCodexLogTurn(_ turn: CodexLogTurn, state: AgentSessionActivity, now: Date) {
         let key = resolveKey(provider: .codex, sessionID: turn.threadID)
-        guard turn.started > (closed[key] ?? .distantPast) else { return }
+        guard turn.started > (closed[key]?.date ?? .distantPast) else { return }
         if let row = records[key] {
             guard let previous = row.logTurnStart, previous <= turn.started else { return }
             if previous == turn.started {
@@ -229,6 +345,11 @@ struct AgentSessionMonitor {
             if let process = row.process {
                 switch processStatus(process) {
                 case .ended:
+                    if row.fromOpenCodeDesktop {
+                        detachOpenCodeTerminal(from: &row)
+                        records[key] = row
+                        continue
+                    }
                     _ = close(key, now: now)
                     continue
                 case .running:
@@ -238,7 +359,8 @@ struct AgentSessionMonitor {
                 case .unknown: break
                 }
             }
-            row.presence = row.lastConfirmedPhase != .waiting && now.timeIntervalSince(row.updatedAt) >= Self.staleInterval
+            let displayed = key.provider == .opencode && openCodeDocuments[key.sessionID] != nil
+            row.presence = !displayed && row.lastConfirmedPhase != .waiting && now.timeIntervalSince(row.updatedAt) >= Self.staleInterval
                 ? .stale : .observed
             records[key] = row
         }
@@ -251,6 +373,7 @@ struct AgentSessionMonitor {
         records = records.filter { keep($0.key) }
         aliases = aliases.filter { keep($0.key) && keep($0.value) }
         closed = closed.filter { keep($0.key) }
+        if provider == .opencode { openCodeDocuments = openCodeDocuments.filter { sessionIDs.contains($0.key) } }
     }
 
     mutating func reset() {
@@ -260,6 +383,7 @@ struct AgentSessionMonitor {
         records.removeAll()
         aliases.removeAll()
         closed.removeAll()
+        openCodeDocuments.removeAll()
     }
 
     private func blank(_ key: AgentSessionKey, now: Date) -> AgentSessionSnapshot {
@@ -268,19 +392,36 @@ struct AgentSessionMonitor {
             startedAt: now, updatedAt: now, presence: .observed, phase: .unknown)
     }
 
+    private func detachOpenCodeTerminal(from row: inout AgentSessionSnapshot) {
+        row.origin = AgentPromptOrigin(terminal: "", tty: "", terminalSession: "")
+        row.process = nil
+        row.presence = .observed
+    }
+
     private mutating func close(_ key: AgentSessionKey, now: Date) -> Bool {
-        let changed = records.removeValue(forKey: key) != nil
-        closed[key] = now
+        if key.provider == .opencode, var row = records[key], openCodeDocuments[key.sessionID] != nil {
+            // The native document remains open when its terminal or plugin goes away.
+            if openCodeDocuments[key.sessionID]?.onlySource == true { return false }
+            detachOpenCodeTerminal(from: &row)
+            row.fromOpenCodeDesktop = false
+            records[key] = row
+            openCodeDocuments[key.sessionID]?.onlySource = true
+            return true
+        }
+        let row = records.removeValue(forKey: key)
+        let closure = Closure(date: now, hadOpenCodeClient: key.provider == .opencode &&
+                              (row?.process != nil || row?.fromOpenCodeDesktop == true))
+        closed[key] = closure
         for alias in aliases.keys.filter({ aliases[$0] == key }) {
-            closed[alias] = now
+            closed[alias] = closure
             aliases.removeValue(forKey: alias)
         }
         if closed.count > Self.maximumSessions * 2 {
-            for key in closed.sorted(by: { $0.value < $1.value }).prefix(closed.count - Self.maximumSessions * 2).map(\.key) {
+            for key in closed.sorted(by: { $0.value.date < $1.value.date }).prefix(closed.count - Self.maximumSessions * 2).map(\.key) {
                 closed.removeValue(forKey: key)
             }
         }
-        return changed
+        return row != nil
     }
 
     private mutating func makeRoom() -> Bool {
@@ -294,6 +435,7 @@ struct AgentSessionMonitor {
         guard let candidate else { return false }
         registrationOnly.remove(candidate.key)
         records.removeValue(forKey: candidate.key)
+        if candidate.provider == .opencode { openCodeDocuments.removeValue(forKey: candidate.sessionID) }
         aliases = aliases.filter { $0.value != candidate.key }
         return true
     }

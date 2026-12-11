@@ -11,6 +11,7 @@ import fcntl
 import json
 import os
 import pathlib
+import plistlib
 import socket
 import subprocess
 import sys
@@ -260,6 +261,23 @@ class AgentHookClientTests(unittest.TestCase):
         self.assertGreater(packet["process"]["pid"], 1)
         self.assertEqual(packet["origin"], {"terminal": "Apple_Terminal", "tty": tty, "terminal_session": ""})
 
+    def test_only_the_desktop_apps_own_sidecar_reports_desktop_origin(self):
+        body = {"hook_event_name": "SessionMonitor", "session_id": "ses_local",
+                "status": "working", "source_app": "ai.opencode.desktop"}
+        app = self.fixture_owner("OpenCode.app/Contents/MacOS/OpenCode")
+        sidecar = self.fixture_owner("OpenCode.app/Contents/MacOS/opencode-cli")
+        (pathlib.Path(app).parents[1] / "Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": "ai.opencode.desktop", "CFBundleExecutable": "OpenCode",
+            "CFBundlePackageType": "APPL",
+        }))
+        for owner, expected in [(None, False), (sidecar, False), (app, True)]:
+            with self.subTest(owner=owner):
+                terminal = (self.fixture_terminal(), owner) if owner else None
+                _, packet = self.exchange("opencode", body, {}, terminal=terminal)
+                self.assertEqual(packet["event"].get("source_app"), body["source_app"] if expected else None)
+                self.assertNotIn("process", packet)
+                self.endpoint.unlink()
+
     def test_lifecycle_payload_is_minimal_and_keeps_subagent_scope(self):
         events = ["SessionStart", "Interrupt", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure",
                   "Stop", "SubagentStop", "StopFailure", "SessionEnd"]
@@ -330,6 +348,9 @@ if __name__ == "__main__":
             body["process_id"] = os.getpid()
             raise SystemExit(subprocess.run(args, input=json.dumps(body).encode(), start_new_session=True).returncode)
         if os.path.isabs(mode):
+            if pathlib.Path(mode).name == "OpenCode":
+                sidecar = str(pathlib.Path(mode).with_name("opencode-cli"))
+                os.execv(mode, [mode, "attached", sidecar, "attached", *args])
             attachment = "attached" if pathlib.Path(mode).name == "opencode" else "detached"
             os.execv(mode, [mode, attachment, *args])
         os.execv(args[0], args)

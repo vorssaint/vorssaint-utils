@@ -45,9 +45,26 @@ export function runHelper(configuration, event, signal) {
   });
 }
 
-function relay(configuration, version, invoke = runHelper) {
+// The v1 Desktop launches this bundled server with its client marker. This
+// identifies the host only. The native helper checks its actual ancestry, and
+// opening a Desktop conversation still requires a matching native session ID.
+export function serverSource(runtime = process) {
+  if (runtime.platform !== "darwin" || runtime.env.OPENCODE_CLIENT !== "desktop"
+      || !runtime.execPath.endsWith(".app/Contents/MacOS/opencode-cli")) return {};
+  // The installed Desktop starts "opencode-cli --print-logs --log-level WARN
+  // serve ...". A nested CLI can inherit the marker. Check the command before
+  // any positionals, and never serialize arguments, credentials or endpoints.
+  let i = 2;
+  while (runtime.argv[i] === "--print-logs" || runtime.argv[i] === "--log-level") {
+    i += runtime.argv[i] === "--log-level" ? 2 : 1;
+  }
+  return runtime.argv[i] === "serve" ? { source_app: "ai.opencode.desktop" } : {};
+}
+
+function relay(configuration, source, invoke = runHelper) {
   const pending = new Map();
   const sessions = new Map();
+  const interrupted = new Set();
   const updates = new Map();
   const maxSessions = 256;
   const maxQueuedPerSession = 16;
@@ -73,13 +90,13 @@ function relay(configuration, version, invoke = runHelper) {
     // Reserve delivery for sessions already observed, even if they all close
     // while the helper is busy. Unknown IDs cannot flood their pending queues.
     if (!prior && !updates.has(sessionID) && updates.size >= maxSessions) return;
+    // Both native idle events and TUI heartbeats can follow session.error.
+    // "opened" keeps the chat visible without completing the failed turn.
+    const activity = interrupted.has(sessionID) && status !== "ended" ? "opened" : status ?? prior?.status ?? "opened";
     const update = { hook_event_name: "SessionMonitor", session_id: sessionID,
-      status: status ?? prior?.status ?? "opened", cwd: bounded(directory, 4096) ?? prior?.cwd ?? "",
-      title: bounded(title, 256) ?? prior?.title, detail: "" };
-    // Only the V2 TUI process proves this client is still open. A V1 server
-    // can serve disconnected/remote clients, so do not advertise its PID.
-    if (version === 2) update.process_id = process.pid;
-    if (status === "ended") { sessions.delete(sessionID); pending.delete(sessionID); }
+      status: activity, cwd: bounded(directory, 4096) ?? prior?.cwd ?? "",
+      title: bounded(title, 256) ?? prior?.title, detail: "", ...source };
+    if (status === "ended") { sessions.delete(sessionID); pending.delete(sessionID); interrupted.delete(sessionID); }
     else {
       if (!prior && sessions.size >= maxSessions) return;
       sessions.set(sessionID, update);
@@ -98,6 +115,24 @@ function relay(configuration, version, invoke = runHelper) {
     // open sessions. Children enter the list only after their own live event.
     if (current.has(primaryID) && !sessions.has(primaryID)) monitor(primaryID, "opened", directory);
   }
+  function snapshot(id, directory, status, permissions, questions) {
+    if (!sessions.has(id) || disposed) return;
+    const requests = new Set();
+    for (const list of [permissions, questions]) {
+      for (const item of list) {
+        if (requests.size >= 32) break;
+        if (bounded(item.id, 256)) requests.add(item.id);
+      }
+    }
+    if (requests.size) pending.set(id, requests);
+    else pending.delete(id);
+    // The TUI keeps explicit idle events. A missing status is also possible
+    // during the initial, partially loaded state. Do not invent a completion.
+    if (requests.size) monitor(id, "waiting", directory);
+    else if (["busy", "retry"].includes(status?.type)) monitor(id, "working", directory);
+    else if (status?.type === "idle") monitor(id, "idle", directory);
+    else if (sessions.get(id)?.status === "opened") monitor(id, "opened", directory);
+  }
   function event(type, properties, directory) {
     if (disposed || typeof properties?.sessionID !== "string") return;
     const sessionID = properties.sessionID;
@@ -115,17 +150,21 @@ function relay(configuration, version, invoke = runHelper) {
       const requests = pending.get(sessionID);
       if (!requests?.delete(properties.requestID ?? properties.formID ?? properties.id)) return;
       if (!requests.size) { pending.delete(sessionID); monitor(sessionID, "working", directory); }
-    } else if (type === "session.deleted" || type === "session.cancelled") {
+    } else if (type === "session.error" || type === "session.cancelled") {
       pending.delete(sessionID);
-      monitor(sessionID, type === "session.deleted" ? "ended" : "opened", directory);
+      monitor(sessionID, "opened", directory);
+      if (sessions.has(sessionID)) interrupted.add(sessionID);
+    } else if (type === "session.deleted") {
+      monitor(sessionID, "ended", directory);
     } else if (type === "session.idle" || (type === "session.status" && properties.status?.type === "idle")) {
       pending.delete(sessionID);
       monitor(sessionID, "idle", directory);
     } else if (type === "session.status" && ["busy", "retry"].includes(properties.status?.type)) {
+      if (interrupted.delete(sessionID)) pending.delete(sessionID);
       monitor(sessionID, pending.has(sessionID) ? "waiting" : "working", directory);
     }
   }
-  return { event, monitor, reconcile, heartbeat() {
+  return { event, monitor, reconcile, snapshot, heartbeat() {
     for (const [id, value] of sessions) monitor(id, value.status, value.cwd, value.title);
   }, dispose() {
     if (disposed) return;
@@ -135,25 +174,66 @@ function relay(configuration, version, invoke = runHelper) {
   } };
 }
 
-export async function setupV1(context, configuration, invoke) {
-  const bridge = relay(configuration, 1, invoke);
+function v1Properties(event) {
+  const properties = event.properties;
+  if (["session.deleted", "session.created", "session.updated"].includes(event.type)) {
+    return { sessionID: properties?.info?.id ?? properties?.sessionID, title: properties?.info?.title };
+  }
+  return properties;
+}
+
+export async function setupV1(context, configuration, invoke, runtime = process) {
+  const bridge = relay(configuration, serverSource(runtime), invoke);
   return {
     async event({ event }) {
       if (event.type === "server.instance.disposed") { bridge.dispose(); return; }
-      const properties = event.properties;
-      if (["session.deleted", "session.created", "session.updated"].includes(event.type)) {
-        const sessionID = properties?.info?.id ?? properties?.sessionID;
-        if (typeof sessionID === "string") bridge.event(event.type, { ...properties, sessionID }, context.directory);
-        return;
-      }
-      bridge.event(event.type, properties, context.directory);
+      bridge.event(event.type, v1Properties(event), context.directory);
     },
     dispose: () => bridge.dispose(),
   };
 }
 
+// v1.3.x exposes route.current and named bus subscriptions in the interactive
+// TUI, including a TUI attached to a remote server. Never read prompt content.
+export async function setupV1TUI(api, configuration, invoke, timers = globalThis) {
+  const bridge = relay(configuration, { process_id: process.pid }, invoke);
+  let visible;
+  let sampled = false;
+  function reconcile({ heartbeat = false, sample = true } = {}) {
+    const route = api.route.current;
+    const id = route.name === "session" ? route.params?.sessionID : undefined;
+    const cwd = api.state.path.directory;
+    if (id !== visible) {
+      visible = id;
+      sampled = false;
+      bridge.reconcile(id ? [id] : [], cwd, id);
+    }
+    if (sample && id && api.state.ready && (!sampled || heartbeat)) {
+      const session = api.state.session;
+      bridge.snapshot(id, cwd, session.status(id), session.permission(id), session.question(id));
+      sampled = true;
+    }
+    return cwd;
+  }
+  reconcile();
+  const subscriptions = ["session.created", "session.updated", "session.deleted", "session.error", "session.idle", "session.status",
+    "permission.asked", "permission.replied", "question.asked", "question.replied", "question.rejected"]
+    .map(type => api.event.on(type, event => {
+      // On bootstrap the cached status can already be idle when this queued
+      // error arrives. Record the failure before sampling that status.
+      const cwd = reconcile({ sample: type !== "session.error" });
+      const properties = v1Properties(event);
+      if (visible && properties?.sessionID === visible) bridge.event(type, properties, cwd);
+    }));
+  // v1 has no route-change callback. A route switch may be entirely local.
+  let ticks = 0;
+  const timer = timers.setInterval(() => reconcile({ heartbeat: ++ticks % 15 === 0 }), 1_000);
+  timer.unref?.();
+  api.lifecycle.onDispose(() => { timers.clearInterval(timer); for (const stop of subscriptions) stop(); bridge.dispose(); });
+}
+
 export function setupV2(context, configuration, invoke) {
-  const bridge = relay(configuration, 2, invoke);
+  const bridge = relay(configuration, { process_id: process.pid }, invoke);
   const reconcile = () => {
     const route = context.ui.router.current();
     const ids = route?.sessionID ? [route.sessionID, ...context.data.session.family(route.sessionID)] : [];
@@ -175,10 +255,6 @@ export function setupV2(context, configuration, invoke) {
     // not every session served by a possibly shared or remote OpenCode server.
     const { route, family } = reconcile();
     if (properties?.sessionID !== route?.sessionID && !family.includes(properties?.sessionID)) {
-      if (["permission.replied", "form.replied", "form.cancelled", "session.deleted"].includes(event.type)
-          && typeof properties?.sessionID === "string") {
-        bridge.event(event.type, properties, location?.directory ?? "", location);
-      }
       return;
     }
     bridge.event(event.type, properties, location?.directory ?? "", location);

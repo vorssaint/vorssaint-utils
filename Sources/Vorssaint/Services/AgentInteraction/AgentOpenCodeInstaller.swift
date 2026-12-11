@@ -4,8 +4,8 @@
 import Darwin
 import Foundation
 
-/// Adds only variant-owned plugin files. Existing OpenCode configuration,
-/// plugins, authentication and sessions are neither rewritten nor imported.
+/// Registers the v1 TUI plugin alongside any existing entries. Server and v2
+/// TUI plugins are discovered automatically from variant-owned files.
 struct AgentOpenCodeInstaller: AgentInteractionInstalling {
     let home: URL
     let helper: URL
@@ -19,6 +19,8 @@ struct AgentOpenCodeInstaller: AgentInteractionInstalling {
     var installedModule: URL { directory.appendingPathComponent("opencode-vorssaint-\(variant).mjs") }
     var legacyPlugin: URL { plugins.appendingPathComponent("vorssaint-\(variant).js") }
     private var marker: String { "// Vorssaint managed OpenCode integration: \(variant)\n" }
+    private var tuiSettings: URL { configurationDirectory.appendingPathComponent("tui.jsonc") }
+    private var tuiEntry: String { "./plugins/vorssaint-\(variant)/tui-v1.js" }
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser,
          helper: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/vorssaint-agent-hook"),
@@ -33,7 +35,10 @@ struct AgentOpenCodeInstaller: AgentInteractionInstalling {
     var isInstalled: Bool {
         guard (try? checkFolders(create: false)) != nil,
               FileManager.default.isExecutableFile(atPath: installedHelper.path),
-              (try? Data(contentsOf: installedModule)) != nil,
+              let shipped = try? Data(contentsOf: plugin),
+              (try? Data(contentsOf: installedModule)) == Data(marker.utf8) + shipped,
+              let settings = try? AgentProviderInstallation.read(tuiSettings),
+              (try? OpenCodeTUISettings(settings).contains(tuiEntry)) == true,
               let files = try? entrypoints() else { return false }
         return files.allSatisfy { url, data in (try? Data(contentsOf: url)) == data }
     }
@@ -49,15 +54,30 @@ struct AgentOpenCodeInstaller: AgentInteractionInstalling {
         for (url, _) in files { try checkOwnedFile(url) }
         try checkRegularFile(installedHelper)
         try checkOwnedFile(installedModule)
+        let previous = try AgentProviderInstallation.read(tuiSettings)
+        let registration = try OpenCodeTUISettings(previous).changing(tuiEntry, install: true)
         try write(try Data(contentsOf: helper), to: installedHelper, mode: 0o700)
         try write(Data(marker.utf8) + module, to: installedModule)
         for (url, data) in files { try write(data, to: url) }
+        if registration != previous, let registration {
+            try AgentProviderInstallation.write(registration, to: tuiSettings, expected: previous)
+        }
     }
 
     func uninstall() throws {
         try checkFolders(create: false)
         let files = try entrypoints()
         for (url, _) in files { try checkOwnedFile(url) }
+        if let previous = try AgentProviderInstallation.read(tuiSettings) {
+            let updated = try OpenCodeTUISettings(previous).changing(tuiEntry, install: false)
+            if updated != previous {
+                if let updated { try AgentProviderInstallation.write(updated, to: tuiSettings, expected: previous) }
+                else {
+                    guard try AgentProviderInstallation.read(tuiSettings) == previous else { throw AgentInteractionError.invalidConfiguration }
+                    try FileManager.default.removeItem(at: tuiSettings)
+                }
+            }
+        }
         for (url, _) in files.reversed() where FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.removeItem(at: url)
         }
@@ -81,11 +101,13 @@ struct AgentOpenCodeInstaller: AgentInteractionInstalling {
         let literal = String(decoding: importPath, as: UTF8.self).dropFirst().dropLast()
         let prefix = marker + "// SPDX-License-Identifier: GPL-3.0-or-later\n"
         let tui = prefix + "import { setupV2 } from \(literal);\nexport default { id: 'vorssaint-\(variant)', setup(context) { return setupV2(context, \(configuration)); } };\n"
+        let v1TUI = prefix + "import { setupV1TUI } from \(literal);\nexport default { id: 'vorssaint-tui-\(variant)', tui(api) { return setupV1TUI(api, \(configuration)); } };\n"
         let server = prefix + "export default { id: 'vorssaint-\(variant)', setup() {} };\n"
         let legacy = prefix + "import { setupV1 } from \(literal);\nexport default { id: 'vorssaint-legacy-\(variant)', setup() {}, server(context) { return setupV1(context, \(configuration)); } };\n"
         // V1 discovers *.js; V2 discovers directories and loads their server
         // and TUI parts. The legacy V2 setup is deliberately inert.
         return [(package.appendingPathComponent("tui.js"), Data(tui.utf8)),
+                (package.appendingPathComponent("tui-v1.js"), Data(v1TUI.utf8)),
                 (package.appendingPathComponent("index.js"), Data(server.utf8)),
                 (legacyPlugin, Data(legacy.utf8))]
     }
@@ -128,5 +150,96 @@ struct AgentOpenCodeInstaller: AgentInteractionInstalling {
         defer { try? FileManager.default.removeItem(at: staged) }
         guard FileManager.default.createFile(atPath: staged.path, contents: data, attributes: [.posixPermissions: mode]),
               rename(staged.path, url.path) == 0 else { throw AgentInteractionError.unsafePath }
+    }
+}
+
+// OpenCode v1 merges tui.jsonc and tui.json. Change only the plugin reference
+// within tui.jsonc so comments, formatting, other settings and tui.json survive.
+private struct OpenCodeTUISettings {
+    private static let empty = Data("// Created by Vorssaint for OpenCode TUI plugins.\n{\"plugin\":[]}\n".utf8)
+    private static let insertedProperty = "/* Vorssaint OpenCode TUI */\"plugin\":["
+    private let data: Data
+    private let object: [String: Any]
+    private let entries: [Any]
+
+    init(_ data: Data?) throws {
+        self.data = data ?? Self.empty
+        guard let config = (try? JSONSerialization.jsonObject(with: self.data, options: .json5Allowed)) as? [String: Any],
+              config["plugin"] == nil || config["plugin"] is [Any] else { throw AgentInteractionError.invalidConfiguration }
+        object = config
+        entries = config["plugin"] as? [Any] ?? []
+    }
+
+    func contains(_ entry: String) -> Bool { entries.contains { ($0 as? String) == entry } }
+
+    func changing(_ entry: String, install: Bool) throws -> Data? {
+        guard contains(entry) != install else { return data }
+        guard let source = String(data: data, encoding: .utf8) else { throw AgentInteractionError.invalidConfiguration }
+        // Skip whitespace/comments, and keep quoted strings (including escapes)
+        // as single tokens. All offsets are UTF-16 offsets into the original.
+        let tokenPattern = #""(?:\\.|[^"\\])*"|//[^\r\n]*|/\*[\s\S]*?\*/|[^\s]"#
+        let text = source as NSString
+        let regex = try NSRegularExpression(pattern: tokenPattern)
+        let tokens = regex.matches(in: source, range: NSRange(location: 0, length: text.length)).map(\.range)
+            .filter { !text.substring(with: $0).hasPrefix("/") }
+        func token(_ index: Int) -> String { text.substring(with: tokens[index]) }
+        func string(_ index: Int) -> String? {
+            guard token(index).hasPrefix("\"") else { return nil }
+            return try? JSONDecoder().decode(String.self, from: Data(token(index).utf8))
+        }
+        let literal = String(decoding: try JSONSerialization.data(withJSONObject: entry, options: [.fragmentsAllowed, .withoutEscapingSlashes]), as: UTF8.self)
+        guard tokens.count >= 2, token(0) == "{" else { throw AgentInteractionError.invalidConfiguration }
+        var depth = 0, array: Int?, arrayEnded = false, matches: [Int] = []
+        for i in tokens.indices {
+            let item = token(i)
+            if depth == 1, i + 2 < tokens.count, item.hasPrefix("\""), token(i + 1) == ":", token(i + 2) == "[",
+               string(i) == "plugin" {
+                guard array == nil else { throw AgentInteractionError.invalidConfiguration }
+                array = i + 2
+            }
+            if let array, !arrayEnded, i > array, depth == 2 {
+                if item == "]" { arrayEnded = true }
+                else if string(i) == entry { matches.append(i) }
+            }
+            if item == "[" || item == "{" { depth += 1 }
+            if item == "]" || item == "}" { depth -= 1 }
+        }
+        let edited = NSMutableString(string: source)
+        if install, let array {
+            let separator = token(array + 1) == "]" ? "" : ","
+            edited.insert(literal + separator, at: NSMaxRange(tokens[array]))
+        } else if install {
+            let separator = token(1) == "}" ? "" : ","
+            edited.insert(Self.insertedProperty + literal + "]" + separator, at: NSMaxRange(tokens[0]))
+        } else {
+            // Remove punctuation separately to preserve intervening comments.
+            var remove = Set<Int>()
+            for i in matches {
+                remove.insert(i)
+                if token(i + 1) == "," { remove.insert(i + 1) }
+                else if token(i - 1) == "," { remove.insert(i - 1) }
+            }
+            for i in remove.sorted(by: >) { edited.deleteCharacters(in: tokens[i]) }
+        }
+        // If we introduced the entire property, restore the original settings
+        // after removing the last variant. Keep any user changes to the property.
+        var removedProperty = false
+        if !install {
+            let start = NSMaxRange(tokens[0])
+            let suffix = edited.substring(from: start)
+            let emptyProperty = Self.insertedProperty + "]"
+            if suffix.hasPrefix(emptyProperty) {
+                let count = (emptyProperty as NSString).length + (suffix.hasPrefix(emptyProperty + ",") ? 1 : 0)
+                edited.deleteCharacters(in: NSRange(location: start, length: count))
+                removedProperty = true
+            }
+        }
+        let result = Data((edited as String).utf8)
+        var expected = object
+        expected["plugin"] = install ? [entry] + entries : entries.filter { ($0 as? String) != entry }
+        if removedProperty { expected.removeValue(forKey: "plugin") }
+        guard let actual = (try? JSONSerialization.jsonObject(with: result, options: .json5Allowed)) as? NSDictionary,
+              actual.isEqual(to: expected) else { throw AgentInteractionError.invalidConfiguration }
+        return !install && result == Self.empty ? nil : result
     }
 }

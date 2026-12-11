@@ -50,6 +50,7 @@ struct AgentSessionUpdate {
     var process: AgentSessionProcessIdentity? = nil
     var aliases: [String] = []
     var startedAt: Date? = nil
+    var fromOpenCodeDesktop = false
 
     var key: AgentSessionKey { AgentSessionKey(provider: provider, sessionID: sessionID) }
 }
@@ -73,10 +74,18 @@ struct AgentSessionSnapshot: Equatable, Identifiable {
     var lastConfirmedPhase: AgentSessionStatus = .unknown
     /// While the usage reader is the sole source, identifies its most recent turn.
     var logTurnStart: Date? = nil
+    var fromOpenCodeDesktop = false
 
     var id: AgentSessionKey { key }
     var provider: AgentProvider { key.provider }
     var sessionID: String { key.sessionID }
+    var sourceLabel: String {
+        guard provider == .opencode else { return provider.displayName }
+        if process != nil, origin.canFocus {
+            return origin.terminal == "Apple_Terminal" ? "OpenCode · Terminal" : "OpenCode · iTerm2"
+        }
+        return fromOpenCodeDesktop ? "OpenCode Desktop" : provider.displayName
+    }
     var displayTitle: String {
         if !title.isEmpty { return title }
         return project.isEmpty ? provider.displayName : project

@@ -36,7 +36,7 @@ struct AgentInteractionSettings: View {
                 if !interaction.installedProviders.isEmpty {
                     Menu(text.uninstall) {
                         ForEach(AgentProvider.allCases.filter { interaction.installedProviders.contains($0) }) { provider in
-                            Button(provider.sessionCLIName) { try? interaction.uninstall(provider) }
+                            Button(provider.integrationName) { try? interaction.uninstall(provider) }
                         }
                     }
                 }
@@ -78,9 +78,8 @@ struct AgentInteractionSettings: View {
         let installed = interaction.installedProviders.contains(provider)
         let isClaude = provider == .claude
         let needsAccess = isClaude && claudeDesktop && !permissions.accessibility
-        let subtitle = (isClaude ? capabilities.claudeDesktopChat : capabilities.codexDesktop) + " · " + provider.sessionCLIName
         return AgentSessionIntegrationRow(provider: provider, selected: selectedProviders.contains(provider),
-                                         subtitle: subtitle, settingsLabel: capabilities.manageIntegration,
+                                         subtitle: capabilities.sessionClients(for: provider), settingsLabel: capabilities.manageIntegration,
                                          showsDetails: Binding(get: { detailedProvider == provider },
                                                                set: { detailedProvider = $0 ? provider : nil })) {
             if interaction.configurationFailures.contains(provider) {
@@ -93,18 +92,24 @@ struct AgentInteractionSettings: View {
             if needsAccess { PermissionRow(kind: .accessibility) }
             if provider == .codex && installed { note(capabilities.codexSupport) }
         } details: {
-            if isClaude {
+            switch provider {
+            case .claude:
                 note(capabilities.desktopHint)
                 if claudeDesktop && !needsAccess { PermissionRow(kind: .accessibility) }
                 note(text.defaultProfileHint)
-            } else {
+            case .codex:
                 note(capabilities.codexDesktopHint)
                 if sharedCodexSessions {
                     Toggle(capabilities.sharedCodexSessions, isOn: $sharedCodexSessions)
                     note(capabilities.sharedCodexSessionsHint)
                 }
+            case .opencode:
+                note(capabilities.openCodeHint)
+                PermissionRow(kind: .accessibility)
+            case .copilot, .cursor:
+                EmptyView()
             }
-            Label(provider.sessionCLIName + " · " + (installed ? text.installed : text.notInstalled),
+            Label(provider.integrationName + " · " + (installed ? text.installed : text.notInstalled),
                   systemImage: installed ? "checkmark.circle" : "circle")
                 .font(.caption).foregroundStyle(.secondary)
             if installed {
@@ -140,7 +145,7 @@ struct AgentInteractionSettings: View {
 }
 
 private extension AgentProvider {
-    var sessionCLIName: String {
+    var integrationName: String {
         switch self {
         case .claude: return "Claude Code"
         case .codex: return "Codex CLI"

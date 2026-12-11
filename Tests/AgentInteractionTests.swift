@@ -123,8 +123,20 @@ enum AgentInteractionTests {
                 try other.configureSessions(using: codex, in: defaults)
             }
             suite.expect(!codex.isInstalled && !claude.isInstalled
-                         && Set(AgentProvider.allCases.filter(\.supportsSessionSetup)) == [.claude, .codex],
+                         && Set(AgentProvider.allCases.filter(\.supportsSessionSetup)) == [.claude, .codex, .opencode],
                          "unsupported providers leave desktop and CLI setup alone")
+
+            let plugin = home.appendingPathComponent("fixture-plugin.mjs")
+            try Data("// fixture".utf8).write(to: plugin)
+            let openCode = AgentOpenCodeInstaller(home: home, helper: helper, plugin: plugin)
+            try AgentProvider.opencode.configureSessions(using: openCode, in: defaults)
+            let installed = try FileManager.default.attributesOfItem(atPath: openCode.legacyPlugin.path)[.systemFileNumber] as? NSNumber
+            try AgentProvider.opencode.configureSessions(using: openCode, in: defaults)
+            let configured = try FileManager.default.attributesOfItem(atPath: openCode.legacyPlugin.path)[.systemFileNumber] as? NSNumber
+            suite.expect(installed != nil && installed == configured && openCode.isInstalled && !codex.isInstalled && !claude.isInstalled
+                         && !defaults.bool(forKey: DefaultsKey.notchAgentsClaudeDesktop)
+                         && !defaults.bool(forKey: DefaultsKey.notchAgentSharedCodexSessions),
+                         "OpenCode setup installs its plugin once without changing Claude or Codex setup")
 
             try AgentProvider.codex.configureSessions(using: codex, in: defaults)
             suite.expect(codex.isInstalled && !claude.isInstalled

@@ -79,6 +79,27 @@ private func controllingTTY(_ info: proc_bsdinfo) -> String? {
     return "/dev/" + name
 }
 
+/// A v1 server can be started by a shell as well as by the Desktop client.
+/// Only the bundled sidecar launched by its own app establishes Desktop provenance.
+private func isOpenCodeDesktopSidecar() -> Bool {
+    func executable(_ pid: pid_t) -> URL? {
+        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        return URL(fileURLWithPath: String(cString: buffer))
+    }
+    let pid = getppid()
+    var info = proc_bsdinfo()
+    guard let sidecar = executable(pid), sidecar.lastPathComponent == "opencode-cli",
+          proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size)) == MemoryLayout<proc_bsdinfo>.size,
+          info.pbi_uid == getuid(), let parent = executable(Int32(clamping: info.pbi_ppid)) else { return false }
+    let directory = sidecar.deletingLastPathComponent()
+    let contents = directory.deletingLastPathComponent()
+    guard directory.lastPathComponent == "MacOS", contents.lastPathComponent == "Contents",
+          let app = Bundle(url: contents.deletingLastPathComponent()),
+          app.bundleIdentifier == "ai.opencode.desktop", let appExecutable = app.executableURL else { return false }
+    return parent.standardizedFileURL == appExecutable.standardizedFileURL
+}
+
 private func terminalOrigin(provider: String, process: proc_bsdinfo?) -> [String: String] {
     var hook = proc_bsdinfo()
     let size = Int32(MemoryLayout<proc_bsdinfo>.size)
@@ -115,11 +136,14 @@ private func exchange() -> Data? {
     guard var event = (try? JSONSerialization.jsonObject(with: input)) as? [String: Any] else { return nil }
     if let name = options.event { event["hook_event_name"] = name }
     let process = sessionProcess(event, provider: options.provider)
+    let desktop = options.provider == "opencode" && event["hook_event_name"] as? String == "SessionMonitor"
+        && event["process_id"] == nil && event["source_app"] as? String == "ai.opencode.desktop" && isOpenCodeDesktopSidecar()
     // Some installed plugins still send their original interaction payload.
     // Only session metadata crosses the socket, even with those older callers.
     if let id = (event["properties"] as? [String: Any])?["sessionID"] { event["session_id"] = id }
     event = event.filter { ["hook_event_name", "type", "session_id", "conversation_id", "agent_id", "cwd",
                             "workspace_roots", "tool_name", "notification_type", "title", "detail", "status"].contains($0.key) }
+    if desktop { event["source_app"] = "ai.opencode.desktop" }
     var packet: [String: Any] = ["version": 1, "provider": options.provider, "event": event,
                                  "origin": terminalOrigin(provider: options.provider, process: process)]
     if let process {

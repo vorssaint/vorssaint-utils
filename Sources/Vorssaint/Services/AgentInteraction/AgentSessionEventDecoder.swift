@@ -76,6 +76,7 @@ enum AgentSessionEventDecoder {
         var update = AgentSessionUpdate(provider: provider, sessionID: session, state: state,
             title: text(input["title"], 256), project: cwd.flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0).lastPathComponent },
             detail: generic ? text(input["detail"], 256) : text(input["tool_name"], 256), origin: origin)
+        update.fromOpenCodeDesktop = provider == .opencode && input["source_app"] as? String == OpenCodeDesktopJump.bundleID
         if let pid = process?["pid"] as? Int, pid > 0, pid <= Int(Int32.max),
            let started = process?["started_at"] as? Double, started.isFinite, started > 0 {
             update.process = AgentSessionProcessIdentity(pid: Int32(pid), startedAt: started)

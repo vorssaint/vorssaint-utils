@@ -19,6 +19,9 @@ enum AgentInteractionRoutingTests {
         desktopCode(suite)
         codeMetadata(suite)
         sharedCodexSession(suite)
+        openCodeDesktop(suite)
+        openCodeSourceOrdering(suite)
+        OpenCodeDesktopDocumentTests.run(suite)
         let service = Service()
         var chat = ClaudeDesktopSession(url: URL(string: "https://claude.ai/chat/ffffffff-1111-2222-3333-123456789abc")!, title: "Example")!
         let key = AgentSessionKey(provider: .claude, sessionID: chat.id)
@@ -68,6 +71,106 @@ enum AgentInteractionRoutingTests {
         service.sharedCodexThreads.remove(id)
         suite.expect(service.canFocusSession(session, codexInstalled: true),
                      "a desktop conversation remains openable without a shared server")
+    }
+
+    private static func openCodeDesktop(_ suite: TestSuite) {
+        let service = Service()
+        let id = "ses_123ABCdef"
+        let empty = AgentPromptOrigin(terminal: "", tty: "", terminalSession: "")
+        let origin = AgentPromptOrigin(terminal: "Apple_Terminal", tty: "/dev/ttys012", terminalSession: "")
+        let client = AgentSessionProcessIdentity(pid: 70, startedAt: 900)
+        let native: [String: Any] = ["hook_event_name": "SessionMonitor", "session_id": id, "status": "completed",
+                                     "source_app": "ai.opencode.desktop"]
+        guard let desktop = AgentSessionEventDecoder.decode(native, provider: .opencode, origin: empty) else {
+            suite.expect(false, "Desktop event must decode"); return
+        }
+        func row() -> AgentSessionSnapshot { service.monitor.session(provider: .opencode, sessionID: id)! }
+        service.updateSession(.init(provider: .opencode, sessionID: id, state: .completed))
+        suite.expect(!service.canFocusSession(row(), codexInstalled: true), "a headless OpenCode server cannot select a desktop app")
+        service.updateSession(desktop)
+        suite.expect(row().sourceLabel == "OpenCode Desktop" && row().fromOpenCodeDesktop && service.canFocusSession(row(), codexInstalled: false),
+                     "the Desktop sidecar supplies its own focus destination")
+        service.updateSession(.init(provider: .opencode, sessionID: id, state: .working, origin: origin, process: client))
+        service.updateSession(desktop)
+        suite.expect(row().sourceLabel == "OpenCode · Terminal" && row().fromOpenCodeDesktop && row().origin == origin && row().process == client,
+                     "a Desktop event does not replace an attached TUI pane")
+        service.updateSession(.init(provider: .opencode, sessionID: id, state: .ended, origin: origin,
+                                    process: .init(pid: 70, startedAt: 600)))
+        suite.expect(row().process == client, "a late end from another process cannot detach the current TUI")
+        service.updateSession(.init(provider: .opencode, sessionID: id, state: .ended, origin: origin, process: client))
+        suite.expect(row().process == nil && !row().canFocus && service.canFocusSession(row(), codexInstalled: false),
+                     "leaving the attached TUI preserves the Desktop chat")
+        service.updateSession(.init(provider: .opencode, sessionID: id, state: .working, origin: origin, process: client))
+        // The two clients can disconnect in either order.
+        service.updateSession(.init(provider: .opencode, sessionID: id, state: .ended, fromOpenCodeDesktop: true))
+        suite.expect(!row().fromOpenCodeDesktop && row().origin == origin && row().process == client,
+                     "Desktop disposal preserves the attached TUI")
+        service.updateSession(desktop)
+        service.monitor.prune { _ in .ended }
+        suite.expect(row().process == nil && row().fromOpenCodeDesktop,
+                     "an exited terminal cannot remove a chat also observed on Desktop")
+        suite.expect(AgentSessionEventDecoder.decode(native, provider: .claude, origin: empty)?.fromOpenCodeDesktop == false,
+                     "a Desktop marker cannot route a different provider")
+        let path = "/L3Byb2plY3Q/session/" + id
+        suite.expect(OpenCodeDesktopJump.sessionID(URL(string: "tauri://localhost" + path)) == id,
+                     "Desktop uses the native ID from its own session route")
+        let bad = ["https://example.test" + path, "tauri://other" + path, "tauri://user@localhost" + path,
+                   "tauri://localhost" + path + "/child", "opencode://open-project?directory=" + path,
+                   "tauri://localhost" + path.replacingOccurrences(of: "ses_", with: "msg_"),
+                   "tauri://localhost" + path.replacingOccurrences(of: "ses_", with: "ses_%2f")]
+        suite.expect(bad.allSatisfy { OpenCodeDesktopJump.sessionID(URL(string: $0)) == nil },
+                     "external origins, different page types, and ambiguous or escaped paths cannot select a chat")
+        suite.expect(OpenCodeDesktopJump.uniqueTarget(documents: ["open"], links: ["listed"]) == "open" &&
+                     OpenCodeDesktopJump.uniqueTarget(documents: [], links: ["listed"]) == "listed" &&
+                     OpenCodeDesktopJump.uniqueTarget(documents: ["one", "two"], links: ["listed"]) == nil &&
+                     OpenCodeDesktopJump.uniqueTarget(documents: [], links: ["one", "two"]) == nil,
+                     "a displayed chat has priority and ambiguous windows or navigation links are never chosen")
+    }
+
+    private static func openCodeSourceOrdering(_ suite: TestSuite) {
+        var monitor = AgentSessionMonitor()
+        let id = "ses_123ABCdef"
+        let key = AgentSessionKey(provider: .opencode, sessionID: id)
+        let client = AgentSessionProcessIdentity(pid: 70, startedAt: 900)
+        let start = Date(timeIntervalSince1970: 1_000)
+        func send(_ state: AgentSessionActivity, at seconds: TimeInterval, tui: Bool = false,
+                  desktop: Bool = false, title: String? = nil) {
+            monitor.apply(.init(provider: .opencode, sessionID: id, state: state, title: title,
+                                process: tui ? client : nil, fromOpenCodeDesktop: desktop), now: start.addingTimeInterval(seconds))
+        }
+        func row() -> AgentSessionSnapshot? { monitor.session(provider: .opencode, sessionID: id) }
+        send(.working, at: 0, tui: true)
+        send(.idle, at: 1, tui: true)
+        let completed = row()
+        monitor.acknowledge(key)
+        send(.working, at: 2, desktop: true, title: "Native title")
+        send(.working, at: 3)
+        send(.waiting, at: 4)
+        send(.idle, at: 5)
+        suite.expect(completed?.attentionDate == start.addingTimeInterval(1) &&
+                     row()?.phase == .completed && row()?.attentionDate == nil && row()?.updatedAt == completed?.updatedAt &&
+                     row()?.title == "Native title" && row()?.fromOpenCodeDesktop == true,
+                     "late Desktop and server phases cannot replay an acknowledged TUI completion or reorder its row")
+        send(.ended, at: 6, tui: true)
+        send(.waiting, at: 7, desktop: true)
+        send(.idle, at: 8)
+        suite.expect(row()?.phase == .waiting && row()?.attentionDate == start.addingTimeInterval(7),
+                     "Desktop takes over after the TUI leaves and a bare server cannot clear its question")
+        send(.ended, at: 9, desktop: true)
+        send(.ended, at: 10, desktop: true)
+        send(.opened, at: 11)
+        send(.waiting, at: 12)
+        suite.expect(row() == nil, "in-flight anonymous events cannot resurrect a just-closed Desktop session")
+        send(.working, at: 13, tui: true)
+        suite.expect(row()?.phase == .working, "an identified client can reopen immediately")
+        send(.ended, at: 14, tui: true)
+        send(.ended, at: 15)
+        send(.idle, at: 16)
+        suite.expect(row() == nil, "TUI detachment also suppresses a late anonymous idle or disposal")
+        send(.working, at: 15 + AgentSessionMonitor.openCodeServerGrace)
+        send(.idle, at: 16 + AgentSessionMonitor.openCodeServerGrace)
+        suite.expect(row()?.phase == .completed && row()?.needsAttention == true,
+                     "standalone servers retain lifecycle monitoring after the bounded close interval")
     }
 
     private static func desktopCode(_ suite: TestSuite) {

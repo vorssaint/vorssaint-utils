@@ -86,6 +86,11 @@ struct NotchAgentSessionsView: View {
                         .font(.system(size: 10)).foregroundStyle(.secondary)
                     Button(l10n.s.permissionOpenSettings) { Permissions.shared.openAutomationSettings() }
                         .buttonStyle(.link).font(.system(size: 10))
+                } else if openFailure.result == .accessibilityDenied {
+                    Text(l10n.s.windowMaximizeNeedsAccessibility)
+                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                    Button(l10n.s.permissionOpenSettings) { Permissions.shared.openAccessibilitySettings() }
+                        .buttonStyle(.link).font(.system(size: 10))
                 } else {
                     Text(text.unavailable)
                         .font(.system(size: 10)).foregroundStyle(.secondary)
@@ -108,7 +113,7 @@ struct NotchAgentSessionsView: View {
                 }
             }
             HStack(spacing: 5) {
-                Text(session.provider.displayName)
+                Text(session.sourceLabel)
                 if !session.project.isEmpty, !session.title.isEmpty { Text("· " + session.project).lineLimit(1) }
                 Spacer(minLength: 4)
                 Text(String((session.sessionID.hasPrefix("desktop/") ? String(session.sessionID.suffix(36)) : session.sessionID).prefix(8))).monospaced().lineLimit(1)

@@ -8,7 +8,7 @@ import Foundation
 import os.log
 
 enum AgentSessionOpenResult {
-    case opened, unavailable, automationDenied
+    case opened, unavailable, automationDenied, accessibilityDenied
 }
 
 /// Tracks session lifecycle metadata. Decisions and answers stay in the originating client.
@@ -26,6 +26,8 @@ final class AgentInteractionService: ObservableObject {
     private var noticeTimer: Timer?
     private var claudeCLITimer: DispatchSourceTimer?
     private var claudeCLIGeneration = UUID()
+    private var openCodeTimer: DispatchSourceTimer?
+    private var openCodeGeneration = UUID()
     private var desktopClient: ClaudeDesktopSessions?
     private var desktopGeneration = UUID()
     private var desktopSessions: [String: ClaudeDesktopSession] = [:]
@@ -68,6 +70,7 @@ final class AgentInteractionService: ObservableObject {
         syncCodexLogSubscriptions(enabled: active.contains(.codex))
         syncSessions()
         syncClaudeCLI(enabled: active.contains(.claude))
+        syncOpenCodeDesktop(enabled: active.contains(.opencode) && AgentOpenCodeInstaller().isInstalled)
         syncClaudeDesktop()
         guard server == nil else { syncCodexClient(); return }
         generation += 1
@@ -95,6 +98,7 @@ final class AgentInteractionService: ObservableObject {
     func stop() {
         codexLogSubscriptions.removeAll()
         syncClaudeCLI(enabled: false)
+        syncOpenCodeDesktop(enabled: false)
         stopClaudeDesktop()
         generation += 1
         codexGeneration = UUID()
@@ -130,7 +134,13 @@ final class AgentInteractionService: ObservableObject {
     }
 
     private func updateConfiguration(for provider: AgentProvider, _ update: () throws -> Void) rethrows {
-        defer { refreshHookStatus() }
+        defer {
+            refreshHookStatus()
+            if provider == .opencode {
+                syncOpenCodeDesktop(enabled: enabled && NotchAgentSupport.providers().contains(.opencode)
+                                    && installedProviders.contains(.opencode))
+            }
+        }
         do {
             try update()
             configurationFailures.remove(provider)
@@ -159,6 +169,34 @@ final class AgentInteractionService: ObservableObject {
     func acknowledgeSession(_ key: AgentSessionKey) {
         monitor.acknowledge(key)
         syncSessions()
+    }
+
+    private func syncOpenCodeDesktop(enabled: Bool) {
+        guard enabled else {
+            openCodeGeneration = UUID()
+            openCodeTimer?.cancel(); openCodeTimer = nil
+            monitor.syncOpenCodeDocuments([], metadata: [:], complete: true)
+            syncSessions()
+            return
+        }
+        guard openCodeTimer == nil else { return }
+        let token = UUID()
+        openCodeGeneration = token
+        let queue = DispatchQueue(label: "com.vorssaint.opencode-documents", qos: .utility)
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now(), repeating: .seconds(2), leeway: .milliseconds(300))
+        timer.setEventHandler { [weak self] in
+            let documents = OpenCodeDesktopJump.openedDocuments()
+            var metadata: [String: OpenCodeDesktopSessionMetadata] = [:]
+            for id in documents.ids { metadata[id] = OpenCodeDesktopTurnReader.snapshot(sessionID: id) }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.openCodeGeneration == token, self.enabled else { return }
+                self.monitor.syncOpenCodeDocuments(documents.ids, metadata: metadata, complete: documents.complete)
+                self.syncSessions()
+            }
+        }
+        openCodeTimer = timer
+        timer.resume()
     }
 
     private func syncClaudeCLI(enabled: Bool) {
@@ -295,7 +333,7 @@ final class AgentInteractionService: ObservableObject {
     }
 
     private enum SessionDestination {
-        case claudeDesktop(String), codex, terminal
+        case claudeDesktop(String), codex, terminal, openCodeDesktop
     }
 
     private func destination(for session: AgentSessionSnapshot, codexInstalled: Bool) -> SessionDestination? {
@@ -304,7 +342,10 @@ final class AgentInteractionService: ObservableObject {
             if desktopSessions[session.sessionID] != nil { return .claudeDesktop(session.sessionID) }
         }
         if session.provider == .codex, sharedCodexThreads.contains(session.sessionID) { return .codex }
-        if session.canFocus, session.presence != .stale { return .terminal }
+        if session.canFocus, session.presence != .stale,
+           session.provider != .opencode || session.process?.isValid == true { return .terminal }
+        if session.provider == .opencode, session.fromOpenCodeDesktop,
+           OpenCodeDesktopJump.validID(session.sessionID) { return .openCodeDesktop }
         if session.provider == .codex, codexInstalled,
            CodexInteractionProtocol.desktopURL(threadID: session.sessionID) != nil { return .codex }
         return nil
@@ -320,6 +361,7 @@ final class AgentInteractionService: ObservableObject {
         guard enabled, NotchAgentSupport.providers().contains(key.provider),
               let session = sessions.first(where: { $0.key == key }),
               let target = destination(for: session, codexInstalled: key.provider == .codex && CodexDesktopJump.applicationURL != nil) else {
+            if key.provider == .opencode { OpenCodeDesktopJump.log.info("Session has no current focus destination") }
             completion(.unavailable)
             return
         }
@@ -340,6 +382,19 @@ final class AgentInteractionService: ObservableObject {
             desktopClient.focus(windowID, codeSessionID: session.claudeCodeWindowID == nil ? nil : key.sessionID, completion: didOpen)
         case .codex:
             focusCodex(session, request: request, completion: finish)
+        case .openCodeDesktop:
+            OpenCodeDesktopJump.log.info("Desktop destination selected")
+            guard AXIsProcessTrusted() else {
+                OpenCodeDesktopJump.log.info("Accessibility permission unavailable")
+                finish(.accessibilityDenied)
+                return
+            }
+            OpenCodeDesktopJump.open(key.sessionID, isCurrent: { [weak self] in
+                guard let self, self.enabled, self.generation == current, self.latestFocusRequest == request,
+                      let row = self.sessions.first(where: { $0.key == key }),
+                      case .openCodeDesktop? = self.destination(for: row, codexInstalled: false) else { return false }
+                return true
+            }, completion: didOpen)
         case .terminal:
             focus(terminal: session, request: request, completion: finish)
         }
@@ -470,6 +525,8 @@ final class AgentInteractionService: ObservableObject {
                 if let codex {
                     guard let owner = AgentSessionProcess.codexTerminal(listeningPort: codex.port),
                           owner.process == codex.process, owner.origin == origin else { return false }
+                } else if session.provider == .opencode {
+                    guard let process, AgentSessionProcess.status(process) == .running else { return false }
                 } else if let process, AgentSessionProcess.status(process) == .ended { return false }
                 if session.provider == .claude && origin.verifiedRegistryTTY {
                     guard profile == ClaudeAccountProfile.selected(), ClaudeCLISessions.scan(profile: profile).contains(where: {
@@ -477,10 +534,11 @@ final class AgentInteractionService: ObservableObject {
                     }) else { return false }
                 }
                 return DispatchQueue.main.sync {
-                    self.latestFocusRequest == request && self.generation == current && self.enabled &&
+                    guard let row = self.sessions.first(where: { $0.key == session.key }) else { return false }
+                    return self.latestFocusRequest == request && self.generation == current && self.enabled &&
                         NotchAgentSupport.providers().contains(session.provider) &&
                         (codex == nil || self.codexClient === client) &&
-                        self.sessions.first(where: { $0.key == session.key })?.origin == session.origin
+                        row.origin == session.origin && (session.provider != .opencode || row.process == process)
                 }
             }
             guard destinationIsCurrent() else {
