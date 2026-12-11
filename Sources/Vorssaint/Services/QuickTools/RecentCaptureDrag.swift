@@ -5,12 +5,50 @@ import AppKit
 import Darwin
 import UniformTypeIdentifiers
 
+struct RecentCaptureSelection {
+    private(set) var ids: Set<UUID> = []
+    private var anchor: UUID?
+
+    mutating func toggle(_ id: UUID) {
+        if !ids.insert(id).inserted { ids.remove(id) }
+        anchor = ids.isEmpty ? nil : id
+    }
+
+    mutating func extend(to id: UUID, in historyOrder: [UUID]) {
+        let range = ShelfSelectionSupport.rangeSelectionIDs(allIDs: historyOrder, anchorID: anchor, targetID: id)
+        guard !range.isEmpty else { return }
+        ids.formUnion(range)
+        anchor = id
+    }
+
+    mutating func retain(_ historyIDs: [UUID]) {
+        ids.formIntersection(historyIDs)
+        if ids.isEmpty || anchor.map({ !historyIDs.contains($0) }) == true { anchor = nil }
+    }
+
+    func entriesToDrag(from id: UUID, in entries: [RecentCaptureEntry]) -> [RecentCaptureEntry] {
+        guard entries.contains(where: { $0.id == id }) else { return [] }
+        let draggedIDs: Set<UUID> = ids.contains(id) ? ids : [id]
+        return entries.filter { draggedIDs.contains($0.id) }
+    }
+}
+
 enum RecentCaptureDrag {
     static func screenshot(at source: URL, capturedAt: Date, strings: ScreenshotFeatureStrings,
+                           usedNames: inout Set<String>,
                            clone: (Int32, URL) throws -> Void = cloneFile) -> NSPasteboardWriting? {
         // Open before trying the clone so eviction cannot race the fallback.
         guard let file = try? FileHandle(forReadingFrom: source) else { return nil }
-        let name = ScreenshotSupport.fileName(prefix: strings.fileNamePrefix, date: capturedAt)
+        let originalName = ScreenshotSupport.fileName(prefix: strings.fileNamePrefix, date: capturedAt)
+        let stem = (originalName as NSString).deletingPathExtension
+        var name = originalName
+        var suffix = 2
+        // Several captures may share a timestamp to the second. Give them
+        // distinct names when they are all going to the same destination.
+        while !usedNames.insert(name).inserted {
+            name = "\(stem) \(suffix).png"
+            suffix += 1
+        }
         if let url = try? ScreenshotSupport.temporaryDragFile(name: name, write: {
             try clone(file.fileDescriptor, $0)
         }) {

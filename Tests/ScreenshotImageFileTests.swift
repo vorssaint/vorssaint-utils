@@ -96,9 +96,11 @@ enum ScreenshotImageFileTests {
         let source = folder.appendingPathComponent("cached.png")
         let capturedAt = Date(timeIntervalSince1970: 1)
         let name = ScreenshotSupport.fileName(prefix: ScreenshotFeatureStrings.enUS.fileNamePrefix, date: capturedAt)
+        var usedNames: Set<String> = []
         if try folder.resourceValues(forKeys: [.volumeSupportsFileCloningKey]).volumeSupportsFileCloning == true {
             try png.write(to: source)
-            let writer = RecentCaptureDrag.screenshot(at: source, capturedAt: capturedAt, strings: .enUS)
+            let writer = RecentCaptureDrag.screenshot(at: source, capturedAt: capturedAt, strings: .enUS,
+                                                      usedNames: &usedNames)
             if let url = writer as? URL {
                 defer { try? manager.removeItem(at: url.deletingLastPathComponent()) }
                 try manager.removeItem(at: source)
@@ -111,7 +113,9 @@ enum ScreenshotImageFileTests {
         }
 
         try png.write(to: source)
-        let writer = RecentCaptureDrag.screenshot(at: source, capturedAt: capturedAt, strings: .enUS) { _, _ in
+        usedNames = []
+        let writer = RecentCaptureDrag.screenshot(at: source, capturedAt: capturedAt, strings: .enUS,
+                                                  usedNames: &usedNames) { _, _ in
             try manager.removeItem(at: source)
             throw POSIXError(.EXDEV)
         }
@@ -160,6 +164,14 @@ enum ScreenshotImageFileTests {
         let entriesAfterDelivery = Set(try manager.contentsOfDirectory(atPath: folder.path))
         suite.expect(entriesAfterDelivery == entriesBeforeDelivery,
                      "the file promise removes its staged file after a destination collision")
+
+        try png.write(to: source)
+        let second = RecentCaptureDrag.screenshot(at: source, capturedAt: capturedAt, strings: .enUS,
+                                                   usedNames: &usedNames) { _, _ in throw POSIXError(.EXDEV) }
+        let secondProvider = second as? NSFilePromiseProvider
+        let secondName = secondProvider.flatMap { $0.delegate?.filePromiseProvider($0, fileNameForType: $0.fileType) }
+        suite.expect(secondName == "\((name as NSString).deletingPathExtension) 2.png",
+                     "same-second captures in one drag promise distinct filenames")
     }
 
     private static func checkDrag(_ provider: NSItemProvider?, format: MediaImageFormat, suite: TestSuite) {

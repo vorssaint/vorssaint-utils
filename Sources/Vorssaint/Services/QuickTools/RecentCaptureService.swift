@@ -349,13 +349,13 @@ final class RecentCaptureService: ObservableObject {
         return image
     }
 
-    func dragWriter(for entry: RecentCaptureEntry) -> NSPasteboardWriting? {
+    func dragWriter(for entry: RecentCaptureEntry, usedScreenshotNames: inout Set<String>) -> NSPasteboardWriting? {
         guard let url = existingFileURL(for: entry) else { return nil }
         switch entry.kind {
         case .screenshot:
             return RecentCaptureDrag.screenshot(
                 at: url, capturedAt: entry.createdAt,
-                strings: FeatureStrings.screenshot(L10n.shared.language))
+                strings: FeatureStrings.screenshot(L10n.shared.language), usedNames: &usedScreenshotNames)
         case .recording:
             return url as NSURL
         }
