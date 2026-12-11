@@ -588,6 +588,21 @@ enum FeatureCatalogTests {
                     AppFeature.availabilityDefaults[$0.availabilityKey] as? Bool == $0.installedByDefault
                 },
                "every feature an update already had stays installed and every other one ships uninstalled")
+        // The install policy is decided per row, never by omitting it: a
+        // default would send every new row into an update. Count the rows
+        // against the catalog so a case without a row or a row without a
+        // policy is caught here, not on a user's Mac.
+        let catalogSource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/Core/FeatureCatalog.swift",
+            encoding: .utf8)) ?? ""
+        let metadataRows = catalogSource
+            .components(separatedBy: "private static let metadataTable")
+            .dropFirst().first?
+            .components(separatedBy: "\n    ]").first ?? ""
+        let rowCount = metadataRows.components(separatedBy: "AppFeatureMetadata(").count - 1
+        let policyCount = metadataRows.components(separatedBy: "optIn:").count - 1
+        suite.expect(rowCount == AppFeature.allCases.count && policyCount == rowCount,
+               "every feature has one metadata row and every row states its install policy")
         suite.expect((AppFeature.availabilityDefaults[AppFeature.linearScroll.availabilityKey] as? Bool) == false
                 && (AppFeature.availabilityDefaults[AppFeature.scrollSpeed.availabilityKey] as? Bool) == false
                 && (AppFeature.availabilityDefaults[AppFeature.focusFollowsMouse.availabilityKey] as? Bool) == false
