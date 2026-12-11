@@ -43,7 +43,10 @@ Create documents in Finder, drag files out of the Command Bar and find clipboard
 - Choose Install all during setup to select every feature your Mac supports. You can change individual selections before continuing. Thanks to @xandev641.
 - Look under “Other / System audio” in the volume mixer for sources such as the iOS Simulator. You can mute the group, adjust its volume or choose another output. Thanks to @KushagraIndurkhya and @btopn.
 - Add a description to a clipboard history item from its menu. You can find the item by its description in clipboard history or the Command Bar, even after you copy it again. Thanks to @victorioustr.
+
 - Record Mac audio, your microphone or both without recording the screen. If you quit while recording or the save folder is unavailable, you can recover the audio in Screen Recorder settings. Thanks to @fakepooh.
+- AI Agents shows OpenCode's rolling five-hour and weekly allowance on its Limits card, beside the camera and in limit alerts, as it shows Codex's. Thanks to @PhilBode.
+- AI Agents prices OpenCode Go's models from the rates OpenCode publishes, so their API value shows instead of $0.00. Thanks to @PhilBode.
 
 ### Changed
 - Window Layout shortcuts skip checking running apps when you have no saved window positions. A saved position stays tied to its original window even if macOS cannot tell when the app started. Thanks to @iva-zhu.

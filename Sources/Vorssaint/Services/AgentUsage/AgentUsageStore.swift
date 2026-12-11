@@ -20,6 +20,8 @@ final class AgentUsageStore {
     private var cursorUsageGeneration: UInt64 = 0
     private let summary = AgentUsageSummaryCache()
     private(set) var limits: [AgentProvider: AgentLimits] = [:]
+    /// Bumped whenever a limit reading changes.
+    private(set) var limitsRevision = 0
     private(set) var codexPlan: String?
     private var codexPlanObserved = Date.distantPast
     /// Open turns by log file.
@@ -225,17 +227,20 @@ final class AgentUsageStore {
             let tier = mergedServiceTier(previous, billable, provider: record.provider)
             let assumesStandardTier = previous.assumesStandardTier && billable.assumesStandardTier
             let hasEventTimestamp = previous.hasEventTimestamp || billable.hasEventTimestamp
+            let servingProvider = record.servingProvider ?? old.servingProvider
             var date = old.date
             if record.provider == .codex && billable.hasEventTimestamp {
                 if !previous.hasEventTimestamp {
                     date = record.date
-                } else if record.date < date, tier == .ultrafast || AgentPricing.price(for: old.model)?.ultrafast != nil {
+                } else if record.date < date,
+                          tier == .ultrafast || AgentPricing.price(for: old.model, provider: old.provider)?.ultrafast != nil {
                     // Copies of a response can arrive out of order across a rate change.
                     date = record.date
                 }
             }
-            let pricingChanged = record.provider == .codex && (tier != previous.serviceTier || date != old.date
-                || assumesStandardTier != previous.assumesStandardTier || hasEventTimestamp != previous.hasEventTimestamp)
+            let pricingChanged = (record.provider == .codex && (tier != previous.serviceTier || date != old.date
+                || assumesStandardTier != previous.assumesStandardTier || hasEventTimestamp != previous.hasEventTimestamp))
+                || (record.provider == .opencode && servingProvider != old.servingProvider)
             if merged == old.tokens && !pricingChanged {
                 if record.provider == .opencode {
                     let newCost: Double?
@@ -275,7 +280,9 @@ final class AgentUsageStore {
             combined.hasEventTimestamp = hasEventTimestamp
             combined.domestic = combined.domestic || billable.domestic
             combined.isAggregate = combined.isAggregate || billable.isAggregate
-            let priced = AgentPricing.cost(combined, model: old.model, at: hasEventTimestamp ? date : nil)
+            let priced = AgentPricing.cost(combined, model: old.model, provider: record.provider,
+                                           servingProvider: servingProvider,
+                                           at: hasEventTimestamp ? date : nil)
             let newCost: Double?
             let isReported: Bool
             if record.provider == .opencode {
@@ -305,6 +312,7 @@ final class AgentUsageStore {
             records[position].cost = newCost
             records[position].savings = priced.savings
             records[position].reportedCost = isReported
+            records[position].servingProvider = servingProvider
         } else {
             summary.recordChanged(at: records.count, previous: nil)
             index[key] = records.count
@@ -382,7 +390,7 @@ final class AgentUsageStore {
         guard newBucket || old.tokens != reading.tokens else { return false }
         if newBucket { summary.invalidate() } else { summary.recordChanged(at: position, previous: old) }
         let billable = AgentBillable(tokens: reading.tokens)
-        let priced = AgentPricing.cost(billable, model: reading.model, at: reading.date)
+        let priced = AgentPricing.cost(billable, model: reading.model, provider: reading.provider, at: reading.date)
         var selected = reading
         selected.cost = priced.cost
         selected.savings = priced.savings
@@ -399,7 +407,9 @@ final class AgentUsageStore {
             guard !records[position].reportedCost else { continue }
             let billable = billables[position]
             let date = billable.hasEventTimestamp ? records[position].date : nil
-            let priced = AgentPricing.cost(billable, model: records[position].model, at: date)
+            let priced = AgentPricing.cost(billable, model: records[position].model,
+                                           provider: records[position].provider,
+                                           servingProvider: records[position].servingProvider, at: date)
             // A zero OpenCode recorded for a model the list still does not
             // know stays that reply's cost.
             let recordedZero = records[position].provider == .opencode && records[position].cost == 0
@@ -409,19 +419,23 @@ final class AgentUsageStore {
     }
 
     func setLimits(_ reading: AgentLimits) {
+        guard limits[reading.provider] != reading else { return }
         limits[reading.provider] = reading
+        limitsRevision &+= 1
     }
 
     /// Keeps the newer of two readings of an account, whichever way each
     /// one arrived.
     func updateLimits(_ reading: AgentLimits) {
-        if (limits[reading.provider]?.observedAt ?? .distantPast) <= reading.observedAt {
-            limits[reading.provider] = reading
-        }
+        guard limits[reading.provider] != reading,
+              (limits[reading.provider]?.observedAt ?? .distantPast) <= reading.observedAt else { return }
+        limits[reading.provider] = reading
+        limitsRevision &+= 1
     }
 
     func clearLimits(_ provider: AgentProvider) {
-        limits[provider] = nil
+        guard limits.removeValue(forKey: provider) != nil else { return }
+        limitsRevision &+= 1
     }
 
     /// A turn that has written nothing for this long is not being worked on:
