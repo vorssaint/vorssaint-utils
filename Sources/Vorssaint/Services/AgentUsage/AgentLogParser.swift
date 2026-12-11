@@ -5,15 +5,15 @@ import Darwin
 import Foundation
 
 /// What one log line says, reduced to the few facts the island keeps. Only
-/// usage counters, model names, times and folder names leave a line, besides
-/// the identifiers of Claude's shell commands still running, held in memory
-/// only; prompts, replies and tool output are never decoded into anything
-/// that is stored.
+/// usage counters, model names, times, folder names and categorized tool
+/// call digests leave a line. Pending Claude commands are tracked in memory.
+/// Prompts, replies and tool output are never kept.
 enum AgentLogEntry: Equatable {
     /// `key` identifies the response across duplicate lines and files.
     case usage(key: String, record: AgentUsageRecord, billable: AgentBillable)
     /// A later chunk can identify the model of an already-counted request.
     case usageModel(key: String, model: String)
+    case toolCall(AgentToolCall)
     case limits(AgentLimits)
     case plan(String, observedAt: Date)
     case turnBegan(Date)
@@ -162,26 +162,6 @@ enum AgentLogParser {
         line.withUnsafeBytes { bytes in
             guard let base = bytes.baseAddress, bytes.count >= needle.utf8CodeUnitCount else { return false }
             return memmem(base, bytes.count, needle.utf8Start, needle.utf8CodeUnitCount) != nil
-        }
-    }
-
-    /// The first `"type":"…"` value at or after `start`, and where it ends.
-    /// A Codex rollout line writes its own type before its payload, and an
-    /// event's payload opens with the event's type, so the search stops
-    /// within the first hundred bytes instead of crossing tool output or
-    /// compacted history that can run to tens of megabytes per line.
-    static func firstType(_ line: Data, from start: Int = 0) -> (name: String, end: Int)? {
-        let key: StaticString = #""type":""#
-        return line.withUnsafeBytes { bytes in
-            guard let base = bytes.baseAddress, start < bytes.count,
-                  let found = memmem(base + start, bytes.count - start, key.utf8Start, key.utf8CodeUnitCount)
-            else { return nil }
-            let value = base.distance(to: found) + key.utf8CodeUnitCount
-            // Type names are short identifiers.
-            let limit = min(bytes.count, value + 64)
-            guard value < limit, let quote = memchr(base + value, 0x22, limit - value) else { return nil }
-            let end = base.distance(to: UnsafeRawPointer(quote))
-            return (String(decoding: UnsafeRawBufferPointer(rebasing: bytes[value..<end]), as: UTF8.self), end + 1)
         }
     }
 
