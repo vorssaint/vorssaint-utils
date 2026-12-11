@@ -1426,8 +1426,8 @@ enum NotchTests {
                      "only complete physical camera coverage hides a status window, after clipping it to the menu bar")
         let behindCamera = CGRect(x: 677, y: 879, width: 5, height: 8)
         let besideCamera = behindCamera.offsetBy(dx: -8, dy: 0)
-        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(behindCamera, statusItems: [protruding], physicalCamera: camera)
-                     && NotchMenuBarLayout.statusItemOverlaps(besideCamera, statusItems: [protruding], physicalCamera: camera),
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(behindCamera, statusItems: [protruding], cutout: camera)
+                     && NotchMenuBarLayout.statusItemOverlaps(besideCamera, statusItems: [protruding], cutout: camera),
                      "the exposed portion of a partially hidden status item owns the overlap, its covered portion does not")
         // Measured on a 14-inch MacBook Pro: an item parked behind the camera reaches
         // one point below it, and the island growing under a hovering pointer met that
@@ -1435,8 +1435,49 @@ enum NotchTests {
         let realCamera = CGRect(x: 663.5, y: 950, width: 185, height: 32)
         let parkedItem = CGRect(x: 779.5, y: 949, width: 201, height: 33)
         let hoveredIsland = CGRect(x: 663, y: 945, width: 185, height: 37)
-        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(hoveredIsland, statusItems: [parkedItem], physicalCamera: realCamera),
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(hoveredIsland, statusItems: [parkedItem], cutout: realCamera),
                      "a one-point sliver of an item parked behind the camera never takes the island's clicks")
+        // The island's own margins are not an item's place to click. Its outline takes
+        // it two points past the camera on each side, a camera fitted wider takes it
+        // further, and covering the bar's gap takes it to the bar's edge. A slot at the
+        // camera's edge met that margin, and an island with nowhere to withdraw to gave
+        // away every click, at rest and with no pointer on it.
+        let notchedScreen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let notchedBar = CGRect(x: 0, y: notchedScreen.maxY - 33, width: notchedScreen.width, height: 33)
+        func notched(outline: Bool = false, fit: NotchCameraFit = .zero, coversGap: Bool = false,
+                     sideRoom: CGFloat? = nil) -> NotchGeometry {
+            NotchGeometry(screen: notchedScreen, safeAreaTop: 32, cameraWidth: 185, physicalCameraX: 663.5,
+                          menuBarHeight: 33, compactSideRoom: sideRoom, cameraFit: fit,
+                          hideMenuBarGap: coversGap, outline: outline)
+        }
+        func yields(_ geometry: NotchGeometry, showsContent: Bool = false, hovered: Bool = false, to item: CGRect) -> Bool {
+            let resting = geometry.restingSize(showsContent: showsContent)
+            let size = hovered ? NotchHoverEmphasis.size(from: resting, geometry: geometry) : resting
+            return NotchMenuBarLayout.statusItemOverlaps(geometry.frame(for: size), statusItems: [item.intersection(notchedBar)],
+                                                         cutout: geometry.restingCutout)
+        }
+        let edgeSlot = CGRect(x: realCamera.maxX, y: notchedBar.minY, width: 38, height: notchedBar.height)
+        let tuckedSlot = edgeSlot.offsetBy(dx: -1, dy: 0)
+        let outlined = notched(outline: true)
+        let outlinedCutout = CGRect(x: 661.5, y: 948, width: 189, height: 34)
+        let shrunk = notched(fit: NotchCameraFit(width: -10, height: -6))
+        let cameraless = NotchGeometry(screen: notchedScreen, safeAreaTop: 0, cameraWidth: 0)
+        suite.expect(notched().restingCutout == realCamera && shrunk.restingCutout == realCamera
+                     && outlined.restingCutout == outlinedCutout && cameraless.restingCutout == nil,
+                     "a resting island keeps the camera and the bare cutout it draws around it, and nothing without a camera")
+        suite.expect([edgeSlot, tuckedSlot, parkedItem].allSatisfy { slot in
+            !yields(outlined, to: slot) && !yields(outlined, hovered: true, to: slot)
+        }, "an outlined island keeps its clicks beside a slot at the camera's edge, resting or under the pointer")
+        let fitted = notched(outline: true, fit: NotchCameraFit(width: 10, height: 0))
+        suite.expect(!yields(fitted, to: edgeSlot) && !yields(fitted, hovered: true, to: parkedItem),
+                     "a camera fitted wider than the hardware keeps its clicks over the margin it adds")
+        suite.expect(!yields(notched(coversGap: true), to: parkedItem) && !yields(notched(coversGap: true), hovered: true, to: tuckedSlot),
+                     "covering the menu bar's gap does not hand the island to a slot parked behind the camera")
+        let wingSlot = edgeSlot.offsetBy(dx: 12, dy: 0)
+        suite.expect(yields(notched(outline: true, sideRoom: 64), showsContent: true, to: wingSlot)
+                     && yields(notched(outline: true, sideRoom: 30), hovered: true, to: edgeSlot.offsetBy(dx: 6, dy: 0))
+                     && !yields(notched(outline: true, sideRoom: 30), to: edgeSlot.offsetBy(dx: 6, dy: 0)),
+                     "an item under a wing or under the hovering island's growth still takes its own clicks")
         let upperScreen = screen.offsetBy(dx: 0, dy: screen.height)
         suite.expect(NotchMenuBarLayout.visibleStatusItem(protruding, screen: upperScreen, barHeight: barHeight,
                                                           physicalCamera: nil) == nil,

@@ -3926,7 +3926,7 @@ final class NotchService: ObservableObject {
 
     private func hostedStatusItemOverlaps(_ frame: CGRect, geometry: NotchGeometry, displayID: CGDirectDisplayID) -> Bool {
         NotchMenuBarLayout.statusItemOverlaps(frame, statusItems: hostedStatusFrames[displayID] ?? [],
-                                              physicalCamera: geometry.physicalCamera)
+                                              cutout: geometry.restingCutout)
     }
 
     private func restingStatusItemCovers(_ point: CGPoint, on displayID: CGDirectDisplayID) -> Bool {
@@ -3965,7 +3965,8 @@ final class NotchService: ObservableObject {
         cgStatusItemOverlap = NotchMenuBarSpace.statusItemOverlaps(
             statusItemOverlapHold ?? live, screen: geometry.screen, barHeight: geometry.menuBarHeight,
             primaryTop: NSScreen.screens.first?.frame.maxY ?? geometry.screen.maxY,
-            ownWindow: panel?.windowNumber ?? -1, physicalCamera: geometry.physicalCamera) ?? false
+            ownWindow: panel?.windowNumber ?? -1, physicalCamera: geometry.physicalCamera,
+            cutout: geometry.restingCutout) ?? false
         updateStatusItemOverlap()
         if !cgStatusItemOverlap {
             statusItemOverlapTimer?.invalidate()
