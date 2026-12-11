@@ -1911,6 +1911,9 @@ def main():
               "    private func endMusicStripSong(", "    private func musicStripHolds(",
               "    func musicStripStandIn("])
           .replace("NotchSupport.routes(notice.event)", "routesNotices")
+          .replace("NotchSupport.routesShelf()", "routesShelf")
+          .replace("NotchSupport.revealsShelfDrag()", "revealsShelfDrag")
+          .replace("NotchMascotSupport.isEnabled()", "false")
           .replace("NotchSupport.hiddenShowsActivity()", "hiddenShowsActivity")
           .replace("NotchSupport.closeDelay()", "NotchSupport.sanitizedCloseDelay(UserDefaults.standard.closeDelay)")
           + capsule_music
