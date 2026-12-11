@@ -761,6 +761,8 @@ extension Strings {
         monitorCombineTemperaturesCaption: "Toon gebruik en temperatuur van hetzelfde onderdeel in één blok als beide zijn ingeschakeld.",
         monitorSeparateMenuBarMetrics: "Splits metingen op in afzonderlijke onderdelen",
         monitorSeparateMenuBarMetricsCaption: "Scheidt actieve blokken in de menubalk en houdt gebruik en temperatuur samen als combineren aanstaat.",
+        monitorMenuBarReadingClicks: "Klik op een meetwaarde om details te openen",
+        monitorMenuBarReadingClicksCaption: "Met een klik op een blok in de menubalk open je de bijbehorende details, net als bij afzonderlijke onderdelen. Het symbool opent nog steeds het paneel.",
         monitorNetworkUploadFirst: "Upload boven download",
         monitorShowCPU: "CPU",
         monitorShowMemory: "Geheugen",
