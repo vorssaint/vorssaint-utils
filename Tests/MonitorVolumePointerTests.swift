@@ -116,8 +116,8 @@ enum MonitorVolumePointerTests {
         suite.expect(service.writes.isEmpty && service.nativeMuted == false && Keys.State.speakerFeedback.isEmpty
                      && service.clicks == 0,
                      "a mute key over speakers whose mute is not known mutes no other monitor")
-        suite.expect(service.missingMuteRescans == 1,
-                     "a mute key over speakers whose mute is not known asks for a speaker rescan")
+        suite.expect(service.refreshes == 1 && service.monitorSpeakerOutput() != nil,
+                     "a mute key over speakers whose mute is not known rescans the displays while the output's monitor has speakers")
         service.muteMaximum = 65535
         service.mccsVersion = 0x0201
         let knownMute = probeB(service)
@@ -129,10 +129,32 @@ enum MonitorVolumePointerTests {
 
         service = connect()
         withoutMuteControl(service)
+        press(.mute)
+        service.finish()
+        press(.mute)
+        service.finish()
+        suite.expect(service.writes.isEmpty && service.refreshes == 1,
+                     "a second mute press within the rescan interval starts no second rescan")
+
+        service = connect()
+        service.displays[1].audio = nil
+        suite.expect(press(.mute), "a mute key over a monitor whose speaker record dropped is claimed")
+        service.finish()
+        suite.expect(service.writes.isEmpty && service.refreshes == 1,
+                     "a mute key over a monitor whose speaker record dropped mutes no other monitor and rescans")
+        service = connect()
+        service.displays[1].audio = nil
+        press(.volumeUp)
+        service.finish()
+        suite.expect(service.writtenIDs == [7],
+                     "a volume key over a monitor whose speaker record dropped keeps the output's path")
+
+        service = connect()
+        withoutMuteControl(service)
         suite.expect(key(.mute, 0x0a00) && key(.mute, 0x0a01) && key(.mute, 0x0a01) && key(.mute, 0x0b00),
                      "every half of a held mute over speakers whose mute is not known is consumed")
         service.finish()
-        suite.expect(service.writes.isEmpty && service.missingMuteRescans == 1,
+        suite.expect(service.writes.isEmpty && service.refreshes == 1,
                      "a held mute over speakers whose mute is not known writes nothing until release")
 
         service = connect()
@@ -141,7 +163,7 @@ enum MonitorVolumePointerTests {
         service.displays.removeAll { $0.id == 8 }
         service.audioRoutes[8] = nil
         service.finish()
-        suite.expect(service.writes.isEmpty && service.missingMuteRescans == 0,
+        suite.expect(service.writes.isEmpty && service.refreshes == 0,
                      "a mute over a monitor that left before the press was applied does nothing")
         service = connect()
         withoutMuteControl(service)

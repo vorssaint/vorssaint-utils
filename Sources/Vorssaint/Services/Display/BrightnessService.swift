@@ -80,6 +80,7 @@ final class BrightnessService: ObservableObject {
 
     @Published private(set) var displays: [BrightnessDisplay] = [] {
         didSet {
+            rememberSpeakerTargets()
             guard displays.map(SpeakerRoute.init) != oldValue.map(SpeakerRoute.init) else { return }
             AppVolumeMixer.shared.refreshMonitorOutput()
         }
@@ -276,6 +277,8 @@ final class BrightnessService: ObservableObject {
     private var ddcRetry: DispatchWorkItem?
     /// Uptime of the last rescan a volume key started. Main thread only.
     private var lastVolumeKeyRescan: TimeInterval?
+    /// The speakers each display showed on its current connection. Main thread only.
+    private(set) var speakerTargets: [CGDirectDisplayID: BrightnessSupport.SpeakerTarget] = [:]
     /// The key tap uses the observer's snapshot. Its HAL checks run off the main loop.
     private let audioOutputQueue = DispatchQueue(label: "com.vorssaint.utils.display-audio")
     private var audioOutputGeneration = 0
@@ -3443,14 +3446,21 @@ final class BrightnessService: ObservableObject {
         return audio
     }
 
-    func pointerSpeakerTarget() -> BrightnessSupport.SpeakerTarget? {
+    func pointerSpeakerTarget(for action: BrightnessSupport.VolumeKeyAction) -> BrightnessSupport.SpeakerTarget? {
         guard wantsMonitorVolumeKeys, !displayPowerIsSuspended,
               UserDefaults.standard.bool(forKey: DefaultsKey.displayVolumeKeysFollowPointer),
               selectedAudioOutput?.monitorName != nil else { return nil }
         return BrightnessSupport.pointerSpeakerTarget(
             pointerDisplay: Self.displayUnderPointer(),
             speakers: displays.filter(\.isActive).compactMap(\.audio),
+            remembered: action == .toggleMute ? speakerTargets : [:],
             outputDisplay: monitorSpeakerOutput()?.target.displayID)
+    }
+
+    private func rememberSpeakerTargets() {
+        speakerTargets = BrightnessSupport.rememberedSpeakerTargets(
+            speakerTargets, displays: displays.map { ($0.id, $0.isActive, $0.audio?.target) },
+            connectionGeneration: stateLock.withLock { audioLifetime })
     }
 
     /// The fields of a display that decide where the volume keys go and what

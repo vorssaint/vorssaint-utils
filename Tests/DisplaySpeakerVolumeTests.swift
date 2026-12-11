@@ -109,7 +109,13 @@ enum DisplaySpeakerVolumeTests {
         var pointerDisplay: UInt32?
         var displayPowerIsSuspended = false
         var displayIsAsleep = false
-        var displays: [BrightnessDisplay] = [] { didSet { onDisplayChange?() } }
+        var displays: [BrightnessDisplay] = [] {
+            didSet {
+                (self as? Service)?.rememberSpeakerTargets()
+                onDisplayChange?()
+            }
+        }
+        var speakerTargets: [UInt32: BrightnessSupport.SpeakerTarget] = [:]
         var onDisplayChange: (() -> Void)?
         var hiddenDisplays: [(id: UInt32, name: String)] = []
         var audioDisplayNames: [(id: UInt32, name: String)] {
@@ -165,7 +171,8 @@ enum DisplaySpeakerVolumeTests {
         var clickDeviceUIDs: [String?] = []
         var clicks: Int { clickDeviceUIDs.count }
         var refreshes = 0
-        var missingMuteRescans = 0
+        var lastVolumeKeyRescan: TimeInterval?
+        var recheckedWriteOnlyPaths = Set<String>()
         var silentPaths: Set<String> = []
         var chips: [UInt32] = []
 
@@ -197,10 +204,6 @@ enum DisplaySpeakerVolumeTests {
             selectedAudioOutput = nil
         }
         func refresh(force: Bool) { refreshes += 1 }
-        func rescanForUnclaimedVolumeKey(missingMute: Bool = false) {
-            refreshes += 1
-            if missingMute { missingMuteRescans += 1 }
-        }
         func rememberedPaths(_ key: String) -> Set<String> { silentPaths }
         func rememberPath(_ path: String, key: String, remembered: Bool) { silentPaths.insert(path) }
         func ddcProbe(_ code: UInt8, for id: UInt32, service: CFTypeRef, chip: UInt32,
@@ -1219,19 +1222,35 @@ enum DisplaySpeakerVolumeTests {
                                                               volume: 0.4, muted: false, canToggleMute: true)
         let speakerB = BrightnessSupport.MonitorSpeakerOutput(target: .init(displayID: 8, path: "port-b"),
                                                               volume: 0.2, muted: nil, canToggleMute: false)
-        func pointerTarget(_ pointer: UInt32?) -> BrightnessSupport.SpeakerTarget? {
-            BrightnessSupport.pointerSpeakerTarget(pointerDisplay: pointer, speakers: [speakerA, speakerB], outputDisplay: 7)
+        func pointerTarget(_ pointer: UInt32?, remembered: [UInt32: BrightnessSupport.SpeakerTarget] = [:])
+            -> BrightnessSupport.SpeakerTarget? {
+            BrightnessSupport.pointerSpeakerTarget(pointerDisplay: pointer, speakers: [speakerA, speakerB],
+                                                   remembered: remembered, outputDisplay: 7)
         }
         suite.expect(pointerTarget(8) == speakerB.target
                      && BrightnessSupport.pointerSpeakerTarget(pointerDisplay: 7, speakers: [speakerA, speakerB],
-                                                               outputDisplay: nil) == speakerA.target,
+                                                               remembered: [:], outputDisplay: nil) == speakerA.target,
                      "a volume key follows the pointer to another monitor's speakers")
         suite.expect(pointerTarget(7) == nil && pointerTarget(9) == nil && pointerTarget(nil) == nil,
                      "the pointer over the output's monitor, a display without speakers or no display keeps the output's path")
         suite.expect(pointerTarget(8) == speakerB.target && !speakerB.canToggleMute
                      && BrightnessSupport.pointerSpeakerTarget(pointerDisplay: 7, speakers: [speakerA, speakerB],
-                                                               outputDisplay: 8) == speakerA.target,
+                                                               remembered: [:], outputDisplay: 8) == speakerA.target,
                      "the pointer reaches another monitor's speakers whether or not their mute is known")
+        let speakerC = BrightnessSupport.SpeakerTarget(displayID: 9, path: "port-c")
+        suite.expect(pointerTarget(9, remembered: [9: speakerC]) == speakerC
+                     && pointerTarget(8, remembered: [8: .init(displayID: 8, path: "port-old")]) == speakerB.target
+                     && pointerTarget(7, remembered: [7: speakerA.target]) == nil,
+                     "a remembered target reaches a display with no record now, never the output's own monitor")
+        let older = BrightnessSupport.SpeakerTarget(displayID: 9, path: "port-c", connectionGeneration: 1)
+        let renewed = BrightnessSupport.SpeakerTarget(displayID: 8, path: "port-b2", connectionGeneration: 2)
+        let kept = BrightnessSupport.rememberedSpeakerTargets(
+            [8: speakerB.target, 9: older, 10: .init(displayID: 10, path: "port-d", connectionGeneration: 2),
+             11: .init(displayID: 11, path: "port-e", connectionGeneration: 2)],
+            displays: [(8, true, renewed), (9, true, nil), (10, true, nil), (11, false, nil), (12, true, nil)],
+            connectionGeneration: 2)
+        suite.expect(kept == [8: renewed, 10: .init(displayID: 10, path: "port-d", connectionGeneration: 2)],
+                     "a display keeps its speaker target on the same connection and loses it when it leaves, turns off or reconnects")
         let english = FeatureStrings.brightness(.enUS)
         suite.expect(AppLanguage.allCases.allSatisfy { language in
             let strings = FeatureStrings.brightness(language)

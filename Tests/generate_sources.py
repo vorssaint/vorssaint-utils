@@ -529,7 +529,8 @@ def main():
               "    private func isCurrentSpeakerChange(", "    private func confirmSliderWrite(",
               "    private func writeSpeakers(", "    var sliderFeedbackOutput:",
               "    private func readSelectedAudioOutput(", "    private func invalidateSelectedAudioOutput(",
-              "    func pointerSpeakerTarget(",
+              "    func pointerSpeakerTarget(", "    private func rememberSpeakerTargets(",
+              "    func rescanForUnclaimedVolumeKey(",
               "    func confirmDefaultOutputUID(", "    private func confirmOutputUID(",
               "    func monitorSpeakerOutput(", "    private func confirmsZeroUnmute(", "    private func probeAudio("])
           + "}\n}\n"

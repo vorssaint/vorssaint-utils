@@ -945,10 +945,24 @@ enum BrightnessSupport {
     }
 
     static func pointerSpeakerTarget(pointerDisplay: UInt32?, speakers: [MonitorSpeakerOutput],
+                                     remembered: [UInt32: SpeakerTarget],
                                      outputDisplay: UInt32?) -> SpeakerTarget? {
-        guard let pointerDisplay, pointerDisplay != outputDisplay,
-              let speaker = speakers.first(where: { $0.target.displayID == pointerDisplay }) else { return nil }
-        return speaker.target
+        guard let pointerDisplay, pointerDisplay != outputDisplay else { return nil }
+        return speakers.first(where: { $0.target.displayID == pointerDisplay })?.target ?? remembered[pointerDisplay]
+    }
+
+    static func rememberedSpeakerTargets(_ remembered: [UInt32: SpeakerTarget],
+                                         displays: [(id: UInt32, isActive: Bool, speakers: SpeakerTarget?)],
+                                         connectionGeneration: UInt64) -> [UInt32: SpeakerTarget] {
+        var targets: [UInt32: SpeakerTarget] = [:]
+        for display in displays where display.isActive {
+            if let speakers = display.speakers {
+                targets[display.id] = speakers
+            } else if let target = remembered[display.id], target.connectionGeneration == connectionGeneration {
+                targets[display.id] = target
+            }
+        }
+        return targets
     }
 
     /// The mute write that goes with one level change on a monitor's speakers,
