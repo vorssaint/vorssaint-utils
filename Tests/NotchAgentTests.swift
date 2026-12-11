@@ -26,6 +26,7 @@ enum NotchAgentTests {
         summary(suite)
         AgentUsageSummaryCacheTests.run(suite)
         limits(suite)
+        unpricedAntigravity(suite)
         strip(suite)
         NotchAgentLimitReadingTests.run(suite)
         liveTurns(suite)
@@ -2490,6 +2491,26 @@ enum NotchAgentTests {
         suite.expect(crossed.map(\.id) == ["antigravity.gemini-models.gemini-weekly"]
                         && renewedAgain.map(\.id) == ["antigravity.gemini-models.gemini-weekly"],
                      "Antigravity warns for the model group that crossed, and again after that group renews")
+    }
+
+    /// A model the price list lacks must not turn every total into tokens.
+    private static func unpricedAntigravity(_ suite: TestSuite) {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func record(_ provider: AgentProvider, cost: Double?) -> AgentUsageRecord {
+            AgentUsageRecord(provider: provider, date: now, model: "m", project: "p", session: "s",
+                             tokens: AgentTokens(input: 10, output: 5), cost: cost, savings: 0, reportedCost: false)
+        }
+        var totals = AgentTotals()
+        totals.add(record(.codex, cost: 2))
+        totals.add(record(.antigravity, cost: nil))
+        suite.expect(totals.unpriced == 0 && totals.cost == 2 && totals.hasPartialCost,
+                     "an Antigravity response without a price keeps money totals and marks the cost partial")
+        var merged = AgentTotals()
+        merged += totals
+        suite.expect(merged.unpriced == 0 && merged.hasPartialCost, "the partial mark survives merging totals")
+        var other = AgentTotals()
+        other.add(record(.codex, cost: nil))
+        suite.expect(other.unpriced == 1, "another agent's unpriced response still counts as unpriced")
     }
 
     // MARK: Reading files
