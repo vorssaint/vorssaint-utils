@@ -54,6 +54,7 @@ struct NotchAgentsSettingsControls: View {
             providerRow(.cursor, isOn: $cursor)
             if claude { ClaudeAccountSettings() }
             if codex { CodexAccountsSettings() }
+            if claude || codex { AgentAccountsSettings(showsClaude: claude) }
 
             Divider()
             Text(text.cardsTitle).font(.subheadline.weight(.medium))
