@@ -96,6 +96,10 @@ extension AppFeature {
             return .mouse
         case .keyboardDebounce, .finderCutPaste, .finderRename, .quitWindowProtection, .musicBlock:
             return .keyboard
+        // Its keys are Carbon hotkeys, which cost nothing at rest; the core's
+        // tap sees only trackpad gestures, and keeps them when not replacing them.
+        case .instantSpaces:
+            return .pointer
         // The switcher's tap also takes clicks and scrolls, and the Super key
         // stamps its modifiers on mouse presses from a second tap.
         case .switcher, .superKey, .textSnippets, .autoQuit:

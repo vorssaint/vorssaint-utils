@@ -24,6 +24,10 @@ struct DockSettings: View {
     @AppStorage(DefaultsKey.dockClickHide) private var dockClickHide = false
     @AppStorage(DefaultsKey.dockClickCycleWindows) private var dockClickCycleWindows = false
     @AppStorage(DefaultsKey.spacesOrderEnabled) private var spacesOrderEnabled = false
+    @ObservedObject private var instantSpaces = InstantSpacesService.shared
+    @AppStorage(DefaultsKey.instantSpacesEnabled) private var instantSpacesEnabled = false
+    @AppStorage(DefaultsKey.instantSpacesSpeed) private var instantSpacesSpeed = InstantSpacesSpeed.default.rawValue
+    @AppStorage(DefaultsKey.instantSpacesTrackpad) private var instantSpacesTrackpad = false
 
     private var pages: SettingsPageStrings { FeatureStrings.settingsPages(l10n.language) }
     private var dockPreviewEngaged: Bool { dockPreviewEnabled && AppFeature.dockPreview.isAvailable }
@@ -51,6 +55,10 @@ struct DockSettings: View {
                 if AppFeature.spacesOrder.isAvailable {
                     spacesOrderCard
                         .settingsSectionAnchor(.spacesOrder, cornerRadius: 16)
+                }
+                if AppFeature.instantSpaces.isAvailable {
+                    instantSpacesCard
+                        .settingsSectionAnchor(.instantSpaces, cornerRadius: 16)
                 }
                 if AppFeature.dockPreview.isAvailable {
                     WindowPreviewsCard(sizeKey: DefaultsKey.previewSize,
@@ -191,6 +199,56 @@ struct DockSettings: View {
                     }
             }
         }
+    }
+
+    private var instantSpacesCard: some View {
+        let text = FeatureStrings.instantSpaces(l10n.language)
+        return SettingsCard {
+            SettingsRow(symbol: AppFeature.instantSpaces.symbolName, title: text.title,
+                        caption: instantSpacesCaption(text)) {
+                Toggle(text.title, isOn: $instantSpacesEnabled)
+                    .labelsHidden()
+                    .onChange(of: instantSpacesEnabled) { _, _ in
+                        InstantSpacesService.shared.syncWithPreferences()
+                    }
+            }
+            SettingsRow(symbol: "gauge.with.dots.needle.67percent", title: text.speedLabel, caption: nil) {
+                Picker(text.speedLabel, selection: instantSpacesSpeedBinding) {
+                    ForEach(InstantSpacesSpeed.allCases) { speed in
+                        Text(text.speedName(speed)).tag(speed)
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            .disabled(!instantSpacesEnabled)
+            SettingsRow(symbol: "hand.draw", title: text.trackpadTitle, caption: text.trackpadCaption) {
+                Toggle(text.trackpadTitle, isOn: $instantSpacesTrackpad)
+                    .labelsHidden()
+                    .onChange(of: instantSpacesTrackpad) { _, _ in
+                        InstantSpacesService.shared.syncWithPreferences()
+                    }
+            }
+            .disabled(!instantSpacesEnabled)
+        }
+    }
+
+    /// Writing through the sanitized value keeps an unknown stored speed from
+    /// leaving the picker with nothing selected.
+    private var instantSpacesSpeedBinding: Binding<InstantSpacesSpeed> {
+        Binding(
+            get: { InstantSpacesSpeed.sanitized(instantSpacesSpeed) },
+            set: {
+                instantSpacesSpeed = $0.rawValue
+                InstantSpacesService.shared.syncWithPreferences()
+            })
+    }
+
+    private func instantSpacesCaption(_ text: InstantSpacesStrings) -> String {
+        guard instantSpacesEnabled else { return text.caption }
+        if !permissions.accessibility { return "\(l10n.s.permissionRequired): \(l10n.s.permissionAccessibility)" }
+        if instantSpaces.isRunning, instantSpaces.answeredShortcutCount == 0 { return text.noShortcuts }
+        return text.shortcutsNote
     }
 
     // MARK: - State

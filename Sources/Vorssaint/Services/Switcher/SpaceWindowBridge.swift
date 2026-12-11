@@ -559,13 +559,20 @@ enum SpaceWindowBridge {
     struct SpaceShortcut {
         let keyCode: CGKeyCode
         let flags: CGEventFlags
+        /// Set while Instant Space switching holds this macOS shortcut. The
+        /// WindowServer no longer answers the keys, so the move is made
+        /// directly, at the speed the person chose.
+        var instantMove: SpaceDirection? = nil
     }
 
     /// The key combination the system itself has registered for moving one
     /// Space over, honoring user remaps. Nil when the shortcut is disabled or
     /// unreadable, in which case no synthetic travel is attempted.
     static func spaceShortcut(_ direction: SpaceDirection) -> SpaceShortcut? {
-        registeredShortcut(direction.hotKeyID)
+        if InstantSpacesService.answeredIDs.contains(direction.hotKeyID) {
+            return SpaceShortcut(keyCode: 0, flags: [], instantMove: direction)
+        }
+        return registeredShortcut(direction.hotKeyID)
     }
 
     /// The same lookup for the overviews. Nil when the user switched that
@@ -591,6 +598,10 @@ enum SpaceWindowBridge {
     /// Replays one press of a Spaces shortcut. The modifiers must match the
     /// registered combination exactly or the system ignores the press.
     static func pressSpaceShortcut(_ shortcut: SpaceShortcut) {
+        if let direction = shortcut.instantMove {
+            InstantSpacesService.shared.move(direction == .left ? .left : .right)
+            return
+        }
         guard let down = CGEvent(keyboardEventSource: nil, virtualKey: shortcut.keyCode, keyDown: true),
               let up = CGEvent(keyboardEventSource: nil, virtualKey: shortcut.keyCode, keyDown: false)
         else { return }

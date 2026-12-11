@@ -470,6 +470,9 @@ enum SettingsDirectory {
                                                       s.dockClickMinimize, s.dockClickHide,
                                                       s.dockClickCycleWindows]),
                                         (.spacesOrder, [s.spacesOrderName]),
+                                        (.instantSpaces, [FeatureStrings.instantSpaces(language).title,
+                                                          FeatureStrings.instantSpaces(language).speedLabel,
+                                                          FeatureStrings.instantSpaces(language).trackpadTitle]),
                                        ], terms: [
                                         .init([s.dockPreviewOpenDelay, s.dockPreviewBackgroundOpacity,
                                                s.dockPreviewQuitAppOnClose, s.dockPreviewKeepDockVisible,
