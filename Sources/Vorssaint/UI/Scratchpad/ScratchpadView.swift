@@ -160,6 +160,12 @@ struct ScratchpadView: View {
                     .font(.system(size: 11, weight: selected ? .semibold : .regular))
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    // Keep the first title click responsive while recognizing a double click.
+                    .simultaneousGesture(TapGesture().onEnded { service.selectPad(pad.id) })
+                    .simultaneousGesture(TapGesture(count: 2).onEnded {
+                        service.selectPad(pad.id)
+                        presentRename(pad)
+                    })
                 if showClose {
                     Button {
                         requestClose(pad)
@@ -339,6 +345,11 @@ struct ScratchpadView: View {
                 withAnimation(.easeOut(duration: 0.15)) { service.toggleMarks() }
             }
             .disabled(service.isPreviewing)
+
+            footerButton("pencil.line", text.renamePad) {
+                if let selectedPad { presentRename(selectedPad) }
+            }
+            .disabled(selectedPad == nil)
 
             Group {
                 footerButton(service.isPreviewing ? "pencil" : "eye",
