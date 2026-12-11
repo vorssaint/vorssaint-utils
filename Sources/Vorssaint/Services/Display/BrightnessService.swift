@@ -2516,9 +2516,13 @@ final class BrightnessService: ObservableObject {
                     stateLock.unlock()
                     softwareIndices.remove(candidate.index)
                 case .writeOnly:
-                    if let pathKey, extendedDimmingPaths().contains(pathKey) {
-                        extendedDimmingIDs.insert(id)
-                    }
+                    let wantsExtendedDimming = pathKey.map {
+                        extendedDimmingPaths().contains($0)
+                    } ?? false
+                    if wantsExtendedDimming { extendedDimmingIDs.insert(id) }
+                    if wantsExtendedDimming { captureGammaBaselineIfNeeded(id) }
+                    let extendsDimming = wantsExtendedDimming
+                        && gammaBaselines[id]?.fingerprint == Self.displayFingerprint(id)
                     rememberWriteOnlyDDCPath(pathKey)
                     if !rememberedWriteOnly, let pathKey {
                         let attempt = (ddcRetryAttempts[pathKey] ?? 0) + 1
@@ -2533,18 +2537,32 @@ final class BrightnessService: ObservableObject {
                     }
                     // Reads fail on some monitors whose writes still work:
                     // keep the slider, seeded from this session's last value.
+                    // Extra dimming has no reading to rebuild from either, so
+                    // its level is the one this app applied, and a dim that a
+                    // mode change or wake reset is put back the same way the
+                    // readable pass does it.
                     stateLock.lock()
-                    let remembered = rememberedLevel(for: id) ?? 0.5
-                    let seed = routes[id]?.extendedDimming == true
-                        ? BrightnessSupport.extendedDimmingComponents(for: remembered).hardware
-                        : remembered
+                    var level = BrightnessSupport.writeOnlyLevel(
+                        remembered: rememberedLevel(for: id),
+                        wasExtended: routes[id]?.extendedDimming == true,
+                        extended: extendsDimming)
                     stateLock.unlock()
+                    if extendsDimming {
+                        if !previousTopology.contains(id) {
+                            level = BrightnessSupport.reconnectedDimLevel(level)
+                        }
+                        let picture = BrightnessSupport.extendedDimmingComponents(for: level).picture
+                        if picture < 0.999 || dimmedDisplays.contains(id) {
+                            _ = applySoftwareDim(id, value: picture)
+                        }
+                    }
                     built[candidate.index] = BrightnessDisplay(
                         id: id, name: built[candidate.index].name, isBuiltIn: false,
-                        method: .ddc, isActive: true, brightness: seed,
+                        method: .ddc, isActive: true, brightness: level,
                         readable: false, canChooseDimming: pathKey != nil)
                     newRoutes[id] = Route(method: .ddc, service: matched.service,
                                           maximum: 100, ddcPathKey: pathKey,
+                                          extendedDimming: extendsDimming,
                                           chipAddress: matched.chipAddress)
                     softwareIndices.remove(candidate.index)
                 case .dead:
@@ -2987,13 +3005,17 @@ final class BrightnessService: ObservableObject {
 
     /// Keeps the ordinary DDC route above the monitor's minimum and adds a
     /// software range below it only for this monitor on this connection.
+    /// A readable monitor is read again once the choice goes off. A write-only
+    /// one has no reading to start from, so its remembered level stays and
+    /// the rebuild carries it into the plain scale (`writeOnlyLevel`).
     func setExtendedDimmingPreferred(_ preferred: Bool, for id: CGDirectDisplayID) {
         stateLock.lock()
         let pathKey = routes[id]?.ddcPathKey
+        let readable = routes[id]?.ddcReadable != false
         if pathKey != nil {
             pendingLevels.removeValue(forKey: id)
         }
-        if pathKey != nil && !preferred {
+        if pathKey != nil && !preferred && readable {
             lastApplied[id] = nil
             levelKnownAt[id] = nil
         }
