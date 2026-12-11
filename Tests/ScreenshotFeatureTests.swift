@@ -2894,8 +2894,8 @@ enum ScreenshotFeatureTests {
                 && ScreenshotSupport.selectionStyle(for: thinArrow).textSize == nil,
                "text exposes its own point size, not the shape thickness")
         suite.expect(ScreenshotRenderer.fontSize(for: 48, scale: 2) == 96
-                && ScreenshotRenderer.textBounds("Hi", at: .zero, textSize: 48, scale: 1).height
-                    > ScreenshotRenderer.textBounds("Hi", at: .zero, textSize: 12, scale: 1).height,
+                && ScreenshotRenderer.textBounds("Hi", at: .zero, textSize: 48, scale: 1, wrapWidth: nil).height
+                    > ScreenshotRenderer.textBounds("Hi", at: .zero, textSize: 12, scale: 1, wrapWidth: nil).height,
                "text size alone drives the rendered font")
         suite.expect(ScreenshotSupport.sanitizedTextSize(0) == ScreenshotSupport.defaultTextSize
                 && ScreenshotSupport.sanitizedTextSize(2) == ScreenshotSupport.textSizes.first

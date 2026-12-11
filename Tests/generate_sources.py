@@ -411,7 +411,8 @@ def main():
               "    private func finishDrawing(", "    private func updateDraft(",
               "    func selectedAnnotationOwns(", "    private func selectExistingAnnotation(",
               "    private func beginSelectDrag(", "    private func finishSelectDrag(",
-              "    private func syncControls(", "    func wordIndex("])
+              "    private func syncControls(", "    func wordIndex(", "    private func resizeText(",
+              "    func selectedTextHandle("])
           + declaration(editor, "    private func continueSelectDrag(").replace("private func", "func", 1)
           + "}\n}\nextension ScreenshotCanvasModelTests.CloseController {\n"
           + declaration(editor, "    func windowShouldClose(")
@@ -2671,13 +2672,16 @@ def main():
           .replace("@Published var", "override var", 1)
           + "".join(declaration(editor, prefix).replace("private func", "func", 1)
                     for prefix in ["    func beginDrag(at point:", "    func selectedAnnotationOwns(",
-                                   "    func hitTest(", "    private func refreshDirtyState()"])
+                                   "    func hitTest(", "    private func refreshDirtyState()",
+                                   "    func selectedTextHandle("])
           + "}\nstruct Bar {\nlet model: Model\n"
           + "".join(declaration(editor_view, prefix).replace("private var", "var", 1)
                     for prefix in ["    private var showsColorControls:",
                                    "    private var showsSpotlightControls:",
                                    "    private var spotlightDimValue:"])
           + declaration(editor_view, "    private func updateHoverCursor(").replace("private func", "func", 1)
+          + declaration(editor_view, "    private func drawSelectionChrome(").replace("private func", "func", 1)
+          + declaration(editor_view, "    private func counterBox(")
           + "}\n}\n")
     capture_service = "Sources/Vorssaint/Services/QuickTools/ScreenCaptureService.swift"
     def countdown_method(path, prefix):

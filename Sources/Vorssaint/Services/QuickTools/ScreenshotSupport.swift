@@ -2071,6 +2071,9 @@ enum ScreenshotSupport {
         var number: Int
         var imageAsset: ImageAsset?
         var renderReferenceSize: CGSize?
+        /// The width a text mark wraps at, set by dragging a side of its box.
+        /// Without one the box fits the text on a single line.
+        var textWrapWidth: CGFloat?
 
         init(id: UUID = UUID(),
              tool: Tool,
@@ -2087,7 +2090,8 @@ enum ScreenshotSupport {
              scribbleSeed: UInt64? = nil,
              number: Int = 0,
              imageAsset: ImageAsset? = nil,
-             renderReferenceSize: CGSize? = nil) {
+             renderReferenceSize: CGSize? = nil,
+             textWrapWidth: CGFloat? = nil) {
             self.id = id
             self.tool = tool
             self.rect = rect
@@ -2107,6 +2111,16 @@ enum ScreenshotSupport {
             self.number = number
             self.imageAsset = imageAsset
             self.renderReferenceSize = renderReferenceSize
+            self.textWrapWidth = textWrapWidth
+        }
+
+        /// The same mark under a new identity, for an Option-drag copy.
+        func duplicated() -> Annotation {
+            Annotation(tool: tool, rect: rect, points: points, text: text, color: color,
+                       stroke: stroke, textSize: textSize, blurLevel: blurLevel, blurStyle: blurStyle,
+                       blurTextOnly: blurTextOnly, arrowStyle: arrowStyle, scribbleSeed: scribbleSeed,
+                       number: number, imageAsset: imageAsset, renderReferenceSize: renderReferenceSize,
+                       textWrapWidth: textWrapWidth)
         }
     }
 
@@ -2226,6 +2240,23 @@ enum ScreenshotSupport {
             let position = handle.position(in: rect)
             return abs(position.x - point.x) <= tolerance && abs(position.y - point.y) <= tolerance
         }
+    }
+
+    /// The grip a press on selected text takes: a corner scales the text and
+    /// a side sets the width it wraps at. The middle half of each side
+    /// belongs to the side, since a one-line box is too short for corner-sized
+    /// grips to leave it any. Grips reach only a little inside the box, so a
+    /// press on the text itself still moves it.
+    static func textHandle(at point: CGPoint, rect: CGRect, tolerance: CGFloat) -> Handle? {
+        guard point.y >= rect.minY - tolerance, point.y <= rect.maxY + tolerance else { return nil }
+        let inside = tolerance / 3
+        let left = point.x >= rect.minX - tolerance && point.x <= rect.minX + inside
+        let right = point.x >= rect.maxX - inside && point.x <= rect.maxX + tolerance
+        guard left || right else { return nil }
+        let band = rect.height / 4
+        if point.y < rect.minY + band { return left ? .topLeft : .topRight }
+        if point.y > rect.maxY - band { return left ? .bottomLeft : .bottomRight }
+        return left ? .left : .right
     }
 
     /// The rectangle after dragging `handle` to `point`. Width and height are
