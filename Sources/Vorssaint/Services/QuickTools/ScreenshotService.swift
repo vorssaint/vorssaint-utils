@@ -239,8 +239,9 @@ final class ScreenshotService: ObservableObject {
         }
     }
 
-    func receiveUnifiedCapture(_ capture: ScreenshotSelectionController.Capture) {
-        route(capture)
+    func receiveUnifiedCapture(_ capture: ScreenshotSelectionController.Capture,
+                               confirmedSelection: Bool = false) {
+        route(capture, confirmedSelection: confirmedSelection)
     }
 
     func receiveUnifiedScrollingRegion(_ region: RecorderSupport.Region) {
@@ -373,7 +374,7 @@ final class ScreenshotService: ObservableObject {
     /// The clipboard copy happens first and independently, so it also reaches
     /// the captures that open straight in the editor, where no preview button
     /// exists to reach for.
-    private func route(_ capture: ScreenshotSelectionController.Capture) {
+    private func route(_ capture: ScreenshotSelectionController.Capture, confirmedSelection: Bool = false) {
         beginLatestCapture(capture)
         // The island's companion blinks hard, as a flash, if it is there to see.
         NotchService.shared.reactMascot(.flash, patience: 1)
@@ -382,7 +383,10 @@ final class ScreenshotService: ObservableObject {
         RecentCaptureService.shared.recordScreenshot(capture)
         let defaults = UserDefaults.standard
         let autoCopyEnabled = defaults.bool(forKey: DefaultsKey.screenshotCopyToClipboard)
-        let defaultAction = ScreenshotDefaultAction.current
+        let configuredAction = ScreenshotDefaultAction.current
+        let defaultAction = confirmedSelection
+            ? configuredAction.forConfirmedSelection(autoCopyEnabled: autoCopyEnabled)
+            : configuredAction
         if defaultAction == .edit {
             if ScreenshotSupport.shouldRunBackgroundAutoCopy(
                 autoCopyEnabled: autoCopyEnabled,

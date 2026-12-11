@@ -193,6 +193,7 @@ extension Strings {
         ocrCopied: "Text skopírovaný",
         copiedToClipboard: "Skopírované do schránky",
         ocrNoText: "Nenašiel sa žiadny text",
+        ocrPickToCopyHint: "Kliknutím alebo ťahaním slov skopírujete",
         qrScanName: "Skenovať QR kód",
         qrScanCaption: "Vyberte oblasť obrazovky. QR kód v nej sa zobrazí, aby ste ho mohli skopírovať alebo otvoriť odkaz.",
         qrScanNone: "Nenašiel sa žiadny QR kód",

@@ -193,6 +193,7 @@ extension Strings {
         ocrCopied: "Metin kopyalandı",
         copiedToClipboard: "Panoya kopyalandı",
         ocrNoText: "Metin bulunamadı",
+        ocrPickToCopyHint: "Kopyalamak için sözcüklere tıklayın veya sürükleyin",
         qrScanName: "QR kodunu tara",
         qrScanCaption: "Ekranda bir alan seçin. Alandaki QR kodu kopyalamak veya bağlantıyı açmak için gösterilir.",
         qrScanNone: "QR kodu bulunamadı",

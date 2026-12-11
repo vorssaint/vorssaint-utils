@@ -301,6 +301,12 @@ final class ScreenCaptureService: ObservableObject {
             case .recording, .color, .scrolling:
                 showFailure(for: selected)
             }
+        case .confirmed(let capture):
+            guard selected == .screenshot else {
+                showFailure(for: selected)
+                return
+            }
+            ScreenshotService.shared.receiveUnifiedCapture(capture, confirmedSelection: true)
         case .region(let region):
             guard selected == .recording else {
                 showFailure(for: selected)

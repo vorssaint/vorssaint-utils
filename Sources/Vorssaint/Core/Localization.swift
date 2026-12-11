@@ -357,6 +357,7 @@ struct Strings {
     let ocrCopied: String
     let copiedToClipboard: String
     let ocrNoText: String
+    let ocrPickToCopyHint: String
     let qrScanName: String
     let qrScanCaption: String
     let qrScanNone: String
@@ -1548,6 +1549,7 @@ extension Strings {
         ocrCopied: "Texto copiado",
         copiedToClipboard: "Copiado para a área de transferência",
         ocrNoText: "Nenhum texto encontrado",
+        ocrPickToCopyHint: "Clique ou arraste palavras para copiar",
         qrScanName: "Escanear QR code",
         qrScanCaption: "Selecione uma área da tela. Se houver um QR code, o conteúdo aparece para copiar ou abrir o link.",
         qrScanNone: "Nenhum QR code encontrado",
@@ -2699,6 +2701,7 @@ extension Strings {
         ocrCopied: "Text copied",
         copiedToClipboard: "Copied to clipboard",
         ocrNoText: "No text found",
+        ocrPickToCopyHint: "Click or drag words to copy",
         qrScanName: "Scan QR code",
         qrScanCaption: "Select an area of the screen. A QR code in it is shown so you can copy it or open the link.",
         qrScanNone: "No QR code found",

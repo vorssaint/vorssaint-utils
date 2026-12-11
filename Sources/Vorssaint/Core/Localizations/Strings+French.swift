@@ -193,6 +193,7 @@ extension Strings {
         ocrCopied: "Texte copié",
         copiedToClipboard: "Copié dans le presse-papiers",
         ocrNoText: "Aucun texte trouvé",
+        ocrPickToCopyHint: "Cliquez ou faites glisser des mots pour copier",
         qrScanName: "Scanner un code QR",
         qrScanCaption: "Sélectionnez une zone de l’écran. Un code QR qu’elle contient s’affiche pour le copier ou ouvrir le lien.",
         qrScanNone: "Aucun code QR trouvé",
