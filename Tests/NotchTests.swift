@@ -1154,10 +1154,10 @@ enum NotchTests {
                      && reply.preferredWings.trailing < reply.preferredWings.leading
                      && short.preferredWings.trailing < short.preferredWings.leading,
                      "a one-word message leaves no band of empty black beside it")
-        let wrapping = banner("Ana", "Chego em 10 minutos, me espera na entrada")
+        let wrapping = banner("Ana", "Chego em 10 minutos, me espera na entrada principal do shopping")
         let wrapped = wrapping.preferredWings(wrapsMessage: true).trailing
-        suite.expect(wrapping.preferredWings.trailing == layout.wingRange.upperBound
-                     && wrapped < layout.wingRange.upperBound && wrapped > layout.wingRange.upperBound / 2,
+        suite.expect(wrapping.preferredWings.trailing == layout.messageWingMaximum
+                     && wrapped < layout.messageWingMaximum && wrapped > layout.messageWingMaximum / 2,
                      "a message wrapped onto two lines takes the width of its lines, not the whole side")
         // The wing is measured with AppKit; SwiftUI draws the text. The air
         // has to cover any difference, in every script a banner can carry.
@@ -1171,7 +1171,8 @@ enum NotchTests {
         }
         let long = banner(app: "Mail", "Quarterly planning", subtitle: "Agenda",
                           String(repeating: "Notes for the meeting ", count: 800))
-        suite.expect(long.preferredWingWidth == layout.wingRange.upperBound,
+        suite.expect(long.preferredWingWidth == layout.messageWingMaximum
+                     && long.preferredWings.leading <= layout.wingRange.upperBound,
                      "a long message keeps the widest banner and wraps or truncates within it")
         var replacement = short
         replacement.minimumWings = long.preferredWings

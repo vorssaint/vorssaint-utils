@@ -22,6 +22,26 @@ enum NotchNotificationTests {
                && NotchSupport.shouldReplace(.systemNotification, with: .battery),
                "a preview held open yields only to the next message or to what the user just did")
         previewLayoutContracts(expect: expect)
+        styleContracts(suite)
+        soundContracts(suite)
+        let repeated = NotchNotificationContent(app: "", title: "Air Force of Ukraine", subtitle: "Air Force of Ukraine",
+                                                body: "Drones heading north")
+        let cutShort = NotchNotificationContent(app: "", title: "Повітряні Сили ЗС України / Air Force of the Armed Forces",
+                                                subtitle: "Повітряні Сили ЗС України / Air Forc…", body: "Ракета")
+        let group = NotchNotificationContent(app: "", title: "Weekend trip", subtitle: "Alex", body: "Booked")
+        let short = NotchNotificationContent(app: "", title: "Al", subtitle: "Alex", body: "Hi")
+        expect(repeated.shownSubtitle.isEmpty && repeated.compactDetail == "Drones heading north"
+               && cutShort.shownSubtitle.isEmpty && cutShort.compactDetail == "Ракета",
+               "a subtitle that repeats the chat's name, whole or cut short, is shown once")
+        expect(group.shownSubtitle == "Alex" && group.compactDetail == "Alex · Booked" && short.shownSubtitle == "Alex",
+               "a different sender, or a short name that only starts alike, is still shown")
+        let long = NotchNotificationContent(app: "", title: "Chat", subtitle: "",
+                                            body: String(repeating: "A long message about the weekend ", count: 6))
+        let wings = NotchNotificationBannerLayout.wings(for: long)
+        expect(wings.trailing > NotchNotificationBannerLayout.wingRange.upperBound
+               && wings.trailing <= NotchNotificationBannerLayout.messageWingMaximum,
+               "the message side reaches further than the sender's so more of it fits")
+        senderFilterContracts(suite)
         expect(NotchNotificationSupport.closeAction(in: ["Name:Close\nTarget:0x0\nSelector:(null)"], title: "Close") != nil
                && NotchNotificationSupport.closeAction(in: ["Name:Close All\nTarget:0x0"], title: "Close") == nil,
                "native closing uses the exact system action label and cannot match a group action")
@@ -179,6 +199,170 @@ enum NotchNotificationTests {
                "notification preferences are included in settings backup")
         suite.expect(AppFeature.notchNotifications.permissions == [.accessibility],
                "banner mirroring needs Accessibility rather than access to private notification databases")
+    }
+
+    private static func soundContracts(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.notch-notification-sound"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let sounds = ["Glass", "Ping", "Pop"]
+        typealias Sound = NotchNotificationSound
+        suite.expect(Sound.name(for: "test.chat", in: defaults, available: sounds).isEmpty
+                && (Defaults.registeredDefaults[DefaultsKey.notchNotificationSound] as? String) == "",
+               "the island stays silent until a sound is chosen")
+        defaults.set("Glass", forKey: DefaultsKey.notchNotificationSound)
+        defaults.set(["test.chat": "Ping", "test.quiet": "", "test.gone": "Hologram"], forKey: DefaultsKey.notchNotificationAppSounds)
+        suite.expect(Sound.name(for: "test.mail", in: defaults, available: sounds) == "Glass"
+                && Sound.name(for: nil, in: defaults, available: sounds) == "Glass"
+                && Sound.name(for: "test.chat", in: defaults, available: sounds) == "Ping"
+                && Sound.name(for: "test.quiet", in: defaults, available: sounds).isEmpty
+                && Sound.name(for: "test.gone", in: defaults, available: sounds).isEmpty,
+               "an app's own sound or silence wins over the general one, and a missing sound is silent")
+        suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: [DefaultsKey.notchNotificationSound,
+                                                                     DefaultsKey.notchNotificationAppSounds]),
+               "sound choices travel with the settings backup")
+        suite.expect(Sound.names(in: URL(fileURLWithPath: "/System/Library/Sounds")).contains("Glass")
+                || Sound.names(in: URL(fileURLWithPath: "/System/Library/Sounds")).isEmpty == false,
+               "the system's alert sounds are offered by name")
+        for language in AppLanguage.allCases {
+            let strings = FeatureStrings.notchNotificationSound(language)
+            let values = Mirror(reflecting: strings).children.compactMap { $0.value as? String }
+            suite.expect(values.count == 9 && values.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !$0.contains("\u{2014}") },
+                   "sound and Focus copy is present in \(language.rawValue)")
+        }
+        for language in AppLanguage.allCases {
+            let focus = FeatureStrings.notchNotificationFocus(language)
+            let values = Mirror(reflecting: focus).children.compactMap { $0.value as? String }
+            suite.expect(focus.steps.count == 5 && values.count == 10
+                    && values.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !$0.contains("\u{2014}") }
+                    && focus.muteInMacOS.hasSuffix("…"),
+                   "the Focus walkthrough has five steps and the sound help is present in \(language.rawValue)")
+        }
+    }
+
+    private static func styleContracts(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.notch-notification-style"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        suite.expect(NotchNotificationStyle.current(in: defaults) == .island
+                && Defaults.registeredDefaults[DefaultsKey.notchNotificationStyle] as? String == NotchNotificationStyle.island.rawValue,
+               "notifications stay in the island unless another style is chosen")
+        defaults.set("hologram", forKey: DefaultsKey.notchNotificationStyle)
+        suite.expect(NotchNotificationStyle.current(in: defaults) == .island,
+               "a style from a newer build falls back to the island")
+        defaults.set(NotchNotificationStyle.corner.rawValue, forKey: DefaultsKey.notchNotificationStyle)
+        suite.expect(NotchNotificationStyle.current(in: defaults) == .corner && NotchNotificationStyle.corner.showsCard
+                && NotchNotificationStyle.card.showsCard && !NotchNotificationStyle.island.showsCard,
+               "only the card styles take a window of their own")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchNotificationStyle),
+               "the notification style travels with the settings backup")
+        typealias Layout = NotchNotificationCardLayout
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let visible = CGRect(x: 0, y: 70, width: 1512, height: 875)
+        let size = CGSize(width: Layout.cardWidth, height: 96)
+        let card = Layout.frame(for: .card, size: size, screen: screen, visible: visible, menuBarHeight: 37)
+        suite.expect(abs(card.midX - screen.midX) < 0.5 && card.maxY == visible.maxY - Layout.islandGap
+                && card.size == size,
+               "the card hangs centred under the camera, just below the menu bar")
+        let corner = Layout.frame(for: .corner, size: CGSize(width: Layout.cornerWidth, height: 96), screen: screen,
+                                  visible: visible, menuBarHeight: 37)
+        suite.expect(corner.maxX == visible.maxX - Layout.cornerInset && corner.maxY == visible.maxY - Layout.cornerInset
+                && visible.contains(corner),
+               "the corner card sits inside the visible area at its top trailing corner")
+        let openIsland = CGRect(x: 456, y: 560, width: 600, height: 422)
+        let belowOpen = Layout.frame(for: .card, size: size, screen: screen, visible: visible, menuBarHeight: 37,
+                                     openIsland: openIsland)
+        let cornerBesideOpen = Layout.frame(for: .corner, size: size, screen: screen, visible: visible, menuBarHeight: 37,
+                                            openIsland: openIsland)
+        suite.expect(belowOpen.maxY == openIsland.minY - Layout.islandGap && !belowOpen.intersects(openIsland)
+                && abs(belowOpen.midX - screen.midX) < 0.5
+                && cornerBesideOpen.maxY == visible.maxY - Layout.cornerInset,
+               "an open island pushes the card below itself and leaves the corner card where it is")
+        let elsewhere = Layout.frame(for: .card, size: size, screen: screen, visible: visible, menuBarHeight: 37,
+                                     openIsland: CGRect(x: 1600, y: 500, width: 600, height: 400))
+        suite.expect(elsewhere == card, "an island open on another display does not move the card")
+        let second = CGRect(x: 1512, y: 0, width: 1920, height: 1080)
+        let onSecond = Layout.frame(for: .card, size: size, screen: second,
+                                    visible: CGRect(x: 1512, y: 0, width: 1920, height: 1055), menuBarHeight: 25)
+        suite.expect(second.contains(onSecond) && abs(onSecond.midX - second.midX) < 0.5,
+               "a card follows the island to a second display")
+        let hidden = Layout.frame(for: .corner, size: size, screen: screen, visible: CGRect(x: 0, y: 0, width: 1512, height: 0),
+                                  menuBarHeight: 37)
+        suite.expect(hidden.maxY == screen.maxY - 37 - Layout.cornerInset,
+               "without a usable visible area the menu bar height places the card")
+        for language in AppLanguage.allCases {
+            let strings = FeatureStrings.notchNotificationStyle(language)
+            let values = Mirror(reflecting: strings).children.compactMap { $0.value as? String }
+            suite.expect(values.count == 8 && values.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !$0.contains("\u{2014}") }
+                    && Set(NotchNotificationStyle.allCases.map(strings.name)).count == NotchNotificationStyle.allCases.count,
+                   "each notification style has its own name in \(language.rawValue)")
+        }
+    }
+
+    private static func senderFilterContracts(_ suite: TestSuite) {
+        typealias Filter = NotchNotificationSenderFilter
+        suite.expect(Filter.names(from: " Family \n\nwork chat\nWORK CHAT\n\u{200e}Alex\u{200f}\r\nDad") == ["Family", "work chat", "Alex", "Dad"],
+               "sender names are read one per line, without blank lines, repeats or direction marks")
+        suite.expect(Filter.names(from: String(repeating: "a\n", count: 1_000)).count == 1
+                && Filter.names(from: (0..<1_000).map { "Chat \($0)" }.joined(separator: "\n")).count == Filter.maximumNames
+                && Filter.names(from: String(repeating: "x", count: Filter.maximumNameLength + 1)).isEmpty,
+               "a pasted or restored sender list has a bounded size")
+        let rules = Filter.rules(storedValue: ["test.chat": "Family\nAlex", "test.muted": "", "test.broken": 42,
+                                               " test.spaced": "Alex", "": "Alex"])
+        suite.expect(rules == ["test.chat": ["Family", "Alex"], "test.muted": []],
+               "only well-formed sender lists become rules, so a damaged backup never silences an app")
+        let family = NotchNotificationContent(app: "Chat", title: "family", subtitle: "", body: "Dinner at 8")
+        let group = NotchNotificationContent(app: "Chat", title: "Weekend trip", subtitle: "Alex", body: "Booked")
+        let stranger = NotchNotificationContent(app: "Chat", title: "Unknown", subtitle: "", body: "Hi")
+        let similar = NotchNotificationContent(app: "Chat", title: "Alexander", subtitle: "", body: "Hi")
+        let accented = NotchNotificationContent(app: "Chat", title: "Fämily", subtitle: "", body: "Hi")
+        suite.expect(Filter.admits(family, from: "test.chat", rules: rules)
+                && Filter.admits(group, from: "test.chat", rules: rules),
+               "a listed app reaches the island from a named chat or person, in any letter case")
+        suite.expect(!Filter.admits(stranger, from: "test.chat", rules: rules)
+                && !Filter.admits(similar, from: "test.chat", rules: rules)
+                && !Filter.admits(accented, from: "test.chat", rules: rules),
+               "other senders, longer names and differently accented names stay out of the island")
+        suite.expect(!Filter.admits(family, from: "test.muted", rules: rules),
+               "a listed app without names stays out of the island")
+        suite.expect(Filter.admits(stranger, from: "test.mail", rules: rules)
+                && Filter.admits(stranger, from: nil, rules: rules)
+                && Filter.admits(stranger, from: "test.chat", rules: [:]),
+               "apps without a list, and banners whose app is unknown, are not filtered")
+        let domain = "com.vorssaint.tests.notch-notification-senders"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        for (key, value) in Defaults.registeredDefaults where key.hasPrefix("notch") { defaults.set(value, forKey: key) }
+        for (key, value) in AppFeature.availabilityDefaults { defaults.set(value, forKey: key) }
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+        suite.expect(Filter.rules(in: defaults).isEmpty && !Filter.hidesLeftOut(in: defaults),
+               "no app is filtered and no banner is hidden by default")
+        defaults.set(true, forKey: DefaultsKey.notchNotificationHideOtherSenders)
+        suite.expect(!Filter.hidesLeftOut(in: defaults),
+               "banners left out stay on screen while the island keeps the system banners")
+        defaults.set(true, forKey: DefaultsKey.notchDismissNativeNotifications)
+        suite.expect(Filter.hidesLeftOut(in: defaults),
+               "banners left out leave the screen only when asked and system banners are hidden")
+        let backupKeys = SettingsBackupSupport.exportKeys()
+        suite.expect(backupKeys.isSuperset(of: [DefaultsKey.notchNotificationSenders, DefaultsKey.notchNotificationHideOtherSenders]),
+               "sender lists travel with the settings backup")
+        let stored: [String: String] = ["test.chat": "Family\nAlex"]
+        let backup = SettingsBackupSupport.payload(appVersion: "test") { key in
+            key == DefaultsKey.notchNotificationSenders ? stored : nil
+        }
+        suite.expect(SettingsBackupSupport.sanitizedSettings(from: backup)?[DefaultsKey.notchNotificationSenders] as? [String: String] == stored
+                && !SettingsBackupSupport.valueLooksRight(DefaultsKey.notchNotificationSenders, "Family"),
+               "sender lists survive a settings backup round trip and malformed ones are refused")
+        for language in AppLanguage.allCases {
+            let strings = FeatureStrings.notchNotificationSenders(language)
+            let values = Mirror(reflecting: strings).children.compactMap { $0.value as? String }
+            suite.expect(values.count == 9 && values.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !$0.contains("\u{2014}") }
+                    && strings.addButton.hasSuffix("…") && !strings.addButton.contains("..."),
+                   "sender filter copy is present and follows the punctuation rules in \(language.rawValue)")
+        }
     }
 
     private static func previewLayoutContracts(expect: (Bool, String) -> Void) {
