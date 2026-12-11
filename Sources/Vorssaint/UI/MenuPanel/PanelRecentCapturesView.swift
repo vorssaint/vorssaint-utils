@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AppKit
+import AVFoundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PanelRecentCapturesView: View {
     var onClose: () -> Void
@@ -171,11 +174,12 @@ struct RecentCapturesView: View {
 
     @ViewBuilder
     private func preview(_ entry: RecentCaptureEntry) -> some View {
+        let thumbnail = history.thumbnail(for: entry)
         ZStack {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(Color.black.opacity(0.13))
-            if let image = history.thumbnail(for: entry) {
-                Image(nsImage: image)
+            if let thumbnail {
+                Image(nsImage: thumbnail)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
@@ -191,6 +195,52 @@ struct RecentCapturesView: View {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
         )
+        .overlay {
+            CaptureFileDragSource(thumbnail: thumbnail) { history.dragWriter(for: entry) }
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// Use a native file drag, with a file promise for screenshots when cloning fails.
+private struct CaptureFileDragSource: NSViewRepresentable {
+    let thumbnail: NSImage?
+    let writer: () -> NSPasteboardWriting?
+
+    func makeNSView(context: Context) -> DragView { DragView() }
+
+    func updateNSView(_ view: DragView, context: Context) {
+        view.thumbnail = thumbnail
+        view.writer = writer
+    }
+
+    final class DragView: NSView, NSDraggingSource {
+        var thumbnail: NSImage?
+        var writer: (() -> NSPasteboardWriting?)?
+        private var start: NSPoint?
+
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) { start = event.locationInWindow }
+        override func mouseUp(with event: NSEvent) { start = nil }
+
+        override func mouseDragged(with event: NSEvent) {
+            let point = event.locationInWindow
+            guard let start, hypot(point.x - start.x, point.y - start.y) >= 4 else { return }
+            self.start = nil
+            guard let writer = writer?() else { return }
+            let item = NSDraggingItem(pasteboardWriter: writer)
+            let image = thumbnail ?? (writer as? URL).map { NSWorkspace.shared.icon(forFile: $0.path) }
+                ?? NSWorkspace.shared.icon(for: .png)
+            let rect = AVMakeRect(aspectRatio: image.size, insideRect: bounds)
+            item.setDraggingFrame(rect, contents: image)
+            beginDraggingSession(with: [item], event: event, source: self)
+        }
+
+        func draggingSession(_ session: NSDraggingSession,
+                             sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+            .copy
+        }
     }
 }
 
