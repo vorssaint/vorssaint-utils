@@ -2046,8 +2046,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if let window = settingsWindow {
             positionSettingsWindow(window, force: createdWindow, on: targetScreen)
         }
-        let onFullScreenSpace = isOnFullScreenSpace(targetScreen)
-        if SettingsWindowSupport.keepsAppRegular(onFullScreenSpace: onFullScreenSpace) {
+        // Settings in its own full screen owns the full-screen Space it is on;
+        // it is not over another app there.
+        let settingsIsFullScreen = settingsWindow?.styleMask.contains(.fullScreen) == true
+        let overFullScreenApp = !settingsIsFullScreen && isOnFullScreenSpace(targetScreen)
+        if SettingsWindowSupport.keepsAppRegular(overFullScreenApp: overFullScreenApp) {
             if !settingsKeepsAppRegular {
                 settingsKeepsAppRegular = true
                 WindowActivationPolicy.retain()
@@ -2057,12 +2060,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             settingsKeepsAppRegular = false
             WindowActivationPolicy.release()
         }
-        if onFullScreenSpace {
+        if overFullScreenApp {
             // Put the window on this Space first, so activating has a window
             // here to go to instead of travelling to a desktop Space.
             settingsWindow?.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
-            Self.menuBarLog.log("settings opened on a full-screen Space")
+            Self.menuBarLog.log("settings opened over a full-screen app")
         } else {
             NSApp.activate(ignoringOtherApps: true)
             settingsWindow?.makeKeyAndOrderFront(nil)
@@ -2871,6 +2874,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard sender === supportIntroWindow else { return true }
         return supportIntroCanClose || isTerminating
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        // Opened over a full-screen app, Settings leaves Vorssaint an accessory
+        // app. In its own full screen it is no longer over that app.
+        guard let window = notification.object as? NSWindow, window === settingsWindow,
+              !settingsKeepsAppRegular else { return }
+        settingsKeepsAppRegular = true
+        WindowActivationPolicy.retain()
     }
 
     func windowWillClose(_ notification: Notification) {

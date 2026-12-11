@@ -504,18 +504,22 @@ enum SettingsWindowSupport {
     static let minContentHeight: Double = 528
     /// Tall default so every sidebar entry is visible on regular screens.
     static let preferredContentHeight: Double = 838
-    /// Settings opens on the Space the user is looking at, including a
-    /// full-screen one, rather than on the Space it was last shown on.
-    /// Without this, opening it from the menu bar panel over a full-screen app
-    /// switches to a desktop Space while the window appears somewhere else.
-    static let collectionBehavior: NSWindow.CollectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+    /// Settings opens on the Space the user is looking at rather than on the
+    /// Space it was last shown on. As an auxiliary window it can also join
+    /// another app's full-screen Space; without that, opening it from the menu
+    /// bar panel there switches to a desktop Space while the window appears
+    /// somewhere else. It stays full-screen primary too, so it keeps its own
+    /// full-screen mode. The behavior is set once: a window already on screen
+    /// does not take a later change to it on the Space it is on.
+    static let collectionBehavior: NSWindow.CollectionBehavior =
+        [.moveToActiveSpace, .fullScreenPrimary, .fullScreenAuxiliary]
 
     /// Settings normally makes Vorssaint a regular app (Dock icon, Command
     /// Tab). Over a full-screen app it stays an accessory app instead: macOS
     /// puts a regular app's pop-up menus, and their glass backing window, on
     /// a desktop Space, so every dropdown in Settings opened out of sight.
-    static func keepsAppRegular(onFullScreenSpace: Bool) -> Bool {
-        !onFullScreenSpace
+    static func keepsAppRegular(overFullScreenApp: Bool) -> Bool {
+        !overFullScreenApp
     }
 
     static func isValidContentSize(width: Double, height: Double) -> Bool {
