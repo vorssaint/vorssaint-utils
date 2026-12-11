@@ -1194,6 +1194,7 @@ struct QuickControlsSection: View {
     @AppStorage(DefaultsKey.switcherSimpleMode) private var switcherSimpleMode = false
     @AppStorage(DefaultsKey.dockPreviewEnabled) private var dockPreviewEnabled = false
     @AppStorage(DefaultsKey.finderCutPasteEnabled) private var cutPasteEnabled = false
+    @AppStorage(DefaultsKey.autoQuitHideInstead) private var autoQuitHideInstead = false
     @AppStorage(DefaultsKey.autoQuitEnabled) private var autoQuitEnabled = false
     @AppStorage(DefaultsKey.shelfEnabled) private var shelfEnabled = false
     @AppStorage(DefaultsKey.windowMaximizeEnabled) private var windowMaximizeEnabled = false
@@ -1595,8 +1596,8 @@ struct QuickControlsSection: View {
                     requestAccessibilityIfNeeded(enabled)
                 }
         case .autoQuit:
-            PanelToggleRow(title: l10n.s.autoQuitName,
-                           caption: caption(l10n.s.autoQuitEnableCaption, needsAccessibility: autoQuitEnabled),
+            PanelToggleRow(title: HideOnCloseStrings.localized(l10n.language).featureTitle,
+                           caption: caption(autoQuitHideInstead ? HideOnCloseStrings.localized(l10n.language).caption : l10n.s.autoQuitEnableCaption, needsAccessibility: autoQuitEnabled),
                            systemImage: "xmark.rectangle",
                            isOn: $autoQuitEnabled,
                            isEditing: editing,
