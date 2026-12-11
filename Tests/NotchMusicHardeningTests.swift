@@ -695,10 +695,10 @@ enum NotchMusicHardeningTests {
         suite.expect(normal.map(\.text) == ["Chorus", "", "Chorus"], "normal repeated verses and timed instrumental gaps still work")
     }
 
-    private static func playback(_ item: String) -> NotchPlayback {
+    private static func playback(_ item: String, duration: Double = 180) -> NotchPlayback {
         let track = RadialNowPlayingSnapshot(title: item, artist: "Example", album: "Recording",
             artworkData: nil, appBundleIdentifier: "org.example.player", appPID: 42)
-        return NotchPlayback(track: track, isPlaying: true, elapsed: 0, duration: 180, rate: 1,
+        return NotchPlayback(track: track, isPlaying: true, elapsed: 0, duration: duration, rate: 1,
             sampledAt: Date(timeIntervalSinceReferenceDate: 0), canSeek: false, itemIdentifier: item)
     }
 
@@ -723,6 +723,15 @@ enum NotchMusicHardeningTests {
         service.update(playback: current, visible: false)
         service.update(playback: nil, visible: false)
         suite.expect(service.lyrics == imported, "hiding or stopping the metadata consumer is not evidence that the song changed")
+        let crossfaded = playback("current", duration: 176)
+        service.playbackChanged(crossfaded)
+        suite.expect(service.track == identity && service.lyrics == imported && service.loads.isEmpty,
+               "a crossfade shortening the reported length keeps the same song's lyrics without a new lookup")
+        let unknownLength = playback("current", duration: 0)
+        suite.expect(NotchMusicIdentity(unknownLength) != identity && NotchMusicIdentity(unknownLength) != NotchMusicIdentity(crossfaded),
+               "a length appearing or disappearing still counts as a change")
+        let longer = playback("current", duration: 193)
+        suite.expect(NotchMusicIdentity(longer) != identity, "a length differing by more than a crossfade is another recording")
         service.playbackChanged(next)
         suite.expect(service.track == NotchMusicIdentity(next) && service.lyrics == nil && service.memory.offset == 0,
                "an observed track change clears the one-song cache while hidden")
