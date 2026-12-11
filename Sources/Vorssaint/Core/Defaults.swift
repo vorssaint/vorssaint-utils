@@ -244,6 +244,7 @@ enum DefaultsKey {
     static let keyboardBrightnessDecreaseShortcut = "keyboardBrightnessDecreaseShortcut"
     static let keyboardBrightnessIncreaseShortcut = "keyboardBrightnessIncreaseShortcut"
     static let brightnessDisplayNames = "brightnessDisplayNames"
+    static let builtInAutoOffDisplays = "builtInAutoOffDisplays"
     // Per-monitor connection paths that accept brightness writes but never
     // answer reads. Kept local so wake handling does not repeatedly probe a
     // sensitive display path.
@@ -1454,6 +1455,7 @@ enum Defaults {
         DefaultsKey.extraBrightnessLevel: 100,
         DefaultsKey.brightnessControlEnabled: false,
         DefaultsKey.brightnessDisplayNames: [String: String](),
+        DefaultsKey.builtInAutoOffDisplays: [String](),
         DefaultsKey.brightnessKeysEnabled: false,
         DefaultsKey.brightnessOSDEnabled: false,
         DefaultsKey.displayVolumeEnabled: false,
