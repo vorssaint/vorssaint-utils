@@ -780,8 +780,16 @@ def main():
         "    private static let maxRawImageBytes ="))]
     if len(capture_limits) != 3:
         raise ValueError("Expected three clipboard capture limits")
+    clipboard_selection_state = ("var quickKeyboardSelection = ClipboardKeyboardSelection()\nvar quickListNavigationActive = false\n"
+        + declaration(clipboard, "    @Published var quickQuery")
+        + "".join(declaration(clipboard, prefix).replace("private ", "", 1) for prefix in [
+            "    func clearQuickBatchSelection(", "    private func resetQuickSelection(",
+            "    private func reconcileQuickSelection(", "    private func pruneQuickBatchSelection("]))
     write("ClipboardCaptureRestore.swift", "import AppKit\nimport Foundation\nimport Combine\n"
           + "extension ClipboardCaptureRestoreTests {\nfinal class Service: Fixture {\n"
+          + clipboard_selection_state
+          + declaration(clipboard, "    func filteredEntries(")
+          + declaration(clipboard, "    var filteredQuickEntries:")
           + pending_restore[0].replace("private ", "", 1)
           + "".join(capture_limits)
           + "".join(declaration(clipboard, prefix).replace("from pasteboard: NSPasteboard)",
@@ -792,6 +800,7 @@ def main():
           + "".join(declaration(clipboard, prefix).replace("private ", "", 1) for prefix in [
               "    private enum CapturedContent", "    private func captureIfChanged(",
               "    private static func readPasteboard(", "    private func matchingEntry(",
+              "    private func scheduleDeferredSearch(",
               "    private func stop()", "    private func promote(", "    private func touch(",
               "    private var firstRecentIndex:", "    private func normalizeEntryOrder(",
               "    private func insertPromoted("])
@@ -804,8 +813,10 @@ def main():
                         "    private func observeClipboardSearch(", "    private func refreshClipboardSearch(",
                         "    private func stopClipboardSearch("])
           + "}\n}\n")
-    write("ClipboardPreview.swift", "import Foundation\nimport Combine\n"
+    write("ClipboardPreview.swift", "import AppKit\nimport Foundation\nimport Combine\n"
           + "extension ClipboardPreviewContract {\nfinal class Service: Fixture {\n"
+          + declaration(clipboard, "    @Published private(set) var quickLayout").replace("private(set) ", "")
+          + clipboard_selection_state
           + declaration(clipboard, "    @Published private(set) var entries:")
           + declaration(clipboard, "    func updateText(")
           + declaration(clipboard, "    func setNote(")
@@ -819,6 +830,9 @@ def main():
               "    private func scheduleDeferredSearch(",
               "    func moveQuickSelection(", "    func removeSelectedQuickEntries(",
               "    private var quickBatchEntries:", "    private func quickEntriesForPrimaryAction(",
+              "    func batchEntries(", "    var selectedQuickEntryID:", "    func navigateQuickSelection(",
+              "    func quickNavigationAction(", "    func extendQuickBatchSelection(",
+              "    func toggleQuickBatchSelection(",
               "    private func selectedQuickIndex(", "    private func promote(",
               "    private func promoteImage(", "    private func promoteFiles(",
               "    private func insertPromoted("])
@@ -945,10 +959,24 @@ def main():
           + declaration(clipboard, "    private var anotherWindowHasKeys:").replace("private var", "var", 1)
           + declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift",
                         "    private func pasteIntoPreviousApp(").replace("private func", "func", 1)
+              .replace("AXIsProcessTrusted()", "self.AXIsProcessTrusted()")
           + "".join(declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift", prefix)
                     .replace("private func", "func", 1)
                     for prefix in ["    private func afterShelfLeaves(", "    private func shelfDidLeave(",
                                    "    private func pasteStillLands("])
+          + "}\n")
+    write("ClipboardKeyboardIntegration.swift", "import AppKit\nimport Carbon\nimport Foundation\n"
+          + "extension ClipboardKeyboardIntegrationTests.Host {\n"
+          + "".join(declaration(clipboard, prefix).replace("private func", "func", 1)
+                    .replace("AXIsProcessTrusted()", "self.AXIsProcessTrusted()")
+                    for prefix in [
+              "    private func pasteNotchBatch(", "    private func pasteStillLands(",
+              "    func navigateQuickSelection(",
+              "    func batchEntries(", "    func activateBatch(",
+              "    private func installKeyMonitor(", "    func quickNavigationAction("])
+          + "}\n"
+          + "extension ClipboardKeyboardIntegrationTests.Monitor {\n"
+          + declaration("Sources/Vorssaint/UI/Notch/NotchClipboardView.swift", "    final class Coordinator {")
           + "}\n")
     write("ClipboardPanelPlacement.swift", "import AppKit\n"
           + "extension ClipboardFeatureTests.PanelPlacementHost {\n"
@@ -2310,13 +2338,20 @@ def main():
           + "}\n")
     # The clipboard page's size, keys, pointer and highlight handling, on a page that only keeps their state.
     clipboard_view = "Sources/Vorssaint/UI/Notch/NotchClipboardView.swift"
-    write("NotchClipboardPage.swift", "import SwiftUI\nextension NotchClipboardPageTests {\n"
+    write("NotchClipboardPage.swift", "import Combine\nimport SwiftUI\nextension NotchClipboardPageTests {\n"
+          + "final class ObservedPasteTarget: ObservableObject {\n"
+          + "typealias NSRunningApplication = BatchTarget\nprivate var pasteTargetTermination: AnyCancellable?\n"
+          + declaration(clipboard, "    @Published private var pasteTargetApp:").replace("@Published private var", "@Published var", 1)
+          + "}\n"
           + "@MainActor final class Page {\nstruct ClipboardHistoryEntry {\nlet id: UUID\nvar text = \"\"\nvar isPinned = false\n"
           + "var cardPreview: String { HistoryEntry(text: text).cardPreview }\n}\n"
           + "var preview = false\nvar reduceMotion = true\nvar cardSize = NotchClipboardCardSize.compact.rawValue\n"
           + "var hoveredID: UUID?\nvar expandedID: UUID?\n"
           + "var dwell: (id: UUID, task: Task<Void, Never>)?\nvar closing: (id: UUID, task: Task<Void, Never>)?\n"
           + "var entries: [ClipboardHistoryEntry] = []\nvar highlightedID: UUID?\nvar keysMoved = false\n"
+          + "var selectedIDs: Set<UUID> = []\nvar keyboardSelection = ClipboardKeyboardSelection()\n"
+          + "let history = BatchHistory()\nlet service = BatchService()\nvar copiedID: UUID?\nvar batchActivationID: UUID?\n"
+          + "func AXIsProcessTrusted() -> Bool { history.AXIsProcessTrusted() }\n"
           + "var query = \"\"\nvar searchOpen = false\nvar searching = false\nvar activated: [UUID] = []\n"
           + "func activate(_ entry: ClipboardHistoryEntry) { activated.append(entry.id) }\n"
           # The list the page scrolls, which only records where it was asked to go.
@@ -2325,11 +2360,19 @@ def main():
           + "func scrollTo(_ id: UUID, anchor: UnitPoint? = nil) { scrolls.append((id, anchor)) }\n}\n"
           + "".join(declaration(clipboard_view, prefix).replace("    private ", "    ", 1) for prefix in [
               "    private func appeared()", "    private func queryChanged(",
+              "    private var showsSelection:", "    private func toggleSelection(",
+              "    private func resetSelection()", "    private func visibleEntriesChanged()",
+              "    private func selectionContextChanged()",
+              "    private func disappeared()", "    private func activateSelection()", "    private var canPasteSelection:",
               "    private var comfortable: Bool {", "    private var rowHeight: CGFloat {", "    private func hover(",
               "    private func openSearch()", "    private func closeSearch()", "    private func handleKey(",
               "    private func openText(", "    private func searchHighlight(", "    private func follow(",
               "    private func thumbnail<"])
-          + "}\n}\n")
+          + "}\n}\n"
+          + "extension NotchClipboardPageTests.BatchHistory {\n"
+          + declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift", "    func batchEntries(")
+          + declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift", "    func activateBatch(")
+          + "}\n")
     media_workspace = "Sources/Vorssaint/UI/Media/MediaWorkspaceView.swift"
     menu_panel = "Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift"
     write("MediaWorkspaceLayout.swift", "import AppKit\nimport SwiftUI\nimport UniformTypeIdentifiers\n"
