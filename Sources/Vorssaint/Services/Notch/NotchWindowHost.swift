@@ -31,7 +31,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private var currentGeometry: NotchGeometry
     private var appliedFrame = CGRect.zero
     private var animationGeneration = 0
-    private var isAnimating = false
+    private(set) var isAnimating = false
     private var hidesWhenSettled = false
     private var targetUsesGlass = false
     private var mouseEventsBeforeHide: Bool?

@@ -2049,7 +2049,21 @@ def main():
           + "func resignPanelKey() { panel?.resignKey() }\n"
           + "func hover(_ entered: Bool) {\nlet wasInside = inside\n"
           + "inside = windowHost?.containsHover(NSEvent.mouseLocation) == true\n"
-          + "hoverState.update(pointerInside: inside)\nupdateCaptureControlsHover(wasInside: wasInside)\n}\n"
+          + "hoverState.update(pointerInside: inside)\nupdateCaptureControlsHover(wasInside: wasInside)\n"
+          + "hovers.append(entered)\n"
+          + "guard captureControls == nil, compactActivity == nil else { return }\n"
+          + "if inside { startStatusItemOverlapMonitoring() }"
+          + " else if !statusItemOverlap { stopStatusItemOverlapMonitoring() }\n}\n"
+          # The status windows and their timer are an AppKit boundary: arriving samples once.
+          + "func startStatusItemOverlapMonitoring() {\ndefer { syncStatusItemPointerMonitoring() }\n"
+          + "guard let frame = restingMenuSpaceFrame, checkedStatusItemFrame != frame else { return }\n"
+          + "checkedStatusItemFrame = frame\nupdateStatusItemOverlap()\n}\n"
+          + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
+              "    private func stopStatusItemOverlapMonitoring()", "    private func statusItemsCovering(",
+              "    private func updateStatusItemOverlap()", "    private func syncStatusItemPointerMonitoring()",
+              "    private func removeStatusItemPointerMonitors()", "    private func statusItemPointerMoved()",
+              "    private func setStatusItemOverlap(", "    private func resetStatusItemOverlap()",
+              "    private func clearStatusItemOverlap()"])
           + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
               "    func collapseCaptureControls()", "    func expandCaptureControls()",
               "    private func setCaptureSelectionInProgress(", "    func scheduleCaptureControlsCollapse(",
