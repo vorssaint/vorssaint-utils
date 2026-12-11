@@ -143,6 +143,40 @@ enum MonitorVolumePointerTests {
         suite.expect(service.writes.isEmpty && service.refreshes == 1,
                      "a mute key over a monitor whose speaker record dropped mutes no other monitor and rescans")
         service = connect()
+        service.audioLifetime &+= 1
+        service.displays[0].audio?.target.connectionGeneration = service.audioLifetime
+        Keys.AppVolumeMixer.shared.monitorOutput = service.monitorSpeakerOutput()
+        service.displays[1].audio = nil
+        suite.expect(press(.mute), "a mute key over a monitor whose record dropped after a wake is claimed")
+        service.finish()
+        suite.expect(service.writes.isEmpty && service.refreshes == 1,
+                     "after a wake or topology change, a mute over a monitor whose record dropped mutes no other monitor")
+        service = connect()
+        service.knownDisplayFingerprints[8] = "port-b"
+        service.displays.removeAll { $0.id == 8 }
+        service.displays.append(.init(id: 8, name: "Monitor B", audio: nil))
+        suite.expect(press(.mute), "a mute key over a monitor that came back without a speaker record is claimed")
+        service.finish()
+        suite.expect(service.writes.isEmpty && service.refreshes == 1,
+                     "a monitor that came back without a speaker record keeps the mute key and is rescanned")
+        service = connect()
+        service.displays.removeAll { $0.id == 8 }
+        service.knownDisplayFingerprints[8] = "another-monitor"
+        service.displays.append(.init(id: 8, name: "Monitor D", audio: nil))
+        press(.mute)
+        service.finish()
+        suite.expect(service.writtenIDs == [7] && service.writes == [Write(mute, 1)],
+                     "another monitor on the same display number does not inherit the speakers and takes the output's path")
+        service = connect()
+        service.displays[1].audio = nil
+        press(.mute)
+        service.audioLifetime &+= 1
+        service.displays[1].audio = .init(target: .init(displayID: 8, path: "port-b", connectionGeneration: service.audioLifetime),
+                                          volume: 0.4, muted: false, canToggleMute: true)
+        service.finish()
+        suite.expect(service.writtenIDs == [8] && service.writes == [Write(mute, 1)],
+                     "a speaker record that returns on a new connection before the press is applied is muted")
+        service = connect()
         service.displays[1].audio = nil
         press(.volumeUp)
         service.finish()

@@ -116,6 +116,7 @@ enum DisplaySpeakerVolumeTests {
             }
         }
         var speakerTargets: [UInt32: BrightnessSupport.SpeakerTarget] = [:]
+        var knownDisplayFingerprints: [UInt32: String] = [:]
         var onDisplayChange: (() -> Void)?
         var hiddenDisplays: [(id: UInt32, name: String)] = []
         var audioDisplayNames: [(id: UInt32, name: String)] {
@@ -1242,15 +1243,16 @@ enum DisplaySpeakerVolumeTests {
                      && pointerTarget(8, remembered: [8: .init(displayID: 8, path: "port-old")]) == speakerB.target
                      && pointerTarget(7, remembered: [7: speakerA.target]) == nil,
                      "a remembered target reaches a display with no record now, never the output's own monitor")
-        let older = BrightnessSupport.SpeakerTarget(displayID: 9, path: "port-c", connectionGeneration: 1)
-        let renewed = BrightnessSupport.SpeakerTarget(displayID: 8, path: "port-b2", connectionGeneration: 2)
+        let renewed = BrightnessSupport.SpeakerTarget(displayID: 8, path: "monitor-b|port-2", connectionGeneration: 2)
+        let beforeWake = BrightnessSupport.SpeakerTarget(displayID: 9, path: "monitor-c|port-3", connectionGeneration: 1)
+        let away = BrightnessSupport.SpeakerTarget(displayID: 11, path: "monitor-e|port-5", connectionGeneration: 1)
         let kept = BrightnessSupport.rememberedSpeakerTargets(
-            [8: speakerB.target, 9: older, 10: .init(displayID: 10, path: "port-d", connectionGeneration: 2),
-             11: .init(displayID: 11, path: "port-e", connectionGeneration: 2)],
-            displays: [(8, true, renewed), (9, true, nil), (10, true, nil), (11, false, nil), (12, true, nil)],
-            connectionGeneration: 2)
-        suite.expect(kept == [8: renewed, 10: .init(displayID: 10, path: "port-d", connectionGeneration: 2)],
-                     "a display keeps its speaker target on the same connection and loses it when it leaves, turns off or reconnects")
+            [8: .init(displayID: 8, path: "monitor-b|port-1", connectionGeneration: 1), 9: beforeWake,
+             10: .init(displayID: 10, path: "monitor-d|port-4", connectionGeneration: 1), 11: away],
+            records: [(8, renewed)],
+            fingerprints: [8: "monitor-b", 9: "monitor-c", 10: "another-monitor", 12: "monitor-f"])
+        suite.expect(kept == [8: renewed, 9: beforeWake, 11: away],
+                     "a monitor keeps its speaker target across rescans, wakes and absence until another monitor takes its display number")
         let english = FeatureStrings.brightness(.enUS)
         suite.expect(AppLanguage.allCases.allSatisfy { language in
             let strings = FeatureStrings.brightness(language)

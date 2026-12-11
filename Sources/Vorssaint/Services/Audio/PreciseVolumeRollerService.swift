@@ -390,13 +390,13 @@ final class PreciseVolumeRollerService: ObservableObject {
                                           raises: direction > 0),
                                     target: target, requiresKeys: true, completion: landed)
         case .toggleMute:
-            let audio = service.displays.first(where: { $0.id == target.displayID && $0.isActive })?.audio
-            guard (audio?.target ?? service.speakerTargets[target.displayID])?.path == target.path else { return }
-            guard let audio, audio.canToggleMute else {
+            guard let display = service.displays.first(where: { $0.id == target.displayID && $0.isActive }),
+                  (display.audio?.target ?? service.speakerTargets[target.displayID])?.path == target.path else { return }
+            guard let audio = display.audio, audio.canToggleMute else {
                 service.rescanForUnclaimedVolumeKey(missingMute: true)
                 return
             }
-            service.requestSpeakers(.toggleMute, target: target, requiresKeys: true, completion: landed)
+            service.requestSpeakers(.toggleMute, target: audio.target, requiresKeys: true, completion: landed)
         }
     }
 

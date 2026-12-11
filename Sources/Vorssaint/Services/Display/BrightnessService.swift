@@ -277,7 +277,7 @@ final class BrightnessService: ObservableObject {
     private var ddcRetry: DispatchWorkItem?
     /// Uptime of the last rescan a volume key started. Main thread only.
     private var lastVolumeKeyRescan: TimeInterval?
-    /// The speakers each display showed on its current connection. Main thread only.
+    /// The speakers each monitor showed in this session, by display number. Main thread only.
     private(set) var speakerTargets: [CGDirectDisplayID: BrightnessSupport.SpeakerTarget] = [:]
     /// The key tap uses the observer's snapshot. Its HAL checks run off the main loop.
     private let audioOutputQueue = DispatchQueue(label: "com.vorssaint.utils.display-audio")
@@ -3459,8 +3459,9 @@ final class BrightnessService: ObservableObject {
 
     private func rememberSpeakerTargets() {
         speakerTargets = BrightnessSupport.rememberedSpeakerTargets(
-            speakerTargets, displays: displays.map { ($0.id, $0.isActive, $0.audio?.target) },
-            connectionGeneration: stateLock.withLock { audioLifetime })
+            speakerTargets,
+            records: displays.filter(\.isActive).compactMap { display in display.audio.map { (display.id, $0.target) } },
+            fingerprints: stateLock.withLock { knownDisplayFingerprints })
     }
 
     /// The fields of a display that decide where the volume keys go and what

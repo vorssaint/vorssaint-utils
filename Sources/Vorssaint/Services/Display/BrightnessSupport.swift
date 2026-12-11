@@ -952,16 +952,13 @@ enum BrightnessSupport {
     }
 
     static func rememberedSpeakerTargets(_ remembered: [UInt32: SpeakerTarget],
-                                         displays: [(id: UInt32, isActive: Bool, speakers: SpeakerTarget?)],
-                                         connectionGeneration: UInt64) -> [UInt32: SpeakerTarget] {
-        var targets: [UInt32: SpeakerTarget] = [:]
-        for display in displays where display.isActive {
-            if let speakers = display.speakers {
-                targets[display.id] = speakers
-            } else if let target = remembered[display.id], target.connectionGeneration == connectionGeneration {
-                targets[display.id] = target
-            }
+                                         records: [(id: UInt32, speakers: SpeakerTarget)],
+                                         fingerprints: [UInt32: String]) -> [UInt32: SpeakerTarget] {
+        var targets = remembered.filter { id, target in
+            guard let fingerprint = fingerprints[id] else { return true }
+            return target.path.split(separator: "|", maxSplits: 1).first.map(String.init) == fingerprint
         }
+        for record in records { targets[record.id] = record.speakers }
         return targets
     }
 
