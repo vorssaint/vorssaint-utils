@@ -2230,7 +2230,8 @@ enum SwitcherSupport {
               }) else { return nil }
         guard frontmostPID != ownPID else { return false }
         return windows.contains { window in
-            window.ownerPID == frontmostPID && window.layer >= NSWindow.Level.statusBar.rawValue && window.alpha > 0
+            window.ownerPID == frontmostPID && window.layer >= NSWindow.Level.statusBar.rawValue
+                && window.layer != NotchAppFullscreen.draggingLayer && window.alpha > 0
                 && displays.contains { NotchAppFullscreen.covers(window.bounds, $0) }
         }
     }

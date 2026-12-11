@@ -93,7 +93,7 @@ enum NotchHoverTests {
         func schedulePointerFollow() {}
         var hiddenInFullscreen = false
         var fullscreenCompact: Bool { hiddenInFullscreen && !expanded && !peeking }
-        var showsSystemFeedback = true, routesNotices = true
+        var showsSystemFeedback = true, routesNotices = true, routesShelf = true, revealsShelfDrag = true
         /// Hidden until hover and set to show activity, as Settings has it.
         var hiddenShowsActivity = false
         var running = true, suspended = false, inside = false, hoverEmphasized = false
@@ -179,8 +179,10 @@ enum NotchHoverTests {
             hoverWork?.cancel(); hoverWork = nil
             updateBounds()
         }
-        func mutatePresentation(transitionContent: NotchContentTransition = .none, _ change: () -> Void) { change(); updateBounds() }
-        var refreshes = 0, menuSpaceSyncs = 0
+        func mutatePresentation(transitionContent: NotchContentTransition = .none, _ change: () -> Void) {
+            presentationMutations += 1; change(); updateBounds()
+        }
+        var refreshes = 0, presentationMutations = 0, menuSpaceSyncs = 0
         func refreshPresentation() { refreshes += 1; updateBounds() }
         func mascotNoticeBridgeStart(for incoming: NotchNotice) -> CGFloat? { nil }
         func bridgeMascotIntoNotice(_ shown: NotchNotice, from: CGFloat) {}
@@ -1028,6 +1030,28 @@ enum NotchHoverTests {
                              "only a drop outside with click-mode closing enabled dismisses the island")
             }
         }
+
+        let fullscreenDrag = fixture()
+        fullscreenDrag.hiddenInFullscreen = true
+        fullscreenDrag.fileDragChanged(true)
+        suite.expect(fullscreenDrag.dragPlaceholder && fullscreenDrag.presentationMutations == 1,
+                     "a file drag still presents its drop destination while the island hides in full screen")
+
+        let dragReveal = fixture()
+        dragReveal.peeking = true
+        dragReveal.fileDragChanged(true)
+        suite.expect(dragReveal.dragPlaceholder && !dragReveal.peeking && dragReveal.presentationMutations == 1,
+                     "first drag event activates the drop placeholder once")
+        dragReveal.fileDragChanged(true)
+        dragReveal.fileDragChanged(true)
+        suite.expect(dragReveal.dragPlaceholder && dragReveal.presentationMutations == 1,
+                     "repeated drag moves do not re-mutate presentation while the placeholder is already shown")
+        dragReveal.fileDragChanged(false)
+        suite.expect(!dragReveal.dragPlaceholder && dragReveal.presentationMutations == 2,
+                     "ending the drag clears the drop placeholder once")
+        dragReveal.fileDragChanged(false)
+        suite.expect(!dragReveal.dragPlaceholder && dragReveal.presentationMutations == 2,
+                     "duplicate drag-end updates do not re-mutate presentation")
 
         for local in [false, true] {
             let clicked = fixture()

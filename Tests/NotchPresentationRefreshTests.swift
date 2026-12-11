@@ -727,6 +727,23 @@ enum NotchPresentationRefreshContract {
                      "the settled resting island decides again and takes clicks clear of the item")
         suite.expect(resting.edgeClicksEnabled,
                      "the settled resting island takes clicks at the screen edge again")
+        // An outlined island reaches two points past the camera on each side. A slot
+        // starting at the camera's edge met that margin and switched the whole panel's
+        // mouse off, though a bare cutout has nowhere to withdraw to.
+        let outlinedCutout = Service()
+        outlinedCutout.geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), safeAreaTop: 32,
+                                          cameraWidth: 185, physicalCameraX: 663.5, menuBarHeight: 33, outline: true)
+        outlinedCutout.expanded = false
+        let cameraEdgeSlot = CGRect(x: 848.5, y: 949, width: 38, height: 33)
+        outlinedCutout.hostedStatusFrames = [1: [cameraEdgeSlot, CGRect(x: 779.5, y: 949, width: 201, height: 33)]]
+        outlinedCutout.refreshPresentation(animated: false)
+        suite.expect(outlinedCutout.panel?.isVisible == true && outlinedCutout.panel?.frame.width == 189
+                     && outlinedCutout.panel?.ignoresMouseEvents == false,
+                     "an outlined cutout keeps its clicks beside hosted slots that only meet its own margin")
+        outlinedCutout.geometry.compactSideRoom = 64
+        outlinedCutout.refreshPresentation(animated: false)
+        suite.expect(outlinedCutout.panel?.frame.width == 277 && outlinedCutout.panel?.ignoresMouseEvents == true,
+                     "the same slots under a wing of the outlined island take their native clicks back")
 
         let missionControl = Service()
         missionControl.windowHost?.concealedForMissionControl = true

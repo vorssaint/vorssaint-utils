@@ -2203,9 +2203,13 @@ final class NotchService: ObservableObject {
         heldDrag = active && internalDrag
         if !heldDrag { shelfDragExitWork?.cancel(); shelfDragExitWork = nil }
         if active, !internalDrag, NotchSupport.revealsShelfDrag(), !expanded {
-            mutatePresentation { dragPlaceholder = true; peeking = false }
+            if !dragPlaceholder || peeking {
+                mutatePresentation { dragPlaceholder = true; peeking = false }
+            }
         } else if !active {
-            mutatePresentation { dragPlaceholder = false }
+            if dragPlaceholder {
+                mutatePresentation { dragPlaceholder = false }
+            }
             inside = windowHost?.containsHover(NSEvent.mouseLocation) == true
             if !inside, !pinned { hover(false, afterIslandDrag: finishedIslandDrag) }
         }
@@ -3926,7 +3930,7 @@ final class NotchService: ObservableObject {
 
     private func hostedStatusItemOverlaps(_ frame: CGRect, geometry: NotchGeometry, displayID: CGDirectDisplayID) -> Bool {
         NotchMenuBarLayout.statusItemOverlaps(frame, statusItems: hostedStatusFrames[displayID] ?? [],
-                                              physicalCamera: geometry.physicalCamera)
+                                              cutout: geometry.restingCutout)
     }
 
     private func restingStatusItemCovers(_ point: CGPoint, on displayID: CGDirectDisplayID) -> Bool {
@@ -3965,7 +3969,8 @@ final class NotchService: ObservableObject {
         cgStatusItemOverlap = NotchMenuBarSpace.statusItemOverlaps(
             statusItemOverlapHold ?? live, screen: geometry.screen, barHeight: geometry.menuBarHeight,
             primaryTop: NSScreen.screens.first?.frame.maxY ?? geometry.screen.maxY,
-            ownWindow: panel?.windowNumber ?? -1, physicalCamera: geometry.physicalCamera) ?? false
+            ownWindow: panel?.windowNumber ?? -1, physicalCamera: geometry.physicalCamera,
+            cutout: geometry.restingCutout) ?? false
         updateStatusItemOverlap()
         if !cgStatusItemOverlap {
             statusItemOverlapTimer?.invalidate()
