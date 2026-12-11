@@ -76,6 +76,11 @@ final class AgentUsageService: ObservableObject {
     /// Checks in a row that Claude Code did not answer, counted again from
     /// zero once the Mac is back online.
     private var claudeAccountUnreachable = 0
+    private let kimiAccountQueue = DispatchQueue(label: "com.vorssaint.kimi-limits", qos: .utility)
+    private var kimiAccountRequest: AgentKimiServer.Request?
+    private var kimiAccountAttempted = Date.distantPast
+    private var kimiAccountFailure: AgentKimiServer.Failure?
+    private var kimiAccountUnreachable = 0
     /// Whether the Mac has a network, as the reading queue last heard.
     private var online = true
     /// The AI page is on the island, which asks Claude Code more often.
@@ -107,6 +112,8 @@ final class AgentUsageService: ObservableObject {
     private var claudeAppModified: Date?
     private var claudeAppSamples: [AgentClaudeAppUsage.Sample] = []
     private var claudeAccountLimits: AgentLimits?
+    /// What Kimi Code's server last said of the account. Runs on `queue`.
+    private var kimiAccountLimits: AgentLimits?
     private var shippedPrices: AgentPriceList?
     private var previousLimits: [AgentProvider: AgentLimits] = [:]
     /// Warned windows, each waiting for its renewal.
@@ -147,6 +154,7 @@ final class AgentUsageService: ObservableObject {
         }
         syncPrices()
         refreshClaudeLimits()
+        refreshKimiLimits()
     }
 
     /// Stops reading while the island is away, as with the display asleep or
@@ -160,6 +168,7 @@ final class AgentUsageService: ObservableObject {
         guard running, !paused else { return }
         paused = true
         cancelClaudeLimits()
+        cancelKimiLimits()
         timer?.invalidate()
         timer = nil
         queue.async { [self] in
@@ -194,9 +203,13 @@ final class AgentUsageService: ObservableObject {
         guard running else { return }
         running = false
         cancelClaudeLimits()
+        cancelKimiLimits()
         claudeAccountAttempted = .distantPast
         claudeAccountFailure = nil
         claudeAccountUnreachable = 0
+        kimiAccountAttempted = .distantPast
+        kimiAccountFailure = nil
+        kimiAccountUnreachable = 0
         online = true
         paused = false
         session += 1
@@ -232,6 +245,7 @@ final class AgentUsageService: ObservableObject {
             claudeAppModified = nil
             claudeAppSamples = []
             claudeAccountLimits = nil
+            kimiAccountLimits = nil
             savedMark = nil
             lastSave = .distantPast
         }
@@ -255,10 +269,12 @@ final class AgentUsageService: ObservableObject {
         if !preview { pageVisible = true }
         guard running else { return }
         refreshClaudeLimits(pageShows: true)
+        refreshKimiLimits(pageShows: true)
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             readClaudePlan()
             readClaudeApp(now: Date())
+            readKimiLimits(now: Date())
             checkLimits()
             publish()
         }
@@ -272,7 +288,7 @@ final class AgentUsageService: ObservableObject {
     func checkClaudeAccount() {
         guard running, !paused, claudeAccountRequest == nil else { return }
         claudeAccountAttempted = .distantPast
-        refreshClaudeLimits(pageShows: true)
+        refreshClaudeLimits(pageShows: true, deliberate: true)
     }
 
     // MARK: Reading
@@ -326,6 +342,7 @@ final class AgentUsageService: ObservableObject {
             // The account Claude Code uses picks the Claude app's readings.
             readClaudePlan()
             readClaudeApp(now: now)
+            readKimiLimits(now: now)
             store.reportsTransitions = true
             previousLimits = store.limits
             // A budget already passed before launch is history, not news.
@@ -647,6 +664,7 @@ final class AgentUsageService: ObservableObject {
         guard running else { return }
         syncPrices()
         refreshClaudeLimits()
+        refreshKimiLimits()
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             let now = Date()
@@ -673,6 +691,7 @@ final class AgentUsageService: ObservableObject {
             }
             readClaudePlan()
             readClaudeApp(now: now)
+            readKimiLimits(now: now)
             checkLimits()
             reportRenewals(now: now)
             if now.timeIntervalSince(lastSave) >= Self.saveInterval { saveProgress(now: now) }
@@ -874,8 +893,8 @@ final class AgentUsageService: ObservableObject {
 
     // Main thread. Every minute only while the page shows; failures back
     // off, and looking at the page does not bypass that.
-    func refreshClaudeLimits(now: Date = Date(), pageShows: Bool = false) {
-        guard claudeLimitsDue(at: now, pageShows: pageShows) else { return }
+    func refreshClaudeLimits(now: Date = Date(), pageShows: Bool = false, deliberate: Bool = false) {
+        guard claudeLimitsDue(at: now, pageShows: pageShows, deliberate: deliberate) else { return }
         claudeAccountAttempted = now
         claudeAccountChecking = true
         let request = AgentClaudeServer.Request()
@@ -924,10 +943,13 @@ final class AgentUsageService: ObservableObject {
     }
 
     /// Never while the feature is off, asleep, offline or already checking,
-    /// nor while nothing shows or alerts on the limits. Main thread.
-    private func claudeLimitsDue(at now: Date, pageShows: Bool) -> Bool {
+    /// nor while nothing shows or alerts on the limits, nor, when the person
+    /// asked for checks only while an agent works, while Claude is idle. A
+    /// deliberate retry skips that last condition. Main thread.
+    private func claudeLimitsDue(at now: Date, pageShows: Bool, deliberate: Bool = false) -> Bool {
         guard running, !paused, online, providers.contains(.claude), claudeAccountRequest == nil,
-              NotchAgentSupport.limitsInUse(pageShown: pageVisible || pageShows) else { return false }
+              NotchAgentSupport.limitsInUse(pageShown: pageVisible || pageShows),
+              deliberate || NotchAgentSupport.checksLimits(of: .claude, snapshot: snapshot, now: now) else { return false }
         return now.timeIntervalSince(claudeAccountAttempted) >= AgentClaudeServer.interval(
             after: claudeAccountFailure, repeated: claudeAccountUnreachable, pageVisible: pageVisible)
     }
@@ -938,12 +960,90 @@ final class AgentUsageService: ObservableObject {
         claudeAccountUnreachable = failure == .unreachable ? claudeAccountUnreachable + 1 : 0
     }
 
+    // MARK: Kimi Code limits
+
+    /// Places Kimi's account reading at `now`, dropping windows that renewed
+    /// since. Runs on `queue`.
+    private func readKimiLimits(now: Date) {
+        guard enabled.contains(.kimi) else {
+            store.clearLimits(.kimi)
+            kimiAccountLimits = nil
+            return
+        }
+        if let reading = AgentKimiServer.current(kimiAccountLimits, now: now) {
+            store.setLimits(reading)
+        } else {
+            store.clearLimits(.kimi)
+        }
+    }
+
+    // Main thread. As for Claude: every minute only while the page shows,
+    // and failures back off.
+    func refreshKimiLimits(now: Date = Date(), pageShows: Bool = false, deliberate: Bool = false) {
+        guard kimiLimitsDue(at: now, pageShows: pageShows, deliberate: deliberate) else { return }
+        kimiAccountAttempted = now
+        let request = AgentKimiServer.Request()
+        kimiAccountRequest = request
+        let session = self.session
+        let home = self.home
+        kimiAccountQueue.async { [weak self] in
+            let result: Result<AgentLimits, AgentKimiServer.Failure>
+            let path = ProcessInfo.processInfo.environment["PATH"]
+            if let executable = AgentKimiServer.executable(home: home, searchPath: path) {
+                let base = AgentCodexServer.environment(for: executable, searchPath: nil)
+                result = request.run(executable, environment: AgentKimiServer.environment(base, home: home))
+            } else { result = .failure(.missing) }
+            DispatchQueue.main.async {
+                guard let self, self.running, !self.paused, self.session == session,
+                      self.kimiAccountRequest === request else { return }
+                self.kimiAccountRequest = nil
+                switch result {
+                case .failure(let failure): self.noteKimiCheck(failure)
+                case .success(let reading):
+                    self.noteKimiCheck(nil)
+                    self.queue.async {
+                        guard self.readerSession == session, self.enabled.contains(.kimi) else { return }
+                        self.kimiAccountLimits = reading
+                        self.readKimiLimits(now: Date())
+                        self.checkLimits()
+                        self.schedulePublish()
+                    }
+                }
+            }
+        }
+    }
+
+    private func cancelKimiLimits() {
+        guard let request = kimiAccountRequest else { return }
+        request.cancel()
+        kimiAccountRequest = nil
+        kimiAccountAttempted = .distantPast
+    }
+
+    /// As for Claude. Main thread.
+    private func kimiLimitsDue(at now: Date, pageShows: Bool, deliberate: Bool = false) -> Bool {
+        guard running, !paused, online, providers.contains(.kimi), kimiAccountRequest == nil,
+              NotchAgentSupport.limitsInUse(pageShown: pageVisible || pageShows),
+              deliberate || NotchAgentSupport.checksLimits(of: .kimi, snapshot: snapshot, now: now) else { return false }
+        return now.timeIntervalSince(kimiAccountAttempted) >= AgentKimiServer.interval(
+            after: kimiAccountFailure, repeated: kimiAccountUnreachable, pageVisible: pageVisible)
+    }
+
+    /// Main thread.
+    private func noteKimiCheck(_ failure: AgentKimiServer.Failure?) {
+        kimiAccountFailure = failure
+        kimiAccountUnreachable = failure == .unreachable ? kimiAccountUnreachable + 1 : 0
+    }
+
     /// Back online, the checks start over from the shortest wait: those the
     /// network failed say nothing about how Claude Code is set up. Main thread.
     private func networkChanged(online: Bool) {
         guard online != self.online else { return }
         self.online = online
-        if online { claudeAccountUnreachable = 0 }
+        if online {
+            claudeAccountUnreachable = 0
+            kimiAccountUnreachable = 0
+        }
     }
 
     // MARK: Prices

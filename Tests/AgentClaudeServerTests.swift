@@ -10,6 +10,9 @@ enum AgentClaudeServerTests {
         /// Whether anything but the page's Limits card uses the limits.
         static var used = true
         static func limitsInUse(pageShown: Bool) -> Bool { used || pageShown }
+        /// Whether checks run now, as with checks only while an agent works.
+        static var working = true
+        static func checksLimits(of provider: AgentProvider, snapshot: AgentUsageSnapshot, now: Date) -> Bool { working }
     }
 
     class Fixture {
@@ -22,6 +25,7 @@ enum AgentClaudeServerTests {
         var claudeAccountAttempted = Date.distantPast
         var claudeAccountFailure: AgentClaudeServer.Failure?
         var claudeAccountUnreachable = 0
+        var kimiAccountUnreachable = 0
         var home = FileManager.default.temporaryDirectory
         var enabled: Set<AgentProvider> = [.claude]
         var claudeOrganization: String? = "account"
@@ -32,6 +36,7 @@ enum AgentClaudeServerTests {
         var claudeAppModified: Date?
         var claudeAppSamples: [AgentClaudeAppUsage.Sample] = []
         var claudeAccountLimits: AgentLimits?
+        var snapshot = AgentUsageSnapshot()
         let store = AgentUsageStore()
         var previousLimits: [AgentProvider: AgentLimits] = [:]
         var warned: [String: (provider: AgentProvider, window: AgentLimitWindow)] = [:]
@@ -330,6 +335,12 @@ enum AgentClaudeServerTests {
         host.pageVisible = true
         suite.expect(unused && shown && host.claudeLimitsDue(at: now + 86_400, pageShows: false),
                      "Claude Code is not asked while nothing shows or alerts on the limits, and the page's Limits card counts")
+        NotchAgentSupport.working = false
+        suite.expect(!host.claudeLimitsDue(at: now + 86_400, pageShows: true)
+                        && host.claudeLimitsDue(at: now + 86_400, pageShows: true, deliberate: true),
+                     "with checks only while working, an idle Claude is asked only when the person asks")
+        NotchAgentSupport.working = true
+        NotchAgentSupport.used = true
     }
 
     /// Where people install Claude Code, each in a home of its own, with
