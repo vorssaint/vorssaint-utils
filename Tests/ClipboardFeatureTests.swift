@@ -1126,14 +1126,15 @@ enum ClipboardFeatureTests {
                                                        y: placementFullScreen.minY + 8,
                                                        width: placementFullScreen.width - 16,
                                                        height: ClipboardHistoryWindowSizing.shelfHeight)
-                     && placementPanel.level == .mainMenu,
-               "the cards make a shelf along the screen's bottom edge, over the Dock, that does not resize")
+                     && placementPanel.level > .statusBar,
+               "the cards make a shelf along the screen's bottom edge, over the Dock and floating hotkey windows, that does not resize")
         placement.quickLayout = .list
         placement.position(placementPanel)
         suite.expect(placementPanel.styleMask.contains(.resizable)
                      && placementPanel.frame.size == NSSize(width: 560, height: 420)
-                     && abs(placementPanel.frame.midX - placementScreen.midX) < 1,
-               "the list opens as a resizable window at its original size, centered: \(placementPanel.frame)")
+                     && abs(placementPanel.frame.midX - placementScreen.midX) < 1
+                     && placementPanel.level > .statusBar,
+               "the list opens as a resizable window at its original size, centered, over floating hotkey windows: \(placementPanel.frame)")
         placementPanel.setFrame(NSRect(origin: placementPanel.frame.origin, size: NSSize(width: 700, height: 500)),
                                 display: false)
         placement.savePanelSize(placementPanel)
