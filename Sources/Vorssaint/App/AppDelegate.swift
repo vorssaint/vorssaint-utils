@@ -136,6 +136,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         PanelLayout.resetCollapsedSectionsOnce(for: "2.15.1")
 
         statusController = StatusItemController()
+        MenuBarManagerService.shared.mainItemFrame = { [weak self] in
+            guard let item = self?.statusController?.statusItem, item.isVisible else { return nil }
+            return item.button?.window?.frame
+        }
+        MenuBarManagerService.shared.mainItemIsDrawn = { [weak self] in
+            self?.statusController?.statusItem.button?.window?.occlusionState.contains(.visible) ?? false
+        }
+        MenuBarManagerService.shared.setMainItemCompact = { [weak self] compact in
+            self?.statusController?.isCompact = compact
+        }
         statusController.onLeftClick = { [weak self] in
             self?.captureStatusClick()
             self?.toggleMainPopover()
