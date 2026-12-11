@@ -690,13 +690,25 @@ final class ShelfTileView: NSView, NSDraggingSource {
             return
         }
         cancelDragPreparation()
+        // The second click of a drag must not act; the drag guard covers the
+        // whole gesture, including the release that ends it.
         guard !didDrag else { return }
-        if item.isBatch, event.clickCount >= 2 {
+        switch ShelfInteractionSupport.tileClickAction(
+            clickCount: event.clickCount,
+            isBatch: item.isBatch,
+            holdsFile: item.holdsFile,
+            extendingSelection: event.modifierFlags.contains(.shift)
+        ) {
+        case .openFile:
+            openClickedFile()
+        case .toggleBatchExpansion:
             ShelfService.shared.toggleBatchExpansion(item.id)
-        } else if event.modifierFlags.contains(.shift) {
+        case .extendSelection:
             ShelfService.shared.extendSelection(to: item.id)
-        } else {
+        case .toggleSelection:
             ShelfService.shared.toggleSelection(item.id)
+        case .ignore:
+            break
         }
     }
 
@@ -714,6 +726,15 @@ final class ShelfTileView: NSView, NSDraggingSource {
 
     @objc private func openFiles() {
         for url in actionURLs {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// A double click opens only the tile it landed on. Its first click may
+    /// already have added that tile to an existing selection, so the selection
+    /// is not the target here; the context menu keeps its multi-file actions.
+    private func openClickedFile() {
+        for url in ShelfService.shared.fileURLs(opening: item) {
             NSWorkspace.shared.open(url)
         }
     }

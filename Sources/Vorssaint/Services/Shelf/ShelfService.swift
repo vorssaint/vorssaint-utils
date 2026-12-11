@@ -1377,6 +1377,19 @@ final class ShelfService: ObservableObject {
         }
     }
 
+    /// A double click opens only the tile it landed on. Its first click may
+    /// already have added that tile to an existing selection, so that click
+    /// path stays scoped to the tile; the context menu keeps the
+    /// multi-selection through `resolveTileMenu`.
+    func fileURLs(opening item: Item) -> [URL] {
+        // The same bookmark healing the drag and action paths use, scoped to
+        // the one tile the click landed on.
+        livingDragItems(in: [item]).compactMap { entry in
+            guard case let .file(url) = entry.payload else { return nil }
+            return url
+        }
+    }
+
     /// Toolbar actions are scoped to their original shelf or island presentation.
     func resolveActionFiles(_ presentation: ShelfActionPresentation, from origin: ShelfActionOrigin,
                             completion: @escaping ([URL]) -> Void) {

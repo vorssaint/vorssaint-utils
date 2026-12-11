@@ -1716,6 +1716,7 @@ def main():
           + "".join(declaration(shelf, prefix) for prefix in [
               "    func selectedItems()", "    private func selectedItems(in",
               "    func dragItems(for items:", "    private func appendDragLeaves(",
+              "    func livingDragItems(in items:",
               "    private func item(withID id: UUID)", "    private func item(withID id: UUID,",
               "    func dragItemsForTile(", "    struct PreparedDrag", "    func prepareDrag(",
               "    private static func readDragFiles(", "    func finishPreparingDrag(",
@@ -1725,6 +1726,7 @@ def main():
               "    private static func resolutionCandidates(", "    private static func applying(",
               "    func pasteboardWriter(",
               "    func sourceOperationMask("])
+          + declaration(shelf, "    func fileURLs(opening ")
           + declaration(shelf, "    func beginInternalDrag(")
           + declaration(shelf, "    func internalDragMoved(")
           + declaration(shelf, "    func finishInternalDrag(")
@@ -1741,6 +1743,11 @@ def main():
               .replace("override func", "func", 1)
           + declaration(shelf_tiles, "    override func mouseDragged(").replace("override func", "func", 1)
           + declaration(shelf_tiles, "    override func mouseUp(").replace("override func", "func", 1)
+          + declaration(shelf_tiles, "    @objc private func openFiles()")
+              .replace("@objc private func", "func", 1)
+              .replace("NSWorkspace.shared.open(url)", "recordOpen(url)")
+          + declaration(shelf_tiles, "    private func openClickedFile()")
+              .replace("NSWorkspace.shared.open(url)", "recordOpen(url)")
           + declaration(shelf_tiles, "    private func cancelDragPreparation(")
               .replace("private func", "func", 1)
           + declaration(shelf_tiles, "    private func beginItemDrag(")
