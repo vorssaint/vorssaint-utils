@@ -256,6 +256,18 @@ enum AppManagementFeatureTests {
                "missed WhatsApp checks recover after nine without a first-enable surprise")
         let panel500 = ExtraBrightnessSupport.panelReference(model: "MacBookPro18,1")
         let panel600 = ExtraBrightnessSupport.panelReference(model: "Mac16,7")
+        func captureWindow(_ owner: String, _ layer: Int) -> Bool {
+            ExtraBrightnessSupport.isNativeCaptureWindow(owner, layer)
+        }
+        suite.expect(captureWindow("screencapture", 1498)
+                && captureWindow("screencaptureui", 1498)
+                && !captureWindow("Screenshot", 1498)
+                && !captureWindow("Vorssaint", 1498),
+               "capture window candidates belong to a native capture process")
+        suite.expect(!captureWindow("screencapture", 0)
+                && !captureWindow("screencaptureui", 25)
+                && !captureWindow("Screenshot", 1499),
+               "ordinary capture windows are outside the picker layer")
         suite.expect(panel500.referenceEDR == 3.2 && panel500.bonus == 0.58,
                "the 2021/2023 500 nit panels take the stronger curve")
         suite.expect(panel600.referenceEDR == 2.66 && panel600.bonus == 0.48,
@@ -1025,30 +1037,14 @@ enum AppManagementFeatureTests {
             else { return "" }
             return String(source[start.upperBound..<end.lowerBound])
         }
-        // Building the installed-apps oracle walks the application folders, and
-        // the removal guard reads it under `.leftovers` alone — with leftover
-        // rows unchecked by default, the common clean must not pay for that
-        // walk. JunkCleaner is not part of this test binary, so pin the gate
-        // and the premise that makes an empty oracle safe at their source.
         let junkCleanerSource = (try? String(
             contentsOfFile: "Sources/Vorssaint/Services/Cleaner/JunkCleaner.swift",
             encoding: .utf8)) ?? ""
-        let cleanSelectedBody = sourceBody(of: junkCleanerSource, from: "func cleanSelected(",
-                                           to: "private static func mayRemove")
-        suite.expect(cleanSelectedBody.contains("chosen.contains { $0.category == .leftovers }")
-               && cleanSelectedBody.contains("? Self.installedBundleIDs() : []")
-               && !cleanSelectedBody.contains("let installed = Self.installedBundleIDs()"),
-               "a clean builds the installed-apps oracle only when a leftover row is selected")
-        let mayRemoveBody = sourceBody(of: junkCleanerSource, from: "private static func mayRemove",
-                                       to: "private static func trashViaFinder")
-        let leftoverBranch = mayRemoveBody.range(of: "if item.category == .leftovers")
-        suite.expect(mayRemoveBody.components(separatedBy: "installed: installed").count == 2,
-               "the removal guard consults the installed-apps oracle exactly once")
-        suite.expect(leftoverBranch.map { branch in
-                   mayRemoveBody.range(of: "installed: installed",
-                                       range: branch.upperBound..<mayRemoveBody.endIndex) != nil
-               } == true,
-               "the removal guard reads the installed-apps oracle inside its leftovers branch")
+        let removalCheck = sourceBody(of: junkCleanerSource, from: "private static func removalCheck(",
+                                      to: "func cleanSelected(")
+        suite.expect(removalCheck.contains("[.leftovers, .loginItems, .caches, .logs].contains($0.category)")
+               && removalCheck.contains("needsPluginIDs ? installedAudioPluginBundleIDs() : []"),
+               "a clean refreshes plugin ownership for selections limited to login items, caches or logs")
         // The known-application roster opens every installed app, and only the
         // shared-data claims read it. AppUninstaller is not part of this test
         // binary either, so pin the gate that keeps a removal that cannot claim
@@ -1304,22 +1300,26 @@ enum AppManagementFeatureTests {
                ])
         suite.expect(bareCommand.isEmpty
                && !CleanerSupport.launchPlistIsRemovableOrphan(label: "local.backup", executables: bareCommand,
-                                                               executableExists: { _ in false }),
+                                                               executableIsConfirmedAbsent: { _ in true }),
                "an agent that runs a bare command from launchd's search path is never offered as an orphan")
         suite.expect(CleanerSupport.launchPlistIsRemovableOrphan(label: "com.vendor.editor.launchdaemon",
                                                            executables: ["/Applications/Gone.app/x"],
-                                                           executableExists: { _ in false }),
+                                                           executableIsConfirmedAbsent: { _ in true }),
                "a plist whose executables are all gone is a removable orphan")
         suite.expect(!CleanerSupport.launchPlistIsRemovableOrphan(label: "com.vendor.editor.launchdaemon",
                                                             executables: ["/bin/ls"],
-                                                            executableExists: { _ in true }),
+                                                            executableIsConfirmedAbsent: { _ in false }),
                "a plist with a living executable is never an orphan")
+        suite.expect(!CleanerSupport.launchPlistIsRemovableOrphan(label: "local.backup",
+                                                           executables: ["/missing", "/Volumes/Work/backup"],
+                                                           executableIsConfirmedAbsent: { _ in true }),
+               "an agent with an executable on a possibly unmounted volume remains protected")
         suite.expect(!CleanerSupport.launchPlistIsRemovableOrphan(label: "com.apple.something",
                                                             executables: ["/gone"],
-                                                            executableExists: { _ in false })
+                                                            executableIsConfirmedAbsent: { _ in true })
                && !CleanerSupport.launchPlistIsRemovableOrphan(label: nil,
                                                                executables: [],
-                                                               executableExists: { _ in false }),
+                                                               executableIsConfirmedAbsent: { _ in true }),
                "system agents and undecidable plists are never offered")
         suite.expect(registeredDefaults[DefaultsKey.mediaLastTool] as? String == MediaTool.videoCompressor.rawValue,
                "Media defaults to video compressor")
@@ -2201,6 +2201,8 @@ enum AppManagementFeatureTests {
                "the alert shows its own window at the level a modal alert would use")
         suite.expect(!alert.window.hidesOnDeactivate,
                "the alert stays on screen when another app becomes active")
+        suite.expect(alert.window.collectionBehavior == [.canJoinAllSpaces, .fullScreenAuxiliary],
+               "the alert can activate and accept clicks over full-screen Spaces")
         suite.expect(alert.buttons.map(\.keyEquivalent) == ["\r", "\u{1b}"],
                "Return and Escape still answer the alert")
 
