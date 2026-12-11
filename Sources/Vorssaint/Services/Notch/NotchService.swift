@@ -3486,9 +3486,9 @@ final class NotchService: ObservableObject {
             mirror.host.panel.setPresentationLevel(activity == nil ? NotchPanel.restingLevel : NotchPanel.normalLevel)
             defer {
                 if activity == nil {
-                    mirror.host.yieldToHostedStatusItems {
+                    mirror.host.yieldToHostedStatusItems(overlaps: {
                         hostedStatusItemOverlaps($0, geometry: base, displayID: id)
-                    }
+                    }, recheck: { [weak self] in self?.syncMirrors() })
                 } else { mirror.host.setMouseEventsIgnored(false) }
             }
             if mirror.model.outline != outline || mirror.model.timerOutline != (activity == .timer) {
@@ -4004,9 +4004,15 @@ final class NotchService: ObservableObject {
         }
         // A hosted item shares the menu bar's background window. Give it
         // the native click even if a bare physical cutout stays visible.
-        host.yieldToHostedStatusItems {
+        // The refresh that started a motion over an item synced the clicks
+        // at the screen edge while the window passed its own on, which ends
+        // them. The settled island takes both back.
+        host.yieldToHostedStatusItems(overlaps: {
             hostedStatusItemOverlaps($0, geometry: geometry, displayID: displayID)
-        }
+        }, recheck: { [weak self] in
+            self?.syncRestingMousePolicy()
+            self?.syncScreenEdgeClicks()
+        })
     }
 
     /// The global screen-edge monitor also hears native clicks on other
