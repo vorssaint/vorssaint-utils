@@ -73,17 +73,21 @@ enum NotchMenuBarSpace {
         return result
     }
 
-    /// Whether a visible status item covers `frame`. CG-only, so an idle
-    /// island can react before the AX menu measurement runs again.
-    static func statusItemOverlaps(_ frame: CGRect, screen: CGRect, barHeight: CGFloat,
-                                   primaryTop: CGFloat, ownWindow: Int, physicalCamera: CGRect? = nil) -> Bool? {
+    /// The visible status items that cover `frame`, or nil when the windows
+    /// cannot be listed. CG-only, so an idle island can react before the AX
+    /// menu measurement runs again.
+    /// `physicalCamera` hides a whole window; `cutout` is what the island
+    /// keeps over the bar at rest.
+    static func coveringStatusItems(_ frame: CGRect, screen: CGRect, barHeight: CGFloat,
+                                    primaryTop: CGFloat, ownWindow: Int, physicalCamera: CGRect? = nil,
+                                    cutout: CGRect? = nil) -> [CGRect]? {
         guard let items = clickableStatusItems(screen: screen, barHeight: barHeight, primaryTop: primaryTop,
                                                ownWindow: ownWindow, physicalCamera: physicalCamera) else { return nil }
-        return NotchMenuBarLayout.statusItemOverlaps(frame, statusItems: items.map { $0.frame }, physicalCamera: physicalCamera)
+        return NotchMenuBarLayout.coveringStatusItems(frame, statusItems: items.map { $0.frame }, cutout: cutout)
     }
 
     /// The window number of the clickable status item under `point`, or nil.
-    /// CG-only, like `statusItemOverlaps`.
+    /// CG-only, like `coveringStatusItems`.
     static func statusItem(at point: CGPoint, screen: CGRect, barHeight: CGFloat,
                            primaryTop: CGFloat, ownWindow: Int, physicalCamera: CGRect? = nil) -> Int? {
         guard physicalCamera?.contains(point) != true else { return nil }

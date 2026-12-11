@@ -77,8 +77,8 @@ final class StatusItemController {
     }
 
     /// One reading drawn inside the combined menu bar item, as a character
-    /// range in the main button's title. A click landing in the range opens
-    /// that reading's detail instead of the last panel section.
+    /// range in the main button's title. With reading clicks on, a click
+    /// landing in the range opens that reading's detail instead of the panel.
     private struct CombinedMetricHitRun {
         let metric: MenuBarMetric
         let range: NSRange
@@ -460,7 +460,11 @@ final class StatusItemController {
             onRightClick?(statusItem.button)
             return
         }
-        if !combinedMetricHitRuns.isEmpty, let event, event.type == .leftMouseUp, let button = statusItem.button {
+        // Readings take their own clicks only when asked to. Otherwise the
+        // whole combined item opens the panel, which is the only way to reach
+        // it once the glyph is hidden (issues #4777, #4825, #4838).
+        if UserDefaults.standard.bool(forKey: DefaultsKey.menuBarReadingClicks),
+           !combinedMetricHitRuns.isEmpty, let event, event.type == .leftMouseUp, let button = statusItem.button {
             let mouse = NSEvent.mouseLocation
             let screen = NSScreen.screens.first { $0.frame.contains(mouse) }
             let drawnPoint = screen.flatMap { localPoint(mouse, on: $0, in: button) }
