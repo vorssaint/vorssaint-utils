@@ -590,6 +590,12 @@ enum SpaceWindowBridge {
         registeredShortcut(overview.hotKeyID)
     }
 
+    /// The same lookup for any macOS symbolic hotkey (such as Show Desktop or
+    /// Spotlight) without duplicating hotkey lookup state.
+    static func systemShortcut(hotKeyID: Int32) -> SpaceShortcut? {
+        registeredShortcut(hotKeyID)
+    }
+
     private static func registeredShortcut(_ hotKeyID: Int32) -> SpaceShortcut? {
         guard let symbolicHotKeyValue, let symbolicHotKeyEnabled,
               symbolicHotKeyEnabled(hotKeyID) else { return nil }

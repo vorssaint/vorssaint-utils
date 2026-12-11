@@ -2949,6 +2949,7 @@ enum PointerInputFeatureTests {
                 && MouseExceptionScope.navigation.feature == .mouseNavigation
                 && MouseExceptionScope.buttonShortcuts.feature == .mouseButtonShortcuts
                 && MouseExceptionScope.middleClick.feature == .middleClick
+                && MouseExceptionScope.touchpadControl.feature == .touchpadControl
                 && MouseExceptionScope.superKey.feature == .superKey,
                "each list knows the feature that owns it, so it hides with that feature")
         suite.expect(MouseExceptionScope.allCases.allSatisfy { $0.feature.group == .mouseKeyboard },
@@ -3846,6 +3847,7 @@ enum PointerInputFeatureTests {
                          "Sources/Vorssaint/Services/MouseNavigation/MouseNavigationService.swift",
                          "Sources/Vorssaint/Services/MouseButtons/MouseButtonShortcutService.swift",
                          "Sources/Vorssaint/Services/MiddleClick/MiddleClickService.swift",
+                         "Sources/Vorssaint/Services/TouchpadControl/TouchpadControlService.swift",
                          "Sources/Vorssaint/Services/QuitProtection/QuitProtectionService.swift",
                          "Sources/Vorssaint/Services/RadialMenu/RadialMenuService.swift",
                          "Sources/Vorssaint/Services/WindowLayout/WindowLayoutService.swift",
@@ -3890,6 +3892,7 @@ enum PointerInputFeatureTests {
             if tapOwner.contains("MouseNavigation")
                 || tapOwner.contains("MouseButtonShortcut")
                 || tapOwner.contains("MiddleClick")
+                || tapOwner.contains("TouchpadControl")
                 || tapOwner.contains("QuitProtection")
                 || tapOwner.contains("RadialMenu")
                 || tapOwner.contains("ShortcutRecordingTap") {
@@ -3905,6 +3908,7 @@ enum PointerInputFeatureTests {
             if tapOwner.contains("FinderCutPaste")
                 || tapOwner.contains("FinderRename")
                 || tapOwner.contains("KeyboardDebounce")
+                || tapOwner.contains("TouchpadControl")
                 || tapOwner.contains("AppSwitcher")
                 || tapOwner.contains("TextSnippet") {
                 suite.expect(rearm.contains("syncWithPreferences()") && !rearm.contains("} else {"),
@@ -3944,7 +3948,8 @@ enum PointerInputFeatureTests {
         suite.expect(pointerTapSource.contains("qualityOfService = .userInteractive"),
                "the pointer thread is scheduled as input work")
         for pointerTapOwner in ["Sources/Vorssaint/Services/ScrollInverter.swift",
-                                "Sources/Vorssaint/Services/MiddleClick/MiddleClickService.swift"] {
+                                "Sources/Vorssaint/Services/MiddleClick/MiddleClickService.swift",
+                                "Sources/Vorssaint/Services/TouchpadControl/TouchpadControlService.swift"] {
             let source = (try? String(contentsOfFile: pointerTapOwner, encoding: .utf8)) ?? ""
             let code = source.components(separatedBy: "\n")
                 .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
@@ -4344,7 +4349,7 @@ private final class PointerInputTestClock {
 /// Runs the production lifecycle and notification callbacks with IOKit,
 /// MultitouchSupport and the event tap replaced by doubles.
 enum MiddleClickTrackpadContract {
-    static let middleClickContactCallback = "contact"
+    static let multitouchHubContactCallback = "contact"
     enum Multitouch {
         static var devices: CFArray?
         static func deviceList() -> CFArray? { devices }
@@ -4414,9 +4419,10 @@ enum MiddleClickTrackpadContract {
         typealias CFMachPort = Int
         typealias CGEvent = EventTap
         typealias NSWorkspace = Workspace
-        typealias MiddleClickService = Service
+        typealias MultitouchDeviceHub = Service
         var deviceList: CFArray?
         var touchDeviceMissing = false
+        var isActive = true
         var isRunning = false
         var tap: Int? = 1
         var runLoopSource: CFRunLoopSource?
@@ -4430,6 +4436,7 @@ enum MiddleClickTrackpadContract {
         var fingerCount = 0
         var lastFrameUptime: TimeInterval = 0
         var fingerCountSince: TimeInterval = 0
+        func setTouchDeviceMissing(_ missing: Bool) { touchDeviceMissing = missing }
         func releaseHeldMiddleButton() {}
         func resetTapCandidateLocked() {}
     }

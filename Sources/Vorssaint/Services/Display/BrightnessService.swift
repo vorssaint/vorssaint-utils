@@ -533,6 +533,29 @@ final class BrightnessService: ObservableObject {
         showKeyboardLightNotice(target)
     }
 
+    /// Adjusts keyboard backlighting directly from an external input (such as
+    /// Touchpad Control) without requiring keyboard shortcut toggles to be on,
+    /// and without instantiating `BrightnessService.shared` when Brightness is
+    /// uninstalled.
+    @discardableResult
+    static func adjustKeyboardLightFromExternalGesture(delta: Float) -> Double? {
+        guard delta.isFinite, delta != 0, let bridge = sharedKeyboardLightBridge else { return nil }
+        let current = bridge.brightness()
+        guard current.isFinite, current >= 0, current <= 1 else { return nil }
+        let target = min(max(current + delta, 0), 1)
+        guard bridge.setBrightness(target) else { return nil }
+        if AppFeature.brightness.isAvailable {
+            let service = BrightnessService.shared
+            service.keyboardLightLevel = target
+            if target > 0 { service.lastKeyboardLightLevel = target }
+            service.keyboardLightEnabled = target > 0
+            service.showKeyboardLightNotice(target)
+        } else if AppFeature.notch.isAvailable, NotchSupport.routes(.keyboardLight), SessionActivity.shared.isActive {
+            NotchService.shared.showKeyboardLight(Double(target))
+        }
+        return Double(target)
+    }
+
     private func showKeyboardLightNotice(_ level: Float) {
         guard NotchSupport.routes(.keyboardLight), SessionActivity.shared.isActive,
               level.isFinite, (0...1).contains(level) else { return }
@@ -620,6 +643,20 @@ final class BrightnessService: ObservableObject {
         guard running, AppFeature.brightness.isAvailable, SessionActivity.shared.isActive,
               UserDefaults.standard.bool(forKey: DefaultsKey.displayBrightnessShortcutsEnabled)
         else { return }
+        stepPointerOrPrimaryDisplay(delta: keyStep.limited(delta),
+                                    showOSD: UserDefaults.standard.bool(forKey: DefaultsKey.brightnessOSDEnabled))
+    }
+
+    func adjustDisplayBrightnessFromTouchpad(delta: Double, showOSD: Bool) -> Double? {
+        guard AppFeature.brightness.isAvailable,
+              UserDefaults.standard.bool(forKey: DefaultsKey.brightnessControlEnabled),
+              running, SessionActivity.shared.isActive else { return nil }
+        guard let target = stepPointerOrPrimaryDisplay(delta: delta, showOSD: showOSD) else { return nil }
+        return target
+    }
+
+    @discardableResult
+    private func stepPointerOrPrimaryDisplay(delta: Double, showOSD: Bool) -> Double? {
         let pointer = NSEvent.mouseLocation
         let pointerDisplay = NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) }
             .flatMap { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value }
@@ -628,9 +665,36 @@ final class BrightnessService: ObservableObject {
         guard let id = BrightnessSupport.shortcutDisplay(
             followsPointer: UserDefaults.standard.bool(forKey: DefaultsKey.brightnessKeysEnabled),
             pointerDisplay: pointerDisplay, primaryDisplay: CGMainDisplayID(), eligible: eligible),
-              let method = displays.first(where: { $0.id == id })?.method else { return }
-        step(id, method: method, delta: keyStep.limited(delta),
-             showOSD: UserDefaults.standard.bool(forKey: DefaultsKey.brightnessOSDEnabled))
+              let method = displays.first(where: { $0.id == id })?.method else { return nil }
+        step(id, method: method, delta: delta, showOSD: showOSD)
+        return displays.first(where: { $0.id == id })?.brightness
+    }
+
+    /// Direct DisplayServices brightness adjustment when the Displays feature
+    /// itself is uninstalled or disabled. Never instantiates `BrightnessService`.
+    static func adjustSystemDisplayBrightnessDirect(delta: Float, showHUD: Bool) -> Double? {
+        guard delta.isFinite, delta != 0,
+              let getBrightness = BrightnessBridge.getBrightness,
+              let setBrightness = BrightnessBridge.setBrightness else { return nil }
+        let pointer = NSEvent.mouseLocation
+        let pointerID = NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) }
+            .flatMap { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value }
+        let candidates = [pointerID, CGMainDisplayID()].compactMap { $0 }
+        for displayID in candidates {
+            guard CGDisplayIsAsleep(displayID) == 0 else { continue }
+            var current: Float = -1
+            guard getBrightness(displayID, &current) == 0,
+                  current.isFinite, (0...1).contains(current) else { continue }
+            let next = min(max(current + delta, 0), 1)
+            guard setBrightness(displayID, next) == 0 else { continue }
+            if showHUD {
+                BrightnessOSD.show(displayID: displayID, level: Double(next), kind: .brightness)
+            } else if AppFeature.notch.isAvailable, NotchSupport.routes(.brightness), SessionActivity.shared.isActive {
+                _ = NotchService.shared.showBrightness(Double(next))
+            }
+            return Double(next)
+        }
+        return nil
     }
 
     /// Read at each press, like the other key options.

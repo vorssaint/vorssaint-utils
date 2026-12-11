@@ -99,6 +99,7 @@ enum DefaultsKey {
     static let mouseNavigationExceptions = "mouseNavigationExceptions"
     static let mouseButtonExceptions = "mouseButtonExceptions"
     static let middleClickExceptions = "middleClickExceptions"
+    static let touchpadControlExceptions = "touchpadControlExceptions"
     static let superKeyExceptions = "superKeyExceptions"
     static let switcherEnabled = "switcherEnabled"
     static let switcherTakeOverSystemShortcuts = "switcherTakeOverSystemShortcuts"
@@ -150,6 +151,22 @@ enum DefaultsKey {
     static let spacesOrderRestartPending = "spacesOrderRestartPending" // local recovery; never backed up: "<Dock pid> <fixed|rearranging> <absent|on|off>…", the Dock process that owes the restart reading a written mru-spaces, what it runs and the values written under it
     static let middleClickEnabled = "middleClickEnabled"  // three-finger PHYSICAL click on the trackpad acts as a middle click
     static let middleClickTapFingers = "middleClickTapFingers"  // 0 = off (default); 3 or 4 = a light tap with that many fingers also middle-clicks (issue #161)
+    static let touchpadControlEnabled = "touchpadControlEnabled"
+    static let touchpadControlFingerCount = "touchpadControlFingerCount" // 1 or 2 fingers along edge/corner
+    static let touchpadControlEdgeWidth = "touchpadControlEdgeWidth" // percentage 8...24 of trackpad width/height
+    static let touchpadControlSensitivity = "touchpadControlSensitivity" // 10...100
+    static let touchpadControlShowHUD = "touchpadControlShowHUD"
+    static let touchpadControlRightAction = "touchpadControlRightAction"
+    static let touchpadControlLeftAction = "touchpadControlLeftAction"
+    static let touchpadControlBottomAction = "touchpadControlBottomAction"
+    static let touchpadControlTopAction = "touchpadControlTopAction"
+    static let touchpadControlRightReversed = "touchpadControlRightReversed"
+    static let touchpadControlLeftReversed = "touchpadControlLeftReversed"
+    static let touchpadControlBottomReversed = "touchpadControlBottomReversed"
+    static let touchpadControlTopReversed = "touchpadControlTopReversed"
+    static let touchpadControlCustomShortcuts = "touchpadControlCustomShortcuts" // [edgeDirectionKey: GlobalShortcut storageValue]
+    static let touchpadControlActionPayloads = "touchpadControlActionPayloads" // [edgeActionDirectionKey: macOS Shortcut / App / URL payload]
+    static let touchpadControlEdgeZones = "touchpadControlEdgeZones" // [edgeRawValue: "depthPercent,startPercent,endPercent"]
     static let previewSize = "previewSize"                // dock preview thumbnail size (once shared with the app switcher)
     static let switcherPreviewSize = "switcherPreviewSize" // app switcher thumbnail size
     static let autoCheckUpdates = "autoCheckUpdates"
@@ -383,6 +400,7 @@ enum DefaultsKey {
     static let panelControlDockClickHide = "panelControlDockClickHide"
     static let panelControlDockClickCycle = "panelControlDockClickCycle"
     static let panelControlMiddleClick = "panelControlMiddleClick"
+    static let panelControlTouchpadControl = "panelControlTouchpadControl"
     static let panelControlTextSnippets = "panelControlTextSnippets"
     static let panelControlSuperKey = "panelControlSuperKey"
     static let panelControlRadialMenu = "panelControlRadialMenu"
@@ -1346,6 +1364,7 @@ enum Defaults {
         DefaultsKey.mouseNavigationExceptions: [String](),
         DefaultsKey.mouseButtonExceptions: [String](),
         DefaultsKey.middleClickExceptions: [String](),
+        DefaultsKey.touchpadControlExceptions: [String](),
         DefaultsKey.superKeyExceptions: [String](),
         DefaultsKey.switcherEnabled: true,
         DefaultsKey.switcherTakeOverSystemShortcuts: false,
@@ -1385,6 +1404,22 @@ enum Defaults {
         DefaultsKey.spacesOrderEnabled: false,
         DefaultsKey.middleClickEnabled: false,
         DefaultsKey.middleClickTapFingers: 0,
+        DefaultsKey.touchpadControlEnabled: false,
+        DefaultsKey.touchpadControlFingerCount: 1,
+        DefaultsKey.touchpadControlEdgeWidth: 14,
+        DefaultsKey.touchpadControlSensitivity: 50,
+        DefaultsKey.touchpadControlShowHUD: true,
+        DefaultsKey.touchpadControlRightAction: "volume",
+        DefaultsKey.touchpadControlLeftAction: "displayBrightness",
+        DefaultsKey.touchpadControlBottomAction: "playbackSeek",
+        DefaultsKey.touchpadControlTopAction: "switchSpaces",
+        DefaultsKey.touchpadControlRightReversed: false,
+        DefaultsKey.touchpadControlLeftReversed: false,
+        DefaultsKey.touchpadControlBottomReversed: false,
+        DefaultsKey.touchpadControlTopReversed: false,
+        DefaultsKey.touchpadControlCustomShortcuts: [String: String](),
+        DefaultsKey.touchpadControlActionPayloads: [String: String](),
+        DefaultsKey.touchpadControlEdgeZones: [String: String](),
         DefaultsKey.previewSize: "normal",
         DefaultsKey.switcherPreviewSize: "normal",
         DefaultsKey.autoCheckUpdates: true,
@@ -1710,6 +1745,7 @@ enum Defaults {
         DefaultsKey.panelControlDockClickHide: true,
         DefaultsKey.panelControlDockClickCycle: true,
         DefaultsKey.panelControlMiddleClick: true,
+        DefaultsKey.panelControlTouchpadControl: true,
         DefaultsKey.panelControlTextSnippets: true,
         DefaultsKey.panelControlSuperKey: true,
         DefaultsKey.panelControlRadialMenu: true,

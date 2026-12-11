@@ -100,6 +100,8 @@ extension AppFeature {
         // stamps its modifiers on mouse presses from a second tap.
         case .switcher, .superKey, .textSnippets, .autoQuit:
             return .inputs
+        case .touchpadControl:
+            return .pointer
         case .windowLayout:
             let edgeSnapRuns = UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapEnabled)
                 && !WindowEdgeSnapZone.enabledZones(
