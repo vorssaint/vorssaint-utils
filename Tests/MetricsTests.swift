@@ -164,6 +164,7 @@ struct MetricsTests {
                 QuickTogglesQuitAllTests.run(suite)
                 QuitAppsRuntimeTests.run(suite)
                 PortManagerRefreshTests.run(suite)
+                PasswordVaultTests.run(suite)
             }),
             ("settings", {
                 SettingsFeatureTests.run(suite)
