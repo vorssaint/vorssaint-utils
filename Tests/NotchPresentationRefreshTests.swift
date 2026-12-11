@@ -318,7 +318,8 @@ enum NotchPresentationRefreshContract {
         func joinCountdownMeeting() { meetingJoins += 1 }
         func collapse() { expanded = false }
         var edgeClicksEnabled = false
-        func syncScreenEdgeClicks() { edgeClicksEnabled = true }
+        /// As in the island, a panel that passes its clicks on takes none at the edge.
+        func syncScreenEdgeClicks() { edgeClicksEnabled = panel?.ignoresMouseEvents == false }
         func removeScreenEdgeClickMonitors() { edgeClicksEnabled = false }
     }
 
@@ -719,9 +720,13 @@ enum NotchPresentationRefreshContract {
         resting.refreshPresentation(animated: true)
         suite.expect(resting.windowHost?.isAnimating == true && resting.panel?.ignoresMouseEvents == true,
                      "closing over a hosted status item keeps its animation and passes the item its clicks")
+        suite.expect(!resting.edgeClicksEnabled,
+                     "the closing window that passes its clicks on takes none at the screen edge")
         resting.windowHost?.settle()
         suite.expect(resting.windowHost?.isAnimating == false && resting.panel?.ignoresMouseEvents == false,
                      "the settled resting island decides again and takes clicks clear of the item")
+        suite.expect(resting.edgeClicksEnabled,
+                     "the settled resting island takes clicks at the screen edge again")
 
         let missionControl = Service()
         missionControl.windowHost?.concealedForMissionControl = true

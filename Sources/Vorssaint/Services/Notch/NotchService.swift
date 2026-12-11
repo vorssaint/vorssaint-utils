@@ -3999,9 +3999,15 @@ final class NotchService: ObservableObject {
         }
         // A hosted item shares the menu bar's background window. Give it
         // the native click even if a bare physical cutout stays visible.
+        // The refresh that started a motion over an item synced the clicks
+        // at the screen edge while the window passed its own on, which ends
+        // them. The settled island takes both back.
         host.yieldToHostedStatusItems(overlaps: {
             hostedStatusItemOverlaps($0, geometry: geometry, displayID: displayID)
-        }, recheck: { [weak self] in self?.syncRestingMousePolicy() })
+        }, recheck: { [weak self] in
+            self?.syncRestingMousePolicy()
+            self?.syncScreenEdgeClicks()
+        })
     }
 
     /// The global screen-edge monitor also hears native clicks on other
