@@ -944,11 +944,10 @@ enum BrightnessSupport {
         let canToggleMute: Bool
     }
 
-    static func pointerSpeakerTarget(_ action: VolumeKeyAction, pointerDisplay: UInt32?,
-                                     speakers: [MonitorSpeakerOutput], outputDisplay: UInt32?) -> SpeakerTarget? {
+    static func pointerSpeakerTarget(pointerDisplay: UInt32?, speakers: [MonitorSpeakerOutput],
+                                     outputDisplay: UInt32?) -> SpeakerTarget? {
         guard let pointerDisplay, pointerDisplay != outputDisplay,
-              let speaker = speakers.first(where: { $0.target.displayID == pointerDisplay }),
-              action != .toggleMute || speaker.canToggleMute else { return nil }
+              let speaker = speakers.first(where: { $0.target.displayID == pointerDisplay }) else { return nil }
         return speaker.target
     }
 

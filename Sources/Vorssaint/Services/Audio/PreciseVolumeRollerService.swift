@@ -304,7 +304,7 @@ final class PreciseVolumeRollerService: ObservableObject {
         }
         let pointerTarget = press.isRepeat
             ? held.flatMap { $0.deviceID == nil ? $0 : nil }
-            : BrightnessService.shared.pointerSpeakerTarget(for: action)
+            : BrightnessService.shared.pointerSpeakerTarget()
         if let pointerTarget {
             if press.isRepeat && action == .toggleMute { return true }
             monitorVolumeKeysHeld[action] = pointerTarget
@@ -390,6 +390,12 @@ final class PreciseVolumeRollerService: ObservableObject {
                                           raises: direction > 0),
                                     target: target, requiresKeys: true, completion: landed)
         case .toggleMute:
+            guard let audio = service.displays.first(where: { $0.id == target.displayID && $0.isActive })?.audio,
+                  audio.target.path == target.path else { return }
+            guard audio.canToggleMute else {
+                service.rescanForUnclaimedVolumeKey(missingMute: true)
+                return
+            }
             service.requestSpeakers(.toggleMute, target: target, requiresKeys: true, completion: landed)
         }
     }

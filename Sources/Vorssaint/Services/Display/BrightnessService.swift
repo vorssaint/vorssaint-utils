@@ -3412,11 +3412,11 @@ final class BrightnessService: ObservableObject {
                 confirmed ? (route.sliderEndpoint, wrote) : nil)
     }
 
-    func rescanForUnclaimedVolumeKey() {
+    func rescanForUnclaimedVolumeKey(missingMute: Bool = false) {
         guard wantsMonitorVolumeKeys, !displayPowerIsSuspended else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard BrightnessSupport.rescansForVolumeKey(
-            hasTarget: monitorSpeakerOutput() != nil, displayOwnsOutput: selectedAudioOutput?.monitorName != nil,
+            hasTarget: !missingMute && monitorSpeakerOutput() != nil, displayOwnsOutput: selectedAudioOutput?.monitorName != nil,
             now: now, lastRescan: lastVolumeKeyRescan) else { return }
         lastVolumeKeyRescan = now
         workQueue.async { [weak self] in self?.recheckedWriteOnlyPaths = [] }
@@ -3443,12 +3443,12 @@ final class BrightnessService: ObservableObject {
         return audio
     }
 
-    func pointerSpeakerTarget(for action: BrightnessSupport.VolumeKeyAction) -> BrightnessSupport.SpeakerTarget? {
+    func pointerSpeakerTarget() -> BrightnessSupport.SpeakerTarget? {
         guard wantsMonitorVolumeKeys, !displayPowerIsSuspended,
               UserDefaults.standard.bool(forKey: DefaultsKey.displayVolumeKeysFollowPointer),
               selectedAudioOutput?.monitorName != nil else { return nil }
         return BrightnessSupport.pointerSpeakerTarget(
-            action, pointerDisplay: Self.displayUnderPointer(),
+            pointerDisplay: Self.displayUnderPointer(),
             speakers: displays.filter(\.isActive).compactMap(\.audio),
             outputDisplay: monitorSpeakerOutput()?.target.displayID)
     }

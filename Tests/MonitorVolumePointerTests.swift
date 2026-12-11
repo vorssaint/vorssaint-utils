@@ -39,6 +39,21 @@ enum MonitorVolumePointerTests {
         func press(_ pressed: PreciseVolumeMediaKey) -> Bool {
             key(pressed, 0x0a00) && key(pressed, 0x0b00)
         }
+        func probeB(_ service: DisplaySpeakerVolumeTests.Service) -> BrightnessSupport.MonitorSpeakerOutput? {
+            let endpoint = NSObject()
+            guard let probed = service.probeAudio(for: 8, service: endpoint, chip: BrightnessSupport.chipAddress,
+                                                  path: "port-b", registryEntryID: 1) else { return nil }
+            service.audioRoutes[8] = .init(path: "port-b", fingerprint: "fixture-identity", service: endpoint,
+                                           registryEntryID: 1, chipAddress: BrightnessSupport.chipAddress,
+                                           hasNativeMute: probed.hasNativeMute,
+                                           unmutesLeavingZero: probed.unmutesLeavingZero, muteVersion: probed.muteVersion)
+            service.displays[1].audio = probed.state
+            return probed.state
+        }
+        func withoutMuteControl(_ service: DisplaySpeakerVolumeTests.Service) {
+            service.displays[1].audio = .init(target: .init(displayID: 8, path: "port-b"), volume: 0.4, muted: nil,
+                                              canToggleMute: false)
+        }
 
         var service = connect(followsPointer: false)
         press(.volumeUp)
@@ -91,12 +106,62 @@ enum MonitorVolumePointerTests {
         suite.expect(service.writtenIDs == [8] && service.writes == [Write(mute, 1)] && service.nativeMuted == true,
                      "the mute key toggles the mute of the monitor under the pointer")
         service = connect()
-        service.displays[1].audio = .init(target: .init(displayID: 8, path: "port-b"), volume: 0.4, muted: nil,
-                                          canToggleMute: false)
+        service.muteMaximum = 65535
+        service.mccsVersion = nil
+        let unknownMute = probeB(service)
+        service.muteMaximum = 2
+        suite.expect(unknownMute?.canToggleMute == false && press(.mute),
+                     "a mute key over speakers whose mute is not known is claimed")
+        service.finish()
+        suite.expect(service.writes.isEmpty && service.nativeMuted == false && Keys.State.speakerFeedback.isEmpty
+                     && service.clicks == 0,
+                     "a mute key over speakers whose mute is not known mutes no other monitor")
+        suite.expect(service.missingMuteRescans == 1,
+                     "a mute key over speakers whose mute is not known asks for a speaker rescan")
+        service.muteMaximum = 65535
+        service.mccsVersion = 0x0201
+        let knownMute = probeB(service)
+        service.muteMaximum = 2
+        suite.expect(knownMute?.canToggleMute == true && press(.mute), "the next mute press over that monitor is claimed")
+        service.finish()
+        suite.expect(service.writtenIDs == [8] && service.writes == [Write(mute, 1)],
+                     "after a rescan finds its mute control, the mute key reaches the monitor under the pointer")
+
+        service = connect()
+        withoutMuteControl(service)
+        suite.expect(key(.mute, 0x0a00) && key(.mute, 0x0a01) && key(.mute, 0x0a01) && key(.mute, 0x0b00),
+                     "every half of a held mute over speakers whose mute is not known is consumed")
+        service.finish()
+        suite.expect(service.writes.isEmpty && service.missingMuteRescans == 1,
+                     "a held mute over speakers whose mute is not known writes nothing until release")
+
+        service = connect()
+        withoutMuteControl(service)
+        press(.mute)
+        service.displays.removeAll { $0.id == 8 }
+        service.audioRoutes[8] = nil
+        service.finish()
+        suite.expect(service.writes.isEmpty && service.missingMuteRescans == 0,
+                     "a mute over a monitor that left before the press was applied does nothing")
+        service = connect()
+        withoutMuteControl(service)
+        press(.mute)
+        service.displays[1].audio = .init(target: .init(displayID: 8, path: "port-b"), volume: 0.4, muted: false,
+                                          canToggleMute: true)
+        service.finish()
+        suite.expect(service.writtenIDs == [8] && service.writes == [Write(mute, 1)],
+                     "a mute control found before the press was applied is used")
+
+        service = connect(pointer: 7)
         press(.mute)
         service.finish()
         suite.expect(service.writtenIDs == [7] && service.writes == [Write(mute, 1)],
-                     "a mute key over speakers without a mute control falls back to the output's monitor")
+                     "a mute key over the output's own monitor mutes it")
+        service = connect(pointer: 9)
+        press(.mute)
+        service.finish()
+        suite.expect(service.writtenIDs == [7] && service.writes == [Write(mute, 1)],
+                     "a mute key over a display without speakers mutes the output's monitor")
 
         service = connect()
         suite.expect(key(.volumeUp, 0x0a00), "a press starts over the monitor under the pointer")

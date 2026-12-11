@@ -165,6 +165,7 @@ enum DisplaySpeakerVolumeTests {
         var clickDeviceUIDs: [String?] = []
         var clicks: Int { clickDeviceUIDs.count }
         var refreshes = 0
+        var missingMuteRescans = 0
         var silentPaths: Set<String> = []
         var chips: [UInt32] = []
 
@@ -196,7 +197,10 @@ enum DisplaySpeakerVolumeTests {
             selectedAudioOutput = nil
         }
         func refresh(force: Bool) { refreshes += 1 }
-        func rescanForUnclaimedVolumeKey() { refreshes += 1 }
+        func rescanForUnclaimedVolumeKey(missingMute: Bool = false) {
+            refreshes += 1
+            if missingMute { missingMuteRescans += 1 }
+        }
         func rememberedPaths(_ key: String) -> Set<String> { silentPaths }
         func rememberPath(_ path: String, key: String, remembered: Bool) { silentPaths.insert(path) }
         func ddcProbe(_ code: UInt8, for id: UInt32, service: CFTypeRef, chip: UInt32,
@@ -1215,21 +1219,19 @@ enum DisplaySpeakerVolumeTests {
                                                               volume: 0.4, muted: false, canToggleMute: true)
         let speakerB = BrightnessSupport.MonitorSpeakerOutput(target: .init(displayID: 8, path: "port-b"),
                                                               volume: 0.2, muted: nil, canToggleMute: false)
-        func pointerTarget(_ action: BrightnessSupport.VolumeKeyAction, _ pointer: UInt32?) -> BrightnessSupport.SpeakerTarget? {
-            BrightnessSupport.pointerSpeakerTarget(action, pointerDisplay: pointer, speakers: [speakerA, speakerB],
-                                                   outputDisplay: 7)
+        func pointerTarget(_ pointer: UInt32?) -> BrightnessSupport.SpeakerTarget? {
+            BrightnessSupport.pointerSpeakerTarget(pointerDisplay: pointer, speakers: [speakerA, speakerB], outputDisplay: 7)
         }
-        suite.expect(pointerTarget(.step(direction: 1), 8) == speakerB.target && pointerTarget(.step(direction: -1), 8) == speakerB.target
-                     && BrightnessSupport.pointerSpeakerTarget(.step(direction: 1), pointerDisplay: 7, speakers: [speakerA, speakerB],
+        suite.expect(pointerTarget(8) == speakerB.target
+                     && BrightnessSupport.pointerSpeakerTarget(pointerDisplay: 7, speakers: [speakerA, speakerB],
                                                                outputDisplay: nil) == speakerA.target,
                      "a volume key follows the pointer to another monitor's speakers")
-        suite.expect(pointerTarget(.step(direction: 1), 7) == nil && pointerTarget(.step(direction: 1), 9) == nil
-                     && pointerTarget(.step(direction: 1), nil) == nil,
+        suite.expect(pointerTarget(7) == nil && pointerTarget(9) == nil && pointerTarget(nil) == nil,
                      "the pointer over the output's monitor, a display without speakers or no display keeps the output's path")
-        suite.expect(pointerTarget(.toggleMute, 8) == nil
-                     && BrightnessSupport.pointerSpeakerTarget(.toggleMute, pointerDisplay: 7, speakers: [speakerA, speakerB],
+        suite.expect(pointerTarget(8) == speakerB.target && !speakerB.canToggleMute
+                     && BrightnessSupport.pointerSpeakerTarget(pointerDisplay: 7, speakers: [speakerA, speakerB],
                                                                outputDisplay: 8) == speakerA.target,
-                     "a mute key follows the pointer only to speakers with a mute control")
+                     "the pointer reaches another monitor's speakers whether or not their mute is known")
         let english = FeatureStrings.brightness(.enUS)
         suite.expect(AppLanguage.allCases.allSatisfy { language in
             let strings = FeatureStrings.brightness(language)
