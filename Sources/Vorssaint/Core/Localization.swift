@@ -827,6 +827,8 @@ struct Strings {
     let preciseVolumeRollerEnable: String
     let preciseVolumeRollerCaption: String
     let preciseVolumeRollerTapFailed: String
+    let mixerMenuBarIcon: String
+    let mixerMenuBarIconCaption: String
     let soundOutputSwitcherTitle: String
     let soundOutputSwitcherEnable: String
     let soundOutputSwitcherCaption: String
@@ -2003,6 +2005,8 @@ extension Strings {
         preciseVolumeRollerEnable: "Volume mais preciso no controle",
         preciseVolumeRollerCaption: "Transforma roletes e teclas de volume em passos menores.",
         preciseVolumeRollerTapFailed: "Não foi possível ouvir as teclas de volume.",
+        mixerMenuBarIcon: "Mostrar ícone de som na barra de menus",
+        mixerMenuBarIconCaption: "Abre o mixer pelo próprio ícone, que acompanha o volume.",
         soundOutputSwitcherTitle: "Alternador de saída",
         soundOutputSwitcherEnable: "Alternar saídas por atalho",
         soundOutputSwitcherCaption: "Escolha as saídas e use o atalho para passar para a próxima disponível.",
@@ -3154,6 +3158,8 @@ extension Strings {
         preciseVolumeRollerEnable: "Use finer volume steps",
         preciseVolumeRollerCaption: "Turns volume wheels and keys into smaller system volume steps.",
         preciseVolumeRollerTapFailed: "Could not listen for volume keys.",
+        mixerMenuBarIcon: "Show sound icon in menu bar",
+        mixerMenuBarIconCaption: "Opens the mixer from its own icon, which follows the volume.",
         soundOutputSwitcherTitle: "Output switcher",
         soundOutputSwitcherEnable: "Switch outputs with shortcut",
         soundOutputSwitcherCaption: "Choose outputs and use the shortcut to move to the next available one.",

@@ -647,6 +647,8 @@ extension Strings {
         preciseVolumeRollerEnable: "Daha hassas ses adımları kullan",
         preciseVolumeRollerCaption: "Ses tekerleklerini ve tuşlarını daha küçük sistem adımlarına dönüştürür.",
         preciseVolumeRollerTapFailed: "Ses tuşları dinlenemedi.",
+        mixerMenuBarIcon: "Menü çubuğunda ses simgesini göster",
+        mixerMenuBarIconCaption: "Mikseri, ses düzeyini izleyen kendi simgesinden açar.",
         soundOutputSwitcherTitle: "Çıkış değiştirici",
         soundOutputSwitcherEnable: "Çıkışları kısayolla değiştir",
         soundOutputSwitcherCaption: "Çıkışları seç ve kısayolla bir sonraki kullanılabilir çıkışa geç.",
