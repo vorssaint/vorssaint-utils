@@ -682,6 +682,12 @@ enum CommandBarCatalog {
                 icon: .symbol("desktopcomputer"),
                 run: { _ in QuickTogglesService.shared.toggleDesktopIcons() }))
             entries.append(CommandBarEntry(
+                id: "action.dockAutoHide",
+                title: toggles.dockAutoHides ? togglesText.dockAutoHideOff : togglesText.dockAutoHideOn,
+                subtitle: togglesArea,
+                icon: .symbol(toggles.dockAutoHides ? "dock.arrow.up.rectangle" : "dock.arrow.down.rectangle"),
+                run: { _ in QuickTogglesService.shared.toggleDockAutoHide() }))
+            entries.append(CommandBarEntry(
                 id: "action.emptyTrash",
                 title: togglesText.emptyTrashTitle,
                 subtitle: togglesArea,

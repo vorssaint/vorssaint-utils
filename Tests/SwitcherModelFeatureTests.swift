@@ -3658,7 +3658,8 @@ enum SwitcherModelFeatureTests {
                 DefaultsKey.panelToggleMicMute,
                 DefaultsKey.panelToggleEmptyTrash,
                 DefaultsKey.panelToggleEjectDisks, DefaultsKey.panelToggleHiddenFiles,
-                DefaultsKey.panelToggleDesktopIcons, DefaultsKey.panelToggleLockScreen,
+                DefaultsKey.panelToggleDesktopIcons, DefaultsKey.panelToggleDockAutoHide,
+                DefaultsKey.panelToggleLockScreen,
                 DefaultsKey.panelToggleDisplayOff, DefaultsKey.panelToggleScreenSaver]
                 .allSatisfy { registeredDefaults[$0] as? Bool == true },
                "every quick toggle row is visible by default")

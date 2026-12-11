@@ -289,7 +289,7 @@ struct RadialMenuItem: Codable, Identifiable, Equatable {
 /// items blob; never rename them.
 enum RadialMenuQuickToggle: String, Codable, CaseIterable, Identifiable {
     case darkMode, emptyTrash, quitAllApps, ejectDisks, hiddenFiles, desktopIcons,
-         lockScreen, displayOff, screenSaver
+         lockScreen, displayOff, screenSaver, dockAutoHide
 
     var id: String { rawValue }
 
@@ -309,6 +309,7 @@ enum RadialMenuQuickToggle: String, Codable, CaseIterable, Identifiable {
         case .lockScreen: return "lock.fill"
         case .displayOff: return "display"
         case .screenSaver: return "sparkles.tv"
+        case .dockAutoHide: return "dock.rectangle"
         }
     }
 }
