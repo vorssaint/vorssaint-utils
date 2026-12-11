@@ -803,6 +803,8 @@ extension Strings {
         monitorCombineTemperaturesCaption: "Quan l’ús i la temperatura d’un mateix ítem estan activats, els mostra en un sol bloc.",
         monitorSeparateMenuBarMetrics: "Separa les mètriques en ítems propis",
         monitorSeparateMenuBarMetricsCaption: "Separa els blocs actius a la barra de menús i manté junts l’ús i la temperatura si l’opció de combinar-los està activada.",
+        monitorMenuBarReadingClicks: "Fes clic a una mètrica per obrir-ne els detalls",
+        monitorMenuBarReadingClicksCaption: "Cada bloc de la barra de menús obre els seus detalls, com quan les mètriques van en ítems propis. La icona continua obrint el tauler.",
         monitorNetworkUploadFirst: "Pujada per sobre de la descàrrega",
         monitorShowCPU: "CPU",
         monitorShowMemory: "Memòria",
