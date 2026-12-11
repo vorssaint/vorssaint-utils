@@ -1034,8 +1034,8 @@ enum NotchHoverTests {
         let fullscreenDrag = fixture()
         fullscreenDrag.hiddenInFullscreen = true
         fullscreenDrag.fileDragChanged(true)
-        suite.expect(!fullscreenDrag.dragPlaceholder && fullscreenDrag.presentationMutations == 0,
-                     "file drags while hidden in fullscreen do not open the drag placeholder")
+        suite.expect(fullscreenDrag.dragPlaceholder && fullscreenDrag.presentationMutations == 1,
+                     "a file drag still presents its drop destination while the island hides in full screen")
 
         let dragReveal = fixture()
         dragReveal.peeking = true

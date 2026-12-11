@@ -2202,7 +2202,7 @@ final class NotchService: ObservableObject {
         let finishedIslandDrag = heldDrag && internalDrag && !active
         heldDrag = active && internalDrag
         if !heldDrag { shelfDragExitWork?.cancel(); shelfDragExitWork = nil }
-        if active, !internalDrag, NotchSupport.revealsShelfDrag(), !expanded, !hiddenInFullscreen {
+        if active, !internalDrag, NotchSupport.revealsShelfDrag(), !expanded {
             if !dragPlaceholder || peeking {
                 mutatePresentation { dragPlaceholder = true; peeking = false }
             }
