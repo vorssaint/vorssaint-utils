@@ -361,6 +361,14 @@ def main():
                         "enum ScreenshotScrollingCapture {").replace(
                             "    private static func stitch(", "    static func stitch(")
           + "}\n")
+    write("ClipboardImagePreviewSource.swift", "import Foundation\n"
+          + "extension ClipboardImagePreviewSourceTests.Entry {\n"
+          + declaration("Sources/Vorssaint/UI/MenuPanel/ClipboardThumbnailImage.swift",
+                        "    var imageThumbnailSource:")
+          + "}\nextension ClipboardImagePreviewSourceTests.ClipboardImageStore {\n"
+          + declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift",
+                        "    static func isImageFile(atPath")
+          + "}\n")
     write("ClipboardHistoryImageEditor.swift", "import AppKit\nimport UniformTypeIdentifiers\n"
           + "extension ClipboardHistoryImageEditorTests {\nfinal class Host: Fixture {\n"
           + declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift",
@@ -772,6 +780,25 @@ def main():
           + "}\n")
     clipboard = "Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift"
     clipboard_lines = (ROOT / clipboard).read_text().splitlines(keepends=True)
+    write("ClipboardImageCapture.swift", "import AppKit\nimport Foundation\nimport ImageIO\n"
+          + "extension ClipboardImageCaptureTests {\nfinal class Reader: Fixture {\n"
+          + "".join(line.replace("private ", "", 1) for line in clipboard_lines
+                    if line.startswith(("    private static let maxCopiedFiles",
+                                        "    private static let maxImageBytes", "    private static let maxRawImageBytes")))
+          + "".join(declaration(clipboard, prefix).replace("private ", "", 1)
+                    .replace("from pasteboard: NSPasteboard", "from pasteboard: AppKit.NSPasteboard")
+                    .replace("NSPasteboard.PasteboardType", "AppKit.NSPasteboard.PasteboardType")
+                    for prefix in [
+                        "    private final class FilePreviewSource", "    private enum CapturedContent",
+                        "    private static func readPasteboard(", "    private static func copiedFilePreviewSource(",
+                        "    private static func copiedFilePaths(",
+                        "    private static func copiedFileImage(", "    private static func copiedPNGImage(",
+                        "    private static func normalizedPNGImage(", "    private func promoteFiles(",
+                        "    private func cachingFilePreview(", "    private func scheduleFilePreview(",
+                        "    private func applyFilePreview(",
+                        "    private static func webURLString(",
+                        "    private static func isWebURL("])
+          + "}\n}\n")
     pending_restore = [line for line in clipboard_lines if line.startswith("    private var pendingRestore:")]
     if len(pending_restore) != 1:
         raise ValueError("Expected one pending clipboard restore declaration")
@@ -780,17 +807,25 @@ def main():
         "    private static let maxRawImageBytes ="))]
     if len(capture_limits) != 3:
         raise ValueError("Expected three clipboard capture limits")
-    write("ClipboardCaptureRestore.swift", "import AppKit\nimport Foundation\nimport Combine\n"
+    write("ClipboardCaptureRestore.swift", "import AppKit\nimport Foundation\nimport Combine\nimport ImageIO\n"
           + "extension ClipboardCaptureRestoreTests {\nfinal class Service: Fixture {\n"
           + pending_restore[0].replace("private ", "", 1)
           + "".join(capture_limits)
-          + "".join(declaration(clipboard, prefix).replace("from pasteboard: NSPasteboard)",
-                                                           "from pasteboard: AppKit.NSPasteboard)")
-                    for prefix in ["    private static func copiedFilePaths(", "    private static func copiedPNGImage(",
-                                   "    private static func webURLString(", "    private static func isWebURL("])
+          + "".join(declaration(clipboard, prefix).replace("from pasteboard: NSPasteboard",
+                                                           "from pasteboard: AppKit.NSPasteboard")
+                    .replace("NSPasteboard.PasteboardType", "AppKit.NSPasteboard.PasteboardType")
+                    for prefix in ["    private static func copiedFilePaths(", "    private static func copiedFilePreviewSource(",
+                                   "    private static func copiedFileImage(",
+                                   "    private static func copiedPNGImage(", "    private static func normalizedPNGImage(",
+                                   "    private static func isWebURL("])
+          + declaration(clipboard, "    private static func webURLString(")
+                .replace("from pasteboard: NSPasteboard", "from pasteboard: AppKit.NSPasteboard")
+                .replace("NSPasteboard.PasteboardType", "AppKit.NSPasteboard.PasteboardType")
+                .replace("{\n", "{\n        duringRead?()\n", 1)
           + declaration(clipboard, "    @Published private(set) var entries:")
           + "".join(declaration(clipboard, prefix).replace("private ", "", 1) for prefix in [
-              "    private enum CapturedContent", "    private func captureIfChanged(",
+              "    private final class FilePreviewSource", "    private enum CapturedContent",
+              "    private func captureIfChanged(",
               "    private static func readPasteboard(", "    private func matchingEntry(",
               "    private func stop()", "    private func promote(", "    private func touch(",
               "    private var firstRecentIndex:", "    private func normalizeEntryOrder(",
@@ -821,6 +856,7 @@ def main():
               "    private var quickBatchEntries:", "    private func quickEntriesForPrimaryAction(",
               "    private func selectedQuickIndex(", "    private func promote(",
               "    private func promoteImage(", "    private func promoteFiles(",
+              "    private func cachingFilePreview(",
               "    private func insertPromoted("])
           + "static func sha256Hex(_ data: Data) -> String { data.base64EncodedString() }\n"
           + "enum ClipboardImageStore { static func store(_ data: Data) -> String? { \"stored.png\" } }\n"
@@ -980,6 +1016,8 @@ def main():
           + "extension ClipboardFeatureTests.SourceHost {\n"
           + declaration("Sources/Vorssaint/Services/Clipboard/ClipboardIgnoredApps.swift",
                         "    func sourceSinceLastCheck(")
+          + declaration("Sources/Vorssaint/Services/Clipboard/ClipboardIgnoredApps.swift",
+                        "    private func recordActivation(").replace("private func", "func", 1)
           + "}\n")
     disk_image = "Sources/Vorssaint/Services/DiskImageInstaller/DiskImageInstallerService.swift"
     write("DiskImageHomebrew.swift", "import Foundation\nimport Darwin\nextension DiskImageHomebrewTests {\n"
@@ -2313,8 +2351,10 @@ def main():
     write("NotchClipboardPage.swift", "import SwiftUI\nextension NotchClipboardPageTests {\n"
           + "@MainActor final class Page {\nstruct ClipboardHistoryEntry {\nlet id: UUID\nvar text = \"\"\nvar isPinned = false\n"
           + "var cardPreview: String { HistoryEntry(text: text).cardPreview }\n}\n"
+          + "final class History {\nvar previewed: [UUID] = []\n"
+          + "func previewEntry(_ entry: ClipboardHistoryEntry) { previewed.append(entry.id) }\n}\nlet history = History()\n"
           + "var preview = false\nvar reduceMotion = true\nvar cardSize = NotchClipboardCardSize.compact.rawValue\n"
-          + "var hoveredID: UUID?\nvar expandedID: UUID?\n"
+          + "var hoveredID: UUID?\nvar searchPointerLocation: CGPoint?\nvar expandedID: UUID?\n"
           + "var dwell: (id: UUID, task: Task<Void, Never>)?\nvar closing: (id: UUID, task: Task<Void, Never>)?\n"
           + "var entries: [ClipboardHistoryEntry] = []\nvar highlightedID: UUID?\nvar keysMoved = false\n"
           + "var query = \"\"\nvar searchOpen = false\nvar searching = false\nvar activated: [UUID] = []\n"
@@ -2329,6 +2369,28 @@ def main():
               "    private func openSearch()", "    private func closeSearch()", "    private func handleKey(",
               "    private func openText(", "    private func searchHighlight(", "    private func follow(",
               "    private func thumbnail<"])
+          + "}\n"
+          + "@MainActor final class HoverFocus {\n"
+          + "final class Panel {\nenum Ordering { case above }\n"
+          + "weak var parent: Panel?\nvar children: [Panel] = []\nvar isKeyWindow = false\nvar claims = 0\n"
+          + "func makeKey() { claims += 1; isKeyWindow = true }\n"
+          + "func addChildWindow(_ child: Panel, ordered: Ordering) { children.append(child); child.parent = self }\n"
+          + "func removeChildWindow(_ child: Panel) { children.removeAll { $0 === child }; child.parent = nil }\n}\n"
+          + "typealias NSWindow = Panel\nvar clipboardPreviewWindow: NSWindow?\nvar clipboardPreviewClose: (() -> Void)?\n"
+          + "enum NSEvent { static let mouseLocation = CGPoint.zero }\n"
+          + "final class Host { var pointerInside = false; func containsHover(_ point: CGPoint) -> Bool { pointerInside } }\n"
+          + "var windowHost: Host? = Host()\nvar hoverExits = 0\nfunc hover(_ entered: Bool) { if !entered { hoverExits += 1 } }\n"
+          + "var hoverWork: DispatchWorkItem?\n"
+          + "var panel: Panel? = Panel()\nvar clipboardHoverHasKey = false\n"
+          + "var openedByHover = true\nvar expanded = true\nvar selected = NotchModule.clipboard\n"
+          + "var showingAppPanel = false\nvar showingSections = false\nvar showingCommandBar = false\n"
+          + "var selectedMetric: Int?\nvar captureControls: Int?\nvar clickedSinceOpening = false\nvar resignations = 0\n"
+          + "func resignPanelKey() { resignations += 1; panel?.isKeyWindow = false }\n"
+          + declaration("Sources/Vorssaint/Services/Notch/NotchService.swift", "    func setClipboardPagePointerInside(")
+          + declaration("Sources/Vorssaint/Services/Notch/NotchService.swift", "    func attachClipboardPreview(")
+          + declaration("Sources/Vorssaint/Services/Notch/NotchService.swift", "    func detachClipboardPreview(")
+          + declaration("Sources/Vorssaint/Services/Notch/NotchService.swift", "    private func resumeClipboardAfterPreview(").replace("    private ", "    ", 1)
+          + declaration("Sources/Vorssaint/Services/Notch/NotchService.swift", "    private func closeClipboardPreview(").replace("    private ", "    ", 1)
           + "}\n}\n")
     media_workspace = "Sources/Vorssaint/UI/Media/MediaWorkspaceView.swift"
     menu_panel = "Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift"

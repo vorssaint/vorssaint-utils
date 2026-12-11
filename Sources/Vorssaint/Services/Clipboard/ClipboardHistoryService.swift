@@ -97,6 +97,7 @@ final class ClipboardHistoryService: ObservableObject {
     private var copyInFlight = false
     private static let pasteboardTimeout: TimeInterval = 5
     private var panel: NSPanel?
+    private var entryPreview: ClipboardEntryPreviewController?
     var historyWindow: NSWindow? { panel }
     private var panelResizeObserver: NSObjectProtocol?
     private var panelMoveObserver: NSObjectProtocol?
@@ -677,15 +678,33 @@ final class ClipboardHistoryService: ObservableObject {
         }
     }
 
+    func previewEntry(_ entry: ClipboardHistoryEntry) {
+        if let entryPreview {
+            if entryPreview.entryID == entry.id {
+                entryPreview.show()
+                return
+            }
+            entryPreview.close(animated: false)
+        }
+        let controller = ClipboardEntryPreviewController(entry: entry) { [weak self] closed in
+            guard self?.entryPreview === closed else { return }
+            self?.entryPreview = nil
+        }
+        self.entryPreview = controller
+        controller.show()
+    }
+
     func editImage(_ entry: ClipboardHistoryEntry) {
-        if let url = ClipboardHistoryImageSupport.copiedImageFileURL(entry) {
+        // A captured image keeps the historical pixels even after its scoped
+        // source expires. Files without that snapshot use the file importer.
+        if entry.imageFile == nil, let url = ClipboardHistoryImageSupport.copiedImageFileURL(entry) {
             guard AppFeature.screenshot.isAvailable else { return }
             hideHistoryWindow()
             (NSApp.delegate as? AppDelegate)?.closePopover()
             ScreenshotService.shared.editImage(at: url)
             return
         }
-        guard entry.kind == .image, AppFeature.screenshot.isAvailable,
+        guard AppFeature.screenshot.isAvailable,
               let directory = ClipboardImageStore.directory else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             let capture = autoreleasepool {
@@ -701,7 +720,7 @@ final class ClipboardHistoryService: ObservableObject {
                 self.hideHistoryWindow()
                 (NSApp.delegate as? AppDelegate)?.closePopover()
                 NotchService.shared.perform {
-                    ScreenshotService.shared.openEditor(with: capture)
+                    ScreenshotService.shared.openEditor(with: capture, clipboardImage: true)
                 }
             }
         }
@@ -755,6 +774,7 @@ final class ClipboardHistoryService: ObservableObject {
         isRunning = false
         ClipboardIgnoredApps.shared.setHistoryRunning(false)
         captureState.invalidate()
+        filePreviewJobs.removeAll()
         pendingRestore = nil
         // Otherwise the last known copy keeps showing in the menu bar preview
         // for the moment between history starting to watch again and the
@@ -763,10 +783,24 @@ final class ClipboardHistoryService: ObservableObject {
         latestPasteboardEntry = nil
     }
 
+    /// Keep the native scoped URL alive until an accepted preview finishes.
+    private final class FilePreviewSource {
+        let url: URL
+        private let scoped: Bool
+        init(_ url: URL) {
+            self.url = url
+            scoped = url.startAccessingSecurityScopedResource()
+        }
+        deinit { if scoped { url.stopAccessingSecurityScopedResource() } }
+    }
+
+    private var filePreviewJobs: [UUID: UUID] = [:]
+    private let filePreviewQueue = DispatchQueue(label: "Vorssaint.Clipboard.filePreview", qos: .utility)
+
     /// What the background pasteboard read hands back to the main thread.
     private enum CapturedContent {
         case transient
-        case files([String])
+        case files([String], preview: FilePreviewSource?)
         case image((data: Data, width: Int, height: Int), containsSensitiveText: Bool = false)
         case text(String, original: String? = nil)
     }
@@ -785,21 +819,31 @@ final class ClipboardHistoryService: ObservableObject {
         // that closes it may already have taken them away.
         let historyPanelIsKey = historyPanelClosing || panel?.isKeyWindow == true
         GeneralPasteboardAccess.shared.async(timeout: Self.pasteboardTimeout, { isExpired
-            -> (changeCount: Int, content: CapturedContent?, declaredSource: String?, remote: Bool)? in
+            -> (changeCount: Int, observedAt: TimeInterval, content: CapturedContent?,
+                declaredSource: String?, remote: Bool)? in
             let changeCount = NSPasteboard.general.changeCount
+            // Image providers and PNG conversion can take long enough for
+            // focus to move. Attribute the copy when its change was observed,
+            // before that work, while retaining later apps for exclusions.
+            let observedAt = ProcessInfo.processInfo.systemUptime
             guard !isExpired() else { return nil }
+            let shouldRead = baseline || changeCount != sinceChangeCount
+            // Keep the source metadata with this observation too, rather
+            // than reading a later writer's mark after a slow image provider.
+            let declaredSource = shouldRead ? NSPasteboard.general.string(forType: .source) : nil
+            let remote = shouldRead && NSPasteboard.general.types?.contains(.remoteClipboard) == true
             // Read during a baseline too, not only on a detected change: a
             // fresh baseline (history starting to watch again, at launch or
             // the feature toggled back on) is exactly when latestPasteboardEntry
             // is most likely wrong — stale from before a toggle-off, or still
             // nil right after launch even though the last real copy is still
             // sitting there. Matched against the saved entries below.
-            let content: CapturedContent? = (baseline || changeCount != sinceChangeCount)
+            let content: CapturedContent? = shouldRead
                 ? Self.readPasteboard(includeImagesFiles: includeImagesFiles)
                 : nil
-            return (changeCount, content,
-                    content == nil ? nil : NSPasteboard.general.string(forType: .source),
-                    content != nil && NSPasteboard.general.types?.contains(.remoteClipboard) == true)
+            return (changeCount, observedAt, content,
+                    content == nil ? nil : declaredSource,
+                    content != nil && remote)
         }, then: { [weak self] result in
             guard let self else { return }
             guard let result else {
@@ -836,7 +880,8 @@ final class ClipboardHistoryService: ObservableObject {
             // accepted check, including any read that expired in between.
             let source = ClipboardIgnoredApps.shared.sourceSinceLastCheck(
                 declared: result.declaredSource, remote: result.remote,
-                historyPanelIsKey: historyPanelIsKey, historyPanelClosing: historyPanelClosing)
+                historyPanelIsKey: historyPanelIsKey, historyPanelClosing: historyPanelClosing,
+                observedAt: result.observedAt)
             guard let accepted = ClipboardHistoryChangeCount.accepted(
                 read: result.changeCount, since: sinceChangeCount, last: self.lastChangeCount
             ) else { return }
@@ -874,11 +919,29 @@ final class ClipboardHistoryService: ObservableObject {
                 }
                 self.touch([restored.id])
                 self.latestPasteboardEntry = self.entries.first { $0.id == restored.id }
+                if case .files(_, let preview) = content,
+                   let index = self.entries.firstIndex(where: { $0.id == restored.id }) {
+                    self.filePreviewJobs[restored.id] = nil
+                    let refreshed = self.cachingFilePreview(nil, in: self.entries[index])
+                    self.entries[index] = refreshed
+                    self.latestPasteboardEntry = refreshed
+                    self.save()
+                    if let preview {
+                        self.scheduleFilePreview(preview, for: refreshed, changeCount: result.changeCount)
+                    }
+                }
                 return
             }
             switch content {
             case .transient: break
-            case .files(let paths): self.promoteFiles(paths, source: source.bundleID, keepsSource: keepsSource)
+            case .files(let paths, let preview):
+                self.promoteFiles(paths, preview: nil, source: source.bundleID, keepsSource: keepsSource)
+                if let entry = self.latestPasteboardEntry {
+                    self.filePreviewJobs[entry.id] = nil
+                    if let preview {
+                        self.scheduleFilePreview(preview, for: entry, changeCount: result.changeCount)
+                    }
+                }
             case .image(let image, _): self.promoteImage(image, source: source.bundleID, keepsSource: keepsSource)
             case .text(let text, _): self.promote(text, source: source.bundleID, keepsSource: keepsSource)
             }
@@ -898,7 +961,7 @@ final class ClipboardHistoryService: ObservableObject {
         case .image(let image, _):
             let hash = Self.sha256Hex(image.data)
             return entries.first(where: { $0.kind == .image && $0.imageHash == hash })
-        case .files(let paths):
+        case .files(let paths, _):
             return entries.first(where: { $0.kind == .files && $0.filePaths == paths })
         }
     }
@@ -926,7 +989,14 @@ final class ClipboardHistoryService: ObservableObject {
                 guard let image = copiedPNGImage(from: pasteboard) else { return nil }
                 return .image(image)
             }
-            return .files(paths)
+            // A chat app may hand over only a security-scoped image file
+            // URL. A path string loses that access before a row decodes
+            // its thumbnail, so keep its pixels while the grant is live.
+            // It remains a file copy: copying the history entry still
+            // writes the original file URL, just like a Finder copy.
+            let preview = paths.count == 1
+                ? copiedFilePreviewSource(from: pasteboard, path: paths[0]) : nil
+            return .files(paths, preview: preview)
         }
         let cells = ClipboardHistoryPasteboardText.cellText(from: pasteboard, types: types)
         if let cells, cells.count <= ClipboardHistoryEditing.maxCharacters {
@@ -954,6 +1024,28 @@ final class ClipboardHistoryService: ObservableObject {
     private static let maxImageBytes = 16 * 1024 * 1024
     private static let maxRawImageBytes = 64 * 1024 * 1024
 
+    private static func copiedFilePreviewSource(from pasteboard: NSPasteboard, path: String)
+        -> FilePreviewSource? {
+        guard ClipboardHistoryImageSupport.isImageFileName(path),
+              let urls = pasteboard.readObjects(forClasses: [NSURL.self],
+                                                options: [.urlReadingFileURLsOnly: true]) as? [URL],
+              urls.count == 1, let url = urls.first,
+              url.standardizedFileURL.path == path else { return nil }
+        return FilePreviewSource(url)
+    }
+
+    private static func copiedFileImage(from source: FilePreviewSource)
+        -> (data: Data, width: Int, height: Int)? {
+        let url = source.url
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              values.isRegularFile == true, let size = values.fileSize,
+              size > 0, size <= maxRawImageBytes,
+              let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: maxRawImageBytes + 1) else { return nil }
+        return normalizedPNGImage(data)
+    }
+
     private static func copiedFilePaths(from pasteboard: NSPasteboard) -> [String]? {
         guard let urls = pasteboard.readObjects(forClasses: [NSURL.self],
                                                 options: [.urlReadingFileURLsOnly: true]) as? [URL],
@@ -965,15 +1057,27 @@ final class ClipboardHistoryService: ObservableObject {
 
     private static func copiedPNGImage(from pasteboard: NSPasteboard)
         -> (data: Data, width: Int, height: Int)? {
-        let png = pasteboard.data(forType: .png)
-        guard let source = png ?? pasteboard.data(forType: .tiff),
-              source.count <= (png == nil ? maxRawImageBytes : maxImageBytes),
+        for type in [NSPasteboard.PasteboardType.png, .tiff, .init("public.jpeg")] {
+            if let data = pasteboard.data(forType: type),
+               let image = normalizedPNGImage(data) { return image }
+        }
+        return nil
+    }
+
+    private static func normalizedPNGImage(_ source: Data)
+        -> (data: Data, width: Int, height: Int)? {
+        guard !source.isEmpty, source.count <= maxRawImageBytes,
+              let imageSource = CGImageSourceCreateWithData(source as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [CFString: Any],
+              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+              width > 0, height > 0, Double(width) * Double(height) <= 64 * 1024 * 1024,
               let rep = NSBitmapImageRep(data: source),
               rep.pixelsWide > 0, rep.pixelsHigh > 0
         else { return nil }
         let data: Data
-        if let png {
-            data = png
+        if CGImageSourceGetType(imageSource) as String? == "public.png" {
+            data = source
         } else if let converted = rep.representation(using: .png, properties: [:]) {
             data = converted
         } else {
@@ -1013,24 +1117,87 @@ final class ClipboardHistoryService: ObservableObject {
         save()
     }
 
-    private func promoteFiles(_ paths: [String], source: String?, keepsSource: Bool) {
+    private func promoteFiles(_ paths: [String], preview: (data: Data, width: Int, height: Int)?,
+                              source: String?, keepsSource: Bool) {
         let existing = entries.first(where: { $0.kind == .files && $0.filePaths == paths })
+        var entry = existing ?? ClipboardHistoryEntry(text: "", kind: .files, filePaths: paths)
+        entry.copiedAt = Date()
+        entry = cachingFilePreview(preview, in: entry)
         entries.removeAll { $0.kind == .files && $0.filePaths == paths }
-        if let existing {
-            insertPromoted(ClipboardHistoryEntry(id: existing.id,
-                                                 text: "",
-                                                 copiedAt: Date(),
-                                                 pinnedAt: existing.pinnedAt,
-                                                 kind: .files,
-                                                 filePaths: paths,
-                                                 note: existing.note),
-                           source: keepsSource ? existing.sourceBundleID : source)
-        } else {
-            insertPromoted(ClipboardHistoryEntry(text: "", kind: .files, filePaths: paths), source: source)
-        }
+        insertPromoted(entry, source: keepsSource && existing != nil ? existing?.sourceBundleID : source)
         normalizeEntryOrder()
         trimToLimit()
         save()
+    }
+
+    /// Never read a copied file until source exclusions have accepted it, and
+    /// never let a slow disk or image decoder block the shared pasteboard lane.
+    private func scheduleFilePreview(_ source: FilePreviewSource, for entry: ClipboardHistoryEntry,
+                                     changeCount: Int) {
+        let job = UUID()
+        filePreviewJobs[entry.id] = job
+        let finish: ((data: Data, width: Int, height: Int)?) -> Void = { [weak self] preview in
+            self?.applyFilePreview(preview, for: entry, job: job)
+        }
+        filePreviewQueue.async { [weak self] in
+            let image = Self.copiedFileImage(from: source)
+            DispatchQueue.main.async {
+                guard let self, self.isRunning, self.filePreviewJobs[entry.id] == job else { return }
+                if let image { finish(image); return }
+                // Some apps also publish image bytes when their file URL can
+                // no longer be opened. Read them only after acceptance, and
+                // only while the pasteboard still describes this same copy.
+                GeneralPasteboardAccess.shared.async(timeout: Self.pasteboardTimeout, { expired -> Data? in
+                    let board = NSPasteboard.general
+                    guard !expired(), board.changeCount == changeCount else { return nil }
+                    for type in [NSPasteboard.PasteboardType.png, .tiff, .init("public.jpeg")] {
+                        if let data = board.data(forType: type), data.count <= Self.maxRawImageBytes {
+                            return !expired() && board.changeCount == changeCount ? data : nil
+                        }
+                    }
+                    return nil
+                }, then: { data in
+                    guard let data else { finish(nil); return }
+                    self.filePreviewQueue.async {
+                        let fallback = Self.normalizedPNGImage(data)
+                        DispatchQueue.main.async { finish(fallback) }
+                    }
+                }, didFinish: { _ in })
+            }
+        }
+    }
+
+    private func applyFilePreview(_ preview: (data: Data, width: Int, height: Int)?,
+                                  for entry: ClipboardHistoryEntry, job: UUID) {
+        guard isRunning, filePreviewJobs[entry.id] == job else { return }
+        filePreviewJobs[entry.id] = nil
+        guard let index = entries.firstIndex(where: { $0.id == entry.id && $0.filePaths == entry.filePaths })
+        else { return }
+        let updated = cachingFilePreview(preview, in: entries[index])
+        entries[index] = updated
+        if latestPasteboardEntry?.id == updated.id { latestPasteboardEntry = updated }
+        save()
+    }
+
+    /// Refresh durable pixels without changing the file's identity or copy payload.
+    /// A path can be reused for different contents, so a failed capture must
+    /// never leave the previous copy's pixels attached to the new copy.
+    private func cachingFilePreview(_ preview: (data: Data, width: Int, height: Int)?,
+                                    in entry: ClipboardHistoryEntry) -> ClipboardHistoryEntry {
+        guard entry.kind == .files else { return entry }
+        let currentPreview = entry.filePaths.count == 1 ? preview : nil
+        let hash = currentPreview.map { Self.sha256Hex($0.data) }
+        if let hash, hash == entry.imageHash, entry.imageFile != nil { return entry }
+        let name = currentPreview.flatMap { ClipboardImageStore.store($0.data) }
+        var updated = ClipboardHistoryEntry(id: entry.id, text: entry.text,
+                                             copiedAt: entry.copiedAt, pinnedAt: entry.pinnedAt,
+                                             kind: entry.kind, filePaths: entry.filePaths,
+                                             imageFile: name, imageHash: name == nil ? nil : hash,
+                                             imageWidth: name == nil ? nil : currentPreview?.width,
+                                             imageHeight: name == nil ? nil : currentPreview?.height,
+                                             note: entry.note)
+        updated.sourceBundleID = entry.sourceBundleID
+        return updated
     }
 
     private static func sha256Hex(_ data: Data) -> String {

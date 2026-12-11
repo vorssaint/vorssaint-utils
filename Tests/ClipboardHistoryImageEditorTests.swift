@@ -36,10 +36,12 @@ struct ClipboardHistoryImageEditorTests {
         typealias ScreenshotSelectionController = ClipboardHistoryImageEditorTests.ScreenshotSelectionController
         static let shared = ScreenshotService()
         var capture: ScreenshotSelectionController.Capture?
+        var clipboardImage = false
         var openedOnMain = false
         var editedFile: URL?
-        func openEditor(with capture: ScreenshotSelectionController.Capture) {
+        func openEditor(with capture: ScreenshotSelectionController.Capture, clipboardImage: Bool = false) {
             self.capture = capture
+            self.clipboardImage = clipboardImage
             openedOnMain = Thread.isMainThread
         }
         func editImage(at url: URL) { editedFile = url }
@@ -80,6 +82,27 @@ struct ClipboardHistoryImageEditorTests {
                          "stored image uses the shared editor conversion and no screen anchor")
             suite.expect(host.hidden && ScreenshotService.shared.openedOnMain,
                          "history dismisses and presents the editor on the main thread")
+            suite.expect(ScreenshotService.shared.clipboardImage,
+                         "clipboard editing uses width fit and preserves the original image quality")
+            let imageFile = ClipboardHistoryEntry(text: "", kind: .files,
+                                                  filePaths: [directory.appendingPathComponent("older.png").path])
+            suite.expect(ClipboardHistoryImageSupport.editorImage(for: imageFile, directory: directory) != nil,
+                         "a single copied image file opens its original pixels in the preview")
+            let protectedFile = ClipboardHistoryEntry(text: "", kind: .files,
+                                                       filePaths: [directory.appendingPathComponent("unavailable.jpg").path],
+                                                       imageFile: "older.png", imageWidth: 960, imageHeight: 640)
+            suite.expect(ClipboardHistoryImageSupport.editorImage(for: protectedFile, directory: directory) != nil,
+                         "a copied chat image opens its stored full-size snapshot when its private source is unavailable")
+            ScreenshotService.shared.capture = nil
+            ScreenshotService.shared.editedFile = nil
+            host.hidden = false
+            host.editImage(protectedFile)
+            pump { ScreenshotService.shared.capture != nil }
+            suite.expect(ScreenshotService.shared.capture?.image.width == 960
+                            && ScreenshotService.shared.capture?.image.height == 640
+                            && ScreenshotService.shared.editedFile == nil && host.hidden
+                            && ScreenshotService.shared.clipboardImage,
+                         "a cached chat image edits its historical pixels after its original file disappears")
             let image = ClipboardHistoryImageSupport.editorImage(for: entry, directory: directory)
             var rect = CGRect(origin: .zero, size: image?.size ?? .zero)
             let original = image?.cgImage(forProposedRect: &rect, context: nil, hints: nil)
