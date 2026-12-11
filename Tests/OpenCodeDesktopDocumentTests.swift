@@ -6,6 +6,16 @@ import Foundation
 enum OpenCodeDesktopDocumentTests {
     static func run(_ suite: TestSuite) {
         let first = "ses_First", second = "ses_Second"
+        let route = URL(string: "tauri://localhost/L3Byb2plY3Q/session/" + first)!
+        let other = URL(string: "tauri://localhost/L3Byb2plY3Q/session/" + second)!
+        let loading = URL(string: "about:blank")!
+        suite.expect(OpenCodeDesktopJump.documentRoute(area: [], window: [route]) == route &&
+                     OpenCodeDesktopJump.documentRoute(area: [route], window: []) == route &&
+                     OpenCodeDesktopJump.documentRoute(area: [loading], window: [route]) == route,
+                     "window and WebKit document attributes independently identify an exact native route")
+        suite.expect(OpenCodeDesktopJump.documentRoute(area: [route], window: [other]) == nil &&
+                     OpenCodeDesktopJump.documentRoute(area: [loading], window: []) == nil,
+                     "a native route disagreement or a WebKit placeholder cannot identify the destination")
         let start = Date(timeIntervalSince1970: 1_000)
         var monitor = AgentSessionMonitor()
         func sample(_ turn: String, _ began: TimeInterval, _ end: TimeInterval? = nil,
