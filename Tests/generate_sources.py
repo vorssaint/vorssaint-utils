@@ -1238,9 +1238,10 @@ def main():
                     for prefix in ["    private struct SpacesGesturePress {", "    func setCapturing(",
                                    "    private func handle(proxy:", "    private func armSpacesGesture(",
                                    "    private func advanceSpacesGesture("])
-          + spaces_replay.replace("down.tapPostEvent(proxy)", "recordReplay(down)")
+          + spaces_replay.replace("if MainHandledTap.post(down, through: proxy) { return }",
+                                  "if postThroughProxy(down) { return }")
+                         .replace("pressedButtons: NSEvent.pressedMouseButtons", "pressedButtons: pressedButtons")
                          .replace("down.post(tap: .cgSessionEventTap)", "recordReplay(down)")
-                         .replace("if let proxy {", "if proxy != nil {")
           + "}\n")
     smooth = "Sources/Vorssaint/Services/SmoothScrollService.swift"
     selection = "Sources/Vorssaint/Services/QuickTools/ScreenshotSelectionController.swift"
@@ -1521,7 +1522,7 @@ def main():
           + "".join(declaration("Sources/Vorssaint/Services/ShortcutRecordingTap.swift", prefix)
                     .replace("private static func", "static func", 1)
                     for prefix in ["    static func begin(", "    static func resetSuperKey()", "    private static func handle("])
-            .replace("CGEvent.tapCreate(", "Tap.create(")
+            .replace("MainHandledTap.create(", "Tap.create(")
           + "}\n}\n")
 
     # The recording tap's drain, verbatim, against a stub state: no tap, no
@@ -2421,6 +2422,8 @@ def main():
               .replace("CGEvent.tapEnable(", "Tap.enable(")
               .replace("CFMachPortIsValid(", "Tap.isValid(")
               .replace("self.syncWithPreferences()", "self.recordTapRecoveryPreferenceSync()")
+          + declaration(switcher_service, "    private func verdictFromMain(").replace("private func", "func", 1)
+              .replace("MainThreadGate.mainQueue.run", "DispatchQueue.main.run")
           + declaration(switcher_service, "    private var isTapLive:").replace("private var", "var", 1)
               .replace("CFMachPortIsValid(", "Tap.isValid(").replace("CGEvent.tapIsEnabled(", "Tap.isEnabled(")
           + declaration(switcher_service, "    private func removeTap(").replace("private func", "func", 1)
@@ -3251,6 +3254,9 @@ def main():
                     .replace("AXIsProcessTrusted()", "WindowDirectionalModifierRuntimeTests.accessibilityGranted")
                     .replace("CGEvent.tapEnable(", "tapEnable(")
                     .replace("CGEvent.tapCreate(", "createTap(")
+                    .replace("MainHandledTap.create(", "createTap(")
+                    .replace("MainHandledTap.serve(", "serveTap(")
+                    .replace("MainHandledTap.retire(", "retireTap(")
                     .replace("Unmanaged<WindowLayoutService>", "Unmanaged<Host>")
                     for prefix in [
               "    private func observeDirectionalModifierEvent(",
