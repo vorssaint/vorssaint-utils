@@ -461,7 +461,7 @@ struct NotchCapsuleAgentStrip: View {
         NotchCapsuleRow(size: size, geometry: displayGeometry ?? service.geometry) {
             HStack(spacing: CapsuleLayout.spacing) {
                 NotchCapsuleAgentMarks(providers: working)
-                NotchAgentReadoutTimeline(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed) { date in
+                NotchAgentReadoutTimeline(readout: shownReadout(live: live)) { date in
                     let text = reading(at: date, live: live)
                     Text(text)
                         .font(Font(CapsuleLayout.readingFont as CTFont))
@@ -479,6 +479,14 @@ struct NotchCapsuleAgentStrip: View {
         .accessibilityLabel(working.map(\.displayName).joined(separator: ", "))
         .accessibilityValue(reading(at: Date(), live: live))
         .accessibilityHint(FeatureStrings.notch(l10n.language).open)
+    }
+
+    /// The readout the held turns show, so the clock keeps ticking while
+    /// the strip holds a turn that has already left the live list.
+    private func shownReadout(live: [AgentLiveSession]) -> NotchAgentReadout {
+        var snapshot = usage.snapshot
+        snapshot.live = live
+        return NotchAgentSupport.shownReadout(NotchAgentReadout(rawValue: readout) ?? .elapsed, snapshot)
     }
 
     private func reading(at now: Date, live: [AgentLiveSession]) -> String {

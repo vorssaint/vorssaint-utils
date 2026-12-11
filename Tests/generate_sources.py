@@ -3339,6 +3339,8 @@ def main():
                         "    private var progressMark:").replace("private var", "var", 1)
           + declaration("Sources/Vorssaint/Services/AgentUsage/AgentUsageService.swift",
                         "    private func saveProgress(").replace("private func", "func", 1)
+          + declaration("Sources/Vorssaint/Services/AgentUsage/AgentUsageService.swift",
+                        "    private func refreshStoredAntigravityLimits(").replace("private func", "func", 1)
           + "}\n}\n")
 
     write("AgentUsageArchiveSettle.swift", "import Foundation\n"
@@ -3356,6 +3358,15 @@ def main():
                     .replace("func read(", "@discardableResult func read(", 1)
                     for prefix in ["    private func start(", "    private func read(", "    private func filesChanged(",
                                    "    private func pollOpenLogs("])
+          + "}\n}\n")
+
+    write("AgentAntigravityServerService.swift", "import Foundation\n"
+          + "extension AgentAntigravityServerTests {\nfinal class Host: Fixture {\n"
+          + "".join(declaration("Sources/Vorssaint/Services/AgentUsage/AgentUsageService.swift", prefix)
+                    .replace("private func", "func", 1)
+                    for prefix in ["    private func refreshStoredAntigravityLimits(", "    private func checkLimits(",
+                                   "    private func reportRenewals(", "    private func antigravityLimitsDue(",
+                                   "    private func noteAntigravityCheck(", "    private func networkChanged("])
           + "}\n}\n")
 
     write("AgentClaudeServerService.swift", "import Foundation\n"
