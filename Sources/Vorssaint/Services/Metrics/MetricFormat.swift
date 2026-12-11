@@ -445,6 +445,12 @@ enum MetricFormat {
         }
     }
 
+    static func temperatureDifference(_ celsius: Double, unit: TemperatureUnit) -> String {
+        let difference = unit == .fahrenheit ? celsius * 9 / 5 : celsius
+        let value = difference.formatted(.number.precision(.fractionLength(0...1)).locale(locale))
+        return "\(value) \(temperatureUnitSuffix(unit))"
+    }
+
     /// Compact temperature for tight surfaces like the menu bar. The settings
     /// page still makes the active unit explicit.
     static func temperatureCompact(_ celsius: Double, unit: TemperatureUnit) -> String {
