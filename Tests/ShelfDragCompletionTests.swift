@@ -129,6 +129,7 @@ enum ShelfDragCompletionTests {
 
     static func run(_ suite: TestSuite) {
         _ = NSApplication.shared
+        recordedFiles(suite)
         for pinned in [false, true] {
             for close in [false, true] {
                 for accepted in [false, true] {
@@ -604,5 +605,28 @@ enum ShelfDragCompletionTests {
         } catch {
             suite.expect(false, "shelf drag protection fixture failed: \(error)")
         }
+    }
+}
+
+extension ShelfDragCompletionTests {
+    /// What the AirDrop button asks on every redraw: the selection's files,
+    /// or the whole shelf's, as recorded and without touching the disk.
+    fileprivate static func recordedFiles(_ suite: TestSuite) {
+        let service = Context.Service()
+        let a = URL(fileURLWithPath: "/nowhere/a.txt"), b = URL(fileURLWithPath: "/nowhere/b.png")
+        func file(_ url: URL) -> Context.Service.Item {
+            Context.Service.Item(payload: .file(url), title: url.lastPathComponent, icon: NSImage(), isImage: false)
+        }
+        let first = file(a), second = file(b)
+        let note = Context.Service.Item(payload: .text("note"), title: "note", icon: NSImage(), isImage: false)
+        service.items = [first, note, Context.Service.Item(payload: .batch([second]), title: "Files", icon: NSImage(), isImage: false)]
+        suite.expect(service.recordedFileURLsForActions == [a, b],
+                     "with nothing selected, every file on the shelf, a batch's included, and no text")
+        service.selection = [first.id]
+        suite.expect(service.recordedFileURLsForActions == [a], "a selection narrows the files to the selected ones")
+        service.selection = [note.id]
+        suite.expect(service.recordedFileURLsForActions.isEmpty, "a selection holding no file offers nothing to send")
+        suite.expect(!FileManager.default.fileExists(atPath: a.path),
+                     "the files need not exist: the read never touches the disk")
     }
 }
