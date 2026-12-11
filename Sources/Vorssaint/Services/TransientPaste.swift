@@ -43,7 +43,8 @@ final class TransientPaste {
     func paste(_ text: String,
                willPostShortcut: (() -> Void)? = nil,
                didPostShortcut: (() -> Void)? = nil,
-               didFail: (() -> Void)? = nil) -> Bool {
+               didFail: (() -> Void)? = nil,
+               canPost: (() -> Bool)? = nil) -> Bool {
         guard Thread.isMainThread else { return false }
         guard !isPerforming else { return false }
         isPerforming = true
@@ -95,7 +96,8 @@ final class TransientPaste {
                     expectedChangeCount: changeCount,
                     willPost: willPostShortcut,
                     didPost: didPostShortcut,
-                    didFail: didFail
+                    didFail: didFail,
+                    canPost: canPost
                 ) {
                     self.isPerforming = false
                     self.scheduleRestore(snapshot: snapshot, changeCount: changeCount)
@@ -148,6 +150,7 @@ final class TransientPaste {
                                                        willPost: (() -> Void)?,
                                                        didPost: (() -> Void)?,
                                                        didFail: (() -> Void)?,
+                                                       canPost: (() -> Bool)? = nil,
                                                        completion: @escaping () -> Void) {
         let held = CGEventSource.flagsState(.combinedSessionState)
             .intersection([.maskCommand, .maskAlternate, .maskShift, .maskControl])
@@ -159,7 +162,7 @@ final class TransientPaste {
                 GeneralPasteboardAccess.shared.async({
                     NSPasteboard.general.changeCount == expectedChangeCount
                 }) { isCurrent in
-                    guard isCurrent else {
+                    guard isCurrent, canPost?() != false else {
                         didFail?()
                         completion()
                         return
@@ -182,6 +185,7 @@ final class TransientPaste {
                                            willPost: willPost,
                                            didPost: didPost,
                                            didFail: didFail,
+                                           canPost: canPost,
                                            completion: completion)
         }
     }
