@@ -1746,7 +1746,7 @@ enum ClipboardFeatureTests {
         if let encoded = try? JSONEncoder().encode([ClipboardHistoryEntry(text: longSavedText)]),
            let rows = try? JSONSerialization.jsonObject(with: encoded) as? [[String: Any]] {
             suite.expect(rows.count == 1
-                         && Set(rows[0].keys) == ["id", "text", "copiedAt", "kind", "filePaths"],
+                         && Set(rows[0].keys) == ["id", "text", "copiedAt", "kind", "filePaths", "fileReferences"],
                          "a saved history entry carries no search index key")
         } else {
             suite.expect(false, "clipboard entry encodes to JSON")
@@ -2008,6 +2008,8 @@ enum ClipboardFeatureTests {
         }
 
         ClipboardHistoryWriteTests.run(suite)
+        ClipboardHistoryDragTests.run(suite)
+        ClipboardFileAccessTests.run(suite)
         ClipboardHistoryImageEditorTests.run(suite)
         ClipboardHistoryAccessTests.run(suite)
 
@@ -2235,6 +2237,7 @@ enum ClipboardPreviewContract {
     }
 
     class Fixture {
+        var fileCaptureTokens: [UUID: UUID] = [:]
         func pruneQuickBatchSelection() {}
         var latestPasteboardEntry: ClipboardHistoryEntry?
         var entriesStamp = 0

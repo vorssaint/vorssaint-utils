@@ -8,6 +8,8 @@ import Foundation
 /// The production poll, metadata/text reader and history mutations run against
 /// a private pasteboard. App attribution, delivery timing and disk writes are
 /// inert; these checks do not read or replace the user's clipboard.
+private typealias RealClipboardFileCapture = ClipboardHistoryFileCapture
+
 enum ClipboardCaptureRestoreTests {
     class Fixture: ClipboardPreviewContract.Fixture {
         enum NSPasteboard {
@@ -18,14 +20,35 @@ enum ClipboardCaptureRestoreTests {
             static let shared = Sources()
             var excluded = false
             var bundleID = "com.example.editor"
+            var lastRemote = false
             func setHistoryRunning(_ running: Bool) {}
             func sourceSinceLastCheck(declared: String?, remote: Bool,
                                       historyPanelIsKey: Bool, historyPanelClosing: Bool)
                 -> (excluded: Bool, bundleID: String?, fromHistoryPanel: Bool) {
-                (excluded, bundleID, false)
+                lastRemote = remote
+                return (excluded, bundleID, false)
             }
         }
         typealias ClipboardIgnoredApps = Sources
+        enum ClipboardHistoryFileCapture {
+            static var scheduled = 0
+            static var defersCompletion = false
+            static var pending: [([ClipboardCapturedFile]) -> Void] = []
+            static func captureAsync(_ urls: [URL], completion: @escaping ([ClipboardCapturedFile]) -> Void) {
+                scheduled += 1
+                if defersCompletion { pending.append(completion) }
+                else { RealClipboardFileCapture.captureAsync(urls, completion: completion) }
+            }
+        }
+        enum ClipboardFileStore {
+            struct Batch {
+                let references: [ClipboardHistoryFileReference]
+                func finish(keeping: Bool) {}
+            }
+            static func persist(_ files: [ClipboardCapturedFile],
+                                previous: [ClipboardHistoryFileReference],
+                                completion: @escaping (Batch) -> Void) {}
+        }
         final class Lane {
             static let shared = Lane()
             var defersDelivery = false
@@ -50,7 +73,7 @@ enum ClipboardCaptureRestoreTests {
         var capturedImageSizes: [CGSize] = []
         var capturedFilePaths: [String] = []
         static func sha256Hex(_ data: Data) -> String { data.base64EncodedString() }
-        func promoteFiles(_ paths: [String], source: String?, keepsSource: Bool) {
+        func promoteFiles(_ paths: [String], urls: [URL] = [], source: String?, keepsSource: Bool) {
             capturedFilePaths = paths
         }
         func promoteImage(_ image: (data: Data, width: Int, height: Int), source: String?, keepsSource: Bool) {
@@ -73,6 +96,7 @@ enum ClipboardCaptureRestoreTests {
         defer {
             board.releaseGlobally()
             Fixture.UserDefaults.standard.skipSensitive = false
+            Fixture.UserDefaults.standard.includeImages = false
             Fixture.Lane.shared.pending = nil
             Fixture.Lane.shared.defersDelivery = false
         }
@@ -196,6 +220,11 @@ enum ClipboardCaptureRestoreTests {
         Fixture.Lane.shared.pending?()
         suite.expect(stopped.entries.map(\.text) == ["A"] && stopped.latestPasteboardEntry == nil,
                      "a delayed capture cannot restore or record content after history stops")
+        Fixture.Lane.shared.pending = nil
+        Fixture.Lane.shared.defersDelivery = false
+        baselineFiles(suite, board: board)
+        restoredFilesRefreshCapture(suite, board: board)
+        recaptureRejectsOlderCompletion(suite)
 
         Fixture.Lane.shared.defersDelivery = false
         defer { Fixture.UserDefaults.standard.includeImages = false }
@@ -316,4 +345,108 @@ enum ClipboardCaptureRestoreTests {
                      && spreadsheet.latestPasteboardEntry?.text == link,
                      "republishing a URL cell as plain text keeps its literal spelling and identity")
     }
+
+    private static func recaptureRejectsOlderCompletion(_ suite: TestSuite) {
+        let capture = Fixture.ClipboardHistoryFileCapture.self
+        capture.defersCompletion = true
+        capture.pending = []
+        defer { capture.defersCompletion = false; capture.pending = [] }
+        let url = URL(fileURLWithPath: "/tmp/recaptured-file.txt")
+        let entry = ClipboardHistoryEntry(text: "", kind: .files, filePaths: [url.path])
+        let service = Service()
+        service.setEntries([entry])
+        service.retainFileResources([url], for: entry.id)
+        service.retainFileResources([url], for: entry.id)
+        guard capture.pending.count == 2 else {
+            suite.expect(false, "both file reads were scheduled")
+            return
+        }
+        let older = ClipboardCapturedFile(url: url,
+            reference: ClipboardHistoryFileReference(path: url.path, bookmark: Data([1]), snapshotDirectory: nil),
+            snapshot: nil)
+        let newer = ClipboardCapturedFile(url: url,
+            reference: ClipboardHistoryFileReference(path: url.path, bookmark: Data([2]), snapshotDirectory: nil),
+            snapshot: nil)
+        capture.pending[0]([older])
+        suite.expect(service.entries[0].fileReferences.isEmpty,
+                     "an older baseline file read cannot attach to a newer capture with the same timestamp")
+        capture.pending[1]([newer])
+        suite.expect(service.entries[0].fileReferences.first?.bookmark == Data([2]),
+                     "the newest baseline file read attaches to the matching entry")
+    }
+
+    private static func restoredFilesRefreshCapture(_ suite: TestSuite, board: AppKit.NSPasteboard) {
+        let capture = Fixture.ClipboardHistoryFileCapture.self
+        capture.defersCompletion = true
+        capture.pending = []
+        Fixture.UserDefaults.standard.includeImages = true
+        Fixture.Sources.shared.excluded = false
+        defer {
+            capture.defersCompletion = false
+            capture.pending = []
+            Fixture.UserDefaults.standard.includeImages = false
+        }
+        let url = URL(fileURLWithPath: "/tmp/restored-file.pdf")
+        let old = ClipboardHistoryFileReference(path: url.path, bookmark: Data([1]), snapshotDirectory: UUID().uuidString)
+        let entry = ClipboardHistoryEntry(text: "", kind: .files, filePaths: [url.path], fileReferences: [old])
+        let service = Service()
+        service.setEntries([entry])
+        service.captureState.didBaseline()
+        service.lastChangeCount = board.changeCount
+        board.clearContents()
+        service.pendingRestore = (entry, Date())
+        board.writeObjects([url as NSURL])
+        service.captureIfChanged()
+        suite.expect(capture.pending.count == 1 && service.entries[0].fileReferences.isEmpty,
+                     "restored file paths trigger a fresh capture and clear unverified previous bytes")
+    }
+
+    private static func baselineFiles(_ suite: TestSuite, board: AppKit.NSPasteboard) {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("baseline-\(UUID()).pdf")
+        defer {
+            try? FileManager.default.removeItem(at: url)
+            Fixture.UserDefaults.standard.includeImages = false
+            Fixture.Sources.shared.excluded = false
+        }
+        do {
+            try Data("%PDF-1.4\noriginal copy\n".utf8).write(to: url)
+            var original = ClipboardHistoryEntry(text: "", copiedAt: .distantPast, pinnedAt: .distantPast,
+                                                 kind: .files, filePaths: [url.path])
+            original.sourceBundleID = "com.tencent.xinWeChat"
+            let other = ClipboardHistoryEntry(text: "another saved entry")
+            Fixture.UserDefaults.standard.includeImages = true
+            for excluded in [false, true] {
+                board.clearContents()
+                board.writeObjects([url as NSURL])
+                board.setString("com.example.current", forType: .source)
+                if excluded { board.setString("1", forType: .remoteClipboard) }
+                Fixture.Sources.shared.excluded = excluded
+                let service = Service()
+                Fixture.ClipboardHistoryFileCapture.scheduled = 0
+                service.setEntries([other, original])
+                var notices = 0
+                let subscription = service.capturedEntry.sink { _ in notices += 1 }
+                service.captureIfChanged()
+                if !excluded {
+                    let deadline = Date().addingTimeInterval(5)
+                    while service.entries[1].fileReferences.isEmpty && Date() < deadline {
+                        RunLoop.current.run(until: Date().addingTimeInterval(0.005))
+                    }
+                }
+                let repaired = service.entries[1]
+                suite.expect(service.entries.map(\.id) == [other.id, original.id]
+                             && repaired.copiedAt == original.copiedAt && repaired.pinnedAt == original.pinnedAt
+                             && repaired.sourceBundleID == original.sourceBundleID && notices == 0,
+                             "baseline file access repair preserves history identity, order, timing, source and notices")
+                suite.expect(excluded ? repaired.fileReferences.isEmpty : repaired.fileReferences.first?.bookmark != nil,
+                             "baseline repairs access only after the current source passes exclusions")
+                suite.expect(Fixture.ClipboardHistoryFileCapture.scheduled == (excluded ? 0 : 1),
+                             "excluded sources never schedule a file-content read")
+                suite.expect(Fixture.Sources.shared.lastRemote == excluded,
+                             "baseline file admission checks remote clipboard metadata before retaining contents")
+                subscription.cancel()
+            }
+        } catch { suite.expect(false, "baseline file fixture: \(error)") }
+    }
+
 }
