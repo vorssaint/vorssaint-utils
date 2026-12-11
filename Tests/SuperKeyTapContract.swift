@@ -199,6 +199,7 @@ enum SuperKeyTapContract {
         static func selectNextInputSource() { inputSourceChanges += 1 }
     }
     class RecordingState {
+        static var functionKeyHandler: ((CGEventType, CGEvent) -> Bool)?
         typealias DispatchQueue = Queue
         static var tap: CFMachPort?
         static var runLoopSource: CFRunLoopSource?
@@ -360,6 +361,14 @@ enum SuperKeyTapContract {
             suite.expect(false, "the recorder requests a keyboard tap")
             return
         }
+        let fnFlags = CGEvent(source: nil)!
+        fnFlags.setIntegerValueField(.keyboardEventKeycode, value: 63)
+        suite.expect(ShortcutRecordingTap.handle(type: .flagsChanged, event: fnFlags) != nil
+            && captured.isEmpty, "ordinary recording forwards modifier events without treating them as keys")
+        ShortcutRecordingTap.functionKeyHandler = { type, _ in type == .flagsChanged }
+        suite.expect(ShortcutRecordingTap.handle(type: .flagsChanged, event: fnFlags) == nil
+            && captured.isEmpty, "opt-in Fn recording can own modifier events ahead of native actions")
+        ShortcutRecordingTap.functionKeyHandler = nil
         ShortcutRecordingTap.handler = capture
         var recording = Pipeline()
         recording.install("super", request) { service.handle(type: $0.type, event: $0)?.takeUnretainedValue() }
