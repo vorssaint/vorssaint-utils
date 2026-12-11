@@ -18,6 +18,7 @@ All notable changes to this project are documented here. The format follows
 - Opening the menu bar panel over a full-screen app no longer switches to a desktop. Settings opens on the Space you are looking at, including over a full-screen app, and its dropdowns open there too. Thanks to @jng011.
 - Pushing a dragged file against the top of the screen makes macOS open Mission Control, which hid Dynamic Island and its Shelf from under the file. The island now stays while you hold a file over it, and hides once the file is dropped or moved away.
 - A resting Dynamic Island stays in view and keeps its sides when menu bar items sit under it. It steps aside only for the item under the pointer and opens on hover everywhere else. Thanks to @ABHutton and @dusts916.
+- The keyboard and mouse buttons keep working in every app while Vorssaint is busy, such as right after the display wakes. Thanks to @GeezusChrotch and @nxbeeeel.
 
 ## [3.4.6] - 2026-12-05
 
