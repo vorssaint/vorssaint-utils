@@ -13,6 +13,7 @@ enum FinderNewFileTests {
         checkQueuedCreation(suite)
         checkMenuDestination(suite)
         checkAtomicPublication(suite)
+        checkClipboardCreation(suite)
         let extensionID = "com.vorssaint.utils.dev.finder-new-file"
         func ignored(_ output: String) -> Bool {
             FinderNewFileExtensionElection.isIgnored(output, identifier: extensionID)
@@ -69,7 +70,9 @@ enum FinderNewFileTests {
                          && !strings.customTitle.isEmpty && !strings.addItem.isEmpty
                          && !strings.menuName.isEmpty && !strings.fileName.isEmpty && !strings.suffixLabel.isEmpty
                          && !strings.templateLabel.isEmpty && !strings.emptyTemplate.isEmpty
-                         && !strings.templateHelp.isEmpty && !strings.invalidItem.isEmpty && !strings.defaultContent.isEmpty,
+                         && !strings.templateHelp.isEmpty && !strings.invalidItem.isEmpty && !strings.defaultContent.isEmpty
+                         && !strings.pasteAsText.isEmpty && !strings.pasteAsMarkdown.isEmpty
+                         && !strings.emptyClipboardError.isEmpty,
                          "localized Finder labels are complete: \(language)")
         }
 
@@ -538,6 +541,98 @@ enum FinderNewFileTests {
         suite.expect(drained.wait(timeout: .now() + 5) == .success,
                      "teardown can drain the queue on a worker")
         suite.expect(io.isIdle, "drained Finder I/O has no pending work")
+    }
+
+    private static func checkClipboardCreation(_ suite: TestSuite) {
+        let now = Date()
+        let directory = URL(fileURLWithPath: "/tmp", isDirectory: true)
+        for format in FinderNewFileClipboardFormat.allCases {
+            let direct = FinderNewFileRequest(clipboardFormat: format, directory: directory, createdAt: now)
+            suite.expect(direct.isValid(now: now), "direct clipboard request is valid: \(format)")
+            if let url = direct.url, let decoded = FinderNewFileRequest.decode(url, now: now) {
+                suite.expect(decoded == direct, "clipboard request round-trips: \(format)")
+            } else {
+                suite.expect(false, "clipboard request URL round-trip failed: \(format)")
+            }
+
+            let chooser = FinderNewFileRequest(choosingDirectoryForClipboard: format, createdAt: now)
+            suite.expect(chooser.isValid(now: now), "chooser clipboard request is valid: \(format)")
+            if let url = chooser.url, let decoded = FinderNewFileRequest.decode(url, now: now) {
+                suite.expect(decoded == chooser, "chooser clipboard request round-trips: \(format)")
+            } else {
+                suite.expect(false, "chooser clipboard request URL round-trip failed: \(format)")
+            }
+        }
+
+        let multiTargetJSON = """
+        {"id":"\(UUID().uuidString)","kind":"txt","clipboardFormat":"txt","directory":"file:///tmp","createdAt":\(now.timeIntervalSinceReferenceDate)}
+        """
+        if let multiTarget = try? JSONDecoder().decode(FinderNewFileRequest.self, from: Data(multiTargetJSON.utf8)) {
+            suite.expect(!multiTarget.isValid(now: now), "multiple targets in request are rejected")
+        } else {
+            suite.expect(false, "failed to decode multi-target test payload")
+        }
+
+        let dirAndChooseJSON = """
+        {"id":"\(UUID().uuidString)","clipboardFormat":"md","directory":"file:///tmp","chooseDirectory":true,"createdAt":\(now.timeIntervalSinceReferenceDate)}
+        """
+        if let dirAndChoose = try? JSONDecoder().decode(FinderNewFileRequest.self, from: Data(dirAndChooseJSON.utf8)) {
+            suite.expect(!dirAndChoose.isValid(now: now), "directory + chooseDirectory is rejected")
+        } else {
+            suite.expect(false, "failed to decode dir+choose test payload")
+        }
+
+        var guardState = FinderNewFileReplayGuard()
+        let replayReq = FinderNewFileRequest(clipboardFormat: .text, directory: directory, createdAt: now)
+        suite.expect(guardState.accept(replayReq, now: now), "replay guard accepts fresh clipboard request")
+        suite.expect(!guardState.accept(replayReq, now: now), "replay guard rejects replayed clipboard request")
+
+        if case .failure(let error) = FinderNewFileClipboardFormat.clipboardData(from: nil) {
+            suite.expect((error as? CocoaError)?.code == .fileReadNoSuchFile, "nil clipboard rejected")
+        } else {
+            suite.expect(false, "nil clipboard must fail")
+        }
+        if case .failure(let error) = FinderNewFileClipboardFormat.clipboardData(from: "") {
+            suite.expect((error as? CocoaError)?.code == .fileReadNoSuchFile, "empty clipboard rejected")
+        } else {
+            suite.expect(false, "empty clipboard must fail")
+        }
+        if case .success(let data) = FinderNewFileClipboardFormat.clipboardData(from: "hello\n") {
+            suite.expect(data == Data("hello\n".utf8), "valid UTF-8 clipboard data accepted")
+        } else {
+            suite.expect(false, "valid UTF-8 clipboard data must succeed")
+        }
+        let oversized = String(repeating: "a", count: FinderNewFileItem.maximumTemplateBytes + 1)
+        if case .failure(let error) = FinderNewFileClipboardFormat.clipboardData(from: oversized) {
+            suite.expect((error as? CocoaError)?.code == .fileReadTooLarge, "oversized clipboard rejected")
+        } else {
+            suite.expect(false, "oversized clipboard must fail")
+        }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vorssaint-clipboard-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: tempDir) }
+            let txtData = Data("first clip".utf8)
+            let mdData = Data("# Heading\n".utf8)
+            let first = try FinderNewFileCreator.create(txtData, filename: "Untitled", suffix: FinderNewFileClipboardFormat.text.suffix, in: tempDir)
+            let second = try FinderNewFileCreator.create(Data("second clip".utf8), filename: "Untitled", suffix: FinderNewFileClipboardFormat.text.suffix, in: tempDir)
+            let md = try FinderNewFileCreator.create(mdData, filename: "Untitled", suffix: FinderNewFileClipboardFormat.markdown.suffix, in: tempDir)
+            suite.expect(first.lastPathComponent == "Untitled.txt"
+                         && second.lastPathComponent == "Untitled 2.txt"
+                         && md.lastPathComponent == "Untitled.md",
+                         "clipboard creation writes .txt/.md with collision numbering")
+            let firstActual = try Data(contentsOf: first)
+            let secondActual = try Data(contentsOf: second)
+            let mdActual = try Data(contentsOf: md)
+            suite.expect(firstActual == txtData
+                         && secondActual == Data("second clip".utf8)
+                         && mdActual == mdData,
+                         "clipboard creation preserves existing files and writes exact UTF-8 content")
+        } catch {
+            suite.expect(false, "clipboard file creation threw unexpected error: \(error)")
+        }
     }
 
 }

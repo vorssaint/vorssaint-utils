@@ -7,7 +7,12 @@ import FinderSync
 @objc(FinderNewFileExtension)
 final class FinderNewFileExtension: FIFinderSync {
     private struct Action {
-        let id: UUID
+        enum Target {
+            case item(UUID)
+            case clipboard(FinderNewFileClipboardFormat)
+        }
+
+        let target: Target
         // Finder can omit the toolbar's target in a File Provider folder.
         let directory: URL?
     }
@@ -57,9 +62,24 @@ final class FinderNewFileExtension: FIFinderSync {
             item.image = NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil)
             item.target = self
             item.tag = nextTag
-            actions[nextTag] = Action(id: entry.id, directory: directory)
+            actions[nextTag] = Action(target: .item(entry.id), directory: directory)
             nextTag += 1
             submenu.addItem(item)
+        }
+        if nextTag < Int.max {
+            submenu.addItem(.separator())
+            for format in FinderNewFileClipboardFormat.allCases {
+                guard nextTag < Int.max else { break }
+                let item = NSMenuItem(title: format.menuTitle(strings), action: #selector(create(_:)), keyEquivalent: "")
+                let image = NSImage(systemSymbolName: format.symbol, accessibilityDescription: nil)
+                image?.isTemplate = true
+                item.image = image
+                item.target = self
+                item.tag = nextTag
+                actions[nextTag] = Action(target: .clipboard(format), directory: directory)
+                nextTag += 1
+                submenu.addItem(item)
+            }
         }
         if menuKind == .toolbarItemMenu { return submenu }
         let menu = NSMenu()
@@ -96,13 +116,22 @@ final class FinderNewFileExtension: FIFinderSync {
 
     @objc private func create(_ item: NSMenuItem) {
         guard let action = actions.removeValue(forKey: item.tag) else { return }
-        guard let snapshot = FinderNewFileExchange.snapshot(), snapshot.enabled,
-              snapshot.entries.contains(where: { $0.id == action.id }) else { return }
+        guard let snapshot = FinderNewFileExchange.snapshot(), snapshot.enabled else { return }
         let request: FinderNewFileRequest
-        if let directory = action.directory {
-            request = FinderNewFileRequest(customID: action.id, directory: directory)
-        } else {
-            request = FinderNewFileRequest(choosingDirectoryFor: action.id)
+        switch action.target {
+        case .item(let id):
+            guard snapshot.entries.contains(where: { $0.id == id }) else { return }
+            if let directory = action.directory {
+                request = FinderNewFileRequest(customID: id, directory: directory)
+            } else {
+                request = FinderNewFileRequest(choosingDirectoryFor: id)
+            }
+        case .clipboard(let format):
+            if let directory = action.directory {
+                request = FinderNewFileRequest(clipboardFormat: format, directory: directory)
+            } else {
+                request = FinderNewFileRequest(choosingDirectoryForClipboard: format)
+            }
         }
         guard request.isValid() else { return }
         guard let url = request.url else { return }
