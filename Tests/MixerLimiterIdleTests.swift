@@ -201,5 +201,21 @@ enum MixerLimiterIdleTests {
         let nanActual = run(nan, channels: 1, planar: false, block: 256)
         suite.expect(zip(nanActual, nanExpected).allSatisfy { $0.isNaN && $1.isNaN || abs($0 - $1) < 2e-6 },
                      "a NaN sample is handled as the full algorithm handles it")
+
+        // A sample that is not a number must not hide a peak beside it: the
+        // vector peak scan answers NaN for the whole buffer, and a block read
+        // as quiet for that reason would leave unlimited.
+        var hidden = tone([(0.3, 2_000)], channels: 2)
+        hidden[2 * 1_100] = .nan
+        hidden[2 * 1_150] = 1.6
+        var hiddenReference = Reference(channels: 2)
+        let hiddenExpected = hiddenReference.process(hidden, release: release)
+        for planar in [false, true] {
+            let hiddenActual = run(hidden, channels: 2, planar: planar, block: 512)
+            suite.expect(zip(hiddenActual, hiddenExpected).allSatisfy { $0.isNaN && $1.isNaN || abs($0 - $1) < 2e-6 },
+                         "a peak in a block with a NaN sample is limited as before, planar \(planar)")
+            suite.expect(hiddenActual.allSatisfy { $0.isNaN || abs($0) <= BoostLimiter.ceiling + 0.0001 },
+                         "a NaN sample does not let a peak out above the ceiling, planar \(planar)")
+        }
     }
 }

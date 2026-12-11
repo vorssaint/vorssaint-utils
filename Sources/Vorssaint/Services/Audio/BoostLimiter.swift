@@ -264,21 +264,22 @@ final class BoostLookaheadBufferListLimiter {
         }
 
         let ceiling = BoostLimiter.ceiling
-        // Nothing to limit: delay the block and leave the envelope alone. A
-        // peak that is not a number fails the comparison and takes the full
-        // pass, which ignores it as it always did.
-        let restsInsideCeiling: Bool
-        if filledFrames >= lookahead, isIdle {
-            var peak: Float = 0
+        // Nothing to limit: delay the block and leave the envelope alone. The
+        // peak scan answers "not a number" for a buffer that holds one, even
+        // next to a sample over the ceiling. That answer fails the comparison,
+        // so the block takes the full pass, which skips that one sample as it
+        // always did and still limits the rest.
+        var restsInsideCeiling = filledFrames >= lookahead && isIdle
+        if restsInsideCeiling {
             for index in 0..<used {
                 var bufferPeak: Float = 0
                 vDSP_maxmgv(bufferData[index], 1, &bufferPeak,
                             vDSP_Length(frames * bufferChannels[index]))
-                peak = max(peak, bufferPeak)
+                guard bufferPeak <= ceiling else {
+                    restsInsideCeiling = false
+                    break
+                }
             }
-            restsInsideCeiling = peak <= ceiling
-        } else {
-            restsInsideCeiling = false
         }
 
         for frame in 0..<frames {
