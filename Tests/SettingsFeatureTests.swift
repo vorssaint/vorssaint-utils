@@ -655,6 +655,9 @@ enum SettingsFeatureTests {
                 && backupKeys.contains(DefaultsKey.cameraPreviewShortcutEnabled)
                 && backupKeys.contains(DefaultsKey.panelUtilityCameraPreview),
                "camera preview preferences travel with the settings backup")
+        suite.expect(!backupKeys.contains(DefaultsKey.cameraPreviewFrame)
+                && SettingsBackupSupport.machineStateKeys.contains(DefaultsKey.cameraPreviewFrame),
+               "the mirror's screen position stays on the Mac whose displays it describes")
         suite.expect(backupKeys.contains(DefaultsKey.scratchpadShortcut)
                 && backupKeys.contains(DefaultsKey.scratchpadShortcutEnabled)
                 && backupKeys.contains(DefaultsKey.scratchpadRetention)
