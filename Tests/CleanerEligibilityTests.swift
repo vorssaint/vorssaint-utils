@@ -24,6 +24,13 @@ enum CleanerEligibilityTests {
     }
 
     static var screenshotFolder: URL?
+    // The real ones read this Mac's temporary folder and processes.
+    static var launchCopyFixture: String?
+    static var runningExecutables: [String] = []
+    static func launchCopyRoot() -> String? { launchCopyFixture }
+    static func runningExecutablePaths() -> [String] { runningExecutables }
+    static var browserLaunches: [String: [Date?]] = [:]
+    static func launchDates(of owner: String) -> [Date?] { browserLaunches[owner] ?? [] }
     static func isScreenshotFolderChild(_ url: URL) -> Bool {
         screenshotFolder.map { CleanerSupport.isDirectChild(url, of: $0) } ?? false
     }
@@ -469,6 +476,103 @@ enum CleanerEligibilityTests {
         }
     }
 
+    /// Copies of one browser as Chromium leaves them (#3612): one the running
+    /// browser executes from, two of an old version, each an APFS clone.
+    static func runLaunchCopies(_ suite: TestSuite, root: URL) throws {
+        let manager = FileManager.default
+        let x = root.appendingPathComponent("X", isDirectory: true)
+        let owner = x.appendingPathComponent("com.example.Browser.code_sign_clone", isDirectory: true)
+        launchCopyFixture = x.path
+        defer { launchCopyFixture = nil; runningExecutables = []; browserLaunches = [:] }
+        let original = root.appendingPathComponent("Original.bin")
+        let binaryBytes = 600_000, ownBytes = 204_800
+        try Data((0..<binaryBytes).map { UInt8(truncatingIfNeeded: $0 &* 31) }).write(to: original)
+        func copy(_ name: String, created: Date, version: String = "9.1") throws -> URL {
+            let url = owner.appendingPathComponent("code_sign_clone." + name, isDirectory: true)
+            let contents = url.appendingPathComponent("Browser.app.bundle/Contents", isDirectory: true)
+            try manager.createDirectory(at: contents.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
+            try PropertyListSerialization.data(fromPropertyList: ["CFBundleName": "Browser",
+                                                                  "CFBundleShortVersionString": version],
+                                               format: .xml, options: 0)
+                .write(to: contents.appendingPathComponent("Info.plist"))
+            // copyItem clones on APFS, so the copies share their blocks with
+            // the original, which stays, and with each other.
+            try manager.copyItem(at: original, to: contents.appendingPathComponent("MacOS/Browser"))
+            // And one file each holds alone.
+            try Data((0..<ownBytes).map { UInt8(truncatingIfNeeded: $0) })
+                .write(to: contents.appendingPathComponent("Resources.pak"))
+            try manager.setAttributes([.creationDate: created], ofItemAtPath: url.path)
+            return url
+        }
+        let older = try copy("aaaaaa", created: Date(timeIntervalSinceNow: -7_200))
+        let newer = try copy("bbbbbb", created: Date(timeIntervalSinceNow: -3_600))
+        // The running browser is on the newer version, as after an update.
+        let inUse = try copy("cccccc", created: Date(timeIntervalSinceNow: -10_800), version: "9.2")
+        try manager.createDirectory(at: owner.appendingPathComponent("unrelated"), withIntermediateDirectories: true)
+        runningExecutables = ["/private" + inUse.path + "/Browser.app.bundle/Contents/MacOS/Browser"]
+
+        let found = scanLaunchCopies()
+        suite.expect(found.map(\.url.path) == [older.path, newer.path]
+                && found.allSatisfy { $0.category == .launchCopies && $0.recommended && $0.detail == "Browser 9.1" },
+               "leftover launch copies are listed oldest first, without the one a browser runs from")
+        // The binary is shared with the original and the running copy, which
+        // both stay, so removing the old copies cannot free it.
+        let sizes: [Int64] = found.map(\.size)
+        let fitsOwnFile = sizes.allSatisfy { $0 >= Int64(ownBytes) && $0 < Int64(ownBytes + binaryBytes) }
+        suite.expect(fitsOwnFile,
+               "a copy counts only blocks no other file holds, not the binary the original and the running copy keep: \(sizes)")
+        let everyOldCopy: Int64 = sizes.reduce(0, +)
+        suite.expect(everyOldCopy < Int64(2 * ownBytes + binaryBytes),
+               "selecting every old copy claims only their own blocks while the original and the running copy keep the rest")
+        suite.expect(canRemove(Item(url: older, category: .launchCopies, detail: "")),
+               "a leftover launch copy can be moved to the Trash")
+        suite.expect(!canRemove(Item(url: inUse, category: .launchCopies, detail: "")),
+               "the copy a running browser executes from is never removed, under either spelling of its path")
+        runningExecutables = [older.path + "/Browser.app.bundle/Contents/MacOS/Browser"]
+        suite.expect(!canRemove(Item(url: older, category: .launchCopies, detail: "")),
+               "a browser launched from a copy after the scan keeps it")
+        // The browser running, without saying which copy it runs from: copies
+        // made since it launched are kept, older ones are leftovers.
+        runningExecutables = []
+        browserLaunches = ["com.example.Browser": [Date(timeIntervalSinceNow: -5_000)]]
+        let held = scanLaunchCopies()
+        suite.expect(held.map(\.url.path) == [inUse.path, older.path]
+                && canRemove(Item(url: older, category: .launchCopies, detail: ""))
+                && !canRemove(Item(url: newer, category: .launchCopies, detail: "")),
+               "a copy made since its browser launched is kept even when no process names it")
+        browserLaunches = ["com.example.Browser": [nil]]
+        suite.expect(scanLaunchCopies().isEmpty && !canRemove(Item(url: older, category: .launchCopies, detail: "")),
+               "a running browser whose launch cannot be read keeps all its copies")
+        browserLaunches = [:]
+        suite.expect(CleanerSupport.launchCopyMayBelongToRunningBrowser(created: nil, browserLaunches: [Date()])
+                && !CleanerSupport.launchCopyMayBelongToRunningBrowser(created: Date(), browserLaunches: [])
+                && CleanerSupport.launchCopyMayBelongToRunningBrowser(
+                    created: Date(timeIntervalSinceNow: -30), browserLaunches: [Date()]),
+               "an unreadable date keeps a copy, a browser not running keeps none, a minute's slack before launch")
+        suite.expect(!canRemove(Item(url: owner, category: .launchCopies, detail: ""))
+                && !canRemove(Item(url: owner.appendingPathComponent("unrelated"), category: .launchCopies, detail: "")),
+               "only a copy itself is ever removed, never its browser's folder or anything else in it")
+        let unique = root.appendingPathComponent("Unique", isDirectory: true)
+        try manager.createDirectory(at: unique, withIntermediateDirectories: true)
+        try Data((0..<600_000).map { UInt8(truncatingIfNeeded: $0 &* 17) }).write(to: unique.appendingPathComponent("data"))
+        let alone = exclusiveSize(of: unique, fm: manager)
+        try manager.copyItem(at: unique.appendingPathComponent("data"), to: unique.appendingPathComponent("clone"))
+        suite.expect(alone >= 600_000 && exclusiveSize(of: unique, fm: manager) < alone,
+               "a file's own blocks count until a clone shares them: \(alone)")
+        // Every link of a hard-linked file reports its whole size.
+        let linked = root.appendingPathComponent("Linked", isDirectory: true)
+        try manager.createDirectory(at: linked, withIntermediateDirectories: true)
+        try Data((0..<300_000).map { UInt8(truncatingIfNeeded: $0 &* 13) }).write(to: linked.appendingPathComponent("data"))
+        let single = exclusiveSize(of: linked, fm: manager)
+        try manager.linkItem(at: linked.appendingPathComponent("data"), to: linked.appendingPathComponent("again"))
+        let linkedInside = exclusiveSize(of: linked, fm: manager)
+        try manager.linkItem(at: linked.appendingPathComponent("data"), to: root.appendingPathComponent("outside"))
+        let linkedOutside = exclusiveSize(of: linked, fm: manager)
+        let countedOnce: Bool = single >= Int64(300_000) && linkedInside == single
+        suite.expect(countedOnce && linkedOutside == 0,
+               "a hard-linked file counts once, and not at all while a link outside the copy keeps it: \([single, linkedInside, linkedOutside])")
+    }
+
     static func run(_ suite: TestSuite) {
         var loads = 0
         for ids in [Set<String>(), ["com.fixture.editor"]] {
@@ -560,6 +664,7 @@ enum CleanerEligibilityTests {
             runScreenshotRules(suite)
             try runScreenshotScan(suite, root: root)
             try checkAudioPlugins(suite, home: root)
+            try runLaunchCopies(suite, root: root)
         } catch {
             suite.expect(false, "cleaner eligibility fixture failed: \(error)")
         }
