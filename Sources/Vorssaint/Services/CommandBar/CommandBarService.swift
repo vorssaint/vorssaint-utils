@@ -420,6 +420,52 @@ final class CommandBarService: ObservableObject {
         show(promptingFor: nil)
     }
 
+    /// The same bar with the field already filled. A link that arrives while
+    /// the bar is open fills it instead of reopening it: a new presentation
+    /// would drop what is already typed. The deferred home hydration that
+    /// follows an opening only refreshes the results of whatever the field
+    /// holds, so the text set here stays. An open card or category narrows
+    /// what keystrokes mean, so the text leaves both first and searches the
+    /// whole bar as a plain search.
+    func show(query: String?) {
+        guard AppFeature.commandBar.isAvailable else { return }
+        if isVisible {
+            if query != nil { leaveOverlayForSearch() }
+            if let panel, panel.isVisible {
+                panel.makeKey()
+                focusField(in: panel)
+            }
+        } else {
+            show()
+        }
+        guard let query else { return }
+        if activeCategory != nil { setCategory(nil) }
+        self.query = query
+    }
+
+    /// The Esc path out of a card and back to a plain search. Every mode owns
+    /// its cleanup in `stepBack()` — the uninstall review, the alias warning,
+    /// the shortcut card's global keys — so this walks that same path instead
+    /// of repeating the resets. `.search` is never a step: there Esc closes
+    /// the bar.
+    private func leaveOverlayForSearch() {
+        // Cards can stack (naming over actions, Homebrew over the review), so
+        // a few steps are normal. The bound only keeps a future mode whose Esc
+        // is a no-op from looping here.
+        var steps = 0
+        while mode != .search, steps < 6 {
+            let before = mode
+            stepBack()
+            steps += 1
+            if mode == before { break }
+        }
+        // A card with no Esc of its own is closed the one way that owes every
+        // mode its cleanup; an Esc that closed the bar is reopened the same
+        // way. Either leaves a plain search that can take the text.
+        if mode != .search { hide() }
+        if !isVisible { show() }
+    }
+
     private func show(promptingFor stableKey: String?) {
         guard AppFeature.commandBar.isAvailable else { return }
         // A shortcut that opens the bar or the grid over an uninstall review

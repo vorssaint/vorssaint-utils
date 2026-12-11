@@ -283,6 +283,9 @@ enum DefaultsKey {
     // healthily for a while, or when it is quit properly. Found still set at
     // the next start, it means the previous one died on the way up.
     static let startupDidNotFinish = "startupDidNotFinish"
+    // Deep links that started a launch the app could not finish delivering,
+    // kept as the strings the parser accepts so the next launch can replay them.
+    static let pendingDeepLinks = "pendingDeepLinks"
     static let bluetoothSleepEnabled = "bluetoothSleepEnabled"
     static let bluetoothSleepRestoreOnWake = "bluetoothSleepRestoreOnWake"
     // Set only while Vorssaint owes a Bluetooth restore, so a Mac shut down
