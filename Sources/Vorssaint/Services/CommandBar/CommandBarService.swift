@@ -171,6 +171,7 @@ final class CommandBarService: ObservableObject {
     private var localClickMonitor: Any?
     private var flagsMonitor: Any?
     private var activationObserver: NSObjectProtocol?
+    private var mainDisplayObserver: AnyCancellable?
 
     private var catalog: [CommandBarEntry] = [] { didSet { foldedSections[.catalog] = nil } }
     let scriptRunner = CommandBarScriptRunner()
@@ -3717,6 +3718,14 @@ final class CommandBarService: ObservableObject {
 
     private func installMonitors(for panel: NSPanel) {
         removeMonitors()
+        if AppFeature.brightness.isAvailable {
+            mainDisplayObserver = BrightnessService.shared.$mainDisplayChoices
+                .removeDuplicates().dropFirst()
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    self.scheduleAnswerRefresh(for: self.presentationID)
+                }
+        }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak panel] event in
             guard let self, let panel, event.window === panel else { return event }
             // A key while the drop still falls shows the bar at once, before
@@ -3957,6 +3966,7 @@ final class CommandBarService: ObservableObject {
     }
 
     private func removeMonitors() {
+        mainDisplayObserver = nil
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil

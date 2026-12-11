@@ -565,6 +565,7 @@ enum CommandBarCatalog {
         }
 
         if AppFeature.brightness.isAvailable {
+            let displays = FeatureStrings.brightness(language)
             let enabled = UserDefaults.standard.bool(forKey: DefaultsKey.brightnessControlEnabled)
             entries.append(CommandBarEntry(
                 id: "action.brightness",
@@ -574,16 +575,43 @@ enum CommandBarCatalog {
                     : area(.brightness),
                 // The Displays page name and the everyday word for the screen
                 // both find this row, so "screen 40" still sets brightness.
-                keywords: FeatureStrings.brightness(language).pageTitle + " " + bar.brightnessKeywords,
+                keywords: displays.pageTitle + " " + bar.brightnessKeywords,
                 icon: .symbol("sun.max"),
                 trouble: enabled ? nil
-                    : .needsSetup(featureTitle: FeatureStrings.brightness(language).pageTitle,
-                                  page: .energy),
+                    : .needsSetup(featureTitle: displays.pageTitle, page: .energy),
                 numericRange: enabled ? 0...100 : nil,
                 run: { value in
                     guard let value else { return }
                     applyBrightness(percent: value)
                 }))
+
+            let mainDisplay = FeatureStrings.notch(language).mainDisplay
+            let keywords = "\(mainDisplay) set change switch primary display primary monitor main screen"
+            let choices = enabled ? BrightnessService.shared.mainDisplayChoices : []
+            let alternatives = choices.filter { !$0.isMain }
+            if alternatives.isEmpty {
+                entries.append(CommandBarEntry(
+                    id: "action.mainDisplay",
+                    title: mainDisplay,
+                    subtitle: choices.first?.name ?? displays.pageTitle,
+                    keywords: "\(keywords) \(choices.first?.name ?? "")",
+                    icon: .symbol("display.2"),
+                    run: { _ in openSettings(at: AppFeature.brightness.settingsDestination,
+                                             sidebarFeature: .brightness) }))
+            }
+            for choice in alternatives {
+                entries.append(CommandBarEntry(
+                    id: "action.mainDisplay.\(choice.id)",
+                    title: String(format: bar.setMainDisplayFormat, choice.name),
+                    subtitle: displays.pageTitle,
+                    keywords: keywords,
+                    icon: .symbol("display.2"),
+                    run: { _ in
+                        if !BrightnessService.shared.setMainDisplay(choice.id) {
+                            QuickToolHUD.show(icon: "display", message: displays.switchFailed)
+                        }
+                    }))
+            }
         }
 
         if AppFeature.mixer.isAvailable {
