@@ -209,7 +209,7 @@ final class CleaningModeManager: ObservableObject {
 
     private func installTap() -> Bool {
         let mask = Self.eventMask
-        guard let tap = CGEvent.tapCreate(
+        guard let tap = MainHandledTap.create(
             tap: .cghidEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
@@ -226,21 +226,20 @@ final class CleaningModeManager: ObservableObject {
         self.tap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         runLoopSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
         return true
     }
 
     private func removeTap() {
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
-        if let runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes) }
-        if let tap { CFMachPortInvalidate(tap) }
+        MainHandledTap.retire(tap, source: runLoopSource)
         tap = nil
         runLoopSource = nil
     }
 
-    /// The tap callback. Its run-loop source lives on the main run loop, so this
-    /// runs on the main thread and can touch published state and AppKit directly.
+    /// The tap callback. `MainHandledTap` runs it on the main thread, so it can
+    /// touch published state and AppKit directly.
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         // The system disables taps that stall or when the session locks; re-arm so
         // the keyboard stays locked instead of silently coming back.

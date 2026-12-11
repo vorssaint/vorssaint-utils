@@ -357,6 +357,21 @@ enum SpaceWindowBridge {
         return SpaceHopSupport.isMinimized(windowTags: tags)
     }
 
+    /// Whether a window its app no longer lists was closed and kept by the
+    /// app. The window server answers first, and for nearly every window the
+    /// ordering alone settles it. `isMinimized` asks the window itself, and
+    /// only where the window server keeps no minimized tag.
+    static func unlistedWindowWasClosed(_ windowID: CGWindowID, ownerPID: pid_t,
+                                        isMinimized: () -> Bool?) -> Bool {
+        let isOrderedIn = isWindowOrderedIn(windowID)
+        guard isOrderedIn == false else { return false }
+        return SpaceHopSupport.unlistedWindowWasClosed(
+            isOrderedIn: isOrderedIn,
+            appIsHidden: NSRunningApplication(processIdentifier: ownerPID)?.isHidden == true,
+            isHiddenWithApp: windowsHiddenWithApp(among: [windowID])?.contains(windowID),
+            isMinimized: { minimizedState(of: windowID) ?? isMinimized() })
+    }
+
     // MARK: - Child windows
 
     private typealias IteratorParentIDFunction = @convention(c) (CFTypeRef) -> UInt32
