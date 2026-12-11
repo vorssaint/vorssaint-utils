@@ -1058,16 +1058,14 @@ enum DisplaySpeakerVolumeTests {
                      && BrightnessSupport.shouldProbe(pathKey: nil, rememberedPaths: ["a"]),
                      "a remembered silent path is not probed again, and an unknown path always is")
         suite.expect(BrightnessSupport.shouldProbeLuminance(pathKey: "a", writeOnlyPaths: ["a"],
-                        probesAudio: true, recheckedPaths: [])
+                        recheckedPaths: [])
                      && !BrightnessSupport.shouldProbeLuminance(pathKey: "a", writeOnlyPaths: ["a"],
-                        probesAudio: true, recheckedPaths: ["a"])
-                     && !BrightnessSupport.shouldProbeLuminance(pathKey: "a", writeOnlyPaths: ["a"],
-                        probesAudio: false, recheckedPaths: [])
+                        recheckedPaths: ["a"])
                      && BrightnessSupport.shouldProbeLuminance(pathKey: "b", writeOnlyPaths: ["a"],
-                        probesAudio: false, recheckedPaths: [])
+                        recheckedPaths: [])
                      && BrightnessSupport.shouldProbeLuminance(pathKey: nil, writeOnlyPaths: ["a"],
-                        probesAudio: false, recheckedPaths: []),
-                     "a remembered write-only path is read again once while speakers are wanted, then trusted")
+                        recheckedPaths: []),
+                     "a remembered write-only path is read again once, with or without speakers, then trusted")
         let routeService = Service()
         routeService.rebuildGeneration = 1
         func scan(_ now: TimeInterval, online: Set<UInt32> = [7],
