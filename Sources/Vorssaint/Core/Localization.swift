@@ -357,6 +357,8 @@ struct Strings {
     let ocrCopied: String
     let copiedToClipboard: String
     let ocrNoText: String
+    let ocrRestartNeeded: String
+    let ocrBasicReadingNote: String
     let qrScanName: String
     let qrScanCaption: String
     let qrScanNone: String
@@ -1548,6 +1550,8 @@ extension Strings {
         ocrCopied: "Texto copiado",
         copiedToClipboard: "Copiado para a área de transferência",
         ocrNoText: "Nenhum texto encontrado",
+        ocrRestartNeeded: "O reconhecimento de texto falhou. Reinicie o Vorssaint e tente novamente.",
+        ocrBasicReadingNote: "Copiado com reconhecimento básico. Reinicie o Vorssaint para ler os acentos.",
         qrScanName: "Escanear QR code",
         qrScanCaption: "Selecione uma área da tela. Se houver um QR code, o conteúdo aparece para copiar ou abrir o link.",
         qrScanNone: "Nenhum QR code encontrado",
@@ -2699,6 +2703,8 @@ extension Strings {
         ocrCopied: "Text copied",
         copiedToClipboard: "Copied to clipboard",
         ocrNoText: "No text found",
+        ocrRestartNeeded: "Text recognition failed. Restart Vorssaint and try again.",
+        ocrBasicReadingNote: "Copied with basic recognition. Restart Vorssaint to read accented letters.",
         qrScanName: "Scan QR code",
         qrScanCaption: "Select an area of the screen. A QR code in it is shown so you can copy it or open the link.",
         qrScanNone: "No QR code found",

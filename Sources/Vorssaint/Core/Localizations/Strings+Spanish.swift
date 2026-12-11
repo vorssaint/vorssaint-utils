@@ -193,6 +193,8 @@ extension Strings {
         ocrCopied: "Texto copiado",
         copiedToClipboard: "Copiado al portapapeles",
         ocrNoText: "No se encontró texto",
+        ocrRestartNeeded: "Falló el reconocimiento de texto. Reinicia Vorssaint e inténtalo de nuevo.",
+        ocrBasicReadingNote: "Copiado con reconocimiento básico. Reinicia Vorssaint para leer los acentos.",
         qrScanName: "Escanear código QR",
         qrScanCaption: "Selecciona un área de la pantalla. Si hay un código QR, se muestra su contenido para copiarlo o abrir el enlace.",
         qrScanNone: "No se encontró ningún código QR",
