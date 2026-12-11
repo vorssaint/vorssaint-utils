@@ -2987,6 +2987,27 @@ enum SwitcherModelFeatureTests {
                      "the dismissal hit test uses the same drawn-button coordinates as the reading click")
         suite.expect(statusHitTestCode.contains("clipboardPreviewStatusItem"),
                "status-item hit testing also covers the clipboard preview item")
+        // The combined item's click handler is AppKit-bound too. Pin that a
+        // reading only takes the click behind the user's option, and that the
+        // option is read before any reading is looked up (issues #4777, #4825
+        // and #4838: with the glyph hidden, the readings are the whole item).
+        let statusClickedCode = stripCommentLines((statusControllerSource
+            .components(separatedBy: "@objc private func clicked() {").last ?? "")
+            .components(separatedBy: "\n    }").first ?? "")
+        let readingClicksGate = "UserDefaults.standard.bool(forKey: DefaultsKey.menuBarReadingClicks)"
+        let gateIndex = statusClickedCode.range(of: readingClicksGate)?.lowerBound
+        let readingLookupIndex = statusClickedCode.range(of: "combinedMetric(at:")?.lowerBound
+        suite.expect(statusClickedCode.components(separatedBy: "onMetricClick?(").count == 2
+                     && statusClickedCode.components(separatedBy: readingClicksGate).count == 2,
+                     "the combined item hands a click to a reading in one place, behind one option check")
+        if let gateIndex, let readingLookupIndex {
+            suite.expect(gateIndex < readingLookupIndex,
+                         "the reading-click option is checked before a reading is looked up")
+        } else {
+            suite.expect(false, "clicked() gates the reading lookup on the reading-click option")
+        }
+        suite.expect(statusClickedCode.hasSuffix("onLeftClick?()"),
+                     "a click no reading takes still opens the panel")
 
         // MARK: The panel surface reaches the popover arrow (issue #1030)
 
