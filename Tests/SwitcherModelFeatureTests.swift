@@ -1030,6 +1030,47 @@ enum SwitcherModelFeatureTests {
                "an unreadable visible-Space set never claims a parked window")
         suite.expect(!SpaceHopSupport.isParkedOnHiddenSpace(windowSpaces: [3, 4], visibleSpaces: [3]),
                "a window pinned to several Spaces including a visible one is reachable")
+        // Issue #4939, measured on macOS 27.2: a closed window its app
+        // keeps, a minimized one and one hidden with its app are all ordered
+        // out, and a window on another Space is not.
+        var minimizedReads = 0
+        let wasClosed = { (isOrderedIn: Bool?, appIsHidden: Bool, isHiddenWithApp: Bool?, isMinimized: Bool?) in
+            SpaceHopSupport.unlistedWindowWasClosed(
+                isOrderedIn: isOrderedIn, appIsHidden: appIsHidden, isHiddenWithApp: isHiddenWithApp,
+                isMinimized: { minimizedReads += 1; return isMinimized })
+        }
+        suite.expect(wasClosed(false, false, false, false) && wasClosed(false, false, nil, false)
+               && wasClosed(false, false, true, false),
+               "an unlisted window that is ordered out while its app shows and nothing is minimized was closed, whatever hidden tag it kept")
+        suite.expect(!wasClosed(false, false, false, true) && !wasClosed(false, false, false, nil),
+               "a minimized window, or one whose minimized state is unknown, is not taken for a closed one")
+        suite.expect(minimizedReads == 5, "the minimized state is read once for each window that may have been closed")
+        suite.expect(!wasClosed(true, false, false, false) && !wasClosed(nil, false, false, false)
+               && !wasClosed(false, true, true, false) && !wasClosed(false, true, nil, false)
+               && minimizedReads == 5,
+               "a window that is ordered in, unknown to the window server or hidden along with its app is never asked whether it is minimized")
+        suite.expect(wasClosed(false, true, false, false) && !wasClosed(false, true, false, true),
+               "in a hidden app, a window the window server did not hide with the app was closed unless it is minimized")
+        // The bridge's own answers cannot be read here, so its body must hand
+        // them to that decision: the window server first, and the window
+        // itself only for a minimized state the window server does not keep.
+        let unlistedClosedBody = ((try? String(
+            contentsOfFile: "Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift",
+            encoding: .utf8)) ?? "")
+            .components(separatedBy: "static func unlistedWindowWasClosed(_ windowID: CGWindowID, ownerPID: pid_t,\n")
+            .dropFirst().first?
+            .components(separatedBy: "\n    }\n").first?
+            .components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        suite.expect(unlistedClosedBody == [
+            "isMinimized: () -> Bool?) -> Bool {",
+            "let isOrderedIn = isWindowOrderedIn(windowID)",
+            "guard isOrderedIn == false else { return false }",
+            "return SpaceHopSupport.unlistedWindowWasClosed(",
+            "isOrderedIn: isOrderedIn,",
+            "appIsHidden: NSRunningApplication(processIdentifier: ownerPID)?.isHidden == true,",
+            "isHiddenWithApp: windowsHiddenWithApp(among: [windowID])?.contains(windowID),",
+            "isMinimized: { minimizedState(of: windowID) ?? isMinimized() })"],
+               "the bridge decides a closed window from the window server's ordering and tags, and asks the window only for a minimized state the tags do not give")
         suite.expect(SpaceHopSupport.isOnFullscreenSpace(windowSpaces: [4, 8], fullscreenSpaces: [8])
                && !SpaceHopSupport.isOnFullscreenSpace(windowSpaces: [4], fullscreenSpaces: [8])
                && !SpaceHopSupport.isOnFullscreenSpace(windowSpaces: [], fullscreenSpaces: [8]),

@@ -63,8 +63,17 @@ enum AXWindowResolver {
             }
         }
 
-        guard let pid else { return nil }
-        return resolveRemoteElement(windowID: windowID, pid: pid)
+        guard let pid, let element = resolveRemoteElement(windowID: windowID, pid: pid) else { return nil }
+        // The remote lookup is for a window its app leaves out of the list
+        // while the window is still there, on another Space or in full
+        // screen. An app also stops listing a window it closed and kept, and
+        // that window's element goes on answering: raising it puts the
+        // closed window back on screen (issue #4939). A closed window
+        // resolves to nothing, whatever the caller meant to do with it.
+        guard !SpaceWindowBridge.unlistedWindowWasClosed(windowID, ownerPID: pid,
+                                                         isMinimized: { isMinimized(element) })
+        else { return nil }
+        return element
     }
 
     /// A pointer callback cannot pay an ordinary timeout for every published
@@ -182,5 +191,14 @@ enum AXWindowResolver {
         var role: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success else { return false }
         return role as? String == kAXWindowRole as String
+    }
+
+    /// Nil when the window does not answer: an unread state is not a
+    /// restored window.
+    private static func isMinimized(_ element: AXUIElement) -> Bool? {
+        var minimized: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXMinimizedAttribute as CFString,
+                                            &minimized) == .success else { return nil }
+        return minimized as? Bool
     }
 }

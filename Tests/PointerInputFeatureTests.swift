@@ -1091,6 +1091,22 @@ enum PointerInputFeatureTests {
                 }
             }
         }
+        // Issue #4939: a window that was just closed still fades out under
+        // the pointer, and only its app's window list already leaves it out.
+        var listLookups = 0
+        let appLists = { (listed: Bool) in { () -> Bool in listLookups += 1; return listed } }
+        suite.expect(!FocusFollowsMouseSupport.followsWindow(
+            targetWindowID: 42, focusedWindowID: 43, appListsTarget: appLists(false)),
+               "hover leaves alone a window its app no longer lists, such as one that was just closed")
+        suite.expect(!FocusFollowsMouseSupport.followsWindow(
+            targetWindowID: 42, focusedWindowID: nil, appListsTarget: appLists(false)),
+               "hover leaves an unlisted window alone when the app names no focused window either")
+        suite.expect(FocusFollowsMouseSupport.followsWindow(
+            targetWindowID: 42, focusedWindowID: 43, appListsTarget: appLists(true)) && listLookups == 3,
+               "hover follows a window its app lists, and asks for the list whenever another window has focus")
+        suite.expect(FocusFollowsMouseSupport.followsWindow(
+            targetWindowID: 42, focusedWindowID: 42, appListsTarget: appLists(false)) && listLookups == 3,
+               "the app's own focused window is followed without reading the window list")
         // Chrome in full screen: browser 1, toolbar overlay 2 attached to it,
         // address bar suggestions 3 attached to the overlay, find bar 4
         // attached to the browser; window 5 is a second browser window.
@@ -1265,6 +1281,12 @@ enum PointerInputFeatureTests {
         suite.expect(focusFollowsMouseServiceSource.contains(
                 "WindowActivator.supersedePendingActivations(for: target.processID)"),
                "focus without raise stops the passes a switcher jump left pending, as the raising path does")
+        suite.expect(focusFollowsMouseServiceSource.contains("guard FocusFollowsMouseSupport.followsWindow(")
+                && focusFollowsMouseServiceSource.contains(
+                    "targetWindowID: windowID, focusedWindowID: focusedWindowID,")
+                && focusFollowsMouseServiceSource.contains(
+                    "appListsTarget: { AXWindowResolver.element(for: windowID, in: application) != nil })"),
+               "hover asks the app's window list for the hovered window before it names a target")
         // Issue #3231: the hovered window and the focused one are compared by
         // the window each hangs from, as the window server reports it.
         suite.expect(focusFollowsMouseServiceSource.contains(

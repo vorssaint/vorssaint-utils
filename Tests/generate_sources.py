@@ -556,7 +556,8 @@ def main():
                                    "    private static func actionElement(",
                                    "    private static func resolveRemoteElement(",
                                    "    static func elementsOnHiddenSpace(",
-                                   "    static func prepareForRequest(", "    private static func isWindow("])
+                                   "    static func prepareForRequest(", "    private static func isWindow(",
+                                   "    private static func isMinimized("])
           + "}\n")
     write("SwitcherActivationBodies.swift", "import AppKit\nimport ApplicationServices\n"
           + declaration(activator, "final class SwitcherActivationWriteGuard {")
