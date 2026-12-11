@@ -91,6 +91,9 @@ final class KeepAwakeManager: ObservableObject {
     private var screenLocked = false
     private var sessionPausedForScreenLock = false
     private var automationSuppressedUntilConditionsClear = false
+    /// Whether power was connected at some point during the current session.
+    /// Only then can losing it end an open-ended session that is not automatic.
+    private var sessionSawPower = false
     private var recoveryCompleted = false
     private var launchActivationPending = true
     private var isTerminating = false
@@ -283,6 +286,9 @@ final class KeepAwakeManager: ObservableObject {
         guard sessionPausedForScreenLock || applyAssertions(orEndWith: assertionFailureReason) else { return }
         sessionTrigger = trigger
         sessionMinutes = minutes
+        // A session started on power has seen it already, even before the
+        // next evaluation.
+        sessionSawPower = currentMatchingAutomationConditions(enabled: [.power]).contains(.power)
         if trigger != .automation {
             activeAutomationConditions.removeAll()
         }
@@ -591,8 +597,22 @@ final class KeepAwakeManager: ObservableObject {
 
         let available = AppFeature.keepAwake.isAvailable
         let automaticSessionActive = isActive && sessionTrigger == .automation
-        let effectiveMatches = available && automaticSessionActive
+        if isActive, matches.contains(.power) { sessionSawPower = true }
+        // An open-ended session that is not automatic (a manual one, or the
+        // one restored on relaunch) follows the Power rule too, grace included.
+        let followsPowerRule = KeepAwakeAutomationSupport.powerRuleFollowsSession(
+            sessionActive: isActive,
+            automatic: automaticSessionActive,
+            openEnded: endDate == nil,
+            sawPower: sessionSawPower,
+            powerRuleEnabled: enabled.contains(.power),
+            powerSourceReadable: enabled.contains(.power) && powerSourceIsReadable())
+        let effectiveMatches = available && (automaticSessionActive || followsPowerRule)
             ? activeAutomationMatches(matches, enabled: enabled) : matches
+        // Such a session ends only when the power itself is gone, so another
+        // enabled condition that is missing (All mode) cannot end it on AC.
+        let sessionEndsWithRules = automaticSessionActive
+            || (followsPowerRule && !effectiveMatches.contains(.power))
         if screenLocked,
            UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked) {
             waitingForPower = false
@@ -608,7 +628,7 @@ final class KeepAwakeManager: ObservableObject {
             enabledConditions: enabled,
             requireAll: requireAll,
             sessionActive: isActive,
-            automaticSessionActive: automaticSessionActive
+            automaticSessionActive: sessionEndsWithRules
         )
         switch action {
         case .none:
@@ -622,6 +642,11 @@ final class KeepAwakeManager: ObservableObject {
         case .deactivate:
             deactivate(reason: .manual)
         }
+    }
+
+    /// Desktop Macs report no battery, so the Power rule can never match there.
+    private func powerSourceIsReadable() -> Bool {
+        SystemInfo.batterySnapshot() != nil
     }
 
     private var powerDisconnectDelay: Int {

@@ -3063,6 +3063,7 @@ def main():
           + "var hasSystemAssertion = false\nvar hasDisplayAssertion = false\n"
           + "var systemAssertion = IOPMAssertionID(0)\nvar displayAssertion = IOPMAssertionID(0)\n"
           + "let powerAssertions = PowerAssertions()\nvar automationSuppressedUntilConditionsClear = false\n"
+          + "var sessionSawPower = false\n"
           + "var powerDisconnectGrace = KeepAwakePowerDisconnectGrace()\n"
           + "var powerDisconnectEvaluation: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?\n"
           + "var endTimer: Timer?\nvar batteryTimer: Timer?\nvar endDate: Date?\nvar sessionTrigger: SessionTrigger?\nvar sessionMinutes: Int?\n"
@@ -3076,6 +3077,7 @@ def main():
           + "var enabledConditions: Set<KeepAwakeAutomationCondition> = [.power]\nvar requireAll = false\n"
           + keep_awake_matches
           + "func currentEnabledAutomationConditions() -> Set<KeepAwakeAutomationCondition> { enabledConditions }\n"
+          + "var powerSourceReadable = true\nfunc powerSourceIsReadable() -> Bool { powerSourceReadable }\n"
           + "func automationRequiresAllConditions() -> Bool { requireAll }\n"
           + "var onSessionEnded: ((EndReason) -> Void)?\n"
           + "var lidDimmingNotificationPort: IONotificationPortRef?\nvar lidDimmingNotification: io_object_t = 0\n"
