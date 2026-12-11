@@ -819,6 +819,15 @@ enum CommandBarCatalog {
             icon: .symbol("face.smiling"),
             keepsBarOpen: true,
             run: { _ in CommandBarService.shared.openEmojiGrid() }))
+        entries.append(CommandBarEntry(
+            id: CommandBarPreferences.calculatorHistoryBrowserRowID,
+            title: bar.sourceCalculatorHistory,
+            subtitle: bar.sourceCalculator,
+            keywords: bar.sourceCalculator + " " + bar.sourceCalculatorHistory,
+            icon: .symbol("clock.arrow.circlepath"),
+            countsUsage: false,
+            keepsBarOpen: true,
+            run: { _ in CommandBarService.shared.openCalculatorHistory() }))
         if AppFeature.killProcess.isAvailable,
            UserDefaults.standard.bool(forKey: DefaultsKey.killProcessCommandBarEnabled) {
             let killStrings = FeatureStrings.killProcess(language)
@@ -1789,6 +1798,38 @@ enum CommandBarCatalog {
                 run: { _ in copyAnswer(dated.formatted) })
         }
         return nil
+    }
+
+    // MARK: - Calculator history
+
+    /// The sums the person used, newest first, with the one way to empty the
+    /// list at the bottom. Only the history category ever calls this: the flat
+    /// search pool must not gain a row for every sum someone once typed.
+    static func calculationHistoryEntries(_ calculations: [CommandBarCalculation],
+                                          bar: CommandBarFeatureStrings) -> [CommandBarEntry] {
+        var rows = calculations.map { calculation in
+            CommandBarEntry(
+                id: CommandBarCalculatorHistory.rowID(for: calculation),
+                title: calculation.result,
+                subtitle: calculation.expression + " · "
+                    + CommandBarCalculatorHistory.dateText(for: calculation.date),
+                keywords: calculation.expression + " " + calculation.result,
+                icon: .symbol("equal.square"),
+                isAnswer: true,
+                reusableExpression: calculation.expression,
+                countsUsage: false,
+                run: { _ in copyAnswer(calculation.result) })
+        }
+        guard !rows.isEmpty else { return rows }
+        rows.append(CommandBarEntry(
+            id: "calculation.clear",
+            title: bar.actionClearCalculationHistory,
+            subtitle: bar.sourceCalculatorHistory,
+            icon: .symbol("trash"),
+            confirmationPrompt: bar.clearCalculationHistoryConfirm,
+            countsUsage: false,
+            run: { _ in CommandBarService.shared.clearCalculatorHistory() }))
+        return rows
     }
 
     /// A row that opens what was typed as a web address, offered only when the
