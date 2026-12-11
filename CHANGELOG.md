@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format follows
 - The menu bar panel closes when you click outside it while the Quick toggles tab is open. Thanks to @signingoff-dubey.
 - On macOS 27, Dynamic Island in the Notch shape closes with its animation again when it has no activity to show, instead of snapping shut. Thanks to @baniatoren, @Valexander7 and @suhrudsh.
 - With Focus follows mouse on, a window you close while the pointer is over it stays closed. Thanks to @Okungurov.
+- Opening the menu bar panel over a full-screen app no longer switches to a desktop. Settings opens on the Space you are looking at, including over a full-screen app, and its dropdowns open there too. Thanks to @jng011.
 
 ## [3.4.6] - 2026-12-05
 
