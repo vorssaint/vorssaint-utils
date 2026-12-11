@@ -177,7 +177,55 @@ enum ShelfDropRoutingTests {
         }
         Context.AppFeature.shelf.isAvailable = true
         Context.UserDefaults.standard.enabled = true
+        dropHold(suite, board: board)
         mediaDrops(suite)
+    }
+
+    /// The host keeps the island over Mission Control while a file it accepted
+    /// is over it, and starts its grace when the canvas reports that drop's end.
+    private static func dropHold(_ suite: TestSuite, board: NSPasteboard) {
+        let canvas = Context.Canvas()
+        var ended = 0
+        canvas.fileDropEnded = { ended += 1 }
+        canvas.dropActions = Context.NotchFileDropActions(
+            canAccept: { _ in true }, enter: { _ in }, accept: { _ in true }, exit: {})
+        _ = canvas.beginDrop(board, localSource: true)
+        suite.expect(!canvas.acceptingDrag && ended == 0, "a drag the island refused holds nothing")
+        _ = canvas.beginDrop(board, localSource: false)
+        suite.expect(canvas.acceptingDrag && ended == 0, "an accepted file is held while it stays over the island")
+        canvas.draggingExited(nil)
+        suite.expect(!canvas.acceptingDrag && ended == 1, "a file that leaves the island ends the hold")
+        canvas.draggingExited(nil)
+        suite.expect(ended == 1, "an exit with nothing held reports no end")
+        _ = canvas.beginDrop(board, localSource: false)
+        suite.expect(canvas.finishDrop(board) && !canvas.acceptingDrag && ended == 2,
+                     "a delivered file ends the hold once")
+        _ = canvas.beginDrop(board, localSource: false)
+        let outside = Context.NSDraggingInfo(draggingPasteboard: board, draggingDestinationWindow: nil,
+                                             draggingLocation: CGPoint(x: -10, y: -10))
+        suite.expect(canvas.draggingUpdated(outside) == [] && !canvas.acceptingDrag && ended == 3,
+                     "a file that slips off the silhouette ends the hold")
+        // Only a file still in the hand holds the island: a drag whose end
+        // AppKit never reported must not keep it over a later overview.
+        var exits = 0
+        canvas.dropActions = Context.NotchFileDropActions(
+            canAccept: { _ in true }, enter: { _ in }, accept: { _ in true }, exit: { exits += 1 })
+        _ = canvas.beginDrop(board, localSource: false)
+        canvas.pressedMouseButtons = { 1 }
+        suite.expect(canvas.holdsFileDrop, "an accepted file under a pressed button holds the island")
+        canvas.pressedMouseButtons = { 2 }
+        suite.expect(!canvas.holdsFileDrop, "another button does not stand in for the one dragging the file")
+        canvas.pressedMouseButtons = { 0 }
+        suite.expect(canvas.acceptingDrag && !canvas.holdsFileDrop, "an accepted file no button holds does not hold the island")
+        canvas.pressedMouseButtons = { 1 }
+        let inside = Context.NSDraggingInfo(draggingPasteboard: board, draggingDestinationWindow: nil,
+                                            draggingLocation: CGPoint(x: 10, y: 10))
+        canvas.draggingEnded(inside)
+        suite.expect(!canvas.acceptingDrag && !canvas.holdsFileDrop && ended == 4 && exits == 1,
+                     "a drag that ends with no exit of its own ends the hold")
+        canvas.draggingEnded(inside)
+        suite.expect(ended == 4 && exits == 1, "a drag that ends after its drop or exit reports nothing more")
+        suite.expect(!canvas.holdsFileDrop, "a pressed button holds nothing without an accepted file")
     }
 
     private static func mediaDrops(_ suite: TestSuite) {

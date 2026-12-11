@@ -556,7 +556,8 @@ def main():
                                    "    private static func actionElement(",
                                    "    private static func resolveRemoteElement(",
                                    "    static func elementsOnHiddenSpace(",
-                                   "    static func prepareForRequest(", "    private static func isWindow("])
+                                   "    static func prepareForRequest(", "    private static func isWindow(",
+                                   "    private static func isMinimized("])
           + "}\n")
     write("SwitcherActivationBodies.swift", "import AppKit\nimport ApplicationServices\n"
           + declaration(activator, "final class SwitcherActivationWriteGuard {")
@@ -1869,6 +1870,10 @@ def main():
           + "".join(declaration(canvas, prefix).replace("    private ", "    ", 1) for prefix in [
               "    private func syncMissionControlMonitoring()", "    private var missionControlCheckInterval:",
               "    private func updateMissionControlTimer()", "    private func refreshMissionControlState("])
+          + "}\nfinal class DropHost: DropState {\n"
+          + "".join(declaration(canvas, prefix).replace("    private ", "    ", 1) for prefix in [
+              "    private func refreshMissionControlState(", "    private var holdsFileDrop:",
+              "    private func fileDropDidEnd()", "    private func sampleMissionControl()"])
           + "}\n}\n")
     # Exercise the capsule's production music branch with the hover fixture.
     # Other activity services are unrelated to this sizing contract.
@@ -1911,6 +1916,9 @@ def main():
               "    private func endMusicStripSong(", "    private func musicStripHolds(",
               "    func musicStripStandIn("])
           .replace("NotchSupport.routes(notice.event)", "routesNotices")
+          .replace("NotchSupport.routesShelf()", "routesShelf")
+          .replace("NotchSupport.revealsShelfDrag()", "revealsShelfDrag")
+          .replace("NotchMascotSupport.isEnabled()", "false")
           .replace("NotchSupport.hiddenShowsActivity()", "hiddenShowsActivity")
           .replace("NotchSupport.closeDelay()", "NotchSupport.sanitizedCloseDelay(UserDefaults.standard.closeDelay)")
           + capsule_music
@@ -2040,7 +2048,21 @@ def main():
           + "func resignPanelKey() { panel?.resignKey() }\n"
           + "func hover(_ entered: Bool) {\nlet wasInside = inside\n"
           + "inside = windowHost?.containsHover(NSEvent.mouseLocation) == true\n"
-          + "hoverState.update(pointerInside: inside)\nupdateCaptureControlsHover(wasInside: wasInside)\n}\n"
+          + "hoverState.update(pointerInside: inside)\nupdateCaptureControlsHover(wasInside: wasInside)\n"
+          + "hovers.append(entered)\n"
+          + "guard captureControls == nil, compactActivity == nil else { return }\n"
+          + "if inside { startStatusItemOverlapMonitoring() }"
+          + " else if !statusItemOverlap { stopStatusItemOverlapMonitoring() }\n}\n"
+          # The status windows and their timer are an AppKit boundary: arriving samples once.
+          + "func startStatusItemOverlapMonitoring() {\ndefer { syncStatusItemPointerMonitoring() }\n"
+          + "guard let frame = restingMenuSpaceFrame, checkedStatusItemFrame != frame else { return }\n"
+          + "checkedStatusItemFrame = frame\nupdateStatusItemOverlap()\n}\n"
+          + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
+              "    private func stopStatusItemOverlapMonitoring()", "    private func statusItemsCovering(",
+              "    private func updateStatusItemOverlap()", "    private func syncStatusItemPointerMonitoring()",
+              "    private func removeStatusItemPointerMonitors()", "    private func statusItemPointerMoved()",
+              "    private func setStatusItemOverlap(", "    private func resetStatusItemOverlap()",
+              "    private func clearStatusItemOverlap()"])
           + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
               "    func collapseCaptureControls()", "    func expandCaptureControls()",
               "    private func setCaptureSelectionInProgress(", "    func scheduleCaptureControlsCollapse(",
@@ -2205,7 +2227,11 @@ def main():
           + declaration(notch, "    func updateFileDrop(")
           + declaration(notch, "    func endFileDrop(")
           + declaration(notch, "    func accept(_ pasteboard:")
-          + "}\nfinal class Canvas {\nvar acceptingDrag = false\n"
+          + "}\nfinal class Canvas {\n"
+          + declaration(canvas, "    private var acceptingDrag").replace("    private var", "    var", 1)
+          + declaration(canvas, "    var holdsFileDrop:")
+          + "var fileDropEnded: (() -> Void)?\n"
+          + "var pressedMouseButtons: () -> Int = { 0 }\n"
           + "var dropActions: NotchFileDropActions?\n"
           + "var visibleRect = CGRect(x: 0, y: 0, width: 440, height: 400)\n"
           + "func convert(_ point: CGPoint, from: Int?) -> CGPoint { point }\n"
@@ -2214,6 +2240,7 @@ def main():
           + declaration(canvas, "    func finishDrop(")
           + declaration(canvas, "    override func draggingUpdated(").replace("override func", "func", 1)
           + declaration(canvas, "    override func draggingExited(").replace("override func", "func", 1)
+          + declaration(canvas, "    override func draggingEnded(").replace("override func", "func", 1)
           + declaration(canvas, "    override func performDragOperation(").replace("override func", "func", 1)
           + "}\n}\n")
     write("ShortcutsExpansion.swift", "import SwiftUI\n\nextension FeatureCatalogTests {\n"
