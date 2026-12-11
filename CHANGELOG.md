@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows
 - On macOS 27, Dynamic Island opens again by click, swipe or hover when a menu bar item sits at the edge of the notch or behind it. This also holds with “Show outline”, a wider “Notch fit” or “Hide gap below notch” turned on. Thanks to @signingoff-dubey and @Acfufu.
 - The menu bar panel closes when you click outside it while the Quick toggles tab is open. Thanks to @signingoff-dubey.
 - On macOS 27, Dynamic Island in the Notch shape closes with its animation again when it has no activity to show, instead of snapping shut. Thanks to @baniatoren, @Valexander7 and @suhrudsh.
+- With Focus follows mouse on, a window you close while the pointer is over it stays closed. Thanks to @Okungurov.
 
 ## [3.4.6] - 2026-12-05
 
