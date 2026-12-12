@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 - Clicking a reading in the combined menu bar item opens the panel again, so the panel stays within reach when the app icon is hidden. To open a reading's details instead, turn on “Click a metric to open its details” in Monitor settings. Thanks to @Memphizzz, @Valexander7 and @meng-zui.
 - Volume mixer uses less CPU while an app with an adjusted volume plays. Thanks to @yunusornek.
+- Saving a screen recording as a video takes a little over half the time it did.
 
 ### Fixed
 - With “Hide content in full screen” on, Dynamic Island no longer hides in the middle of a file drag, so the place to drop the file stays put. App Switcher also keeps Command-Tab while you drag. Thanks to @Valexander7 and @yusrmuttaqien.
@@ -31,6 +32,7 @@ All notable changes to this project are documented here. The format follows
 - The icons in the Finder New File menu are white in Dark Mode instead of black and hard to see. Thanks to @hexwarrior6 and @mrallanklein.
 - App Switcher lists the Premiere Pro project window, and Window Layout shortcuts and the green button work on it. Thanks to @Flittis and @raulpop8.
 - Dock Preview, App Switcher and Command Bar also skip the Feishu and Lark watermark overlay when the app's windows are on another desktop or in full screen. Thanks to @guoyida.
+- A screen recording made at 30 fps is saved at 30 fps instead of 60, which halves the time it takes and the size of the file. A 60 fps recording with long still stretches no longer loses frames when saved.
 
 ## [3.4.6] - 2026-12-05
 
