@@ -27,6 +27,7 @@ enum DefaultsKey {
     static let keepAwakeAutoStart = "keepAwakeAutoStart"  // start Keep Awake when the app launches
     static let keepAwakeRightClickToggle = "keepAwakeRightClickToggle"
     static let keepAwakeAllowDisplaySleep = "keepAwakeAllowDisplaySleep"
+    static let keepAwakeCommandLine = "keepAwakeCommandLine" // the `vors` command may control Keep Awake
     static let keepAwakeExternalDisplay = "keepAwakeExternalDisplay"
     static let keepAwakeConnectedToPower = "keepAwakeConnectedToPower"
     static let keepAwakePowerDisconnectDelay = "keepAwakePowerDisconnectDelaySeconds"
@@ -1289,6 +1290,7 @@ enum Defaults {
         DefaultsKey.keepAwakeAutoStart: false,
         DefaultsKey.keepAwakeRightClickToggle: false,
         DefaultsKey.keepAwakeAllowDisplaySleep: false,
+        DefaultsKey.keepAwakeCommandLine: false,
         DefaultsKey.keepAwakeExternalDisplay: false,
         DefaultsKey.keepAwakeConnectedToPower: false,
         DefaultsKey.keepAwakePowerDisconnectDelay: 0,
