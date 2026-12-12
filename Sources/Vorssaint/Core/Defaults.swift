@@ -467,6 +467,7 @@ enum DefaultsKey {
     static let fanControlCurves = "fanControlCurves"
     // Re-apply the last manual speed or curve when the app opens and after wake.
     static let fanControlResume = "fanControlResume"
+    static let chargeHoldSaved = "chargeHoldSaved"
     // Machine-only: arm resume only after the helper releases this connection's control.
     static let fanControlResumeConfiguration = "fanControlResumeConfiguration"
     // Previous panel visibility key, read once by the migration below.

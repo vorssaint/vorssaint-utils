@@ -189,6 +189,11 @@ if (( detached )); then
     (( $? == 113 )) && detached=0
 fi
 
+if defaults read "$BUNDLE" chargeHoldSaved >/dev/null 2>&1; then
+    echo "The saved battery charge limit still needs to be restored. Keeping the app and its settings."
+    exit 1
+fi
+
 # Whether the closed-lid feature is the reason sleep is off. Read here because
 # the preferences that hold it are deleted a few lines below, and without it a
 # check on the setting alone would blame Vorssaint for a `pmset disablesleep 1`

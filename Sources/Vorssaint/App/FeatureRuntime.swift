@@ -423,7 +423,7 @@ final class FeatureRuntime: ObservableObject {
             let needsRecovery = defaults.bool(forKey: DefaultsKey.fanControlRecoveryNeeded)
             let hasRegisteredHelper = !(defaults.string(forKey: DefaultsKey.fanControlHelperVersion) ?? "").isEmpty
             if needsRecovery || defaults.bool(forKey: DefaultsKey.fanControlUnregisterPending)
-                || (!AppFeature.fanControl.isAvailable && hasRegisteredHelper) {
+                || (!AppFeature.fanControl.isAvailable && (hasRegisteredHelper || ChargeHoldService.savedSetting() != nil)) {
                 FanControlService.shared.syncWithPreferences()
             }
         },
