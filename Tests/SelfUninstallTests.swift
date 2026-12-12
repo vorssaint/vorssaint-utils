@@ -7,8 +7,8 @@ protocol SelfUninstallFanControlXPCProtocol {
     func restoreAutomatic(withReply reply: @escaping (Data) -> Void)
 }
 
-/// Runs the production clear and uninstall bodies with the password request,
-/// tccutil and every removal step replaced by doubles that log what ran.
+/// Runs the production clear, factory reset and uninstall flows against
+/// doubles for macOS registrations, permission revocation and app removal.
 enum SelfUninstallContract {
     static var events: [String] = []
     static var suspensionAllowed = true
@@ -19,17 +19,71 @@ enum SelfUninstallContract {
     static var finderResetAllowed = true
     static var fanHelperWasRegistered = true
     static var fanRegistrationRestored = true
+    static var schedulingFails = false
+    static var cancelFails = false
+    static var loginUnregisterThrows = false
+    static var loginWanted = true
+    static var anotherCopy = false
+    static var displayPending = false
+    static var microphonePending = false
+    static var shortcutsRestore = true
 
     enum DispatchQueue {
         static let main = Queue()
+        static let background = Queue()
+        static var current: Queue?
+        static var pending: [() -> Void] = []
         enum QoS { case userInitiated }
-        static func global(qos: QoS) -> Queue { main }
+        static func global(qos: QoS) -> Queue { background }
         final class Queue {
-            var pending: [() -> Void] = []
-            func async(execute: @escaping () -> Void) { pending.append(execute) }
+            func async(execute: @escaping () -> Void) {
+                pending.append {
+                    current = self
+                    execute()
+                    current = nil
+                }
+            }
             func flush() {
                 while !pending.isEmpty { pending.removeFirst()() }
             }
+        }
+    }
+    enum FactoryReset {
+        static func prepare() throws {
+            events.append("prepare")
+            if anotherCopy {
+                throw NSError(domain: "test", code: 3, userInfo: [NSLocalizedDescriptionKey: "quit the other copy"])
+            }
+        }
+        static func cancelPreparation() throws {
+            events.append("cancel preparation")
+            if cancelFails {
+                throw NSError(domain: "test", code: 4, userInfo: [NSLocalizedDescriptionKey: "config restore failed"])
+            }
+        }
+        static func scheduleAndQuit() throws {
+            events.append(DispatchQueue.current === DispatchQueue.main ? "schedule reset" : "scheduled off main")
+            if schedulingFails {
+                throw NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "schedule failed"])
+            }
+        }
+    }
+    struct SMAppService {
+        enum Status { case notRegistered, notFound, enabled, requiresApproval }
+        static var mainApp = SMAppService()
+        var status: Status = .notRegistered
+        func unregister() throws {
+            events.append("login")
+            if loginUnregisterThrows {
+                throw NSError(domain: "test", code: 2, userInfo: [NSLocalizedDescriptionKey: "login still registered"])
+            }
+        }
+    }
+    enum DefaultsKey { static let launchAtLoginWanted = "launchAtLoginWanted" }
+    struct UserDefaults {
+        static let standard = UserDefaults()
+        func set(_ value: Bool, forKey key: String) {
+            if key == DefaultsKey.launchAtLoginWanted { loginWanted = value }
         }
     }
     enum Sudoers {
@@ -60,7 +114,17 @@ enum SelfUninstallContract {
     }
     struct BrightnessService {
         static let shared = BrightnessService()
+        static var hasDisplaysToRestore: Bool { displayPending }
+        func restoreDisplaysLeftOff() { events.append("restore displays") }
         func resumeInputTaps() { events.append("resume brightness") }
+    }
+    struct MicMuteService {
+        static let shared = MicMuteService()
+        var hasOutstandingClaims: Bool { microphonePending }
+    }
+    enum SystemShortcutTakeover {
+        static func restoreForRemoval() -> Bool { events.append("restore shortcuts"); return shortcutsRestore }
+        static func cancelRemoval() {}
     }
     enum SpacesOrderHold {
         static var restores = true
@@ -97,133 +161,10 @@ enum SelfUninstallContract {
     enum FeatureStrings {
         struct FanStrings { let helperUnavailable = "fan unavailable" }
         static func fanControl(_ language: String) -> FanStrings { FanStrings() }
-    }
-
-    // MARK: Fan helper removal contract
-
-    enum FanControlRemovalError: Error { case operationNotPermitted }
-
-    final class SMAppService {
-        enum Status { case notRegistered, enabled, requiresApproval, notFound }
-        var status: Status = .notFound
-        var unregisterFails = false
-        var unregisterAttempts = 0
-        func unregister() throws {
-            unregisterAttempts += 1
-            if unregisterFails { throw FanControlRemovalError.operationNotPermitted }
-            status = .notRegistered
+        struct ResetStrings {
+            let restoreFailed = "restore devices and shortcuts"
         }
-    }
-
-    enum DefaultsKey {
-        static let fanControlRecoveryNeeded = "fanControlRecoveryNeeded"
-    }
-
-    final class UserDefaults {
-        static let standard = UserDefaults()
-        var values: [String: Bool] = [:]
-        func bool(forKey key: String) -> Bool { values[key] ?? false }
-    }
-
-    enum FanControlIdentifiers {
-        static let helperID = "com.vorssaint.tests.fan-control"
-        static let helperCodeRequirement = "identifier \"com.vorssaint.tests.fan-control\""
-    }
-
-    typealias FanControlXPCProtocol = SelfUninstallFanControlXPCProtocol
-
-    struct NSXPCInterface {
-        init(with protocol: Any.Type) {}
-    }
-
-    final class NSXPCConnection {
-        enum Options { case privileged }
-        static var restoreReply: Data?
-        static var restoreCalls = 0
-        var remoteObjectInterface: NSXPCInterface?
-        init(machServiceName: String, options: Options) {}
-        func setCodeSigningRequirement(_ requirement: String) {}
-        func activate() {}
-        func invalidate() {}
-        func remoteObjectProxyWithErrorHandler(_ handler: @escaping (Error) -> Void) -> Any {
-            Proxy(handler: handler)
-        }
-        private struct Proxy: FanControlXPCProtocol {
-            let handler: (Error) -> Void
-            func restoreAutomatic(withReply reply: @escaping (Data) -> Void) {
-                NSXPCConnection.restoreCalls += 1
-                if let data = NSXPCConnection.restoreReply { reply(data) }
-                else { handler(FanControlRemovalError.operationNotPermitted) }
-            }
-        }
-    }
-
-    typealias FanControlIPC = FanControlResumeContract.FanControlIPC
-
-    static var appService = SMAppService()
-
-    private static func runFanControlRemoval(_ suite: TestSuite) {
-        func reset(status: SMAppService.Status, recoveryNeeded: Bool = false,
-                   unregisterFails: Bool = false, restoreReply: Data? = nil) {
-            let service = SMAppService()
-            service.status = status
-            service.unregisterFails = unregisterFails
-            appService = service
-            UserDefaults.standard.values = recoveryNeeded ? [DefaultsKey.fanControlRecoveryNeeded: true] : [:]
-            NSXPCConnection.restoreCalls = 0
-            NSXPCConnection.restoreReply = restoreReply
-        }
-
-        // Fresh install: macOS reports `.notFound` for an unregistered bundled
-        // daemon and throws `Operation not permitted` if unregister() is called.
-        reset(status: .notFound, unregisterFails: true)
-        suite.expect(!FanControlRemoval.hasRegisteredHelperForRemoval
-                        && FanControlRemoval.restoreAndUnregisterForRemoval()
-                        && appService.unregisterAttempts == 0,
-                     "an unregistered bundled daemon reporting notFound detaches cleanly without calling unregister")
-
-        reset(status: .notFound, recoveryNeeded: true, unregisterFails: true)
-        suite.expect(!FanControlRemoval.restoreAndUnregisterForRemoval() && appService.unregisterAttempts == 0,
-                     "a missing helper with pending fan recovery stops removal without unregistering")
-
-        reset(status: .notRegistered, unregisterFails: true)
-        suite.expect(!FanControlRemoval.hasRegisteredHelperForRemoval
-                        && FanControlRemoval.restoreAndUnregisterForRemoval()
-                        && appService.unregisterAttempts == 0,
-                     "a notRegistered daemon detaches cleanly without calling unregister")
-
-        reset(status: .requiresApproval, recoveryNeeded: false, unregisterFails: false)
-        suite.expect(FanControlRemoval.hasRegisteredHelperForRemoval
-                        && FanControlRemoval.restoreAndUnregisterForRemoval()
-                        && appService.unregisterAttempts == 1 && appService.status == .notRegistered,
-                     "a pending approval registration is unregistered during removal")
-
-        reset(status: .requiresApproval, recoveryNeeded: false, unregisterFails: true)
-        suite.expect(!FanControlRemoval.restoreAndUnregisterForRemoval() && appService.unregisterAttempts == 1,
-                     "a failed unregister on a pending approval registration stops removal")
-
-        reset(status: .requiresApproval, recoveryNeeded: true, unregisterFails: false)
-        suite.expect(!FanControlRemoval.restoreAndUnregisterForRemoval() && appService.unregisterAttempts == 0,
-                     "a pending fan recovery keeps an unapproved helper registered and stops removal")
-
-        let restoredAutomatic = FanControlIPC.encode(FanControlResponse(
-            succeeded: true, snapshot: .empty, error: nil,
-            supportsOwnedRestore: nil, localStopReason: nil, retryableApply: nil))
-        reset(status: .enabled, restoreReply: restoredAutomatic)
-        suite.expect(FanControlRemoval.hasRegisteredHelperForRemoval
-                        && FanControlRemoval.restoreAndUnregisterForRemoval()
-                        && NSXPCConnection.restoreCalls == 1 && appService.unregisterAttempts == 1,
-                     "an enabled helper restores automatic control before unregistering")
-
-        let stillCooling = FanControlIPC.encode(FanControlResponse(
-            succeeded: true,
-            snapshot: FanControlSnapshot(fans: [], isCooling: true, endsAt: nil, stopReason: nil,
-                                         coolingLevel: 50, configuration: nil),
-            error: nil, supportsOwnedRestore: nil, localStopReason: nil, retryableApply: nil))
-        reset(status: .enabled, restoreReply: stillCooling)
-        suite.expect(!FanControlRemoval.restoreAndUnregisterForRemoval()
-                        && NSXPCConnection.restoreCalls == 1 && appService.unregisterAttempts == 0,
-                     "an enabled helper that remains in manual control is never unregistered")
+        static func factoryReset(_ language: String) -> ResetStrings { ResetStrings() }
     }
 
     static func run(_ suite: TestSuite) {
@@ -237,6 +178,15 @@ enum SelfUninstallContract {
             finderResetAllowed = true
             fanHelperWasRegistered = true
             fanRegistrationRestored = true
+            schedulingFails = false
+            cancelFails = false
+            loginUnregisterThrows = false
+            SMAppService.mainApp.status = .notRegistered
+            loginWanted = true
+            anotherCopy = false
+            displayPending = false
+            microphonePending = false
+            shortcutsRestore = true
             SpacesOrderHold.restores = spacesRestore
         }
 
@@ -384,6 +334,212 @@ enum SelfUninstallContract {
                         && events == ["suspend", "finder drain", "spaces", "refresh permissions", "finder resume", "resume features", "resume brightness"],
                      "a failed Space restore stops a full uninstall before sleep, the rule or anything else is touched, found \(events)")
 
-        runFanControlRemoval(suite)
+        for keepPermissions in [false, true] {
+            reset(allowRule: true)
+            failure = nil
+            loginUnregisterThrows = true  // macOS also throws for an already absent item
+            Host.factoryReset(keepPermissions: keepPermissions) { failure = $0 }
+            DispatchQueue.main.flush()
+            let expected = ["prepare", "suspend", "restore shortcuts", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan"]
+                + (keepPermissions ? [] : ["finder reset", "tccutil"]) + ["login", "schedule reset"]
+            suite.expect(failure == nil && !loginWanted && events == expected,
+                         "reset restores system changes, honors the grant choice and schedules on main, found \(events)")
+        }
+
+        for status in [SMAppService.Status.enabled, .requiresApproval] {
+            reset(allowRule: true)
+            failure = nil
+            loginUnregisterThrows = true
+            SMAppService.mainApp.status = status
+            Host.factoryReset(keepPermissions: true) { failure = $0 }
+            DispatchQueue.main.flush()
+            suite.expect(failure == "login still registered" && loginWanted
+                            && events == ["prepare", "suspend", "restore shortcuts", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan", "login", "restore fan registration", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness", "cancel preparation"],
+                         "a registered login item blocks reset, keeps the intent and restores services, found \(events)")
+        }
+
+        reset(allowRule: true)
+        schedulingFails = true
+        failure = nil
+        Host.factoryReset(keepPermissions: true) { failure = $0 }
+        DispatchQueue.main.flush()
+        suite.expect(failure == "schedule failed"
+                        && events == ["prepare", "suspend", "restore shortcuts", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan", "login", "schedule reset", "restore fan registration", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness", "cancel preparation"],
+                     "failure to schedule reset reports its reason and rearms the running app, found \(events)")
+
+        reset(allowRule: true)
+        anotherCopy = true
+        failure = nil
+        Host.factoryReset(keepPermissions: false) { failure = $0 }
+        DispatchQueue.main.flush()
+        suite.expect(failure == "quit the other copy" && events == ["prepare"] && loginWanted,
+                     "a second running copy blocks factory reset before any system changes, found \(events)")
+
+        reset(allowRule: true)
+        suspensionAllowed = false
+        cancelFails = true
+        failure = nil
+        Host.factoryReset(keepPermissions: true) { failure = $0 }
+        DispatchQueue.main.flush()
+        suite.expect(failure == "stopped\nconfig restore failed" && !events.contains("schedule reset"),
+                     "reset reports an unsuccessful configuration rollback alongside the original failure")
+
+        for setPending in [{ microphonePending = true }, { displayPending = true }, { shortcutsRestore = false }] {
+            reset(allowRule: true)
+            setPending()
+            failure = nil
+            Host.factoryReset(keepPermissions: false) { failure = $0 }
+            DispatchQueue.main.flush()
+            suite.expect(failure == "restore devices and shortcuts" && !events.contains("rule")
+                            && !events.contains("schedule reset") && events.contains("cancel preparation")
+                            && (!displayPending || events.contains("restore displays")),
+                         "unresolved microphone, display or system shortcut recovery blocks reset and releases its lock, found \(events)")
+        }
+
+        reset(allowRule: true)
+        loginUnregisterThrows = true
+        SMAppService.mainApp.status = .enabled
+        Host.clearPermissions { cleared = $0 }
+        DispatchQueue.main.flush()
+        suite.expect(cleared == true && !loginWanted && events.contains("rule") && events.contains("tccutil"),
+                     "clearing permissions keeps its best-effort login detach and clears grants, found \(events)")
+
+        reset(allowRule: true)
+        loginUnregisterThrows = true
+        SMAppService.mainApp.status = .enabled
+        failure = nil
+        Host.uninstallCompletely { failure = $0 }
+        DispatchQueue.main.flush()
+        suite.expect(failure == nil && !loginWanted && events.contains("trash"),
+                     "complete uninstall keeps its best-effort login detach, found \(events)")
+
+        FanControlRemovalContract.run(suite)
+    }
+}
+
+enum FanControlRemovalContract {
+    enum FanControlRemovalError: Error { case operationNotPermitted }
+
+    final class SMAppService {
+        enum Status { case notRegistered, enabled, requiresApproval, notFound }
+        var status: Status = .notFound
+        var unregisterFails = false
+        var unregisterAttempts = 0
+        func unregister() throws {
+            unregisterAttempts += 1
+            if unregisterFails { throw FanControlRemovalError.operationNotPermitted }
+            status = .notRegistered
+        }
+    }
+
+    enum DefaultsKey {
+        static let fanControlRecoveryNeeded = "fanControlRecoveryNeeded"
+    }
+
+    final class UserDefaults {
+        static let standard = UserDefaults()
+        var values: [String: Bool] = [:]
+        func bool(forKey key: String) -> Bool { values[key] ?? false }
+    }
+
+    enum FanControlIdentifiers {
+        static let helperID = "com.vorssaint.tests.fan-control"
+        static let helperCodeRequirement = "identifier \"com.vorssaint.tests.fan-control\""
+    }
+
+    typealias FanControlXPCProtocol = SelfUninstallFanControlXPCProtocol
+
+    struct NSXPCInterface {
+        init(with protocol: Any.Type) {}
+    }
+
+    final class NSXPCConnection {
+        enum Options { case privileged }
+        static var restoreReply: Data?
+        static var restoreCalls = 0
+        var remoteObjectInterface: NSXPCInterface?
+        init(machServiceName: String, options: Options) {}
+        func setCodeSigningRequirement(_ requirement: String) {}
+        func activate() {}
+        func invalidate() {}
+        func remoteObjectProxyWithErrorHandler(_ handler: @escaping (Error) -> Void) -> Any {
+            Proxy(handler: handler)
+        }
+        private struct Proxy: FanControlXPCProtocol {
+            let handler: (Error) -> Void
+            func restoreAutomatic(withReply reply: @escaping (Data) -> Void) {
+                NSXPCConnection.restoreCalls += 1
+                if let data = NSXPCConnection.restoreReply { reply(data) }
+                else { handler(FanControlRemovalError.operationNotPermitted) }
+            }
+        }
+    }
+
+    typealias FanControlIPC = FanControlResumeContract.FanControlIPC
+
+    static var appService = SMAppService()
+
+    static func run(_ suite: TestSuite) {
+        func reset(status: SMAppService.Status, recoveryNeeded: Bool = false,
+                   unregisterFails: Bool = false, restoreReply: Data? = nil) {
+            let service = SMAppService()
+            service.status = status
+            service.unregisterFails = unregisterFails
+            appService = service
+            UserDefaults.standard.values = recoveryNeeded ? [DefaultsKey.fanControlRecoveryNeeded: true] : [:]
+            NSXPCConnection.restoreCalls = 0
+            NSXPCConnection.restoreReply = restoreReply
+        }
+
+        // Fresh install: macOS reports `.notFound` for an unregistered bundled
+        // daemon and throws `Operation not permitted` if unregister() is called.
+        reset(status: .notFound, unregisterFails: true)
+        suite.expect(!FanControlRemoval.hasRegisteredHelperForRemoval
+                        && FanControlRemoval.restoreAndUnregisterForRemoval()
+                        && appService.unregisterAttempts == 0,
+                     "an unregistered bundled daemon reporting notFound detaches cleanly without calling unregister")
+
+        reset(status: .notFound, recoveryNeeded: true, unregisterFails: true)
+        suite.expect(!FanControlRemoval.restoreAndUnregisterForRemoval() && appService.unregisterAttempts == 0,
+                     "a missing helper with pending fan recovery stops removal without unregistering")
+
+        reset(status: .notRegistered, unregisterFails: true)
+        suite.expect(!FanControlRemoval.hasRegisteredHelperForRemoval
+                        && FanControlRemoval.restoreAndUnregisterForRemoval()
+                        && appService.unregisterAttempts == 0,
+                     "a notRegistered daemon detaches cleanly without calling unregister")
+
+        reset(status: .requiresApproval, recoveryNeeded: false, unregisterFails: false)
+        suite.expect(FanControlRemoval.hasRegisteredHelperForRemoval
+                        && FanControlRemoval.restoreAndUnregisterForRemoval()
+                        && appService.unregisterAttempts == 1 && appService.status == .notRegistered,
+                     "a pending approval registration is unregistered during removal")
+
+        reset(status: .requiresApproval, recoveryNeeded: false, unregisterFails: true)
+        suite.expect(!FanControlRemoval.restoreAndUnregisterForRemoval() && appService.unregisterAttempts == 1,
+                     "a failed unregister on a pending approval registration stops removal")
+
+        reset(status: .requiresApproval, recoveryNeeded: true, unregisterFails: false)
+        suite.expect(!FanControlRemoval.restoreAndUnregisterForRemoval() && appService.unregisterAttempts == 0,
+                     "a pending fan recovery keeps an unapproved helper registered and stops removal")
+
+        let restoredAutomatic = FanControlIPC.encode(FanControlResponse(
+            succeeded: true, snapshot: .empty, error: nil,
+            supportsOwnedRestore: nil, localStopReason: nil, retryableApply: nil))
+        reset(status: .enabled, restoreReply: restoredAutomatic)
+        suite.expect(FanControlRemoval.hasRegisteredHelperForRemoval
+                        && FanControlRemoval.restoreAndUnregisterForRemoval()
+                        && NSXPCConnection.restoreCalls == 1 && appService.unregisterAttempts == 1,
+                     "an enabled helper restores automatic control before unregistering")
+
+        let stillCooling = FanControlIPC.encode(FanControlResponse(
+            succeeded: true,
+            snapshot: FanControlSnapshot(fans: [], isCooling: true, endsAt: nil, stopReason: nil,
+                                         coolingLevel: 50, configuration: nil),
+            error: nil, supportsOwnedRestore: nil, localStopReason: nil, retryableApply: nil))
+        reset(status: .enabled, restoreReply: stillCooling)
+        suite.expect(!FanControlRemoval.restoreAndUnregisterForRemoval()
+                        && NSXPCConnection.restoreCalls == 1 && appService.unregisterAttempts == 0,
+                     "an enabled helper that remains in manual control is never unregistered")
     }
 }

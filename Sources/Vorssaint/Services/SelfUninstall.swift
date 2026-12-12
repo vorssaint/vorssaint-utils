@@ -4,16 +4,19 @@
 import AppKit
 import ServiceManagement
 
-/// Clears the app's own footprint on the system, for a clean uninstall.
+/// Restores app-managed system state for permission clearing, reset and uninstall.
 ///
 /// Security note: every operation here is scoped to THIS app and nothing else.
 /// The bundle id is a constant identifier (never user input), so the `tccutil`
 /// call cannot be steered elsewhere; the login item and sudoers rule are the
 /// app's own; the preference and saved-state paths are built from the app's own
-/// bundle id; and the only thing deleted is the app's own bundle, which is moved
-/// to the Trash (reversible). Nothing leaves the machine.
+/// bundle id. Complete uninstall moves the app's own bundle to the Trash.
 enum SelfUninstall {
     private static var bundleID: String { Bundle.main.bundleIdentifier ?? "com.vorssaint.utils" }
+    private enum Removal: Equatable {
+        case uninstall
+        case factoryReset(keepPermissions: Bool)
+    }
 
     /// Resets every TCC permission the app holds, drops the login item and the
     /// optional closed-lid sudoers rule, and leaves the app in place. Calls back
@@ -36,8 +39,8 @@ enum SelfUninstall {
         // `suspendInputInterceptors`.
         DispatchQueue.main.async {
             // Mouse acceleration keeps its recovery journal and guard here.
-            // Only a full uninstall deletes that journal, so only it must wait
-            // for a disconnected device to be restored.
+            // Only actions that erase app data must wait for a disconnected
+            // device to be restored.
             _ = suspendInputInterceptors()
             DispatchQueue.global(qos: .userInitiated).async {
                 FinderNewFileService.waitForPendingIO()
@@ -77,6 +80,41 @@ enum SelfUninstall {
     /// bundle to the Trash and quits. Used by "Uninstall Vorssaint completely".
     /// A failure passes the message explaining what stopped it.
     static func uninstallCompletely(onFailure: @escaping (String) -> Void) {
+        prepareForRemoval(.uninstall, onFailure: onFailure) {
+            DispatchQueue.global(qos: .userInitiated).async {
+                removePreferences()
+                DispatchQueue.main.async { trashOwnBundleAndQuit() }
+            }
+        }
+    }
+
+    /// Resets the installed copy after all recoverable system state is safe
+    /// to discard. Keeping permissions preserves this app's macOS grants.
+    static func factoryReset(keepPermissions: Bool, onFailure: @escaping (String) -> Void) {
+        do {
+            try FactoryReset.prepare()
+        } catch {
+            onFailure(error.localizedDescription)
+            return
+        }
+        prepareForRemoval(.factoryReset(keepPermissions: keepPermissions), onFailure: { message in
+            SystemShortcutTakeover.cancelRemoval()
+            do {
+                try FactoryReset.cancelPreparation()
+                onFailure(message)
+            } catch {
+                onFailure("\(message)\n\(error.localizedDescription)")
+            }
+        }) {
+            try FactoryReset.scheduleAndQuit()
+        }
+    }
+
+    /// The completion runs on main once system changes are restored. A failed
+    /// handoff leaves this process running, so its services must be rearmed.
+    private static func prepareForRemoval(_ removal: Removal,
+                                          onFailure: @escaping (String) -> Void,
+                                          finish: @escaping () throws -> Void) {
         // A failed reset may have changed some grants. Recheck them before
         // rearming services in the app that remains installed.
         func stop(_ body: String, sleepRestored: Bool = false) {
@@ -93,6 +131,14 @@ enum SelfUninstall {
             guard suspendInputInterceptors() else {
                 stop(L10n.shared.s.advancedUninstallFailedBody)
                 return
+            }
+            if removal != .uninstall {
+                if BrightnessService.hasDisplaysToRestore { BrightnessService.shared.restoreDisplaysLeftOff() }
+                guard !MicMuteService.shared.hasOutstandingClaims, !BrightnessService.hasDisplaysToRestore,
+                      SystemShortcutTakeover.restoreForRemoval() else {
+                    stop(FeatureStrings.factoryReset(L10n.shared.language).restoreFailed)
+                    return
+                }
             }
             DispatchQueue.global(qos: .userInitiated).async {
                 FinderNewFileService.waitForPendingIO()
@@ -116,26 +162,40 @@ enum SelfUninstall {
                         stop(L10n.shared.s.advancedUninstallFailedBody, sleepRestored: true)
                         return
                     }
-                    let finderReset = FinderNewFileService.clearExtensionPermission()
-                    let tccReset = resetTCC()
-                    guard finderReset && tccReset else {
-                        // The app stays installed, so restore a helper that was
-                        // registered before the attempted uninstall.
-                        let fanReady = !fanHelperWasRegistered
-                            || FanControlService.restoreRegistrationAfterFailedRemoval()
-                        if fanReady {
-                            stop(L10n.shared.s.advancedClearFailed, sleepRestored: true)
-                        } else {
-                            let warning = FeatureStrings.fanControl(L10n.shared.language).helperUnavailable
-                            stop("\(L10n.shared.s.advancedClearFailed)\n\(warning)", sleepRestored: true)
+                    func stopAfterFanRemoval(_ message: String) {
+                        DispatchQueue.global(qos: .userInitiated).async {
+                            let fanReady = !fanHelperWasRegistered
+                                || FanControlService.restoreRegistrationAfterFailedRemoval()
+                            if fanReady {
+                                stop(message, sleepRestored: true)
+                            } else {
+                                let warning = FeatureStrings.fanControl(L10n.shared.language).helperUnavailable
+                                stop("\(message)\n\(warning)", sleepRestored: true)
+                            }
                         }
-                        return
                     }
-                    // Do not clear the launch choice while a failed reset
-                    // could still leave this app installed.
-                    detachLoginItem()
-                    removePreferences()
-                    DispatchQueue.main.async { trashOwnBundleAndQuit() }
+                    if removal != .factoryReset(keepPermissions: true) {
+                        let finderReset = FinderNewFileService.clearExtensionPermission()
+                        let tccReset = resetTCC()
+                        guard finderReset && tccReset else {
+                            stopAfterFanRemoval(L10n.shared.s.advancedClearFailed)
+                            return
+                        }
+                    }
+                    if removal == .uninstall {
+                        detachLoginItem()
+                    } else {
+                        do {
+                            try LaunchAtLogin.unregisterForRemoval()
+                        } catch {
+                            stopAfterFanRemoval(error.localizedDescription)
+                            return
+                        }
+                    }
+                    DispatchQueue.main.async {
+                        do { try finish() }
+                        catch { stopAfterFanRemoval(error.localizedDescription) }
+                    }
                 }
             }
         }
@@ -158,8 +218,7 @@ enum SelfUninstall {
         ScrollInverter.shared.suspend()
         FocusFollowsMouseService.shared.stop()
         SmoothScrollService.shared.suspend()
-        // Its machine-local recovery journal is deleted by a full uninstall,
-        // so the uninstall cannot continue until every HID value is restored.
+        // Before erasing the recovery journal, restore every HID value.
         let mouseAccelerationRestored = MouseAccelerationService.shared.stop()
         MouseNavigationService.shared.suspend()
         MouseButtonShortcutService.shared.suspend()
@@ -212,9 +271,6 @@ enum SelfUninstall {
     }
 
     private static func detachLoginItem() {
-        // Unregister the login item (scoped to our bundle id). The stored
-        // intent goes with it, or the startup repair would quietly register
-        // the item again after the user asked for a clean detach.
         UserDefaults.standard.set(false, forKey: DefaultsKey.launchAtLoginWanted)
         try? SMAppService.mainApp.unregister()
     }
@@ -271,6 +327,7 @@ enum SelfUninstall {
         UserDefaults.standard.removePersistentDomain(forName: id)
         FinderNewFileExchange.removeSnapshot()
         let home = NSHomeDirectory()
+        try? FileManager.default.removeItem(atPath: "\(home)/Library/.\(id).session-lock")
         try? FileManager.default.removeItem(atPath: "\(home)/Library/Preferences/\(id).plist")
         try? FileManager.default.removeItem(atPath: "\(home)/Library/Saved Application State/\(id).savedState")
         // Clipboard images and any other app-owned data live here.

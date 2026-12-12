@@ -422,6 +422,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             Self.menuBarLog.log("reopen ignored from \(ReopenRequestSupport.logName(requester), privacy: .public)")
             return false
         }
+        if presentFirstRunOnboardingIfNeeded() { return false }
         if let window = supportIntroWindow ?? whatsNewWindow {
             sender.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
@@ -551,6 +552,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     private func toggleMainPopover() {
+        if presentFirstRunOnboardingIfNeeded() { return }
         if NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback {
             NotchService.shared.openAppPanel(toggle: true); return
         }
@@ -1997,6 +1999,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     // MARK: - Windows
 
     func openSettingsWindow() {
+        if presentFirstRunOnboardingIfNeeded() { return }
         // Intentionally does NOT close the panel: the panel uses applicationDefined
         // dismissal, so it stays open beside Settings for a live preview.
         // Capture the destination before activation changes the key window.
@@ -2339,6 +2342,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         FeatureRuntime.shared.relaunchApp()
     }
 
+    /// Reopens and menu-bar actions can arrive before the deferred startup
+    /// window appears, or after another app took focus for a permission prompt.
+    private func presentFirstRunOnboardingIfNeeded() -> Bool {
+        guard !isTerminating, !UserDefaults.standard.bool(forKey: DefaultsKey.hasOnboarded),
+              onboardingWindow != nil || !startupOfPreviousRunDidNotFinish else { return false }
+        showOnboarding()
+        return true
+    }
+
     func showOnboarding(mode: OnboardingMode = .full) {
         closePopover()
         if let window = onboardingWindow {
@@ -2366,6 +2378,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         window.delegate = self
         centerIntroWindow(window)
         onboardingWindow = window
+        WindowActivationPolicy.retain()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         DispatchQueue.main.async { [weak self, weak window] in
@@ -2914,6 +2927,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         if window === onboardingWindow {
             onboardingWindow = nil
+            WindowActivationPolicy.release()
             // First run has no close action; it reaches here after completion.
             // A system relaunch while granting access must not mark the flow
             // complete, so it resumes at the same step.
