@@ -165,5 +165,51 @@ enum TransientPasteTests {
                      "a copy during forwarding cancels before callbacks or synthetic keys")
         suite.expect(pasteboard.string(forType: .string) == "new media copy",
                      "cancelled forwarding preserves the newer clipboard")
+
+        // Focus target changing while waiting for modifiers or pasteboard cancels
+        // the final shortcut and restores the user's original clipboard.
+        reset()
+        before = 0; posted = 0; failed = 0
+        var targetStillActive = true
+        suite.expect(host.paste("dictated",
+                                shouldPostShortcut: { targetStillActive },
+                                willPostShortcut: { before += 1 },
+                                didPostShortcut: { posted += 1 },
+                                didFail: { failed += 1 }),
+                     "target-gated paste is admitted while target is active")
+        pump { pasteboard.string(forType: .string) == "dictated" }
+        targetStillActive = false
+        CGEventSource.held = []
+        pump { posted + failed == 1 }
+        suite.expect(CGEvent.inserted.isEmpty && CGEvent.keyUps == 0
+                     && before == 0 && posted == 0 && failed == 1,
+                     "losing focus during modifier wait cancels synthetic paste keys and reports failure")
+        pump { pasteboard.string(forType: .string) == "original" }
+        suite.expect(pasteboard.string(forType: .string) == "original"
+                     && pasteboard.data(forType: .rtf) == rich,
+                     "target-cancelled paste restores the user's original clipboard")
+
+        // Target changing after modifiers release and during the final pasteboard
+        // check still cancels right before posting Command-V.
+        reset()
+        CGEventSource.held = []
+        before = 0; posted = 0; failed = 0
+        let completionsBeforeCheck = GeneralPasteboardAccess.shared.completions
+        suite.expect(host.paste("dictated late",
+                                shouldPostShortcut: {
+                                    GeneralPasteboardAccess.shared.completions == completionsBeforeCheck
+                                },
+                                willPostShortcut: { before += 1 },
+                                didPostShortcut: { posted += 1 },
+                                didFail: { failed += 1 }),
+                     "target-gated paste rechecks the target right before posting the shortcut")
+        pump { posted + failed == 1 }
+        suite.expect(GeneralPasteboardAccess.shared.completions > completionsBeforeCheck
+                     && CGEvent.inserted.isEmpty && CGEvent.keyUps == 0
+                     && before == 0 && posted == 0 && failed == 1,
+                     "losing focus after the pasteboard wait still aborts before posting Command-V")
+        pump { pasteboard.string(forType: .string) == "original" }
+        suite.expect(pasteboard.string(forType: .string) == "original",
+                     "late target cancellation restores the original clipboard")
     }
 }
