@@ -9,7 +9,8 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 - Clicking a reading in the combined menu bar item opens the panel again, so the panel stays within reach when the app icon is hidden. To open a reading's details instead, turn on “Click a metric to open its details” in Monitor settings. Thanks to @Memphizzz, @Valexander7 and @meng-zui.
 - Volume mixer uses less CPU while an app with an adjusted volume plays. Thanks to @yunusornek.
-- Saving a screen recording as a video takes a little over half the time it did.
+- Saving a screen recording as a video with the Balanced or Small file quality takes a little over half the time it did.
+- The quality menu shown when saving a screen recording says what each choice trades. The new Fast choice saves a 60 fps recording at 30 fps in half the time of Balanced, and High gives the best picture and takes the longest.
 
 ### Fixed
 - With “Hide content in full screen” on, Dynamic Island no longer hides in the middle of a file drag, so the place to drop the file stays put. App Switcher also keeps Command-Tab while you drag. Thanks to @Valexander7 and @yusrmuttaqien.
