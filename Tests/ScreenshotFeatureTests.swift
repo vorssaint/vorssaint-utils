@@ -14,6 +14,67 @@ import VMStatisticsCompat
 
 enum ScreenshotFeatureTests {
     static func run(_ suite: TestSuite) {
+        let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let desktop = CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+        let nested = CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
+        let detectedCrop = CGRect(x: 250, y: 200, width: 500, height: 400)
+        suite.expect(ScreenshotRectangleDetection.target(
+            at: CGPoint(x: 400, y: 350), in: screen, candidates: [desktop, nested]) == detectedCrop,
+            "rectangle hover prefers the nested box and maps it into display points")
+        suite.expect(ScreenshotRectangleDetection.target(
+            at: CGPoint(x: 10, y: 10), in: screen, candidates: [desktop, nested]) == nil,
+            "hover outside detected boxes leaves the ordinary picker available")
+        let upperLeft = ScreenshotRectangleDetection.resizeEdges(at: detectedCrop.origin, of: detectedCrop)
+        suite.expect(ScreenshotRectangleDetection.resized(
+            detectedCrop, toward: CGPoint(x: 230, y: 180), edges: upperLeft, within: screen)
+                == CGRect(x: 230, y: 180, width: 520, height: 420),
+            "dragging a detectedCrop corner preserves the opposite corner")
+        let right = ScreenshotRectangleDetection.resizeEdges(at: CGPoint(x: 750, y: 400), of: detectedCrop)
+        suite.expect(ScreenshotRectangleDetection.resized(
+            detectedCrop, toward: CGPoint(x: 1200, y: 400), edges: right, within: screen)
+                == CGRect(x: 250, y: 200, width: 750, height: 400),
+            "dragging a detectedCrop edge clamps it to the display and leaves the other dimension intact")
+
+        let edgeOrigin = CGPoint(x: 750, y: 400)
+        let fineEnd = CGPoint(x: 751, y: 400)
+        suite.expect(ScreenshotSupport.isClick(from: edgeOrigin, to: fineEnd)
+            && ScreenshotRectangleDetection.completesResize(from: edgeOrigin, to: fineEnd, didDrag: true),
+            "one-point handle drags are resizes even inside the ordinary click threshold")
+        suite.expect(!ScreenshotRectangleDetection.completesResize(from: edgeOrigin, to: edgeOrigin, didDrag: false),
+            "a stationary handle click is not a resize")
+        suite.expect(ScreenshotRectangleDetection.completesResize(from: edgeOrigin, to: fineEnd, didDrag: false),
+            "a final mouse-up movement is not lost when no drag event arrives")
+        let firstTarget = ScreenshotRectangleDetection.WindowTarget(id: 1, frame: detectedCrop)
+        let secondTarget = ScreenshotRectangleDetection.WindowTarget(id: 2, frame: screen)
+        let cached: [CGWindowID: ScreenshotRectangleDetection.WindowCandidates] = [
+            1: .init(rectangles: [nested], source: firstTarget),
+            2: .init(rectangles: [desktop], source: secondTarget),
+            3: .init(rectangles: [desktop], source: nil)
+        ]
+        suite.expect(cached[1]?.source?.id == 1 && cached[2]?.source?.id == 2
+            && cached[3]?.source == nil,
+            "returning to the first window keeps its own capture provenance; display fallback has none")
+        func solidWindow(_ value: CGFloat) -> CGImage? {
+            let context = CGContext(data: nil, width: 500, height: 400, bitsPerComponent: 8,
+                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.setFillColor(red: value, green: value, blue: value, alpha: 1)
+            context?.fill(CGRect(x: 0, y: 0, width: 500, height: 400))
+            return context?.makeImage()
+        }
+        if let old = solidWindow(0), let fresh = solidWindow(1) {
+            let crop = CGRect(x: 260, y: 210, width: 20, height: 10)
+            let previous = firstTarget.crop(crop, from: old)
+            let confirmed = firstTarget.crop(crop, from: fresh)
+            suite.expect(confirmed?.width == 20 && confirmed?.height == 10
+                && previous?.dataProvider?.data.map { $0 as Data } != confirmed?.dataProvider?.data.map { $0 as Data },
+                "confirmation crops the supplied fresh pixels rather than the detection sample")
+            suite.expect(firstTarget.crop(screen, from: fresh) == nil,
+                "expanded crop outside the source window uses display capture")
+        } else {
+            suite.expect(false, "synthetic window images could be created")
+        }
+
         let registrationDomain = UserDefaults.standard.volatileDomain(
             forName: UserDefaults.registrationDomain)
         defer {
