@@ -641,7 +641,7 @@ struct AgentLogRoot: Equatable {
         } : []
         return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
-         (.cursor, ".cursor/projects")].compactMap { provider, path in
+         (.cursor, ".cursor/projects"), (.kimi, ".kimi-code/sessions")].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
         }
@@ -676,7 +676,19 @@ struct AgentLogRoot: Equatable {
                   parts[1] == "agent-transcripts", !parts[2].isEmpty, !parts[2].hasPrefix(".") else { return false }
             return parts.count == 3 || parts[3] == parts[2] + ".jsonl"
         }
+        // Only the main agent's wire tracks a turn: a session's other agents
+        // are its subagents, and their work belongs to the main one's turn.
+        if provider == .kimi {
+            return parts.count == 5 && isKimiWorkspace(parts[0]) && parts[1].hasPrefix("session_")
+                && parts[2] == "agents" && parts[3] == "main" && parts[4] == "wire.jsonl"
+        }
         return true
+    }
+
+    /// Kimi Code names a workspace it derives from a folder `wd_`, and one
+    /// the person manages `wm_`.
+    func isKimiWorkspace(_ name: some StringProtocol) -> Bool {
+        name.hasPrefix("wd_") || name.hasPrefix("wm_")
     }
 }
 
@@ -812,6 +824,7 @@ final class AgentLogCursor {
         let parent = provider == .claude ? AgentLogCursor.parent(of: path) : nil
         self.parent = parent
         if provider == .cursor { CursorReader.adopt(path: path, into: &state) }
+        if provider == .kimi { KimiReader.adopt(path: path, into: &state) }
     }
 
     /// The log whose turn a Codex subagent's responses count toward. It can
@@ -885,6 +898,7 @@ final class AgentLogCursor {
         cursorPrefix = CursorTranscriptPrefix()
         cachedCoverage = nil
         if provider == .cursor { CursorReader.adopt(path: path, into: &state) }
+        if provider == .kimi { KimiReader.adopt(path: path, into: &state) }
         fingerprinted = nil
         codexParentSearch = -1
     }
@@ -1165,6 +1179,20 @@ enum AgentLogReader {
                 let sessions = (try? FileManager.default.contentsOfDirectory(
                     at: root.url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
                 for session in sessions { include(session.appending(path: "events.jsonl"), from: root) }
+                continue
+            }
+            // A Kimi session keeps its subagents and artifacts beside the one
+            // wire that is read, so neither tree is walked.
+            if root.provider == .kimi {
+                func entries(_ url: URL) -> [URL] {
+                    (try? FileManager.default.contentsOfDirectory(
+                        at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+                }
+                for workspace in entries(root.url) where root.isKimiWorkspace(workspace.lastPathComponent) {
+                    for session in entries(workspace) {
+                        include(session.appending(path: "agents/main/wire.jsonl"), from: root)
+                    }
+                }
                 continue
             }
             guard let enumerator = FileManager.default.enumerator(at: root.url, includingPropertiesForKeys: keys,

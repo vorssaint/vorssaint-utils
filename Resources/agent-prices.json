@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-11-24",
+  "updated": "2026-11-29",
   "sources": [
     "https://platform.claude.com/docs/en/about-claude/pricing",
     "https://platform.claude.com/docs/en/models/overview",
@@ -114,9 +114,13 @@
     "https://developers.openai.com/api/docs/models/o3-mini",
     "https://developers.openai.com/api/docs/models/o3-pro",
     "https://developers.openai.com/api/docs/models/o4-mini-deep-research",
-    "https://developers.openai.com/api/docs/models/o4-mini"
+    "https://developers.openai.com/api/docs/models/o4-mini",
+    "https://platform.kimi.ai/docs/pricing/chat",
+    "https://platform.kimi.ai/docs/guide/context-caching",
+    "https://www.kimi.com/code/docs/en/kimi-code/models.html"
   ],
   "notes": [
+    "Kimi Code maps kimi-for-coding to K2.8 Preview, which has no published API rate, so it is left unpriced; kimi-for-coding-highspeed is K2.7 Code Highspeed. k3-256k is K3 with a smaller context window and uses its rates. Kimi ids match exactly. K3 series cache writes are billed by retention time (5 minutes or 1 hour), which Kimi Code logs do not record, so a request with cache writes stays unpriced. Review the mapping when it changes.",
     "The API promotion for gpt-5.6-sol and its gpt-5.6 and gpt-daybreak-blue-latest aliases ends on 2026-11-30. Review those rates and the Bedrock IDs for the same models after that date.",
     "Global Standard rates for gpt-6-astra-law and gpt-6-rosalind are promotional through at least 2026-12-31. Review both after that date. OpenAI lists no cache write rate for gpt-6-astra-law. Regional processing costs 10% above global rates for both models. Standalone FedRAMP endpoints charge 10% above global rates for gpt-6-rosalind.",
     "The gpt-6.2-astra-law Standard rates are promotional through at least 2026-12-31. Review after that date. OpenAI lists no Fast or Ultrafast API rate for this configuration.",
@@ -145,7 +149,7 @@
     "Copilot Business costs 19 USD/seat/month and contributes 1900 credits to a shared pool; Enterprise costs 39 and contributes 3900. Copilot access has no included allowance: it has no additional seat charge for licensed GitHub Enterprise Cloud users or costs 10 USD/seat/month for Copilot Standalone. Additional usage is billed at the published token rates after allowances are exhausted, subject to budgets. These plans and credit pools are not supported by the app's plan objects.",
     "Copilot prices gpt-5.6-luna long context above 200K input tokens, versus 272K in the direct OpenAI API. The app uses the direct API threshold. Copilot's paid-plan auto-selection discount is 10% in Chat and cloud agent; Fusion has a 30% discount through 2026-11-30. Review after that date. The app does not apply these discounts, credits or GitHub Actions charges for code review.",
     "Existing annual Copilot Pro/Pro+ subscriptions may retain legacy request-based billing: 300/1500 premium requests monthly, 0.04 USD per additional request, and model-specific request multipliers. Those multipliers are not API fast-mode prices and must not be stored as fastMultiplier.",
-    "Models from other manufacturers, including Gemini, Grok, MAI-Code, Jev, Kimi, GLM, DeepSeek, Qwen, MiniMax, MiMo, Muse, Mistral, LongCat, Step, Hy and Nemotron, have no direct Anthropic/OpenAI price. OpenCode lists Gemini 4 Carbon and Argon at 50% off through 2026-11-30 and Gemini 3.6/3.7/3.8 Flash at 50% off through 2026-12-31. Copilot lists Gemini 4 Carbon and Argon promotions until 2026-12-01 and Gemini 3.8 Flash through 2026-12-31."
+    "Models from other manufacturers, including Gemini, Grok, MAI-Code, Jev, GLM, DeepSeek, Qwen, MiniMax, MiMo, Muse, Mistral, LongCat, Step, Hy and Nemotron, have no direct Anthropic/OpenAI price. OpenCode lists Gemini 4 Carbon and Argon at 50% off through 2026-11-30 and Gemini 3.6/3.7/3.8 Flash at 50% off through 2026-12-31. Copilot lists Gemini 4 Carbon and Argon promotions until 2026-12-01 and Gemini 3.8 Flash through 2026-12-31."
   ],
   "claude": {
     "webSearch": 0.01,
@@ -396,7 +400,17 @@
       { "id": "us.openai.gpt-6.1-terra", "input": 1, "output": 5, "cacheRead": 0.05, "cacheWrite": 1.25,
         "longContext": { "above": 272000, "inputMultiplier": 2, "outputMultiplier": 1.5 } },
       { "id": "us.openai.gpt-daybreak-blue-5.6-sol", "input": 4, "output": 20, "cacheRead": 0.4, "cacheWrite": 5,
-        "longContext": { "above": 272000, "inputMultiplier": 2, "outputMultiplier": 1.5 } }
+        "longContext": { "above": 272000, "inputMultiplier": 2, "outputMultiplier": 1.5 } },
+      { "id": "kimi-k3", "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3, "cacheWriteLong": 6 },
+      { "id": "k3", "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3, "cacheWriteLong": 6 },
+      { "id": "k3-256k", "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3, "cacheWriteLong": 6 },
+      { "id": "kimi-k3.1-pro", "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2, "cacheWriteLong": 4 },
+      { "id": "k3.1-pro", "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2, "cacheWriteLong": 4 },
+      { "id": "kimi-k3.1-pro-highspeed", "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 4, "cacheWriteLong": 8 },
+      { "id": "k3.1-pro-highspeed", "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 4, "cacheWriteLong": 8 },
+      { "id": "kimi-k2.7-code", "input": 0.95, "output": 4, "cacheRead": 0.19 },
+      { "id": "kimi-k2.7-code-highspeed", "input": 1.9, "output": 8, "cacheRead": 0.38 },
+      { "id": "kimi-for-coding-highspeed", "input": 1.9, "output": 8, "cacheRead": 0.38 }
     ],
     "plans": [
       { "match": "free", "name": "Free", "monthly": 0 },
