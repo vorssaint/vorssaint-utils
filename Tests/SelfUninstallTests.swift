@@ -35,10 +35,17 @@ enum SelfUninstallContract {
     enum Sudoers {
         static var ruleFilesPresent: Bool { true }
         static func isConfigured() -> Bool { true }
-        static func remove(completion: @escaping (Bool) -> Void) {
+        static func remove(alsoRemoving extraPaths: [String] = [],
+                           completion: @escaping (Bool) -> Void) {
             events.append("rule")
+            removedExtraRulePaths = extraPaths
             DispatchQueue.main.async { completion(ruleRemovalAllowed) }
         }
+    }
+    static var removedExtraRulePaths: [String] = []
+    enum LowPowerSudoers {
+        static let rulePath = "/etc/sudoers.d/vorssaint-lowpower"
+        static var ruleFilePresent: Bool { false }
     }
     enum Shell {
         static func run(_ path: String, _ args: [String]) -> (status: Int32, output: String) {
@@ -238,6 +245,7 @@ enum SelfUninstallContract {
             fanHelperWasRegistered = true
             fanRegistrationRestored = true
             SpacesOrderHold.restores = spacesRestore
+            removedExtraRulePaths = []
         }
 
         reset(allowRule: true)
@@ -248,6 +256,8 @@ enum SelfUninstallContract {
         suite.expect(cleared == true
                         && events == ["suspend", "finder drain", "finder reset", "sleep", "fan", "login", "rule", "tccutil", "refresh permissions", "restore keep awake", "finder resume", "resume brightness"],
                      "a mouse journal kept for a disconnected device does not block clearing permissions, found \(events)")
+        suite.expect(removedExtraRulePaths == [LowPowerSudoers.rulePath],
+                     "removing the closed-lid rule takes the Low Power Mode rule along under the same prompt")
 
         reset(allowRule: true)
         sleepRestoreAllowed = false

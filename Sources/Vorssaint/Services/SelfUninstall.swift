@@ -250,8 +250,13 @@ enum SelfUninstall {
     }
 
     private static func removeSudoersRuleIfPresent(then: @escaping (Bool) -> Void) {
-        guard Sudoers.ruleFilesPresent || Sudoers.isConfigured() else { then(true); return }
-        Sudoers.remove(completion: then)            // shows the admin password prompt
+        // The Low Power Mode rule goes with it, under the same single prompt.
+        guard Sudoers.ruleFilesPresent || LowPowerSudoers.ruleFilePresent || Sudoers.isConfigured() else {
+            then(true)
+            return
+        }
+        Sudoers.remove(alsoRemoving: [LowPowerSudoers.rulePath],
+                       completion: then)            // shows the admin password prompt
     }
 
     /// `tccutil reset All <bundle id>` clears Accessibility, Screen Recording,

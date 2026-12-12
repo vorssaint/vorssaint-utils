@@ -69,9 +69,11 @@ struct QuickTogglesList: View {
     @ObservedObject private var toggles = QuickTogglesService.shared
     @ObservedObject private var micMute = MicMuteService.shared
     @ObservedObject private var brightness = BrightnessService.shared
+    @ObservedObject private var lowPower = LowPowerModeService.shared
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(DefaultsKey.panelToggleDarkMode) private var showDarkMode = true
     @AppStorage(DefaultsKey.panelToggleKeyboardLight) private var showKeyboardLight = true
+    @AppStorage(DefaultsKey.panelToggleLowPowerMode) private var showLowPowerMode = true
     @AppStorage(DefaultsKey.panelToggleMicMute) private var showMicMute = true
     @AppStorage(DefaultsKey.panelToggleEmptyTrash) private var showEmptyTrash = true
     @AppStorage(DefaultsKey.panelToggleQuitAllApps) private var showQuitAllApps = true
@@ -110,7 +112,7 @@ struct QuickTogglesList: View {
         PanelLayout.resetItemOrder(key: DefaultsKey.panelToggleOrder)
         let defaults = UserDefaults.standard
         for key in [DefaultsKey.panelToggleDarkMode, DefaultsKey.panelToggleKeyboardLight,
-                    DefaultsKey.panelToggleMicMute,
+                    DefaultsKey.panelToggleLowPowerMode, DefaultsKey.panelToggleMicMute,
                     DefaultsKey.panelToggleEmptyTrash, DefaultsKey.panelToggleQuitAllApps,
                     DefaultsKey.panelToggleEjectDisks, DefaultsKey.panelToggleHiddenFiles,
                     DefaultsKey.panelToggleDesktopIcons, DefaultsKey.panelToggleLockScreen,
@@ -150,6 +152,7 @@ struct QuickTogglesList: View {
         switch item {
         case .darkMode: return $showDarkMode
         case .keyboardLight: return $showKeyboardLight
+        case .lowPowerMode: return $showLowPowerMode
         case .micMute: return $showMicMute
         case .emptyTrash: return $showEmptyTrash
         case .quitAllApps: return $showQuitAllApps
@@ -187,6 +190,18 @@ struct QuickTogglesList: View {
                            isOn: Binding(
                                get: { brightness.keyboardLightEnabled ?? false },
                                set: { brightness.setKeyboardLightEnabled($0) }
+                           ),
+                           isEditing: editing,
+                           showsDragHandle: true,
+                           visibility: visibilityBinding(item))
+        case .lowPowerMode:
+            let lowPowerStrings = FeatureStrings.lowPowerMode(l10n.language)
+            PanelToggleRow(title: lowPowerStrings.pageTitle,
+                           caption: lowPowerStrings.toggleCaption,
+                           systemImage: lowPower.isEnabled ? "leaf.fill" : "leaf",
+                           isOn: Binding(
+                               get: { lowPower.isEnabled },
+                               set: { LowPowerModeService.shared.setEnabled($0) }
                            ),
                            isEditing: editing,
                            showsDragHandle: true,

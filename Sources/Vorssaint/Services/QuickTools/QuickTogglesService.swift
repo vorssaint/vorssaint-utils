@@ -9,7 +9,7 @@ enum QuickToggleAction: String, PanelOrderItem, Identifiable {
     // Case order is the default panel order: the appearance switch leads
     // because it is the tab's headline action (issue request). Quit all sits
     // next to Empty the Trash (issue #855).
-    case darkMode, keyboardLight, micMute, emptyTrash, quitAllApps, ejectDisks, hiddenFiles,
+    case darkMode, keyboardLight, lowPowerMode, micMute, emptyTrash, quitAllApps, ejectDisks, hiddenFiles,
          desktopIcons, lockScreen, displayOff, screenSaver
 
     var id: String { rawValue }
@@ -17,6 +17,7 @@ enum QuickToggleAction: String, PanelOrderItem, Identifiable {
     var feature: AppFeature {
         switch self {
         case .micMute: return .micMute
+        case .lowPowerMode: return .lowPowerMode
         case .quitAllApps: return .quitApps
         default: return .quickToggles
         }

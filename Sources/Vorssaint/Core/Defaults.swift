@@ -288,6 +288,10 @@ enum DefaultsKey {
     // Set only while Vorssaint owes a Bluetooth restore, so a Mac shut down
     // while asleep still gets it back on the next launch.
     static let bluetoothSleepRestorePending = "bluetoothSleepRestorePending"
+    static let lowPowerModeAutoEnable = "lowPowerModeAutoEnable"      // switch Low Power Mode back on when the power source changes
+    static let lowPowerModeAutoEnableTrigger = "lowPowerModeAutoEnableTrigger" // unplug | plugIn | both
+    static let lowPowerModeShortcutEnabled = "lowPowerModeShortcutEnabled"
+    static let lowPowerModeShortcut = "lowPowerModeShortcut"
     static let musicBlockEnabled = "musicBlockEnabled"
     static let musicBlockReplacementPath = "musicBlockReplacementPath"  // app bundle path ("" = none)
     static let musicBlockPlayReplacement = "musicBlockPlayReplacement" // play after Play/Pause opens the replacement
@@ -406,6 +410,7 @@ enum DefaultsKey {
     // Quick toggles tab: per-action visibility (the order lives in panelToggleOrder).
     static let panelToggleDarkMode = "panelToggleDarkMode"
     static let panelToggleKeyboardLight = "panelToggleKeyboardLight"
+    static let panelToggleLowPowerMode = "panelToggleLowPowerMode"
     // Keep the existing storage key so moving the row preserves its visibility choice.
     static let panelToggleMicMute = "panelUtilityMicMute"
     static let panelToggleEmptyTrash = "panelToggleEmptyTrash"
@@ -1471,6 +1476,10 @@ enum Defaults {
         DefaultsKey.bluetoothSleepEnabled: false,
         DefaultsKey.bluetoothSleepRestoreOnWake: true,
         DefaultsKey.bluetoothSleepRestorePending: false,
+        DefaultsKey.lowPowerModeAutoEnable: false,
+        DefaultsKey.lowPowerModeAutoEnableTrigger: LowPowerModeSupport.Trigger.both.rawValue,
+        DefaultsKey.lowPowerModeShortcutEnabled: false,
+        DefaultsKey.lowPowerModeShortcut: GlobalShortcut.lowPowerModeDefault.storageValue,
         DefaultsKey.musicBlockEnabled: false,
         DefaultsKey.musicBlockReplacementPath: "",
         DefaultsKey.musicBlockPlayReplacement: true,
@@ -1730,6 +1739,7 @@ enum Defaults {
         DefaultsKey.panelShowWallpaper: true,
         DefaultsKey.panelToggleDarkMode: true,
         DefaultsKey.panelToggleKeyboardLight: true,
+        DefaultsKey.panelToggleLowPowerMode: true,
         DefaultsKey.panelToggleMicMute: true,
         DefaultsKey.panelToggleEmptyTrash: true,
         DefaultsKey.panelToggleQuitAllApps: true,
