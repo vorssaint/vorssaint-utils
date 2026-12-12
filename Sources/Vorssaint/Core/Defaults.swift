@@ -928,6 +928,9 @@ enum DefaultsKey {
     static let notchPomodoroLongBreakMinutes = "notchPomodoroLongBreakMinutes"
     static let notchPomodoroLongBreakInterval = "notchPomodoroLongBreakInterval"
     static let notchPomodoroTotalSessions = "notchPomodoroTotalSessions"
+    static let notchAlarms = "notchAlarms"
+    static let notchAlarmDefaultSound = "notchAlarmDefaultSound"
+    static let notchAlarmVolume = "notchAlarmVolume"
     static let notchCameraEnabled = "notchCameraEnabled"
     static let notchAccessoriesEnabled = "notchAccessoriesEnabled"
     static let notchLyricsEnabled = "notchLyricsEnabled"
@@ -1563,6 +1566,9 @@ enum Defaults {
         DefaultsKey.notchPomodoroLongBreakMinutes: 15,
         DefaultsKey.notchPomodoroLongBreakInterval: 4,
         DefaultsKey.notchPomodoroTotalSessions: 4,
+        DefaultsKey.notchAlarms: "",
+        DefaultsKey.notchAlarmDefaultSound: "Glass",
+        DefaultsKey.notchAlarmVolume: 0.85,
         DefaultsKey.notchCameraEnabled: true,
         DefaultsKey.notchAccessoriesEnabled: true,
         DefaultsKey.notchCalendarEnabled: true,
