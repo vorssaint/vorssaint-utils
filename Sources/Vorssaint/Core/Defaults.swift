@@ -973,6 +973,22 @@ enum DefaultsKey {
     static let notchAgentsLimitThreshold = "notchAgentsLimitThreshold"
     static let notchAgentsDailyBudget = "notchAgentsDailyBudget"
     static let notchAgentsPriceUpdates = "notchAgentsPriceUpdates"
+    // Git: code host accounts followed in the Dynamic Island.
+    static let notchForgeEnabled = "notchForgeEnabled"
+    // JSON [ForgeAccount]. Each account's credential is in this Mac's Keychain,
+    // so the list is machine state and never backed up.
+    static let notchForgeAccounts = "notchForgeAccounts"
+    static let notchForgeCardOrder = "notchForgeCardOrder"
+    static let notchForgeHiddenCards = "notchForgeHiddenCards"
+    static let notchForgePeriod = "notchForgePeriod"
+    static let notchForgeTrendMetric = "notchForgeTrendMetric"
+    static let notchForgeRefreshMinutes = "notchForgeRefreshMinutes"
+    static let notchForgeAlertReviews = "notchForgeAlertReviews"
+    static let notchForgeAlertChecks = "notchForgeAlertChecks"
+    static let notchForgeAlertPullRequests = "notchForgeAlertPullRequests"
+    static let notchForgeAlertNotifications = "notchForgeAlertNotifications"
+    /// An OAuth app for browser sign-in, one per provider, in place of the built-in one.
+    static func notchForgeClientID(_ provider: ForgeProvider) -> String { "notchForgeClientID.\(provider.rawValue)" }
     static let notchEnabled = "notchEnabled"
     static let notchDisplay = "notchDisplay"
     // How the island looks on a display without a camera housing.
@@ -1593,6 +1609,18 @@ enum Defaults {
         DefaultsKey.notchAgentsLimitThreshold: NotchAgentSupport.defaultLimitThreshold,
         DefaultsKey.notchAgentsDailyBudget: 0.0,
         DefaultsKey.notchAgentsPriceUpdates: true,
+        DefaultsKey.notchForgeEnabled: false,
+        DefaultsKey.notchForgeAccounts: "",
+        DefaultsKey.notchForgeCardOrder: "",
+        DefaultsKey.notchForgeHiddenCards: "",
+        DefaultsKey.notchForgePeriod: ForgePeriod.week.rawValue,
+        DefaultsKey.notchForgeTrendMetric: ForgeTrendMetric.contributions.rawValue,
+        DefaultsKey.notchForgeRefreshMinutes: NotchForgeSupport.defaultRefreshMinutes,
+        DefaultsKey.notchForgeAlertReviews: true,
+        DefaultsKey.notchForgeAlertChecks: true,
+        DefaultsKey.notchForgeAlertPullRequests: true,
+        DefaultsKey.notchForgeAlertNotifications: false,
+        DefaultsKey.notchForgeClientID(.github): "",
         DefaultsKey.notchLyricsEnabled: true,
         DefaultsKey.notchLyricsOnline: false,
         DefaultsKey.notchBrowserCovers: false,

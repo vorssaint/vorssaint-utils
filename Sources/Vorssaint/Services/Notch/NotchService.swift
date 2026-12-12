@@ -17,6 +17,9 @@ struct NotchNotice: Equatable {
     var notificationID: UUID? = nil
     /// The agent an AI notice is about, which tints its mark.
     var agent: AgentProvider? = nil
+    /// What a click opens in place of the page the notice belongs to, such
+    /// as the pull request it is about.
+    var link: URL? = nil
     /// With the companion on, it takes the symbol's place in the notice and
     /// plays this, so the notice itself is its reaction.
     var mascot: NotchMascotReaction? = nil
@@ -994,7 +997,23 @@ final class NotchService: ObservableObject {
                                      timerMode: NotchTimerService.shared.session.hasSession
                                         ? NotchTimerService.shared.session.mode : NotchTimerSupport.savedMode(),
                                      agentsHeight: module == .agents && !detail && !panel
-                                        ? agentsContentHeight(width: geometry.contentWidth) : nil)
+                                        ? agentsContentHeight(width: geometry.contentWidth) : nil,
+                                     forgeHeight: module == .forge && !detail && !panel
+                                        ? forgeContentHeight(width: geometry.contentWidth) : nil)
+    }
+
+    /// The Git page is as tall as its cards; nil while the accounts are first
+    /// read, when the page fills the island with its progress. With no
+    /// account it is as short as its invitation to sign in.
+    private func forgeContentHeight(width: CGFloat) -> CGFloat? {
+        let forge = ForgeService.shared
+        guard !forge.accounts.isEmpty else { return 0 }
+        guard forge.loaded else { return nil }
+        // Every account failing leaves only the reason and a way to retry.
+        guard forge.accounts.contains(where: { forge.states[$0.id]?.data != nil }) else { return 0 }
+        return NotchForgeSupport.contentHeight(NotchForgeSupport.rows(
+            NotchForgeSupport.tiles(cards: NotchForgeSupport.cards(), accounts: forge.accounts.map(\.id)),
+            width: width))
     }
 
     /// The AI page is as tall as the cards it shows; nil while the logs are
@@ -1279,6 +1298,7 @@ final class NotchService: ObservableObject {
         // Paused while the island is away, the section still stops at once
         // when it is turned off.
         if !NotchAgentSupport.isEnabled() { AgentUsageService.shared.stop() }
+        if !NotchForgeSupport.isEnabled() { ForgeService.shared.stop() }
         guard !suspended else {
             if session.canRunTimer { NotchTimerService.shared.syncWithPreferences() }
             else { NotchTimerService.shared.suspend() }
@@ -1295,6 +1315,7 @@ final class NotchService: ObservableObject {
         NotchNotificationService.shared.syncWithPreferences()
         NotchAudioLevelService.shared.syncWithPreferences()
         AgentUsageService.shared.syncWithPreferences()
+        ForgeService.shared.syncWithPreferences()
         followsPointer = displayPreference == .pointer || displayPreference == .all
         showsOnAllDisplays = displayPreference == .all
         updateFullscreenDisplays()
@@ -1385,6 +1406,7 @@ final class NotchService: ObservableObject {
         NotchLyricsService.shared.stop()
         NotchFileToolsService.shared.stop()
         AgentUsageService.shared.stop()
+        ForgeService.shared.stop()
         guard running else { return }
         running = false
         NotchTimerService.shared.stop()
@@ -1453,6 +1475,9 @@ final class NotchService: ObservableObject {
         NotchCalendarService.shared.stop()
         NotchNotificationService.shared.stop()
         AgentUsageService.shared.pause()
+        // Nothing asks the Git hosts while the island is away; the last
+        // readings stay for its return.
+        ForgeService.shared.stop()
         settingsSignature = ""
         expanded = false
         peeking = false
@@ -2591,9 +2616,16 @@ final class NotchService: ObservableObject {
             }
             return
         }
+        if let link = selectedNotice.link {
+            settleNotificationHover()
+            NSWorkspace.shared.open(link)
+            if (notice ?? departingNotice)?.clickTarget == selectedNotice.clickTarget { dismissNotice() }
+            return
+        }
         open(selectedNotice.event == .download ? .downloads : selectedNotice.event == .timer ? .timer
              : selectedNotice.event == .accessory ? .system : selectedNotice.event == .systemNotification ? .notifications
              : selectedNotice.event == .clipboard ? .clipboard : selectedNotice.event == .agents ? .agents
+             : selectedNotice.event == .forge ? .forge
              : selectedNotice.event == .track ? .music : selectedNotice.event == .microphone ? .mixer
              : selectedNotice.event == .watch ? .watch : .controls)
         // The notice grows into the page it led to, and stays gone after it closes.
@@ -4886,6 +4918,22 @@ final class NotchService: ObservableObject {
                     self.refreshPresentation()
                 }.store(in: &subscriptions)
         }
+        if modules.contains(.forge) {
+            // Accounts coming and going, a first reading landing or every
+            // account failing changes how tall the page is.
+            let forge = ForgeService.shared
+            forge.$accounts.combineLatest(forge.$states)
+                .map { accounts, states in
+                    accounts.map { "\($0.id):\(states[$0.id]?.data != nil):\(states[$0.id]?.failure != nil)" }
+                }
+                .removeDuplicates()
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard let self, self.selected == .forge else { return }
+                    self.objectWillChange.send()
+                    self.refreshPresentation()
+                }.store(in: &subscriptions)
+        }
         if modules.contains(.calendar) {
             NotchCalendarService.shared.$countdown.removeDuplicates()
                 .receive(on: DispatchQueue.main)
@@ -4916,6 +4964,11 @@ final class NotchService: ObservableObject {
         if NotchSupport.routes(.agents) {
             AgentUsageService.shared.events.receive(on: DispatchQueue.main)
                 .sink { [weak self] in self?.showAgentEvent($0) }
+                .store(in: &subscriptions)
+        }
+        if NotchSupport.routes(.forge) {
+            ForgeService.shared.events.receive(on: DispatchQueue.main)
+                .sink { [weak self] in self?.showForgeEvent($0) }
                 .store(in: &subscriptions)
         }
         stopPower()
@@ -4989,6 +5042,36 @@ final class NotchService: ObservableObject {
             let amount = AgentFormat.cost(spent, partial: partial)
             show(NotchNotice(event: .agents, title: text.budgetTitle, detail: amount, symbol: "dollarsign.circle.fill",
                              accessibilityDetail: text.costDescription(amount, partial: partial)))
+        }
+    }
+
+    private func showForgeEvent(_ notice: ForgeNotice) {
+        let text = FeatureStrings.forge(L10n.shared.language)
+        let provider = notice.account.provider
+        func change(_ title: String, _ change: ForgeChangeRequest, symbol: String, mascot: NotchMascotReaction? = nil) {
+            show(NotchNotice(event: .forge, title: title, detail: "\(ForgeFormat.shortName(change.repository)) #\(change.number)",
+                             symbol: symbol, accessibilityDetail: change.title, link: change.url, mascot: mascot))
+        }
+        switch notice.event {
+        case .reviewRequested(let pull): change(text.noticeReviewRequested, pull, symbol: "eye.fill")
+        case .checksFailed(let pull):
+            change(text.checksFailed, pull, symbol: "xmark.circle.fill", mascot: .confused)
+            reactMascot(.confused)
+        case .checksPassed(let pull): change(text.checksPassed, pull, symbol: "checkmark.circle.fill")
+        case .approved(let pull): change(text.approved, pull, symbol: "checkmark.seal.fill")
+        case .changesRequested(let pull): change(text.changesRequested, pull, symbol: "exclamationmark.bubble.fill")
+        case .merged(let pull):
+            change(text.noticeMerged, pull, symbol: "arrow.triangle.merge", mascot: .celebrate)
+            reactMascot(.celebrate)
+        case .notifications(let count, let latest):
+            let one = count == 1 ? latest : nil
+            show(NotchNotice(event: .forge, title: text.notificationsCard,
+                             detail: one?.title ?? text.newNotifications(String(count)),
+                             symbol: latest.kind.symbol, link: one?.url))
+        case .signedOut(let account):
+            show(NotchNotice(event: .forge, title: provider.displayName, detail: text.noticeSignedOut,
+                             symbol: "person.crop.circle.badge.exclamationmark",
+                             accessibilityDetail: text.failureSignedOut(provider.displayName) + " @" + account.login))
         }
     }
 

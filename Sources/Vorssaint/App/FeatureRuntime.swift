@@ -390,6 +390,10 @@ final class FeatureRuntime: ObservableObject {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
             else { AgentUsageService.shared.stop() }
         },
+        .notchForge: {
+            if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
+            else { ForgeService.shared.stop() }
+        },
         .notchWatch: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
             else { NotchWatchService.shared.stop() }
