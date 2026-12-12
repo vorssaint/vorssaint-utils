@@ -1661,7 +1661,7 @@ final class ShelfService: ObservableObject {
         let receivers = filePromiseReceivers(from: pasteboard)
         return receivers.isEmpty
             ? accept(pasteboard: pasteboard)
-            : beginPromisedFileReceive(receivers, additions: nonPromisedItems(from: pasteboard), mergeInto: nil)
+            : receivePromisedDrop(receivers, from: pasteboard, mergeInto: nil)
     }
 
     func accept(draggingInfo: NSDraggingInfo) -> Bool {
@@ -1677,7 +1677,7 @@ final class ShelfService: ObservableObject {
         let receivers = filePromiseReceivers(from: pasteboard)
         let accepted = receivers.isEmpty
             ? mergePasteboard(pasteboard, into: targetID)
-            : beginPromisedFileReceive(receivers, additions: nonPromisedItems(from: pasteboard), mergeInto: targetID)
+            : receivePromisedDrop(receivers, from: pasteboard, mergeInto: targetID)
         if accepted { noteAcceptedDrop(draggingInfo) }
         return accepted
     }
@@ -1689,6 +1689,64 @@ final class ShelfService: ObservableObject {
     private func noteAcceptedDrop(_ draggingInfo: NSDraggingInfo) {
         if draggingInfo.draggingDestinationWindow === dockedPanel { dockDidAccept() }
         noteInteraction()
+    }
+
+    /// Receives a drop that carries file promises. A Chromium image is kept
+    /// from the bytes it already carries; every other promise is received.
+    private func receivePromisedDrop(_ receivers: [NSFilePromiseReceiver], from pasteboard: NSPasteboard,
+                                     mergeInto targetID: UUID?) -> Bool {
+        let drop = keepingChromiumInlineImages(receivers, companions: nonPromisedItems(from: pasteboard),
+                                               in: pasteboard)
+        guard drop.receivers.isEmpty else {
+            return beginPromisedFileReceive(drop.receivers, additions: drop.companions, mergeInto: targetID)
+        }
+        let ordered = ShelfPasteboardSupport.mergedItemIndices(
+            companionPositions: drop.companions.positions, receiverIndices: [], promisePositions: [])
+            .map { drop.companions.items[$0] }
+        if let targetID { return mergeExternalItems(ordered, into: targetID) }
+        guard !ordered.isEmpty else { return false }
+        return append(ordered.count == 1 ? ordered[0] : batchItem(children: ordered))
+    }
+
+    /// Moves each Chromium image whose bytes are already on the drag from the
+    /// promises to the ordinary items, at its own pasteboard position. Its
+    /// promise is never requested, so the drop does not wait out AppKit's
+    /// 60 second promise timeout.
+    private func keepingChromiumInlineImages(
+        _ receivers: [NSFilePromiseReceiver],
+        companions: (items: [Item], positions: [Int], promises: [Int]),
+        in pasteboard: NSPasteboard
+    ) -> (receivers: [NSFilePromiseReceiver], companions: (items: [Item], positions: [Int], promises: [Int])) {
+        let entries = pasteboard.pasteboardItems ?? []
+        // Receivers follow the promised items in order; without a one-to-one
+        // match there is no telling which item a receiver stands for.
+        guard receivers.count == companions.promises.count,
+              companions.promises.allSatisfy(entries.indices.contains) else { return (receivers, companions) }
+        var kept = companions
+        kept.promises = []
+        var remaining: [NSFilePromiseReceiver] = []
+        for (receiver, position) in zip(receivers, companions.promises) {
+            if let item = inlineImageItem(from: entries[position], promisedTypes: receiver.fileTypes) {
+                kept.items.append(item)
+                kept.positions.append(position)
+            } else {
+                remaining.append(receiver)
+                kept.promises.append(position)
+            }
+        }
+        return (remaining, kept)
+    }
+
+    private func inlineImageItem(from entry: NSPasteboardItem, promisedTypes: [String]) -> Item? {
+        guard let type = ShelfPasteboardSupport.chromiumInlineImageType(
+                  itemTypes: entry.types.map(\.rawValue), promisedTypes: promisedTypes),
+              let data = entry.data(forType: NSPasteboard.PasteboardType(type)), !data.isEmpty else { return nil }
+        let name = ShelfPasteboardSupport.inlineImageFileName(
+            sourceURL: entry.string(forType: .URL).flatMap(URL.init(string:)), type: type,
+            fallbackBase: L10n.shared.s.shelfItemImage)
+        let store = Self.storeDirectory ?? tempDir
+        guard let url = ShelfPersistenceSupport.writeGeneratedFile(data, named: name, in: store) else { return nil }
+        return fileItem(for: url, deferImageThumbnail: true)
     }
 
     private func filePromiseReceivers(from pasteboard: NSPasteboard) -> [NSFilePromiseReceiver] {

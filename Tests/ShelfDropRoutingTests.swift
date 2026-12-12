@@ -49,6 +49,9 @@ enum ShelfDropRoutingContract {
             deliveredItems = additions
             return accepts
         }
+        func receivePromisedDrop(_ receivers: [Int], from board: NSPasteboard, mergeInto target: UUID?) -> Bool {
+            beginPromisedFileReceive(receivers, additions: nonPromisedItems(from: board), mergeInto: target)
+        }
         var interactionNotes = 0
         func dockDidAccept() { dockCompletions += 1 }
         func noteInteraction() { interactionNotes += 1 }

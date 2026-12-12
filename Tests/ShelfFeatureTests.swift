@@ -235,6 +235,54 @@ enum ShelfFeatureTests {
             companionPositions: [0, 2], receiverIndices: [0, 0, 1], promisePositions: [1])
         suite.expect(mixedDropOrder == [0, 2, 3, 1, 4],
                "a mixed drop keeps promised files where they were dropped (got \(mixedDropOrder))")
+        // Chromium writes a promised image but never completes the promise,
+        // so its inline bytes stand in for the promise when they match it.
+        let chromiumImageTypes = ["org.chromium.chromium-initiated-drag",
+                                  "org.chromium.chromium-renderer-initiated-drag", "public.url",
+                                  "org.webmproject.webp", "public.jpeg",
+                                  "com.apple.pasteboard.promised-file-url",
+                                  "com.apple.pasteboard.promised-file-content-type"]
+        suite.expect(ShelfPasteboardSupport.chromiumInlineImageType(
+            itemTypes: chromiumImageTypes, promisedTypes: ["org.webmproject.webp"]) == "org.webmproject.webp",
+               "a Chromium image drag keeps the inline bytes of its promised WebP")
+        suite.expect(ShelfPasteboardSupport.chromiumInlineImageType(
+            itemTypes: chromiumImageTypes, promisedTypes: ["public.jpeg"]) == "public.jpeg",
+               "a Chromium image drag keeps the inline bytes of its promised JPEG")
+        suite.expect(ShelfPasteboardSupport.chromiumInlineImageType(
+            itemTypes: chromiumImageTypes.filter { !$0.hasPrefix("org.chromium.") },
+            promisedTypes: ["public.jpeg"]) == nil,
+               "a promise from another app is still received, even with matching inline data")
+        suite.expect(ShelfPasteboardSupport.chromiumInlineImageType(
+            itemTypes: chromiumImageTypes, promisedTypes: ["public.png"]) == nil,
+               "inline data of another type never replaces the promised file")
+        suite.expect(ShelfPasteboardSupport.chromiumInlineImageType(
+            itemTypes: chromiumImageTypes, promisedTypes: ["public.jpeg", "public.jpeg"]) == nil,
+               "an item promising more than one file is still received")
+        suite.expect(ShelfPasteboardSupport.chromiumInlineImageType(
+            itemTypes: chromiumImageTypes + ["com.adobe.pdf"], promisedTypes: ["com.adobe.pdf"]) == nil,
+               "only promised images use the inline bytes")
+        let inlineNames: [(String?, String, String)] = [
+            ("https://example.com/wiki/SMRR_60.webp", "org.webmproject.webp", "SMRR_60.webp"),
+            ("https://example.com/a/photo.jpg?w=200#top", "public.jpeg", "photo.jpg"),
+            ("https://example.com/a/my%20pic.png", "public.png", "my pic.png"),
+            ("https://example.com/image", "public.jpeg", "image.jpeg"),
+            ("https://example.com/show.php", "org.webmproject.webp", "show.php.webp"),
+            ("https://example.com/Yonah_II_display_2.jpg", "org.webmproject.webp", "Yonah_II_display_2.webp"),
+            ("https://example.com/photo.JPG", "public.jpeg", "photo.JPG"),
+            ("https://example.com/", "public.png", "Image.png"),
+            ("https://example.com/.hidden.jpg", "public.jpeg", "Image.jpeg"),
+            ("data:image/png;base64,AAAA", "public.png", "Image.png"),
+            ("https://example.com/a%2Fb.png", "public.png", "Image.png"),
+            ("https://example.com/a%00b.png", "public.png", "Image.png"),
+            ("https://example.com/" + String(repeating: "x", count: 240) + ".png", "public.png", "Image.png"),
+            (nil, "org.webmproject.webp", "Image.webp")
+        ]
+        for (source, type, expected) in inlineNames {
+            let name = ShelfPasteboardSupport.inlineImageFileName(
+                sourceURL: source.flatMap(URL.init(string:)), type: type, fallbackBase: "Image")
+            suite.expect(name == expected,
+                   "an inline image from \(source ?? "no URL") is named \(expected) (got \(name))")
+        }
         suite.expect(!ShelfPasteboardSupport.isFilePromiseType("public.file-url"),
                "ordinary file URLs are not classified as file promises")
         suite.expect(ShelfPasteboardSupport.isDroppablePasteboardType(

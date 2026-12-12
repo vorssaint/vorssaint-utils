@@ -710,7 +710,56 @@ enum ShelfPasteboardSupport {
         return supportedUTTypes.contains { utType.conforms(to: $0) }
     }
 
+    /// The inline type whose data to keep instead of receiving a Chromium
+    /// image promise. Chromium writes the promised file within about a second,
+    /// but AppKit only reports completion after a 60 second timeout error; the
+    /// same item already carries the file's bytes under the promised type.
+    /// - Parameters:
+    ///   - itemTypes: Every type on the dragged pasteboard item.
+    ///   - promisedTypes: The file types its promise receiver lists.
+    /// - Returns: The type whose data to keep, or nil to receive the promise.
+    static func chromiumInlineImageType(itemTypes: [String], promisedTypes: [String]) -> String? {
+        // Only the promised type is known to hold the file's bytes.
+        guard itemTypes.contains(chromiumDragType), promisedTypes.count == 1,
+              let promised = promisedTypes.first, itemTypes.contains(promised),
+              UTType(promised)?.conforms(to: .image) == true else { return nil }
+        return promised
+    }
 
+    /// A file name for inline image bytes: the last path component of the
+    /// image's http(s) URL when it is a usable file name, otherwise
+    /// `fallbackBase`, ending in an extension matching `type`. An extension
+    /// naming another image format is replaced; any other is kept and extended.
+    /// - Parameters:
+    ///   - sourceURL: The dragged image's URL, if the drag carried one.
+    ///   - type: The image's type identifier, such as public.png.
+    ///   - fallbackBase: The name to use when the URL gives none.
+    /// - Returns: A single path component ending in an extension of `type`.
+    static func inlineImageFileName(sourceURL: URL?, type: String, fallbackBase: String) -> String {
+        let utType = UTType(type)
+        var name = fallbackBase
+        if let sourceURL, sourceURL.scheme == "http" || sourceURL.scheme == "https" {
+            // Split before decoding: Foundation versions disagree on whether
+            // lastPathComponent splits at a decoded %2F. Decoding can still
+            // bring back "/" or %00, and the store refuses an overlong name.
+            let encodedPath = URLComponents(url: sourceURL, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? ""
+            let component = encodedPath.split(separator: "/").last
+                .flatMap { String($0).removingPercentEncoding } ?? ""
+            if !component.isEmpty, !component.hasPrefix("."), component.utf8.count <= 200,
+               !component.unicodeScalars.contains(where: { $0 == "/" || CharacterSet.controlCharacters.contains($0) }) {
+                name = component
+            }
+        }
+        let fileExtension = (name as NSString).pathExtension
+        let named = fileExtension.isEmpty ? nil : UTType(filenameExtension: fileExtension)
+        guard let utType, named?.conforms(to: utType) != true,
+              let preferred = utType.preferredFilenameExtension else { return name }
+        // A server can answer a .jpg URL with WebP; the bytes decide the format.
+        let base = named?.conforms(to: .image) == true ? (name as NSString).deletingPathExtension : name
+        return "\(base).\(preferred)"
+    }
+
+    private static let chromiumDragType = "org.chromium.chromium-initiated-drag"
 }
 
 /// A leaf item's kind, reduced to what the pile-breakdown tooltip needs. A
