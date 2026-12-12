@@ -433,7 +433,6 @@ struct NotchActionTile: View {
                     .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: symbol)
                 label
                     .frame(maxWidth: .infinity)
-                    .frame(height: 28, alignment: .top)
             }
             .padding(.horizontal, 4)
             .frame(maxWidth: .infinity)
