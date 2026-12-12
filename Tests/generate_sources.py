@@ -346,6 +346,19 @@ def main():
                     for prefix in ["    private var resultsState:", "    private var resultsGroups:",
                                    "    private func section("])
           + "}\n")
+    # The three state checkbox is only tested through its sources, so the row must draw them.
+    if declaration(cleaner_view, "    private func groupRow(").count('Toggle("", sources: groupMarks(group), isOn: \\.self)') != 1:
+        raise ValueError("Expected the Cleaner group row to draw its checkbox from groupMarks")
+    write("CleanerRowPaging.swift", "import AppKit\nimport SwiftUI\nextension CleanerRowPagingTests.Rows {\n"
+          + declaration(cleaner_view, "    private enum DisplayGroup:").replace("private enum", "enum", 1)
+          + "".join(declaration(cleaner_view, "    private func " + name).replace("    private func", "    func", 1)
+                    for name in ["items(for group:", "groupRow(", "showMoreRows(", "expansionBinding(",
+                                 "itemRow(", "includeBinding(", "groupBinding(", "groupMarks("])
+          + "}\nextension CleanerRowPagingTests.Cleaner {\n"
+          + "".join(declaration("Sources/Vorssaint/Services/Cleaner/JunkCleaner.swift", prefix)
+                    for prefix in ["    func setInclude(_ include: Bool, for id:",
+                                   "    func setInclude(_ include: Bool, forItems"])
+          + "}\n")
     write("NotchActivityPicker.swift", "import SwiftUI\n"
           + declaration("Sources/Vorssaint/UI/Notch/NotchView.swift", "struct NotchShape: Shape {")
           + declaration("Sources/Vorssaint/UI/Notch/NotchView.swift", "struct NotchActivityPicker: View {"))
@@ -3063,6 +3076,7 @@ def main():
           + "var hasSystemAssertion = false\nvar hasDisplayAssertion = false\n"
           + "var systemAssertion = IOPMAssertionID(0)\nvar displayAssertion = IOPMAssertionID(0)\n"
           + "let powerAssertions = PowerAssertions()\nvar automationSuppressedUntilConditionsClear = false\n"
+          + "var sessionSawPower = false\n"
           + "var powerDisconnectGrace = KeepAwakePowerDisconnectGrace()\n"
           + "var powerDisconnectEvaluation: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?\n"
           + "var endTimer: Timer?\nvar batteryTimer: Timer?\nvar endDate: Date?\nvar sessionTrigger: SessionTrigger?\nvar sessionMinutes: Int?\n"
@@ -3076,6 +3090,7 @@ def main():
           + "var enabledConditions: Set<KeepAwakeAutomationCondition> = [.power]\nvar requireAll = false\n"
           + keep_awake_matches
           + "func currentEnabledAutomationConditions() -> Set<KeepAwakeAutomationCondition> { enabledConditions }\n"
+          + "var powerSourceReadable = true\nfunc powerSourceIsReadable() -> Bool { powerSourceReadable }\n"
           + "func automationRequiresAllConditions() -> Bool { requireAll }\n"
           + "var onSessionEnded: ((EndReason) -> Void)?\n"
           + "var lidDimmingNotificationPort: IONotificationPortRef?\nvar lidDimmingNotification: io_object_t = 0\n"

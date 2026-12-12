@@ -1714,7 +1714,9 @@ enum WindowEnumerator {
                                           isCancelled: () -> Bool) -> WindowReading {
         guard !isCancelled() else { return .notUserFacing }
         if attributes.isNativeFullscreen { return .userFacing }
-        if attributes.bool(.minimized), attributes.string(.role) == (kAXWindowRole as String) {
+        let describesWindow = SwitcherSupport.describesWindow(role: attributes.string(.role),
+                                                              bundleIdentifier: bundleIdentifier)
+        if attributes.bool(.minimized), describesWindow {
             return .userFacing
         }
         guard !SwitcherSupport.isUnansweredAccessibilityRead(attributes.error(for: .subrole)) else {
@@ -1727,7 +1729,7 @@ enum WindowEnumerator {
             guard !SwitcherSupport.isUnansweredAccessibilityRead(attributes.error(for: .role)) else {
                 return .unanswered
             }
-            let role = attributes.string(.role)
+            let role = describesWindow ? kAXWindowRole as String : attributes.string(.role)
             let canBePlaybackSurface = subrole == "AXUnknown" || subrole == "AXFloatingWindow"
             let fillsScreen = canBePlaybackSurface
                 && frameLooksFullscreen(attributes.frame, screenFrames: screenFrames)
@@ -1769,7 +1771,7 @@ enum WindowEnumerator {
         guard !SwitcherSupport.isUnansweredAccessibilityRead(attributes.error(for: .role)) else {
             return .unanswered
         }
-        return attributes.string(.role) == "AXWindow" ? .userFacing : .notUserFacing
+        return describesWindow ? .userFacing : .notUserFacing
     }
 
     private static func hasWorkingMinimizeButton(_ window: AXUIElement) -> Bool {

@@ -515,6 +515,7 @@ enum SwitcherModelFeatureTests {
         SwitcherWindowTitleTests.run(suite)
         SwitcherFullscreenScopeTests.run(suite)
         SwitcherExclusiveFullscreenTests.run(suite)
+        SwitcherFocusBurstTests.run(suite)
         SwitcherQuickCommitTests.run(suite)
         SwitcherRememberedSelectionTests.run(suite)
         ScrollingTitleMotionTests.run(suite)
@@ -1685,6 +1686,16 @@ enum SwitcherModelFeatureTests {
             bundleIdentifier: "com.example.editor",
             subrole: "AXUnknown"),
                "App Switcher keeps undescribed windows from unrelated apps filtered")
+        suite.expect(SwitcherSupport.describesWindow(role: "AXLayoutArea",
+                                                     bundleIdentifier: "com.adobe.PremierePro.26"),
+               "App Switcher reads a supported media app's layout area as its project window")
+        suite.expect(!SwitcherSupport.describesWindow(role: "AXLayoutArea",
+                                                      bundleIdentifier: "com.example.editor"),
+               "App Switcher keeps layout areas from unrelated apps filtered")
+        suite.expect(SwitcherSupport.describesWindow(role: "AXWindow", bundleIdentifier: nil)
+                        && !SwitcherSupport.describesWindow(role: "AXGroup",
+                                                            bundleIdentifier: "com.adobe.PremierePro.26"),
+               "App Switcher accepts the window role from any app and no other role from a media app")
         for tags: UInt64 in [786946, 795138] {
             suite.expect(!SwitcherSupport.isSwitchableNonstandardWindow(
                 role: "AXWindow",
