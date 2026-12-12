@@ -1064,6 +1064,43 @@ enum PointerInputFeatureTests {
             targetWindowID: 42, focusedWindowID: nil, focusedWindowBlocksTarget: false,
             focusedWindowSharesRoot: false, targetAppIsFrontmost: true),
                "hover leaves the active app alone when its focused window cannot be read")
+        suite.expect(FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: nil, focusedWindowBlocksTarget: false,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: true, focusIsOnDesktop: true),
+               "hover leaves the desktop for a Finder window")
+        suite.expect(!FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: 42, focusedWindowBlocksTarget: false,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: true, focusIsOnDesktop: true),
+               "hover does not reactivate Finder's focused window")
+        suite.expect(!FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: 43, focusedWindowBlocksTarget: true,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: true, focusIsOnDesktop: true),
+               "desktop focus never overrides a dialog that blocks the hovered window")
+        suite.expect(FocusFollowsMouseSupport.focusedWindowIsDesktop(.success, role: "AXScrollArea"),
+               "Finder reports its desktop as a focused scroll area")
+        for role in ["AXSheet", "AXWindow", "AXUnknown"] {
+            suite.expect(!FocusFollowsMouseSupport.focusedWindowIsDesktop(.success, role: role),
+                   "a focused \(role) without a window id is not desktop focus")
+        }
+        suite.expect(!FocusFollowsMouseSupport.focusedWindowIsDesktop(.success, role: nil),
+               "a focused element whose role cannot be read is not desktop focus")
+        for failure: AXError in [.noValue, .failure, .cannotComplete, .apiDisabled, .attributeUnsupported,
+                                 .invalidUIElement, .notImplemented] {
+            suite.expect(!FocusFollowsMouseSupport.focusedWindowIsDesktop(failure, role: nil)
+                         && !FocusFollowsMouseSupport.focusedWindowIsDesktop(failure, role: "AXScrollArea"),
+                   "a failed or empty focused-window read is not desktop focus: \(failure.rawValue)")
+        }
+        suite.expect(FocusFollowsMouseSupport.desktopKeepsFocus(.noValue, role: nil)
+                     && FocusFollowsMouseSupport.desktopKeepsFocus(.success, role: "AXScrollArea"),
+               "a canceled desktop handoff gives focus back while no window has taken it")
+        for role in ["AXWindow", "AXSheet"] {
+            suite.expect(!FocusFollowsMouseSupport.desktopKeepsFocus(.success, role: role),
+                   "a canceled desktop handoff leaves focus on a \(role) the user focused")
+        }
+        for failure: AXError in [.failure, .cannotComplete, .apiDisabled, .invalidUIElement] {
+            suite.expect(!FocusFollowsMouseSupport.desktopKeepsFocus(failure, role: nil),
+                   "a canceled desktop handoff restores nothing when focus cannot be read: \(failure.rawValue)")
+        }
         suite.expect(!FocusFollowsMouseSupport.shouldActivate(
             targetWindowID: 42, focusedWindowID: 42, focusedWindowBlocksTarget: false,
             focusedWindowSharesRoot: false, targetAppIsFrontmost: true),
