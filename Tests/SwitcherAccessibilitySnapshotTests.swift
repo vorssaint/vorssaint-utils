@@ -439,8 +439,9 @@ enum SwitcherAccessibilitySnapshotTests {
                                       normalLevelWindowIDs: normalLevel ? [1] : [], screenFrames: desktop,
                                       isCancelled: { false })
         }
-        let parked = watermark()
-        suite.expect(readsAsOverlay(parked) && parked.reads == 1 && parked.singleReads.isEmpty,
+        let parkedWatermark = watermark()
+        suite.expect(readsAsOverlay(parkedWatermark) && parkedWatermark.reads == 1
+                        && parkedWatermark.singleReads.isEmpty,
                      "a parked watermark reads as an overlay through its own element, in one batched read")
         let realWindows = interactiveWindows + [
             watermark([kAXTitleAttribute as String: ""]),
