@@ -1426,9 +1426,58 @@ enum NotchTests {
                      "only complete physical camera coverage hides a status window, after clipping it to the menu bar")
         let behindCamera = CGRect(x: 677, y: 879, width: 5, height: 8)
         let besideCamera = behindCamera.offsetBy(dx: -8, dy: 0)
-        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(behindCamera, statusItems: [protruding], physicalCamera: camera)
-                     && NotchMenuBarLayout.statusItemOverlaps(besideCamera, statusItems: [protruding], physicalCamera: camera),
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(behindCamera, statusItems: [protruding], cutout: camera)
+                     && NotchMenuBarLayout.statusItemOverlaps(besideCamera, statusItems: [protruding], cutout: camera),
                      "the exposed portion of a partially hidden status item owns the overlap, its covered portion does not")
+        // Measured on a 14-inch MacBook Pro: an item parked behind the camera reaches
+        // one point below it, and the island growing under a hovering pointer met that
+        // point and gave its clicks away, so it could never be opened.
+        let realCamera = CGRect(x: 663.5, y: 950, width: 185, height: 32)
+        let parkedItem = CGRect(x: 779.5, y: 949, width: 201, height: 33)
+        let hoveredIsland = CGRect(x: 663, y: 945, width: 185, height: 37)
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(hoveredIsland, statusItems: [parkedItem], cutout: realCamera),
+                     "a one-point sliver of an item parked behind the camera never takes the island's clicks")
+        // The island's own margins are not an item's place to click. Its outline takes
+        // it two points past the camera on each side, a camera fitted wider takes it
+        // further, and covering the bar's gap takes it to the bar's edge. A slot at the
+        // camera's edge met that margin, and an island with nowhere to withdraw to gave
+        // away every click, at rest and with no pointer on it.
+        let notchedScreen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let notchedBar = CGRect(x: 0, y: notchedScreen.maxY - 33, width: notchedScreen.width, height: 33)
+        func notched(outline: Bool = false, fit: NotchCameraFit = .zero, coversGap: Bool = false,
+                     sideRoom: CGFloat? = nil) -> NotchGeometry {
+            NotchGeometry(screen: notchedScreen, safeAreaTop: 32, cameraWidth: 185, physicalCameraX: 663.5,
+                          menuBarHeight: 33, compactSideRoom: sideRoom, cameraFit: fit,
+                          hideMenuBarGap: coversGap, outline: outline)
+        }
+        func yields(_ geometry: NotchGeometry, showsContent: Bool = false, hovered: Bool = false, to item: CGRect) -> Bool {
+            let resting = geometry.restingSize(showsContent: showsContent)
+            let size = hovered ? NotchHoverEmphasis.size(from: resting, geometry: geometry) : resting
+            return NotchMenuBarLayout.statusItemOverlaps(geometry.frame(for: size), statusItems: [item.intersection(notchedBar)],
+                                                         cutout: geometry.restingCutout)
+        }
+        let edgeSlot = CGRect(x: realCamera.maxX, y: notchedBar.minY, width: 38, height: notchedBar.height)
+        let tuckedSlot = edgeSlot.offsetBy(dx: -1, dy: 0)
+        let outlined = notched(outline: true)
+        let outlinedCutout = CGRect(x: 661.5, y: 948, width: 189, height: 34)
+        let shrunk = notched(fit: NotchCameraFit(width: -10, height: -6))
+        let cameraless = NotchGeometry(screen: notchedScreen, safeAreaTop: 0, cameraWidth: 0)
+        suite.expect(notched().restingCutout == realCamera && shrunk.restingCutout == realCamera
+                     && outlined.restingCutout == outlinedCutout && cameraless.restingCutout == nil,
+                     "a resting island keeps the camera and the bare cutout it draws around it, and nothing without a camera")
+        suite.expect([edgeSlot, tuckedSlot, parkedItem].allSatisfy { slot in
+            !yields(outlined, to: slot) && !yields(outlined, hovered: true, to: slot)
+        }, "an outlined island keeps its clicks beside a slot at the camera's edge, resting or under the pointer")
+        let fitted = notched(outline: true, fit: NotchCameraFit(width: 10, height: 0))
+        suite.expect(!yields(fitted, to: edgeSlot) && !yields(fitted, hovered: true, to: parkedItem),
+                     "a camera fitted wider than the hardware keeps its clicks over the margin it adds")
+        suite.expect(!yields(notched(coversGap: true), to: parkedItem) && !yields(notched(coversGap: true), hovered: true, to: tuckedSlot),
+                     "covering the menu bar's gap does not hand the island to a slot parked behind the camera")
+        let wingSlot = edgeSlot.offsetBy(dx: 12, dy: 0)
+        suite.expect(yields(notched(outline: true, sideRoom: 64), showsContent: true, to: wingSlot)
+                     && yields(notched(outline: true, sideRoom: 30), hovered: true, to: edgeSlot.offsetBy(dx: 6, dy: 0))
+                     && !yields(notched(outline: true, sideRoom: 30), to: edgeSlot.offsetBy(dx: 6, dy: 0)),
+                     "an item under a wing or under the hovering island's growth still takes its own clicks")
         let upperScreen = screen.offsetBy(dx: 0, dy: screen.height)
         suite.expect(NotchMenuBarLayout.visibleStatusItem(protruding, screen: upperScreen, barHeight: barHeight,
                                                           physicalCamera: nil) == nil,
@@ -1444,6 +1493,68 @@ enum NotchTests {
                      "the gap beside the island stays free")
         suite.expect(!NotchMenuBarLayout.statusItemOverlaps(island, statusItems: []),
                      "an empty bar never hides the island")
+
+        // Issues #4796 and #4803: a menu bar that stays full kept the island
+        // away for good. It steps aside only for the item the pointer is on.
+        let covering = NotchMenuBarLayout.coveringStatusItems(island, statusItems: [expandedItem, clearItem])
+        suite.expect(covering == [expandedItem], "only the items under the footprint cover the island")
+        func yields(_ pointer: CGPoint, yielding: Bool, items: [CGRect]? = nil) -> Bool {
+            NotchMenuBarLayout.yieldsToStatusItem(pointer: pointer, footprint: island, covering: items ?? covering,
+                                                  yielding: yielding, screenTop: screen.maxY)
+        }
+        let onItem = CGPoint(x: expandedItem.midX, y: expandedItem.midY)
+        let away = CGPoint(x: screen.midX, y: screen.midY)
+        suite.expect(!yields(away, yielding: false),
+                     "an item under the island leaves it in view while the pointer is elsewhere")
+        suite.expect(yields(onItem, yielding: false), "the pointer reaching a covered item moves the island aside")
+        suite.expect(yields(CGPoint(x: expandedItem.midX, y: screen.maxY), yielding: false),
+                     "the top screen row still belongs to the item under it")
+        let free = CGPoint(x: expandedItem.maxX + 2, y: expandedItem.midY)
+        suite.expect(island.contains(free) && !yields(free, yielding: false),
+                     "the part of the island over no item keeps its own hover and clicks")
+        suite.expect(yields(free, yielding: true),
+                     "a pointer resting on an item's edge does not flip the island back and forth")
+        let past = CGPoint(x: expandedItem.maxX + NotchMenuBarLayout.statusItemReach + 1, y: expandedItem.midY)
+        suite.expect(!yields(past, yielding: true) && !yields(away, yielding: true),
+                     "the island returns once the pointer leaves the item, even though the item stays")
+        suite.expect(!yields(onItem, yielding: true, items: []), "it returns as well when the item goes")
+        // A display stacked above this one: its pointer is not on this menu bar.
+        let above = CGPoint(x: expandedItem.midX, y: screen.maxY + 0.5)
+        suite.expect(!yields(above, yielding: false) && !yields(above, yielding: true)
+                     && !yields(CGPoint(x: expandedItem.midX, y: screen.maxY + 300), yielding: true),
+                     "a pointer on the display above, over the item's column, neither moves the island aside nor keeps it there")
+        func held(_ pointer: CGPoint, yielding: Bool, items: [CGRect]? = nil) -> Bool {
+            NotchMenuBarLayout.yieldsToStatusItem(pointer: pointer, footprint: island, covering: items ?? covering,
+                                                  yielding: yielding, pressed: true, screenTop: screen.maxY)
+        }
+        suite.expect(held(away, yielding: true) && held(above, yielding: true),
+                     "a press that began with the island aside keeps it there while a menu is tracked or the item is dragged")
+        suite.expect(!held(away, yielding: false) && held(onItem, yielding: false) && !held(onItem, yielding: true, items: []),
+                     "a press elsewhere moves nothing, one on a covered item still does, and an item that left ends the hold")
+        // Only its wing lies over the item: the part of the item beside the
+        // island is reached without moving anything.
+        let partial = CGRect(x: island.maxX - 4, y: screen.maxY - barHeight, width: 40, height: barHeight)
+        let beside = CGPoint(x: partial.maxX - 4, y: partial.midY)
+        let partlyCovered = NotchMenuBarLayout.coveringStatusItems(island, statusItems: [partial])
+        suite.expect(partlyCovered == [partial] && !yields(beside, yielding: false, items: partlyCovered)
+                     && yields(CGPoint(x: island.maxX - 2, y: partial.midY), yielding: false, items: partlyCovered)
+                     && yields(beside, yielding: true, items: partlyCovered),
+                     "an item half under a wing moves it aside from its covered part, and keeps it aside across the item")
+        suite.expect(NotchMenuBarLayout.coveringStatusItems(behindCamera, statusItems: [protruding], cutout: camera).isEmpty
+                     && !yields(CGPoint(x: CGFloat.nan, y: 0), yielding: true),
+                     "an item behind the camera covers nothing, and a pointer that cannot be read moves nothing")
+        // What the island keeps over the bar has nothing to give the item
+        // reaching under it: only the pointer on the part a wing covers moves it.
+        let kept = CGRect(x: island.minX, y: island.minY, width: expandedItem.midX + 4 - island.minX, height: island.height)
+        func yieldsBesideCutout(_ pointer: CGPoint, yielding: Bool) -> Bool {
+            NotchMenuBarLayout.yieldsToStatusItem(pointer: pointer, footprint: island, covering: covering, cutout: kept,
+                                                  yielding: yielding, screenTop: screen.maxY)
+        }
+        let underWing = CGPoint(x: expandedItem.maxX - 2, y: expandedItem.midY)
+        suite.expect(kept.contains(onItem) && !yieldsBesideCutout(onItem, yielding: false)
+                     && island.contains(underWing) && yieldsBesideCutout(underWing, yielding: false)
+                     && yieldsBesideCutout(onItem, yielding: true),
+                     "the pointer on an item under the cutout the island keeps moves nothing, and does not flip an island already aside")
     }
 
     private static func menuBarHeightContracts(_ suite: TestSuite) {
