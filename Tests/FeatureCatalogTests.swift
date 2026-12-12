@@ -1168,6 +1168,19 @@ enum FeatureCatalogTests {
         FanControlResumeContract.run(suite)
         FanControlRecoveryContract.run(suite)
         FanControlHardwareContract.run(suite)
+        let userLimit = ChargeHoldSetting(feature: 1, limit: 85)
+        suite.expect(ChargeHoldPolicy.holding(at: 64) == ChargeHoldSetting(feature: 1, limit: 64)
+                && ChargeHoldPolicy.holding(at: 100).limit == 99
+                && ChargeHoldPolicy.holding(at: 5).limit == 20
+                && ChargeHoldPolicy.valid(userLimit)
+                && ChargeHoldPolicy.valid(ChargeHoldSetting(feature: nil, limit: nil))
+                && ChargeHoldPolicy.valid(ChargeHoldSetting(feature: 2, limit: nil))
+                && !ChargeHoldPolicy.valid(ChargeHoldSetting(feature: 1, limit: nil))
+                && !ChargeHoldPolicy.valid(ChargeHoldSetting(feature: 3, limit: 80))
+                && !ChargeHoldPolicy.valid(ChargeHoldSetting(feature: 1, limit: 101))
+                && ChargeHoldPolicy.decode(ChargeHoldSetting.self, ChargeHoldPolicy.encode(userLimit)) == userLimit
+                && ChargeHoldPolicy.decode(ChargeHoldSetting.self, ChargeHoldPolicy.encode(ChargeHoldSetting())) == ChargeHoldSetting(),
+               "a hold targets the current charge within PowerUI's range, and the user's own limit round-trips exactly, unset values included")
         let legacySnapshotData = Data(#"{"fans":[],"isCooling":false,"temperatures":[{"source":"hottestCPU","celsius":45}]}"#.utf8)
         let legacySnapshot = try? JSONDecoder().decode(FanControlSnapshot.self, from: legacySnapshotData)
         suite.expect(legacySnapshot?.availableTemperatureSources == [.hottestCPU],

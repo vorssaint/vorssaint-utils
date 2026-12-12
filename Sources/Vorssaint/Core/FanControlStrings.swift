@@ -52,6 +52,10 @@ struct FanControlFeatureStrings {
     let gpuIdle: String
     let helperUnavailable: String
     let resumeAfterRestart: String
+    let holdCharge: String
+    let holdChargeHeldFormat: String
+    let holdChargeCaption: String
+    let holdChargeFailed: String
 }
 
 extension FeatureStrings {
@@ -125,7 +129,11 @@ extension FanControlFeatureStrings {
         hottestGPU: "Hottest GPU",
         gpuIdle: "GPU idle",
         helperUnavailable: "The protected fan controller is unavailable. Allow Vorssaint in Login Items, then try again.",
-        resumeAfterRestart: "Resume after restart or sleep"
+        resumeAfterRestart: "Resume after restart or sleep",
+        holdCharge: "Sailor",
+        holdChargeHeldFormat: "Wall power · battery held at %d%%",
+        holdChargeCaption: "Runs the Mac from the wall and keeps the battery where it is. Turning it off restores your own charge limit.",
+        holdChargeFailed: "The charge limit could not be changed."
     )
 
     static let ptBR = FanControlFeatureStrings(
@@ -176,7 +184,11 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU mais quente",
         gpuIdle: "GPU em repouso",
         helperUnavailable: "O controlador protegido das ventoinhas não está disponível. Permita o Vorssaint nos Itens de Início e tente novamente.",
-        resumeAfterRestart: "Retomar depois de reiniciar ou repousar"
+        resumeAfterRestart: "Retomar depois de reiniciar ou repousar",
+        holdCharge: "Sailor",
+        holdChargeHeldFormat: "Energia da tomada · bateria mantida em %d%%",
+        holdChargeCaption: "Usa a energia da tomada e mantém a bateria onde está. Ao desativar, seu limite de carga volta.",
+        holdChargeFailed: "Não foi possível mudar o limite de carga."
     )
 
     static let tr = FanControlFeatureStrings(
@@ -227,7 +239,11 @@ extension FanControlFeatureStrings {
         hottestGPU: "En sıcak GPU",
         gpuIdle: "GPU boşta",
         helperUnavailable: "Korumalı fan denetleyicisi kullanılamıyor. Giriş Öğeleri’nde Vorssaint’e izin verip yeniden deneyin.",
-        resumeAfterRestart: "Yeniden başlatma veya uykudan sonra sürdür"
+        resumeAfterRestart: "Yeniden başlatma veya uykudan sonra sürdür",
+        holdCharge: "Sailor",
+        holdChargeHeldFormat: "Duvar gücü · pil %%%d seviyesinde tutuluyor",
+        holdChargeCaption: "Mac’i prizden çalıştırır ve pili olduğu yerde tutar. Kapatınca kendi şarj sınırınız geri gelir.",
+        holdChargeFailed: "Şarj sınırı değiştirilemedi."
     )
 
     static let ru = FanControlFeatureStrings(
@@ -278,7 +294,11 @@ extension FanControlFeatureStrings {
         hottestGPU: "Самая горячая GPU",
         gpuIdle: "GPU в режиме ожидания",
         helperUnavailable: "Защищённый контроллер вентиляторов недоступен. Разрешите Vorssaint в Объектах входа и повторите попытку.",
-        resumeAfterRestart: "Возобновлять после перезагрузки или сна"
+        resumeAfterRestart: "Возобновлять после перезагрузки или сна",
+        holdCharge: "Sailor",
+        holdChargeHeldFormat: "От сети · заряд удерживается на %d%%",
+        holdChargeCaption: "Mac работает от сети, а аккумулятор остаётся на текущем уровне. При выключении возвращается ваш лимит заряда.",
+        holdChargeFailed: "Не удалось изменить лимит заряда."
     )
 
     static let es = FanControlFeatureStrings(
@@ -329,7 +349,11 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU más caliente",
         gpuIdle: "GPU en reposo",
         helperUnavailable: "El controlador protegido de los ventiladores no está disponible. Permite Vorssaint en Ítems de inicio e inténtalo de nuevo.",
-        resumeAfterRestart: "Reanudar tras reiniciar o salir del reposo"
+        resumeAfterRestart: "Reanudar tras reiniciar o salir del reposo",
+        holdCharge: "Sailor",
+        holdChargeHeldFormat: "Corriente · batería fija en %d %%",
+        holdChargeCaption: "Usa la corriente de la pared y deja la batería donde está. Al desactivarlo vuelve tu límite de carga.",
+        holdChargeFailed: "No se pudo cambiar el límite de carga."
     )
 
     static let sk = FanControlFeatureStrings(
@@ -380,7 +404,11 @@ extension FanControlFeatureStrings {
         hottestGPU: "Najteplejší GPU",
         gpuIdle: "GPU v pokoji",
         helperUnavailable: "Chránený ovládač ventilátorov nie je dostupný. Povoľte Vorssaint v časti Položky a rozšírenia spúšťané pri prihlásení a skúste to znova.",
-        resumeAfterRestart: "Pokračovať po reštarte alebo spánku"
+        resumeAfterRestart: "Pokračovať po reštarte alebo spánku",
+        holdCharge: "Sailor",
+        holdChargeHeldFormat: "Napájanie zo siete · batéria drží %d %%",
+        holdChargeCaption: "Mac beží zo siete a batéria zostáva tam, kde je. Po vypnutí sa vráti váš limit nabíjania.",
+        holdChargeFailed: "Limit nabíjania sa nepodarilo zmeniť."
     )
 
     static let de = FanControlFeatureStrings(
@@ -431,7 +459,11 @@ extension FanControlFeatureStrings {
         hottestGPU: "Heißeste GPU",
         gpuIdle: "GPU im Leerlauf",
         helperUnavailable: "Die geschützte Lüftersteuerung ist nicht verfügbar. Erlaube Vorssaint unter Anmeldeobjekte und versuche es erneut.",
-        resumeAfterRestart: "Nach Neustart oder Ruhezustand fortsetzen"
+        resumeAfterRestart: "Nach Neustart oder Ruhezustand fortsetzen",
+        holdCharge: "Sailor",
+        holdChargeHeldFormat: "Netzstrom · Akku gehalten bei %d %%",
+        holdChargeCaption: "Der Mac läuft am Netz und der Akku bleibt, wo er ist. Beim Ausschalten kehrt dein Ladelimit zurück.",
+        holdChargeFailed: "Das Ladelimit konnte nicht geändert werden."
     )
 
     static let fr = FanControlFeatureStrings(
@@ -482,7 +514,11 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU le plus chaud",
         gpuIdle: "GPU au repos",
         helperUnavailable: "Le contrôleur protégé des ventilateurs est indisponible. Autorisez Vorssaint dans Ouverture, puis réessayez.",
-        resumeAfterRestart: "Reprendre après un redémarrage ou la veille"
+        resumeAfterRestart: "Reprendre après un redémarrage ou la veille",
+        holdCharge: "Sailor",
+        holdChargeHeldFormat: "Secteur · batterie maintenue à %d %%",
+        holdChargeCaption: "Le Mac fonctionne sur secteur et la batterie reste à son niveau. À l’arrêt, votre limite de charge revient.",
+        holdChargeFailed: "Impossible de modifier la limite de charge."
     )
 
     static let it = FanControlFeatureStrings(
@@ -533,7 +569,11 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU più calda",
         gpuIdle: "GPU a riposo",
         helperUnavailable: "Il controller protetto delle ventole non è disponibile. Consenti Vorssaint negli elementi di login e riprova.",
-        resumeAfterRestart: "Riprendi dopo il riavvio o lo stop"
+        resumeAfterRestart: "Riprendi dopo il riavvio o lo stop",
+        holdCharge: "Sailor",
+        holdChargeHeldFormat: "Alimentazione di rete · batteria al %d%%",
+        holdChargeCaption: "Il Mac funziona dalla presa e la batteria resta dov’è. Disattivandolo torna il tuo limite di carica.",
+        holdChargeFailed: "Impossibile modificare il limite di carica."
     )
 
     static let ja = FanControlFeatureStrings(
@@ -584,7 +624,11 @@ extension FanControlFeatureStrings {
         hottestGPU: "最高GPU",
         gpuIdle: "GPU はアイドル状態",
         helperUnavailable: "保護されたファンコントローラを利用できません。ログイン項目でVorssaintを許可してから、もう一度お試しください。",
-        resumeAfterRestart: "再起動やスリープのあとに再開"
+        resumeAfterRestart: "再起動やスリープのあとに再開",
+        holdCharge: "Sailor",
+        holdChargeHeldFormat: "電源から給電 · バッテリーを%d%%で維持",
+        holdChargeCaption: "電源で動作し、バッテリーを今の残量のまま保ちます。オフにすると元の充電上限に戻ります。",
+        holdChargeFailed: "充電上限を変更できませんでした。"
     )
 
     static let ko = FanControlFeatureStrings(
@@ -635,7 +679,11 @@ extension FanControlFeatureStrings {
         hottestGPU: "가장 뜨거운 GPU",
         gpuIdle: "GPU 유휴 상태",
         helperUnavailable: "보호된 팬 컨트롤러를 사용할 수 없습니다. 로그인 항목에서 Vorssaint를 허용한 다음 다시 시도하세요.",
-        resumeAfterRestart: "재시작 또는 잠자기 후 다시 적용"
+        resumeAfterRestart: "재시작 또는 잠자기 후 다시 적용",
+        holdCharge: "Sailor",
+        holdChargeHeldFormat: "전원 사용 중 · 배터리 %d%% 유지",
+        holdChargeCaption: "전원으로 작동하고 배터리를 현재 상태로 유지합니다. 끄면 원래 충전 한도로 돌아갑니다.",
+        holdChargeFailed: "충전 한도를 변경할 수 없습니다."
     )
 
     static let zhHans = FanControlFeatureStrings(
@@ -686,7 +734,11 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU最高温度",
         gpuIdle: "GPU 空闲",
         helperUnavailable: "受保护的风扇控制器不可用。请在登录项中允许 Vorssaint，然后重试。",
-        resumeAfterRestart: "重新启动或睡眠后恢复"
+        resumeAfterRestart: "重新启动或睡眠后恢复",
+        holdCharge: "Sailor",
+        holdChargeHeldFormat: "使用电源 · 电池保持在 %d%%",
+        holdChargeCaption: "Mac 使用电源供电，电池保持当前电量。关闭后恢复你原来的充电上限。",
+        holdChargeFailed: "无法更改充电上限。"
     )
 
     static let zhTW = FanControlFeatureStrings(
@@ -737,7 +789,11 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU最高溫度",
         gpuIdle: "GPU 閒置",
         helperUnavailable: "受保護的風扇控制器無法使用。請在登入項目中允許 Vorssaint，然後再試一次。",
-        resumeAfterRestart: "重新開機或睡眠後恢復"
+        resumeAfterRestart: "重新開機或睡眠後恢復",
+        holdCharge: "Sailor",
+        holdChargeHeldFormat: "使用電源 · 電池維持在 %d%%",
+        holdChargeCaption: "Mac 使用電源供電，電池維持目前電量。關閉後會恢復你原本的充電上限。",
+        holdChargeFailed: "無法更改充電上限。"
     )
 
     static let zhHK = FanControlFeatureStrings(
@@ -788,7 +844,11 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU最高溫度",
         gpuIdle: "GPU 閒置",
         helperUnavailable: "受保護的風扇控制器無法使用。請在登入項目允許 Vorssaint，然後再試一次。",
-        resumeAfterRestart: "重新啟動或睡眠後恢復"
+        resumeAfterRestart: "重新啟動或睡眠後恢復",
+        holdCharge: "Sailor",
+        holdChargeHeldFormat: "使用電源 · 電池維持喺 %d%%",
+        holdChargeCaption: "Mac 用電源供電，電池維持目前電量。關閉後會還原你原本嘅充電上限。",
+        holdChargeFailed: "無法更改充電上限。"
     )
     static let uk = FanControlFeatureStrings(
         title: "Керування вентиляторами",
@@ -838,6 +898,10 @@ extension FanControlFeatureStrings {
         hottestGPU: "Найгарячіший GPU",
         gpuIdle: "GPU у стані спокою",
         helperUnavailable: "Захищений контролер вентиляторів недоступний. Дозвольте Vorssaint у розділі «Автозапуск» і спробуйте знову.",
-        resumeAfterRestart: "Відновлювати після перезавантаження або сну"
+        resumeAfterRestart: "Відновлювати після перезавантаження або сну",
+        holdCharge: "Sailor",
+        holdChargeHeldFormat: "Від мережі · заряд утримується на %d%%",
+        holdChargeCaption: "Mac працює від мережі, а акумулятор лишається на поточному рівні. Після вимкнення повертається ваш ліміт заряду.",
+        holdChargeFailed: "Не вдалося змінити ліміт заряду."
     )
 }

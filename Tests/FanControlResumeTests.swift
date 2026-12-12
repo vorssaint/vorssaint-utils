@@ -11,6 +11,11 @@ enum FanControlResumeContract {
     enum Environment {
         static var available = true
     }
+    final class ChargeHoldService {
+        static let shared = ChargeHoldService()
+        var restored = true
+        func restoreSaved(then completion: (Bool) -> Void) { completion(restored) }
+    }
     enum ProcessInfo {
         static let processInfo = Thermal()
         final class Thermal { var thermalState = Foundation.ProcessInfo.ThermalState.nominal }
@@ -213,6 +218,7 @@ enum FanControlResumeContract {
         func reset(resume: Bool = true, stored: FanControlConfiguration? = manual,
                    recovery: Bool = false) {
             Environment.available = true
+            ChargeHoldService.shared.restored = true
             Service.appService.unregisterCalls = 0
             Service.appService.registerCalls = 0
             Service.appService.unregisterAttempts = 0
@@ -770,6 +776,15 @@ enum FanControlResumeContract {
             reset(stored: nil)
             checkUnregisterReservation(suite, reenable: reenable)
         }
+        reset(stored: nil)
+        connect(service, to: idleHelper(), session: UUID())
+        Environment.available = false
+        ChargeHoldService.shared.restored = false
+        service.syncWithPreferences()
+        suite.expect(Service.appService.unregisterCalls == 0 && service.proxy.preparationCount == 0
+                        && defaults.bool(forKey: DefaultsKey.fanControlUnregisterPending),
+                     "a failed charge-limit restore keeps the helper available for recovery")
+
         for outcome in [UnregisterRetry.succeeds, .relaunched, .approvalRestored, .reenabled, .persistent] {
             reset(stored: nil)
             checkUnregisterRetry(suite, outcome: outcome)
