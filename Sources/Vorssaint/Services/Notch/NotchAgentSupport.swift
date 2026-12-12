@@ -134,6 +134,11 @@ enum NotchAgentSupport {
         providers(in: defaults).contains(.codex) && !hiddenCards(in: defaults).contains(.limits)
     }
 
+    /// Claude Code profiles have cards in the same place, once there are several.
+    static func showsClaudeAccounts(in defaults: UserDefaults = .standard) -> Bool {
+        providers(in: defaults).contains(.claude) && !hiddenCards(in: defaults).contains(.limits)
+    }
+
     static func period(in defaults: UserDefaults = .standard) -> AgentPeriod {
         AgentPeriod(rawValue: defaults.string(forKey: DefaultsKey.notchAgentsPeriod) ?? "") ?? .today
     }
@@ -312,19 +317,24 @@ enum NotchAgentSupport {
 
     /// Codex homes the person added take the place of Codex's one limits
     /// card, the usual home among them when they add it.
+    /// Claude Code profiles take the place of Claude's limits card the same way.
     static func tiles(cards: [NotchAgentCard], providers: [AgentProvider],
                       codexAccounts: [String] = [], claudeAccount: String? = nil,
+                      claudeAccounts: [String] = [],
                       snapshot: AgentUsageSnapshot = AgentUsageSnapshot()) -> [NotchAgentTile] {
         let activityOnly = providers == [.cursor] && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
         let shown = activityOnly ? cards.filter { $0 == .live } : cards
         return shown.flatMap { card -> [NotchAgentTile] in
             switch card {
             case .limits: return providers.filter(\.reportsLimits).flatMap { provider -> [NotchAgentTile] in
-                if provider == .claude, let claudeAccount {
-                    return [NotchAgentTile(card: .limits, provider: provider, accountID: claudeAccount)]
+                let accounts: [String]
+                switch provider {
+                case .codex: accounts = codexAccounts
+                case .claude: accounts = claudeAccounts.isEmpty ? claudeAccount.map { [$0] } ?? [] : claudeAccounts
+                default: accounts = []
                 }
-                guard provider == .codex, !codexAccounts.isEmpty else { return [NotchAgentTile(card: .limits, provider: provider)] }
-                return codexAccounts.map { NotchAgentTile(card: .limits, provider: provider, accountID: $0) }
+                guard !accounts.isEmpty else { return [NotchAgentTile(card: .limits, provider: provider)] }
+                return accounts.map { NotchAgentTile(card: .limits, provider: provider, accountID: $0) }
             }
             // Banked resets belong to a Codex account: the default one, which
             // the card names once others have cards.

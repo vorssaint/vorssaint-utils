@@ -135,6 +135,8 @@ enum SettingsBackupSupport {
         // never settings to bring to another one.
         DefaultsKey.notchAgentsCodexProfiles,
         DefaultsKey.notchAgentsClaudeProfile,
+        // Claude Code profiles are folders on this Mac too.
+        DefaultsKey.notchAgentsHiddenClaudeProfiles,
         DefaultsKey.dockPreviewRestoreAutohide,
         // The Space arrangement setting to put back, and a Dock restart still
         // owed, belong to this Mac's Dock.
