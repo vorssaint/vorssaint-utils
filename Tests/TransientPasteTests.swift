@@ -129,6 +129,24 @@ enum TransientPasteTests {
                      && pasteboard.string(forType: .string) == "copy after paste",
                      "a copy after delivery is preserved by the existing restore guard")
 
+        // A snippet's line breaks, also at its very end (issue #4863), reach
+        // the paste as they are and leave the clipboard as it was.
+        for text in ["Line One\nLine Two", "A line of text,\n", "A line of text,\n\n"] {
+            reset()
+            before = 0; posted = 0; failed = 0
+            suite.expect(host.paste(text, willPostShortcut: { before += 1 },
+                                    didPostShortcut: { posted += 1 }, didFail: { failed += 1 }),
+                         "a paste of \(text.debugDescription) is admitted")
+            CGEventSource.held = []
+            pump { posted + failed == 1 }
+            suite.expect(CGEvent.inserted == [text] && before == 1 && posted == 1 && failed == 0,
+                         "\(text.debugDescription) is pasted with every line break")
+            pump { pasteboard.string(forType: .string) == "original" }
+            suite.expect(pasteboard.string(forType: .string) == "original"
+                         && pasteboard.data(forType: .rtf) == rich,
+                         "the clipboard is restored after pasting \(text.debugDescription)")
+        }
+
         reset()
         let provider = PromisedImage()
         let item = NSPasteboardItem()
