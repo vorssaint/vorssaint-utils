@@ -80,8 +80,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     // MARK: - Lifecycle
 
+    /// Finder new-file requests and, while the Mail link option holds
+    /// `mailto:`, email links both arrive here; each only takes its own scheme.
     func application(_ application: NSApplication, open urls: [URL]) {
         FinderNewFileService.handleOpenURLs(urls)
+        for url in urls where MailLinkSupport.isMailLink(url) {
+            MailLinkBlocker.shared.handle(url)
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
