@@ -107,6 +107,7 @@ enum SwitcherRememberedSelectionTests {
                 }
             }
             static var physicalOrder: [CGWindowID]?
+            static var onCancelFocusBurst: (() -> Void)?
             var windows: [CGWindowID] { Tracker.shared.history }
             func frontAppFocus(for pid: pid_t, appPID: pid_t? = nil) -> WindowFocusHistory.FrontAppFocus {
                 Self.history.focusHistory.frontAppFocus(for: pid, appPID: appPID, now: SwitcherHoverSelectionTests.Queue.time)
@@ -127,6 +128,11 @@ enum SwitcherRememberedSelectionTests {
                 Self.history.recordObservedFocus(windowID: windowID, pid: pid)
                 Tracker.shared.history = Self.history.windowHistory
             }
+            // Keep the session fixtures on the immediate path.
+            func recordWindowServerFocus(windowID: CGWindowID, pid: pid_t, spaces: Set<UInt64>?) {
+                recordObservedFocus(windowID: windowID, pid: pid)
+            }
+            func cancelFocusBurst() { Self.onCancelFocusBurst?() }
             func recordDestroyedWindow(_ windowID: CGWindowID) {
                 Self.history.windowHistory = windows
                 Self.history.recordDestroyedWindow(windowID)

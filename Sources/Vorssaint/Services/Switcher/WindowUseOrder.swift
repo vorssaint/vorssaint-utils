@@ -28,8 +28,6 @@ struct WindowFocusHistory {
         let confirmation: UUID
         let wasObserved: Bool
         fileprivate let switchedAt: TimeInterval?
-
-        fileprivate func includes(_ id: CGWindowID) -> Bool { windowID == id || previousWindowID == id }
     }
 
     struct FrontAppFocus {
@@ -42,30 +40,42 @@ struct WindowFocusHistory {
     /// The first focus retry marks the end of the immediate switch handoff.
     static let switchConfirmationInterval: TimeInterval = 0.12
 
-    private enum Use: Equatable {
-        case app(Request)
+    fileprivate enum Use: Equatable {
+        case app(Request, ranked: Bool = true)
         case window(CGWindowID, Request? = nil)
+
+        var windowID: CGWindowID? {
+            if case .window(let id, _) = self { return id }
+            return nil
+        }
+
+        var request: Request? {
+            switch self {
+            case .app(let request, _): return request
+            case .window(_, let request): return request
+            }
+        }
     }
 
-    private var recent: [Use] = []
+    fileprivate private(set) var recent: [Use] = []
     private(set) var current: Request?
     private(set) var revision = UUID()
-    private var lastFocus: Observation?
+    fileprivate private(set) var lastFocus: Observation?
+    // Rank correction can move the last hint without changing the source evidence.
+    private var focusWasUnranked = false
+    private var burstRemovedRanks = false
     // Only the watcher's current AX call needs removals. Its reply may name a window for the first time.
     private var destroyedDuringFocusRead: Set<CGWindowID>?
 
     func frontAppFocus(for pid: pid_t, appPID: pid_t? = nil,
                        now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> FrontAppFocus {
-        let observed = recent.compactMap { use -> CGWindowID? in
-            if case .window(let id, _) = use { return id }
-            return nil
-        }
+        let observed = recent.compactMap(\.windowID)
         guard let current, current.focusPID == pid || current.pid == (appPID ?? pid), let lastFocus else {
             return FrontAppFocus(windowID: nil, observedWindows: observed, latest: nil, recentSwitch: nil)
         }
-        // Reconciliation can omit a newly focused window. Keep its observation for
-        // invalidating older reads, but only offer a focus hint that is still present.
-        let present = recent.first == .window(lastFocus.windowID, current)
+        // Rank correction preserves the shortcut's focus hint. Reconciliation
+        // can withdraw it when the window is absent from a fresh snapshot.
+        let present = focusWasUnranked || recent.first == .window(lastFocus.windowID, current)
         let recentSwitch: (CGWindowID, CGWindowID)?
         if present, let switchedAt = lastFocus.switchedAt,
            now >= switchedAt, now < switchedAt + Self.switchConfirmationInterval,
@@ -89,15 +99,43 @@ struct WindowFocusHistory {
         return current
     }
 
+    fileprivate mutating func correctBurst(_ rollback: WindowFocusBurst.Rollback, original: [Use],
+                                           before: Observation?, confirmed: CGWindowID?) {
+        guard let current else { return }
+        let wasPresent = focusWasUnranked || lastFocus.map { recent.first == .window($0.windowID, current) } == true
+        recent = rollback.restoring(recent, from: original, windowID: \.windowID)
+        burstRemovedRanks = !rollback.removed.isEmpty
+        focusWasUnranked = wasPresent && lastFocus.map { recent.first != .window($0.windowID, current) } == true
+        revision = UUID()
+        // Z-order and AX mismatches only change rank. A matching AX reply is
+        // real focus evidence, with the pre-burst focus as its predecessor.
+        if let confirmed, recent.first == .window(confirmed, current) {
+            focusWasUnranked = false
+            let same = before?.windowID == confirmed
+            let previous = same ? before?.previousWindowID : before?.windowID
+            lastFocus = Observation(windowID: confirmed, previousWindowID: previous.flatMap { index(of: $0) == nil ? nil : $0 },
+                                    confirmation: revision, wasObserved: true, switchedAt: same ? before?.switchedAt : nil)
+        }
+    }
+
     @discardableResult
     mutating func beginFocusRead(for request: Request) -> Bool {
         guard current == request, destroyedDuringFocusRead == nil else { return false }
+        // Rollback can leave no ranked sibling to anchor a read after the
+        // focused window closes. Keep its place without changing visible rank.
+        if burstRemovedRanks {
+            let rank = recent.firstIndex { $0.request == request }
+            recent.insert(.app(request, ranked: false), at: rank.map { $0 + 1 } ?? 0)
+        }
         destroyedDuringFocusRead = []
         return true
     }
 
     mutating func finishFocusRead(_ window: CGWindowID?, for request: Request) -> Bool {
-        defer { destroyedDuringFocusRead = nil }
+        defer {
+            destroyedDuringFocusRead = nil
+            recent.removeAll { $0 == .app(request, ranked: false) }
+        }
         guard let window, destroyedDuringFocusRead?.contains(window) == false else { return false }
         return focus(window, for: request)
     }
@@ -106,7 +144,7 @@ struct WindowFocusHistory {
     mutating func focus(_ window: CGWindowID, for request: Request) -> Bool {
         if current == request {
             recent.removeAll { use in
-                if case .app(let pending) = use { return pending.pid == request.pid }
+                if case .app(let pending, true) = use { return pending.pid == request.pid }
                 return false
             }
             promote(.window(window, request))
@@ -118,12 +156,7 @@ struct WindowFocusHistory {
         }
         // Keep the activation identity after its first answer, so an in-flight
         // focus change can still land at that activation's latest window.
-        guard let anchor = recent.firstIndex(where: { use in
-            switch use {
-            case .app(let pending): return pending == request
-            case .window(_, let pending): return pending == request
-            }
-        }) else { return false }
+        guard let anchor = recent.firstIndex(where: { $0.request == request }) else { return false }
         // Never move a window behind a newer confirmed use. Otherwise insert
         // it at the anchor and discard its older occurrence, retaining the
         // previous window's place when this is an intra-app focus change.
@@ -131,11 +164,11 @@ struct WindowFocusHistory {
         var seen = Set<CGWindowID>()
         recent = recent.filter { use in
             switch use {
-            case .app(let pending): return pending != request
+            case .app(let pending, _): return pending != request
             case .window(let id, _): return seen.insert(id).inserted
             }
         }
-        if recent.count > WindowUseOrder.limit { recent.removeLast() }
+        trim()
         revision = UUID()
         return true
     }
@@ -165,6 +198,7 @@ struct WindowFocusHistory {
     mutating func reconcile(windows: Set<CGWindowID>, revision capturedRevision: UUID) {
         // A WindowServer query must not erase focus recorded while it ran.
         guard revision == capturedRevision else { return }
+        if let lastFocus, !windows.contains(lastFocus.windowID) { focusWasUnranked = false }
         recent.removeAll {
             switch $0 {
             case .window(let id, _): return !windows.contains(id)
@@ -176,14 +210,14 @@ struct WindowFocusHistory {
     }
 
     /// Unlike omission from a scan, destruction also retires the last observation of this ID.
-    mutating func destroyed(_ windowID: CGWindowID, wasRanked: Bool = false) {
+    mutating func destroyed(_ windowID: CGWindowID) {
         destroyedDuringFocusRead?.insert(windowID)
-        let position = index(of: windowID)
-        guard wasRanked || position != nil || lastFocus?.includes(windowID) == true else { return }
-        if let position { recent.remove(at: position) }
+        if let position = index(of: windowID) { recent.remove(at: position) }
+        // A scan can still contain a closed window whose hint was rolled back.
         revision = UUID()
         if lastFocus?.windowID == windowID {
             lastFocus = nil
+            focusWasUnranked = false
         } else if let focus = lastFocus, focus.previousWindowID == windowID {
             lastFocus = Observation(windowID: focus.windowID, previousWindowID: nil,
                                     confirmation: revision, wasObserved: focus.wasObserved, switchedAt: nil)
@@ -212,7 +246,7 @@ struct WindowFocusHistory {
             let index = baseline.first { index in
                 switch use {
                 case .window(let id, _): return entries[index].windowID == id
-                case .app(let request): return entries[index].pid == request.pid
+                case .app(let request, let ranked): return ranked && entries[index].pid == request.pid
                 }
             }
             if let index, seen.insert(index).inserted { result.append(index) }
@@ -225,9 +259,9 @@ struct WindowFocusHistory {
     private mutating func invalidate(_ pid: pid_t, keepingActivation: Bool = false) {
         recent = recent.compactMap { use in
             switch use {
-            case .app(let request):
+            case .app(let request, let ranked):
                 guard request.involves(pid) else { return use }
-                return keepingActivation ? .app(Request(pid: request.pid, focusPID: request.focusPID)) : nil
+                return keepingActivation && ranked ? .app(Request(pid: request.pid, focusPID: request.focusPID)) : nil
             case .window(let id, let request):
                 return request?.involves(pid) == true ? .window(id) : use
             }
@@ -235,6 +269,8 @@ struct WindowFocusHistory {
     }
 
     private mutating func promote(_ use: Use) {
+        focusWasUnranked = false
+        burstRemovedRanks = false
         revision = UUID()
         recent.removeAll { existing in
             if case .window(let id, _) = use,
@@ -242,7 +278,140 @@ struct WindowFocusHistory {
             return existing == use
         }
         recent.insert(use, at: 0)
-        if recent.count > WindowUseOrder.limit { recent.removeLast() }
+        trim()
+    }
+
+    private mutating func trim() {
+        guard recent.count > WindowUseOrder.limit else { return }
+        let anchor = recent.firstIndex { use in
+            if case .app(_, false) = use { return true }
+            return false
+        }
+        if recent.count > WindowUseOrder.limit + (anchor == nil ? 0 : 1) {
+            recent.remove(at: anchor == recent.indices.last ? recent.count - 2 : recent.count - 1)
+        }
+    }
+}
+
+/// One front activation at a time. Hints promote immediately; this only saves
+/// ranks to undo sibling promotions. Hints after submission and independent AX
+/// observations disqualify the sample. Cancellation leaves the read slot held
+/// until the watcher consumes it, so a slow reply cannot build a queue.
+struct WindowFocusBurst {
+    static let settleInterval: TimeInterval = 0.025
+
+    struct Context: Equatable {
+        let pid: pid_t
+        let spaces: Set<UInt64>
+    }
+
+    private struct Pending {
+        let id = UUID()
+        let context: Context
+        let windows: [CGWindowID]
+        let uses: [WindowFocusHistory.Use]
+        let focus: WindowFocusHistory.Observation?
+        let firstHint: CGWindowID
+        var candidates: Set<CGWindowID>
+        var destroyed: Set<CGWindowID> = []
+    }
+
+    private var pending: Pending?
+    private var read: UUID?
+
+    mutating func hint(_ id: CGWindowID, pid: pid_t, spaces: Set<UInt64>?,
+                       windows: [CGWindowID], focus: WindowFocusHistory) -> UUID? {
+        if read != nil {
+            cancel()
+            return nil
+        }
+        guard let spaces, !spaces.isEmpty else {
+            cancel()
+            return nil
+        }
+        let context = Context(pid: pid, spaces: spaces)
+        if let pending, pending.context == context {
+            if pending.candidates.count == WindowUseOrder.limit, !pending.candidates.contains(id) {
+                cancel()
+            } else {
+                self.pending?.candidates.insert(id)
+            }
+            return nil
+        }
+        let pending = Pending(context: context, windows: windows, uses: focus.recent, focus: focus.lastFocus,
+                              firstHint: id, candidates: [id])
+        self.pending = pending
+        return pending.id
+    }
+
+    mutating func cancel() { pending = nil }
+
+    mutating func destroyed(_ id: CGWindowID) {
+        guard let pending else { return }
+        if pending.destroyed.count == WindowUseOrder.limit {
+            cancel()
+        } else {
+            self.pending?.destroyed.insert(id)
+        }
+    }
+
+    mutating func submit(_ id: UUID) -> Bool {
+        guard read == nil, let pending, pending.id == id else { return false }
+        guard pending.candidates.count > 1 else {
+            cancel()
+            return false
+        }
+        read = id
+        return true
+    }
+
+    func readerContext(_ id: UUID) -> Context? { pending?.id == id && read == id ? pending?.context : nil }
+
+    mutating func discardRead() {
+        cancel()
+        read = nil
+    }
+
+    mutating func finish(_ id: UUID, ax: CGWindowID?, frontToBack: [CGWindowID], contextMatches: Bool,
+                         windows: inout [CGWindowID], focus: inout WindowFocusHistory) {
+        guard read == id else { return }
+        defer { discardRead() }
+        guard contextMatches, let pending, pending.id == id else { return }
+        let live = pending.candidates.subtracting(pending.destroyed)
+        let kept: CGWindowID?
+        if let ax {
+            guard !pending.destroyed.contains(ax) else { return }
+            kept = live.contains(ax) ? ax : nil
+        } else {
+            guard let top = frontToBack.first(where: live.contains), top == pending.firstHint else { return }
+            kept = top
+        }
+        if let kept, !windows.contains(kept) { return }
+        let removed = live.filter { $0 != kept }
+        let confirmed = ax == kept ? ax : nil
+        guard !removed.isEmpty || confirmed != nil else { return }
+        let rollback = Rollback(removed: removed, kept: kept)
+        windows = rollback.restoring(windows, from: pending.windows, windowID: { $0 })
+        focus.correctBurst(rollback, original: pending.uses, before: pending.focus, confirmed: confirmed)
+    }
+
+    fileprivate struct Rollback {
+        let removed: Set<CGWindowID>
+        let kept: CGWindowID?
+
+        func restoring<T: Equatable>(_ current: [T], from original: [T], windowID: (T) -> CGWindowID?) -> [T] {
+            let live = Set(current.compactMap(windowID))
+            var ranks = current.filter { windowID($0).map(removed.contains) != true }
+            var next = ranks.endIndex
+            for use in original.reversed() {
+                if let id = windowID(use), removed.contains(id) {
+                    if live.contains(id) { ranks.insert(use, at: next) }
+                } else if kept == nil || windowID(use) != kept, let index = ranks.firstIndex(of: use) {
+                    next = index
+                }
+            }
+            return ranks
+        }
     }
 }
 

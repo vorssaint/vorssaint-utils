@@ -213,6 +213,13 @@ def main():
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func recordDestroyedWindow(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func readFocusedWindow(")
               .replace("private func", "func", 1).replace("WindowActivator.focusedWindowID(for: ", "readAXFocus(")
+          + "}\nextension SwitcherQuickCommitTests.BurstFixture {\n"
+          + "".join(declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", prefix)
+                    .replace("private func", "func", 1)
+                    .replace("WindowActivator.focusedWindowID(for: ", "readBurstAX(")
+                    .replace("Self.frontToBack().windows", "burstStack()") for prefix in [
+                        "    func recordWindowServerFocus(", "    func cancelFocusBurst(",
+                        "    private func submitFocusBurst(", "    private func readFocusBurst("])
           + "}\n")
     (OUTPUT / "SwitcherWindowTitles.swift").unlink(missing_ok=True)
     write("SwitcherWindowTitlesContract.swift", "import AppKit\nimport ApplicationServices\n"

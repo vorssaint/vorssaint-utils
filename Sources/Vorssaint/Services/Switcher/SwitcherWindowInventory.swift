@@ -188,6 +188,7 @@ final class SwitcherWindowInventory {
         for observer in screenObservers { NotificationCenter.default.removeObserver(observer) }
         screenObservers = []
         SwitcherWindowEvents.shared.stop()
+        WindowUseTracker.shared.cancelFocusBurst()
         titles.stop()
         remembered = WindowEnumerator.WindowList(items: [], sourceItems: [])
         isReady = false
@@ -332,6 +333,7 @@ final class SwitcherWindowInventory {
 
     private func checkSpaces(notified: Bool) {
         guard spaces.changed(to: SpaceWindowBridge.topology()?.visibleSpaces, notified: notified) else { return }
+        WindowUseTracker.shared.cancelFocusBurst()
         isReady = false
         needsFullRefresh = true
         pendingRefresh?.cancel()
@@ -377,7 +379,7 @@ final class SwitcherWindowInventory {
             if let item,
                let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier,
                item.pid == frontPID || item.windowOwnerPID == frontPID {
-                WindowUseTracker.shared.recordObservedFocus(windowID: windowID, pid: frontPID)
+                WindowUseTracker.shared.recordWindowServerFocus(windowID: windowID, pid: frontPID, spaces: spaces.visible)
             } else if item == nil {
                 discover(windowID)
                 if let ticket = pendingWindowIDs[windowID],
@@ -399,6 +401,7 @@ final class SwitcherWindowInventory {
     }
 
     private func discover(_ windowID: CGWindowID) {
+        WindowUseTracker.shared.cancelFocusBurst()
         guard let generation = lifetime, pendingWindowIDs[windowID] == nil else { return }
         let ticket = UUID()
         pendingWindowIDs[windowID] = ticket
