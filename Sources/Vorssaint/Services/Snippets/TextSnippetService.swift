@@ -417,7 +417,12 @@ final class TextSnippetService {
                                       failureFlags: failureFlags,
                                       didExpand: didExpand)
         }
-        return Thread.isMainThread ? post() : DispatchQueue.main.sync(execute: post)
+        if Thread.isMainThread { return post() }
+        // The main thread gets a limited time to make the replacement. One it
+        // does not start in time is not made: the trigger goes on as typed,
+        // instead of holding the keyboard of every app until it is free.
+        guard case .completed(let posted) = MainThreadGate.mainQueue.run(post) else { return false }
+        return posted
     }
 
     /// Hung off the replacement going out rather than off `postExpansion`'s

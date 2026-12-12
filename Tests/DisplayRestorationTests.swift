@@ -332,8 +332,64 @@ enum DisplayRestorationTests {
         Hardware.succeeds = false
         service.commitDisplayToggle(BrightnessDisplay(id: 1), enabled: true)
         DispatchQueue.main.drain()
-        suite.expect(service.displayControlFailure == .failed && service.deferredRestoration.ids.isEmpty,
-                     "an open-lid transaction failure remains generic and is not remembered")
+        suite.expect(service.displayControlFailure == .failed && service.deferredRestoration.ids == [1],
+                     "an open-lid transaction failure remains generic and stays owed like a closed-lid denial")
+
+        // Issue #4425: macOS refuses to switch the built-in panel back on
+        // while the monitor stays connected. The tap is the person's latest
+        // word, so the off choice it replaces must not be enforced again.
+        func builtInSwitchedOff() -> BrightnessService {
+            let service = make()
+            Hardware.lid = false
+            service.running = true
+            service.commitDisplayToggle(BrightnessDisplay(id: 1, isActive: true), enabled: false)
+            Hardware.online = [2]
+            Hardware.active = [2]
+            service.recordDiscoveredTopology(online: [2], active: [2], mirrorSources: [:])
+            return service
+        }
+        service = builtInSwitchedOff()
+        Hardware.succeeds = false
+        service.commitDisplayToggle(BrightnessDisplay(id: 1), enabled: true)
+        DispatchQueue.main.drain()
+        suite.expect(service.displayControlFailure == .failed && service.managedDisabledIDs == [1]
+                     && UserDefaults.standard.stored == [1] && service.deferredRestoration.ids == [1],
+                     "a refused power-on keeps its row and its recovery record, and stays owed")
+        // Replugging the monitor brings the panel back without this app.
+        Hardware.succeeds = true
+        Hardware.configurations = []
+        Hardware.online = [1, 2]
+        Hardware.active = [1, 2]
+        service.screensChanged()
+        DispatchQueue.main.drain()
+        suite.expect(!Hardware.configurations.contains { $0.id == 1 && !$0.enabled },
+                     "a panel macOS returns after a refused power-on is not switched off again")
+        service.displaysWillSleep()
+        service.displaysWokeUp()
+        DispatchQueue.main.drain()
+        suite.expect(!Hardware.configurations.contains { !$0.enabled }
+                     && Hardware.configurations.contains { $0.id == 1 && $0.enabled }
+                     && service.managedDisabledIDs.isEmpty && service.managedDisabledDisplays.isEmpty
+                     && service.deferredRestoration.ids.isEmpty && UserDefaults.standard.stored.isEmpty
+                     && service.displayControlFailure == nil,
+                     "the next wake finishes a refused power-on and retires the saved off choice")
+
+        service = builtInSwitchedOff()
+        Hardware.succeeds = false
+        service.commitDisplayToggle(BrightnessDisplay(id: 1), enabled: true)
+        DispatchQueue.main.drain()
+        let attemptsAfterRefusal = Hardware.transactions
+        Hardware.callback?()
+        service.screensChanged()
+        DispatchQueue.main.drain()
+        suite.expect(Hardware.transactions == attemptsAfterRefusal,
+                     "ordinary power and screen notifications do not loop a refused power-on")
+        Hardware.succeeds = true
+        service.commitDisplayToggle(BrightnessDisplay(id: 1), enabled: true)
+        DispatchQueue.main.drain()
+        suite.expect(service.displayControlFailure == nil && service.managedDisabledIDs.isEmpty
+                     && service.deferredRestoration.ids.isEmpty && UserDefaults.standard.stored.isEmpty,
+                     "a second tap that succeeds clears the refusal and the owed request")
 
         service = make()
         service.managedDisabledIDs = [1, 2]

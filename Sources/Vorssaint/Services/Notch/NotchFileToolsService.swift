@@ -57,7 +57,7 @@ final class NotchFileToolsService: ObservableObject {
         guard inputs.count >= (pasteboard.pasteboardItems?.count ?? 0) else { return nil }
         // An open merge list takes more PDFs and images, even one at a time, like the window.
         if presentedTool == .pdfMerger, !inputs.isEmpty,
-           MediaTool.pdfMerger.usableInputs(inputs).count == inputs.count {
+           MediaTool.pdfMerger.acceptsInputs(inputs) {
             return (.pdfMerger, inputs)
         }
         guard let tool = NotchFileToolsSupport.optimizationTool(for: inputs) else { return nil }
@@ -114,15 +114,13 @@ final class NotchFileToolsService: ObservableObject {
     func openMedia(_ tool: MediaTool, inputs: [URL]) -> Bool {
         guard NotchSupport.showsFiles(),
               AppFeature.mediaTools.isAvailable, AppFeature.shelf.isAvailable,
-              !inputs.isEmpty else { return false }
-        if tool == .pdfMerger, presentedTool == .pdfMerger,
-           MediaTool.pdfMerger.usableInputs(inputs).count == inputs.count {
+              tool.acceptsInputs(inputs) else { return false }
+        if tool == .pdfMerger, presentedTool == .pdfMerger {
             // Add to the open merge list instead of replacing it and its order.
             mediaSelection.inputURLs = MediaPDFMerger.appending(inputs, to: mediaSelection.inputURLs)
-            mediaSelection.allInputs = mediaSelection.inputURLs
             return true
         }
-        guard NotchFileToolsSupport.accepts(inputs, for: tool) else { return false }
+        guard inputs.count >= tool.minimumInputs else { return false }
         closeMedia()
         mediaSession = NotchMediaSession(inputs: inputs, tool: tool)
         mediaPresented = true

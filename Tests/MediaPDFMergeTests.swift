@@ -54,46 +54,31 @@ enum MediaPDFMergeTests {
         let text = dir.appendingPathComponent("notes.txt")
         try? Data("x".utf8).write(to: text)
 
-        suite.expect(MediaTool.imageCompressor.usableInputs([pdf, png, otherPDF]) == [png],
-               "Switching from PDF merge to the image tool drops PDFs instead of rasterizing their first page")
-        suite.expect(MediaTool.pdfMerger.usableInputs([png, pdf, text]) == [png, pdf],
-               "Switching to PDF merge keeps PDFs and images in their order and drops other files")
-        suite.expect(MediaTool.videoCompressor.usableInputs([png, pdf]).isEmpty,
-               "Switching to a video tool keeps no image or PDF inputs")
-
-        let photos = (1...3).map { makePNG(in: dir, name: "photo\($0).png", width: 4, height: 4) }
-        // Image (3 photos) → Video → Image: the photos come back.
-        var all = MediaTool.imageCompressor.updatingAllInputs([], current: photos)
-        let videoInputs = MediaTool.videoCompressor.usableInputs(all)
-        all = MediaTool.videoCompressor.updatingAllInputs(all, current: videoInputs)
-        suite.expect(videoInputs.isEmpty && MediaTool.imageCompressor.usableInputs(all) == photos,
-               "Switching away from the image tool and back restores its files")
-        // PDF [pdf, png, otherPDF] → Image (sees png only) → PDF: the PDFs return in their places.
-        all = MediaTool.pdfMerger.updatingAllInputs([], current: [pdf, png, otherPDF])
-        let imageInputs = MediaTool.imageCompressor.usableInputs(all)
-        all = MediaTool.imageCompressor.updatingAllInputs(all, current: imageInputs)
-        suite.expect(imageInputs == [png] && MediaTool.pdfMerger.usableInputs(all) == [pdf, png, otherPDF],
-               "Switching from PDF merge to the image tool and back keeps the merge list and its order")
-        // A reorder in the merge tool is what the next switch remembers.
-        all = MediaTool.pdfMerger.updatingAllInputs(all, current: [otherPDF, pdf, png])
-        suite.expect(all == [otherPDF, pdf, png],
-               "The merge order the person set is kept across tool switches")
-        suite.expect(MediaTool.imageCompressor.updatingAllInputs([pdf, png], current: [png, photos[0]])
-               == [pdf, png, photos[0]],
-               "Files added under one tool join the list without dropping set-aside files")
+        // A tool keeps the current files only if it can use all of them (a tool switch otherwise
+        // clears the list), so a PDF gathered for merging never reaches the image tool.
+        suite.expect(!MediaTool.imageCompressor.acceptsInputs([pdf, png, otherPDF])
+               && MediaTool.imageCompressor.acceptsInputs([png]),
+               "The image tool refuses a list with PDFs instead of rasterizing their first page")
+        suite.expect(MediaTool.pdfMerger.acceptsInputs([png, pdf, otherPDF])
+               && !MediaTool.pdfMerger.acceptsInputs([png, pdf, text]),
+               "The merge tool takes PDFs and images, and nothing else")
+        suite.expect(MediaTool.pdfMerger.acceptsInputs([pdf]),
+               "A merge list can hold one file while the person adds more")
+        suite.expect(!MediaTool.videoCompressor.acceptsInputs([png, pdf]),
+               "A video tool keeps no image or PDF inputs")
 
         suite.expect(MediaPDFMerger.appending([png, pdf], to: [otherPDF, pdf]) == [otherPDF, pdf, png],
                "Adding files to a merge appends new ones in drop order and never duplicates an existing one")
         suite.expect(MediaPDFMerger.appending([], to: [pdf]) == [pdf],
                "Adding nothing leaves the merge list unchanged")
 
-        suite.expect(NotchFileToolsSupport.accepts([pdf, png], for: .pdfMerger)
-               && !NotchFileToolsSupport.accepts([pdf], for: .pdfMerger)
-               && !NotchFileToolsSupport.accepts([pdf, text], for: .pdfMerger),
+        suite.expect(NotchFileToolsSupport.optimizationTool(for: [pdf, png]) == .pdfMerger
+               && NotchFileToolsSupport.optimizationTool(for: [pdf, otherPDF]) == .pdfMerger
+               && NotchFileToolsSupport.optimizationTool(for: [pdf]) == nil
+               && NotchFileToolsSupport.optimizationTool(for: [pdf, text]) == nil,
                "The Notch offers PDF merge only for two or more PDFs and images")
-        suite.expect(!NotchFileToolsSupport.accepts([pdf, otherPDF], for: .imageCompressor)
-               && NotchFileToolsSupport.accepts([png], for: .imageCompressor),
-               "The Notch image tool still accepts images only")
+        suite.expect(NotchFileToolsSupport.optimizationTool(for: [png]) == .imageCompressor,
+               "Images alone still open the image tool")
     }
 
     private static func merging(_ suite: TestSuite) {

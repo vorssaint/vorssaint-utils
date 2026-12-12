@@ -504,6 +504,7 @@ private struct NotchAppFader: View {
     @ObservedObject private var l10n = L10n.shared
     private var strings: MixerFeatureStrings { FeatureStrings.mixer(l10n.language) }
     private var percent: Int { MixerRoutingSupport.displayPercent(forVolume: app.volume) }
+    private var canResetVolume: Bool { mixer.canResetVolume(for: app) }
     private var sharingStrings: MixerScreenSharingStrings { .localized(l10n.language) }
     private var boosting: Bool { percent > 100 }
     private var muted: Bool { app.volume <= 0.001 }
@@ -544,11 +545,11 @@ private struct NotchAppFader: View {
                                      editorID: "notch-app:\(app.id)", editingID: $editingVolumeID,
                                      label: app.name, tint: boosting ? .orange : .secondary,
                                      boosting: boosting, height: 28) {
-                    mixer.setVolume($0, for: app)
+                    mixer.setVolume($0, for: app, keepingUnityTap: false)
                 }
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .leading) {
-                    Button { mixer.setVolume(1, for: app) } label: {
+                    Button { mixer.resetVolume(for: app) } label: {
                         Image(systemName: "arrow.counterclockwise")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(boosting ? Color.orange : Color.secondary)
@@ -556,8 +557,8 @@ private struct NotchAppFader: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(NotchButtonStyle(cornerRadius: 5))
-                    .opacity(percent == 100 ? 0 : 1)
-                    .disabled(percent == 100)
+                    .opacity(canResetVolume ? 1 : 0)
+                    .disabled(!canResetVolume)
                     .help(l10n.s.mixerResetTooltip)
                     .accessibilityLabel(l10n.s.mixerResetTooltip)
                 }
@@ -666,8 +667,8 @@ private struct NotchAppFader: View {
             }
             .pickerStyle(.menu)
             Divider()
-            Button(l10n.s.mixerResetTooltip) { mixer.setVolume(1, for: app) }
-                .disabled(percent == 100)
+            Button(l10n.s.mixerResetTooltip) { mixer.resetVolume(for: app) }
+                .disabled(!canResetVolume)
         }
         if app.persistenceID != nil {
             Divider()

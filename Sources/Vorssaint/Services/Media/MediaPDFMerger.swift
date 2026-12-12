@@ -46,7 +46,7 @@ enum MediaPDFMerger {
 
     static func canMerge(_ urls: [URL]) -> Bool {
         let tool = MediaTool.pdfMerger
-        return urls.count >= tool.minimumInputs && tool.usableInputs(urls).count == urls.count
+        return urls.count >= tool.minimumInputs && tool.acceptsInputs(urls)
     }
 
     /// Page count for a PDF input, 1 for an image, nil if unreadable.

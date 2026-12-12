@@ -294,11 +294,11 @@ private struct NotchBrightnessControls: View {
             if let display, displays.count > 1 {
                 NotchLevelChooser(title: FeatureStrings.notch(l10n.language).brightness,
                                   items: displayItems(current: display))
-                    .accessibilityValue(display.name)
+                    .accessibilityValue(display.label)
             }
         }
         .frame(height: 28)
-        .help(display?.name ?? FeatureStrings.brightness(l10n.language).noDisplays)
+        .help(display?.label ?? FeatureStrings.brightness(l10n.language).noDisplays)
         .onAppear { service.refresh() }
     }
 
@@ -310,7 +310,7 @@ private struct NotchBrightnessControls: View {
 
     private func displayItems(current: BrightnessDisplay) -> [NotchMenuItem] {
         displays.map { item in
-            NotchMenuItem(title: item.name, checked: item.id == current.id) { service.focusedDisplayID = item.id }
+            NotchMenuItem(title: item.label, checked: item.id == current.id) { service.focusedDisplayID = item.id }
         }
     }
 

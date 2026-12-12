@@ -319,7 +319,7 @@ struct EnergySettings: View {
                         VStack(alignment: .leading, spacing: 6) {
                             displayRow(display)
                             if display.isActive, let audio = display.audio {
-                                MonitorSpeakerVolumeRow(displayName: display.name, audio: audio,
+                                MonitorSpeakerVolumeRow(displayName: display.label, audio: audio,
                                                         strings: strings, compact: false)
                                     .padding(.leading, 38)
                             }
@@ -424,10 +424,13 @@ struct EnergySettings: View {
                 .frame(width: 26, height: 26)
                 .background((display.isActive ? Color.accentColor : Color.secondary).opacity(0.12),
                             in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            Text(display.name)
+            Text(display.label)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(minWidth: 80, alignment: .leading)
+            if display.nameKey != nil {
+                DisplayRenameButton(display: display, language: l10n.language)
+            }
             if display.isActive, display.method != nil {
                 Slider(value: Binding(get: { display.brightness },
                                       set: { BrightnessService.shared.setBrightness(
@@ -435,7 +438,7 @@ struct EnergySettings: View {
                                           showOSD: brightnessOSDEnabled) }),
                        in: 0...1)
                     .disabled(brightness.isDisplayPending(display.id))
-                    .accessibilityLabel(display.name)
+                    .accessibilityLabel(display.label)
                 Text("\(Int((display.brightness * 100).rounded()))%")
                     .font(.system(.body, design: .monospaced))
                     .foregroundStyle(.secondary)
@@ -529,5 +532,33 @@ struct EnergySettings: View {
 
     private var displaySleepStrings: KeepAwakeDisplaySleepStrings {
         FeatureStrings.keepAwakeDisplaySleep(l10n.language)
+    }
+}
+
+private struct DisplayRenameButton: View {
+    let display: BrightnessDisplay
+    let language: AppLanguage
+    @State private var editing = false
+    @State private var draft = ""
+
+    var body: some View {
+        let rename = MediaImageConverterStrings.localized(language).rename
+        let actions = FeatureStrings.clipboard(language)
+        Button {
+            draft = display.customName ?? ""
+            editing = true
+        } label: {
+            Image(systemName: "pencil")
+        }
+        .buttonStyle(.borderless)
+        .help(rename)
+        .accessibilityLabel("\(rename) — \(display.label)")
+        .alert(rename, isPresented: $editing) {
+            TextField(display.name, text: $draft)
+            Button(actions.cancel, role: .cancel) {}
+            Button(actions.save) { BrightnessService.shared.renameDisplay(display, to: draft) }
+        } message: {
+            Text(display.name)
+        }
     }
 }

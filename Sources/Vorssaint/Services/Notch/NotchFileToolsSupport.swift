@@ -3,7 +3,6 @@
 
 import Darwin
 import Foundation
-import UniformTypeIdentifiers
 
 enum NotchFileToolsSupport {
     static let dropSpacing: CGFloat = 12
@@ -16,22 +15,15 @@ enum NotchFileToolsSupport {
     }
 
     static func optimizationTool(for urls: [URL]) -> MediaTool? {
-        if accepts(urls, for: .imageCompressor) { return .imageCompressor }
-        if accepts(urls, for: .videoCompressor) { return .videoCompressor }
+        if MediaTool.imageCompressor.acceptsInputs(urls) { return .imageCompressor }
+        if MediaTool.videoCompressor.acceptsInputs(urls) { return .videoCompressor }
         // Two or more PDFs, or PDFs with images, open the merge tool; a single PDF has no tool
         // and goes to the shelf. Images alone keep the image tool, and the workspace's tool
         // picker reaches Text and PDF from there, as it reaches GIF from a video.
-        if accepts(urls, for: .pdfMerger) { return .pdfMerger }
-        return nil
-    }
-
-    static func accepts(_ urls: [URL], for tool: MediaTool) -> Bool {
-        guard !urls.isEmpty, urls.allSatisfy(\.isFileURL),
-              tool.acceptsMultipleInputs || urls.count == 1,
-              urls.count >= tool.minimumInputs else { return false }
-        return urls.allSatisfy { url in
-            MediaSupport.inputMatchesTool(contentType: MediaSupport.contentType(of: url), inputTypes: tool.inputTypes)
+        if urls.count >= MediaTool.pdfMerger.minimumInputs, MediaTool.pdfMerger.acceptsInputs(urls) {
+            return .pdfMerger
         }
+        return nil
     }
 
     static func destinationIsOutsideInputs(_ destination: URL, inputs: [URL]) -> Bool {

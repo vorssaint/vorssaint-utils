@@ -17,44 +17,35 @@ enum MediaTool: String, CaseIterable, Identifiable {
         self == .imageCompressor || self == .pdfMerger
     }
 
-    /// How many inputs the tool needs before it can run.
+    /// How many inputs the tool needs before it can run. The merge list may hold fewer while
+    /// the person is still adding files.
     var minimumInputs: Int {
         self == .pdfMerger ? 2 : 1
     }
 
-    /// The files this tool works on. Drops, the open panel, the Notch and tool switches all
-    /// filter with this list.
     var inputTypes: [UTType] {
         switch self {
-        case .videoCompressor, .gifMaker: return [.movie, .video, .mpeg4Movie, .quickTimeMovie]
-        case .imageCompressor, .textExtractor: return [.image]
-        case .pdfMerger: return [.pdf, .image]
+        case .videoCompressor, .gifMaker:
+            return [.movie, .video, .mpeg4Movie, .quickTimeMovie]
+        case .imageCompressor, .textExtractor:
+            return [.image]
+        case .pdfMerger:
+            return [.pdf, .image]
         }
     }
 
-    /// The inputs this tool can use, in order. A PDF collected for merging must not reach the
-    /// image tool, where ImageIO would open it and silently rasterize page one.
-    func usableInputs(_ urls: [URL]) -> [URL] {
-        urls.filter { MediaSupport.inputMatchesTool(contentType: MediaSupport.contentType(of: $0),
-                                                    inputTypes: inputTypes) }
-    }
-
-    /// The workspace's full input list after this tool's own inputs became `current`.
-    /// Files this tool can't use keep their places, so switching to a tool that can use them
-    /// brings them back; this tool's slots take `current` in order, and extra files are appended.
-    func updatingAllInputs(_ all: [URL], current: [URL]) -> [URL] {
-        var remaining = current[...]
-        let currentSet = Set(current)
-        var result: [URL] = []
-        for url in all {
-            if usableInputs([url]).isEmpty {
-                if !currentSet.contains(url) { result.append(url) }
-            } else if let next = remaining.popFirst() {
-                result.append(next)
-            }
+    func acceptsInputs(_ urls: [URL]) -> Bool {
+        guard !urls.isEmpty, acceptsMultipleInputs || urls.count == 1 else { return false }
+        return urls.allSatisfy { url in
+            guard url.isFileURL else { return false }
+            // Follow the selected link for its current type, keeping the user's
+            // original URL for display and output naming.
+            var current = url.resolvingSymlinksInPath()
+            current.removeAllCachedResourceValues()
+            guard let values = try? current.resourceValues(forKeys: [.contentTypeKey, .isRegularFileKey]),
+                  values.isRegularFile == true else { return false }
+            return MediaSupport.inputMatchesTool(contentType: values.contentType, inputTypes: inputTypes)
         }
-        result.append(contentsOf: remaining)
-        return result
     }
 }
 

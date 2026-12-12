@@ -28,6 +28,9 @@ struct BrightnessDisplay: Identifiable, Equatable {
 
     let id: CGDirectDisplayID
     let name: String
+    var nameKey: String?
+    var customName: String?
+    var label: String { customName ?? name }
     let isBuiltIn: Bool
     /// Nil while the display is off, or when it can be switched but does not
     /// expose a brightness route of its own.
@@ -267,6 +270,8 @@ final class BrightnessService: ObservableObject {
     /// only on the work queue.
     private var ddcRetryAttempts: [String: Int] = [:]
     private var serviceDiscoveryRetries = BrightnessSupport.ServiceDiscoveryRetries()
+    /// Only published scans change system-route retry state. Main thread only.
+    private var systemRouteRechecks = BrightnessSupport.SystemRouteRechecks()
     /// The scan waiting to read a failed monitor again. Main thread only.
     private var ddcRetry: DispatchWorkItem?
     /// Uptime of the last rescan a volume key started. Main thread only.
@@ -687,6 +692,7 @@ final class BrightnessService: ObservableObject {
         displayBrightnessShortcutRegistrationFailed = false
         guard running else { return }
         running = false
+        systemRouteRechecks = .init()
         removeFunctionKeyTap()
         removeAudioOutputObserver()
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
@@ -740,6 +746,27 @@ final class BrightnessService: ObservableObject {
                 }
             }
         }
+    }
+
+    private func publishDisplayNames(_ rows: [BrightnessDisplay], keys: [UInt32: String]) {
+        let names = UserDefaults.standard.dictionary(forKey: DefaultsKey.brightnessDisplayNames) as? [String: String] ?? [:]
+        let updated = rows.map { row in
+            var row = row
+            row.nameKey = row.isBuiltIn ? nil : keys[row.id]
+            row.customName = row.nameKey.flatMap { names[$0] }
+            return row
+        }
+        if displays != updated { displays = updated }
+    }
+
+    func renameDisplay(_ display: BrightnessDisplay, to input: String) {
+        guard let key = display.nameKey,
+              let index = displays.firstIndex(where: { $0.id == display.id && $0.nameKey == key }) else { return }
+        let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        var names = UserDefaults.standard.dictionary(forKey: DefaultsKey.brightnessDisplayNames) as? [String: String] ?? [:]
+        names[key] = name.isEmpty ? nil : name
+        UserDefaults.standard.set(names, forKey: DefaultsKey.brightnessDisplayNames)
+        displays[index].customName = names[key]
     }
 
     /// Re-reads every display. Called when the panel section or the Settings
@@ -917,11 +944,15 @@ final class BrightnessService: ObservableObject {
         let result = Self.configureDisplay(display.id, enabled: enabled)
         guard result == .success else {
             if !enabled { Self.forgetDisplaySwitchedOff(display.id) }
-            if result == .closedLid {
-                // The panel tells the person to open the lid, so opening it
-                // has to finish what the tap asked for.
+            if enabled {
+                // The person asked for this display back, so the request
+                // stays owed whether the closed lid denied it or macOS refused
+                // the transaction: the lid opening or the next wake finishes
+                // it. Until then the saved off choice is no longer theirs, and
+                // must not switch the display off again when macOS returns it
+                // by itself (see `reapplyManagedDisplayDisables`, issue #4425).
                 deferredRestoration.keep(display.id)
-                deferredRestoration.record(display.id, result: .closedLid)
+                deferredRestoration.record(display.id, result: result)
                 syncLidObserver()
             }
             finishDisplayToggle(id: display.id, enabled: enabled,
@@ -1012,14 +1043,27 @@ final class BrightnessService: ObservableObject {
         guard BrightnessSupport.canConfigureDisplay(
             enabled: enabled, isBuiltIn: CGDisplayIsBuiltin(id) != 0,
             lidClosed: enabled ? lidClosed() : nil) else { return .closedLid }
+        // Each refusal names its step and code: the panel can only say that
+        // the display did not change, and the step is what tells a display
+        // number macOS no longer knows from a transaction it would not finish.
         var reference: CGDisplayConfigRef?
-        guard CGBeginDisplayConfiguration(&reference) == .success,
-              let configuration = reference else { return .failed }
-        guard configure(configuration, id, enabled) == 0 else {
-            CGCancelDisplayConfiguration(configuration)
+        let began = CGBeginDisplayConfiguration(&reference)
+        guard began == .success, let configuration = reference else {
+            log.error("display \(id) enabled=\(enabled): transaction did not begin (\(began.rawValue))")
             return .failed
         }
-        return CGCompleteDisplayConfiguration(configuration, .forAppOnly) == .success ? .success : .failed
+        let configured = configure(configuration, id, enabled)
+        guard configured == 0 else {
+            CGCancelDisplayConfiguration(configuration)
+            log.error("display \(id) enabled=\(enabled): change refused (\(configured))")
+            return .failed
+        }
+        let completed = CGCompleteDisplayConfiguration(configuration, .forAppOnly)
+        guard completed == .success else {
+            log.error("display \(id) enabled=\(enabled): transaction did not complete (\(completed.rawValue))")
+            return .failed
+        }
+        return .success
     }
 
     static func lidClosed() -> Bool? {
@@ -1381,32 +1425,29 @@ final class BrightnessService: ObservableObject {
     private func installKeyTap() {
         guard !tapsAreSuspended(), keyTap == nil else { return }
         let systemDefined = CGEventType(rawValue: CleaningSystemKeyEvent.systemDefinedEventTypeRawValue)!
-        let callback: CGEventTapCallBack = { _, type, event, userInfo in
+        let callback: MainHandledTap.Callback = { _, type, event, userInfo in
             guard let userInfo else { return Unmanaged.passUnretained(event) }
             let service = Unmanaged<BrightnessService>.fromOpaque(userInfo).takeUnretainedValue()
             return service.handleKeyEvent(type: type, event: event)
         }
-        guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap,
-                                          place: .headInsertEventTap,
-                                          options: .defaultTap,
-                                          eventsOfInterest: CGEventMask(1 << systemDefined.rawValue),
-                                          callback: callback,
-                                          userInfo: Unmanaged.passUnretained(self).toOpaque())
+        guard let tap = MainHandledTap.create(tap: .cgSessionEventTap,
+                                              place: .headInsertEventTap,
+                                              options: .defaultTap,
+                                              eventsOfInterest: CGEventMask(1 << systemDefined.rawValue),
+                                              callback: callback,
+                                              userInfo: Unmanaged.passUnretained(self).toOpaque())
         else { return }
         keyTap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         keyTapSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
     }
 
     private func removeKeyTap() {
         guard let tap = keyTap else { return }
         CGEvent.tapEnable(tap: tap, enable: false)
-        if let keyTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), keyTapSource, .commonModes)
-        }
-        CFMachPortInvalidate(tap)
+        MainHandledTap.retire(tap, source: keyTapSource)
         keyTapSource = nil
         keyTap = nil
         keyOwnership = BrightnessSupport.BrightnessKeyOwnership()
@@ -2160,6 +2201,7 @@ final class BrightnessService: ObservableObject {
     /// write-only is read once more on the scans that follow, with a fresh
     /// retry budget.
     private func forgetWriteOnlyRechecks() {
+        systemRouteRechecks.resetDeadlines()
         workQueue.async { [weak self] in
             self?.recheckedWriteOnlyPaths = []
             self?.ddcRetryAttempts = [:]
@@ -2241,6 +2283,7 @@ final class BrightnessService: ObservableObject {
         var newAudioRoutes: [CGDirectDisplayID: AudioRoute] = [:]
         var externalNames: [(id: UInt32, name: String)] = []
         var virtualIDs = Set<CGDirectDisplayID>()
+        var systemResponses: [CGDirectDisplayID: Bool] = [:]
 
         for id in onlineIDs {
             let info = Self.displayInfoDictionary(id)
@@ -2299,6 +2342,7 @@ final class BrightnessService: ObservableObject {
                                                brightness: trusted, readable: !asleep))
                 newRoutes[id] = Route(method: .system, service: nil, maximum: 100,
                                       chipAddress: BrightnessSupport.chipAddress)
+                if !isBuiltIn { systemResponses[id] = true }
                 if !asleep {
                     stateLock.lock()
                     levelKnownAt[id] = Date()
@@ -2307,6 +2351,7 @@ final class BrightnessService: ObservableObject {
                 continue
             }
             guard let externalIdentity else { continue }
+            systemResponses[id] = false
             ddcCandidates.append((built.count, externalIdentity))
             // Placeholder; the DDC pass below fills brightness and route.
             built.append(BrightnessDisplay(id: id, name: name, isBuiltIn: false,
@@ -2342,9 +2387,11 @@ final class BrightnessService: ObservableObject {
                                      fingerprints: fingerprints)
         }
         stateLock.unlock()
-        for (id, display) in disabledSnapshots where !seenTopology.contains(id) {
-            built.append(display)
-        }
+
+        let offline = disabledSnapshots.filter { !seenTopology.contains($0.key) }
+        built.append(contentsOf: offline.values)
+        let nameKeys = BrightnessSupport.renameableDisplays(
+            fingerprints, offline: offline.compactMapValues(\.restorationFingerprint))
 
         if canPublishDiscovery {
             let previousByID = Dictionary(uniqueKeysWithValues: previousDisplays.map { ($0.id, $0) })
@@ -2364,7 +2411,7 @@ final class BrightnessService: ObservableObject {
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.running, generation == self.rebuildGeneration else { return }
-                if self.displays != discovered { self.displays = discovered }
+                self.publishDisplayNames(discovered, keys: nameKeys)
                 if self.drawableDisplays != drawableIDs { self.drawableDisplays = drawableIDs }
             }
         }
@@ -2685,11 +2732,13 @@ final class BrightnessService: ObservableObject {
             Self.log.log("display \(display.id) [\(Self.displayFingerprint(display.id), privacy: .public)] route \(route, privacy: .public) level \(display.brightness)")
         }
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.running, generation == self.rebuildGeneration else { return }
+            guard let self, self.acceptRebuildForPublication(
+                generation: generation, online: seenTopology, fingerprints: fingerprints,
+                systemResponses: systemResponses, ddcRetryDelay: retryDelay) else { return }
             if !self.wantsMonitorVolume {
                 for index in resolved.indices { resolved[index].audio = nil }
             }
-            if self.displays != resolved { self.displays = resolved }
+            self.publishDisplayNames(resolved, keys: nameKeys)
             if self.softwareDimmingPreferred != forcedSoftwareIDs {
                 self.softwareDimmingPreferred = forcedSoftwareIDs
             }
@@ -2703,8 +2752,22 @@ final class BrightnessService: ObservableObject {
             self.refreshKeyboardLight()
             AppVolumeMixer.shared.refreshMonitorOutput()
             self.syncKeyTap()
-            if let retryDelay { self.scheduleDDCRetry(after: retryDelay) }
         }
+    }
+
+    /// Commit retry state with the same generation that publishes the routes, on main.
+    private func acceptRebuildForPublication(generation: Int, online: Set<CGDirectDisplayID>,
+                                             fingerprints: [CGDirectDisplayID: String],
+                                             systemResponses: [CGDirectDisplayID: Bool],
+                                             ddcRetryDelay: TimeInterval?,
+                                             now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        guard running, generation == rebuildGeneration else { return false }
+        let systemDelay = systemRouteRechecks.record(online: online, fingerprints: fingerprints,
+                                                     responses: systemResponses, now: now)
+        if let delay = [ddcRetryDelay, systemDelay].compactMap({ $0 }).min() {
+            scheduleDDCRetry(after: delay)
+        }
+        return true
     }
 
     // MARK: - Writes (work queue)
