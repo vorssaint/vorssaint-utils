@@ -766,6 +766,7 @@ extension Strings {
         monitorMenuBarReadingClicks: "点按指标打开详细信息",
         monitorMenuBarReadingClicksCaption: "菜单栏中的每个区块会打开自己的详细信息，与独立项目相同。图标仍会打开面板。",
         monitorNetworkUploadFirst: "上传显示在下载上方",
+        monitorFanStacked: "风扇上下排列",
         monitorShowCPU: "CPU",
         monitorShowMemory: "内存",
         monitorShowNetwork: "网络",

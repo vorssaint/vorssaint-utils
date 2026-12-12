@@ -743,6 +743,7 @@ extension Strings {
         monitorMenuBarReadingClicks: "Відкривати подробиці метрики клацанням",
         monitorMenuBarReadingClicksCaption: "Кожен блок на смузі меню відкриває власні подробиці, як окремі елементи. Значок і далі відкриває панель.",
         monitorNetworkUploadFirst: "Показувати віддачу над завантаженням",
+        monitorFanStacked: "Вентилятори один над одним",
         monitorShowCPU: "CPU",
         monitorShowMemory: "Пам’ять",
         monitorShowNetwork: "Мережа",

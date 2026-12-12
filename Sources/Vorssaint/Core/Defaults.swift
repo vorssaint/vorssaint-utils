@@ -449,6 +449,7 @@ enum DefaultsKey {
     static let menuBarSeparateMetrics = "menuBarSeparateMetrics" // one status item per active metric
     static let menuBarReadingClicks = "menuBarReadingClicks" // a click on a metric in the combined item opens its details, as a separate item does
     static let menuBarNetworkUploadFirst = "menuBarNetworkUploadFirst" // network menu bar block shows upload above download
+    static let menuBarFanStacked = "menuBarFanStacked" // two fans stack one above the other like the network block
     static let menuBarLabelStyle = "menuBarLabelStyle"     // compact | classic
     static let menuBarMemoryStyle = "menuBarMemoryStyle"   // dot | percent | both
     static let menuBarDiskStyle = "menuBarDiskStyle"       // percent | free | used
@@ -1774,6 +1775,7 @@ enum Defaults {
         DefaultsKey.menuBarSeparateMetrics: false,
         DefaultsKey.menuBarReadingClicks: false,
         DefaultsKey.menuBarNetworkUploadFirst: false,
+        DefaultsKey.menuBarFanStacked: false,
         DefaultsKey.menuBarLabelStyle: "compact",
         DefaultsKey.menuBarMemoryStyle: "percent",
         DefaultsKey.menuBarDiskStyle: "percent",

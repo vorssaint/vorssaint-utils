@@ -766,6 +766,7 @@ extension Strings {
         monitorMenuBarReadingClicks: "Kliknutím na metriku otvoriť jej podrobnosti",
         monitorMenuBarReadingClicksCaption: "Každý blok v lište s ponukami otvorí vlastné podrobnosti ako samostatné položky. Ikona naďalej otvára panel.",
         monitorNetworkUploadFirst: "Odosielanie nad sťahovaním",
+        monitorFanStacked: "Ventilátory nad sebou",
         monitorShowCPU: "CPU",
         monitorShowMemory: "Pamäť",
         monitorShowNetwork: "Sieť",
