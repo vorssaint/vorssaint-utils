@@ -138,7 +138,6 @@ enum SuperKeyTapContract {
         func cancelHeldKeyWatchdog() {}
         func observeWake() {}
         func stopSystemAndDeviceObservation() {}
-        func endActivity() {}
         static func hasKeyboardService() -> Bool? {
             shared.presenceChecks += 1
             return shared.presenceReadable ? !shared.keyboards.isEmpty : nil

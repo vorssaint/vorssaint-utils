@@ -2832,6 +2832,11 @@ enum PointerInputFeatureTests {
             "IOHIDManagerRegisterDeviceMatchingCallback(manager, Self.keyboardConnected, context)")
                && !superKeyServiceCode.contains("IOHIDManagerOpen"),
                "the super key hears about a new keyboard without opening any keyboard")
+        // The tap is woken by its own port and its thread is already
+        // user-interactive, so nothing here asks macOS to keep the whole app
+        // out of App Nap for as long as the key is on.
+        suite.expect(!superKeyServiceCode.contains("beginActivity"),
+               "the super key holds no process-wide activity while it is on")
         // A mouse event carries no keycode of its own: the field reads back as
         // 0 on one, which is the keycode for A. The read lives inside classify,
         // below the line that answers the mouse types, so no caller holds a

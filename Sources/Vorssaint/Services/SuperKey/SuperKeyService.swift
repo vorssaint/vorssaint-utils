@@ -110,9 +110,6 @@ final class SuperKeyService: ObservableObject {
     private var hidManager: IOHIDManager?
     private var reapplySchedule = SuperKeySupport.MappingReapplySchedule()
     private var reapplyWork: DispatchWorkItem?
-    /// Keeps macOS App Nap from throttling this menu-bar app's event tap after
-    /// idle stretches while still allowing normal display and system sleep.
-    private var activityToken: NSObjectProtocol?
     private var exceptionObservation: AnyCancellable?
     /// The mapping is written off the main thread, and in the order it was
     /// asked for: a queue of one keeps an apply and a clear from crossing.
@@ -235,7 +232,6 @@ final class SuperKeyService: ObservableObject {
             return
         }
         forgetHeldKey()
-        beginActivity()
         let thread = lifecycleLock.withLock { () -> Thread? in
             if tapThread != nil {
                 if shouldStopTapThread { pendingTapRestart = true }
@@ -278,7 +274,6 @@ final class SuperKeyService: ObservableObject {
         forgetHeldKey()
         Self.isEngaged = false
         stopSystemAndDeviceObservation()
-        endActivity()
         clearLeftoverMapping(synchronously: synchronously)
         isRunning = false
         setMappingFailure(nil)
@@ -320,7 +315,6 @@ final class SuperKeyService: ObservableObject {
                     }
                     guard stillStopped else { return }
                     self.clearLeftoverMapping()
-                    self.endActivity()
                     self.isRunning = false
                     Self.isEngaged = false
                     self.setMappingFailure(.keyboardTapRefused)
@@ -568,20 +562,6 @@ final class SuperKeyService: ObservableObject {
         reapplyWork?.cancel()
         reapplyWork = nil
         reapplySchedule.cancel()
-    }
-
-    private func beginActivity() {
-        guard activityToken == nil else { return }
-        activityToken = ProcessInfo.processInfo.beginActivity(
-            options: .userInitiatedAllowingIdleSystemSleep,
-            reason: "Keep Super Key event tap responsive"
-        )
-    }
-
-    private func endActivity() {
-        guard let token = activityToken else { return }
-        ProcessInfo.processInfo.endActivity(token)
-        activityToken = nil
     }
 
     // MARK: - The key mapping
