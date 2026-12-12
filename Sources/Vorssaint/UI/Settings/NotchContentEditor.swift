@@ -13,6 +13,7 @@ struct NotchIslandPreview: View {
     @ObservedObject private var notch = NotchService.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
+    @AppStorage(DefaultsKey.notchAgentSessionMonitor) private var sessionMonitorEnabled = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var monitoring = false
@@ -20,6 +21,10 @@ struct NotchIslandPreview: View {
     private var editor: NotchEditorStrings { FeatureStrings.notchEditor(l10n.language) }
     private static let captionHeight: CGFloat = 28
     private static let margin: CGFloat = 16
+
+    private var canBrowseAgentSessions: Bool {
+        module == .agents && !hidden && sessionMonitorEnabled && NotchAgentSupport.isEnabled()
+    }
 
     /// One scale for every section, taken from the tallest island, so the
     /// preview keeps its size and choosing a section never moves the list
@@ -39,7 +44,7 @@ struct NotchIslandPreview: View {
     var body: some View {
         previewSurface
             .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: module)
-            .accessibilityElement(children: .ignore)
+            .accessibilityElement(children: canBrowseAgentSessions ? .contain : .ignore)
             .accessibilityLabel(editor.preview)
             .accessibilityValue(module.title(l10n.language) + (hidden ? ", " + editor.hiddenInIsland : ""))
             .onAppear { monitor(windowVisible && module == .system) }
@@ -121,6 +126,8 @@ struct NotchIslandPreview: View {
                         items.trailing
                         if band.trailingSectionsButton { NotchSectionsButton(action: {}) }
                     }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
             }
             .environment(\.notchBand, band)
@@ -137,7 +144,7 @@ struct NotchIslandPreview: View {
             .environment(\.notchPresentation, true)
             .environment(\.notchGlassSurface, glassSurface)
             .environment(\.notchSettingsPreview, true)
-            .allowsHitTesting(false)
+            .allowsHitTesting(canBrowseAgentSessions)
     }
 }
 

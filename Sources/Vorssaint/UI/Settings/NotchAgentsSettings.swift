@@ -42,20 +42,48 @@ struct NotchAgentsSettingsControls: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(text.settingsDescription)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            providerRow(.claude, isOn: $claude)
-            providerRow(.codex, isOn: $codex)
-            providerRow(.opencode, isOn: $opencode)
-            providerRow(.copilot, isOn: $copilot)
-            providerRow(.cursor, isOn: $cursor)
-            if claude { ClaudeAccountSettings() }
-            if codex { CodexAccountsSettings() }
+        let labels = FeatureStrings.agentSessions(l10n.language)
+        VStack(alignment: .leading, spacing: 16) {
+            SettingsCard(title: text.agents) {
+                Text(text.settingsDescription)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                providerRow(.claude, isOn: $claude)
+                providerRow(.codex, isOn: $codex)
+                providerRow(.opencode, isOn: $opencode)
+                providerRow(.copilot, isOn: $copilot)
+                providerRow(.cursor, isOn: $cursor)
+                if claude { ClaudeAccountSettings() }
+                if codex { CodexAccountsSettings() }
+            }
 
-            Divider()
+            AgentInteractionSettings(selectedProviders: NotchAgentSupport.providers())
+            usageCard(title: labels.usage)
+        }
+        .toggleStyle(.switch)
+        .onAppear {
+            findRoots()
+            // An agent turned off is not read at all, not even for its status.
+            if claude { findClaudeApp() }
+        }
+        .onChange(of: claude) { _, on in if on { findClaudeApp() } }
+        .onChange(of: claudeProfile) { _, _ in
+            claudeAppFileCheck = nil
+            findRoots()
+            if claude { findClaudeApp() }
+            NotchService.shared.syncWithPreferences()
+        }
+        // Cards and agents set the page's height, and the live reading the
+        // closed island's width, which the island follows.
+        .onChange(of: [cardOrder, hiddenCards, String(claude), String(codex), String(opencode), String(copilot),
+                       String(cursor), String(liveActivity), readout, limitDisplay, limitFocus]) { _, _ in
+            NotchService.shared.syncWithPreferences()
+        }
+    }
+
+    private func usageCard(title: String) -> some View {
+        SettingsCard(title: title) {
             Text(text.cardsTitle).font(.subheadline.weight(.medium))
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)], spacing: 8) {
                 ForEach(orderedCards) { card in
@@ -152,25 +180,6 @@ struct NotchAgentsSettingsControls: View {
                 }
             }
         }
-        .toggleStyle(.switch)
-        .onAppear {
-            findRoots()
-            // An agent turned off is not read at all, not even for its status.
-            if claude { findClaudeApp() }
-        }
-        .onChange(of: claude) { _, on in if on { findClaudeApp() } }
-        .onChange(of: claudeProfile) { _, _ in
-            claudeAppFileCheck = nil
-            findRoots()
-            if claude { findClaudeApp() }
-            NotchService.shared.syncWithPreferences()
-        }
-        // Cards and agents set the page's height, and the live reading the
-        // closed island's width, which the island follows.
-        .onChange(of: [cardOrder, hiddenCards, String(claude), String(codex), String(opencode), String(copilot),
-                       String(cursor), String(liveActivity), readout, limitDisplay, limitFocus]) { _, _ in
-            NotchService.shared.syncWithPreferences()
-        }
     }
 
     private var priceCaption: String {
@@ -262,7 +271,12 @@ struct NotchAgentsSettingsControls: View {
             }
             Spacer(minLength: 12)
             // One agent stays on; turning the section off stops all.
-            Toggle(provider.displayName, isOn: isOn).labelsHidden().toggleStyle(.switch)
+            Toggle(provider.displayName, isOn: Binding(get: { isOn.wrappedValue }, set: { on in
+                isOn.wrappedValue = on
+                if on && UserDefaults.standard.bool(forKey: DefaultsKey.notchAgentSessionMonitor) {
+                    AgentInteractionService.shared.configureSessions(for: provider)
+                }
+            })).labelsHidden().toggleStyle(.switch)
                 .disabled(isOn.wrappedValue && [claude, codex, opencode, copilot, cursor].filter { $0 }.count <= 1)
         }
     }

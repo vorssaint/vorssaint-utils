@@ -156,6 +156,17 @@ struct MetricsTests {
             ("switcher-model", { SwitcherModelFeatureTests.run(suite) }),
             ("notch-level", { NotchSliderEditingTests.run(suite) }),
             ("agents", { NotchAgentTests.run(suite) }),
+            ("agent-interaction", {
+                AgentInteractionTests.run(suite)
+                AgentSessionMonitorTests.run(suite)
+                AgentSessionEventDecoderTests.run(suite)
+                AgentInteractionRoutingTests.run(suite)
+                AgentProviderInteractionTests.run(suite)
+                AgentOpenCodeInteractionTests.run(suite)
+                CodexInteractionTests.run(suite)
+                NotchSessionAttentionTests.run(suite)
+            }),
+            ("agent-sounds", { AgentAlertSoundTests.run(suite) }),
             ("features", {
                 FeatureCatalogTests.run(suite)
                 MenuPanelSectionGateContract.run(suite)

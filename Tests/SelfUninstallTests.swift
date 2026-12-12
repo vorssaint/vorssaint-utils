@@ -20,6 +20,19 @@ enum SelfUninstallContract {
     static var fanHelperWasRegistered = true
     static var fanRegistrationRestored = true
 
+    static var agentRemovalAllowed = true
+    static var monitorStopped = false
+    struct AgentInteractionService {
+        static let shared = AgentInteractionService()
+        func stop() { monitorStopped = true }
+    }
+    enum AgentProviderInstallation {
+        static func removeForUninstall() throws {
+            events.append("agent integrations")
+            guard monitorStopped, agentRemovalAllowed else { throw CocoaError(.fileWriteUnknown) }
+        }
+    }
+
     enum DispatchQueue {
         static let main = Queue()
         enum QoS { case userInitiated }
@@ -230,6 +243,8 @@ enum SelfUninstallContract {
         func reset(allowRule: Bool, spacesRestore: Bool = true) {
             events = []
             suspensionAllowed = true
+            agentRemovalAllowed = true
+            monitorStopped = false
             sleepRestoreAllowed = true
             detachAllowed = true
             ruleRemovalAllowed = allowRule
@@ -318,7 +333,7 @@ enum SelfUninstallContract {
         Host.uninstallCompletely { failure = $0 }
         DispatchQueue.main.flush()
         suite.expect(failure == "rule kept"
-                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan", "finder reset", "tccutil", "restore fan registration", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness"],
+                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "agent integrations", "fan registration", "fan", "finder reset", "tccutil", "restore fan registration", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness"],
                      "a failed permission reset restores the prior fan helper and keeps login, found \(events)")
 
         reset(allowRule: true)
@@ -328,7 +343,7 @@ enum SelfUninstallContract {
         Host.uninstallCompletely { failure = $0 }
         DispatchQueue.main.flush()
         suite.expect(failure == "rule kept\nfan unavailable"
-                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan", "finder reset", "tccutil", "restore fan registration", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness"],
+                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "agent integrations", "fan registration", "fan", "finder reset", "tccutil", "restore fan registration", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness"],
                      "failed fan registration tells the user the helper is unavailable, found \(events)")
 
         reset(allowRule: true)
@@ -338,8 +353,17 @@ enum SelfUninstallContract {
         Host.uninstallCompletely { failure = $0 }
         DispatchQueue.main.flush()
         suite.expect(failure == "rule kept"
-                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan", "finder reset", "tccutil", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness"],
+                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "agent integrations", "fan registration", "fan", "finder reset", "tccutil", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness"],
                      "a failed reset does not register a helper the user never had, found \(events)")
+
+        reset(allowRule: true)
+        agentRemovalAllowed = false
+        failure = nil
+        Host.uninstallCompletely { failure = $0 }
+        DispatchQueue.main.flush()
+        suite.expect(failure != nil && events.contains("agent integrations") && !events.contains("preferences")
+                     && !events.contains("trash") && !events.contains("fan"),
+                     "a failed agent cleanup keeps the bundle and preferences for retry")
 
         reset(allowRule: true)
         detachAllowed = false
@@ -347,7 +371,7 @@ enum SelfUninstallContract {
         Host.uninstallCompletely { failure = $0 }
         DispatchQueue.main.flush()
         suite.expect(failure == "stopped"
-                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness"],
+                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "agent integrations", "fan registration", "fan", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness"],
                      "a failed fan-helper detach keeps permissions and login intact, found \(events)")
 
         reset(allowRule: true)
@@ -355,7 +379,7 @@ enum SelfUninstallContract {
         Host.uninstallCompletely { failure = $0 }
         DispatchQueue.main.flush()
         suite.expect(failure == nil
-                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan", "finder reset", "tccutil", "login", "preferences", "trash"],
+                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "agent integrations", "fan registration", "fan", "finder reset", "tccutil", "login", "preferences", "trash"],
                      "a full uninstall detaches the fan helper before permission reset and login afterward, found \(events)")
 
         reset(allowRule: true)

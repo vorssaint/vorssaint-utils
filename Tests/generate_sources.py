@@ -60,6 +60,15 @@ def main():
           + "extension NotchCalendarRestartTests {\n"
           + declaration("Sources/Vorssaint/Services/Notch/NotchCalendarService.swift", "final class NotchCalendarService:")
           + "}\n")
+    interaction = "Sources/Vorssaint/Services/AgentInteraction/AgentInteractionService.swift"
+    write("AgentInteractionRouting.swift", "import Foundation\nextension AgentInteractionRoutingTests {\nfinal class Service: Fixture {\n"
+          + "".join(declaration(interaction, prefix).replace("private func", "func", 1) for prefix in [
+              "    private func receiveDesktop(", "    private func syncSessions()", "    private func updateSession(",
+              "    func acknowledgeSession("])
+          + declaration(interaction, "    private enum SessionDestination")
+          + declaration(interaction, "    private func destination(")
+          + declaration(interaction, "    func canFocusSession(")
+          + "}\n}\n")
     shortcut_row = "Sources/Vorssaint/UI/ShortcutRecorderButton.swift"
     # Keep the registrars, takeover ownership and recording lifecycle intact.
     # Only the existing preference-reader arguments point at the isolated suite;
@@ -1990,7 +1999,8 @@ def main():
           + "func refreshPresentation(animated: Bool) { syncScreenEdgeClicks() }\n"
           + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
               "    var stripNotice:", "    private var noticeCanPresent:", "    var acceptsUserInteraction:",
-              "    var acceptsSystemFeedback:", "    func activateNotice(",
+              "    var acceptsSystemFeedback:", "    func activateNotice(", "    private func agentSessionsChanged(",
+              "    func dismissSessionBanner(",
               "    private func applyMenuSpace(",
               "    private func applyEffectiveMenuSpace(",
               "    private var screenEdgeClickArea:", "    private func syncScreenEdgeClicks(",
@@ -2295,6 +2305,10 @@ def main():
           + feature_row
           + declaration(settings_card, "struct SettingsChoiceRow<")
           + declaration(settings_card, "struct SettingsMenuRow<")
+          + declaration(settings_card, "struct SettingsActionRow<")
+          + declaration("Sources/Vorssaint/UI/SharedUI.swift", "struct DisclosureHeaderRow<")
+          + declaration("Sources/Vorssaint/UI/Settings/AgentInteractionSettings.swift",
+                        "private struct AgentSessionIntegrationRow<").replace("private struct", "struct", 1)
           + "struct Destination: View {\nlet language: AppLanguage\nlet title: String\n"
           + "var text: NotchStrings { FeatureStrings.notch(language) }\n"
           + "var editor: NotchEditorStrings { FeatureStrings.notchEditor(language) }\n"

@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Vorssaint
+
+import Foundation
+
+/// Native session IDs are meaningful only within their provider. They are
+/// deliberately unrelated to the log paths used by usage accounting.
+struct AgentSessionKey: Hashable, Identifiable {
+    let provider: AgentProvider
+    let sessionID: String
+    var id: String { provider.rawValue + ":" + sessionID }
+}
+
+enum AgentSessionActivity: Equatable {
+    case opened, working, waiting, idle, completed, newCompletedTurn, unverified, ended
+}
+
+enum AgentSessionStatus: Equatable {
+    case working, waiting, idle, completed, unknown
+}
+
+/// A lifecycle event proves observation, not that a process remains alive.
+enum AgentSessionPresence: Equatable {
+    case observed, verified, stale
+}
+
+/// The process that owns an agent session, not its terminal GUI. A PID alone
+/// cannot verify liveness because macOS may have reused it after an exit.
+struct AgentSessionProcessIdentity: Equatable {
+    let pid: Int32
+    let startedAt: TimeInterval
+
+    var isValid: Bool { pid > 0 && startedAt.isFinite && startedAt > 0 }
+}
+
+enum AgentSessionProcessStatus {
+    case running, ended, unknown
+}
+
+/// An integration supplies only metadata that it actually observed. Aliases
+/// must come from an explicit native ID mapping, never a shared project name.
+struct AgentSessionUpdate {
+    let provider: AgentProvider
+    let sessionID: String
+    let state: AgentSessionActivity
+    var title: String? = nil
+    var project: String? = nil
+    var detail: String? = nil
+    var origin: AgentPromptOrigin? = nil
+    var process: AgentSessionProcessIdentity? = nil
+    var aliases: [String] = []
+    var startedAt: Date? = nil
+    var fromOpenCodeDesktop = false
+
+    var key: AgentSessionKey { AgentSessionKey(provider: provider, sessionID: sessionID) }
+}
+
+/// Memory-only metadata. A completed session stays available for the next turn.
+struct AgentSessionSnapshot: Equatable, Identifiable {
+    let key: AgentSessionKey
+    var title: String
+    var project: String
+    var detail: String
+    var origin: AgentPromptOrigin
+    var process: AgentSessionProcessIdentity?
+    var startedAt: Date
+    var updatedAt: Date
+    var presence: AgentSessionPresence
+    var phase: AgentSessionStatus
+    /// Assigned only to the displayed projection of an exact Claude Code UUID match.
+    var claudeCodeWindowID: String? = nil
+    var attentionDate: Date? = nil
+    var needsAttention: Bool { attentionDate != nil }
+    var lastConfirmedPhase: AgentSessionStatus = .unknown
+    /// While the usage reader is the sole source, identifies its most recent turn.
+    var logTurnStart: Date? = nil
+    var fromOpenCodeDesktop = false
+
+    var id: AgentSessionKey { key }
+    var provider: AgentProvider { key.provider }
+    var sessionID: String { key.sessionID }
+    var sourceLabel: String {
+        guard provider == .opencode else { return provider.displayName }
+        if process != nil, origin.canFocus {
+            return origin.terminal == "Apple_Terminal" ? "OpenCode · Terminal" : "OpenCode · iTerm2"
+        }
+        return fromOpenCodeDesktop ? "OpenCode Desktop" : provider.displayName
+    }
+    var displayTitle: String {
+        if !title.isEmpty { return title }
+        return project.isEmpty ? provider.displayName : project
+    }
+    var status: AgentSessionStatus { phase }
+    var canFocus: Bool { origin.canFocus }
+}

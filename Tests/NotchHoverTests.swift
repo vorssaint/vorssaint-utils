@@ -2178,6 +2178,16 @@ enum NotchHoverTests {
         expect(reading.show(full) && reading.noticeFitsInPlace, "a new reading of the same level eases to its width in place")
         expect(reading.show(bright) && !reading.noticeFitsInPlace, "another kind of notice replaces it the usual way")
 
+        let session = fixture(true)
+        leave(session)
+        let completed = NotchNotice(event: .agents, title: "Shared project", detail: "Claude · Turn completed", symbol: "checkmark",
+                                    sessionCompletion: .init(key: .init(provider: .claude, sessionID: "one"), date: .now))
+        expect(session.show(completed), "a completed session can appear while the pointer is elsewhere")
+        DispatchQueue.main.advance(4.9)
+        expect(session.notice == completed && !session.expanded, "the completion can be clicked without opening the whole island")
+        DispatchQueue.main.advance(0.2)
+        expect(session.notice == nil && session.openings == 0, "the island retracts on its own after five seconds")
+
         // A burst keeps the banner's width, so the island does not resize
         // with each message and a banner held near its end stays in reach.
         let wide = banner(String(repeating: "A long message in a busy chat ", count: 8))

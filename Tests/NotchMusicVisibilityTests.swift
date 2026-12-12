@@ -470,6 +470,10 @@ enum NotchMusicVisibilityTests {
         naming.notice = notice
         suite.expect(naming.surfaceShift == naming.geometry.noticeShift(notice.wings(in: naming.geometry)),
                      "a notice over the strip keeps its own sides")
+        naming.notice = NotchNotice(event: .agents, title: "Shared project", detail: "Claude · Turn completed", symbol: "checkmark",
+                                    sessionCompletion: .init(key: .init(provider: .claude, sessionID: "one"), date: .now))
+        suite.expect(naming.surfaceSize == naming.geometry.peek && naming.surfaceShift == 0 && !naming.expanded,
+                     "a completed session grows below the camera and keeps its card centred over the music strip")
         naming.notice = nil
         naming.expanded = true
         suite.expect(naming.surfaceShift == 0, "the open island stays on the camera's centre")

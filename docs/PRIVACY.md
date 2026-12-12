@@ -27,6 +27,23 @@ Manual audio recording uses only the sound sources you select. Microphone-only r
 
 ## Optional notch features
 
+With [session monitoring](AGENT-INTERACTIONS.md) enabled, local hooks can send a
+session ID, title, project, activity and terminal or process identity over a
+private Unix socket. The session list stays in memory and clears when monitoring
+stops, including on lock or sleep. Visible titles may appear in screen captures.
+Claude Code discovery reads its local session registry. Optional Claude Desktop
+monitoring uses Accessibility to read a displayed conversation’s identity and
+activity. Codex reuses local turn metadata and can query an already-running
+shared server for the CLI client attached to a thread.
+
+Clicking a card can raise a Claude window, open a Codex chat, or use macOS
+Automation to select a Terminal.app tab or iTerm2 pane. For a hidden floating
+pane, Vorssaint can query iTerm2’s bundled `it2` utility for the pane ID and
+terminal device. Questions and approvals stay in the originating agent.
+
+Imported alert sounds are copied to the app’s private folder. Backups include
+sound choices and volume. Imported files and their local paths stay on the Mac.
+
 Calendar access is requested only from the permission button. The notch reads upcoming events through the system calendar service; it does not create, change or delete events. Event text stays in memory and is cleared when the notch stops or the Mac locks. The optional countdown and time left can show the title of the next event, or of the one in progress, in the closed notch, including in screen captures when notch capture is enabled. Events you choose for the countdown are remembered on this Mac by their calendar identifiers and end times, without their text, are forgotten once they end and are left out of settings backups. While the island is open, the Calendar shortcut on its Controls page shows the next appointment's start time and title, which also appear in screen captures when notch capture is enabled.
 
 Notification mirroring uses Accessibility to read new visible system banners. It does not read the notification database or message stores and does not open notification history. The session inbox shows up to 50 notices; its temporary state is kept in memory and cleared on lock or disable. Clicking a notice invokes its original native action while valid. If that action is no longer available, the user’s click can instead open the previously identified source application. A separate, disabled-by-default option hides the original system banner while the notch shows that notice. On macOS 27 and later it moves the system window holding the banner off screen, so the banner still plays its sound and goes to Notification Center when it expires, and it puts the window back as soon as the window shows anything the notch did not take, such as a persistent alert. On earlier versions, or if the window cannot be moved, the option instead dismisses that specific banner about a second later, which lets short sounds finish but may cut off longer ones. It revalidates that specific notice and never clears a notification group. Notices hidden by the system are not imported.
