@@ -80,6 +80,7 @@ final class BrightnessService: ObservableObject {
 
     @Published private(set) var displays: [BrightnessDisplay] = [] {
         didSet {
+            rememberSpeakerTargets()
             guard displays.map(SpeakerRoute.init) != oldValue.map(SpeakerRoute.init) else { return }
             AppVolumeMixer.shared.refreshMonitorOutput()
         }
@@ -276,6 +277,8 @@ final class BrightnessService: ObservableObject {
     private var ddcRetry: DispatchWorkItem?
     /// Uptime of the last rescan a volume key started. Main thread only.
     private var lastVolumeKeyRescan: TimeInterval?
+    /// The speakers each monitor showed in this session, by display number. Main thread only.
+    private(set) var speakerTargets: [CGDirectDisplayID: BrightnessSupport.SpeakerTarget] = [:]
     /// The key tap uses the observer's snapshot. Its HAL checks run off the main loop.
     private let audioOutputQueue = DispatchQueue(label: "com.vorssaint.utils.display-audio")
     private var audioOutputGeneration = 0
@@ -620,9 +623,7 @@ final class BrightnessService: ObservableObject {
         guard running, AppFeature.brightness.isAvailable, SessionActivity.shared.isActive,
               UserDefaults.standard.bool(forKey: DefaultsKey.displayBrightnessShortcutsEnabled)
         else { return }
-        let pointer = NSEvent.mouseLocation
-        let pointerDisplay = NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) }
-            .flatMap { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value }
+        let pointerDisplay = Self.displayUnderPointer()
         let eligible = Set(displays.filter { $0.isActive && $0.method != nil
             && !pendingDisplayIDs.contains($0.id) }.map(\.id))
         guard let id = BrightnessSupport.shortcutDisplay(
@@ -1364,6 +1365,12 @@ final class BrightnessService: ObservableObject {
 
     // MARK: - Brightness keys (follow the pointer)
 
+    private static func displayUnderPointer() -> CGDirectDisplayID? {
+        let pointer = NSEvent.mouseLocation
+        return NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) }
+            .flatMap { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value }
+    }
+
     private func syncKeyTap() {
         guard !tapsAreSuspended() else { return }
         let defaults = UserDefaults.standard
@@ -1902,13 +1909,7 @@ final class BrightnessService: ObservableObject {
             islandShowsNotices: NotchService.shared.showsSystemFeedback)
         let displayID: CGDirectDisplayID
         if followsPointer {
-            let pointer = NSEvent.mouseLocation
-            guard let screen = NSScreen.screens.first(where: {
-                NSMouseInRect(pointer, $0.frame, false)
-            }), let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
-                           as? NSNumber)?.uint32Value else {
-                return leaveToSystem()
-            }
+            guard let id = Self.displayUnderPointer() else { return leaveToSystem() }
             displayID = id
         } else if wantsBrightnessOSD, let systemTarget = systemKeyTarget {
             // With pointer routing off, keep the native target. In clamshell
@@ -3226,7 +3227,8 @@ final class BrightnessService: ObservableObject {
               stateLock.withLock({ audioLifetime == target.connectionGeneration }),
               displays.contains(where: { $0.id == target.displayID && $0.isActive && $0.audio?.target.path == target.path })
         else { return false }
-        return target.deviceID == nil || monitorSpeakerOutput()?.target == target
+        guard target.deviceID == nil else { return monitorSpeakerOutput()?.target == target }
+        return !requiresKeys || selectedAudioOutput?.monitorName != nil
     }
 
     /// A confirmed drag can still be held when the monitor disconnects or another control moves it.
@@ -3338,7 +3340,9 @@ final class BrightnessService: ObservableObject {
             guard wantsMonitorVolume,
                   !pending.requiresKeys || UserDefaults.standard.bool(forKey: DefaultsKey.displayVolumeKeysEnabled),
                   isCurrentSpeakerChange(pending), originalMonitorIsConnected() else { return false }
-            guard let device = target.deviceID else { return true }
+            guard let device = target.deviceID else {
+                return !pending.requiresKeys || Self.defaultOutputDevice()?.monitorName != nil
+            }
             guard let output = Self.defaultOutputDevice(), output.id == device,
                   let name = output.monitorName else { return false }
             return stateLock.withLock {
@@ -3425,11 +3429,11 @@ final class BrightnessService: ObservableObject {
                 confirmed ? (route.sliderEndpoint, wrote) : nil)
     }
 
-    func rescanForUnclaimedVolumeKey() {
+    func rescanForUnclaimedVolumeKey(missingMute: Bool = false) {
         guard wantsMonitorVolumeKeys, !displayPowerIsSuspended else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard BrightnessSupport.rescansForVolumeKey(
-            hasTarget: monitorSpeakerOutput() != nil, displayOwnsOutput: selectedAudioOutput?.monitorName != nil,
+            hasTarget: !missingMute && monitorSpeakerOutput() != nil, displayOwnsOutput: selectedAudioOutput?.monitorName != nil,
             now: now, lastRescan: lastVolumeKeyRescan) else { return }
         lastVolumeKeyRescan = now
         workQueue.async { [weak self] in self?.recheckedWriteOnlyPaths = [] }
@@ -3454,6 +3458,24 @@ final class BrightnessService: ObservableObject {
         audio.target.deviceID = output.id
         audio.target.outputGeneration = audioOutputGeneration
         return audio
+    }
+
+    func pointerSpeakerTarget(for action: BrightnessSupport.VolumeKeyAction) -> BrightnessSupport.SpeakerTarget? {
+        guard wantsMonitorVolumeKeys, !displayPowerIsSuspended,
+              UserDefaults.standard.bool(forKey: DefaultsKey.displayVolumeKeysFollowPointer),
+              selectedAudioOutput?.monitorName != nil else { return nil }
+        return BrightnessSupport.pointerSpeakerTarget(
+            pointerDisplay: Self.displayUnderPointer(),
+            speakers: displays.filter(\.isActive).compactMap(\.audio),
+            remembered: action == .toggleMute ? speakerTargets : [:],
+            outputDisplay: monitorSpeakerOutput()?.target.displayID)
+    }
+
+    private func rememberSpeakerTargets() {
+        speakerTargets = BrightnessSupport.rememberedSpeakerTargets(
+            speakerTargets,
+            records: displays.filter(\.isActive).compactMap { display in display.audio.map { (display.id, $0.target) } },
+            fingerprints: stateLock.withLock { knownDisplayFingerprints })
     }
 
     /// The fields of a display that decide where the volume keys go and what

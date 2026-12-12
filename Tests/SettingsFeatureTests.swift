@@ -339,7 +339,8 @@ enum SettingsFeatureTests {
         defaults.set(true, forKey: DefaultsKey.displayVolumeEnabled)
         for enabled in [false, true, false] {
             defaults.set(enabled, forKey: DefaultsKey.displayVolumeKeysEnabled)
-            for label in [speakers.speakersStep, speakers.speakersMinimum, speakers.speakersMaximum] {
+            for label in [speakers.volumeKeysPointerToggle, speakers.speakersStep, speakers.speakersMinimum,
+                          speakers.speakersMaximum] {
                 suite.expect(pages(of: label).contains(.energy) == enabled,
                              "speaker key settings are searchable while the controls are visible")
             }

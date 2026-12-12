@@ -61,6 +61,7 @@ enum DisplaySpeakerVolumeTests {
         static func bool(forKey key: String) -> Bool {
             if key == "com.apple.sound.beep.feedback" { return Service.shared.feedbackEnabled }
             if key == DefaultsKey.brightnessControlEnabled { return Service.shared.brightnessControlsEnabled }
+            if key == DefaultsKey.displayVolumeKeysFollowPointer { return Service.shared.volumeKeysFollowPointer }
             return key == DefaultsKey.displayVolumeKeysEnabled && Service.shared.wantsMonitorVolumeKeys
         }
     }
@@ -104,9 +105,18 @@ enum DisplaySpeakerVolumeTests {
         var wantsMonitorVolume = true
         var wantsMonitorVolumeKeys = true
         var monitorVolumeKeySettings = MonitorVolumeKeySettings()
+        var volumeKeysFollowPointer = false
+        var pointerDisplay: UInt32?
         var displayPowerIsSuspended = false
         var displayIsAsleep = false
-        var displays: [BrightnessDisplay] = [] { didSet { onDisplayChange?() } }
+        var displays: [BrightnessDisplay] = [] {
+            didSet {
+                (self as? Service)?.rememberSpeakerTargets()
+                onDisplayChange?()
+            }
+        }
+        var speakerTargets: [UInt32: BrightnessSupport.SpeakerTarget] = [:]
+        var knownDisplayFingerprints: [UInt32: String] = [:]
         var onDisplayChange: (() -> Void)?
         var hiddenDisplays: [(id: UInt32, name: String)] = []
         var audioDisplayNames: [(id: UInt32, name: String)] {
@@ -162,6 +172,8 @@ enum DisplaySpeakerVolumeTests {
         var clickDeviceUIDs: [String?] = []
         var clicks: Int { clickDeviceUIDs.count }
         var refreshes = 0
+        var lastVolumeKeyRescan: TimeInterval?
+        var recheckedWriteOnlyPaths = Set<String>()
         var silentPaths: Set<String> = []
         var chips: [UInt32] = []
 
@@ -170,6 +182,7 @@ enum DisplaySpeakerVolumeTests {
             return (device, Service.shared.monitorOutputNames[device])
         }
         static func restorationDisplayFingerprint(_ id: UInt32) -> String? { Service.shared.displayFingerprint }
+        static func displayUnderPointer() -> UInt32? { Service.shared.pointerDisplay }
         static func speakerEndpointIsConnected(_ id: UInt64?) -> Bool {
             let found = Service.shared.connectedSpeakerEndpointID == id
             Service.shared.onEndpointLookup?()
@@ -192,7 +205,6 @@ enum DisplaySpeakerVolumeTests {
             selectedAudioOutput = nil
         }
         func refresh(force: Bool) { refreshes += 1 }
-        func rescanForUnclaimedVolumeKey() { refreshes += 1 }
         func rememberedPaths(_ key: String) -> Set<String> { silentPaths }
         func rememberPath(_ path: String, key: String, remembered: Bool) { silentPaths.insert(path) }
         func ddcProbe(_ code: UInt8, for id: UInt32, service: CFTypeRef, chip: UInt32,
@@ -1203,5 +1215,51 @@ enum DisplaySpeakerVolumeTests {
         suite.expect(SettingsBackupSupport.machineStateKeys.contains(DefaultsKey.displayAudioSilentPaths)
                      && !SettingsBackupSupport.exportKeys().contains(DefaultsKey.displayAudioSilentPaths),
                      "a monitor's silent-speaker memory stays on this Mac")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.displayVolumeKeysFollowPointer] as? Bool == false
+                     && SettingsBackupSupport.exportKeys().contains(DefaultsKey.displayVolumeKeysFollowPointer)
+                     && !SettingsBackupSupport.machineStateKeys.contains(DefaultsKey.displayVolumeKeysFollowPointer),
+                     "volume keys following the pointer is off until enabled and travels in a settings backup")
+        let speakerA = BrightnessSupport.MonitorSpeakerOutput(target: .init(displayID: 7, path: "port-a"),
+                                                              volume: 0.4, muted: false, canToggleMute: true)
+        let speakerB = BrightnessSupport.MonitorSpeakerOutput(target: .init(displayID: 8, path: "port-b"),
+                                                              volume: 0.2, muted: nil, canToggleMute: false)
+        func pointerTarget(_ pointer: UInt32?, remembered: [UInt32: BrightnessSupport.SpeakerTarget] = [:])
+            -> BrightnessSupport.SpeakerTarget? {
+            BrightnessSupport.pointerSpeakerTarget(pointerDisplay: pointer, speakers: [speakerA, speakerB],
+                                                   remembered: remembered, outputDisplay: 7)
+        }
+        suite.expect(pointerTarget(8) == speakerB.target
+                     && BrightnessSupport.pointerSpeakerTarget(pointerDisplay: 7, speakers: [speakerA, speakerB],
+                                                               remembered: [:], outputDisplay: nil) == speakerA.target,
+                     "a volume key follows the pointer to another monitor's speakers")
+        suite.expect(pointerTarget(7) == nil && pointerTarget(9) == nil && pointerTarget(nil) == nil,
+                     "the pointer over the output's monitor, a display without speakers or no display keeps the output's path")
+        suite.expect(pointerTarget(8) == speakerB.target && !speakerB.canToggleMute
+                     && BrightnessSupport.pointerSpeakerTarget(pointerDisplay: 7, speakers: [speakerA, speakerB],
+                                                               remembered: [:], outputDisplay: 8) == speakerA.target,
+                     "the pointer reaches another monitor's speakers whether or not their mute is known")
+        let speakerC = BrightnessSupport.SpeakerTarget(displayID: 9, path: "port-c")
+        suite.expect(pointerTarget(9, remembered: [9: speakerC]) == speakerC
+                     && pointerTarget(8, remembered: [8: .init(displayID: 8, path: "port-old")]) == speakerB.target
+                     && pointerTarget(7, remembered: [7: speakerA.target]) == nil,
+                     "a remembered target reaches a display with no record now, never the output's own monitor")
+        let renewed = BrightnessSupport.SpeakerTarget(displayID: 8, path: "monitor-b|port-2", connectionGeneration: 2)
+        let beforeWake = BrightnessSupport.SpeakerTarget(displayID: 9, path: "monitor-c|port-3", connectionGeneration: 1)
+        let away = BrightnessSupport.SpeakerTarget(displayID: 11, path: "monitor-e|port-5", connectionGeneration: 1)
+        let kept = BrightnessSupport.rememberedSpeakerTargets(
+            [8: .init(displayID: 8, path: "monitor-b|port-1", connectionGeneration: 1), 9: beforeWake,
+             10: .init(displayID: 10, path: "monitor-d|port-4", connectionGeneration: 1), 11: away],
+            records: [(8, renewed)],
+            fingerprints: [8: "monitor-b", 9: "monitor-c", 10: "another-monitor", 12: "monitor-f"])
+        suite.expect(kept == [8: renewed, 9: beforeWake, 11: away],
+                     "a monitor keeps its speaker target across rescans, wakes and absence until another monitor takes its display number")
+        let english = FeatureStrings.brightness(.enUS)
+        suite.expect(AppLanguage.allCases.allSatisfy { language in
+            let strings = FeatureStrings.brightness(language)
+            let texts = [strings.volumeKeysPointerToggle, strings.volumeKeysPointerCaption]
+            let translated = language == .enUS
+                || (texts[0] != english.volumeKeysPointerToggle && texts[1] != english.volumeKeysPointerCaption)
+            return translated && texts.allSatisfy { !$0.isEmpty && !$0.contains("—") }
+        }, "the volume keys pointer setting is translated in every language")
     }
 }

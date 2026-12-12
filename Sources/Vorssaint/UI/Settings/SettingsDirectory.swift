@@ -382,7 +382,8 @@ enum SettingsDirectory {
                                               feature: .brightness, when: state.on(DefaultsKey.brightnessControlEnabled)),
                                         .init([brightness.volumeKeysToggle], feature: .brightness,
                                               when: state.on(DefaultsKey.brightnessControlEnabled) && state.on(DefaultsKey.displayVolumeEnabled)),
-                                        .init([brightness.speakersStep, brightness.speakersMinimum, brightness.speakersMaximum],
+                                        .init([brightness.volumeKeysPointerToggle, brightness.speakersStep, brightness.speakersMinimum,
+                                               brightness.speakersMaximum],
                                               feature: .brightness, when: state.on(DefaultsKey.brightnessControlEnabled)
                                                 && state.on(DefaultsKey.displayVolumeEnabled) && state.on(DefaultsKey.displayVolumeKeysEnabled)),
                                         .init([brightness.osdToggle], feature: .brightness,

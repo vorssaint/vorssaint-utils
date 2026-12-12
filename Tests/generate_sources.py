@@ -542,6 +542,8 @@ def main():
               "    private func isCurrentSpeakerChange(", "    private func confirmSliderWrite(",
               "    private func writeSpeakers(", "    var sliderFeedbackOutput:",
               "    private func readSelectedAudioOutput(", "    private func invalidateSelectedAudioOutput(",
+              "    func pointerSpeakerTarget(", "    private func rememberSpeakerTargets(",
+              "    func rescanForUnclaimedVolumeKey(",
               "    func confirmDefaultOutputUID(", "    private func confirmOutputUID(",
               "    func monitorSpeakerOutput(", "    private func confirmsZeroUnmute(", "    private func probeAudio("])
           + "}\n}\n"
@@ -556,7 +558,8 @@ def main():
           + "extension BrightnessKeyRoutingTests {\nfinal class Service: Fixture {\n"
           + "".join(declaration(brightness, prefix).replace("private func", "func", 1)
                     for prefix in ["    private func handleKeyEvent(",
-                                   "    private func routeFunctionKey("])
+                                   "    private func routeFunctionKey(",
+                                   "    private static func displayUnderPointer("])
           + "}\n}\n")
     activator = "Sources/Vorssaint/Services/Switcher/WindowActivator.swift"
     resolver = "Sources/Vorssaint/Services/Switcher/AXWindowResolver.swift"
@@ -1464,7 +1467,8 @@ def main():
                         "    private func noteNativeVolumeKey(",
                         "    private static func volumePress(",
                         "    private func routeNotchVolume(", "    private func routeMonitorVolume(",
-                        "    private func applyMonitorVolumeKey(", "    private func playFeedbackIfReady(",
+                        "    private func applyMonitorVolumeKey(", "    private func applyPointerVolumeKey(",
+                        "    private func playFeedbackIfReady(",
                         "    private static func playVolumeClick("])
           + "}\n}\n")
     mixer_section = "Sources/Vorssaint/UI/MenuPanel/MixerSection.swift"

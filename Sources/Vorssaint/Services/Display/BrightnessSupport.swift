@@ -944,6 +944,24 @@ enum BrightnessSupport {
         let canToggleMute: Bool
     }
 
+    static func pointerSpeakerTarget(pointerDisplay: UInt32?, speakers: [MonitorSpeakerOutput],
+                                     remembered: [UInt32: SpeakerTarget],
+                                     outputDisplay: UInt32?) -> SpeakerTarget? {
+        guard let pointerDisplay, pointerDisplay != outputDisplay else { return nil }
+        return speakers.first(where: { $0.target.displayID == pointerDisplay })?.target ?? remembered[pointerDisplay]
+    }
+
+    static func rememberedSpeakerTargets(_ remembered: [UInt32: SpeakerTarget],
+                                         records: [(id: UInt32, speakers: SpeakerTarget)],
+                                         fingerprints: [UInt32: String]) -> [UInt32: SpeakerTarget] {
+        var targets = remembered.filter { id, target in
+            guard let fingerprint = fingerprints[id] else { return true }
+            return target.path.split(separator: "|", maxSplits: 1).first.map(String.init) == fingerprint
+        }
+        for record in records { targets[record.id] = record.speakers }
+        return targets
+    }
+
     /// The mute write that goes with one level change on a monitor's speakers,
     /// or nil for none. Many monitors mute themselves when their volume hits
     /// zero and then ignore volume writes until told to unmute, while the

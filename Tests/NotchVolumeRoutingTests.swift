@@ -92,6 +92,10 @@ enum NotchVolumeRoutingTests {
             fineStepFlags = flags
             return true
         }
+        static var speakerFeedback: [(displayID: UInt32, volume: Double, muted: Bool?)] = []
+        static func showSpeakerFeedback(_ audio: BrightnessSupport.MonitorSpeakerOutput) {
+            speakerFeedback.append((audio.target.displayID, audio.volume, audio.muted))
+        }
     }
 
     static func run(_ suite: TestSuite) {
