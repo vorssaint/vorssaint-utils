@@ -75,6 +75,21 @@ enum SwitcherFullscreenScopeTests {
         }
         typealias NSRunningApplication = RunningApplication
 
+        /// Dock Preview takes its AppKit snapshot on main. The walk under
+        /// test is handed this one instead.
+        static var dockSnapshot: Snapshot?
+        static func snapshot() -> Snapshot { dockSnapshot! }
+
+        /// The production rule reads the element's own attributes, which
+        /// SwitcherAccessibilitySnapshotTests covers. Here each window's
+        /// verdict is scripted, and every read is recorded.
+        static func isWatermarkOverlay(_ window: AXUIElement, id: CGWindowID, bundleIdentifier: String?,
+                                       normalLevelWindowIDs: Set<CGWindowID>, screenFrames: [CGRect],
+                                       isCancelled: () -> Bool) -> Bool {
+            Resolver.overlayReads.append(id)
+            return Resolver.overlays.contains(id)
+        }
+
         /// Stand-in elements carry their window id as their pid.
         static func accessibilityTitle(for window: AXUIElement) -> String {
             var id: pid_t = 0
@@ -100,10 +115,14 @@ enum SwitcherFullscreenScopeTests {
         static var titleReads: [CGWindowID] = []
         static var titleReadDuration: TimeInterval = 0
         static var lookupDuration: TimeInterval = 0
+        static var overlays: Set<CGWindowID> = []
+        static var overlayReads: [CGWindowID] = []
+        static var lookupBudgets: [TimeInterval] = []
         static func elementsOnHiddenSpace(windowIDs: Set<CGWindowID>, pid: pid_t,
                                           budget: TimeInterval, isCancelled: () -> Bool) -> [CGWindowID: AXUIElement] {
             guard budget > 0, !isCancelled() else { return [:] }
             lookups.append(pid)
+            lookupBudgets.append(budget)
             Clock.processInfo.systemUptime += lookupDuration
             return Dictionary(uniqueKeysWithValues: windowIDs.filter { titles[$0] != nil }
                 .map { ($0, AXUIElementCreateApplication(pid_t($0))) })
@@ -232,6 +251,10 @@ enum SwitcherFullscreenScopeTests {
             Resolver.titleReads = []
             Resolver.titleReadDuration = 0
             Resolver.lookupDuration = 0
+            Resolver.overlays = []
+            Resolver.overlayReads = []
+            Resolver.lookupBudgets = []
+            Enumerator.dockSnapshot = nil
             Clock.processInfo.systemUptime = 0
             Preferences.standard.values = [:]
         }
@@ -523,7 +546,170 @@ enum SwitcherFullscreenScopeTests {
         Bridge.getWindowTags = { _, _, _, _ in .success }
         suite.expect(listed().compactMap(\.windowID) == [40, 41],
                      "a per-window read of zeros, as macOS 27 gives for other apps, hides nothing")
+        watermarkOverlayChecks(suite)
         windowlessCapChecks(suite)
+    }
+
+    /// A messaging client lays a click-through watermark over its windows
+    /// (issues #4428 and #4959): a workspace (50) and a recorder (52), each
+    /// under an overlay of its own (51 and 53). All four sit at the normal
+    /// level and the overlays are named WatermarkWidget.
+    private static func watermarkOverlayChecks(_ suite: TestSuite) {
+        let screen = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        func use(hidden: Bool = false) {
+            let apps = [(pid_t(20), "com.electron.lark"), (pid_t(21), "com.example.player")].map { pid, bundle in
+                Enumerator.AppSnapshot(pid: pid, bundleIdentifier: bundle, localizedName: "App \(pid)",
+                                       isRegular: true, isHidden: hidden, bundlePath: nil, executablePath: nil)
+            }
+            Enumerator.dockSnapshot = Enumerator.Snapshot(accessibilityGranted: true, runningApps: apps,
+                                                         ownWindowTitles: [:], screenFrames: [screen],
+                                                         displayIDsByUUID: [:])
+        }
+        func rows(_ ids: [CGWindowID] = [50, 51, 52, 53], owner: pid_t = 20, onScreen: Bool = false,
+                  titles: [CGWindowID: String]? = nil) -> [[String: Any]] {
+            ids.map { id in
+                var info: [String: Any] = [
+                    kCGWindowNumber as String: NSNumber(value: id),
+                    kCGWindowOwnerPID as String: NSNumber(value: owner),
+                    kCGWindowLayer as String: NSNumber(value: 0),
+                    kCGWindowBounds as String: id < 52 ? ["X": 0, "Y": 30, "Width": 1920, "Height": 1050]
+                                                       : ["X": 200, "Y": 200, "Width": 480, "Height": 320],
+                    kCGWindowIsOnscreen as String: NSNumber(value: onScreen),
+                    kCGWindowAlpha as String: NSNumber(value: 1)]
+                if let title = titles?[id] { info[kCGWindowName as String] = title }
+                return info
+            }
+        }
+        let named: [CGWindowID: String] = [50: "Window 50", 51: "WatermarkWidget",
+                                           52: "Window 52", 53: "WatermarkWidget"]
+        func described(_ ids: [CGWindowID]) -> Enumerator.AccessibilityWindowSnapshotList {
+            let windows = ids.map { id in
+                (id: id, snapshot: Enumerator.AccessibilityWindowSnapshot(
+                    title: "Window \(id)", frame: CGRect(x: 0, y: 30, width: 1920, height: 1050),
+                    isMinimized: false, isFullscreen: false, isNativeFullscreen: false))
+            }
+            return .init(ordered: windows, byID: Dictionary(uniqueKeysWithValues: windows.map { ($0.id, $0.snapshot) }))
+        }
+        func dock(_ pid: pid_t = 20) -> [CGWindowID] {
+            Resolver.lookups = []
+            Resolver.overlayReads = []
+            Resolver.lookupBudgets = []
+            return Enumerator.listWindowsForDockPreview(for: pid).compactMap(\.windowID).sorted()
+        }
+        func switcher() -> [CGWindowID] {
+            Preferences.standard.values = [DefaultsKey.switcherWindowlessApps: "off"]
+            defer { Preferences.standard.values = [:] }
+            return Enumerator.enumerateSwitcherWindows(groupByApp: false, preservingGroupedWindows: false,
+                                                       snapshot: Enumerator.dockSnapshot!)
+                .items.compactMap(\.windowID).sorted()
+        }
+        func park(on space: UInt64) {
+            Bridge.memberships = [50: [space], 51: [space], 52: [space], 53: [space]]
+        }
+        Preferences.standard.values = [:]
+        Bridge.windowServerTags = [:]
+        Bridge.windowQuery = Bridge.windowServer
+        Bridge.getWindowTags = nil
+        Bridge.orderedOut = []
+        Bridge.hiddenWithApp = nil
+        use()
+
+        // On the desktop in view the app lists all four, and its own answer
+        // names the overlays.
+        park(on: 1)
+        Enumerator.raw = rows(onScreen: true, titles: named)
+        Enumerator.answers = [20: described([50, 52])]
+        Enumerator.answers[20]?.rejectedWindowIDs = [51, 53]
+        Enumerator.answers[20]?.overlayWindowIDs = [51, 53]
+        suite.expect(dock() == [50, 52] && Resolver.lookups.isEmpty && Resolver.overlayReads.isEmpty,
+                     "Dock Preview leaves out the overlays the app's own list names, with no lookup")
+
+        // Parked on another desktop, the app lists none of the four. Each
+        // overlay's own element still reads as one.
+        park(on: 2)
+        Enumerator.raw = rows(titles: named)
+        Enumerator.answers = [20: described([])]
+        Resolver.titles = named
+        Resolver.overlays = [51, 53]
+        suite.expect(dock() == [50, 52] && Resolver.lookups == [20] && Resolver.overlayReads == [51, 53],
+                     "Dock Preview leaves out the watermark of windows parked on another desktop")
+        suite.expect(switcher() == [50, 52], "the switcher leaves out the same parked watermark")
+        park(on: 3)
+        suite.expect(dock() == [50, 52], "the watermark over a full-screen window on its own Space leaves too")
+        park(on: 2)
+
+        // Without Screen Recording the title comes from the same element, so
+        // the app is still looked up once.
+        Enumerator.raw = rows()
+        suite.expect(dock() == [50, 52] && Resolver.lookups == [20],
+                     "a watermark titled through its element is read without a second lookup")
+        Enumerator.raw = rows(titles: named)
+
+        // A hidden app lists its windows here. An overlay it leaves out still
+        // counts as hidden with the app.
+        use(hidden: true)
+        park(on: 1)
+        Bridge.orderedOut = [50, 51, 52, 53]
+        Bridge.hiddenWithApp = [50, 51, 52, 53]
+        Enumerator.answers = [20: described([50, 52])]
+        suite.expect(dock() == [50, 52], "a hidden app's unlisted watermark stays out of its preview")
+        use()
+        park(on: 2)
+        Bridge.orderedOut = []
+        Bridge.hiddenWithApp = nil
+        Enumerator.answers = [20: described([])]
+
+        // Real windows stay, whatever they are called.
+        Resolver.overlays = []
+        suite.expect(dock() == [50, 51, 52, 53] && Resolver.overlayReads == [51, 53],
+                     "a window with the overlay's title whose own element reads as a real window stays")
+        Resolver.overlays = [51, 53]
+        Enumerator.raw = rows(titles: [50: "Window 50", 52: "Window 52", 53: "Player"])
+        Resolver.titles = [50: "Window 50", 52: "Window 52", 53: "Player"]
+        suite.expect(dock() == [50, 51, 52, 53] && Resolver.overlayReads.isEmpty,
+                     "an untitled window and a window with another title are never read as overlays")
+        Enumerator.raw = rows(titles: named)
+        Resolver.titles = named
+        Enumerator.raw = rows([51, 53], titles: named)
+        suite.expect(dock() == [51, 53], "a surface stays selectable when its app offers no other window")
+        Enumerator.raw = rows(titles: named)
+        Enumerator.answers[20]?.appNamedWindowIDs = [51]
+        suite.expect(dock() == [50, 51, 52] && Resolver.overlayReads == [53],
+                     "the window the app names as its main or focused window is never read as an overlay")
+        Enumerator.answers[20]?.appNamedWindowIDs = []
+
+        // Only a surface the app answered about and left out is read. A
+        // window its list describes keeps that verdict, and neither a window
+        // whose read timed out nor an app that gave no answer is asked again.
+        Enumerator.answers = [20: described([51])]
+        suite.expect(dock() == [50, 51, 52] && Resolver.overlayReads == [53],
+                     "a window the app's own list describes is not read a second time")
+        Enumerator.answers = [20: described([])]
+        Enumerator.answers[20]?.unansweredIDs = [51, 53]
+        suite.expect(dock() == [50, 51, 52, 53] && Resolver.lookups.isEmpty && Resolver.overlayReads.isEmpty,
+                     "a window whose read timed out in the app's list is not judged by a second read")
+        Enumerator.answers = [:]
+        suite.expect(dock() == [50, 51, 52, 53] && Resolver.lookups.isEmpty && Resolver.overlayReads.isEmpty,
+                     "an app that gave no Accessibility answer is not asked again")
+        Enumerator.answers = [20: described([])]
+
+        Resolver.titles[51] = nil
+        suite.expect(dock() == [50, 51, 52], "a surface whose element cannot be found stays listed")
+        Resolver.titles = named
+        Resolver.lookupDuration = Resolver.remoteLookupBudget
+        suite.expect(dock() == [50, 51, 52, 53] && Resolver.overlayReads.isEmpty,
+                     "an exhausted lookup budget hides nothing")
+        Resolver.lookupDuration = Resolver.remoteLookupBudget * 2 / 3
+        suite.expect(dock() == [50, 52],
+                     "a lookup that ran to its own limit leaves time to read what it found")
+        suite.expect(Resolver.lookupBudgets.count == 1
+                        && abs(Resolver.lookupBudgets[0] - Resolver.remoteLookupBudget * 2 / 3) < 1e-9,
+                     "the overlay lookup is handed two thirds of the budget, and the reads keep the rest")
+        Resolver.lookupDuration = 0
+        Enumerator.raw = rows(owner: 21, titles: named)
+        Enumerator.answers = [21: described([])]
+        suite.expect(dock(21) == [50, 51, 52, 53] && Resolver.lookups.isEmpty && Resolver.overlayReads.isEmpty,
+                     "another app's window with the same title is listed without any lookup")
     }
 
     private static func windowlessCapChecks(_ suite: TestSuite) {

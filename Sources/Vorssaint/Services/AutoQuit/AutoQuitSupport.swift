@@ -260,6 +260,10 @@ enum AutoQuitSupport {
     /// reading as closed when Accessibility cannot see it (issue #3249).
     /// An unavailable minimized state also keeps the app running: no Space
     /// membership alone must never discard a potentially minimized window.
+    /// Before macOS 26 the tag does not exist and the state reads as not
+    /// minimized, so there Accessibility is the only minimized signal and
+    /// the window's Space decides. An unknown state there kept every app
+    /// that hides its window on close running (#4580).
     static func windowListHasUserWindow(_ windows: [[String: Any]],
                                         pid: pid_t,
                                         countsEverythingShown: Bool,

@@ -1156,14 +1156,28 @@ enum SwitcherSupport {
     /// Match bundle prefixes case-insensitively because releases vary between
     /// lowercase, uppercase and versioned bundle identifiers.
     static func isSupportedMediaFloatingWindow(bundleIdentifier: String?, subrole: String?) -> Bool {
-        guard let subrole, subrole == "AXFloatingWindow" || subrole == "AXUnknown",
-              let bundleIdentifier else { return false }
-        let lower = bundleIdentifier.lowercased()
+        guard let subrole, subrole == "AXFloatingWindow" || subrole == "AXUnknown" else { return false }
+        return isSupportedMediaApp(bundleIdentifier)
+    }
+
+    static func isSupportedMediaApp(_ bundleIdentifier: String?) -> Bool {
+        guard let lower = bundleIdentifier?.lowercased() else { return false }
         return lower.hasPrefix("com.adobe.audition")
             || lower.hasPrefix("com.adobe.aftereffects")
             || lower.hasPrefix("com.adobe.premiere")
             || lower.hasPrefix("com.adobe.mediaencoder")
             || lower.hasPrefix("com.adobe.characteranimator")
+    }
+
+    /// Whether an entry of an app's window list carries a window's role.
+    ///
+    /// Premiere Pro 2026 publishes its project window as an `AXLayoutArea`
+    /// with the `AXDialog` subrole. It is still an ordinary window: it sits at
+    /// the normal window level and has working title bar buttons. Reading it
+    /// as a window lets the rule for minimizable normal-level dialogs decide,
+    /// so the app's real dialogs and panels stay filtered.
+    static func describesWindow(role: String?, bundleIdentifier: String?) -> Bool {
+        role == "AXWindow" || (role == "AXLayoutArea" && isSupportedMediaApp(bundleIdentifier))
     }
 
     /// Whether a window whose Accessibility subrole is not a standard one is
@@ -1217,6 +1231,9 @@ enum SwitcherSupport {
         default: return false
         }
     }
+
+    /// The title those clients give their click-through watermark overlay.
+    static let watermarkOverlayTitle = "WatermarkWidget"
 
     /// Picks the entries that survive the visible cap, by index into `appPIDs`
     /// (the owning app of each entry, in the order the switcher will show them).
@@ -2230,7 +2247,8 @@ enum SwitcherSupport {
               }) else { return nil }
         guard frontmostPID != ownPID else { return false }
         return windows.contains { window in
-            window.ownerPID == frontmostPID && window.layer >= NSWindow.Level.statusBar.rawValue && window.alpha > 0
+            window.ownerPID == frontmostPID && window.layer >= NSWindow.Level.statusBar.rawValue
+                && window.layer != NotchAppFullscreen.draggingLayer && window.alpha > 0
                 && displays.contains { NotchAppFullscreen.covers(window.bounds, $0) }
         }
     }
