@@ -58,8 +58,8 @@ enum RecorderExportEncoderTests {
                          "a saved video asks the encoder to put speed first and lets it reorder frames")
             suite.expect(isCareful(careful),
                          "the settings an export falls back to are the ones it had before")
-            // Speed is paid for with nothing the person chose: same bit rate,
-            // so the same file size, and the same keyframes and frame size.
+            // Speed is paid for with nothing the person chose: same bit rate
+            // asked for, and the same keyframes and frame size.
             let same = [AVVideoAverageBitRateKey, AVVideoExpectedSourceFrameRateKey,
                         AVVideoMaxKeyFrameIntervalDurationKey].allSatisfy {
                 guard let left = compression(fast)[$0] as? NSNumber,

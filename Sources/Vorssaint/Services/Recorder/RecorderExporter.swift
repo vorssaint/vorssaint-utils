@@ -437,8 +437,8 @@ final class RecorderExporter {
     /// fills on its own: a minute of one took 45 s to save on an M4, and a
     /// minute with a background took 63 s. Asked to put speed first it does
     /// the same work in a little over half the time, and frames it may reorder
-    /// buy back most of what that costs the picture, at the same bit rate and
-    /// the same file size.
+    /// buy back part of what that costs the picture. The bit rate asked for
+    /// is the same, and the file usually comes out a little smaller.
     static func resolvedVideoSettings(size: CGSize,
                                       frameRate: Int,
                                       quality: RecorderSupport.Quality,
@@ -479,9 +479,10 @@ final class RecorderExporter {
                                                                      quality: quality),
             AVVideoExpectedSourceFrameRateKey: frameRate,
             AVVideoMaxKeyFrameIntervalDurationKey: quality.keyframeSeconds,
-            // Speed and reordering go together: alone, speed costs about
-            // 1.5 dB of the picture at this bit rate, and with reordering a
-            // few tenths.
+            // Speed and reordering go together: reordering buys back part of
+            // what speed costs the picture at this bit rate. With both, the
+            // measured loss runs from a few tenths of a dB to about 3 dB,
+            // depending on the content, and none of it shows in small text.
             AVVideoAllowFrameReorderingKey: prioritizesSpeed,
         ]
         if prioritizesSpeed {
