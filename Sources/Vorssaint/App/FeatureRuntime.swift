@@ -424,7 +424,12 @@ final class FeatureRuntime: ObservableObject {
             let hasRegisteredHelper = !(defaults.string(forKey: DefaultsKey.fanControlHelperVersion) ?? "").isEmpty
             if needsRecovery || defaults.bool(forKey: DefaultsKey.fanControlUnregisterPending)
                 || (!AppFeature.fanControl.isAvailable && hasRegisteredHelper) {
-                FanControlService.shared.syncWithPreferences()
+                // The helper is the only writer of the charge limit: put the user's own back first.
+                if !AppFeature.fanControl.isAvailable {
+                    ChargeHoldService.shared.restoreSaved { FanControlService.shared.syncWithPreferences() }
+                } else {
+                    FanControlService.shared.syncWithPreferences()
+                }
             }
         },
     ]

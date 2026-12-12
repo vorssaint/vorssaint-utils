@@ -44,6 +44,9 @@ struct FanControlSection: View {
                 .onAppear { service.panelDidAppear() }
                 .onDisappear { service.panelDidDisappear() }
                 .onChange(of: resume) { _, _ in service.resumePreferenceDidChange() }
+            if service.accessState == .enabled, PowerSampler.hasInternalBattery {
+                ChargeHoldRow(strings: strings).panelCard()
+            }
         }
     }
 
@@ -423,5 +426,36 @@ struct FanControlCardContent: View {
         guard FanControlPolicy.validCurves(curves) else { return false }
         let available = snapshot.availableTemperatureSources
         return curves.allSatisfy { available.contains($0.sensor) }
+    }
+}
+
+/// One switch: run from the wall and keep the battery where it is.
+struct ChargeHoldRow: View {
+    let strings: FanControlFeatureStrings
+    @ObservedObject private var hold = ChargeHoldService.shared
+
+    var body: some View {
+        Group {
+            if hold.supported {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(strings.holdCharge, isOn: Binding(get: { hold.isOn }, set: { hold.setEnabled($0) }))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .disabled(hold.busy)
+                    Text(caption)
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(hold.failed ? Color.red : Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .onAppear { hold.refresh() }
+    }
+
+    private var caption: String {
+        if hold.failed { return strings.holdChargeFailed }
+        if hold.isOn, let limit = hold.limit { return String(format: strings.holdChargeHeldFormat, limit) }
+        return strings.holdChargeCaption
     }
 }

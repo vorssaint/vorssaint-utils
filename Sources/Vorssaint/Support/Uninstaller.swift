@@ -17,6 +17,7 @@ enum Uninstaller {
         // The fan helper is a daemon service of its own, so unregistering the
         // main app as a login item never reaches it. Without this its root
         // registration outlives the bundle that carried its executable.
+        ChargeHoldService.restoreForRemoval()
         let detached = FanControlService.restoreAndUnregisterForRemoval()
         print(detached
               ? "UNINSTALL: fan helper daemon unregistered"
