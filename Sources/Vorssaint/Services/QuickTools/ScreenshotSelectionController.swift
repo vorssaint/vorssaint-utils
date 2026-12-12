@@ -22,7 +22,8 @@ final class ScreenshotSelectionController {
         let scale: CGFloat
         /// The captured area in Cocoa global coordinates.
         let anchorRect: CGRect
-        var sourceFormat: MediaImageFormat = .png
+        var sourceFormat: MediaImageFormat = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotSaveAsJPEG)
+            ? .jpeg : .png
     }
 
     /// What the caller wants out of the same gesture. The screenshot tool
