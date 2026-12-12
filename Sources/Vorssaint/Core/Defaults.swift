@@ -137,6 +137,8 @@ enum DefaultsKey {
     static let dockPreviewEnabled = "dockPreviewEnabled"
     static let dockPreviewKeepDockVisible = "dockPreviewKeepDockVisible"
     static let dockPreviewRestoreAutohide = "dockPreviewRestoreAutohide" // local crash recovery; never backed up
+    static let dockPreviewAppScope = "dockPreviewAppScope"
+    static let dockPreviewSelectedApps = "dockPreviewSelectedApps"
     static let dockPreviewCurrentSpaceOnly = "dockPreviewCurrentSpaceOnly"
     static let dockPreviewBackgroundOpacity = "dockPreviewBackgroundOpacity" // how solid the preview panel's material is drawn (DockPreviewSupport.backgroundOpacityRange)
     static let dockPreviewOpenDelay = "dockPreviewOpenDelay" // milliseconds the cursor must rest on a Dock icon before its panel opens (DockPreviewSupport.openDelayMillisecondsRange)
@@ -1373,6 +1375,8 @@ enum Defaults {
         DefaultsKey.switcherMaxColumns: 0,
         DefaultsKey.minimalWindowPreviews: false,
         DefaultsKey.dockPreviewEnabled: false,
+        DefaultsKey.dockPreviewAppScope: DockPreviewAppFilter.Scope.all.rawValue,
+        DefaultsKey.dockPreviewSelectedApps: [String](),
         DefaultsKey.dockPreviewCurrentSpaceOnly: false,
         DefaultsKey.dockPreviewKeepDockVisible: false,
         DefaultsKey.dockPreviewBackgroundOpacity: 1.0,

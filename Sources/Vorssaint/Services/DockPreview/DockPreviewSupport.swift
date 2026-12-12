@@ -27,6 +27,31 @@ enum DockPreviewFrameSupport {
     }
 }
 
+/// Matches the app represented by the Dock tile. The frontmost app only
+/// matters to the separate thumbnail capture pause list.
+struct DockPreviewAppFilter: Equatable {
+    enum Scope: String {
+        case all, selectedOnly, allExceptSelected
+    }
+
+    let scope: Scope
+    let bundleIDs: Set<String>
+
+    init(defaults: UserDefaults = .standard) {
+        scope = defaults.string(forKey: DefaultsKey.dockPreviewAppScope).flatMap(Scope.init(rawValue:)) ?? .all
+        let selected = defaults.stringArray(forKey: DefaultsKey.dockPreviewSelectedApps) ?? []
+        bundleIDs = Set(Defaults.sanitizedBundleIdentifierList(selected))
+    }
+
+    func allows(_ bundleID: String?) -> Bool {
+        switch scope {
+        case .all: return true
+        case .selectedOnly: return bundleID.map(bundleIDs.contains) ?? false
+        case .allExceptSelected: return !(bundleID.map(bundleIDs.contains) ?? false)
+        }
+    }
+}
+
 enum DockPreviewOrientation: String, Equatable {
     case bottom
     case left

@@ -4,6 +4,7 @@
 import Foundation
 
 struct WindowPreviewExclusionStrings {
+    let dockAppScopeCaption: String
     let sectionTitle: String
     let listTitle: String
     let addButton: String
@@ -35,6 +36,7 @@ extension FeatureStrings {
 
 extension WindowPreviewExclusionStrings {
     static let enUS = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "This list controls which Dock icons show window previews on hover.",
         sectionTitle: "Window thumbnails",
         listTitle: "Pause in these apps",
         addButton: "Add an app…",
@@ -43,6 +45,7 @@ extension WindowPreviewExclusionStrings {
     )
 
     static let ptBR = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "Esta lista define quais ícones do Dock mostram prévias das janelas ao passar o mouse.",
         sectionTitle: "Miniaturas das janelas",
         listTitle: "Pausar nestes apps",
         addButton: "Adicionar app…",
@@ -51,6 +54,7 @@ extension WindowPreviewExclusionStrings {
     )
 
     static let tr = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "Bu liste, imleci üzerine getirdiğinizde hangi Dock simgelerinin pencere önizlemelerini göstereceğini belirler.",
         sectionTitle: "Pencere küçük resimleri",
         listTitle: "Bu uygulamalarda duraklat",
         addButton: "Uygulama ekle…",
@@ -59,6 +63,7 @@ extension WindowPreviewExclusionStrings {
     )
 
     static let ru = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "Этот список определяет, при наведении на какие значки в Dock показывается предпросмотр окон.",
         sectionTitle: "Миниатюры окон",
         listTitle: "Приостанавливать в этих приложениях",
         addButton: "Добавить приложение…",
@@ -67,6 +72,7 @@ extension WindowPreviewExclusionStrings {
     )
 
     static let es = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "Esta lista determina qué iconos del Dock muestran vistas previas de las ventanas al pasar el puntero.",
         sectionTitle: "Miniaturas de ventanas",
         listTitle: "Pausar en estas apps",
         addButton: "Añadir app…",
@@ -75,6 +81,7 @@ extension WindowPreviewExclusionStrings {
     )
 
     static let sk = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "Tento zoznam určuje, pri ktorých ikonách v Docku sa po prejdení kurzorom zobrazia náhľady okien.",
         sectionTitle: "Miniatúry okien",
         listTitle: "Pozastaviť v týchto aplikáciách",
         addButton: "Pridať aplikáciu…",
@@ -83,6 +90,7 @@ extension WindowPreviewExclusionStrings {
     )
 
     static let de = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "Diese Liste legt fest, bei welchen Dock-Symbolen die Fenstervorschau erscheint, wenn der Zeiger darüber liegt.",
         sectionTitle: "Fenstervorschauen",
         listTitle: "In diesen Apps pausieren",
         addButton: "App hinzufügen…",
@@ -91,6 +99,7 @@ extension WindowPreviewExclusionStrings {
     )
 
     static let fr = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "Cette liste détermine les icônes du Dock qui affichent un aperçu des fenêtres au survol.",
         sectionTitle: "Aperçus des fenêtres",
         listTitle: "Mettre en pause dans ces apps",
         addButton: "Ajouter une app…",
@@ -99,6 +108,7 @@ extension WindowPreviewExclusionStrings {
     )
 
     static let it = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "Questo elenco determina quali icone del Dock mostrano le anteprime delle finestre al passaggio del puntatore.",
         sectionTitle: "Anteprime delle finestre",
         listTitle: "Metti in pausa in queste app",
         addButton: "Aggiungi app…",
@@ -107,6 +117,7 @@ extension WindowPreviewExclusionStrings {
     )
 
     static let ja = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "Dockでポインタを合わせたときにウインドウのプレビューを表示するアイコンを、このリストで指定します。",
         sectionTitle: "ウインドウのサムネイル",
         listTitle: "これらのAppで一時停止",
         addButton: "Appを追加…",
@@ -115,6 +126,7 @@ extension WindowPreviewExclusionStrings {
     )
 
     static let ko = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "이 목록에서 포인터를 올리면 윈도우 미리보기를 표시할 Dock 아이콘을 지정합니다.",
         sectionTitle: "창 미리보기",
         listTitle: "이 앱에서 일시 정지",
         addButton: "앱 추가…",
@@ -123,6 +135,7 @@ extension WindowPreviewExclusionStrings {
     )
 
     static let zhHans = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "此列表仅影响指针悬停在程序坞图标上时显示的窗口预览。",
         sectionTitle: "窗口缩略图",
         listTitle: "在这些 App 中暂停",
         addButton: "添加 App…",
@@ -131,6 +144,7 @@ extension WindowPreviewExclusionStrings {
     )
 
     static let zhTW = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "此列表只會影響指標停留在 Dock 圖像上時顯示的視窗預覽。",
         sectionTitle: "視窗縮圖",
         listTitle: "在這些 App 中暫停",
         addButton: "加入 App…",
@@ -139,6 +153,7 @@ extension WindowPreviewExclusionStrings {
     )
 
     static let zhHK = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "此列表只會影響指標停留在 Dock 圖像上時顯示的視窗預覽。",
         sectionTitle: "視窗縮圖",
         listTitle: "在這些 App 中暫停",
         addButton: "加入 App…",
@@ -146,6 +161,7 @@ extension WindowPreviewExclusionStrings {
         caption: "當其中一個 App 位於前景時，視窗縮圖會暫停更新。"
     )
     static let uk = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "Цей список визначає, під час наведення на які іконки в Dock з’являється попередній перегляд вікон.",
         sectionTitle: "Мініатюри вікон",
         listTitle: "Пауза в цих програмах",
         addButton: "Додати програму…",

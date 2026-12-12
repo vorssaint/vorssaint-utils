@@ -18,6 +18,7 @@ final class DockPreviewService: ObservableObject {
     static let shared = DockPreviewService()
 
     @Published private(set) var isRunning = false
+    @Published private(set) var appFilter = DockPreviewAppFilter()
     @Published private(set) var blockedReason: DockPreviewBlockedReason?
     /// The user’s auto-hide preference, excluding our temporary session hold.
     @Published private(set) var dockAutohide = false
@@ -80,6 +81,7 @@ final class DockPreviewService: ObservableObject {
            dockAutohideHold.isHolding {
             endSession()
         }
+        updateAppFilter(DockPreviewAppFilter())
         let freshScope = UserDefaults.standard.bool(forKey: DefaultsKey.dockPreviewCurrentSpaceOnly)
         if freshScope != currentSpaceOnly {
             currentSpaceOnly = freshScope
@@ -124,6 +126,16 @@ final class DockPreviewService: ObservableObject {
 
         startTap()
         syncSpaceObservation()
+    }
+
+    private func updateAppFilter(_ filter: DockPreviewAppFilter) {
+        guard filter != appFilter else { return }
+        appFilter = filter
+        // Discard any prefetched list and stop refreshing newly excluded pins.
+        endSession()
+        for (id, pinned) in pinnedPanels where !filter.allows(pinned.bundleIdentifier) {
+            closePinnedPanel(id)
+        }
     }
 
     private func syncSpaceObservation() {
@@ -569,7 +581,7 @@ final class DockPreviewService: ObservableObject {
             return
         }
 
-        guard let hit = dockHit(at: axPoint) else {
+        guard let hit = dockHit(at: axPoint), appFilter.allows(hit.app.bundleIdentifier) else {
             cancelPendingHover()
             return
         }
@@ -603,6 +615,7 @@ final class DockPreviewService: ObservableObject {
         // hands the session over even where the corridor's margin grazes its edge —
         // but only within the Dock's strip, to keep the AX hit-test off the hot path.
         if isNearDock(point), let hit = dockHit(at: axPoint) {
+            guard appFilter.allows(hit.app.bundleIdentifier) else { return .outside }
             return hit.app.processIdentifier == currentSessionPID ? .ownIcon : .otherIcon(hit)
         }
         if !hasEnteredPanel, activeCorridor?.contains(point) == true { return .openingPath }
@@ -717,7 +730,8 @@ final class DockPreviewService: ObservableObject {
         guard pendingHover?.token == token else { return }
         let point = lastAXMousePoint ?? axPoint(fromAppKit: initialHit.iconFrame.center)
         guard let hit = dockHit(at: point),
-              hit.app.processIdentifier == initialHit.app.processIdentifier
+              hit.app.processIdentifier == initialHit.app.processIdentifier,
+              appFilter.allows(hit.app.bundleIdentifier)
         else {
             cancelPendingHover()
             return
@@ -1508,6 +1522,7 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
 
     weak var panel: NSPanel?
 
+    let bundleIdentifier: String?
     private let appPID: pid_t
     private let onClose: (UUID) -> Void
     private let previewProvider = WindowPreviewProvider()
@@ -1522,6 +1537,7 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
          currentAppName: String?,
          onClose: @escaping (UUID) -> Void) {
         self.appPID = appPID
+        bundleIdentifier = NSRunningApplication(processIdentifier: appPID)?.bundleIdentifier
         self.windows = windows
         self.previews = previews
         self.selectedWindowID = selectedWindowID
