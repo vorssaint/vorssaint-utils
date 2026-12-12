@@ -335,10 +335,11 @@ enum SpaceWindowBridge {
 
     /// Whether the window server holds the window minimized in the Dock, even
     /// for an app Accessibility cannot read. Nil when the query is unavailable
-    /// or withholds tags, and before macOS 26, where the tag has not been
+    /// or withholds tags. False before macOS 26, where the tag has not been
     /// observed. A window absent from a successful query no longer exists.
     static func isMinimized(_ windowID: CGWindowID) -> Bool? {
-        guard #available(macOS 26.0, *), let windows = windowTags(of: [windowID]) else { return nil }
+        guard #available(macOS 26.0, *) else { return false }
+        guard let windows = windowTags(of: [windowID]) else { return nil }
         guard let tags = windows[windowID] else { return false }
         guard tags != 0 else { return nil }
         return SpaceHopSupport.isMinimized(windowTags: tags)
@@ -355,6 +356,21 @@ enum SpaceWindowBridge {
               let tags = windowTags(of: [windowID])?[windowID],
               tags != 0 else { return nil }
         return SpaceHopSupport.isMinimized(windowTags: tags)
+    }
+
+    /// Whether a window its app no longer lists was closed and kept by the
+    /// app. The window server answers first, and for nearly every window the
+    /// ordering alone settles it. `isMinimized` asks the window itself, and
+    /// only where the window server keeps no minimized tag.
+    static func unlistedWindowWasClosed(_ windowID: CGWindowID, ownerPID: pid_t,
+                                        isMinimized: () -> Bool?) -> Bool {
+        let isOrderedIn = isWindowOrderedIn(windowID)
+        guard isOrderedIn == false else { return false }
+        return SpaceHopSupport.unlistedWindowWasClosed(
+            isOrderedIn: isOrderedIn,
+            appIsHidden: NSRunningApplication(processIdentifier: ownerPID)?.isHidden == true,
+            isHiddenWithApp: windowsHiddenWithApp(among: [windowID])?.contains(windowID),
+            isMinimized: { minimizedState(of: windowID) ?? isMinimized() })
     }
 
     // MARK: - Child windows
