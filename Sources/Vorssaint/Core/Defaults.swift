@@ -515,6 +515,7 @@ enum DefaultsKey {
     static let monitorPwrTimeRemaining = "monitorPwrTimeRemaining"
     static let monitorPwrHealth = "monitorPwrHealth"
     static let monitorPwrPeripherals = "monitorPwrPeripherals"
+    static let peripheralBatteryPriority = "peripheralBatteryPriority" // [PeripheralBatteryDevice.id], menu bar order
     // System monitor — optional notifications for sustained or actionable conditions.
     static let monitorAlertCPU = "monitorAlertCPU"
     static let monitorAlertCPUTemperature = "monitorAlertCPUTemperature"
@@ -1828,6 +1829,7 @@ enum Defaults {
         DefaultsKey.monitorPwrTimeRemaining: true,
         DefaultsKey.monitorPwrHealth: true,
         DefaultsKey.monitorPwrPeripherals: false,
+        DefaultsKey.peripheralBatteryPriority: [String](),
         DefaultsKey.monitorAlertCPU: false,
         DefaultsKey.monitorAlertCPUTemperature: false,
         DefaultsKey.monitorAlertBatteryTemperature: false,

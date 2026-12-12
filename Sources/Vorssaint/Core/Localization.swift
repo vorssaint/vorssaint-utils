@@ -1036,6 +1036,8 @@ struct Strings {
     let monitorShowBatteryTemperature: String
     let monitorShowPeripheralBattery: String
     let peripheralBatteryNoDevices: String
+    let peripheralBatteryOrderCaption: String
+    let peripheralBatteryOrderReset: String
     let monitorGraphsSection: String
 
     // MARK: Update notification + onboarding menu bar setup
@@ -2198,6 +2200,8 @@ extension Strings {
         monitorShowBatteryTemperature: "Temperatura da bateria",
         monitorShowPeripheralBattery: "Bateria dos periféricos",
         peripheralBatteryNoDevices: "Nenhum periférico encontrado",
+        peripheralBatteryOrderCaption: "As duas primeiras baterias aparecem na barra de menus.",
+        peripheralBatteryOrderReset: "Usar ordem padrão",
         monitorGraphsSection: "Gráficos",
 
         updateBannerTitle: "Atualização disponível",
@@ -3349,6 +3353,8 @@ extension Strings {
         monitorShowBatteryTemperature: "Battery temperature",
         monitorShowPeripheralBattery: "Peripheral battery",
         peripheralBatteryNoDevices: "No devices found",
+        peripheralBatteryOrderCaption: "The first two batteries appear in the menu bar.",
+        peripheralBatteryOrderReset: "Use default order",
         monitorGraphsSection: "Graphs",
 
         updateBannerTitle: "Update available",
