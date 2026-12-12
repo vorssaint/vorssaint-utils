@@ -123,6 +123,7 @@ final class AgentUsageService: ObservableObject {
 
     func syncWithPreferences() {
         CodexProfileLimitsService.shared.synchronize()
+        AntigravityUsageService.shared.synchronize()
         guard NotchAgentSupport.isEnabled() else { stop(); return }
         let wanted = NotchAgentSupport.providers()
         let profile = ClaudeAccountProfile.selected()
@@ -147,6 +148,7 @@ final class AgentUsageService: ObservableObject {
         }
         syncPrices()
         refreshClaudeLimits()
+        AntigravityUsageService.shared.refresh()
     }
 
     /// Stops reading while the island is away, as with the display asleep or
@@ -154,6 +156,7 @@ final class AgentUsageService: ObservableObject {
     /// way back costs far more than the pause saves.
     func pause() {
         CodexProfileLimitsService.shared.pause()
+        AntigravityUsageService.shared.pause()
         // A page torn down with the island never reports leaving, so the
         // minute cadence would outlive it.
         pageVisible = false
@@ -185,7 +188,10 @@ final class AgentUsageService: ObservableObject {
     }
 
     func stop(keepingProgress keeps: Bool = true, pausingAccounts: Bool = true) {
-        if pausingAccounts { CodexProfileLimitsService.shared.pause() }
+        if pausingAccounts {
+            CodexProfileLimitsService.shared.pause()
+            AntigravityUsageService.shared.pause()
+        }
         pageVisible = false
         // A first read still going stops at its next chunk, so the wait
         // below is short.
@@ -249,9 +255,33 @@ final class AgentUsageService: ObservableObject {
         }
     }
 
+    func noteAntigravityAccounts(_ readings: [AntigravityUsageReading]) {
+        guard let limits = AntigravityUsageParser.limits(for: readings) else {
+            clearAntigravityAccounts()
+            return
+        }
+        noteLimits(limits)
+    }
+
+    func clearAntigravityAccounts() {
+        clearAccountLimits(for: .antigravity)
+    }
+
+    private func clearAccountLimits(for provider: AgentProvider) {
+        guard running else { return }
+        queue.async { [self] in
+            guard readerSession >= 0 else { return }
+            store.clearLimits(provider)
+            previousLimits[provider] = nil
+            warned = warned.filter { $0.value.provider != provider }
+            schedulePublish()
+        }
+    }
+
     /// Reads local fallbacks immediately and asks Claude for fresh account
     /// limits. A Settings preview reads too, without counting as the page.
     func pageDidAppear(preview: Bool = false) {
+        AntigravityUsageService.shared.pageDidAppear(preview: preview)
         if !preview { pageVisible = true }
         guard running else { return }
         refreshClaudeLimits(pageShows: true)
@@ -265,6 +295,7 @@ final class AgentUsageService: ObservableObject {
     }
 
     func pageDidDisappear() {
+        AntigravityUsageService.shared.pageDidDisappear()
         pageVisible = false
     }
 
@@ -312,6 +343,9 @@ final class AgentUsageService: ObservableObject {
                 (store, cursors) = (resumed.store, resumed.cursors)
                 // What the resume took back leaves the disk at the next save.
                 if resumed.unchanged { savedMark = progressMark }
+            }
+            if !providers.contains(.antigravity) || AntigravityCLI.executable() == nil {
+                store.clearLimits(.antigravity)
             }
             for file in files {
                 // A stop while reading leaves the rest for the next start.
@@ -647,6 +681,7 @@ final class AgentUsageService: ObservableObject {
         guard running else { return }
         syncPrices()
         refreshClaudeLimits()
+        AntigravityUsageService.shared.refresh()
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             let now = Date()

@@ -26,6 +26,7 @@ enum NotchAgentTests {
         summary(suite)
         AgentUsageSummaryCacheTests.run(suite)
         limits(suite)
+        unpricedAntigravity(suite)
         strip(suite)
         NotchAgentLimitReadingTests.run(suite)
         liveTurns(suite)
@@ -40,6 +41,7 @@ enum NotchAgentTests {
         AgentClaudeServerTests.run(suite)
         ClaudeAccountProfileTests.run(suite)
         CodexAccountLimitsTests.run(suite)
+        AntigravityUsageTests.run(suite)
         preferences(suite)
         limitUse(suite)
         agentDefaults(suite)
@@ -2475,6 +2477,40 @@ enum NotchAgentTests {
                         && AgentLimitSupport.crossings(previous: limits(95, resets: 100), current: limits(85, resets: 100, observed: 50),
                                                        threshold: 80).count == 1,
                      "a later renewal read before the old one goes by is the same window, and usage that fell is a new one")
+        func antigravity(gemini: Double, claude: Double, resets: TimeInterval, observed: TimeInterval = 0) -> AgentLimits {
+            AgentLimits(provider: .antigravity,
+                        windows: [window(gemini, resetsIn: resets, id: "antigravity.gemini-models.gemini-weekly"),
+                                  window(claude, resetsIn: resets, id: "antigravity.claude-and-gpt-models.3p-weekly")],
+                        observedAt: now.addingTimeInterval(observed), source: .account)
+        }
+        let crossed = AgentLimitSupport.crossings(previous: antigravity(gemini: 70, claude: 10, resets: 100),
+                                                  current: antigravity(gemini: 85, claude: 10, resets: 100), threshold: 80)
+        let renewedAgain = AgentLimitSupport.crossings(previous: antigravity(gemini: 85, claude: 10, resets: 100),
+                                                       current: antigravity(gemini: 85, claude: 10, resets: 9000, observed: 200),
+                                                       threshold: 80)
+        suite.expect(crossed.map(\.id) == ["antigravity.gemini-models.gemini-weekly"]
+                        && renewedAgain.map(\.id) == ["antigravity.gemini-models.gemini-weekly"],
+                     "Antigravity warns for the model group that crossed, and again after that group renews")
+    }
+
+    /// A model the price list lacks must not turn every total into tokens.
+    private static func unpricedAntigravity(_ suite: TestSuite) {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func record(_ provider: AgentProvider, cost: Double?) -> AgentUsageRecord {
+            AgentUsageRecord(provider: provider, date: now, model: "m", project: "p", session: "s",
+                             tokens: AgentTokens(input: 10, output: 5), cost: cost, savings: 0, reportedCost: false)
+        }
+        var totals = AgentTotals()
+        totals.add(record(.codex, cost: 2))
+        totals.add(record(.antigravity, cost: nil))
+        suite.expect(totals.unpriced == 0 && totals.cost == 2 && totals.hasPartialCost,
+                     "an Antigravity response without a price keeps money totals and marks the cost partial")
+        var merged = AgentTotals()
+        merged += totals
+        suite.expect(merged.unpriced == 0 && merged.hasPartialCost, "the partial mark survives merging totals")
+        var other = AgentTotals()
+        other.add(record(.codex, cost: nil))
+        suite.expect(other.unpriced == 1, "another agent's unpriced response still counts as unpriced")
     }
 
     // MARK: Reading files
@@ -3291,6 +3327,10 @@ enum NotchAgentTests {
                                                      in: defaults) == [.claude],
                      "an existing directory or prior activity cannot bring a disabled Cursor back onto the page")
         suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude], "multiple agents can be left out")
+        defaults.set(true, forKey: DefaultsKey.notchAgentsAntigravity)
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .antigravity], "Antigravity can be enabled explicitly")
+        defaults.set(false, forKey: DefaultsKey.notchAgentsAntigravity)
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude], "Antigravity keeps its own opt-in preference")
         defaults.set("unknown", forKey: DefaultsKey.notchAgentsLimitFocus)
         suite.expect(NotchAgentSupport.limitFocus(in: defaults) == .mostUsed, "an unknown limit choice shows the most used")
         defaults.set(NotchAgentLimitFocus.weekly.rawValue, forKey: DefaultsKey.notchAgentsLimitFocus)
@@ -3304,12 +3344,14 @@ enum NotchAgentTests {
 
         let keys = [DefaultsKey.notchAgentsEnabled, DefaultsKey.notchAgentsClaude, DefaultsKey.notchAgentsCodex,
                     DefaultsKey.notchAgentsOpenCode, DefaultsKey.notchAgentsCopilot, DefaultsKey.notchAgentsCursor,
+                    DefaultsKey.notchAgentsAntigravity,
                     DefaultsKey.notchAgentsCardOrder, DefaultsKey.notchAgentsHiddenCards, DefaultsKey.notchAgentsPeriod,
                     DefaultsKey.notchAgentsLimitDisplay, DefaultsKey.notchAgentsLimitFocus, DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsReadout,
                     DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsFinishMinimum, DefaultsKey.notchAgentsLimitAlert,
                     DefaultsKey.notchAgentsLimitThreshold, DefaultsKey.notchAgentsDailyBudget, DefaultsKey.notchAgentsPriceUpdates]
         suite.expect(keys.allSatisfy { Defaults.registeredDefaults[$0] != nil } && SettingsBackupSupport.exportKeys().isSuperset(of: keys)
                         && Defaults.registeredDefaults[DefaultsKey.notchAgentsEnabled] as? Bool == false
+                        && Defaults.registeredDefaults[DefaultsKey.notchAgentsAntigravity] as? Bool == false
                         && Defaults.registeredDefaults[DefaultsKey.notchAgentsPriceUpdates] as? Bool == true,
                      "AI preferences travel in backups, with Agents opt-in and prices kept current when enabled")
         suite.expect(NotchAgentSupport.updatesPrices(in: defaults), "prices stay current unless turned off")
@@ -3327,7 +3369,12 @@ enum NotchAgentTests {
         suite.expect(NotchAgentSupport.tiles(cards: [.limits, .trend], providers: [.claude, .codex, .copilot])
                         == [limits, codex, trend] && !AgentProvider.copilot.reportsLimits
                         && !NotchAgentSupport.tiles(cards: [.limits], providers: [.copilot]).contains(copilot),
-                     "only agents whose local logs report plan allowances get a limits card")
+                     "agents with a local or account allowance get a limits card, unlike Copilot")
+        let agyTiles = NotchAgentSupport.tiles(cards: [.limits], providers: [.antigravity], antigravityAccounts: ["gemini-models", "claude-and-gpt-models"])
+        suite.expect(agyTiles.map(\.accountID) == ["gemini-models", "claude-and-gpt-models"]
+                        && agyTiles.allSatisfy { $0.provider == .antigravity }
+                        && NotchAgentSupport.tiles(cards: [.limits], providers: [.antigravity]).map(\.accountID) == ["cli"],
+                     "each Antigravity model group gets a limits card, with one placeholder before the first report")
         let resets = NotchAgentTile(card: .resets, provider: .codex)
         suite.expect(NotchAgentSupport.tiles(cards: [.resets, .spend], providers: [.claude, .codex, .copilot]) == [resets, spend]
                         && NotchAgentSupport.tiles(cards: [.resets, .spend], providers: [.claude, .copilot]) == [spend],
