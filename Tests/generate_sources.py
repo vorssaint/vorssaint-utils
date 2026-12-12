@@ -426,6 +426,7 @@ def main():
               "    private func beginSelectDrag(", "    private func finishSelectDrag(",
               "    private func syncControls(", "    func wordIndex("])
           + declaration(editor, "    private func continueSelectDrag(").replace("private func", "func", 1)
+          + declaration(editor, "    private func applyStyleToSelection(").replace("private func", "func", 1)
           + "}\n}\nextension ScreenshotCanvasModelTests.CloseController {\n"
           + declaration(editor, "    func windowShouldClose(")
           + "}\n")

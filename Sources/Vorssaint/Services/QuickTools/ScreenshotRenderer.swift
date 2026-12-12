@@ -209,9 +209,7 @@ enum ScreenshotRenderer {
                                   scale: CGFloat,
                                   shadowsEnabled: Bool) {
         guard annotation.points.count >= 2 else { return }
-        let start = annotation.points[0]
-        let end = annotation.points[1]
-        let width = annotation.stroke.width * scale
+        let width = annotation.lineWidth * scale
 
         context.saveGState()
         applyShadow(context, scale: scale, enabled: shadowsEnabled)
@@ -221,8 +219,7 @@ enum ScreenshotRenderer {
         context.setLineJoin(.round)
         context.setLineCap(.round)
 
-        if let outline = ScreenshotSupport.arrowStrokePath(from: start,
-                                                           to: end,
+        if let outline = ScreenshotSupport.arrowStrokePath(points: annotation.points,
                                                            strokeWidth: width,
                                                            style: annotation.arrowStyle,
                                                            seed: annotation.scribbleSeed) {
@@ -231,8 +228,7 @@ enum ScreenshotRenderer {
             context.addPath(outline)
             context.strokePath()
         } else {
-            context.addPath(ScreenshotSupport.arrowSilhouette(from: start,
-                                                              to: end,
+            context.addPath(ScreenshotSupport.arrowSilhouette(points: annotation.points,
                                                               strokeWidth: width))
             context.fillPath()
         }

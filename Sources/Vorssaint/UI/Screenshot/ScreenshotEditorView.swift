@@ -578,6 +578,18 @@ struct ScreenshotEditorView: View {
                 cg.fillEllipse(in: handle)
                 cg.strokeEllipse(in: handle)
             }
+            if selected.tool == .arrow,
+               let bend = ScreenshotSupport.arrowBendHandle(selected.points) {
+                // The bend handle is a filled blue dot, set apart from the
+                // white end handles: dragging it curves the shaft.
+                cg.setLineDash(phase: 0, lengths: [])
+                cg.setFillColor(CGColor(srgbRed: 0.04, green: 0.52, blue: 1, alpha: 1))
+                cg.setStrokeColor(CGColor(gray: 1, alpha: 1))
+                let handle = CGRect(x: bend.x - 4.5 * scale, y: bend.y - 4.5 * scale,
+                                    width: 9 * scale, height: 9 * scale)
+                cg.fillEllipse(in: handle)
+                cg.strokeEllipse(in: handle)
+            }
             return
         }
         let box = selected.tool == .counter
@@ -1190,6 +1202,8 @@ struct ScreenshotEditorView: View {
                 Divider().frame(height: 16)
                 if showsTextSizeControls {
                     textSizeControl
+                } else if showsArrowStyleControls {
+                    arrowWidthControl
                 } else {
                     HStack(spacing: 3) {
                         ForEach(ScreenshotSupport.StrokeID.allCases, id: \.self) { stroke in
@@ -1505,6 +1519,43 @@ struct ScreenshotEditorView: View {
             @unknown default: break
             }
         }
+    }
+
+    /// Arrows take any thickness from the slider; the arrowhead grows with it.
+    private var arrowWidthControl: some View {
+        let range = ScreenshotSupport.arrowWidthRange
+        return HStack(spacing: 5) {
+            Capsule()
+                .fill(Color.primary.opacity(0.6))
+                .frame(width: 10, height: 1.5)
+            Slider(value: arrowWidthValue, in: range)
+                .controlSize(.mini)
+                .frame(width: 84)
+            Capsule()
+                .fill(Color.primary.opacity(0.6))
+                .frame(width: 10, height: 5)
+            Text(Double(model.arrowWidth).formatted(.number.precision(.fractionLength(0...1))))
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 22, alignment: .leading)
+        }
+        .frame(height: 24)
+        .screenshotSafeHelp(strings.strokeLabel)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(strings.strokeLabel)
+        .accessibilityValue(Double(model.arrowWidth).formatted(.number.precision(.fractionLength(0...1))))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: arrowWidthValue.wrappedValue = model.arrowWidth + 1
+            case .decrement: arrowWidthValue.wrappedValue = model.arrowWidth - 1
+            @unknown default: break
+            }
+        }
+    }
+
+    private var arrowWidthValue: Binding<CGFloat> {
+        Binding(get: { model.arrowWidth },
+                set: { model.arrowWidth = ScreenshotSupport.sanitizedArrowWidth($0) })
     }
 
     private var spotlightDimValue: Binding<CGFloat> {

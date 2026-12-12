@@ -111,6 +111,14 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             applyStyleToSelection()
         }
     }
+    /// Arrow thickness from the slider, in image points at 1x.
+    @Published var arrowWidth: CGFloat {
+        didSet {
+            UserDefaults.standard.set(Double(arrowWidth),
+                                      forKey: DefaultsKey.screenshotLastArrowWidth)
+            applyStyleToSelection()
+        }
+    }
     @Published var sticker: ScreenshotSupport.StickerID {
         didSet {
             UserDefaults.standard.set(sticker.rawValue,
@@ -229,6 +237,11 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
     private var moveOrigin: CGRect = .zero
     private var movePoints: [CGPoint] = []
     private var activeHandle: ScreenshotSupport.Handle?
+    /// Set while the selected arrow's bend handle is being dragged.
+    private var draggingArrowBend = false
+    /// The arrow whose slider drag already has an undo step, so one drag of
+    /// the thickness slider undoes in one step instead of one per tick.
+    private var arrowWidthUndoID: UUID?
     private var cropResizeOrigin: CGRect?
     private var cropMoveOrigin: CGRect?
     private var cropSelectionOrigin: CGRect?
@@ -273,6 +286,8 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             CGFloat(defaults.double(forKey: DefaultsKey.screenshotSpotlightDim)))
         arrowStyle = ScreenshotSupport.ArrowStyleID.sanitized(
             defaults.string(forKey: DefaultsKey.screenshotLastArrowStyle))
+        arrowWidth = ScreenshotSupport.sanitizedArrowWidth(
+            CGFloat(defaults.double(forKey: DefaultsKey.screenshotLastArrowWidth)))
         sticker = ScreenshotSupport.StickerID.sanitized(
             defaults.string(forKey: DefaultsKey.screenshotLastSticker))
         annotationShadowsEnabled = defaults.bool(
@@ -626,6 +641,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
     // MARK: - Undo
 
     private func registerUndo(excluding draftID: UUID? = nil) {
+        arrowWidthUndoID = nil
         let previous = draftID.map { id in annotations.filter { $0.id != id } } ?? annotations
         undoStack.append((baseImage, previous))
         redoStack.removeAll()
@@ -667,6 +683,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
 
     func undo() {
         guard let last = undoStack.popLast() else { return }
+        arrowWidthUndoID = nil
         redoStack.append((baseImage, annotations))
         trimHistory(afterUndo: true)
         restore(last)
@@ -674,6 +691,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
 
     func redo() {
         guard let next = redoStack.popLast() else { return }
+        arrowWidthUndoID = nil
         undoStack.append((baseImage, annotations))
         trimHistory(afterUndo: false)
         restore(next)
@@ -745,16 +763,24 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             && annotations[index].arrowStyle != arrowStyle
         let textSizeChanged = annotations[index].tool == .text
             && annotations[index].textSize != textSize
+        let arrowWidthChanged = annotations[index].tool == .arrow
+            && annotations[index].lineWidth != arrowWidth
         // Marks without a thickness control keep theirs, so picking one never
         // records an edit nobody made.
         let usesStroke = ScreenshotSupport.selectionStyle(for: annotations[index]).stroke != nil
         let strokeChanged = usesStroke && annotations[index].stroke != stroke
-        guard annotations[index].color != color
-                || strokeChanged
-                || arrowStyleChanged
-                || textSizeChanged
-        else { return }
-        if selectedID != newTextID { registerUndo() }
+        let otherChange = annotations[index].color != color
+            || strokeChanged
+            || arrowStyleChanged
+            || textSizeChanged
+        guard otherChange || arrowWidthChanged else { return }
+        if selectedID != newTextID {
+            // Consecutive thickness changes to one arrow share an undo step.
+            if otherChange || arrowWidthUndoID != selectedID {
+                registerUndo()
+            }
+            arrowWidthUndoID = otherChange ? nil : selectedID
+        }
         annotations[index].color = color
         if usesStroke { annotations[index].stroke = stroke }
         if annotations[index].tool == .arrow {
@@ -762,6 +788,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
                 annotations[index].scribbleSeed = ScreenshotSupport.randomScribbleSeed()
             }
             annotations[index].arrowStyle = arrowStyle
+            annotations[index].strokeWidth = arrowWidth
         }
         if annotations[index].tool == .text {
             annotations[index].textSize = textSize
@@ -812,6 +839,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
     /// Unused values remain available as defaults for the next new mark.
     private func syncControls(to annotation: ScreenshotSupport.Annotation) {
         let style = ScreenshotSupport.selectionStyle(for: annotation)
+        arrowWidthUndoID = nil
         if let color = style.color { self.color = color }
         if let stroke = style.stroke { self.stroke = stroke }
         if let textSize = style.textSize { self.textSize = textSize }
@@ -819,6 +847,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         if let blurStyle = style.blurStyle { self.blurStyle = blurStyle }
         if let blurTextOnly = style.blurTextOnly { self.blurTextOnly = blurTextOnly }
         if let arrowStyle = style.arrowStyle { self.arrowStyle = arrowStyle }
+        if let strokeWidth = style.strokeWidth { arrowWidth = strokeWidth }
         if annotation.tool == .sticker {
             sticker = ScreenshotSupport.StickerID.sanitized(annotation.text)
         }
@@ -862,6 +891,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         case .arrow, .line:
             let annotation = ScreenshotSupport.Annotation(
                 tool: tool, points: [point, point], color: color, stroke: stroke,
+                strokeWidth: tool == .arrow ? arrowWidth : nil,
                 arrowStyle: arrowStyle)
             annotations.append(annotation)
             draftID = annotation.id
@@ -910,6 +940,13 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
                 }
                 if hypot(point.x - selected.points[1].x, point.y - selected.points[1].y) < tolerance {
                     activeHandle = .bottomRight
+                    movePoints = selected.points
+                    return
+                }
+                if selected.tool == .arrow,
+                   let bend = ScreenshotSupport.arrowBendHandle(selected.points),
+                   hypot(point.x - bend.x, point.y - bend.y) < tolerance {
+                    draggingArrowBend = true
                     movePoints = selected.points
                     return
                 }
@@ -986,10 +1023,20 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             registerUndo()
             dragRegistered = true
         }
+        if draggingArrowBend, movePoints.count >= 2 {
+            annotations[index].points = ScreenshotSupport.arrowPoints(
+                tail: movePoints[0], tip: movePoints[1], bend: point,
+                straightenWithin: 6 * scale)
+            return
+        }
         if let handle = activeHandle {
             if annotations[index].points.count >= 2 {
                 var points = movePoints
                 if handle == .topLeft { points[0] = point } else { points[1] = point }
+                if annotations[index].tool == .arrow {
+                    points = ScreenshotSupport.arrowPointsMovingEnds(
+                        movePoints, tail: points[0], tip: points[1])
+                }
                 annotations[index].points = points
             } else {
                 annotations[index].rect = annotations[index].tool == .image
@@ -1020,6 +1067,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         defer {
             draftID = nil
             activeHandle = nil
+            draggingArrowBend = false
             cropResizeOrigin = nil
             cropMoveOrigin = nil
             cropSelectionOrigin = nil
@@ -1120,6 +1168,11 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         }) {
             return true
         }
+        if selected.tool == .arrow,
+           let bend = ScreenshotSupport.arrowBendHandle(selected.points),
+           hypot(point.x - bend.x, point.y - bend.y) < tolerance {
+            return true
+        }
         return hitTest(point, includeShapeInteriors: includingInterior) == selectedID
     }
 
@@ -1178,10 +1231,8 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             switch annotation.tool {
             case .arrow, .line:
                 guard annotation.points.count >= 2 else { continue }
-                if ScreenshotSupport.distance(from: point,
-                                              toSegment: annotation.points[0],
-                                              annotation.points[1])
-                    <= tolerance + annotation.stroke.width * scale / 2 {
+                if ScreenshotSupport.distance(from: point, toArrow: annotation.points)
+                    <= tolerance + annotation.lineWidth * scale / 2 {
                     return annotation.id
                 }
             case .freehand:

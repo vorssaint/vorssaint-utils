@@ -2105,10 +2105,19 @@ enum ScreenshotFeatureTests {
                "a stroked arrow's head casts no shadow onto its own shaft")
         let thickArrow = ScreenshotSupport.Annotation(tool: .arrow, stroke: .large)
         let thinArrow = ScreenshotSupport.Annotation(tool: .arrow, stroke: .small)
-        suite.expect(ScreenshotSupport.selectionStyle(for: thinArrow).stroke == .some(.small)
+        suite.expect(ScreenshotSupport.selectionStyle(for: thinArrow).strokeWidth
+                    == ScreenshotSupport.StrokeID.small.width
+                && ScreenshotSupport.selectionStyle(for: thinArrow).stroke == nil
                 && ScreenshotSupport.selectionStyle(for: thinArrow)
                     != ScreenshotSupport.selectionStyle(for: thickArrow),
-               "selecting a thin arrow exposes its own stroke in the editor controls")
+               "selecting an arrow saved with a preset shows that thickness on the slider")
+        suite.expect(ScreenshotSupport.sanitizedArrowWidth(.nan) == ScreenshotSupport.defaultArrowWidth
+                && ScreenshotSupport.sanitizedArrowWidth(0) == ScreenshotSupport.defaultArrowWidth
+                && ScreenshotSupport.sanitizedArrowWidth(100) == 30
+                && ScreenshotSupport.sanitizedArrowWidth(7.3) == 7.5
+                && ScreenshotSupport.Annotation(tool: .arrow, strokeWidth: 0.2).lineWidth == 1,
+               "arrow thickness stays on half-point steps between 1 and 30")
+        curvedArrows(suite)
         let stickerStyle = ScreenshotSupport.selectionStyle(
             for: ScreenshotSupport.Annotation(tool: .sticker,
                                                color: .blue,
@@ -4379,6 +4388,112 @@ enum ScreenshotFeatureTests {
     /// The island follows "Show in screenshots and videos" in Vorssaint's own
     /// captures too, area selections included, except while it is the tool
     /// taking the picture.
+    /// Bent arrows: two-point arrows draw exactly as before, the shaft of a
+    /// bent arrow is the arc through its ends and handle, and its head sits
+    /// squarely on the end of the shaft.
+    private static func curvedArrows(_ suite: TestSuite) {
+        let tail = CGPoint(x: 20, y: 100), tip = CGPoint(x: 220, y: 100)
+        let straight = [tail, tip]
+        suite.expect(ScreenshotSupport.arrowArc(straight) == nil
+                && ScreenshotSupport.arrowArc([tail, tip, CGPoint(x: 160, y: 100)]) == nil
+                && ScreenshotSupport.arrowBendHandle(straight) == CGPoint(x: 120, y: 100),
+               "an arrow without a bend stays straight and offers its handle at the middle")
+        suite.expect(ScreenshotSupport.ArrowStyleID.allCases.allSatisfy { style in
+                    ScreenshotSupport.arrowStrokePath(points: straight, strokeWidth: 6,
+                                                      style: style, seed: 9)?.boundingBox
+                        == ScreenshotSupport.arrowStrokePath(from: tail, to: tip, strokeWidth: 6,
+                                                             style: style, seed: 9)?.boundingBox
+                }
+                && ScreenshotSupport.arrowSilhouette(points: straight, strokeWidth: 6).boundingBox
+                    == ScreenshotSupport.arrowSilhouette(from: tail, to: tip, strokeWidth: 6).boundingBox,
+               "arrows saved before bending existed draw exactly as they did")
+
+        let bend = CGPoint(x: 120, y: 40)
+        let bent = [tail, tip, bend]
+        let silhouette = ScreenshotSupport.arrowSilhouette(points: bent, strokeWidth: 10)
+        suite.expect(silhouette.contains(bend, using: .winding, transform: .identity)
+                && !silhouette.contains(CGPoint(x: 120, y: 100), using: .winding, transform: .identity),
+               "a bent arrow's shaft passes through its bend handle, away from the straight line")
+        guard let arc = ScreenshotSupport.arrowArc(bent) else {
+            suite.expect(false, "a bent arrow has an arc")
+            return
+        }
+        let curve = ScreenshotSupport.CurvedArrow(arc: arc, strokeWidth: 10)
+        let base = curve.headBase
+        suite.expect(abs(hypot(base.x - arc.center.x, base.y - arc.center.y) - arc.radius) < 0.5
+                && abs(hypot(curve.head.left.x - tip.x, curve.head.left.y - tip.y)
+                       - hypot(curve.head.right.x - tip.x, curve.head.right.y - tip.y)) < 0.01,
+               "a bent arrow's shaft ends in the middle of its head's base")
+
+        // A thick arrow with its handle far from the middle, as dragged in
+        // the editor: the shaft is one smooth arc that never overshoots the
+        // tip and doubles back.
+        let farTail = CGPoint(x: 60, y: 77), farTip = CGPoint(x: 632, y: 241)
+        let offCenter = [farTail, farTip, CGPoint(x: 491, y: 214)]
+        let chord = CGPoint(x: farTip.x - farTail.x, y: farTip.y - farTail.y)
+        let chordLength = hypot(chord.x, chord.y)
+        let along = ScreenshotSupport.arrowPolyline(offCenter).map {
+            (($0.x - farTail.x) * chord.x + ($0.y - farTail.y) * chord.y) / chordLength
+        }
+        suite.expect(along.count > 10 && zip(along, along.dropFirst()).allSatisfy { $0 < $1 }
+                && (along.last ?? 0) <= chordLength + 0.5,
+               "a bend away from the middle stays one smooth arc, with no hook at the tip")
+        let thick = ScreenshotSupport.arrowSilhouette(points: offCenter, strokeWidth: 44)
+        suite.expect(thick.boundingBox.maxX <= farTip.x + 44,
+               "a thick bent arrow's head stays at its tip")
+
+        suite.expect(ScreenshotSupport.arrowStrokePath(points: offCenter, strokeWidth: 8,
+                                                       style: .scribbly, seed: 5)?.boundingBox
+                == ScreenshotSupport.arrowStrokePath(points: offCenter, strokeWidth: 8,
+                                                     style: .open, seed: 5)?.boundingBox,
+               "a bent scribbly arrow draws as a clean open arrow along its arc")
+        suite.expect(ScreenshotSupport.ArrowStyleID.allCases.filter { $0 != .filled }.allSatisfy {
+                    (ScreenshotSupport.arrowStrokePath(points: bent, strokeWidth: 6,
+                                                       style: $0, seed: 9)?.boundingBox.minY ?? 100) < 75
+                },
+               "every stroked style follows the bend")
+        let moved = ScreenshotSupport.arrowPointsMovingEnds(bent, tail: tail,
+                                                            tip: CGPoint(x: 420, y: 100))
+        suite.expect(moved.count == 3 && abs(moved[2].x - 220) < 0.001 && abs(moved[2].y + 20) < 0.001,
+               "stretching a bent arrow stretches its bend with it")
+        suite.expect(ScreenshotSupport.arrowPoints(tail: tail, tip: tip, bend: CGPoint(x: 123, y: 98),
+                                                   straightenWithin: 6).count == 2
+                && ScreenshotSupport.arrowPoints(tail: tail, tip: tip, bend: bend,
+                                                 straightenWithin: 6).count == 3,
+               "a bend dropped near the straight line straightens the arrow")
+        let nearTip = ScreenshotSupport.arrowPoints(tail: CGPoint(x: 100, y: 200), tip: CGPoint(x: 600, y: 200),
+                                                    bend: CGPoint(x: 590, y: 120), straightenWithin: 6)
+        let deep = ScreenshotSupport.arrowPoints(tail: CGPoint(x: 100, y: 200), tip: CGPoint(x: 600, y: 200),
+                                                 bend: CGPoint(x: 350, y: -2000), straightenWithin: 6)
+        suite.expect(nearTip.count == 3 && nearTip[2] == CGPoint(x: 350, y: 120)
+                && deep.count == 3 && deep[2] == CGPoint(x: 350, y: -200),
+               "the bend handle stays halfway between the ends and bows the arrow at most a little past a semicircle")
+
+        // The export draws the bend: the handle's pixel is painted and the
+        // straight line's middle is not.
+        let width = 240, height = 140
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height,
+                                          bitsPerComponent: 8, bytesPerRow: width * 4,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.translateBy(x: 0, y: CGFloat(height))
+            context.scaleBy(x: 1, y: -1)
+            ScreenshotRenderer.drawAnnotations(
+                [ScreenshotSupport.Annotation(tool: .arrow, points: bent, color: .green,
+                                              strokeWidth: 8)],
+                in: context, blurSources: .none,
+                imageSize: CGSize(width: width, height: height), scale: 1,
+                annotationShadowsEnabled: false)
+            return true
+        }
+        func alpha(_ x: Int, _ y: Int) -> UInt8 { pixels[(y * width + x) * 4 + 3] }
+        suite.expect(drawn && alpha(120, 40) == 255 && alpha(120, 100) == 0,
+               "a bent arrow exports along its curve")
+    }
+
     private static func islandCaptureChecks(_ suite: TestSuite) {
         let island: CGWindowID = 20, copy: CGWindowID = 21, editor: CGWindowID = 11, overlay: CGWindowID = 12
         let islandWindows: Set<CGWindowID> = [island, copy]
