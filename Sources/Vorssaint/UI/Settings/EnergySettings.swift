@@ -552,7 +552,7 @@ private struct DisplayRenameButton: View {
         }
         .buttonStyle(.borderless)
         .help(rename)
-        .accessibilityLabel("\(rename) — \(display.label)")
+        .accessibilityLabel(language == .nl ? "\(rename): \(display.label)" : "\(rename) — \(display.label)")
         .alert(rename, isPresented: $editing) {
             TextField(display.name, text: $draft)
             Button(actions.cancel, role: .cancel) {}
