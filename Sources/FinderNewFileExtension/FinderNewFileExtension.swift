@@ -3,6 +3,7 @@
 
 import AppKit
 import FinderSync
+import notify
 
 @objc(FinderNewFileExtension)
 final class FinderNewFileExtension: FIFinderSync {
@@ -16,14 +17,12 @@ final class FinderNewFileExtension: FIFinderSync {
     // Never reuse a tag, even when old menu snapshots are discarded.
     private var actions: [Int: Action] = [:]
     private var nextTag = 1
+    private var volumeWatcher: FinderNewFileVolumeWatcher?
 
     override init() {
         super.init()
         // Finder manages observation; there is no filesystem crawl.
-        FIFinderSyncController.default().directoryURLs = [
-            URL(fileURLWithPath: "/", isDirectory: true),
-            URL(fileURLWithPath: "/Volumes", isDirectory: true)
-        ]
+        volumeWatcher = FinderNewFileVolumeWatcher { FIFinderSyncController.default().directoryURLs = $0 }
     }
 
     override var toolbarItemName: String {
@@ -116,6 +115,87 @@ final class FinderNewFileExtension: FIFinderSync {
         configuration.promptsUserIfNeeded = false
         NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: configuration) { _, error in
             if let error { NSLog("Vorssaint Finder action could not open its host: %@", error.localizedDescription) }
+        }
+    }
+}
+
+/// Finder asks for a menu only inside an observed directory, and a directory
+/// on the startup disk does not cover the volumes mounted below it. Keep
+/// every visible mount point (network shares, external disks) observed.
+final class FinderNewFileVolumeWatcher {
+    static let workspaceEvents = [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification,
+                                  NSWorkspace.didRenameVolumeNotification]
+    // NSWorkspace may not report network shares. The kernel reports every
+    // mount, unmount and mount point rename.
+    static let kernelEvents = [kNotifyVFSMount, kNotifyVFSUnmount, kNotifyVFSUpdate]
+
+    private let workspace: NotificationCenter
+    private let mountedVolumes: () -> [URL]
+    private let apply: (Set<URL>) -> Void
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var kernelTokens: [Int32] = []
+    private var observed: Set<URL>?
+
+    init(workspace: NotificationCenter = NSWorkspace.shared.notificationCenter,
+         kernelEvents: [String] = FinderNewFileVolumeWatcher.kernelEvents,
+         mountedVolumes: @escaping () -> [URL] = FinderNewFileVolumeWatcher.visibleMountPoints,
+         apply: @escaping (Set<URL>) -> Void) {
+        self.workspace = workspace
+        self.mountedVolumes = mountedVolumes
+        self.apply = apply
+        refresh()
+        for name in Self.workspaceEvents {
+            workspaceObservers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.refresh()
+            })
+        }
+        for name in kernelEvents {
+            var token = NOTIFY_TOKEN_INVALID
+            let status = notify_register_dispatch(name, &token, .main) { [weak self] _ in self?.refresh() }
+            if status == NOTIFY_STATUS_OK { kernelTokens.append(token) }
+        }
+    }
+
+    deinit {
+        workspaceObservers.forEach(workspace.removeObserver)
+        kernelTokens.forEach { notify_cancel($0) }
+    }
+
+    /// One mount is reported by both sources; Finder is told once.
+    private func refresh() {
+        let urls = Self.observedDirectoryURLs(mountedVolumes: mountedVolumes())
+        guard urls != observed else { return }
+        observed = urls
+        apply(urls)
+    }
+
+    static func observedDirectoryURLs(mountedVolumes: [URL]) -> Set<URL> {
+        var urls: Set<URL> = [
+            URL(fileURLWithPath: "/", isDirectory: true),
+            URL(fileURLWithPath: "/Volumes", isDirectory: true)
+        ]
+        urls.formUnion(mountedVolumes)
+        return urls
+    }
+
+    /// Read the kernel's mount table. FileManager's volume list is cached and
+    /// can still be stale when a mount or rename notification arrives. This
+    /// returns the cached statistics and never waits for a slow server.
+    static func visibleMountPoints() -> [URL] {
+        let count = getfsstat(nil, 0, MNT_NOWAIT)
+        guard count > 0 else { return [] }
+        // Spare entries cover a volume mounted between the two calls.
+        var mounts = Array<statfs>(repeating: .init(), count: Int(count) + 8)
+        let filled = getfsstat(&mounts, Int32(mounts.count * MemoryLayout<statfs>.stride), MNT_NOWAIT)
+        guard filled > 0 else { return [] }
+        return mounts.prefix(Int(filled)).compactMap { mount in
+            guard mount.f_flags & UInt32(MNT_DONTBROWSE) == 0 else { return nil }
+            return withUnsafeBytes(of: mount.f_mntonname) { name in
+                name.baseAddress.map {
+                    URL(fileURLWithFileSystemRepresentation: $0.assumingMemoryBound(to: CChar.self),
+                        isDirectory: true, relativeTo: nil)
+                }
+            }
         }
     }
 }
