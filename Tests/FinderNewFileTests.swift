@@ -5,6 +5,7 @@ import AppKit
 import CoreFoundation
 import Foundation
 import FinderSync
+import notify
 
 enum FinderNewFileTests {
     static func run(_ suite: TestSuite) {
@@ -13,6 +14,7 @@ enum FinderNewFileTests {
         checkQueuedCreation(suite)
         checkMenuDestination(suite)
         checkMenuImages(suite)
+        checkVolumeWatcher(suite)
         checkAtomicPublication(suite)
         let extensionID = "com.vorssaint.utils.dev.finder-new-file"
         func ignored(_ output: String) -> Bool {
@@ -337,6 +339,81 @@ enum FinderNewFileTests {
             }
         }
         return false
+    }
+
+    private static func checkVolumeWatcher(_ suite: TestSuite) {
+        let root = URL(fileURLWithPath: "/", isDirectory: true)
+        let volumes = URL(fileURLWithPath: "/Volumes", isDirectory: true)
+        let share = URL(fileURLWithPath: "/Volumes/SharedDrive", isDirectory: true)
+        let renamed = URL(fileURLWithPath: "/Volumes/Team Share", isDirectory: true)
+        let disk = URL(fileURLWithPath: "/Volumes/External", isDirectory: true)
+        let center = NotificationCenter()
+        let kernelEvent = "com.vorssaint.tests.finder-volumes.\(UUID().uuidString)"
+        var mounted: [URL] = []
+        var applied: [Set<URL>] = []
+        func settle(_ expected: Int) {
+            let deadline = ProcessInfo.processInfo.systemUptime + 2
+            while applied.count < expected && ProcessInfo.processInfo.systemUptime < deadline {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+            }
+        }
+        func quiet() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2)) }
+
+        var watcher: FinderNewFileVolumeWatcher? = FinderNewFileVolumeWatcher(
+            workspace: center, kernelEvents: [kernelEvent],
+            mountedVolumes: { mounted }, apply: { applied.append($0) })
+        suite.expect(applied == [[root, volumes]],
+                     "the startup disk and /Volumes are observed before any volume is mounted")
+
+        // A share mounted after Finder started the extension is the reported case.
+        mounted = [root, share]
+        center.post(name: NSWorkspace.didMountNotification, object: nil)
+        settle(2)
+        suite.expect(applied.count == 2 && applied.last == [root, volumes, share],
+                     "a file share mounted later becomes an observed directory")
+
+        // The same mount is also reported by the kernel; Finder is told once.
+        notify_post(kernelEvent)
+        quiet()
+        suite.expect(applied.count == 2, "a repeated report of the same volumes does not update Finder again")
+
+        // NSWorkspace may stay silent for a network volume. The kernel event alone is enough.
+        mounted = [root, share, disk]
+        notify_post(kernelEvent)
+        settle(3)
+        suite.expect(applied.count == 3 && applied.last == [root, volumes, share, disk],
+                     "a kernel mount event alone adds the new volume")
+
+        mounted = [root, renamed, disk]
+        center.post(name: NSWorkspace.didRenameVolumeNotification, object: nil)
+        settle(4)
+        suite.expect(applied.count == 4 && applied.last == [root, volumes, renamed, disk],
+                     "a renamed volume is observed at its new mount point")
+
+        mounted = [root, disk]
+        center.post(name: NSWorkspace.didUnmountNotification, object: nil)
+        settle(5)
+        suite.expect(applied.count == 5 && applied.last == [root, volumes, disk],
+                     "an ejected volume is no longer observed")
+
+        watcher = nil
+        mounted = [root]
+        center.post(name: NSWorkspace.didUnmountNotification, object: nil)
+        notify_post(kernelEvent)
+        quiet()
+        suite.expect(watcher == nil && applied.count == 5, "a released watcher stops updating Finder")
+
+        suite.expect(FinderNewFileVolumeWatcher.kernelEvents == ["com.apple.system.kernel.mount",
+                        "com.apple.system.kernel.unmount", "com.apple.system.kernel.mountupdate"],
+                     "the kernel reports mounts, unmounts and mount point renames")
+
+        // The real mount table: the startup disk is visible and the hidden
+        // system volumes (always mounted with nobrowse) are skipped.
+        let visible = FinderNewFileVolumeWatcher.visibleMountPoints()
+        suite.expect(visible.contains(root) && visible.allSatisfy { $0.isFileURL && $0.hasDirectoryPath },
+                     "the kernel mount table lists the startup disk as a folder URL")
+        suite.expect(!visible.contains { $0.path == "/dev" || $0.path.hasPrefix("/System/Volumes/") },
+                     "hidden system volumes are not observed")
     }
 
     private static func checkQueuedCreation(_ suite: TestSuite) {
