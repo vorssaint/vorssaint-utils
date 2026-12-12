@@ -30,6 +30,10 @@ final class AgentUsageService: ObservableObject {
     @Published private(set) var claudeAccountIdentity: ClaudeAccountProfile.Identity?
     /// The day of the price list in use.
     @Published private(set) var pricesUpdated: Date?
+    /// Assistants stopped for an answer. Cursor says so in its transcript.
+    @Published private(set) var meterWaiting: Set<AgentProvider> = []
+    /// Short reason each waiting assistant is showing, when one is known.
+    @Published private(set) var meterWaitingDetail: [AgentProvider: String] = [:]
     let events = PassthroughSubject<AgentUsageEvent, Never>()
 
     /// The history the island can show: thirteen weeks for the activity map.
@@ -107,6 +111,11 @@ final class AgentUsageService: ObservableObject {
     private var claudeAppModified: Date?
     private var claudeAppSamples: [AgentClaudeAppUsage.Sample] = []
     private var claudeAccountLimits: AgentLimits?
+    /// Plan name Cursor's usage summary reported, when it did.
+    private var cursorPlan: AgentPlan?
+    private var cursorUsageChecked = Date.distantPast
+    private var cursorUsageInFlight = false
+    private var cursorIdentity = AgentCursorAccountUsage.Identity()
     private var shippedPrices: AgentPriceList?
     private var previousLimits: [AgentProvider: AgentLimits] = [:]
     /// Warned windows, each waiting for its renewal.
@@ -208,6 +217,8 @@ final class AgentUsageService: ObservableObject {
         snapshot = AgentUsageSnapshot()
         claudeAppChecked = nil
         claudeAccountIdentity = nil
+        meterWaiting = []
+        meterWaitingDetail = [:]
         queue.async { [self] in
             readerSession = -1
             readerCancellation = nil
@@ -232,6 +243,10 @@ final class AgentUsageService: ObservableObject {
             claudeAppModified = nil
             claudeAppSamples = []
             claudeAccountLimits = nil
+            cursorPlan = nil
+            cursorUsageChecked = .distantPast
+            cursorUsageInFlight = false
+            cursorIdentity.reset()
             savedMark = nil
             lastSave = .distantPast
         }
@@ -259,6 +274,18 @@ final class AgentUsageService: ObservableObject {
             guard readerSession >= 0 else { return }
             readClaudePlan()
             readClaudeApp(now: Date())
+            readCursorAccount(force: true)
+            checkLimits()
+            publish()
+        }
+    }
+
+    /// Turning Cursor plan usage on asks at once; turning it off drops the reading.
+    func cursorPlanPreferenceChanged() {
+        guard running else { return }
+        queue.async { [self] in
+            guard readerSession >= 0 else { return }
+            readCursorAccount(force: true)
             checkLimits()
             publish()
         }
@@ -326,6 +353,7 @@ final class AgentUsageService: ObservableObject {
             // The account Claude Code uses picks the Claude app's readings.
             readClaudePlan()
             readClaudeApp(now: now)
+            readCursorAccount(force: true)
             store.reportsTransitions = true
             previousLimits = store.limits
             // A budget already passed before launch is history, not news.
@@ -673,6 +701,7 @@ final class AgentUsageService: ObservableObject {
             }
             readClaudePlan()
             readClaudeApp(now: now)
+            readCursorAccount(force: false)
             checkLimits()
             reportRenewals(now: now)
             if now.timeIntervalSince(lastSave) >= Self.saveInterval { saveProgress(now: now) }
@@ -693,13 +722,23 @@ final class AgentUsageService: ObservableObject {
         let claudeOrganization: String?
         let claudeIdentity: ClaudeAccountProfile.Identity?
         let claudeApp: [AgentClaudeAppUsage.Sample]
+        let waiting: [AgentProvider: String]
+        let cursorPlan: AgentPlan?
     }
 
     /// Runs on `queue`.
     private var inputs: Inputs {
         Inputs(records: store.records.count, turns: store.turns, limits: store.limits, codexPlan: store.codexPlan,
                claudePlan: claudePlan, claudeOrganization: claudeOrganization, claudeIdentity: claudeIdentity,
-               claudeApp: claudeAppSamples)
+               claudeApp: claudeAppSamples, waiting: waitingReasons(), cursorPlan: cursorPlan)
+    }
+
+    /// Cursor chats that stopped to ask a question, with a short title when the tool gave one.
+    /// Only the transcript written last counts: an older chat left open is not waiting on anyone.
+    private func waitingReasons() -> [AgentProvider: String] {
+        let open = cursors.values.filter { $0.provider == .cursor && $0.state.turnOpen }
+        guard let latest = open.max(by: { $0.modified < $1.modified }), latest.state.cursorWaiting else { return [:] }
+        return [.cursor: latest.state.cursorWaitingReason ?? ""]
     }
 
     /// Runs on `queue` and hands the finished snapshot to the main thread.
@@ -709,6 +748,7 @@ final class AgentUsageService: ObservableObject {
         var plans: [AgentProvider: AgentPlan] = [:]
         if let claudePlan { plans[.claude] = claudePlan }
         if let codex = AgentPlans.codex(planType: store.codexPlan) { plans[.codex] = codex }
+        if let cursorPlan { plans[.cursor] = cursorPlan }
         let hasCursor = watchedRoots.contains { $0.provider == .cursor }
         let transcripts = hasCursor ? cursors.values.filter { $0.provider == .cursor } : []
         let next = store.snapshot(plans: plans, providers: enabled, now: Date(), cursorProjectsFound: hasCursor,
@@ -722,8 +762,13 @@ final class AgentUsageService: ObservableObject {
         let listed = AgentPricing.list.updated
         let prices = listed == AgentPriceList.empty.updated ? nil : listed
         let identity = claudeIdentity
+        let asks = waitingReasons()
+        let waiting = Set(asks.keys)
+        let details = asks.compactMapValues { $0.isEmpty ? nil : $0 }
         DispatchQueue.main.async { [weak self] in
             guard let self, self.running, self.session == session else { return }
+            if self.meterWaiting != waiting { self.meterWaiting = waiting }
+            if self.meterWaitingDetail != details { self.meterWaitingDetail = details }
             if self.claudeAppChecked != checked { self.claudeAppChecked = checked }
             if self.claudeAccountIdentity != identity { self.claudeAccountIdentity = identity }
             if self.pricesUpdated != prices { self.pricesUpdated = prices }
@@ -944,6 +989,65 @@ final class AgentUsageService: ObservableObject {
         guard online != self.online else { return }
         self.online = online
         if online { claudeAccountUnreachable = 0 }
+    }
+
+    /// Asks Cursor's account for plan usage, only when the person opted in and
+    /// the app is signed in. Anything read for another account is dropped, and
+    /// a reply for another account is ignored. A failed check for the same
+    /// account leaves the last good reading alone. Runs on `queue`.
+    private func readCursorAccount(force: Bool) {
+        guard enabled.contains(.cursor), NotchAgentSupport.cursorPlanEnabled() else {
+            dropCursorAccountReading()
+            cursorIdentity.reset()
+            cursorUsageInFlight = false
+            return
+        }
+        let session = AgentCursorAccountUsage.session(home: home)
+        if cursorIdentity.observe(session) {
+            dropCursorAccountReading()
+            cursorUsageChecked = .distantPast
+            // A request for the previous account may still be out; it is
+            // refused on arrival, so a new one need not wait for it.
+            cursorUsageInFlight = false
+        }
+        guard let session else { return }
+        let now = Date()
+        let live = store.turns.values.contains { $0.provider == .cursor }
+        let interval = live ? AgentCursorAccountUsage.liveInterval : AgentCursorAccountUsage.idleInterval
+        guard force || now.timeIntervalSince(cursorUsageChecked) >= interval else { return }
+        guard !cursorUsageInFlight else { return }
+        cursorUsageInFlight = true
+        let reader = readerSession
+        let account = session.userID
+        AgentCursorAccountUsage.fetch(session: session) { [weak self] reading in
+            guard let self else { return }
+            self.queue.async {
+                guard self.readerSession == reader else { return }
+                // Re-read the app's login: the person may have switched or
+                // signed out, or turned the option off, while this was out.
+                let current = AgentCursorAccountUsage.session(home: self.home)
+                guard self.enabled.contains(.cursor), NotchAgentSupport.cursorPlanEnabled(),
+                      self.cursorIdentity.accepts(requestedFor: account, current: current)
+                else { return }
+                self.cursorUsageInFlight = false
+                self.cursorUsageChecked = Date()
+                guard let reading else { return }
+                self.store.updateLimits(reading.limits)
+                if let name = reading.planName {
+                    self.cursorPlan = AgentPlan(name: name, monthlyPrice: nil)
+                }
+                self.checkLimits()
+                self.schedulePublish()
+            }
+        }
+    }
+
+    /// Forgets the plan and limits that came from a Cursor account.
+    private func dropCursorAccountReading() {
+        let hadReading = store.limits[.cursor]?.source == .account || cursorPlan != nil
+        if store.limits[.cursor]?.source == .account { store.clearLimits(.cursor) }
+        cursorPlan = nil
+        if hadReading { schedulePublish() }
     }
 
     // MARK: Prices

@@ -91,6 +91,11 @@ enum NotchAgentSupport {
         }
     }
 
+    /// Plan usage needs its own yes: it contacts cursor.com with the Cursor app's login.
+    static func cursorPlanEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: DefaultsKey.notchAgentsCursorPlan)
+    }
+
     static func pageProviders(snapshot: AgentUsageSnapshot, hasCodexAccounts: Bool, hasClaudeAccount: Bool,
                               in defaults: UserDefaults = .standard) -> [AgentProvider] {
         providers(in: defaults).filter { provider in
@@ -232,6 +237,32 @@ enum NotchAgentSupport {
 
     static func stripTextSize(height: CGFloat) -> CGFloat { min(15, height - 7) }
 
+    /// The working agent's mark, a step larger than the reading beside it.
+    static func stripMarkSize(height: CGFloat) -> CGFloat { min(26, stripTextSize(height: height) + 6) }
+
+    /// Hover text for a meter ring or strip mark: name, state, reason, project, plan %.
+    static func meterDetail(provider: AgentProvider, live: [AgentLiveSession], waiting: Bool,
+                            reason: String? = nil, limits: AgentLimits? = nil, now: Date = Date(),
+                            text: NotchAgentStrings = FeatureStrings.notchAgents(L10n.shared.language)) -> String {
+        let sessions = live.filter { $0.provider == provider }
+        let place = sessions.map(\.project).filter { !$0.isEmpty }.joined(separator: ", ")
+        var parts = [provider.displayName]
+        if waiting {
+            let trimmed = reason?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            parts.append(trimmed.isEmpty ? text.waitingForYou : text.waitingReason(trimmed))
+        } else if !sessions.isEmpty {
+            parts.append(text.working)
+        }
+        if !place.isEmpty { parts.append(place) }
+        if let window = AgentMeterQuota.headline(limits?.windows ?? []) {
+            parts.append(text.meterUsed(AgentFormat.percent(window.usedFraction)))
+            if let resets = window.resetsAt, resets > now {
+                parts.append(text.meterResets(resets.formatted(date: .abbreviated, time: .shortened)))
+            }
+        }
+        return parts.joined(separator: " · ")
+    }
+
     /// What the strip shows beside the camera while agents work: the reading
     /// the person chose, or the time elapsed while that one is unknown.
     static func stripReading(_ snapshot: AgentUsageSnapshot, readout: NotchAgentReadout,
@@ -315,11 +346,13 @@ enum NotchAgentSupport {
     static func tiles(cards: [NotchAgentCard], providers: [AgentProvider],
                       codexAccounts: [String] = [], claudeAccount: String? = nil,
                       snapshot: AgentUsageSnapshot = AgentUsageSnapshot()) -> [NotchAgentTile] {
-        let activityOnly = providers == [.cursor] && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
+        let showsCursorPlan = cursorPlanEnabled() && snapshot.limits[.cursor] != nil
+        let activityOnly = providers == [.cursor] && !showsCursorPlan
+            && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
         let shown = activityOnly ? cards.filter { $0 == .live } : cards
         return shown.flatMap { card -> [NotchAgentTile] in
             switch card {
-            case .limits: return providers.filter(\.reportsLimits).flatMap { provider -> [NotchAgentTile] in
+            case .limits: return providers.filter { $0.reportsLimits || ($0 == .cursor && showsCursorPlan) }.flatMap { provider -> [NotchAgentTile] in
                 if provider == .claude, let claudeAccount {
                     return [NotchAgentTile(card: .limits, provider: provider, accountID: claudeAccount)]
                 }

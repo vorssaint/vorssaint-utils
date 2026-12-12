@@ -3,6 +3,11 @@
 
 import Foundation
 
+/// A Cursor reply that stopped to ask something; the title is a short label when the tool gave one.
+struct CursorQuestion: Equatable {
+    let title: String?
+}
+
 /// Cursor transcripts always supply turn activity. Some replies also identify and date their token usage.
 struct CursorReader: AgentHarnessReader {
     var provider: AgentProvider { .cursor }
@@ -13,14 +18,27 @@ struct CursorReader: AgentHarnessReader {
         guard let envelope = AgentLogObject(line) else { return [] }
         if let type = envelope.string("type") {
             guard type == "turn_ended", state.turnOpen else { return [] }
+            // Cursor ends its turn while a question waits. The turn is not over
+            // until someone answers, so it stays open and amber.
+            if state.cursorWaiting { return [.turnActive(nil)] }
             state.turnOpen = false
             state.cursorLastActivity = now
             return [.turnEnded(now, completed: envelope.string("status") == "success", duration: nil)]
         }
 
         let context = AgentLogEntry.turnContext(model: state.model, project: state.project)
-        switch envelope.string("role") {
+        let role = envelope.string("role")
+        let asked = role == "assistant" ? Self.question(in: line) : nil
+        switch role {
         case "user":
+            if state.cursorWaiting, state.turnOpen {
+                // The answer to a question carries the same turn on.
+                state.cursorWaiting = false
+                state.cursorWaitingReason = nil
+                state.cursorPromptCount += 1
+                state.cursorLastActivity = replaying ? min(Self.promptTimestamp(envelope)?.date ?? now, now) : now
+                return [.turnActive(now)]
+            }
             state.cursorPromptCount += 1
             let timestamp = Self.promptTimestamp(envelope)
             state.cursorPromptTimestamp = timestamp?.date
@@ -37,6 +55,8 @@ struct CursorReader: AgentHarnessReader {
             entries.append(context)
             return entries
         case "assistant":
+            state.cursorWaiting = asked != nil
+            state.cursorWaitingReason = asked?.title
             let event: AgentLogEntry = state.turnOpen ? .turnActive(now) : .turnBegan(now)
             state.turnOpen = true
             state.cursorLastActivity = now
@@ -45,6 +65,32 @@ struct CursorReader: AgentHarnessReader {
         default:
             return []
         }
+    }
+
+    /// A reply whose only tool call is AskQuestion stops for an answer.
+    /// The title is kept short; options and long prompts stay out.
+    static func question(in line: Data) -> CursorQuestion? {
+        guard line.range(of: Data("AskQuestion".utf8)) != nil,
+              let json = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
+              let message = json["message"] as? [String: Any],
+              let content = message["content"] as? [[String: Any]] else { return nil }
+        let tools = content.filter { $0["type"] as? String == "tool_use" }
+        guard !tools.isEmpty, tools.allSatisfy({ $0["name"] as? String == "AskQuestion" }) else { return nil }
+        for part in tools {
+            guard let input = part["input"] as? [String: Any] else { continue }
+            if let title = trimmed(input["title"]) { return CursorQuestion(title: title) }
+            for question in input["questions"] as? [[String: Any]] ?? [] {
+                for key in ["prompt", "question", "text"] {
+                    if let text = trimmed(question[key]) { return CursorQuestion(title: text) }
+                }
+            }
+        }
+        return CursorQuestion(title: nil)
+    }
+
+    private static func trimmed(_ value: Any?) -> String? {
+        guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return String(text.prefix(80))
     }
 
     private func response(_ envelope: AgentLogObject, state: inout AgentLogState, observedAt now: Date) -> AgentLogEntry? {

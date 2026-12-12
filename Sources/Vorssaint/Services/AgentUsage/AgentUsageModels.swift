@@ -34,6 +34,22 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
     var reportsLimits: Bool { self != .copilot && self != .cursor }
 }
 
+struct AgentAccount: Hashable, Codable, Identifiable {
+    var provider: AgentProvider
+    var slug: String
+
+    init(provider: AgentProvider, slug: String = "") {
+        self.provider = provider
+        self.slug = slug
+    }
+
+    var id: String { slug.isEmpty ? provider.rawValue : "\(provider.rawValue):\(slug)" }
+
+    var displayName: String {
+        slug.isEmpty ? provider.displayName : "\(provider.displayName) (\(slug))"
+    }
+}
+
 /// Token counts in the shape both logs can be reduced to. `input` excludes
 /// cache traffic, and `output` already contains the reasoning tokens.
 struct AgentTokens: Equatable {
@@ -160,4 +176,11 @@ enum AgentUsageEvent: Equatable {
     case limitWarning(provider: AgentProvider, window: AgentLimitWindow)
     case limitReset(provider: AgentProvider, window: AgentLimitWindow)
     case budgetReached(spent: Double, budget: Double, partial: Bool)
+}
+
+enum AgentMeterQuota {
+    /// The window nearest a full plan, which is the number a ring draws.
+    static func headline(_ windows: [AgentLimitWindow]) -> AgentLimitWindow? {
+        windows.max { $0.usedPercent < $1.usedPercent }
+    }
 }
