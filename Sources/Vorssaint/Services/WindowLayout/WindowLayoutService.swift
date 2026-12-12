@@ -1087,7 +1087,7 @@ final class WindowLayoutService: ObservableObject {
             pointerTapDemand = demand
             return
         }
-        guard let tap = CGEvent.tapCreate(
+        let created = MainHandledTap.create(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
@@ -1098,7 +1098,14 @@ final class WindowLayoutService: ObservableObject {
                 return service.handlePointerTapEvent(proxy: proxy, type: type, event: event)
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ), let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+        )
+        guard let tap = created,
+              let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            // A tap nothing can serve is switched off and handed back.
+            if let created {
+                CGEvent.tapEnable(tap: created, enable: false)
+                MainHandledTap.retire(created, source: nil)
+            }
             // Keep an existing gesture alive when its replacement cannot be installed.
             // A disabled feature stops receiving events even if its old mask is broader.
             pointerTapDemand = registeredPointerDemand.intersection(demand)
@@ -1111,19 +1118,16 @@ final class WindowLayoutService: ObservableObject {
         pointerTapDemand = demand
         pointerTap = tap
         pointerTapSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
     }
 
     private func stopPointerTap() {
-        if let pointerTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), pointerTapSource, .commonModes)
-        }
-        pointerTapSource = nil
         if let pointerTap {
             CGEvent.tapEnable(tap: pointerTap, enable: false)
-            CFMachPortInvalidate(pointerTap)
         }
+        MainHandledTap.retire(pointerTap, source: pointerTapSource)
+        pointerTapSource = nil
         pointerTap = nil
         registeredPointerDemand = []
         pointerTapDemand = []
@@ -1284,7 +1288,7 @@ final class WindowLayoutService: ObservableObject {
             | CGEventMask(1 << CGEventType.rightMouseDown.rawValue)
             | CGEventMask(1 << CGEventType.otherMouseDown.rawValue)
             | CGEventMask(1 << CGEventType.keyDown.rawValue)
-        guard let tap = CGEvent.tapCreate(
+        guard let tap = MainHandledTap.create(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
@@ -1300,7 +1304,7 @@ final class WindowLayoutService: ObservableObject {
         directionalTap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         directionalTapSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
         return true
     }
@@ -1478,14 +1482,11 @@ final class WindowLayoutService: ObservableObject {
     }
 
     private func stopDirectionalTap() {
-        if let directionalTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), directionalTapSource, .commonModes)
-        }
-        directionalTapSource = nil
         if let directionalTap {
             CGEvent.tapEnable(tap: directionalTap, enable: false)
-            CFMachPortInvalidate(directionalTap)
         }
+        MainHandledTap.retire(directionalTap, source: directionalTapSource)
+        directionalTapSource = nil
         directionalTap = nil
     }
 
@@ -2568,13 +2569,18 @@ final class WindowLayoutService: ObservableObject {
         down.location = point ?? pending.origin
         down.timestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         down.setIntegerValueField(.eventSourceUserData, value: Self.syntheticEventMarker)
+        // Posted through the tap it is leaving, which places it ahead of
+        // the event this callback is about to return.
         if let proxy {
-            // Posted through the tap it is leaving, which places it ahead of
-            // the event this callback is about to return.
-            down.tapPostEvent(proxy)
-        } else {
-            down.post(tap: .cgSessionEventTap)
+            if MainHandledTap.post(down, through: proxy) { return }
+            // The callback stopped waiting for this handler, so the event it
+            // held has gone on without the press. Behind its own release the
+            // press would stay down with nothing left to lift it.
+            guard CGEventSource.buttonState(.combinedSessionState,
+                                            button: pending.button == .primary ? .left : .right)
+            else { return }
         }
+        down.post(tap: .cgSessionEventTap)
     }
 
     /// Window frames are written here, never on the thread that answers the

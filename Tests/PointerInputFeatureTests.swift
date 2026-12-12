@@ -1091,6 +1091,22 @@ enum PointerInputFeatureTests {
                 }
             }
         }
+        // Issue #4939: a window that was just closed still fades out under
+        // the pointer, and only its app's window list already leaves it out.
+        var listLookups = 0
+        let appLists = { (listed: Bool) in { () -> Bool in listLookups += 1; return listed } }
+        suite.expect(!FocusFollowsMouseSupport.followsWindow(
+            targetWindowID: 42, focusedWindowID: 43, appListsTarget: appLists(false)),
+               "hover leaves alone a window its app no longer lists, such as one that was just closed")
+        suite.expect(!FocusFollowsMouseSupport.followsWindow(
+            targetWindowID: 42, focusedWindowID: nil, appListsTarget: appLists(false)),
+               "hover leaves an unlisted window alone when the app names no focused window either")
+        suite.expect(FocusFollowsMouseSupport.followsWindow(
+            targetWindowID: 42, focusedWindowID: 43, appListsTarget: appLists(true)) && listLookups == 3,
+               "hover follows a window its app lists, and asks for the list whenever another window has focus")
+        suite.expect(FocusFollowsMouseSupport.followsWindow(
+            targetWindowID: 42, focusedWindowID: 42, appListsTarget: appLists(false)) && listLookups == 3,
+               "the app's own focused window is followed without reading the window list")
         // Chrome in full screen: browser 1, toolbar overlay 2 attached to it,
         // address bar suggestions 3 attached to the overlay, find bar 4
         // attached to the browser; window 5 is a second browser window.
@@ -1265,6 +1281,12 @@ enum PointerInputFeatureTests {
         suite.expect(focusFollowsMouseServiceSource.contains(
                 "WindowActivator.supersedePendingActivations(for: target.processID)"),
                "focus without raise stops the passes a switcher jump left pending, as the raising path does")
+        suite.expect(focusFollowsMouseServiceSource.contains("guard FocusFollowsMouseSupport.followsWindow(")
+                && focusFollowsMouseServiceSource.contains(
+                    "targetWindowID: windowID, focusedWindowID: focusedWindowID,")
+                && focusFollowsMouseServiceSource.contains(
+                    "appListsTarget: { AXWindowResolver.element(for: windowID, in: application) != nil })"),
+               "hover asks the app's window list for the hovered window before it names a target")
         // Issue #3231: the hovered window and the focused one are compared by
         // the window each hangs from, as the window server reports it.
         suite.expect(focusFollowsMouseServiceSource.contains(
@@ -3890,10 +3912,11 @@ enum PointerInputFeatureTests {
             }
             // Switching a tap off leaves the process owning it, which is what
             // the window server waits on; teardown must invalidate the port,
-            // either here, through the pointer thread that owns the source, or
-            // in the shared tap that holds it.
+            // either here, through the pointer or relay thread that owns the
+            // source, or in the shared tap that holds it.
             suite.expect(code.contains("CFMachPortInvalidate")
                     || code.contains("PointerTapRunLoop.remove(")
+                    || code.contains("MainHandledTap.retire(")
                     || code.contains("= EventTap("),
                    "\(tapOwner) hands its tap back rather than only disabling it")
         }
@@ -3906,8 +3929,7 @@ enum PointerInputFeatureTests {
             encoding: .utf8)) ?? ""
         suite.expect(eventTapSource.contains("tapDisabledByTimeout")
                 && eventTapSource.contains("tapDisabledByUserInput")
-                && eventTapSource.contains("CFMachPortInvalidate")
-                && eventTapSource.contains("CFRunLoopRemoveSource(CFRunLoopGetMain()"),
+                && eventTapSource.contains("MainHandledTap.retire("),
                "the shared tap re-arms on the same notices and hands its port back")
 
         // The taps that filter ordinary clicks and wheel events are served by
@@ -3931,6 +3953,54 @@ enum PointerInputFeatureTests {
                    "\(pointerTapOwner) serves its tap on the pointer thread")
             suite.expect(!code.contains("CFRunLoopGetMain()"),
                    "\(pointerTapOwner) keeps its tap off the main run loop")
+        }
+
+        // The taps that filter keys and clicks with a handler on the main
+        // thread are served by a relay thread, which waits for that handler
+        // only so long. On the main run loop each of them held every key and
+        // click in every app for as long as the main thread was busy.
+        let relayTapSource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/Services/MainHandledTap.swift",
+            encoding: .utf8)) ?? ""
+        suite.expect(relayTapSource.contains("CFMachPortInvalidate")
+                && relayTapSource.contains("CFRunLoopRemoveSource("),
+               "the relay thread hands back the port of every tap it gives up")
+        suite.expect(relayTapSource.contains("qualityOfService = .userInteractive"),
+               "the relay thread is scheduled as input work")
+        for relayedTapOwner in ["Sources/Vorssaint/Services/EventTap.swift",
+                                "Sources/Vorssaint/Services/ShortcutRecordingTap.swift",
+                                "Sources/Vorssaint/Services/SmoothScrollService.swift",
+                                "Sources/Vorssaint/Services/WindowMaximizer.swift",
+                                "Sources/Vorssaint/Services/Audio/PreciseVolumeRollerService.swift",
+                                "Sources/Vorssaint/Services/CleaningMode/CleaningModeManager.swift",
+                                "Sources/Vorssaint/Services/Display/BrightnessService.swift",
+                                "Sources/Vorssaint/Services/DockClick/DockClickService.swift",
+                                "Sources/Vorssaint/Services/DockPreview/DockPreviewService.swift",
+                                "Sources/Vorssaint/Services/MouseButtons/MouseButtonShortcutService.swift",
+                                "Sources/Vorssaint/Services/RadialMenu/RadialMenuService.swift",
+                                "Sources/Vorssaint/Services/WindowLayout/WindowLayoutService.swift"] {
+            let source = (try? String(contentsOfFile: relayedTapOwner, encoding: .utf8)) ?? ""
+            let code = source.components(separatedBy: "\n")
+                .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+                .joined(separator: "\n")
+            suite.expect(code.contains("MainHandledTap.create(")
+                    && code.contains("MainHandledTap.serve(")
+                    && code.contains("MainHandledTap.retire("),
+                   "\(relayedTapOwner) serves its filtering tap on the relay thread")
+        }
+        // A tap thread that asks the main thread for its answer waits for it
+        // through the same gate, never for as long as the main thread takes.
+        for hoppingTapOwner in ["Sources/Vorssaint/Services/Switcher/AppSwitcher.swift",
+                                "Sources/Vorssaint/Services/Finder/FinderCutPaste.swift",
+                                "Sources/Vorssaint/Services/Snippets/TextSnippetService.swift",
+                                "Sources/Vorssaint/Services/SuperKey/SuperKeyService.swift"] {
+            let source = (try? String(contentsOfFile: hoppingTapOwner, encoding: .utf8)) ?? ""
+            let code = source.components(separatedBy: "\n")
+                .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+                .joined(separator: "\n")
+            suite.expect(code.contains("MainThreadGate.mainQueue.run")
+                    && !code.contains("DispatchQueue.main.sync"),
+                   "\(hoppingTapOwner) waits for the main thread only through the gate")
         }
 
         let mouseTapAppDelegateSource = (try? String(
@@ -4005,7 +4075,7 @@ enum PointerInputFeatureTests {
                 && cleaningModeSource.contains("deactivate(restoreSuspendedFeatures: false)")
                 && cleaningModeSource.contains("SessionActivity.shared.isActive")
                 && cleaningModeSource.contains("AXIsProcessTrusted()")
-                && cleaningModeSource.contains("CFMachPortInvalidate"),
+                && cleaningModeSource.contains("MainHandledTap.retire("),
                "Cleaning Mode ends and releases its filter tap when the login session leaves the screen")
 
         // MARK: Command-Q / Command-W protection

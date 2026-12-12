@@ -19,6 +19,7 @@ enum AXWindowResolverTests {
         var roleDuration: TimeInterval = 0
         var timeout: Float?
         var timeoutResult: AXError = .success
+        var minimized: Bool?
 
         init(pid: pid_t = 10, windowID: CGWindowID) {
             self.pid = pid
@@ -38,6 +39,30 @@ enum AXWindowResolverTests {
             let operation: String
             let started: TimeInterval
             let timeout: Float?
+        }
+        /// The window server's side of the question, answered from a table.
+        /// The decision itself is the production one.
+        enum SpaceWindowBridge {
+            static var orderedIn: [CGWindowID: Bool] = [:]
+            static var hiddenApps: Set<pid_t> = []
+            static var hiddenWithApp: Set<CGWindowID>?
+            static var minimizedTags: [CGWindowID: Bool] = [:]
+
+            static func reset() {
+                orderedIn = [:]
+                hiddenApps = []
+                hiddenWithApp = nil
+                minimizedTags = [:]
+            }
+
+            static func unlistedWindowWasClosed(_ windowID: CGWindowID, ownerPID: pid_t,
+                                                isMinimized: () -> Bool?) -> Bool {
+                SpaceHopSupport.unlistedWindowWasClosed(
+                    isOrderedIn: orderedIn[windowID],
+                    appIsHidden: hiddenApps.contains(ownerPID),
+                    isHiddenWithApp: hiddenWithApp?.contains(windowID),
+                    isMinimized: { minimizedTags[windowID] ?? isMinimized() })
+            }
         }
         static var published: [Element] = []
         static var main: Element?
@@ -60,6 +85,7 @@ enum AXWindowResolverTests {
             tokens = []
             calls = []
             createWithRemoteToken = createRemote
+            SpaceWindowBridge.reset()
         }
 
         static func createRemote(_ data: CFData) -> Unmanaged<Element>? {
@@ -113,6 +139,10 @@ enum AXWindowResolverTests {
                 ProcessInfo.processInfo.systemUptime += element.roleDuration
                 value = element.role as NSString
                 return element.roleResult
+            }
+            if attribute == (kAXMinimizedAttribute as String), let minimized = element.minimized {
+                value = minimized as NSNumber
+                return .success
             }
             return .attributeUnsupported
         }
@@ -267,5 +297,75 @@ enum AXWindowResolverTests {
         Resolver.reset()
         suite.expect(Resolver.element(for: 77, in: app, pid: 10) == nil && Resolver.tokens.count == 3000,
                      "fast absent candidates still stop at the bounded probe count")
+
+        // Issue #4939. An app stops listing a window it closed, yet keeps the
+        // window and its element alive. Measured on macOS 27.2: the window
+        // server holds such a window ordered out, as it does a minimized one
+        // or one hidden with its app, and a raise puts it back on screen.
+        func unlisted(minimized: Bool?) -> Element {
+            Resolver.reset()
+            let window = Element(windowID: 77)
+            window.minimized = minimized
+            Resolver.remote = [0: window]
+            return window
+        }
+        var window = unlisted(minimized: false)
+        Resolver.SpaceWindowBridge.orderedIn[77] = false
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10) == nil,
+                     "a window its app closed and kept resolves to nothing, so nothing can raise it back")
+        suite.expect(Resolver.calls.last.map { $0.element === window
+                        && $0.operation == kAXMinimizedAttribute as String && $0.timeout == Float(0.35) } == true,
+                     "the closed window is asked for its minimized state once it is found, on its ordinary timeout")
+
+        window = unlisted(minimized: false)
+        Resolver.SpaceWindowBridge.orderedIn[77] = true
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10) === window
+                        && !Resolver.calls.contains { $0.operation == kAXMinimizedAttribute as String },
+                     "a window parked on another Space stays ordered in and resolves without a further question")
+
+        window = unlisted(minimized: false)
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10) === window
+                        && !Resolver.calls.contains { $0.operation == kAXMinimizedAttribute as String },
+                     "a window server that cannot say how the window is ordered leaves the lookup as it was")
+
+        window = unlisted(minimized: true)
+        Resolver.SpaceWindowBridge.orderedIn[77] = false
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10) === window,
+                     "a minimized window an app leaves out of its list is still there to restore")
+
+        window = unlisted(minimized: nil)
+        Resolver.SpaceWindowBridge.orderedIn[77] = false
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10) === window,
+                     "a window that does not answer for its minimized state is not taken for a closed one")
+
+        window = unlisted(minimized: false)
+        Resolver.SpaceWindowBridge.orderedIn[77] = false
+        Resolver.SpaceWindowBridge.minimizedTags[77] = true
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10) === window
+                        && !Resolver.calls.contains { $0.operation == kAXMinimizedAttribute as String },
+                     "the window server's minimized tag answers before the window is asked")
+
+        window = unlisted(minimized: false)
+        Resolver.SpaceWindowBridge.orderedIn[77] = false
+        Resolver.SpaceWindowBridge.hiddenApps = [10]
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10) === window
+                        && !Resolver.calls.contains { $0.operation == kAXMinimizedAttribute as String },
+                     "the windows of a hidden app are ordered out without being closed")
+
+        window = unlisted(minimized: false)
+        Resolver.SpaceWindowBridge.orderedIn[77] = false
+        Resolver.SpaceWindowBridge.hiddenApps = [10]
+        Resolver.SpaceWindowBridge.hiddenWithApp = [88]
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10) == nil,
+                     "a window of a hidden app that the window server did not hide with it was closed before")
+
+        Resolver.reset()
+        Resolver.published = [target]
+        Resolver.SpaceWindowBridge.orderedIn[77] = false
+        target.minimized = false
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10) === target
+                        && !Resolver.calls.contains { $0.operation == kAXMinimizedAttribute as String },
+                     "a window its app still lists is never second-guessed")
+        target.minimized = nil
     }
 }

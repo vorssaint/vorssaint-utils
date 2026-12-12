@@ -145,6 +145,23 @@ enum KeepAwakeAutomationSupport {
         return calendar.date(byAdding: .day, value: 1, to: candidate) ?? candidate.addingTimeInterval(24 * 3600)
     }
 
+    /// Whether the Power rule follows a running session that is not automatic.
+    /// A manual session is saved and restored on relaunch (issue #4501), and
+    /// an open-ended one has no end time, so without this the rule could never
+    /// stop it and an Infinite session would outlive the cable forever. It
+    /// follows only once the session has seen power: unplugging ends it, but a
+    /// session started on battery on purpose is left alone. A timed session
+    /// keeps the end the person chose. A Mac with no readable battery never
+    /// reports power as matching, so the rule cannot speak for it.
+    static func powerRuleFollowsSession(sessionActive: Bool,
+                                        automatic: Bool,
+                                        openEnded: Bool,
+                                        sawPower: Bool,
+                                        powerRuleEnabled: Bool,
+                                        powerSourceReadable: Bool) -> Bool {
+        sessionActive && !automatic && openEnded && sawPower && powerRuleEnabled && powerSourceReadable
+    }
+
     static func action(featureAvailable: Bool,
                        matchingConditions: Set<KeepAwakeAutomationCondition>,
                        enabledConditions: Set<KeepAwakeAutomationCondition> = [],
