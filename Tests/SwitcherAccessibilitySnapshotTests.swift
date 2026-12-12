@@ -428,6 +428,41 @@ enum SwitcherAccessibilitySnapshotTests {
                      "a lone screen-sized surface explicitly excluded from window cycling stays out")
         Reader.SpaceWindowBridge.excludedIDs = []
 
+        // A window parked on another desktop is missing from the app's list,
+        // so the walk reads its own element with the same rule (issue #4959).
+        func readsAsOverlay(_ window: Window, bundle: String? = feishu, normalLevel: Bool = true) -> Bool {
+            Reader.isWatermarkOverlay(window, id: 1, bundleIdentifier: bundle,
+                                      normalLevelWindowIDs: normalLevel ? [1] : [], screenFrames: desktop,
+                                      isCancelled: { false })
+        }
+        let parked = watermark()
+        suite.expect(readsAsOverlay(parked) && parked.reads == 1 && parked.singleReads.isEmpty,
+                     "a parked watermark reads as an overlay through its own element, in one batched read")
+        let realWindows = interactiveWindows + [
+            watermark([kAXTitleAttribute as String: ""]),
+            watermark([kAXTitleAttribute as String: "", kAXPositionAttribute as String: pointValue(.zero),
+                       kAXSizeAttribute as String: sizeValue(desktop[0].size)]),
+            watermark(["AXFullScreen": true]),
+            watermark([kAXSubroleAttribute as String: "AXFullScreenWindow"]),
+            watermark([kAXMinimizedAttribute as String: true]),
+            watermark([kAXSubroleAttribute as String: "AXStandardWindow"]),
+            watermark([kAXSubroleAttribute as String: "AXDialog"])
+        ]
+        suite.expect(realWindows.allSatisfy { !readsAsOverlay($0) },
+                     "titled, main, buttoned, untitled, frameless, full-screen, minimized and described windows never read as overlays")
+        suite.expect(!readsAsOverlay(watermark(), bundle: nil) && !readsAsOverlay(watermark(), bundle: "com.example.player")
+                        && !readsAsOverlay(watermark(), bundle: "com.electron.lark.helper"),
+                     "another owner's window with the watermark's signature never reads as an overlay")
+        suite.expect(!readsAsOverlay(watermark(), normalLevel: false),
+                     "a surface above the normal window level keeps its existing treatment")
+        Reader.SpaceWindowBridge.excludedIDs = [1]
+        suite.expect(!readsAsOverlay(watermark()), "a surface excluded from window cycling is left to that rule")
+        Reader.SpaceWindowBridge.excludedIDs = []
+        let slowReads = ([kAXTitleAttribute as String, kAXMainAttribute as String] + controls)
+            .map { watermark([$0: errorValue(.cannotComplete)]) } + [Window(1, .unanswered)]
+        suite.expect(slowReads.allSatisfy { !readsAsOverlay($0) },
+                     "a parked window whose read timed out is not confirmed as an overlay")
+
         let hung = Window(1, .unanswered)
         Reader.focused = hung
         let hungAnswer = snapshot([hung])

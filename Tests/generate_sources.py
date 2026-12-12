@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "build/generated-tests"
 
 
-def declaration(path, prefix, scope=None, *, closing="}"):
+def declaration(path, prefix, scope=None, *, closing="}", overloads=None):
     lines = (ROOT / path).read_text().splitlines(keepends=True)
     lower, upper = 0, len(lines)
     if scope is not None:
@@ -26,9 +26,18 @@ def declaration(path, prefix, scope=None, *, closing="}"):
         lower = scopes[0] + 1
         upper = next(i for i in range(lower, len(lines)) if lines[i].rstrip() == "}")
     starts = [i for i in range(lower, upper) if lines[i].startswith(prefix)]
+    # Overloads can share their first line. Name how many there are, and
+    # every one of them is returned in source order.
+    if overloads is not None:
+        if len(starts) != overloads:
+            raise ValueError(f"Expected {overloads} declarations {prefix!r} in {path}")
+        return "".join(_declaration_at(path, lines, start, prefix, closing) for start in starts)
     if len(starts) != 1:
         raise ValueError(f"Expected one declaration {prefix!r} in {path}")
-    start = starts[0]
+    return _declaration_at(path, lines, starts[0], prefix, closing)
+
+
+def _declaration_at(path, lines, start, prefix, closing):
     indent = prefix[:len(prefix) - len(prefix.lstrip())]
     end = next(i for i in range(start + 1, len(lines)) if lines[i].rstrip() == indent + closing)
     body = "".join(lines[start:end + 1])
@@ -179,6 +188,7 @@ def main():
                         "    static func appPID(forWindowOwner",
                         "    private static func walkApps(",
                         "    static func listWindowsForCommandBar(",
+                        "    static func listWindowsForDockPreview(",
                         "    private static func listWindows(appRules:",
                         "    private static func listWindows(filterPID:",
                         "    static func selectWindows(",
@@ -189,6 +199,8 @@ def main():
                         "    private static func appendWindowlessApps(",
                         "    private static func switchableFrame(", "    private static func frameIsSwitchable(",
                         "    private static func frameLooksFullscreen("])
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowEnumerator.swift",
+                        "    static func listWindows(for pid: pid_t, maximumCount: Int = 12,", overloads=2)
           + declaration("Sources/Vorssaint/Services/Switcher/WindowEnumerator.swift",
                         "final class WindowServerWindowList {")
               .replace("SpaceWindowBridge.windowIDList()",
@@ -306,6 +318,7 @@ def main():
                         "    private enum WindowReading: Equatable {",
                         "    private static func accessibilityWindows(for pid: pid_t,",
                         "    private static func userFacingReading(",
+                        "    private static func isWatermarkOverlay(",
                         "    private static func frameLooksFullscreen(",
                         "    private static func hasWorkingMinimizeButton(",
                         "    private static func accessibilityWindowAttribute(",
