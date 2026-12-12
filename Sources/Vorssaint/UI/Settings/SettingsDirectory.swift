@@ -573,6 +573,11 @@ enum SettingsDirectory {
                                       title: FeatureStrings.portManager(language).title,
                                       icon: "network",
                                       keywords: ["port", "ports", "listening", "socket", "PID", "kill port"]),
+                SettingsDirectoryItem(page: .meetingReminder,
+                                      title: FeatureStrings.meetingReminder(language).title,
+                                      icon: "calendar.badge.clock",
+                                      keywords: ["meeting", "calendar", "reminder", "join", "zoom", "meet",
+                                                 "teams", "full screen", "snooze"]),
             ]),
             (categories.utilities, [
                 SettingsDirectoryItem(page: .notch,
