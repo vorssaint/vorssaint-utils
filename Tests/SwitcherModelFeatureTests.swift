@@ -1836,6 +1836,39 @@ enum SwitcherModelFeatureTests {
                "App Switcher keeps fullscreen windows visible by default and carries the choice in backups")
         suite.expect(WindowSwitchMinimizedPlacement.allCases.map(\.rawValue) == ["normal", "end", "hidden"],
                "every minimized placement case has a stable raw value")
+        func placementItem(_ name: String, minimized: Bool, hidden: Bool = false) -> SwitcherItem {
+            SwitcherItem(id: name, title: name, appName: name,
+                         pid: 1, windowOwnerPID: 1, windowID: 10,
+                         isOnScreen: !minimized, isAppHidden: hidden, isMinimized: minimized,
+                         isFullscreen: false, isOnHiddenSpace: false, frame: .zero,
+                         spaceIndex: 2, displayIndex: 1)
+        }
+        let stillOpen = [placementItem("second", minimized: false),
+                         placementItem("third", minimized: false)]
+        let minimizedFirst = placementItem("first", minimized: true)
+        let endSplit = SwitcherSupport.splitByMinimizedPlacement([minimizedFirst] + stillOpen,
+                                                                treatHidden: false)
+        suite.expect(endSplit.primary.map(\.id) == ["second", "third"]
+               && endSplit.deferred.map(\.id) == ["first"],
+               "minimizing a card mid-session uses the same placement the enumerator applies, so the row matches the next session")
+        let hiddenSplit = SwitcherSupport.splitByMinimizedPlacement(
+            [placementItem("hidden", minimized: false, hidden: true)] + stillOpen,
+            treatHidden: true)
+        suite.expect(hiddenSplit.primary.map(\.id) == ["second", "third"]
+               && hiddenSplit.deferred.map(\.id) == ["hidden"],
+               "hidden apps follow the same split only when the user asked them to")
+        suite.expect(stillOpen[0].spokenLabel(noOpenWindow: "No window",
+                                             hiddenApp: "Hidden",
+                                             otherDesktop: "Other desktop",
+                                             displayOrdinal: "Display 1",
+                                             spaceOrdinal: "Desktop 2")
+               == "second, Display 1, Desktop 2",
+               "the badges a card draws reach the reader too, so two windows with the same title stay apart")
+        suite.expect(stillOpen[0].spokenLabel(noOpenWindow: "No window",
+                                             hiddenApp: "Hidden",
+                                             otherDesktop: "Other desktop")
+               == "second",
+               "a card without badges keeps the label it had before they existed")
 
         // MARK: Which display the switcher opens on
         suite.expect(registeredDefaults[DefaultsKey.switcherScreenPlacement] as? String
@@ -1885,7 +1918,8 @@ enum SwitcherModelFeatureTests {
             SwitcherItem(id: name, title: name, appName: name,
                          pid: 1, windowOwnerPID: 1, windowID: windowID,
                          isOnScreen: true, isAppHidden: false, isMinimized: false,
-                         isFullscreen: false, isOnHiddenSpace: false, frame: frame)
+                         isFullscreen: false, isOnHiddenSpace: false, frame: frame,
+                         spaceIndex: nil, displayIndex: nil)
         }
         let onLeftDisplay = displayScopedItem("left",
                                               frame: CGRect(x: 100, y: 100, width: 800, height: 600),
@@ -2286,7 +2320,8 @@ enum SwitcherModelFeatureTests {
             SwitcherItem(id: "w.\(id)", title: "Window \(id)", appName: "App",
                          pid: 1, windowOwnerPID: 1, windowID: id,
                          isOnScreen: true, isAppHidden: false, isMinimized: false,
-                         isFullscreen: false, isOnHiddenSpace: false, frame: .zero)
+                         isFullscreen: false, isOnHiddenSpace: false, frame: .zero,
+                         spaceIndex: nil, displayIndex: nil)
         }
         let lastUseOrder = [dockPreviewWindow(id: 30), dockPreviewWindow(id: 10), dockPreviewWindow(id: 20)]
         suite.expect(DockPreviewSupport.orderedWindows(lastUseOrder, order: .lastUse).map(\.windowID)

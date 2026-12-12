@@ -256,6 +256,8 @@ extension Strings {
         switcherWindowlessAppsLockedFormat: "开启“%@”时，会保留所有正在运行的 App 入口。如需选择，请关闭此选项。",
         switcherNoOpenWindow: "无打开的窗口",
         switcherOtherDesktop: "其他桌面",
+        switcherSpaceOrdinalFormat: "桌面 %d",
+        switcherDisplayOrdinalFormat: "显示器 %d",
         dockPreviewName: "程序坞预览",
         dockPreviewEnable: "在程序坞中预览窗口",
         dockPreviewEnableCaption: "将指针悬停在程序坞中已打开的 App 上查看窗口，然后点按要打开的窗口。",

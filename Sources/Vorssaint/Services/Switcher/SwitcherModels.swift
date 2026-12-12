@@ -117,6 +117,17 @@ struct SwitcherItem: Identifiable, Equatable {
     /// `CGDisplayBounds` directly. `.zero` for an entry without a window.
     let frame: CGRect
 
+    /// Ordinal of the Space holding this window, 1-based within its display's
+    /// left-to-right row of Spaces. Nil when the window server could not
+    /// answer, when the window belongs to several Spaces (it is on every
+    /// desktop), and for an entry with no window.
+    let spaceIndex: Int?
+
+    /// Ordinal of the display holding that Space, 1-based, in the order the
+    /// window server reports its displays. Nil under the same conditions as
+    /// `spaceIndex`.
+    let displayIndex: Int?
+
     /// The window whose thumbnail represents this entry.
     var previewWindowID: CGWindowID? { windowID }
 
@@ -173,12 +184,21 @@ struct SwitcherItem: Identifiable, Equatable {
     ///
     /// Lives on the model rather than beside one view: the Dock preview card
     /// draws the same badges and owes its reader the same sentence.
+    ///
+    /// The numbered Space and display badges are sighted-only decoration until
+    /// they reach this sentence; without them a reader cannot tell two windows
+    /// that share a title apart. Callers pass them already worded for the
+    /// current language, so the model keeps no localization of its own.
     func spokenLabel(noOpenWindow: String,
                      hiddenApp: String,
-                     otherDesktop: String) -> String {
+                     otherDesktop: String,
+                     displayOrdinal: String? = nil,
+                     spaceOrdinal: String? = nil) -> String {
         var label = isAppEntry ? "\(appName), \(noOpenWindow)" : accessibilityTitle
         if isAppHidden { label += ", \(hiddenApp)" }
         if isOnHiddenSpace { label += ", \(otherDesktop)" }
+        if let displayOrdinal { label += ", \(displayOrdinal)" }
+        if let spaceOrdinal { label += ", \(spaceOrdinal)" }
         return label
     }
 
@@ -200,7 +220,9 @@ struct SwitcherItem: Identifiable, Equatable {
                      isMinimized: minimized,
                      isFullscreen: isFullscreen,
                      isOnHiddenSpace: isOnHiddenSpace,
-                     frame: frame)
+                     frame: frame,
+                     spaceIndex: spaceIndex,
+                     displayIndex: displayIndex)
     }
 
     func withHiddenSpaceState(_ hidden: Bool) -> SwitcherItem {
@@ -215,7 +237,28 @@ struct SwitcherItem: Identifiable, Equatable {
                      isMinimized: isMinimized,
                      isFullscreen: isFullscreen,
                      isOnHiddenSpace: hidden,
-                     frame: frame)
+                     frame: frame,
+                     spaceIndex: spaceIndex,
+                     displayIndex: displayIndex)
+    }
+
+    /// Where the window sits in the desktop layout: its Space ordinal and the
+    /// display that Space belongs to, both resolved by `SpaceWindowBridge`.
+    func withSpaceMarkers(spaceIndex: Int?, displayIndex: Int?) -> SwitcherItem {
+        SwitcherItem(id: id,
+                     title: title,
+                     appName: appName,
+                     pid: pid,
+                     windowOwnerPID: windowOwnerPID,
+                     windowID: windowID,
+                     isOnScreen: isOnScreen,
+                     isAppHidden: isAppHidden,
+                     isMinimized: isMinimized,
+                     isFullscreen: isFullscreen,
+                     isOnHiddenSpace: isOnHiddenSpace,
+                     frame: frame,
+                     spaceIndex: spaceIndex,
+                     displayIndex: displayIndex)
     }
 
     static func window(id: CGWindowID, title: String, appName: String, pid: pid_t,
@@ -229,7 +272,7 @@ struct SwitcherItem: Identifiable, Equatable {
                      isAppHidden: isAppHidden,
                      isMinimized: isMinimized, isFullscreen: isFullscreen,
                      isOnHiddenSpace: false,
-                     frame: frame)
+                     frame: frame, spaceIndex: nil, displayIndex: nil)
     }
 
     static func appOnly(appName: String, pid: pid_t,
@@ -238,6 +281,7 @@ struct SwitcherItem: Identifiable, Equatable {
                      pid: pid, windowOwnerPID: pid, windowID: nil, isOnScreen: false,
                      isAppHidden: isAppHidden,
                      isMinimized: false, isFullscreen: false,
-                     isOnHiddenSpace: false, frame: .zero)
+                     isOnHiddenSpace: false, frame: .zero,
+                     spaceIndex: nil, displayIndex: nil)
     }
 }

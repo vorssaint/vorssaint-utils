@@ -422,6 +422,8 @@ struct Strings {
     let switcherWindowlessAppsLockedFormat: String
     let switcherNoOpenWindow: String
     let switcherOtherDesktop: String
+    let switcherSpaceOrdinalFormat: String
+    let switcherDisplayOrdinalFormat: String
     let dockPreviewName: String
     let dockPreviewEnable: String
     let dockPreviewEnableCaption: String
@@ -1612,6 +1614,8 @@ extension Strings {
         switcherWindowlessAppsLockedFormat: "Todos os apps abertos continuam acessíveis enquanto “%@” estiver ativado. Desative para escolher.",
         switcherNoOpenWindow: "Sem janela aberta",
         switcherOtherDesktop: "Outra Mesa",
+        switcherSpaceOrdinalFormat: "Espaço %d",
+        switcherDisplayOrdinalFormat: "Monitor %d",
         dockPreviewName: "Dock Preview",
         dockPreviewEnable: "Pré-visualizar janelas no Dock",
         dockPreviewEnableCaption: "Passe o mouse em um app aberto no Dock para ver suas janelas e clique na que quiser abrir.",
@@ -2763,6 +2767,8 @@ extension Strings {
         switcherWindowlessAppsLockedFormat: "All running apps stay reachable while “%@” is on. Turn it off to choose.",
         switcherNoOpenWindow: "No open window",
         switcherOtherDesktop: "Other desktop",
+        switcherSpaceOrdinalFormat: "Desktop %d",
+        switcherDisplayOrdinalFormat: "Display %d",
         dockPreviewName: "Dock Preview",
         dockPreviewEnable: "Preview windows from the Dock",
         dockPreviewEnableCaption: "Hover over an open app in the Dock to see its windows, then click the one you want.",
