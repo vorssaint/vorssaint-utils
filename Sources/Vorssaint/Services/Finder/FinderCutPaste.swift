@@ -253,7 +253,8 @@ final class FinderCutPaste: ObservableObject {
 
     /// Runs on the tap thread. Every key except plain Command-X/C/V returns
     /// after reading only the event itself; the rare candidate is handed to
-    /// the main thread where the service's UI and pasteboard state live.
+    /// the main thread where the service's UI and pasteboard state live, and
+    /// waits for it only as long as `MainThreadGate` allows.
     private func route(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             // removeTap() switches the tap off itself, and that is reported
@@ -278,10 +279,11 @@ final class FinderCutPaste: ObservableObject {
               keyCode == Key.x || keyCode == Key.c || keyCode == Key.v
         else { return Unmanaged.passUnretained(event) }
 
-        var verdict: Unmanaged<CGEvent>?
-        DispatchQueue.main.sync {
-            verdict = self.handle(event: event)
-        }
+        // The main thread gets a limited time to decide. A keystroke it does
+        // not answer for goes on to its app as typed, instead of holding the
+        // keyboard of every app until the main thread is free.
+        let outcome = MainThreadGate.mainQueue.run { self.handle(event: event) }
+        guard case .completed(let verdict) = outcome else { return Unmanaged.passUnretained(event) }
         return verdict
     }
 
