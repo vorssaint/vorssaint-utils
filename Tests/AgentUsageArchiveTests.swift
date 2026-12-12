@@ -345,7 +345,7 @@ enum AgentUsageArchiveTests {
             ("AgentLiveSession", labels(sampleTurn),
              ["id", "provider", "started", "lastActivity", "model", "project", "tokens", "cost"]),
             ("AgentLogCursor", labels(cursor),
-             ["path", "provider", "cursorAccess", "parent", "openCode", "offset", "identity", "pending", "discarding",
+             ["path", "provider", "cursorAccess", "parent", "openCode", "t3Code", "offset", "identity", "pending", "discarding",
               "state", "cursorPromptFingerprint", "cursorPrefix", "coverageStore", "cachedCoverage", "needsUsageReplay",
               "modified", "restarted", "codexParentLog", "codexParentSearch", "fingerprinted"]),
             ("AgentLogCursor.Saved", labels(cursor.saved),
@@ -358,7 +358,7 @@ enum AgentUsageArchiveTests {
               "copilotTurnID", "copilotFinalResponse", "cursorPromptCount", "cursorPromptTimestamp", "cursorLastActivity",
               "cursorUnmeteredMinutes", "cursorUnmeteredModelMinutes", "cursorUndatedResponseThrough",
               "cursorUnmeteredResponses", "cursorEarliestUnmeteredResponse",
-              "parentSession", "openCodeSessions", "runningCommands"])
+              "parentSession", "openCodeSessions", "t3CodeSessions", "runningCommands"])
         ]
         for layout in layouts {
             suite.expect(layout.stored == layout.written,

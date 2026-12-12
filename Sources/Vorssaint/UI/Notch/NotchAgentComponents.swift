@@ -13,6 +13,7 @@ extension AgentProvider {
         case .opencode: return Color(red: 0.06, green: 0.73, blue: 0.51)
         case .copilot: return Color(red: 0.30, green: 0.78, blue: 0.68)
         case .cursor: return Color(red: 0.42, green: 0.48, blue: 0.78)
+        case .t3code: return Color(red: 0.64, green: 0.68, blue: 0.76)
         }
     }
 }
@@ -352,6 +353,9 @@ enum AgentMarks {
     }
 
     private static func lookUp(_ provider: AgentProvider) -> Mark? {
+        if provider == .t3code {
+            return .template(t3MonogramMark())
+        }
         for identifier in provider.appIdentifiers {
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) else { continue }
             if let bundle = Bundle(url: url) {
@@ -366,6 +370,54 @@ enum AgentMarks {
         }
         return nil
     }
+
+    /// Renders a crisp monochrome T3 monogram template mark (flat-top 3).
+    private static func t3MonogramMark() -> NSImage {
+        let canvas = NSSize(width: 64, height: 64)
+        let image = NSImage(size: canvas, flipped: true) { _ in
+            NSColor.black.setFill()
+            // "T": top bar + centered vertical stem (top y = 13, bottom y = 51)
+            NSBezierPath(rect: NSRect(x: 4, y: 13, width: 26, height: 8)).fill()
+            NSBezierPath(rect: NSRect(x: 13, y: 21, width: 8, height: 30)).fill()
+
+            // "3": flat horizontal top bar, diagonal to waist, rounded lower bowl
+            let three = NSBezierPath()
+            three.move(to: NSPoint(x: 33, y: 13))
+            three.line(to: NSPoint(x: 59, y: 13))
+            three.line(to: NSPoint(x: 59, y: 20))
+            three.line(to: NSPoint(x: 49, y: 29))
+            // Outer right curve of lower bowl
+            three.curve(to: NSPoint(x: 60, y: 39.5),
+                        controlPoint1: NSPoint(x: 56, y: 29.5),
+                        controlPoint2: NSPoint(x: 60, y: 33.8))
+            three.curve(to: NSPoint(x: 46, y: 51.5),
+                        controlPoint1: NSPoint(x: 60, y: 46.8),
+                        controlPoint2: NSPoint(x: 54.2, y: 51.5))
+            three.curve(to: NSPoint(x: 32.5, y: 46.5),
+                        controlPoint1: NSPoint(x: 40.5, y: 51.5),
+                        controlPoint2: NSPoint(x: 35.5, y: 49.5))
+            three.line(to: NSPoint(x: 36, y: 40.5))
+            // Inner curve of lower bowl
+            three.curve(to: NSPoint(x: 45.8, y: 44.2),
+                        controlPoint1: NSPoint(x: 38.5, y: 43),
+                        controlPoint2: NSPoint(x: 42, y: 44.2))
+            three.curve(to: NSPoint(x: 51.8, y: 39.2),
+                        controlPoint1: NSPoint(x: 49.5, y: 44.2),
+                        controlPoint2: NSPoint(x: 51.8, y: 42.2))
+            three.curve(to: NSPoint(x: 44.5, y: 34.4),
+                        controlPoint1: NSPoint(x: 51.8, y: 36.2),
+                        controlPoint2: NSPoint(x: 49.2, y: 34.4))
+            three.line(to: NSPoint(x: 40, y: 34.4))
+            three.line(to: NSPoint(x: 40, y: 28.6))
+            three.line(to: NSPoint(x: 48.5, y: 20.5))
+            three.line(to: NSPoint(x: 33, y: 20.5))
+            three.close()
+            three.fill()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
 }
 
 private extension AgentProvider {
@@ -377,6 +429,7 @@ private extension AgentProvider {
         case .opencode: return ["ai.opencode.desktop", "ai.opencode.desktop.beta", "ai.opencode.desktop.dev"]
         case .copilot: return ["com.github.githubapp"]
         case .cursor: return ["com.todesktop.230313mzl4w4u92"]
+        case .t3code: return []
         }
     }
 
@@ -393,6 +446,7 @@ private extension AgentProvider {
         case .opencode: return []
         case .copilot: return []
         case .cursor: return []
+        case .t3code: return []
         }
     }
 }
