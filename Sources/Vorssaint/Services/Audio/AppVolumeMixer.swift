@@ -3627,9 +3627,10 @@ private final class TapGainEngine: GainEngine {
 
         func process(_ output: UnsafeMutableAudioBufferListPointer, release: Float) {
             var frames = Int.max
-            for buffer in output where buffer.mData != nil && buffer.mNumberChannels > 0 {
-                frames = min(frames, MixerRender.frames(bytes: buffer.mDataByteSize,
-                                                        channels: buffer.mNumberChannels))
+            for index in 0..<output.count
+            where output[index].mData != nil && output[index].mNumberChannels > 0 {
+                frames = min(frames, MixerRender.frames(bytes: output[index].mDataByteSize,
+                                                        channels: output[index].mNumberChannels))
             }
             guard frames > 0, frames < Int.max else { return }
             if !lookahead.process(output, frames: frames, release: release) {

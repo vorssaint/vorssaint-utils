@@ -108,6 +108,16 @@ enum SwitcherRememberedSelectionTests {
             }
             static var physicalOrder: [CGWindowID]?
             var windows: [CGWindowID] { Tracker.shared.history }
+            struct FrontToBack {
+                let windows: [CGWindowID]
+                let apps: [pid_t]
+            }
+            static func frontToBack() -> FrontToBack {
+                let items = WindowEnumerator.items
+                var seenApps = Set<pid_t>()
+                let apps = items.compactMap { seenApps.insert($0.pid).inserted ? $0.pid : nil }
+                return FrontToBack(windows: physicalOrder ?? items.compactMap(\.windowID), apps: apps)
+            }
             func frontAppFocus(for pid: pid_t, appPID: pid_t? = nil) -> WindowFocusHistory.FrontAppFocus {
                 Self.history.focusHistory.frontAppFocus(for: pid, appPID: appPID, now: SwitcherHoverSelectionTests.Queue.time)
             }
@@ -122,9 +132,10 @@ enum SwitcherRememberedSelectionTests {
                 Self.history.confirmSwitchSource(window, replacing: previous, for: request)
                 Tracker.shared.history = Self.history.windowHistory
             }
-            func recordObservedFocus(windowID: CGWindowID, pid: pid_t) {
+            func recordObservedFocus(windowID: CGWindowID, pid: pid_t, observedByAccessibility: Bool = true) {
                 Self.history.windowHistory = windows
-                Self.history.recordObservedFocus(windowID: windowID, pid: pid)
+                Self.history.recordObservedFocus(windowID: windowID, pid: pid,
+                                                 observedByAccessibility: observedByAccessibility)
                 Tracker.shared.history = Self.history.windowHistory
             }
             func recordDestroyedWindow(_ windowID: CGWindowID) {
