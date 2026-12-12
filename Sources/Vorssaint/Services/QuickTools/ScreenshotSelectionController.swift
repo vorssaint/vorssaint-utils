@@ -656,9 +656,10 @@ final class ScreenshotSelectionController {
         } else if acceptsWindowClick {
             if let panel = panels.first(where: { $0.overlayView.hasLockedRectangle }) {
                 guard !panel.overlayView.isDragging else { return }
-                confirmRegion(panel.overlayView.lockedRectangle, on: panel)
+                confirmRegion(panel.overlayView.lockedRectangle, on: panel,
+                              windowTarget: panel.overlayView.lockedWindowTarget(for: panel.overlayView.lockedRectangle))
             } else if let panel = panelUnderMouse(), let rectangle = panel.overlayView.previewRectangle {
-                confirmRegion(rectangle, on: panel)
+                confirmRegion(rectangle, on: panel, windowTarget: panel.overlayView.previewWindowTarget)
             } else {
                 captureFullDisplayUnderMouse()
             }
@@ -702,7 +703,8 @@ final class ScreenshotSelectionController {
             scale: scale)
     }
 
-    fileprivate func confirmRegion(_ viewRect: CGRect, on panel: ScreenshotOverlayPanel) {
+    fileprivate func confirmRegion(_ viewRect: CGRect, on panel: ScreenshotOverlayPanel,
+                                   windowTarget: ScreenshotRectangleDetection.WindowTarget? = nil) {
         guard acceptsCaptureInput, activeMode != .color,
               viewRect.width >= 1, viewRect.height >= 1 else { return }
         markCapturePending()
@@ -715,11 +717,10 @@ final class ScreenshotSelectionController {
             finish(.region(region(fromView: viewRect, on: panel, windowID: nil)))
             return
         }
-        if let image = panel.overlayView.lockedWindowCrop(for: viewRect) {
-            let anchor = ScreenshotSupport.cocoaRect(fromFlippedView: viewRect, screenFrame: panel.screenFrame)
-            finish(.captured(Capture(image: image, scale: CGFloat(image.width) / viewRect.width, anchorRect: anchor)))
-        } else if panel.frozenImage != nil {
+        if panel.frozenImage != nil {
             finishFrozenCrop(at: viewRect, on: panel)
+        } else if let target = windowTarget, target.frame.contains(viewRect) {
+            captureLiveWindowRegion(target, rect: viewRect, on: panel)
         } else {
             captureLive(displayID: panel.displayID,
                         pixelRect: ScreenshotSupport.imagePixelRect(
@@ -730,6 +731,43 @@ final class ScreenshotSelectionController {
                         anchorRect: ScreenshotSupport.cocoaRect(
                             fromFlippedView: viewRect,
                             screenFrame: panel.screenFrame))
+        }
+    }
+
+    /// Detection caches geometry, never the pixels returned at confirmation.
+    private func captureLiveWindowRegion(_ target: ScreenshotRectangleDetection.WindowTarget,
+                                         rect: CGRect, on panel: ScreenshotOverlayPanel) {
+        let screenFrame = panel.screenFrame
+        let anchor = ScreenshotSupport.cocoaRect(fromFlippedView: rect, screenFrame: screenFrame)
+        let mainHeight = NSScreen.screens.first?.frame.height ?? 0
+        let scale = panel.pixelScale
+        let displayID = panel.displayID
+        let pixelSize = panel.pixelSize
+        retirePanels()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            @MainActor func currentFrame() -> CGRect? {
+                Self.pickableWindows(ScreenshotCaptureEngine.pickableWindows(
+                    hideVorssaintWindows: self.hideVorssaintWindows,
+                    protectedWindowIDs: self.captureExcludedWindowIDs),
+                    on: screenFrame, mainScreenHeight: mainHeight)
+                    .first { $0.windowID == target.id }?.frame
+            }
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            if !self.finished, currentFrame() == target.frame,
+               let capture = await ScreenshotCaptureEngine.captureWindow(target.id, scale: scale),
+               currentFrame() == target.frame,
+               let image = target.crop(rect, from: capture.image) {
+                self.finish(.captured(Capture(image: image, scale: CGFloat(image.width) / rect.width,
+                                              anchorRect: anchor)))
+            } else if !self.finished {
+                // The window moved, disappeared, or no longer supplies a full
+                // buffer. Preserve the ordinary live display-region behavior.
+                self.captureLive(displayID: displayID,
+                                 pixelRect: ScreenshotSupport.imagePixelRect(
+                                    fromView: rect, viewSize: screenFrame.size, imageSize: pixelSize),
+                                 scale: scale, anchorRect: anchor)
+            }
         }
     }
 
@@ -1119,22 +1157,21 @@ private final class ScreenshotOverlayView: NSView {
     private var hoveredWindow: ScreenshotSupport.PickableWindow?
     fileprivate private(set) var previewRectangle: CGRect?
     fileprivate var lockedRectangle: CGRect { selection }
-    fileprivate func lockedWindowCrop(for rect: CGRect) -> CGImage? {
-        guard let snapshot = lockedWindowSnapshot, snapshot.frame.contains(rect) else { return nil }
-        let local = rect.offsetBy(dx: -snapshot.frame.minX, dy: -snapshot.frame.minY)
-        let pixels = ScreenshotSupport.imagePixelRect(
-            fromView: local, viewSize: snapshot.frame.size,
-            imageSize: CGSize(width: snapshot.image.width, height: snapshot.image.height))
-        return snapshot.image.cropping(to: pixels)
+    fileprivate var previewWindowTarget: ScreenshotRectangleDetection.WindowTarget? { previewWindowSource }
+    fileprivate func lockedWindowTarget(for rect: CGRect) -> ScreenshotRectangleDetection.WindowTarget? {
+        guard hasLockedRectangle, let target = lockedWindowSource, target.frame.contains(rect) else { return nil }
+        return target
     }
     fileprivate private(set) var hasLockedRectangle = false
     private var rectangleCandidates: [CGRect] = []
     private var rectangleDetectionGeneration = 0
     private var rectangleSource: CGImage?
-    private var windowRectangles: [CGWindowID: [CGRect]] = [:]
+    private var windowRectangles: [CGWindowID: ScreenshotRectangleDetection.WindowCandidates] = [:]
     private var detectingWindowRectangles = false
-    private var detectedWindowSnapshot: (id: CGWindowID, frame: CGRect, image: CGImage)?
-    private var lockedWindowSnapshot: (frame: CGRect, image: CGImage)?
+    private var previewWindowSource: ScreenshotRectangleDetection.WindowTarget?
+    private var windowSourceAtMouseDown: ScreenshotRectangleDetection.WindowTarget?
+    private var lockedWindowSource: ScreenshotRectangleDetection.WindowTarget?
+    private var didResize = false
     private var resizeFrom: CGRect?
     private var rectangleAtMouseDown: CGRect?
     private var resizingEdges: (horizontal: CGFloat, vertical: CGFloat) = (0, 0)
@@ -1283,6 +1320,7 @@ private final class ScreenshotOverlayView: NSView {
         } else {
             hoveredWindow = nil
             previewRectangle = nil
+            previewWindowSource = nil
         }
         refreshFullScreenControlVisibility()
         if pointerIsInside { refreshCursor(at: point) }
@@ -1318,8 +1356,9 @@ private final class ScreenshotOverlayView: NSView {
         let displayImage = rectangleSource
         let scale = panel?.pixelScale ?? 1
         // A live display sample can omit a remote client's composited content.
-        // Sample the actual window first in live mode so the preview and crop
-        // can share its pixels. Frozen selection always uses the frozen frame.
+        // Sample the actual window first in live mode to detect its geometry.
+        // Confirmation takes a fresh capture from that same window.
+        // Frozen selection always uses the frozen frame.
         let useWindowPixels = frozenImage == nil && visible == window.frame
         detectingWindowRectangles = true
         Task { @MainActor [weak self] in
@@ -1340,10 +1379,9 @@ private final class ScreenshotOverlayView: NSView {
             }.value
             guard let self, self.rectangleDetectionGeneration == generation else { return }
             self.detectingWindowRectangles = false
-            self.windowRectangles[windowID] = rectangles.0
-            if rectangles.1, let matchingSnapshot {
-                self.detectedWindowSnapshot = (windowID, visible, matchingSnapshot)
-            }
+            self.windowRectangles[windowID] = .init(
+                rectangles: rectangles.0,
+                source: rectangles.1 ? .init(id: windowID, frame: visible) : nil)
             if self.pointerIsInside, !self.isDragging { self.refreshPointerState() }
         }
     }
@@ -1352,7 +1390,8 @@ private final class ScreenshotOverlayView: NSView {
         rectangleDetectionGeneration += 1
         rectangleCandidates = []
         rectangleSource = nil
-        detectedWindowSnapshot = nil
+        previewWindowSource = nil
+        windowSourceAtMouseDown = nil
         windowRectangles = [:]
         detectingWindowRectangles = false
         previewRectangle = nil
@@ -1361,7 +1400,7 @@ private final class ScreenshotOverlayView: NSView {
     fileprivate func clearLockedRectangle() {
         guard hasLockedRectangle else { return }
         hasLockedRectangle = false
-        lockedWindowSnapshot = nil
+        lockedWindowSource = nil
         selection = .zero
         needsDisplay = true
     }
@@ -1483,6 +1522,8 @@ private final class ScreenshotOverlayView: NSView {
         controller?.setSelectionInProgress(true)
         lastDragPoint = point
         rectangleAtMouseDown = hasLockedRectangle ? selection : previewRectangle
+        windowSourceAtMouseDown = previewWindowSource
+        didResize = false
         resizeFrom = nil
         if hasLockedRectangle {
             let edges = ScreenshotRectangleDetection.resizeEdges(at: point, of: selection)
@@ -1507,6 +1548,7 @@ private final class ScreenshotOverlayView: NSView {
             return
         }
         if let resizeFrom {
+            didResize = true
             selection = ScreenshotRectangleDetection.resized(
                 resizeFrom, toward: point, edges: resizingEdges, within: bounds)
             lastDragPoint = point
@@ -1544,13 +1586,19 @@ private final class ScreenshotOverlayView: NSView {
             return
         }
 
+        if let resizeFrom, ScreenshotRectangleDetection.completesResize(from: origin, to: point, didDrag: didResize) {
+            selection = ScreenshotRectangleDetection.resized(
+                resizeFrom, toward: point, edges: resizingEdges, within: bounds)
+            controller.setSelectionInProgress(false)
+            needsDisplay = true
+            return
+        }
         let clicked = ScreenshotSupport.isClick(from: origin, to: point)
         if clicked {
             if controller.offersRectangleSnapping, let rectangle = rectangleAtMouseDown {
                 controller.clearRectangleSelection(except: panel)
-                if !hasLockedRectangle, let snapshot = detectedWindowSnapshot,
-                   ScreenshotSupport.window(at: point, in: windows)?.windowID == snapshot.id {
-                    lockedWindowSnapshot = (snapshot.frame, snapshot.image)
+                if !hasLockedRectangle {
+                    lockedWindowSource = windowSourceAtMouseDown
                 }
                 selection = rectangle
                 hasLockedRectangle = true
@@ -1632,11 +1680,14 @@ private final class ScreenshotOverlayView: NSView {
         let window = pointerIsOverFullScreenControl(point)
             ? nil : ScreenshotSupport.window(at: point, in: windows)
         previewRectangle = nil
+        previewWindowSource = nil
         if !hasLockedRectangle, !isDragging, controller?.offersRectangleSnapping == true,
            !pointerIsOverFullScreenControl(point) {
             if let window { detectRectangles(in: window) }
-            let candidates = window.flatMap { windowRectangles[$0.windowID] } ?? rectangleCandidates
+            let entry = window.flatMap { windowRectangles[$0.windowID] }
+            let candidates = entry?.rectangles ?? rectangleCandidates
             previewRectangle = ScreenshotRectangleDetection.target(at: point, in: bounds, candidates: candidates)
+            if previewRectangle != nil { previewWindowSource = entry?.source }
         }
         hoveredWindow = previewRectangle == nil && highlightWindows && controller?.acceptsWindowClick == true
             ? window : nil

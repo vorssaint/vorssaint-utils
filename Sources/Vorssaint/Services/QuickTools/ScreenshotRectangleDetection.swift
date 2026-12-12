@@ -7,6 +7,25 @@ import Vision
 /// Detect visible shapes in captured pixels, independent of Accessibility or
 /// the window server. Rectangles are normalized in top-left view coordinates.
 enum ScreenshotRectangleDetection {
+    struct WindowTarget {
+        let id: CGWindowID
+        let frame: CGRect
+
+        func crop(_ rect: CGRect, from image: CGImage) -> CGImage? {
+            guard frame.contains(rect), ScreenshotRectangleDetection.matchesFrame(image, frame: frame) else { return nil }
+            let local = rect.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            let pixels = ScreenshotSupport.imagePixelRect(
+                fromView: local, viewSize: frame.size,
+                imageSize: CGSize(width: image.width, height: image.height))
+            return image.cropping(to: pixels)
+        }
+    }
+
+    struct WindowCandidates {
+        let rectangles: [CGRect]
+        let source: WindowTarget?
+    }
+
     static func candidates(in image: CGImage) -> [CGRect] {
         let request = VNDetectRectanglesRequest()
         request.minimumSize = 0.06
@@ -73,6 +92,10 @@ enum ScreenshotRectangleDetection {
 }
 
 extension ScreenshotRectangleDetection {
+    static func completesResize(from origin: CGPoint, to end: CGPoint, didDrag: Bool) -> Bool {
+        didDrag || origin != end
+    }
+
     static func resizeEdges(at point: CGPoint, of rect: CGRect) -> (horizontal: CGFloat, vertical: CGFloat) {
         let inset: CGFloat = 8
         guard rect.insetBy(dx: -inset, dy: -inset).contains(point) else { return (0, 0) }

@@ -61,11 +61,14 @@ enum ScreenshotSelectionRefreshContract {
         var highlightWindows = true
         var hasLockedRectangle = false
         var lockedRectangle: CGRect { selection }
-        func lockedWindowCrop(for rect: CGRect) -> CGImage? { nil }
+        var previewWindowSource: ScreenshotRectangleDetection.WindowTarget?
+        var previewWindowTarget: ScreenshotRectangleDetection.WindowTarget? { previewWindowSource }
+        var lockedWindowSource: ScreenshotRectangleDetection.WindowTarget?
+        func lockedWindowTarget(for rect: CGRect) -> ScreenshotRectangleDetection.WindowTarget? { lockedWindowSource }
         var previewRectangle: CGRect?
         var rectangleCandidates: [CGRect] = []
         var bounds = CGRect(x: 0, y: 0, width: 100, height: 100)
-        let windowRectangles: [CGWindowID: [CGRect]] = [:]
+        var windowRectangles: [CGWindowID: ScreenshotRectangleDetection.WindowCandidates] = [:]
         func detectRectangles(in image: CGImage?) {}
         func detectRectangles(in window: ScreenshotSupport.PickableWindow) {}
         func resetRectangleDetection() { previewRectangle = nil }
@@ -137,7 +140,7 @@ enum ScreenshotSelectionRefreshContract {
         /// on a 2x display; `nil` echoes the scale asked for.
         static var windowCaptureScale: CGFloat?
         static var windowRequest: (id: CGWindowID, composited: Bool)?
-        static func captureWindow(_ id: CGWindowID, scale: CGFloat, preferComposited: Bool) async -> (image: CGImage, scale: CGFloat)? {
+        static func captureWindow(_ id: CGWindowID, scale: CGFloat, preferComposited: Bool = false) async -> (image: CGImage, scale: CGFloat)? {
             windowRequest = (id, preferComposited)
             return (CGImage(excluded: []), windowCaptureScale ?? scale)
         }
@@ -686,5 +689,12 @@ enum ScreenshotSelectionRefreshContract {
             loupe.panels.allSatisfy { $0.overlayView.loupeImage == nil },
             "a previous tool's delayed live loupe cannot replace the current source")
 
+    }
+}
+
+extension ScreenshotRectangleDetection.WindowTarget {
+    func crop(_ rect: CGRect, from image: ScreenshotSelectionRefreshContract.CGImage)
+        -> ScreenshotSelectionRefreshContract.CGImage? {
+        frame.contains(rect) ? image : nil
     }
 }

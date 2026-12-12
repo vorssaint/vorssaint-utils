@@ -2679,6 +2679,7 @@ def main():
         "    private func repeatLastRegion()",
         "    fileprivate func confirmWindow(",
         "    fileprivate func confirmRegion(",
+        "    private func captureLiveWindowRegion(",
         "    private func finishFrozenCrop(",
         "    fileprivate func confirmColor(",
     ]
@@ -2734,7 +2735,7 @@ def main():
           + "var panels: [ScreenshotOverlayPanel] = []\nvar currentPointerLocation: CGPoint?\n"
           + 'func finish(_ outcome: Outcome) { actions.append("cancel") }\n'
           + 'func captureFullDisplayUnderMouse() { actions.append("fullDisplay") }\n'
-          + 'func confirmRegion(_ rect: CGRect, on panel: ScreenshotOverlayPanel) { actions.append("region") }\n'
+          + 'func confirmRegion(_ rect: CGRect, on panel: ScreenshotOverlayPanel, windowTarget: ScreenshotRectangleDetection.WindowTarget? = nil) { actions.append("region") }\n'
           + 'func confirmColor(at point: CGPoint, on panel: ScreenshotOverlayPanel) { actions.append("color") }\n'
           + "func panelUnderMouse() -> ScreenshotOverlayPanel? { draggingPanel }\n"
           + 'func repeatLastRegion() { actions.append("repeat") }\n'

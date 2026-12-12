@@ -22,6 +22,8 @@ enum NotchCaptureKeyboardContract {
         var hasLockedRectangle = false
         var lockedRectangle = CGRect.zero
         var previewRectangle: CGRect?
+        var previewWindowTarget: ScreenshotRectangleDetection.WindowTarget?
+        func lockedWindowTarget(for rect: CGRect) -> ScreenshotRectangleDetection.WindowTarget? { nil }
     }
     enum ShortcutCapture { static var isCapturing = false }
     struct NSEvent {
