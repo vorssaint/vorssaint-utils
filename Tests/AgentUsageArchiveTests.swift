@@ -347,7 +347,8 @@ enum AgentUsageArchiveTests {
             ("AgentLogCursor", labels(cursor),
              ["path", "provider", "cursorAccess", "parent", "openCode", "offset", "identity", "pending", "discarding",
               "state", "cursorPromptFingerprint", "cursorPrefix", "coverageStore", "cachedCoverage", "needsUsageReplay",
-              "modified", "restarted", "codexParentLog", "codexParentSearch", "fingerprinted"]),
+              "modified", "restarted", "codexParentLog", "codexParentSearch",
+              "antigravityParentLog", "antigravityParentSearch", "fingerprinted"]),
             ("AgentLogCursor.Saved", labels(cursor.saved),
              ["path", "provider", "offset", "identity", "discarding", "modified", "state", "fingerprint", "cursorSample"]),
             ("CursorUnmeteredResponse", labels(CursorUnmeteredResponse()), ["minute", "model", "undatedThrough"]),
@@ -358,7 +359,8 @@ enum AgentUsageArchiveTests {
               "copilotTurnID", "copilotFinalResponse", "cursorPromptCount", "cursorPromptTimestamp", "cursorLastActivity",
               "cursorUnmeteredMinutes", "cursorUnmeteredModelMinutes", "cursorUndatedResponseThrough",
               "cursorUnmeteredResponses", "cursorEarliestUnmeteredResponse",
-              "parentSession", "openCodeSessions", "runningCommands"])
+              "parentSession", "openCodeSessions", "runningCommands",
+              "antigravitySubagent", "antigravityParent"])
         ]
         for layout in layouts {
             suite.expect(layout.stored == layout.written,
@@ -490,6 +492,7 @@ enum AgentUsageArchiveSaveTests {
         var enabled: Set<AgentProvider> = [.claude]
         var store = AgentUsageStore()
         var cursors: [String: AgentLogCursor] = [:]
+        var antigravityIndex = AgentAntigravityIndex()
     }
 
     static func run(_ suite: TestSuite) {
@@ -538,5 +541,29 @@ enum AgentUsageArchiveSaveTests {
                      "a log replaced or written again while the app ran is left out of saved progress, as is OpenCode's database")
         suite.expect(host.store.records.count == 1 && AgentUsageArchive.saved.last?.store.records.isEmpty == true,
                      "what OpenCode's database gave stays out of saved progress")
+
+        let quotaHost = Host()
+        quotaHost.enabled = [.antigravity]
+        quotaHost.saveProgress()
+        let savesBeforeCheck = AgentUsageArchive.saved.count
+        let observed = Date()
+        let window = AgentLimitWindow(id: "gemini", kind: .session, minutes: 300, scope: nil,
+                                     usedPercent: 35, resetsAt: observed.addingTimeInterval(3600))
+        for offset in [0.0, 60.0] {
+            let limits = AgentLimits(provider: .antigravity, windows: [window],
+                                     observedAt: observed.addingTimeInterval(offset), source: .account)
+            quotaHost.store.setLimits(limits)
+            quotaHost.saveProgress()
+            let resumed = AgentUsageArchive.saved.last.map {
+                AgentUsageProductionArchive.resume($0, logs: [], since: .distantPast)
+            }
+            suite.expect(resumed?.store.limits[.antigravity] == limits,
+                         "a quota-only check survives relaunch even when only the observation time changes")
+        }
+        quotaHost.saveProgress()
+        suite.expect(AgentUsageArchive.saved.count == savesBeforeCheck + 2, "unchanged quotas skip redundant saves")
+        quotaHost.store.clearLimits(.antigravity)
+        quotaHost.saveProgress()
+        suite.expect(AgentUsageArchive.saved.last?.store.limits.isEmpty == true, "expired quotas are removed on disk")
     }
 }

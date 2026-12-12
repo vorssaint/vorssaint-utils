@@ -23,16 +23,20 @@ struct AgentTotals: Equatable {
     var requests = 0
     /// Responses from a model without a known price, left out of `cost`.
     var unpriced = 0
+    /// Replies counted without token measurements, excluded from dollar shares.
+    var unmeasured = 0
     /// A Cursor reply in this total's scope had no usable counters.
     var includesUnmeteredCursorActivity = false
 
-    var hasPartialCost: Bool { unpriced > 0 || includesUnmeteredCursorActivity }
+    var hasPartialCost: Bool { unpriced > 0 || unmeasured > 0 || includesUnmeteredCursorActivity }
 
     mutating func add(_ record: AgentUsageRecord) {
         tokens += record.tokens
         requests += max(0, record.requests)
         savings += record.savings
-        if let price = record.cost { cost += price } else { unpriced += 1 }
+        if let price = record.cost { cost += price }
+        else if record.isUnmeasuredReply { unmeasured += 1 }
+        else { unpriced += 1 }
     }
 
     static func += (lhs: inout AgentTotals, rhs: AgentTotals) {
@@ -40,6 +44,7 @@ struct AgentTotals: Equatable {
         lhs.cost += rhs.cost
         lhs.savings += rhs.savings
         lhs.requests += rhs.requests
+        lhs.unmeasured += rhs.unmeasured
         lhs.unpriced += rhs.unpriced
         lhs.includesUnmeteredCursorActivity = lhs.includesUnmeteredCursorActivity || rhs.includesUnmeteredCursorActivity
     }
@@ -63,7 +68,7 @@ struct AgentPeriodUsage: Equatable {
     var models: [AgentShare] = []
     var projects: [AgentShare] = []
 
-    /// Whether every recorded usage entry in the period could be priced.
+    /// Whether all measured usage has a price, so breakdowns can use dollars.
     var fullyPriced: Bool { total.unpriced == 0 }
 }
 
@@ -471,7 +476,8 @@ final class AgentUsageSummaryCache {
             delta.cost -= previous.cost ?? 0
             delta.savings -= previous.savings
             delta.requests -= previous.requests
-            delta.unpriced -= previous.cost == nil ? 1 : 0
+            if previous.isUnmeasuredReply { delta.unmeasured -= 1 }
+            else if previous.cost == nil { delta.unpriced -= 1 }
         }
         history!.days[day].byProvider[record.provider, default: AgentTotals()] += delta
         if day == starts.count - 1, let hour = AgentUsageSummary.index(of: record.date, in: hourStarts) {
