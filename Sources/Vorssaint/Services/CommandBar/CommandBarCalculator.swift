@@ -158,7 +158,7 @@ enum CommandBarCalculator {
     /// Writes a quantity the way this Mac writes numbers, with the system's
     /// own word for the unit when it has one. Precision follows the size of the
     /// number: small ones keep their decimals, big ones lose the noise.
-    private static func formatUnit(_ value: Double,
+    static func formatUnit(_ value: Double,
                                    unit: CommandBarUnitCatalog.Unit,
                                    locale: Locale) -> String {
         // Feet are the one unit people read as a pair, so a length of a foot or
@@ -268,7 +268,7 @@ enum CommandBarCalculator {
 
     /// Swift's shortest round-trip spelling, so the reused number loses no
     /// precision and exposes no binary noise; brackets preserve negatives.
-    private static func reusableNumber(_ value: Double, decimalSeparator: String) -> String {
+    static func reusableNumber(_ value: Double, decimalSeparator: String) -> String {
         let number = value == 0 ? 0 : value
         var ascii = String(number)
         if ascii.hasSuffix(".0") { ascii.removeLast(2) }
