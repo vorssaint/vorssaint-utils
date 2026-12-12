@@ -39,6 +39,9 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private var missionControlTimer: Timer?
     private var concealedForMissionControl = false
     private var missionControlAlpha: CGFloat = 1
+    /// Set while macOS rearranges displays for an arrangement the island applied.
+    private var concealedForDisplayChange = false
+    private var displayChangeAlpha: CGFloat = 1
     private var missionControlMouseEvents = false
     private var desktopReadings = 0
     private var lastMissionControlCheck: TimeInterval = -.infinity
@@ -771,6 +774,24 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             syncMissionControlMonitoring()
         }
         missionControlDidRestore?()
+    }
+
+    /// macOS moves windows about while it rearranges displays, so the island
+    /// would show for a moment where its display used to be. It hides for
+    /// that moment instead, as it does for Mission Control.
+    func concealForDisplayChange() {
+        guard !concealedForMissionControl, !concealedForDisplayChange, panel.isVisible else { return }
+        concealedForDisplayChange = true
+        displayChangeAlpha = panel.alphaValue
+        panel.alphaValue = 0
+        // On screen before WindowServer starts moving windows.
+        CATransaction.flush()
+    }
+
+    func revealAfterDisplayChange() {
+        guard concealedForDisplayChange else { return }
+        concealedForDisplayChange = false
+        fadeMissionControl(to: displayChangeAlpha)
     }
 
     private func fadeMissionControl(to alpha: CGFloat, completion: (() -> Void)? = nil) {

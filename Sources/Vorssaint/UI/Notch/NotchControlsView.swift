@@ -10,6 +10,7 @@ struct NotchControlsView: View {
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.brightnessControlEnabled) private var brightnessEnabled = false
     @Environment(\.notchBand) private var band
+    @Environment(\.notchSettingsPreview) private var preview
 
     var body: some View {
         let items = NotchSupport.controls()
@@ -23,7 +24,10 @@ struct NotchControlsView: View {
         let shortcuts = items.filter { !$0.isLevel && $0 != .music }
         let layout = NotchLayout.controls(hasCards: items.contains(.music), levelRow: !belowLevels.isEmpty,
                                           shortcutCount: shortcuts.count, width: size.width, height: size.height)
-        if items.isEmpty {
+        // The editor changes the displays, so a preview in Settings never shows it.
+        if service.arrangingDisplays && !preview {
+            NotchDisplayArrangementView(notch: service)
+        } else if items.isEmpty {
             NotchEmptyView(symbol: "slider.horizontal.3", message: FeatureStrings.notch(l10n.language).empty)
         } else {
             VStack(spacing: NotchLayout.rowSpacing) {
@@ -112,6 +116,8 @@ struct NotchControlsView: View {
             NotchActionTile(symbol: item.symbol, title: item.title(l10n), action: service.openScratchpad)
         case .timer: NotchTimerTile(service: service)
         case .calendar: NotchCalendarTile(service: service)
+        case .displays:
+            NotchActionTile(symbol: item.symbol, title: item.title(l10n)) { service.arrangingDisplays = true }
         case .volume, .brightness, .keyboardLight, .music: EmptyView()
         }
     }
@@ -135,6 +141,7 @@ extension NotchControlItem {
         case .music: return NotchModule.music.title(l10n.language)
         case .timer: return NotchModule.timer.title(l10n.language)
         case .calendar: return NotchModule.calendar.title(l10n.language)
+        case .displays: return FeatureStrings.displayArrangement(l10n.language).title
         }
     }
 }
