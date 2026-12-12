@@ -444,6 +444,82 @@ enum SwitcherAccessibilitySnapshotTests {
                         && dialog.minimizeButton?.singleReads[kAXEnabledAttribute as String] == 1,
                      "normal-level dialogs still require a working minimize button after their shared attribute read")
 
+        // Premiere Pro 2026 names its project window a layout area that reads as a dialog.
+        func layoutArea(_ id: CGWindowID, minimizable: Bool, minimized: Bool = false) -> Window {
+            let window = Window(id, attributes: [kAXRoleAttribute as String: "AXLayoutArea",
+                                                 kAXSubroleAttribute as String: "AXDialog",
+                                                 kAXMinimizedAttribute as String: minimized])
+            if minimizable {
+                window.minimizeButton = Window(nil, attributes: [kAXEnabledAttribute as String: true])
+            }
+            return window
+        }
+        let premiere = "com.adobe.PremierePro.26"
+        let project = snapshot([layoutArea(1, minimizable: true), layoutArea(2, minimizable: false)],
+                               bundleIdentifier: premiere)
+        suite.expect(project?.ordered.map(\.id) == [1] && project?.rejectedWindowIDs == [2],
+                     "a media app's minimizable layout area is its project window, and its dialogs stay out")
+        let parked = snapshot([layoutArea(1, minimizable: false, minimized: true)], bundleIdentifier: premiere)
+        suite.expect(parked?.byID[1]?.isMinimized == true,
+                     "a media app's minimized layout area stays listed")
+        let foreign = snapshot([layoutArea(1, minimizable: true), Window(2)],
+                               bundleIdentifier: "com.example.editor")
+        suite.expect(foreign?.ordered.map(\.id) == [2],
+                     "a layout area from an unrelated app is not read as a window")
+
+        // The reported case (issue #2231): the project window is the app's
+        // only window and the one it names as main and focused. An answer
+        // that leaves it out vetoes the app's own surface as a stale ghost.
+        let lone = layoutArea(1, minimizable: true)
+        Reader.main = lone
+        Reader.focused = lone
+        let editor = snapshot([lone], bundleIdentifier: premiere)
+        suite.expect(editor?.ordered.map(\.id) == [1] && editor?.focusedWindowID == 1 && keeps(1, in: editor)
+                        && editor?.byID[1]?.title == "Workspace" && editor?.rejectedWindowIDs.isEmpty == true
+                        && lone.reads == 1,
+                     "a media app whose only window is a layout area keeps it as its focused switch target")
+        for bundle in [nil, "com.example.editor", "com.adobe.Photoshop", feishu] as [String?] {
+            let other = layoutArea(1, minimizable: true)
+            Reader.main = other
+            Reader.focused = other
+            let answer = snapshot([other], bundleIdentifier: bundle)
+            suite.expect(answer?.ordered.isEmpty == true && !keeps(1, in: answer)
+                            && other.singleReads[kAXMinimizeButtonAttribute as String] == nil,
+                         "the same lone layout area from an unknown or unrelated app stays out, with no button read")
+        }
+        Reader.main = nil
+        Reader.focused = nil
+
+        // Surfaces of the same app that only resemble the project window.
+        func lookalike(_ id: CGWindowID, role: String = "AXLayoutArea", subrole: String = "AXDialog",
+                       minimized: Bool = false, buttonEnabled: Bool = true) -> Window {
+            let window = Window(id, attributes: [kAXRoleAttribute as String: role,
+                                                 kAXSubroleAttribute as String: subrole,
+                                                 kAXMinimizedAttribute as String: minimized])
+            window.minimizeButton = Window(nil, attributes: [kAXEnabledAttribute as String: buttonEnabled])
+            return window
+        }
+        let floatingLevel = lookalike(2)
+        let auxiliary = [layoutArea(1, minimizable: true), floatingLevel,
+                         lookalike(3, buttonEnabled: false), lookalike(4),
+                         lookalike(5, subrole: "AXSystemDialog"), lookalike(6, subrole: "AXSystemFloatingWindow"),
+                         lookalike(7, role: "AXGroup"), lookalike(8, role: "AXGroup", minimized: true),
+                         lookalike(9, role: "AXScrollArea", subrole: "AXSystemDialog")]
+        Reader.windows = auxiliary
+        Reader.SpaceWindowBridge.excludedIDs = [4]
+        let crowded = Reader.accessibilityWindows(for: 1, bundleIdentifier: premiere,
+                                                  normalLevelWindowIDs: [1, 3, 4, 5, 6, 7, 8, 9],
+                                                  screenFrames: [], isCancelled: { false })
+        suite.expect(crowded?.ordered.map(\.id) == [1] && crowded?.rejectedWindowIDs == [2, 3, 4, 5, 6],
+                     "a media app's layout areas above the normal level, without a working minimize button, "
+                        + "kept out of window cycling or described as system surfaces stay out")
+        suite.expect(floatingLevel.singleReads[kAXMinimizeButtonAttribute as String] == nil
+                        && (2...9).allSatisfy { !keeps(CGWindowID($0), in: crowded, excluded: $0 == 4) },
+                     "no look-alike of a media app's project window comes back through the unmatched fallback")
+        suite.expect(auxiliary[6...].allSatisfy { $0.windowIDReads == 0 },
+                     "a media app's other roles are never read as windows, minimized or not")
+        Reader.SpaceWindowBridge.excludedIDs = []
+
         suite.expect(Reader.accessibilityWindows(for: 1, normalLevelWindowIDs: [], screenFrames: [],
                                                 isCancelled: { true }) == nil,
                      "a cancelled snapshot does not publish a partial answer")
