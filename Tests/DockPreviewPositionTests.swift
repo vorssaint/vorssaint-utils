@@ -7,7 +7,10 @@ import Foundation
 /// Production hover and placement methods against a panel double. No native
 /// windows, Dock changes or synthetic input are used.
 enum DockPreviewPositionTests {
-    struct App { let processIdentifier: Int32 }
+    struct App {
+        let processIdentifier: Int32
+        var bundleIdentifier: String?
+    }
     struct DockHit {
         let app: App
         let iconFrame: CGRect
@@ -32,6 +35,14 @@ enum DockPreviewPositionTests {
     final class Service {
         typealias DockHit = DockPreviewPositionTests.DockHit
         typealias Zone = DockPreviewPositionTests.Zone
+        var appFilter = DockPreviewAppFilter()
+        var pinnedPanels: [UUID: App] = [:]
+        func closePinnedPanel(_ id: UUID) { pinnedPanels.removeValue(forKey: id) }
+        func endSession() {
+            cancelPendingHover()
+            cancelPendingHide()
+            panel?.isVisible = false
+        }
         var panel: Panel? = Panel()
         var isVisible: Bool { panel?.isVisible == true }
         var isPinned = false
@@ -68,7 +79,83 @@ enum DockPreviewPositionTests {
         func startDockVisibilityTimerIfNeeded() { visibilityWatchRequests += 1 }
     }
 
+    private static func appFilterChecks(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.dockPreviewApps.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: domain) else {
+            suite.expect(false, "Dock Preview app rules have isolated preferences")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: domain) }
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.dockPreviewAppScope] as? String == "all"
+                     && Defaults.registeredDefaults[DefaultsKey.dockPreviewSelectedApps] as? [String] == [],
+                     "Dock Preview starts with unrestricted app rules")
+        let selected = "com.example.Selected"
+        let other = "com.example.Other"
+        let service = Service()
+        let icon = CGRect(x: 100, y: 0, width: 64, height: 64)
+        let point = CGPoint(x: icon.midX, y: icon.midY)
+        let hit = DockHit(app: App(processIdentifier: 30, bundleIdentifier: selected), iconFrame: icon,
+                          preferences: DockPreviewPreferences(orientation: .bottom, autohide: false,
+                                                             tileSize: 64, magnification: false, magnifiedTileSize: 128))
+        service.revealedDockHit = hit
+        service.appFilter = DockPreviewAppFilter(defaults: defaults)
+        suite.expect(service.appFilter.scope == .all && service.appFilter.bundleIDs.isEmpty
+                     && service.appFilter.allows(nil), "new and upgraded installations allow every Dock tile")
+        defaults.set("selectedOnly", forKey: DefaultsKey.dockPreviewAppScope)
+        service.appFilter = DockPreviewAppFilter(defaults: defaults)
+        service.handleMouseMoved(point)
+        suite.expect(service.pendingHover == nil, "an empty allowlist never arms a hover or prefetch")
+        defaults.set([" \(selected) ", selected, ""], forKey: DefaultsKey.dockPreviewSelectedApps)
+        defaults.set([other], forKey: DefaultsKey.windowPreviewExcludedApps)
+        service.appFilter = DockPreviewAppFilter(defaults: defaults)
+        service.handleMouseMoved(point)
+        suite.expect(service.pendingHover?.app.bundleIdentifier == selected
+                     && service.appFilter.bundleIDs == [selected] && !service.appFilter.allows(nil)
+                     && !service.appFilter.allows(other), "only an exact selected tile can start a preview")
+
+        defaults.set([selected], forKey: DefaultsKey.dockPreviewSelectedApps)
+        defaults.set("all", forKey: DefaultsKey.dockPreviewAppScope)
+        service.updateAppFilter(DockPreviewAppFilter(defaults: defaults))
+        suite.expect(service.appFilter.allows(other) && service.appFilter.bundleIDs == [selected],
+                     "all apps ignores the selection without losing it")
+        service.handleMouseMoved(point)
+        service.updateAppFilter(DockPreviewAppFilter(defaults: defaults))
+        suite.expect(service.pendingHover != nil, "an unrelated preference change leaves a pending hover intact")
+        let kept = UUID()
+        let otherApp = App(processIdentifier: 40, bundleIdentifier: other)
+        service.pinnedPanels = [UUID(): hit.app, kept: otherApp]
+        defaults.set("allExceptSelected", forKey: DefaultsKey.dockPreviewAppScope)
+        service.updateAppFilter(DockPreviewAppFilter(defaults: defaults))
+        suite.expect(service.pendingHover == nil && service.pinnedPanels.count == 1 && service.pinnedPanels[kept] != nil,
+                     "changing rules cancels pending work and closes only newly excluded pins")
+
+        service.panel?.isVisible = true
+        service.handleMouseMoved(point)
+        suite.expect(service.pendingHide && service.pendingHover == nil,
+                     "crossing to an excluded icon dismisses the old preview without switching to it")
+        service.revealedDockHit = DockHit(app: otherApp,
+                                          iconFrame: icon, preferences: hit.preferences)
+        service.handleMouseMoved(point)
+        suite.expect(!service.pendingHide && service.pendingHover?.app.bundleIdentifier == other
+                     && service.appFilter.allows(nil), "the thumbnail pause list does not prevent a Dock switch")
+
+        let backup = SettingsBackupSupport.payload(appVersion: "test") { defaults.object(forKey: $0) }
+        let restored = SettingsBackupSupport.sanitizedSettings(from: backup)
+        suite.expect(restored?[DefaultsKey.dockPreviewAppScope] as? String == "allExceptSelected"
+                     && restored?[DefaultsKey.dockPreviewSelectedApps] as? [String] == [selected]
+                     && restored?[DefaultsKey.windowPreviewExcludedApps] as? [String] == [other],
+                     "backup keeps the Dock app rules and thumbnail pause list separate")
+        defaults.set("futureMode", forKey: DefaultsKey.dockPreviewAppScope)
+        suite.expect(DockPreviewAppFilter(defaults: defaults).allows(selected),
+                     "an unknown mode falls back to all apps")
+        defaults.set("allExceptSelected", forKey: DefaultsKey.dockPreviewAppScope)
+        defaults.removeObject(forKey: DefaultsKey.dockPreviewSelectedApps)
+        suite.expect(DockPreviewAppFilter(defaults: defaults).allows(selected),
+                     "an empty exclusion list allows every app")
+    }
+
     static func run(_ suite: TestSuite) {
+        appFilterChecks(suite)
         let screen = CGRect(x: -1440, y: 120, width: 1440, height: 900)
         let icons: [(DockPreviewOrientation, CGRect)] = [
             (.bottom, CGRect(x: -780, y: 120, width: 80, height: 80)),

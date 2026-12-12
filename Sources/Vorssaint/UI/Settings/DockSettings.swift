@@ -11,6 +11,7 @@ struct DockSettings: View {
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var dockPreview = DockPreviewService.shared
     @AppStorage(DefaultsKey.dockPreviewEnabled) private var dockPreviewEnabled = false
+    @AppStorage(DefaultsKey.dockPreviewAppScope) private var dockPreviewAppScope = DockPreviewAppFilter.Scope.all
     @AppStorage(DefaultsKey.dockPreviewCurrentSpaceOnly) private var dockPreviewCurrentSpaceOnly = false
     @AppStorage(DefaultsKey.dockPreviewBackgroundOpacity) private var dockPreviewBackgroundOpacity = 1.0
     @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = false
@@ -84,6 +85,7 @@ struct DockSettings: View {
                     }
             }
             if dockPreviewEnabled {
+                dockPreviewAppRules
                 SettingsRow(symbol: "rectangle.3.group", title: l10n.s.switcherCurrentSpaceOnly,
                             caption: l10n.s.dockPreviewCurrentSpaceOnlyCaption) {
                     Toggle(l10n.s.switcherCurrentSpaceOnly, isOn: $dockPreviewCurrentSpaceOnly)
@@ -148,6 +150,40 @@ struct DockSettings: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var dockPreviewAppRules: some View {
+        let labels = FeatureStrings.quitProtection(l10n.language)
+        let previews = FeatureStrings.windowPreviewExclusions(l10n.language)
+        SettingsRow(symbol: "app.dashed", title: labels.appScope) {
+            Picker(labels.appScope, selection: $dockPreviewAppScope) {
+                Text(labels.allApps).tag(DockPreviewAppFilter.Scope.all)
+                Text(labels.selectedOnly).tag(DockPreviewAppFilter.Scope.selectedOnly)
+                Text(labels.allExceptSelected).tag(DockPreviewAppFilter.Scope.allExceptSelected)
+            }
+            .labelsHidden()
+            .fixedSize()
+            .onChange(of: dockPreviewAppScope) { _, _ in dockPreview.syncWithPreferences() }
+        }
+        if dockPreviewAppScope != .all {
+            let apps = Array(dockPreview.appFilter.bundleIDs)
+            AppBundleList(title: labels.exceptions,
+                          caption: previews.dockAppScopeCaption,
+                          addTitle: previews.addButton,
+                          removeLabel: previews.removeButton,
+                          bundleIDs: apps,
+                          reachesEveryApp: true,
+                          onAdd: { savePreviewApps(apps + [$0]) },
+                          onRemove: { id in savePreviewApps(apps.filter { $0 != id }) })
+                .padding(.leading, settingsRowTextInset)
+        }
+    }
+
+    private func savePreviewApps(_ apps: [String]) {
+        UserDefaults.standard.set(Defaults.sanitizedBundleIdentifierList(apps).sorted(),
+                                  forKey: DefaultsKey.dockPreviewSelectedApps)
+        dockPreview.syncWithPreferences()
     }
 
     private var dockClickCard: some View {

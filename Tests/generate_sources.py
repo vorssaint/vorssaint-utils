@@ -1168,7 +1168,8 @@ def main():
           + "extension DockPreviewPositionTests.Service {\n"
           + "".join(declaration(dock, prefix, scope="final class DockPreviewService:")
                     .replace("private func", "func", 1)
-                    for prefix in ["    private func handleMouseMoved(",
+                    for prefix in ["    private func updateAppFilter(",
+                                   "    private func handleMouseMoved(",
                                    "    private func currentZone(",
                                    "    private func showPanel(",
                                    "    private func resizePanelForCurrentWindows()",
