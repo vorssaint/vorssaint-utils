@@ -13,8 +13,13 @@ enum SmoothScrollRoutingTests {
     final class Exceptions {
         static let shared = Exceptions()
         var scopes = Set<MouseExceptionScope>()
+        var exceptedTargetProcessIDs = Set<Int64>()
         func excludesPointerTarget(_ scope: MouseExceptionScope, at point: CGPoint,
-                                   sourceProcessID: Int64 = 0) -> Bool { scopes.contains(scope) }
+                                   sourceProcessID: Int64 = 0,
+                                   targetProcessID: Int64 = 0) -> Bool {
+            scope == .smoothScroll && exceptedTargetProcessIDs.contains(targetProcessID)
+                || scopes.contains(scope)
+        }
     }
     final class Inverter {
         static let shared = Inverter()
@@ -270,6 +275,12 @@ enum SmoothScrollRoutingTests {
         suite.expect(tick(ignored, excepted) === excepted && !ignored.engine.isActive,
                      "fresh input for an excepted app cancels the old tail and stays raw")
         Exceptions.shared.scopes = []
+        Exceptions.shared.exceptedTargetProcessIDs = [43]
+        let receiverOnly = Service()
+        let exactReceiver = wheel(b, pid: 43, window: 202)
+        suite.expect(tick(receiverOnly, exactReceiver) === exactReceiver && !receiverOnly.engine.isActive,
+                     "an annotated wheel whose receiving process is excepted stays raw even when the hardware event has no source process")
+        Exceptions.shared.exceptedTargetProcessIDs = []
         _ = tick(ignored, wheel())
         let zoom = wheel(flags: .maskControl)
         suite.expect(tick(ignored, zoom) === zoom && !ignored.engine.isActive,
