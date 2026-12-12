@@ -138,7 +138,7 @@ enum RecorderExportEncoderTests {
 
     // MARK: - The file itself
 
-    private enum FixtureFailure: Error { case writeFailed, readFailed }
+    enum FixtureFailure: Error { case writeFailed, readFailed }
     private static let width = 640
     private static let height = 360
     private static let frames = 120
@@ -147,7 +147,7 @@ enum RecorderExportEncoderTests {
     /// Frame `index` is one flat grey out of twelve, so a frame that came out
     /// early, late, twice or not at all shows in the sequence, and a bar walks
     /// across it so the encoder has motion to predict.
-    private static func level(_ index: Int) -> Int { 20 + (index % levels) * 19 }
+    static func level(_ index: Int) -> Int { 20 + (index % levels) * 19 }
 
     private static func writeMaster(to url: URL) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
@@ -192,7 +192,7 @@ enum RecorderExportEncoderTests {
     }
 
     /// Presentation times of the file's frames, in the order they are stored.
-    private static func storedTimes(_ url: URL) async throws -> [Double] {
+    static func storedTimes(_ url: URL) async throws -> [Double] {
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
             throw FixtureFailure.readFailed
@@ -212,7 +212,7 @@ enum RecorderExportEncoderTests {
 
     /// The grey each decoded frame shows away from the bar, in the order a
     /// player shows them.
-    private static func shownLevels(_ url: URL) async throws -> [Int] {
+    static func shownLevels(_ url: URL) async throws -> [Int] {
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
             throw FixtureFailure.readFailed

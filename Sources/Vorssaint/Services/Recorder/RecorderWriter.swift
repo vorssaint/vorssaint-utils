@@ -136,6 +136,7 @@ final class RecorderWriter {
             let input = AVAssetWriterInput(mediaType: .video, outputSettings: resolved)
             videoInput = input
             input.expectsMediaDataInRealTime = true
+            input.metadata = RecorderCaptureRate.trackMetadata(frameRate: frameRate)
             guard writer.canAdd(input) else { return nil }
             writer.add(input)
         }
