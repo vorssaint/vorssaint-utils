@@ -201,6 +201,8 @@ final class NotchService: ObservableObject {
     private var captureControlsSubscription: AnyCancellable?
     private var captureControlsWork: DispatchWorkItem?
     private var heldDrag = false
+    /// Where the file drag now over the island lands, decided as it enters.
+    private var activeFileDropTarget: NotchFileDropTarget?
     /// Closes the island once a shelf tile dragged out of it stays out.
     private var shelfDragExitWork: DispatchWorkItem?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -2507,6 +2509,31 @@ final class NotchService: ObservableObject {
         hover(false)
     }
 
+    /// The Downloads page keeps dropped files in its folder, also when the
+    /// island closed while the drag went to fetch a file and the drag comes
+    /// back to the closed island; the rest of the island hands them to the
+    /// Shelf.
+    private func fileDropTarget(for pasteboard: NSPasteboard) -> NotchFileDropTarget? {
+        let downloads = NotchDownloadService.shared
+        let showsDownloads = acceptsUserInteraction && captureControls == nil
+            && NotchDownloadSupport.downloadsReceivesDrop(expanded: expanded, selected: selected,
+                                                          showingSections: showingSections,
+                                                          showingAppPanel: showingAppPanel)
+            && modules.contains(.downloads) && AppFeature.notchDownloads.isAvailable
+        return NotchDownloadSupport.dropTarget(
+            showsDownloads: showsDownloads, folderWatched: downloads.watchesFolder,
+            carriesFiles: showsDownloads && downloads.carriesFiles(pasteboard),
+            shelfAccepts: canAcceptFileDrop(pasteboard) && !ShelfService.shared.isInternalDragActive
+                && ShelfService.shared.canAcceptPasteboard(pasteboard))
+    }
+
+    private func acceptFileDrop(_ pasteboard: NSPasteboard) -> Bool {
+        guard activeFileDropTarget == .downloads else { return accept(pasteboard) }
+        guard NotchDownloadService.shared.acceptDrop(pasteboard) else { return false }
+        reactMascot(.celebrate, patience: 30)
+        return true
+    }
+
     func accept(_ pasteboard: NSPasteboard) -> Bool {
         defer { endFileDrop() }
         guard canAcceptFileDrop(pasteboard) else { return false }
@@ -4232,20 +4259,36 @@ final class NotchService: ObservableObject {
             windowHost?.setHoverHandler { [weak self] in self?.hover($0) }
             panel?.title = FeatureStrings.notch(L10n.shared.language).title
         }
-        if modules.contains(.files), AppFeature.shelf.isAvailable {
+        if (modules.contains(.files) && AppFeature.shelf.isAvailable)
+            || (modules.contains(.downloads) && AppFeature.notchDownloads.isAvailable) {
             windowHost?.setFileDropActions(NotchFileDropActions(
-                canAccept: { [weak self] pasteboard in
-                    self?.canAcceptFileDrop(pasteboard) == true && !ShelfService.shared.isInternalDragActive
-                        && ShelfService.shared.canAcceptPasteboard(pasteboard)
+                canAccept: { [weak self] in self?.fileDropTarget(for: $0) != nil },
+                enter: { [weak self] pasteboard in
+                    guard let self else { return }
+                    self.activeFileDropTarget = self.fileDropTarget(for: pasteboard)
+                    switch self.activeFileDropTarget {
+                    case .downloads:
+                        if !self.expanded { self.open(.downloads, takeFocus: false) }
+                        NotchDownloadService.shared.setDropTargeted(true)
+                    case .shelf: self.beginFileDrop(pasteboard)
+                    case nil: break
+                    }
                 },
-                enter: { [weak self] in self?.beginFileDrop($0) },
-                accept: { [weak self] in self?.accept($0) == true },
+                accept: { [weak self] in self?.acceptFileDrop($0) == true },
                 exit: { [weak self] in
                     guard let self else { return }
-                    self.endFileDrop()
+                    if self.activeFileDropTarget == .downloads {
+                        NotchDownloadService.shared.setDropTargeted(false)
+                    } else {
+                        self.endFileDrop()
+                    }
+                    self.activeFileDropTarget = nil
                     self.hover(self.windowHost?.contains(NSEvent.mouseLocation) == true)
                 },
-                update: { [weak self] in self?.updateFileDrop(at: $0) == true }))
+                update: { [weak self] point in
+                    guard let self, self.activeFileDropTarget != .downloads else { return true }
+                    return self.updateFileDrop(at: point)
+                }))
         } else { windowHost?.setFileDropActions(nil) }
         panel?.sharingType = NotchSupport.showsInCaptures() ? .readOnly : .none
         updateFullscreenVisibility(displayID: screen.notchDisplayID)
