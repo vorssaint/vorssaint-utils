@@ -137,6 +137,8 @@ enum SuperKeyTapContract {
         func armHeldKeyWatchdog() {}
         func cancelHeldKeyWatchdog() {}
         func observeWake() {}
+        func stopSystemAndDeviceObservation() {}
+        func endActivity() {}
         static func hasKeyboardService() -> Bool? {
             shared.presenceChecks += 1
             return shared.presenceReadable ? !shared.keyboards.isEmpty : nil
@@ -441,6 +443,33 @@ enum SuperKeyTapContract {
         }
         checkCapsLock(suite, request: request)
         checkKeyboardWait(suite)
+
+        // A mouse-tap timeout must not wipe an active keyboard Super Key hold,
+        // while a keyboard-tap timeout still resets it.
+        let timeoutService = SuperKeyService()
+        _ = timeoutService.handle(type: .keyDown, event: key(trigger))
+        _ = timeoutService.handle(type: .tapDisabledByTimeout, event: key(0), isMouseTap: true)
+        let heldAfterMouseTimeout = timeoutService.state.isHeld
+        _ = timeoutService.handle(type: .tapDisabledByTimeout, event: key(0), isMouseTap: false)
+        suite.expect(heldAfterMouseTimeout && !timeoutService.state.isHeld,
+                     "a mouse-tap timeout preserves keyboard hold state while a keyboard-tap timeout resets it")
+
+        // Confirming an already-mapped keyboard with a matching guard skips
+        // hidutil --set and the second readback.
+        let noopService = SuperKeyService()
+        noopService.tap = keyboardPort
+        noopService.mappingGeneration = 1
+        noopService.capturesMappedKeys = false
+        noopService.mappingGuard = MappingGuard(source: .capsLock)
+        noopService.defaults.set(true, forKey: DefaultsKey.superKeyMappingApplied)
+        noopService.defaults.set(SuperKeySource.capsLock.rawValue, forKey: DefaultsKey.superKeyMappedSource)
+        noopService.keyboards = [Keyboard(mapped: true)]
+        noopService.confirmMapping(for: keyboardPort, generation: 1, publishingRunState: false)
+        noopService.mappingQueue.drain()
+        Queue.main.drain()
+        suite.expect(noopService.hidutilReads == 1 && noopService.repairs == 0
+                     && noopService.capturesMappedKeys && noopService.isRunning,
+                     "an already-mapped keyboard with an active guard skips redundant hidutil writes")
     }
 
     private static func checkKeyboardWait(_ suite: TestSuite) {
