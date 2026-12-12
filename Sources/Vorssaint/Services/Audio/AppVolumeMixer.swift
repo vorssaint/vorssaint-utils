@@ -705,7 +705,8 @@ final class AppVolumeMixer: ObservableObject {
     /// write and its readback, so a USB device's rounded level becomes the
     /// starting point for the next press. Like macOS, a muted output steps
     /// from its stored level and unmutes; `level` receives zero only when
-    /// that stored level is itself silent.
+    /// that stored level is itself silent. A monitor's speakers keep their
+    /// own rule: a raise there starts from zero while muted.
     func requestOutputStep(level: @escaping (Double) -> Double, raises: Bool = false,
                            completion: @escaping (OutputKeyResult) -> Void = { _ in }) {
         if let monitor = monitorOutput {
