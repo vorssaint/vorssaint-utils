@@ -332,7 +332,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if terminationPreparationPending { return .terminateLater }
         let finderPending = FinderNewFileService.beginTermination()
         let audioPending = ScreenRecorderService.shared.beginTermination()
-        if !finderPending && !audioPending && !CommandBarService.shared.hasBorrowedInputSource {
+        // The borrowed layout is the neutral owner's, not the bar's: quitting
+        // must not build a feature that is not installed just to give a
+        // keyboard layout back.
+        if !finderPending && !audioPending && InputSourceBorrow.restoreTo == nil {
             guard FeatureRuntime.shared.prepareRelaunchIfRequested() else {
                 FinderNewFileService.cancelTermination()
                 ScreenRecorderService.shared.cancelTermination()
@@ -345,7 +348,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // on the main run loop in its ordinary and modal modes.
         ScreenRecorderService.shared.finishAudioBeforeTermination { [weak self] in
             FinderNewFileService.finishPendingIOBeforeTermination { [weak self] in
-                CommandBarService.shared.restoreBorrowedInputSource()
+                InputSourceBorrow.restoreAll()
                 let accepted = FeatureRuntime.shared.prepareRelaunchIfRequested()
                 if !accepted {
                     FinderNewFileService.cancelTermination()
@@ -360,7 +363,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func applicationWillTerminate(_ notification: Notification) {
         isTerminating = true
-        CommandBarService.shared.restoreBorrowedInputSource()
+        InputSourceBorrow.restoreAll()
         if AppFeature.notch.isAvailable { NotchService.shared.stop(restoreCapture: false) }
         // Quitting properly means the start worked, whenever it happened.
         endStartupWatch()
