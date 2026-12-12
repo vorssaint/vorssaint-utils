@@ -1194,6 +1194,56 @@ enum ScreenshotFeatureTests {
                 && featureRuntimeSource.components(separatedBy:
                     "RecentCaptureService.shared.syncWithPreferences()").count == 3,
                "the history shortcut opens its window and follows both capture producers")
+        let recentCapturesViewSource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/UI/MenuPanel/PanelRecentCapturesView.swift",
+            encoding: .utf8)) ?? ""
+        suite.expect(recentCapturesViewSource.contains("history.copy(entry)")
+                && recentCapturesViewSource.contains(".accessibilityLabel(text.copy)")
+                && recentCaptureServiceSource.contains("func copy(_ entry: RecentCaptureEntry)")
+                && recentCaptureServiceSource.contains("ScreenshotService.shared.copyRestored(capture)")
+                && recentCaptureServiceSource.contains("pasteboard.writeObjects([url as NSURL])"),
+               "each recent capture copies a screenshot as a direct copy and a recording as its file")
+        suite.expect(recentCaptureServiceSource.contains(
+                    "if copied { self?.closeAfterCopy() }")
+                && recentCaptureServiceSource.components(separatedBy: "closeAfterCopy()").count == 4
+                && recentCaptureServiceSource.contains("appDelegate()?.closePopover()"),
+               "a successful copy from the history closes the history and the island")
+        let screenshotServiceSource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/Services/QuickTools/ScreenshotService.swift",
+            encoding: .utf8)) ?? ""
+        let editorCopySource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/Services/QuickTools/ScreenshotEditorController.swift",
+            encoding: .utf8)) ?? ""
+        let copyRestoredBody = screenshotServiceSource
+            .components(separatedBy: "func copyRestored(").dropFirst().first?
+            .components(separatedBy: "    private func presentPreview(").first ?? ""
+        suite.expect(copyRestoredBody.contains("DispatchQueue.global(qos: .userInitiated).async")
+                && copyRestoredBody.contains("ScreenshotEditorController.prepareCopy(")
+                && copyRestoredBody.contains("GeneralPasteboardAccess.shared.async(")
+                && copyRestoredBody.contains("ScreenshotEditorController.publishCopy(prepared)")
+                && !copyRestoredBody.contains("copyDirect("),
+               "a history copy renders, encodes and stages its file off the main thread")
+        suite.expect(editorCopySource.contains(
+                    "guard let prepared = prepareCopy(export, fileNamePrefix: fileNamePrefix,")
+                && editorCopySource.contains("return publishCopy(prepared)"),
+               "every image copy shares one prepare and publish path")
+        suite.expect(recentCapturesViewSource.contains("if notchSize == nil {\n            Button(title)")
+                && recentCapturesViewSource.contains(".help(title)"),
+               "island cards show Restore or Open as an icon so the label is never truncated")
+        suite.expect(recentCapturesViewSource.contains("RecentCaptureThumbnailButton(title: openTitle(entry)")
+                && recentCapturesViewSource.contains("history.open(entry)")
+                && recentCapturesViewSource.contains("\"arrow.up.left.and.arrow.down.right\"")
+                && !recentCapturesViewSource.contains("arrow.uturn.backward"),
+               "a thumbnail reopens its capture and restoring reads as expand, not undo")
+        suite.expect(recentCapturesViewSource.contains("final class SurfaceView: NSView, NSDraggingSource")
+                && recentCapturesViewSource.contains("var dragWriter: (() -> NSPasteboardWriting?)?")
+                && recentCapturesViewSource.contains("override func mouseUp(with event: NSEvent)")
+                && recentCapturesViewSource.contains("onClick?()")
+                && recentCapturesViewSource.components(separatedBy: "NSViewRepresentable").count == 2,
+               "one AppKit surface reads both the thumbnail click and an optional drag, so a drag source cannot take the click")
+        suite.expect(AppLanguage.allCases.allSatisfy {
+                    !FeatureStrings.recentCaptures($0).copy.isEmpty },
+               "every language labels the recent capture copy button")
         let recentCapturePaletteCode = recentCaptureServiceSource
             .split(separator: "\n", omittingEmptySubsequences: false)
             .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }

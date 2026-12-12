@@ -417,6 +417,7 @@ def main():
               "ScreenshotSupport.copiedFilesDirectory()", "ScreenshotClipboardTests.copyDirectory")
               for prefix in [
               "    func copyToClipboard()", "    static func copyImage(", "    static func copyFile(",
+              "    struct PreparedCopy:", "    static func prepareCopy(", "    static func publishCopy(",
               "    struct ClipboardPayload:",
               "    static func clipboardPayload(from export: ScreenshotRenderer.Export) ->",
               "    static func clipboardPayload(from export: ScreenshotRenderer.Export,",

@@ -10,6 +10,7 @@ struct RecentCaptureStrings {
     let recording: String
     let restore: String
     let open: String
+    let copy: String
     let remove: String
     let clear: String
 }
@@ -44,6 +45,7 @@ extension RecentCaptureStrings {
         recording: "Recording",
         restore: "Restore",
         open: "Open",
+        copy: "Copy",
         remove: "Remove from history",
         clear: "Clear history"
     )
@@ -55,6 +57,7 @@ extension RecentCaptureStrings {
         recording: "Gravação",
         restore: "Restaurar",
         open: "Abrir",
+        copy: "Copiar",
         remove: "Remover do histórico",
         clear: "Limpar histórico"
     )
@@ -66,6 +69,7 @@ extension RecentCaptureStrings {
         recording: "Kayıt",
         restore: "Geri getir",
         open: "Aç",
+        copy: "Kopyala",
         remove: "Geçmişten kaldır",
         clear: "Geçmişi temizle"
     )
@@ -77,6 +81,7 @@ extension RecentCaptureStrings {
         recording: "Запись",
         restore: "Вернуть",
         open: "Открыть",
+        copy: "Скопировать",
         remove: "Удалить из истории",
         clear: "Очистить историю"
     )
@@ -88,6 +93,7 @@ extension RecentCaptureStrings {
         recording: "Grabación",
         restore: "Restaurar",
         open: "Abrir",
+        copy: "Copiar",
         remove: "Quitar del historial",
         clear: "Borrar historial"
     )
@@ -99,6 +105,7 @@ extension RecentCaptureStrings {
         recording: "Nahrávka",
         restore: "Obnoviť",
         open: "Otvoriť",
+        copy: "Kopírovať",
         remove: "Odstrániť z histórie",
         clear: "Vymazať históriu"
     )
@@ -110,6 +117,7 @@ extension RecentCaptureStrings {
         recording: "Aufnahme",
         restore: "Wiederherstellen",
         open: "Öffnen",
+        copy: "Kopieren",
         remove: "Aus Verlauf entfernen",
         clear: "Verlauf löschen"
     )
@@ -121,6 +129,7 @@ extension RecentCaptureStrings {
         recording: "Enregistrement",
         restore: "Restaurer",
         open: "Ouvrir",
+        copy: "Copier",
         remove: "Retirer de l’historique",
         clear: "Effacer l’historique"
     )
@@ -132,6 +141,7 @@ extension RecentCaptureStrings {
         recording: "Registrazione",
         restore: "Ripristina",
         open: "Apri",
+        copy: "Copia",
         remove: "Rimuovi dalla cronologia",
         clear: "Cancella cronologia"
     )
@@ -143,6 +153,7 @@ extension RecentCaptureStrings {
         recording: "録画",
         restore: "復元",
         open: "開く",
+        copy: "コピー",
         remove: "履歴から削除",
         clear: "履歴を消去"
     )
@@ -154,6 +165,7 @@ extension RecentCaptureStrings {
         recording: "녹화",
         restore: "복원",
         open: "열기",
+        copy: "복사",
         remove: "기록에서 제거",
         clear: "기록 지우기"
     )
@@ -165,6 +177,7 @@ extension RecentCaptureStrings {
         recording: "录屏",
         restore: "恢复",
         open: "打开",
+        copy: "拷贝",
         remove: "从历史记录中移除",
         clear: "清除历史记录"
     )
@@ -176,6 +189,7 @@ extension RecentCaptureStrings {
         recording: "螢幕錄影",
         restore: "回復",
         open: "開啟",
+        copy: "拷貝",
         remove: "從記錄中移除",
         clear: "清除記錄"
     )
@@ -187,6 +201,7 @@ extension RecentCaptureStrings {
         recording: "螢幕錄影",
         restore: "還原",
         open: "開啟",
+        copy: "拷貝",
         remove: "從記錄移除",
         clear: "清除記錄"
     )
@@ -197,6 +212,7 @@ extension RecentCaptureStrings {
         recording: "Запис",
         restore: "Відновити",
         open: "Відкрити",
+        copy: "Скопіювати",
         remove: "Видалити з історії",
         clear: "Очистити історію"
     )

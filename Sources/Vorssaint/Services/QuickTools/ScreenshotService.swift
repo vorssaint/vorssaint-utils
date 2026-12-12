@@ -482,6 +482,41 @@ final class ScreenshotService: ObservableObject {
                        latestCapture: nil)
     }
 
+    /// A history item copied straight from Recent Captures gets the same
+    /// flatten and pasteboard contents as a direct copy after a capture. A
+    /// stitched capture can be large, so rendering, encoding and staging the
+    /// file run off the main thread, and the pasteboard write runs on its own
+    /// lane. `completion` runs on main with whether the copy reached the
+    /// pasteboard.
+    func copyRestored(_ capture: ScreenshotSelectionController.Capture,
+                      completion: @escaping (Bool) -> Void) {
+        let downscale = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotDownscale)
+        let prefix = strings.fileNamePrefix
+        let copiedMessage = strings.copiedHUD
+        let finish: (Bool) -> Void = { copied in
+            if copied {
+                QuickToolHUD.show(icon: "camera.viewfinder", message: copiedMessage)
+            } else {
+                NSSound.beep()
+            }
+            completion(copied)
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let prepared = autoreleasepool {
+                Self.flatten(capture, downscaleTo1x: downscale).flatMap {
+                    ScreenshotEditorController.prepareCopy($0, fileNamePrefix: prefix)
+                }
+            }
+            guard let prepared else {
+                DispatchQueue.main.async { finish(false) }
+                return
+            }
+            GeneralPasteboardAccess.shared.async({
+                ScreenshotEditorController.publishCopy(prepared)
+            }, then: finish)
+        }
+    }
+
     private func presentPreview(_ capture: ScreenshotSelectionController.Capture,
                                 defaultAction: ScreenshotDefaultAction,
                                 initialSaved: SaveOutcome?,

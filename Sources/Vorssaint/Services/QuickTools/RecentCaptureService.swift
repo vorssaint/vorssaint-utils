@@ -367,6 +367,50 @@ final class RecentCaptureService: ObservableObject {
         }
     }
 
+    /// Puts the entry on the clipboard: a screenshot as the image a direct
+    /// copy would give, a recording as its file. Like the editors' Copy, a
+    /// successful copy is a final action, so the history and the island close.
+    func copy(_ entry: RecentCaptureEntry) {
+        switch entry.kind {
+        case .screenshot:
+            queue.async { [weak self] in
+                let capture = self?.loadScreenshot(entry)
+                DispatchQueue.main.async { [weak self] in
+                    guard let capture else {
+                        self?.remove(entry)
+                        NSSound.beep()
+                        return
+                    }
+                    ScreenshotService.shared.copyRestored(capture) { copied in
+                        if copied { self?.closeAfterCopy() }
+                    }
+                }
+            }
+        case .recording:
+            guard let url = entry.recordingURL, RecentCaptureStore.isRegularFile(url) else {
+                remove(entry)
+                NSSound.beep()
+                return
+            }
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            guard pasteboard.writeObjects([url as NSURL]) else {
+                NSSound.beep()
+                return
+            }
+            pasteboard.declareVorssaintSource()
+            QuickToolHUD.show(icon: "doc.on.doc",
+                              message: FeatureStrings.recorder(L10n.shared.language).copiedHUD)
+            closeAfterCopy()
+        }
+    }
+
+    /// Closing the popover also collapses the island.
+    private func closeAfterCopy() {
+        hideHistoryWindow()
+        appDelegate()?.closePopover()
+    }
+
     private func restoreScreenshot(_ entry: RecentCaptureEntry) {
         queue.async { [weak self] in
             guard let self, let capture = self.loadScreenshot(entry) else {

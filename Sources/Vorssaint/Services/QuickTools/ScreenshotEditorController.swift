@@ -1722,30 +1722,59 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     @discardableResult
     static func copyImage(_ export: ScreenshotRenderer.Export, fileNamePrefix: String,
                           savedFile: URL? = nil) -> Bool {
+        guard let prepared = prepareCopy(export, fileNamePrefix: fileNamePrefix,
+                                         savedFile: savedFile) else { return false }
+        return publishCopy(prepared)
+    }
+
+    /// Everything a copy needs before it touches the pasteboard. Preparing
+    /// encodes and may write a file, so a caller with a large image can do it
+    /// off the main thread and publish afterwards.
+    struct PreparedCopy: Sendable {
+        let payload: ClipboardPayload
+        let imageOnly: Bool
+        let file: URL?
+        /// The cache folder when `file` was written for this copy, so a
+        /// failed publish removes it and a successful one prunes the folder.
+        let stagedIn: URL?
+    }
+
+    static func prepareCopy(_ export: ScreenshotRenderer.Export, fileNamePrefix: String,
+                            savedFile: URL? = nil) -> PreparedCopy? {
         guard let data = ScreenshotRenderer.pngData(from: export.image, scale: export.scale)
-        else { return false }
+        else { return nil }
         let payload = clipboardPayload(from: export, png: data)
         if UserDefaults.standard.bool(forKey: DefaultsKey.screenshotCopyImageOnly) {
-            return copyClipboardPayload(payload)
+            return PreparedCopy(payload: payload, imageOnly: true, file: nil, stagedIn: nil)
         }
         // A preview can reuse the original saved file. If it moved or was
         // replaced, all pasteboard representations must still match the capture.
         if let savedFile,
            (try? savedFile.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
            (try? Data(contentsOf: savedFile, options: .mappedIfSafe)) == data {
-            return copyFile(savedFile, payload: payload, imageOnly: false)
+            return PreparedCopy(payload: payload, imageOnly: false, file: savedFile, stagedIn: nil)
         }
-        guard let folder = ScreenshotSupport.copiedFilesDirectory() else { return false }
+        guard let folder = ScreenshotSupport.copiedFilesDirectory() else { return nil }
         let name = ScreenshotSupport.fileName(prefix: fileNamePrefix, date: Date())
         guard let url = try? ScreenshotSupport.copiedFile(data: data, name: name,
                                                          directory: folder) else {
+            return nil
+        }
+        return PreparedCopy(payload: payload, imageOnly: false, file: url, stagedIn: folder)
+    }
+
+    @discardableResult
+    static func publishCopy(_ prepared: PreparedCopy) -> Bool {
+        if prepared.imageOnly { return copyClipboardPayload(prepared.payload) }
+        guard copyFile(prepared.file, payload: prepared.payload, imageOnly: false) else {
+            if prepared.stagedIn != nil, let file = prepared.file {
+                try? FileManager.default.removeItem(at: file)
+            }
             return false
         }
-        guard copyFile(url, payload: payload, imageOnly: false) else {
-            try? FileManager.default.removeItem(at: url)
-            return false
+        if let folder = prepared.stagedIn, let file = prepared.file {
+            ScreenshotSupport.pruneCopiedFiles(in: folder, preserving: file)
         }
-        ScreenshotSupport.pruneCopiedFiles(in: folder, preserving: url)
         return true
     }
 
