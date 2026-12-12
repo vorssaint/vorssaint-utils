@@ -13,6 +13,9 @@ enum DefaultsKey {
     static let notchLiquidGlassEnabled = "notchLiquidGlassEnabled" // Dynamic Island glass, independently controlled
     static let clamshellPreferred = "clamshellPreferred"  // apply closed-lid mode to every session
     static let dimScreenOnLidClose = "dimScreenOnLidClose" // dim the built-in display to zero while the lid is closed
+    static let awayModeEnabled = "awayModeEnabled"         // photo, screen recording and a Touch ID countdown when the closed lid opens
+    static let awayModeRetentionDays = "awayModeRetentionDays" // days Away mode captures are kept; 0 keeps them forever
+    static let awayModeGraceSeconds = "awayModeGraceSeconds" // seconds the owner has to confirm with Touch ID before the Mac locks
     static let onboardingStep = "onboardingStep"          // resume point if onboarding is interrupted
     static let featuresOnboardingVersion = "featuresOnboardingVersion" // last feature-tour marker handled
     static let lastUpdateIntroVersion = "lastUpdateIntroVersion"
@@ -1244,6 +1247,11 @@ enum Defaults {
 
     static let allowedDurations = [0, 15, 30, 60, 120, 240, 480]
     static let allowedKeepAwakeMouseJiggleIntervals = [1, 2, 5, 10, 15]
+    static let allowedAwayModeGraceSeconds = [10, 20, 30, 60]
+    static let defaultAwayModeGraceSeconds = 20
+    /// 0 means never delete.
+    static let allowedAwayModeRetentionDays = [1, 7, 14, 30, 60, 90, 0]
+    static let defaultAwayModeRetentionDays = 30
     static let allowedBatteryLimits = [0, 5, 10, 15, 20]
     static let allowedKeepAwakePowerDisconnectDelays = Array(stride(from: 0, through: 60, by: 5))
     static let allowedMonitorIntervals = [1, 2, 5]
@@ -1284,6 +1292,9 @@ enum Defaults {
         DefaultsKey.notchLiquidGlassEnabled: false,
         DefaultsKey.clamshellPreferred: false,
         DefaultsKey.dimScreenOnLidClose: false,
+        DefaultsKey.awayModeEnabled: false,
+        DefaultsKey.awayModeGraceSeconds: Defaults.defaultAwayModeGraceSeconds,
+        DefaultsKey.awayModeRetentionDays: Defaults.defaultAwayModeRetentionDays,
         DefaultsKey.defaultDuration: 0,
         DefaultsKey.batteryLimit: 10,
         DefaultsKey.keepAwakeAutoStart: false,
@@ -2610,6 +2621,14 @@ enum Defaults {
 
     static func sanitizedKeepAwakeMouseJiggleInterval(_ minutes: Int) -> Int {
         allowedKeepAwakeMouseJiggleIntervals.contains(minutes) ? minutes : 5
+    }
+
+    static func sanitizedAwayModeGraceSeconds(_ seconds: Int) -> Int {
+        allowedAwayModeGraceSeconds.contains(seconds) ? seconds : defaultAwayModeGraceSeconds
+    }
+
+    static func sanitizedAwayModeRetentionDays(_ days: Int) -> Int {
+        allowedAwayModeRetentionDays.contains(days) ? days : defaultAwayModeRetentionDays
     }
 
     static func sanitizedKeepAwakeIconTint(_ rawValue: String?) -> KeepAwakeIconTint {
