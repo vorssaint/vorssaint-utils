@@ -27,6 +27,8 @@ enum AgentUsagePollingTests {
         var cursors: [String: Cursor] = [:]
         var poller: Timer? = Timer()
         var polling = false
+        var antigravitySummary = AgentAntigravityReader.Summary()
+        var antigravityModified: Date?
     }
 
     static func run(_ suite: TestSuite) {
@@ -69,5 +71,16 @@ enum AgentUsagePollingTests {
         host.syncPolling(now: now.addingTimeInterval(30 * 60))
         suite.expect(host.poller == nil && !host.polling && timer.schedules.count == 5,
                      "late work after pause or stop cannot recreate a timer")
+
+        let agTimer = Timer()
+        let agHost = Host()
+        agHost.poller = agTimer
+        agHost.antigravitySummary = AgentAntigravityReader.Summary(live: [
+            AgentLiveSession(id: "ag-1", provider: .antigravity, started: now, lastActivity: now,
+                             model: "", project: "repo", tokens: AgentTokens(), cost: 0)
+        ], lastActivity: now)
+        agHost.syncPolling(now: now.addingTimeInterval(30 * 60))
+        suite.expect(agHost.polling && agTimer.schedules.count == 1,
+                     "an active Antigravity session keeps fast polling alive")
     }
 }
