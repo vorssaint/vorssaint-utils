@@ -91,7 +91,6 @@ final class WindowLayoutService: ObservableObject {
     private var edgeSnapPreviewGeneration = 0
     private var customZonesShiftDown = false
     private var customZonePanels: [String: NSPanel] = [:]
-    private var customZoneTargets: [WindowCustomZoneTarget] = []
     private var highlightedCustomZone: WindowCustomZoneTarget?
     private var customZoneDisplayObserver: NSObjectProtocol?
     private var assistiveModeSuspensions: [CGWindowID: EnhancedUserInterfaceSuspension] = [:]
@@ -134,7 +133,7 @@ final class WindowLayoutService: ObservableObject {
         let gestureEnabled = available
             && UserDefaults.standard.bool(forKey: DefaultsKey.windowGestureEnabled)
             && trusted
-        let edgeSnapEnabled = (edgeSnapCanTrack || customZonesEnabled) && trusted
+        let edgeSnapEnabled = edgeSnapCanTrack && trusted
         // The pointer shortcut needs no Accessibility, so it counts on its own.
         let pointerEnabled = available
             && UserDefaults.standard.bool(forKey: DefaultsKey.pointerDisplayEnabled)
@@ -1626,7 +1625,9 @@ final class WindowLayoutService: ObservableObject {
         case .leftMouseDragged:
             let originalLocation = event.location
             input = .dragged(location: originalLocation, time: Self.seconds(of: event))
-            if let drag = edgeSnapDrag,
+            if ordinaryEdgeSnapEnabled,
+               !(customZonesEnabled && event.flags.contains(.maskShift)),
+               let drag = edgeSnapDrag,
                drag.isMoving,
                drag.protectsSystemTopEdge {
                 event.location = WindowEdgeSnapSupport.locationAvoidingSystemTopDrag(
@@ -1661,6 +1662,7 @@ final class WindowLayoutService: ObservableObject {
         switch input {
         case .down(let location, let flags):
             cancelEdgeSnapTracking()
+            setCustomZoneShiftDown(flags.contains(.maskShift))
             edgeSnapSequenceSuppressed = false
             // A move or resize chord uses the gesture's target. A move will
             // report it here once the pointer crosses the drag threshold.
@@ -1736,7 +1738,9 @@ final class WindowLayoutService: ObservableObject {
             let pressCandidate = edgeSnapPressCandidate
             let followsMoveGesture = edgeSnapFollowsMoveGesture
             let velocity = edgeSnapTrail.velocity(at: time)
-            let customTarget = customZonesShiftDown ? customZoneTarget(atQuartzPoint: location) : nil
+            let customDrop = customZonesShiftDown
+            // Release hit testing must work even before the lookup or movement confirmation.
+            let customTarget = customDrop ? customZoneTarget(atQuartzPoint: location) : nil
             // Looking the window up here waits on its app from the run loop
             // that serves the taps. It happens only over a snap zone or for
             // an opt-in restore with a saved size, after the window server
@@ -1749,9 +1753,9 @@ final class WindowLayoutService: ObservableObject {
                 WindowGestureSupport.exceedsDragSlop(from: $0, to: location)
             } ?? false
             let releasedOverZone = releasedAfterDrag
-                && (customTarget != nil || (!customZonesShiftDown
+                && (customTarget != nil || (!customDrop
                     && edgeSnapTarget(atQuartzPoint: location, velocity: velocity) != nil))
-            let mayRestore = releasedAfterDrag && !followsMoveGesture
+            let mayRestore = ordinaryEdgeSnapEnabled && releasedAfterDrag && !followsMoveGesture
                 && UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapRestoreOnDrag)
                 && pressCandidate.map { candidate in
                     restoreFrames.keys.contains {
@@ -1795,7 +1799,7 @@ final class WindowLayoutService: ObservableObject {
                     else { return }
                     if let customTarget {
                         self.applyCustomZone(delayed, target: customTarget)
-                    } else {
+                    } else if !customDrop {
                         self.applyDelayedEdgeSnapIfMoved(delayed, releaseLocation: location, velocity: velocity)
                     }
                 }
@@ -1814,7 +1818,7 @@ final class WindowLayoutService: ObservableObject {
                                                              pointerStart: completed.pointerStart,
                                                              pointerNow: location) == .moving else { return }
                         self.applyCustomZone(completed, target: customTarget)
-                    } else {
+                    } else if !customDrop {
                         self.applyDelayedEdgeSnapIfMoved(completed, releaseLocation: location, velocity: velocity)
                     }
                 }
@@ -2067,7 +2071,7 @@ final class WindowLayoutService: ObservableObject {
     /// pointer kept at the same relative spot on its title bar. Only a drag
     /// by the title bar is handled; a modifier move places the window itself.
     private func restoreSnappedWindowIfNeeded(_ drag: inout WindowEdgeSnapDrag, pointer: CGPoint) {
-        guard !edgeSnapFollowsMoveGesture,
+        guard ordinaryEdgeSnapEnabled, !edgeSnapFollowsMoveGesture,
               UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapRestoreOnDrag),
               let restore = restoreFrames[drag.key],
               !drag.restorePending
@@ -2090,7 +2094,8 @@ final class WindowLayoutService: ObservableObject {
 
     private func canRestoreSnappedWindow(_ drag: WindowEdgeSnapDrag) -> Bool {
         UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapRestoreOnDrag)
-            && edgeSnapCanTrack
+            && ordinaryEdgeSnapEnabled
+            && AXIsProcessTrusted()
             && restoreFrames[drag.key] != nil
             && lastActions[drag.key] != .fullScreen
             && edgeSnapWindowIsEligible(drag)
@@ -2130,6 +2135,7 @@ final class WindowLayoutService: ObservableObject {
 
     /// `velocity` is in Quartz points per second, like the point.
     private func edgeSnapTarget(atQuartzPoint point: CGPoint, velocity: CGVector) -> WindowEdgeSnapTarget? {
+        guard ordinaryEdgeSnapEnabled else { return nil }
         let appKitPoint = CGPoint(x: point.x, y: menuBarScreenTopY - point.y)
         let screens = NSScreen.screens.map {
             WindowEdgeSnapScreen(frame: $0.frame, visibleFrame: $0.windowLayoutVisibleFrame)
@@ -2200,7 +2206,7 @@ final class WindowLayoutService: ObservableObject {
         guard customZonesShiftDown != allowed else { return }
         customZonesShiftDown = allowed
         syncCustomZoneOverlaysForDrag()
-        if allowed, let location = edgeSnapLastPointer {
+        if allowed, edgeSnapDrag?.isMoving == true, let location = edgeSnapLastPointer {
             setCustomZoneHighlight(customZoneTarget(atQuartzPoint: location))
         }
     }
@@ -2216,7 +2222,6 @@ final class WindowLayoutService: ObservableObject {
     func refreshCustomZoneOverlays() {
         customZonePanels.values.forEach { $0.orderOut(nil) }
         customZonePanels.removeAll()
-        customZoneTargets.removeAll()
         guard customZonesShiftDown, edgeSnapDrag?.isMoving == true,
               customZonesEnabled, pointerTapDemand.contains(.edgeSnap) else { return }
         let layouts = WindowCustomZoneLayouts(
@@ -2226,12 +2231,6 @@ final class WindowLayoutService: ObservableObject {
             let ratio = screen.visibleFrame.width / max(screen.visibleFrame.height, 1)
             let zones = layouts.zones(for: id, aspectRatio: ratio)
             guard !zones.isEmpty else { continue }
-            customZoneTargets += zones.enumerated().map { index, zone in
-                WindowCustomZoneTarget(displayID: id, index: index,
-                                       frame: zone.frame(in: screen.visibleFrame),
-                                       triggerFrame: zone.triggerFrame(in: screen.visibleFrame),
-                                       visibleFrame: screen.visibleFrame)
-            }
             let panel = OverlayPanel(contentRect: screen.visibleFrame,
                                      styleMask: [.borderless, .nonactivatingPanel],
                                      backing: .buffered, defer: false)
@@ -2256,7 +2255,12 @@ final class WindowLayoutService: ObservableObject {
 
     private func customZoneTarget(atQuartzPoint point: CGPoint) -> WindowCustomZoneTarget? {
         let appKitPoint = CGPoint(x: point.x, y: menuBarScreenTopY - point.y)
-        return customZoneTargets.first { $0.triggerFrame.contains(appKitPoint) }
+        let screens = NSScreen.screens.map {
+            WindowCustomZoneScreen(id: WindowCustomZoneLayouts.id(for: $0), visibleFrame: $0.visibleFrame)
+        }
+        let layouts = WindowCustomZoneLayouts(
+            storageValue: UserDefaults.standard.string(forKey: DefaultsKey.windowCustomZoneLayouts))
+        return WindowCustomZoneLayouts.target(at: appKitPoint, screens: screens, layouts: layouts)
     }
 
     private func setCustomZoneHighlight(_ target: WindowCustomZoneTarget?) {
@@ -2345,13 +2349,15 @@ final class WindowLayoutService: ObservableObject {
     }
 
     /// Whether a new native drag or modifier move may be tracked toward an edge.
-    private var edgeSnapCanTrack: Bool {
+    private var ordinaryEdgeSnapEnabled: Bool {
         AppFeature.windowLayout.isAvailable
-            && ((UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapEnabled)
-                  && !enabledEdgeSnapZones.isEmpty
-                  && !WindowEdgeSnapSupport.isSystemTilingEnabled)
-                || customZonesEnabled)
-            && AXIsProcessTrusted()
+            && UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapEnabled)
+            && !enabledEdgeSnapZones.isEmpty
+            && !WindowEdgeSnapSupport.isSystemTilingEnabled
+    }
+
+    private var edgeSnapCanTrack: Bool {
+        (ordinaryEdgeSnapEnabled || customZonesEnabled) && AXIsProcessTrusted()
     }
 
     private var enabledEdgeSnapZones: Set<WindowEdgeSnapZone> {
