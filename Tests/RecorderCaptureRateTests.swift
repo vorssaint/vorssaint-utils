@@ -57,11 +57,11 @@ enum RecorderCaptureRateTests {
 
     // MARK: - Takes
 
-    private enum FixtureFailure: Error { case writerFailed, dropped, readFailed }
-    private static let width = 320
-    private static let height = 180
+    enum FixtureFailure: Error { case writerFailed, dropped, readFailed }
+    static let width = 320
+    static let height = 180
 
-    private static func frame(index: Int, at time: CMTime) throws -> CMSampleBuffer {
+    static func frame(index: Int, at time: CMTime) throws -> CMSampleBuffer {
         var maybe: CVPixelBuffer?
         guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
                                   [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary,
@@ -188,7 +188,9 @@ enum RecorderCaptureRateTests {
                 guard failure == nil else { continue }
 
                 // Drawn frames fill every slot of the rate. A recording with
-                // nothing drawn on it is saved with the frames it holds alone.
+                // nothing drawn on it is saved with the frames it holds, and
+                // with its last one again in the slots that close a file
+                // which rested to its end.
                 let times = try await RecorderExportEncoderTests.storedTimes(output).sorted()
                 let spacing = 1.0 / Double(scenario.rate)
                 let gaps = zip(times, times.dropFirst()).map { $1 - $0 }
@@ -198,7 +200,9 @@ enum RecorderCaptureRateTests {
                                  "the \(name) \(label) is saved at \(scenario.rate) frames a second: "
                                      + "\(times.count) frames for \(expected)")
                 } else {
-                    let held = scenario.slots.count
+                    let slots = Int64((scenario.seconds * Double(scenario.rate)).rounded())
+                    let held = scenario.slots.count + RecorderExporter.repeatedFrames(
+                        after: Int64(scenario.slots.last ?? 0), before: slots, of: slots).count
                     suite.expect((held...held + 1).contains(times.count) && gaps.allSatisfy { $0 > spacing - 0.002 },
                                  "the \(name) \(label) is saved with the frames it holds, none closer than "
                                      + "its rate allows: \(times.count) frames for \(held)")
