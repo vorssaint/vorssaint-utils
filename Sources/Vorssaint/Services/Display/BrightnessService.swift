@@ -1408,32 +1408,29 @@ final class BrightnessService: ObservableObject {
     private func installKeyTap() {
         guard !tapsAreSuspended(), keyTap == nil else { return }
         let systemDefined = CGEventType(rawValue: CleaningSystemKeyEvent.systemDefinedEventTypeRawValue)!
-        let callback: CGEventTapCallBack = { _, type, event, userInfo in
+        let callback: MainHandledTap.Callback = { _, type, event, userInfo in
             guard let userInfo else { return Unmanaged.passUnretained(event) }
             let service = Unmanaged<BrightnessService>.fromOpaque(userInfo).takeUnretainedValue()
             return service.handleKeyEvent(type: type, event: event)
         }
-        guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap,
-                                          place: .headInsertEventTap,
-                                          options: .defaultTap,
-                                          eventsOfInterest: CGEventMask(1 << systemDefined.rawValue),
-                                          callback: callback,
-                                          userInfo: Unmanaged.passUnretained(self).toOpaque())
+        guard let tap = MainHandledTap.create(tap: .cgSessionEventTap,
+                                              place: .headInsertEventTap,
+                                              options: .defaultTap,
+                                              eventsOfInterest: CGEventMask(1 << systemDefined.rawValue),
+                                              callback: callback,
+                                              userInfo: Unmanaged.passUnretained(self).toOpaque())
         else { return }
         keyTap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         keyTapSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
     }
 
     private func removeKeyTap() {
         guard let tap = keyTap else { return }
         CGEvent.tapEnable(tap: tap, enable: false)
-        if let keyTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), keyTapSource, .commonModes)
-        }
-        CFMachPortInvalidate(tap)
+        MainHandledTap.retire(tap, source: keyTapSource)
         keyTapSource = nil
         keyTap = nil
         keyOwnership = BrightnessSupport.BrightnessKeyOwnership()
