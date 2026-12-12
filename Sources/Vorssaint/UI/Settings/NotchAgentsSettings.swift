@@ -12,6 +12,7 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsClaudeProfile) private var claudeProfile = ""
     @AppStorage(DefaultsKey.notchAgentsCodex) private var codex = true
     @AppStorage(DefaultsKey.notchAgentsOpenCode) private var opencode = true
+    @AppStorage(DefaultsKey.notchAgentsOpenCodeOnlineLimits) private var opencodeOnlineLimits = false
     @AppStorage(DefaultsKey.notchAgentsCopilot) private var copilot = true
     @AppStorage(DefaultsKey.notchAgentsCursor) private var cursor = true
     @AppStorage(DefaultsKey.notchAgentsCardOrder) private var cardOrder = ""
@@ -50,6 +51,12 @@ struct NotchAgentsSettingsControls: View {
             providerRow(.claude, isOn: $claude)
             providerRow(.codex, isOn: $codex)
             providerRow(.opencode, isOn: $opencode)
+            if opencode {
+                SettingsRow(symbol: "network", title: text.onlineLimits, caption: text.onlineLimitsHint) {
+                    Toggle(text.onlineLimits, isOn: $opencodeOnlineLimits).labelsHidden().toggleStyle(.switch)
+                }
+                .padding(.leading, settingsRowTextInset)
+            }
             providerRow(.copilot, isOn: $copilot)
             providerRow(.cursor, isOn: $cursor)
             if claude { ClaudeAccountSettings() }
@@ -167,8 +174,8 @@ struct NotchAgentsSettingsControls: View {
         }
         // Cards and agents set the page's height, and the live reading the
         // closed island's width, which the island follows.
-        .onChange(of: [cardOrder, hiddenCards, String(claude), String(codex), String(opencode), String(copilot),
-                       String(cursor), String(liveActivity), readout, limitDisplay, limitFocus]) { _, _ in
+        .onChange(of: [cardOrder, hiddenCards, String(claude), String(codex), String(opencode), String(opencodeOnlineLimits),
+                       String(copilot), String(cursor), String(liveActivity), readout, limitDisplay, limitFocus]) { _, _ in
             NotchService.shared.syncWithPreferences()
         }
     }
