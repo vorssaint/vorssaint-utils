@@ -262,6 +262,9 @@ private struct ExtraBrightnessPanelToggle: View {
 /// A readable DDC display can also be moved to software control by hand in
 /// Settings. Some monitors answer reads but black out on brightness writes,
 /// and the only way to stop sending them is to leave DDC (issue #3621).
+/// The reverse holds for a write-only path: Settings also offers it extra
+/// dimming, which keeps its writes going and dims the picture only below the
+/// monitor's own minimum.
 struct SoftwareDimmingButton: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = BrightnessService.shared
@@ -293,6 +296,15 @@ struct SoftwareDimmingButton: View {
         return display.method == .ddc && display.readable
     }
 
+    /// Extra dimming for a write-only DDC path, beside the main button's
+    /// fallback to the picture route. Settings only, like the readable
+    /// monitor's choice, and only while no other choice is on.
+    private var extraDimmingOffered: Bool {
+        guard !compact, !chosen, display.isActive, !display.isBuiltIn,
+              display.canChooseDimming else { return false }
+        return display.method == .ddc && !display.readable
+    }
+
     var body: some View {
         if offered {
             choice(usesExtendedDimming ? strings.extendedDimming : strings.softwareDimming,
@@ -307,6 +319,11 @@ struct SoftwareDimmingButton: View {
         if pictureDimmingOffered {
             choice(strings.softwareDimming, chosen: false) {
                 service.setSoftwareDimmingPreferred(true, for: display.id)
+            }
+        }
+        if extraDimmingOffered {
+            choice(strings.extendedDimming, chosen: false) {
+                service.setExtendedDimmingPreferred(true, for: display.id)
             }
         }
     }

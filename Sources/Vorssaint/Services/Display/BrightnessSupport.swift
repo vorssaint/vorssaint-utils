@@ -1180,6 +1180,22 @@ enum BrightnessSupport {
         return min(max(remembered, 0), extendedDimmingRange)
     }
 
+    /// The slider level for a write-only DDC monitor, which never reports its
+    /// own. The level this app last applied is the truth, in the scale of the
+    /// route it was applied on: when Extra dimming turns on or off it moves
+    /// between the plain and the extended scale with the monitor's hardware
+    /// brightness kept where it is, and the picture undimmed. With nothing
+    /// remembered the slider starts halfway up the hardware range, as the
+    /// plain route always has, so a guess never darkens the picture.
+    static func writeOnlyLevel(remembered: Double?, wasExtended: Bool, extended: Bool) -> Double {
+        if extended, wasExtended, let remembered { return min(max(remembered, 0), 1) }
+        let hardware = remembered.map {
+            wasExtended ? extendedDimmingComponents(for: $0).hardware : min(max($0, 0), 1)
+        } ?? 0.5
+        guard extended else { return hardware }
+        return extendedDimmingLevel(hardware: hardware, remembered: nil, pictureDimmed: false)
+    }
+
     // MARK: - Display to service matching
 
     /// What CoreGraphics knows about a display, for scoring against an
