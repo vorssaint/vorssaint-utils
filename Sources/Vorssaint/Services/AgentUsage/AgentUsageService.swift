@@ -103,6 +103,7 @@ final class AgentUsageService: ObservableObject {
     private var claudeOrganization: String?
     private var claudeIdentity: ClaudeAccountProfile.Identity?
     private var readerClaudeProfile = ClaudeAccountProfile()
+    private var countedClaudeProfiles: [ClaudeAccountProfile] = []
     private var claudeProfileModified: Date?
     private var claudeAppModified: Date?
     private var claudeAppSamples: [AgentClaudeAppUsage.Sample] = []
@@ -126,15 +127,18 @@ final class AgentUsageService: ObservableObject {
         guard NotchAgentSupport.isEnabled() else { stop(); return }
         let wanted = NotchAgentSupport.providers()
         let profile = ClaudeAccountProfile.selected()
+        // Turning a Claude Code profile off or on changes which logs count.
+        let counted = ClaudeAccountProfile.counted(home: home, selected: profile)
         let showingPage = pageVisible
         // An agent turned off is no longer read at all, and one turned on is
         // read from its start: both take a fresh reading, which would not
         // resume progress saved for the old set, so it goes at once. Codex
         // accounts keep their checks: they read no log.
-        if running, wanted != providers || profile != claudeProfile {
+        if running, wanted != providers || profile != claudeProfile || counted != countedClaudeProfiles {
             stop(keepingProgress: false, pausingAccounts: false)
         }
         if claudeProfile != profile { claudeProfile = profile }
+        countedClaudeProfiles = counted
         pageVisible = showingPage
         if !running {
             running = true

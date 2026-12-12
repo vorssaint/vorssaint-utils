@@ -52,7 +52,10 @@ struct NotchAgentsSettingsControls: View {
             providerRow(.opencode, isOn: $opencode)
             providerRow(.copilot, isOn: $copilot)
             providerRow(.cursor, isOn: $cursor)
-            if claude { ClaudeAccountSettings() }
+            if claude {
+                ClaudeAccountSettings()
+                ClaudeProfileCardsSettings()
+            }
             if codex { CodexAccountsSettings() }
 
             Divider()

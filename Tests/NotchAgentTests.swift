@@ -40,6 +40,7 @@ enum NotchAgentTests {
         AgentClaudeServerTests.run(suite)
         ClaudeAccountProfileTests.run(suite)
         CodexAccountLimitsTests.run(suite)
+        ClaudeAccountLimitsTests.run(suite)
         preferences(suite)
         limitUse(suite)
         agentDefaults(suite)
