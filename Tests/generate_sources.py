@@ -346,6 +346,16 @@ def main():
                     for prefix in ["    private var resultsState:", "    private var resultsGroups:",
                                    "    private func section("])
           + "}\n")
+    write("CleanerRowPaging.swift", "import AppKit\nimport SwiftUI\nextension CleanerRowPagingTests.Rows {\n"
+          + declaration(cleaner_view, "    private enum DisplayGroup:").replace("private enum", "enum", 1)
+          + "".join(declaration(cleaner_view, "    private func " + name).replace("    private func", "    func", 1)
+                    for name in ["items(for group:", "groupRow(", "showMoreRows(", "expansionBinding(",
+                                 "itemRow(", "includeBinding(", "groupBinding("])
+          + "}\nextension CleanerRowPagingTests.Cleaner {\n"
+          + "".join(declaration("Sources/Vorssaint/Services/Cleaner/JunkCleaner.swift", prefix)
+                    for prefix in ["    func setInclude(_ include: Bool, for id:",
+                                   "    func setInclude(_ include: Bool, forItems"])
+          + "}\n")
     write("NotchActivityPicker.swift", "import SwiftUI\n"
           + declaration("Sources/Vorssaint/UI/Notch/NotchView.swift", "struct NotchShape: Shape {")
           + declaration("Sources/Vorssaint/UI/Notch/NotchView.swift", "struct NotchActivityPicker: View {"))
