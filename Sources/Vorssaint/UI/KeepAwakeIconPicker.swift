@@ -20,6 +20,18 @@ struct KeepAwakeIconPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 7 : 10) {
+            HStack(spacing: 10) {
+                selectedPreview
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title(selectedIcon))
+                        .font(.system(size: compact ? 10.5 : 12, weight: .semibold))
+                    Text(selectedTint.title(l10n.s))
+                        .font(.system(size: compact ? 9.5 : 10.5))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+
             choiceHeader(l10n.s.keepAwakeActiveIconLabel,
                          value: title(selectedIcon))
 
@@ -44,6 +56,24 @@ struct KeepAwakeIconPicker: View {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(Color.secondary.opacity(0.055))
             }
+        }
+    }
+
+    @ViewBuilder
+    private var selectedPreview: some View {
+        if let image = BlackHoleGlyph.activeImage(style: selectedIcon, tint: selectedTint) {
+            Image(nsImage: image)
+                .renderingMode(selectedTint == .none ? .template : .original)
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(.primary)
+                .frame(width: compact ? 34 : 42, height: compact ? 25 : 30)
+                .padding(5)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.secondary.opacity(0.08))
+                )
+                .accessibilityLabel("\(title(selectedIcon)), \(selectedTint.title(l10n.s))")
         }
     }
 
@@ -113,7 +143,7 @@ struct KeepAwakeIconPicker: View {
             tintValue = tint.rawValue
         } label: {
             ZStack {
-                if let color = tintColor(tint) {
+                if let color = tint.color {
                     Circle()
                         .fill(color)
                         .frame(width: compact ? 12 : 14, height: compact ? 12 : 14)
@@ -146,9 +176,11 @@ struct KeepAwakeIconPicker: View {
         .help(tint.title(l10n.s))
         .accessibilityLabel(tint.title(l10n.s))
     }
+}
 
-    private func tintColor(_ tint: KeepAwakeIconTint) -> Color? {
-        switch tint {
+extension KeepAwakeIconTint {
+    var color: Color? {
+        switch self {
         case .orange: return .orange
         case .green: return .green
         case .blue: return .blue
