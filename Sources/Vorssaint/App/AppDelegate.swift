@@ -1900,6 +1900,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         NSApp.terminate(nil)
     }
 
+    /// The app menu's Quit, which is what Cmd+Q triggers. With the setting on
+    /// it only closes the windows, so the menu bar icon and every background
+    /// feature keep running. The menu bar menu and the panel still quit.
+    @objc private func commandQuitApp() {
+        guard UserDefaults.standard.bool(forKey: DefaultsKey.keepRunningOnCommandQ) else {
+            NSApp.terminate(nil)
+            return
+        }
+        for window in NSApp.windows where window.isVisible && window.styleMask.contains(.titled) {
+            window.performClose(nil)
+        }
+    }
+
     @objc private func showAbout() {
         NSApp.activate(ignoringOtherApps: true)
         let credits = NSAttributedString(
@@ -1950,8 +1963,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         appMenu.addItem(NSMenuItem(title: strings.menuShowAll,
                                    action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: ""))
         appMenu.addItem(.separator())
-        appMenu.addItem(NSMenuItem(title: strings.menuQuit,
-                                   action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        let commandQuit = NSMenuItem(title: strings.menuQuit,
+                                     action: #selector(commandQuitApp), keyEquivalent: "q")
+        commandQuit.target = self
+        appMenu.addItem(commandQuit)
 
         // Edit menu, so text fields in Settings respond to the editing shortcuts.
         let editMenuItem = NSMenuItem()
