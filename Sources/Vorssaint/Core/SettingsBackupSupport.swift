@@ -259,7 +259,8 @@ enum SettingsBackupSupport {
     static func portableSettings(_ settings: [String: Any]) -> [String: Any] {
         let media = portableMediaSettings(portableNotchDisplay(settings))
         let exceptions = portableWindowLayoutIgnoredApps(portableMouseExceptions(media))
-        return exportedAppVolumes(portableThumbnailPauseLists(exceptions))
+        let touchpad = portableTouchpadControlSettings(exceptions)
+        return exportedAppVolumes(portableThumbnailPauseLists(touchpad))
     }
 
     /// Validates an incoming file and returns only the keys this build knows
@@ -272,8 +273,9 @@ enum SettingsBackupSupport {
         else { return nil }
         let allowed = exportKeys()
         let filtered = settings.filter { allowed.contains($0.key) && valueLooksRight($0.key, $0.value) }
-        return portableNotchDisplay(portableThumbnailPauseLists(portableWindowLayoutIgnoredApps(
-            portableMouseExceptions(portableMediaSettings(filtered)))))
+        return portableTouchpadControlSettings(
+            portableNotchDisplay(portableThumbnailPauseLists(portableWindowLayoutIgnoredApps(
+                portableMouseExceptions(portableMediaSettings(filtered))))))
     }
 
     /// 3.4.1 and earlier play a saved app volume as the gain itself. A backup
@@ -368,6 +370,19 @@ enum SettingsBackupSupport {
             case DefaultsKey.recorderEditorPresets:
                 guard let data = value as? Data else { return false }
                 return data.isEmpty || (try? JSONDecoder().decode([RecorderEditPreset].self, from: data)) != nil
+            case DefaultsKey.touchpadControlEnabled, DefaultsKey.touchpadControlShowHUD,
+                 DefaultsKey.touchpadControlRightReversed, DefaultsKey.touchpadControlLeftReversed,
+                 DefaultsKey.touchpadControlBottomReversed, DefaultsKey.touchpadControlTopReversed:
+                return isBoolean(value)
+            case DefaultsKey.touchpadControlFingerCount, DefaultsKey.touchpadControlEdgeWidth,
+                 DefaultsKey.touchpadControlSensitivity:
+                return isInteger(value)
+            case DefaultsKey.touchpadControlRightAction, DefaultsKey.touchpadControlLeftAction,
+                 DefaultsKey.touchpadControlBottomAction, DefaultsKey.touchpadControlTopAction:
+                return value is String
+            case DefaultsKey.touchpadControlCustomShortcuts, DefaultsKey.touchpadControlActionPayloads,
+                 DefaultsKey.touchpadControlEdgeZones:
+                return value is [String: String]
             case DefaultsKey.appVolumes:
                 guard let levels = value as? [String: Any] else { return false }
                 let validUnit = settings[DefaultsKey.appVolumesArePositions].map(isBoolean) ?? true
@@ -375,6 +390,7 @@ enum SettingsBackupSupport {
             default: return true
             }
         }
+        values = portableTouchpadControlSettings(values)
         if values[DefaultsKey.appVolumes] == nil {
             values.removeValue(forKey: DefaultsKey.appVolumesArePositions)
         }
@@ -462,6 +478,47 @@ enum SettingsBackupSupport {
     /// Driven from `MouseExceptionScope.allCases` rather than a list of keys
     /// spelled here, so a scope that renames its key, or two scopes that come
     /// to share one, are covered without this file being edited.
+    /// Drops machine-local `.launchApp` paths, unsafe URL schemes, invalid
+    /// shortcut tokens, and out-of-range geometry before exporting or importing.
+    private static func portableTouchpadControlSettings(_ source: [String: Any]) -> [String: Any] {
+        var settings = source
+        if let rawPayloads = settings[DefaultsKey.touchpadControlActionPayloads] as? [String: String] {
+            settings[DefaultsKey.touchpadControlActionPayloads] =
+                TouchpadControlConfig.sanitizedActionPayloads(rawPayloads, allowLaunchApps: false)
+        }
+        if let rawShortcuts = settings[DefaultsKey.touchpadControlCustomShortcuts] as? [String: String] {
+            settings[DefaultsKey.touchpadControlCustomShortcuts] =
+                TouchpadControlConfig.encodeCustomShortcuts(
+                    TouchpadControlConfig.decodeCustomShortcuts(rawShortcuts)
+                )
+        }
+        if let rawZones = settings[DefaultsKey.touchpadControlEdgeZones] as? [String: String] {
+            settings[DefaultsKey.touchpadControlEdgeZones] =
+                TouchpadControlConfig.encodeEdgeZones(
+                    TouchpadControlConfig.decodeEdgeZones(rawZones)
+                )
+        }
+        if let rawFingers = (settings[DefaultsKey.touchpadControlFingerCount] as? NSNumber)?.intValue {
+            settings[DefaultsKey.touchpadControlFingerCount] =
+                TouchpadControlConfig.sanitizedFingerCount(rawFingers)
+        }
+        if let rawWidth = (settings[DefaultsKey.touchpadControlEdgeWidth] as? NSNumber)?.intValue {
+            settings[DefaultsKey.touchpadControlEdgeWidth] =
+                TouchpadControlConfig.sanitizedEdgeWidthPercent(rawWidth)
+        }
+        if let rawSensitivity = (settings[DefaultsKey.touchpadControlSensitivity] as? NSNumber)?.intValue {
+            settings[DefaultsKey.touchpadControlSensitivity] =
+                TouchpadControlConfig.sanitizedSensitivity(rawSensitivity)
+        }
+        for edge in TouchpadEdge.allCases {
+            if let rawAction = settings[edge.actionKey] as? String,
+               TouchpadEdgeAction(rawValue: rawAction) == nil {
+                settings[edge.actionKey] = edge.defaultAction.rawValue
+            }
+        }
+        return settings
+    }
+
     private static func portableMouseExceptions(_ source: [String: Any]) -> [String: Any] {
         var settings = source
         for key in Set(MouseExceptionScope.allCases.map(\.defaultsKey)) {
