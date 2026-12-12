@@ -428,6 +428,14 @@ enum PointerInputFeatureTests {
                "Back uses the standard Command left bracket menu command")
         suite.expect(MouseNavigationSupport.commandCharacter(for: .forward) == "]",
                "Forward uses the standard Command right bracket menu command")
+        suite.expect(MouseNavigationSupport.isFilePanel(identifier: "open-panel")
+                        && MouseNavigationSupport.isFilePanel(identifier: "save-panel"),
+               "open and save dialogs take the side buttons as their own Back and Forward (#4635)")
+        suite.expect(!MouseNavigationSupport.isFilePanel(identifier: nil)
+                        && !MouseNavigationSupport.isFilePanel(identifier: "")
+                        && !MouseNavigationSupport.isFilePanel(identifier: "SafariWindow?IsSecure=false&UUID=1")
+                        && !MouseNavigationSupport.isFilePanel(identifier: "Open-Panel"),
+               "ordinary windows and look-alike identifiers keep the usual side button path")
         suite.expect(MouseNavigationSupport.sanitizedCommandCharacter("ö") == "ö",
                "a key equivalent the system moved the command to is taken as it is")
         suite.expect(MouseNavigationSupport.sanitizedCommandCharacter("[") == "[",
