@@ -5,6 +5,7 @@ import AppKit
 import CoreFoundation
 import Foundation
 import FinderSync
+import notify
 
 enum FinderNewFileTests {
     static func run(_ suite: TestSuite) {
@@ -12,6 +13,7 @@ enum FinderNewFileTests {
         checkIsolatedMainRunLoop(suite)
         checkQueuedCreation(suite)
         checkMenuDestination(suite)
+        checkVolumeWatcher(suite)
         checkAtomicPublication(suite)
         let extensionID = "com.vorssaint.utils.dev.finder-new-file"
         func ignored(_ output: String) -> Bool {
@@ -64,10 +66,8 @@ enum FinderNewFileTests {
                          "host and extension share the same Finder menu title: \(language)")
             suite.expect(!strings.title.isEmpty && !strings.description.isEmpty
                          && !strings.enable.isEmpty && !strings.page.isEmpty && !strings.text.isEmpty
-                         && !strings.cancel.isEmpty && !strings.manage.isEmpty && !strings.error.isEmpty
-                         && !strings.extensionName.isEmpty && !strings.extensionEnabled.isEmpty
-                         && !strings.extensionDisabled.isEmpty && !strings.extensionHelp.isEmpty
-                         && strings.extensionEnabled != strings.extensionDisabled
+                         && !strings.toolbarHint.isEmpty && !strings.restoreToolbar.isEmpty && !strings.restoreInstructions.isEmpty
+                         && !strings.cancel.isEmpty && !strings.error.isEmpty && !strings.extensionWarning.isEmpty
                          && !strings.customTitle.isEmpty && !strings.addItem.isEmpty
                          && !strings.menuName.isEmpty && !strings.fileName.isEmpty && !strings.suffixLabel.isEmpty
                          && !strings.templateLabel.isEmpty && !strings.emptyTemplate.isEmpty
@@ -238,6 +238,18 @@ enum FinderNewFileTests {
                 suite.expect(false, "creation URL encodes")
             }
             var replay = FinderNewFileReplayGuard()
+            let choosing = FinderNewFileRequest(choosingDirectoryFor: custom.id)
+            suite.expect(choosing.directory == nil && choosing.url.flatMap { FinderNewFileRequest.decode($0) } == choosing,
+                         "a toolbar request can explicitly ask the host to choose a folder")
+            let choosingData = try JSONEncoder().encode(choosing)
+            var fields = try JSONSerialization.jsonObject(with: choosingData) as! [String: Any]
+            fields["directory"] = directory.absoluteString
+            let ambiguous = try JSONDecoder().decode(FinderNewFileRequest.self, from: JSONSerialization.data(withJSONObject: fields))
+            suite.expect(!ambiguous.isValid(), "a toolbar request cannot both specify and ask for a folder")
+            fields.removeValue(forKey: "directory")
+            fields.removeValue(forKey: "chooseDirectory")
+            let missing = try JSONDecoder().decode(FinderNewFileRequest.self, from: JSONSerialization.data(withJSONObject: fields))
+            suite.expect(!missing.isValid(), "a missing destination never implicitly opens a folder picker")
             suite.expect(replay.accept(request), "fresh request accepted")
             suite.expect(!replay.accept(request), "duplicate request rejected")
             suite.expect(!replay.accept(FinderNewFileRequest(kind: .text, directory: directory,
@@ -270,6 +282,8 @@ enum FinderNewFileTests {
         }
         suite.expect(destination(.contextualMenuForItems) == nil && lookups == 0,
                      "a disabled menu never reads Finder's selection or file metadata")
+        suite.expect(destination(.toolbarItemMenu) == nil && lookups == 0,
+                     "a disabled toolbar skips the destination lookup")
         snapshot = FinderNewFileSnapshot(enabled: true, language: "en", entries: [])
         suite.expect(destination(.contextualMenuForSidebar) == nil && lookups == 0,
                      "a menu with no entries skips destination lookup")
@@ -279,6 +293,91 @@ enum FinderNewFileTests {
         suite.expect(destination(.contextualMenuForContainer) == target
                      && destination(.contextualMenuForItems) == selected.deletingLastPathComponent(),
                      "window backgrounds and selected files keep their own destinations")
+        func toolbar(_ target: URL?) -> URL? {
+            FinderNewFileExtension.destination(for: .toolbarItemMenu, snapshot: snapshot, target: { target }, selection: {
+                suite.expect(false, "the toolbar must not infer its folder from selected items")
+                return [selected]
+            })
+        }
+        let folder = FileManager.default.temporaryDirectory
+        suite.expect(toolbar(folder) == folder, "the toolbar can create directly in a known folder")
+        suite.expect(toolbar(nil) == nil && toolbar(URL(fileURLWithPath: CommandLine.arguments[0])) == nil,
+                     "missing and non-folder toolbar targets require an explicit choice")
+    }
+
+    private static func checkVolumeWatcher(_ suite: TestSuite) {
+        let root = URL(fileURLWithPath: "/", isDirectory: true)
+        let volumes = URL(fileURLWithPath: "/Volumes", isDirectory: true)
+        let share = URL(fileURLWithPath: "/Volumes/SharedDrive", isDirectory: true)
+        let renamed = URL(fileURLWithPath: "/Volumes/Team Share", isDirectory: true)
+        let disk = URL(fileURLWithPath: "/Volumes/External", isDirectory: true)
+        let center = NotificationCenter()
+        let kernelEvent = "com.vorssaint.tests.finder-volumes.\(UUID().uuidString)"
+        var mounted: [URL] = []
+        var applied: [Set<URL>] = []
+        func settle(_ expected: Int) {
+            let deadline = ProcessInfo.processInfo.systemUptime + 2
+            while applied.count < expected && ProcessInfo.processInfo.systemUptime < deadline {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+            }
+        }
+        func quiet() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2)) }
+
+        var watcher: FinderNewFileVolumeWatcher? = FinderNewFileVolumeWatcher(
+            workspace: center, kernelEvents: [kernelEvent],
+            mountedVolumes: { mounted }, apply: { applied.append($0) })
+        suite.expect(applied == [[root, volumes]],
+                     "the startup disk and /Volumes are observed before any volume is mounted")
+
+        // A share mounted after Finder started the extension is the reported case.
+        mounted = [root, share]
+        center.post(name: NSWorkspace.didMountNotification, object: nil)
+        settle(2)
+        suite.expect(applied.count == 2 && applied.last == [root, volumes, share],
+                     "a file share mounted later becomes an observed directory")
+
+        // The same mount is also reported by the kernel; Finder is told once.
+        notify_post(kernelEvent)
+        quiet()
+        suite.expect(applied.count == 2, "a repeated report of the same volumes does not update Finder again")
+
+        // NSWorkspace may stay silent for a network volume. The kernel event alone is enough.
+        mounted = [root, share, disk]
+        notify_post(kernelEvent)
+        settle(3)
+        suite.expect(applied.count == 3 && applied.last == [root, volumes, share, disk],
+                     "a kernel mount event alone adds the new volume")
+
+        mounted = [root, renamed, disk]
+        center.post(name: NSWorkspace.didRenameVolumeNotification, object: nil)
+        settle(4)
+        suite.expect(applied.count == 4 && applied.last == [root, volumes, renamed, disk],
+                     "a renamed volume is observed at its new mount point")
+
+        mounted = [root, disk]
+        center.post(name: NSWorkspace.didUnmountNotification, object: nil)
+        settle(5)
+        suite.expect(applied.count == 5 && applied.last == [root, volumes, disk],
+                     "an ejected volume is no longer observed")
+
+        watcher = nil
+        mounted = [root]
+        center.post(name: NSWorkspace.didUnmountNotification, object: nil)
+        notify_post(kernelEvent)
+        quiet()
+        suite.expect(watcher == nil && applied.count == 5, "a released watcher stops updating Finder")
+
+        suite.expect(FinderNewFileVolumeWatcher.kernelEvents == ["com.apple.system.kernel.mount",
+                        "com.apple.system.kernel.unmount", "com.apple.system.kernel.mountupdate"],
+                     "the kernel reports mounts, unmounts and mount point renames")
+
+        // The real mount table: the startup disk is visible and the hidden
+        // system volumes (always mounted with nobrowse) are skipped.
+        let visible = FinderNewFileVolumeWatcher.visibleMountPoints()
+        suite.expect(visible.contains(root) && visible.allSatisfy { $0.isFileURL && $0.hasDirectoryPath },
+                     "the kernel mount table lists the startup disk as a folder URL")
+        suite.expect(!visible.contains { $0.path == "/dev" || $0.path.hasPrefix("/System/Volumes/") },
+                     "hidden system volumes are not observed")
     }
 
     private static func checkQueuedCreation(_ suite: TestSuite) {
@@ -296,12 +395,12 @@ enum FinderNewFileTests {
         let releaseFirst = DispatchSemaphore(value: 0)
         let finished = DispatchSemaphore(value: 0)
         io.enqueue { _ = releaseFirst.wait(timeout: .now() + 5) }
-        io.enqueueCreation(in: second.directory, ticket: ticket, isConfigured: { true }) { destination in
+        io.enqueueCreation(in: directory, ticket: ticket, isConfigured: { true }) { destination in
             suite.expect(destination == directory && !Thread.isMainThread,
                          "an admitted request keeps its destination after waiting for an earlier write")
             finished.signal()
         }
-        io.enqueueCreation(in: second.directory, ticket: ticket, isConfigured: { false }) { _ in
+        io.enqueueCreation(in: directory, ticket: ticket, isConfigured: { false }) { _ in
             suite.expect(false, "an action disabled while queued must not run")
         }
         releaseFirst.signal()

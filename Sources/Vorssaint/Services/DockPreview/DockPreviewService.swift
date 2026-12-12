@@ -1021,7 +1021,7 @@ final class DockPreviewService: ObservableObject {
     // has already changed auto-hide, overwriting the user's new choice.
     private func startDockHoldInputTap() -> Bool {
         guard dockHoldInputTap == nil else { return true }
-        guard let tap = CGEvent.tapCreate(
+        guard let tap = MainHandledTap.create(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
@@ -1037,7 +1037,7 @@ final class DockPreviewService: ObservableObject {
         dockHoldInputTap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         dockHoldInputSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
         return true
     }
@@ -1056,11 +1056,8 @@ final class DockPreviewService: ObservableObject {
     private func stopDockHoldInputTap() {
         if let tap = dockHoldInputTap {
             CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
         }
-        if let source = dockHoldInputSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-        }
+        MainHandledTap.retire(dockHoldInputTap, source: dockHoldInputSource)
         dockHoldInputTap = nil
         dockHoldInputSource = nil
     }

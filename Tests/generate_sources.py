@@ -333,7 +333,10 @@ def main():
     feature_hub = "Sources/Vorssaint/UI/Settings/FeatureHubSettings.swift"
     write("FeatureHubLayout.swift", "import AppKit\nimport SwiftUI\nextension FeatureHubLayoutTests.Page {\n"
           + "".join(declaration(feature_hub, prefix).replace("    private var", "    var", 1)
-                    for prefix in ["    private var content:", "    private var restartCard:"])
+                    for prefix in ["    private var content:", "    private var restartCard:",
+                                   "    private var isSearching:", "    private var featureSearchField:"])
+          + declaration(feature_hub, "    private var searchResults:").replace("private var", "@ViewBuilder var", 1)
+          + declaration(feature_hub, "    private func groupTitle(").replace("private func", "func", 1)
           + "}\nextension FeatureHubLayoutTests {\n"
           + declaration("Sources/Vorssaint/UI/Settings/SettingsCard.swift", "struct SettingsCard<")
           + "}\n"
@@ -342,6 +345,19 @@ def main():
           + "".join(declaration(cleaner_view, prefix).replace("    private ", "    @ViewBuilder\n    ", 1)
                     for prefix in ["    private var resultsState:", "    private var resultsGroups:",
                                    "    private func section("])
+          + "}\n")
+    # The three state checkbox is only tested through its sources, so the row must draw them.
+    if declaration(cleaner_view, "    private func groupRow(").count('Toggle("", sources: groupMarks(group), isOn: \\.self)') != 1:
+        raise ValueError("Expected the Cleaner group row to draw its checkbox from groupMarks")
+    write("CleanerRowPaging.swift", "import AppKit\nimport SwiftUI\nextension CleanerRowPagingTests.Rows {\n"
+          + declaration(cleaner_view, "    private enum DisplayGroup:").replace("private enum", "enum", 1)
+          + "".join(declaration(cleaner_view, "    private func " + name).replace("    private func", "    func", 1)
+                    for name in ["items(for group:", "groupRow(", "showMoreRows(", "expansionBinding(",
+                                 "itemRow(", "includeBinding(", "groupBinding(", "groupMarks("])
+          + "}\nextension CleanerRowPagingTests.Cleaner {\n"
+          + "".join(declaration("Sources/Vorssaint/Services/Cleaner/JunkCleaner.swift", prefix)
+                    for prefix in ["    func setInclude(_ include: Bool, for id:",
+                                   "    func setInclude(_ include: Bool, forItems"])
           + "}\n")
     write("NotchActivityPicker.swift", "import SwiftUI\n"
           + declaration("Sources/Vorssaint/UI/Notch/NotchView.swift", "struct NotchShape: Shape {")
@@ -553,7 +569,8 @@ def main():
                                    "    private static func actionElement(",
                                    "    private static func resolveRemoteElement(",
                                    "    static func elementsOnHiddenSpace(",
-                                   "    static func prepareForRequest(", "    private static func isWindow("])
+                                   "    static func prepareForRequest(", "    private static func isWindow(",
+                                   "    private static func isMinimized("])
           + "}\n")
     write("SwitcherActivationBodies.swift", "import AppKit\nimport ApplicationServices\n"
           + declaration(activator, "final class SwitcherActivationWriteGuard {")
@@ -995,7 +1012,8 @@ def main():
               "    private static func pollPasteboard(", "    private static func writeToPasteboard("])
           + "}\n")
     write("CommandBarFeatureNames.swift", "import Foundation\nextension AppFeature {\n"
-          + declaration("Sources/Vorssaint/UI/Settings/FeatureHubSettings.swift", "    func hubTitle(")
+          + declaration(feature_hub, "    func hubTitle(")
+          + declaration(feature_hub, "    func hubDescription(")
           + "}\n")
     write("CommandBarCatalogBuild.swift", "import Foundation\n"
           + "extension CommandBarFeatureTests.CatalogBuildHost {\n"
@@ -1233,9 +1251,10 @@ def main():
                     for prefix in ["    private struct SpacesGesturePress {", "    func setCapturing(",
                                    "    private func handle(proxy:", "    private func armSpacesGesture(",
                                    "    private func advanceSpacesGesture("])
-          + spaces_replay.replace("down.tapPostEvent(proxy)", "recordReplay(down)")
+          + spaces_replay.replace("if MainHandledTap.post(down, through: proxy) { return }",
+                                  "if postThroughProxy(down) { return }")
+                         .replace("pressedButtons: NSEvent.pressedMouseButtons", "pressedButtons: pressedButtons")
                          .replace("down.post(tap: .cgSessionEventTap)", "recordReplay(down)")
-                         .replace("if let proxy {", "if proxy != nil {")
           + "}\n")
     smooth = "Sources/Vorssaint/Services/SmoothScrollService.swift"
     selection = "Sources/Vorssaint/Services/QuickTools/ScreenshotSelectionController.swift"
@@ -1516,7 +1535,7 @@ def main():
           + "".join(declaration("Sources/Vorssaint/Services/ShortcutRecordingTap.swift", prefix)
                     .replace("private static func", "static func", 1)
                     for prefix in ["    static func begin(", "    static func resetSuperKey()", "    private static func handle("])
-            .replace("CGEvent.tapCreate(", "Tap.create(")
+            .replace("MainHandledTap.create(", "Tap.create(")
           + "}\n}\n")
 
     # The recording tap's drain, verbatim, against a stub state: no tap, no
@@ -1865,6 +1884,10 @@ def main():
           + "".join(declaration(canvas, prefix).replace("    private ", "    ", 1) for prefix in [
               "    private func syncMissionControlMonitoring()", "    private var missionControlCheckInterval:",
               "    private func updateMissionControlTimer()", "    private func refreshMissionControlState("])
+          + "}\nfinal class DropHost: DropState {\n"
+          + "".join(declaration(canvas, prefix).replace("    private ", "    ", 1) for prefix in [
+              "    private func refreshMissionControlState(", "    private var holdsFileDrop:",
+              "    private func fileDropDidEnd()", "    private func sampleMissionControl()"])
           + "}\n}\n")
     # Exercise the capsule's production music branch with the hover fixture.
     # Other activity services are unrelated to this sizing contract.
@@ -1907,6 +1930,9 @@ def main():
               "    private func endMusicStripSong(", "    private func musicStripHolds(",
               "    func musicStripStandIn("])
           .replace("NotchSupport.routes(notice.event)", "routesNotices")
+          .replace("NotchSupport.routesShelf()", "routesShelf")
+          .replace("NotchSupport.revealsShelfDrag()", "revealsShelfDrag")
+          .replace("NotchMascotSupport.isEnabled()", "false")
           .replace("NotchSupport.hiddenShowsActivity()", "hiddenShowsActivity")
           .replace("NotchSupport.closeDelay()", "NotchSupport.sanitizedCloseDelay(UserDefaults.standard.closeDelay)")
           + capsule_music
@@ -2036,7 +2062,21 @@ def main():
           + "func resignPanelKey() { panel?.resignKey() }\n"
           + "func hover(_ entered: Bool) {\nlet wasInside = inside\n"
           + "inside = windowHost?.containsHover(NSEvent.mouseLocation) == true\n"
-          + "hoverState.update(pointerInside: inside)\nupdateCaptureControlsHover(wasInside: wasInside)\n}\n"
+          + "hoverState.update(pointerInside: inside)\nupdateCaptureControlsHover(wasInside: wasInside)\n"
+          + "hovers.append(entered)\n"
+          + "guard captureControls == nil, compactActivity == nil else { return }\n"
+          + "if inside { startStatusItemOverlapMonitoring() }"
+          + " else if !statusItemOverlap { stopStatusItemOverlapMonitoring() }\n}\n"
+          # The status windows and their timer are an AppKit boundary: arriving samples once.
+          + "func startStatusItemOverlapMonitoring() {\ndefer { syncStatusItemPointerMonitoring() }\n"
+          + "guard let frame = restingMenuSpaceFrame, checkedStatusItemFrame != frame else { return }\n"
+          + "checkedStatusItemFrame = frame\nupdateStatusItemOverlap()\n}\n"
+          + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
+              "    private func stopStatusItemOverlapMonitoring()", "    private func statusItemsCovering(",
+              "    private func updateStatusItemOverlap()", "    private func syncStatusItemPointerMonitoring()",
+              "    private func removeStatusItemPointerMonitors()", "    private func statusItemPointerMoved()",
+              "    private func setStatusItemOverlap(", "    private func resetStatusItemOverlap()",
+              "    private func clearStatusItemOverlap()"])
           + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
               "    func collapseCaptureControls()", "    func expandCaptureControls()",
               "    private func setCaptureSelectionInProgress(", "    func scheduleCaptureControlsCollapse(",
@@ -2201,7 +2241,11 @@ def main():
           + declaration(notch, "    func updateFileDrop(")
           + declaration(notch, "    func endFileDrop(")
           + declaration(notch, "    func accept(_ pasteboard:")
-          + "}\nfinal class Canvas {\nvar acceptingDrag = false\n"
+          + "}\nfinal class Canvas {\n"
+          + declaration(canvas, "    private var acceptingDrag").replace("    private var", "    var", 1)
+          + declaration(canvas, "    var holdsFileDrop:")
+          + "var fileDropEnded: (() -> Void)?\n"
+          + "var pressedMouseButtons: () -> Int = { 0 }\n"
           + "var dropActions: NotchFileDropActions?\n"
           + "var visibleRect = CGRect(x: 0, y: 0, width: 440, height: 400)\n"
           + "func convert(_ point: CGPoint, from: Int?) -> CGPoint { point }\n"
@@ -2210,6 +2254,7 @@ def main():
           + declaration(canvas, "    func finishDrop(")
           + declaration(canvas, "    override func draggingUpdated(").replace("override func", "func", 1)
           + declaration(canvas, "    override func draggingExited(").replace("override func", "func", 1)
+          + declaration(canvas, "    override func draggingEnded(").replace("override func", "func", 1)
           + declaration(canvas, "    override func performDragOperation(").replace("override func", "func", 1)
           + "}\n}\n")
     write("ShortcutsExpansion.swift", "import SwiftUI\n\nextension FeatureCatalogTests {\n"
@@ -2404,6 +2449,8 @@ def main():
               .replace("CGEvent.tapEnable(", "Tap.enable(")
               .replace("CFMachPortIsValid(", "Tap.isValid(")
               .replace("self.syncWithPreferences()", "self.recordTapRecoveryPreferenceSync()")
+          + declaration(switcher_service, "    private func verdictFromMain(").replace("private func", "func", 1)
+              .replace("MainThreadGate.mainQueue.run", "DispatchQueue.main.run")
           + declaration(switcher_service, "    private var isTapLive:").replace("private var", "var", 1)
               .replace("CFMachPortIsValid(", "Tap.isValid(").replace("CGEvent.tapIsEnabled(", "Tap.isEnabled(")
           + declaration(switcher_service, "    private func removeTap(").replace("private func", "func", 1)
@@ -3029,6 +3076,7 @@ def main():
           + "var hasSystemAssertion = false\nvar hasDisplayAssertion = false\n"
           + "var systemAssertion = IOPMAssertionID(0)\nvar displayAssertion = IOPMAssertionID(0)\n"
           + "let powerAssertions = PowerAssertions()\nvar automationSuppressedUntilConditionsClear = false\n"
+          + "var sessionSawPower = false\n"
           + "var powerDisconnectGrace = KeepAwakePowerDisconnectGrace()\n"
           + "var powerDisconnectEvaluation: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?\n"
           + "var endTimer: Timer?\nvar batteryTimer: Timer?\nvar endDate: Date?\nvar sessionTrigger: SessionTrigger?\nvar sessionMinutes: Int?\n"
@@ -3042,6 +3090,7 @@ def main():
           + "var enabledConditions: Set<KeepAwakeAutomationCondition> = [.power]\nvar requireAll = false\n"
           + keep_awake_matches
           + "func currentEnabledAutomationConditions() -> Set<KeepAwakeAutomationCondition> { enabledConditions }\n"
+          + "var powerSourceReadable = true\nfunc powerSourceIsReadable() -> Bool { powerSourceReadable }\n"
           + "func automationRequiresAllConditions() -> Bool { requireAll }\n"
           + "var onSessionEnded: ((EndReason) -> Void)?\n"
           + "var lidDimmingNotificationPort: IONotificationPortRef?\nvar lidDimmingNotification: io_object_t = 0\n"
@@ -3234,6 +3283,9 @@ def main():
                     .replace("AXIsProcessTrusted()", "WindowDirectionalModifierRuntimeTests.accessibilityGranted")
                     .replace("CGEvent.tapEnable(", "tapEnable(")
                     .replace("CGEvent.tapCreate(", "createTap(")
+                    .replace("MainHandledTap.create(", "createTap(")
+                    .replace("MainHandledTap.serve(", "serveTap(")
+                    .replace("MainHandledTap.retire(", "retireTap(")
                     .replace("Unmanaged<WindowLayoutService>", "Unmanaged<Host>")
                     for prefix in [
               "    private func observeDirectionalModifierEvent(",

@@ -944,11 +944,15 @@ final class BrightnessService: ObservableObject {
         let result = Self.configureDisplay(display.id, enabled: enabled)
         guard result == .success else {
             if !enabled { Self.forgetDisplaySwitchedOff(display.id) }
-            if result == .closedLid {
-                // The panel tells the person to open the lid, so opening it
-                // has to finish what the tap asked for.
+            if enabled {
+                // The person asked for this display back, so the request
+                // stays owed whether the closed lid denied it or macOS refused
+                // the transaction: the lid opening or the next wake finishes
+                // it. Until then the saved off choice is no longer theirs, and
+                // must not switch the display off again when macOS returns it
+                // by itself (see `reapplyManagedDisplayDisables`, issue #4425).
                 deferredRestoration.keep(display.id)
-                deferredRestoration.record(display.id, result: .closedLid)
+                deferredRestoration.record(display.id, result: result)
                 syncLidObserver()
             }
             finishDisplayToggle(id: display.id, enabled: enabled,
@@ -1039,14 +1043,27 @@ final class BrightnessService: ObservableObject {
         guard BrightnessSupport.canConfigureDisplay(
             enabled: enabled, isBuiltIn: CGDisplayIsBuiltin(id) != 0,
             lidClosed: enabled ? lidClosed() : nil) else { return .closedLid }
+        // Each refusal names its step and code: the panel can only say that
+        // the display did not change, and the step is what tells a display
+        // number macOS no longer knows from a transaction it would not finish.
         var reference: CGDisplayConfigRef?
-        guard CGBeginDisplayConfiguration(&reference) == .success,
-              let configuration = reference else { return .failed }
-        guard configure(configuration, id, enabled) == 0 else {
-            CGCancelDisplayConfiguration(configuration)
+        let began = CGBeginDisplayConfiguration(&reference)
+        guard began == .success, let configuration = reference else {
+            log.error("display \(id) enabled=\(enabled): transaction did not begin (\(began.rawValue))")
             return .failed
         }
-        return CGCompleteDisplayConfiguration(configuration, .forAppOnly) == .success ? .success : .failed
+        let configured = configure(configuration, id, enabled)
+        guard configured == 0 else {
+            CGCancelDisplayConfiguration(configuration)
+            log.error("display \(id) enabled=\(enabled): change refused (\(configured))")
+            return .failed
+        }
+        let completed = CGCompleteDisplayConfiguration(configuration, .forAppOnly)
+        guard completed == .success else {
+            log.error("display \(id) enabled=\(enabled): transaction did not complete (\(completed.rawValue))")
+            return .failed
+        }
+        return .success
     }
 
     static func lidClosed() -> Bool? {
@@ -1408,32 +1425,29 @@ final class BrightnessService: ObservableObject {
     private func installKeyTap() {
         guard !tapsAreSuspended(), keyTap == nil else { return }
         let systemDefined = CGEventType(rawValue: CleaningSystemKeyEvent.systemDefinedEventTypeRawValue)!
-        let callback: CGEventTapCallBack = { _, type, event, userInfo in
+        let callback: MainHandledTap.Callback = { _, type, event, userInfo in
             guard let userInfo else { return Unmanaged.passUnretained(event) }
             let service = Unmanaged<BrightnessService>.fromOpaque(userInfo).takeUnretainedValue()
             return service.handleKeyEvent(type: type, event: event)
         }
-        guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap,
-                                          place: .headInsertEventTap,
-                                          options: .defaultTap,
-                                          eventsOfInterest: CGEventMask(1 << systemDefined.rawValue),
-                                          callback: callback,
-                                          userInfo: Unmanaged.passUnretained(self).toOpaque())
+        guard let tap = MainHandledTap.create(tap: .cgSessionEventTap,
+                                              place: .headInsertEventTap,
+                                              options: .defaultTap,
+                                              eventsOfInterest: CGEventMask(1 << systemDefined.rawValue),
+                                              callback: callback,
+                                              userInfo: Unmanaged.passUnretained(self).toOpaque())
         else { return }
         keyTap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         keyTapSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
     }
 
     private func removeKeyTap() {
         guard let tap = keyTap else { return }
         CGEvent.tapEnable(tap: tap, enable: false)
-        if let keyTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), keyTapSource, .commonModes)
-        }
-        CFMachPortInvalidate(tap)
+        MainHandledTap.retire(tap, source: keyTapSource)
         keyTapSource = nil
         keyTap = nil
         keyOwnership = BrightnessSupport.BrightnessKeyOwnership()
