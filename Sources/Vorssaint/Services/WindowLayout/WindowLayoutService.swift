@@ -348,7 +348,7 @@ final class WindowLayoutService: ObservableObject {
                     targetRect: placement(for: action,
                                           current: target.frame,
                                           visibleFrame: screen.windowLayoutVisibleFrame).rect,
-                    action: action),
+                    action: action, visibleFrame: screen.windowLayoutVisibleFrame),
            let destination = neighbourScreen(to: screen,
                                              screens: screens,
                                              direction: crossing.direction) {
@@ -443,8 +443,8 @@ final class WindowLayoutService: ObservableObject {
     /// Whether the window still sits where its last placement put it. A window
     /// moved or resized by hand since then is no longer snapped.
     private func isSnapped(_ target: WindowLayoutTarget) -> Bool {
-        guard let action = lastActions[target.key],
-              action != .fullScreen,
+        guard restoreFrames[target.key] != nil,
+              lastActions[target.key] != .fullScreen,
               let settled = settledFrames[target.key] else { return false }
         return target.frame.isClose(to: settled.actual, tolerance: frameTolerance)
             || target.frame.isClose(to: settled.requested, tolerance: frameTolerance)
@@ -615,7 +615,7 @@ final class WindowLayoutService: ObservableObject {
     private func setFrame(_ frame: WindowLayoutFrame,
                           targetRect: NSRect,
                           screenVisibleFrame: NSRect,
-                          action: WindowLayoutAction,
+                          action: WindowLayoutAction?,
                           on window: AXUIElement,
                           windowKey: WindowLayoutWindowKey,
                           cyclePress: WindowLayoutAction? = nil) -> Bool {
@@ -625,7 +625,7 @@ final class WindowLayoutService: ObservableObject {
         assistiveModeSuspensions[windowID] = EnhancedUserInterfaceSuspension.suspend(forAppOf: window)
 
         let original = self.frame(of: window)
-        settledFrames.removeValue(forKey: windowKey)
+        let previousSettledFrame = settledFrames.removeValue(forKey: windowKey)
         if attempt(frame, targetRect: targetRect, visibleFrame: screenVisibleFrame, action: action, on: window) {
             assistiveModeSuspensions.removeValue(forKey: windowID)?.resume()
             // Read-back is needed only by the side cycle or opt-in drag restore.
@@ -640,7 +640,7 @@ final class WindowLayoutService: ObservableObject {
                     // so a late, clamped resize still counts as the settled frame.
                     scheduleSettledFrameRefresh(for: window,
                                                 windowKey: windowKey,
-                                                targetRect: targetRect,
+                                                targetRect: targetRect, visibleFrame: screenVisibleFrame,
                                                 action: action)
                 }
             }
@@ -665,6 +665,7 @@ final class WindowLayoutService: ObservableObject {
                                      original: original,
                                      previousAction: lastActions[windowKey],
                                      previousRestoreFrame: restoreFrames[windowKey],
+                                     previousSettledFrame: previousSettledFrame,
                                      cyclePress: cyclePress,
                                      windowKey: windowKey,
                                      resultGeneration: resultGeneration + 1),
@@ -678,8 +679,8 @@ final class WindowLayoutService: ObservableObject {
     /// cancels it through cancelSettle like any settle timer.
     private func scheduleSettledFrameRefresh(for window: AXUIElement,
                                              windowKey: WindowLayoutWindowKey,
-                                             targetRect: NSRect,
-                                             action: WindowLayoutAction) {
+                                             targetRect: NSRect, visibleFrame: NSRect,
+                                             action: WindowLayoutAction?) {
         let windowID = windowKey.windowID
         let timer = Timer(timeInterval: 0.3, repeats: false) { [weak self] _ in
             guard let self else { return }
@@ -694,7 +695,7 @@ final class WindowLayoutService: ObservableObject {
                                                                   settled: settled,
                                                                   tolerance: self.frameTolerance),
                   actual.isClose(to: settled.requested, tolerance: self.frameTolerance)
-                    || self.accepted(actual: actual, targetRect: targetRect, action: action)
+                    || self.accepted(actual: actual, targetRect: targetRect, action: action, visibleFrame: visibleFrame)
             else { return }
             self.settledFrames[windowKey] = WindowLayoutSettledFrame(requested: settled.requested,
                                                                      actual: actual,
@@ -731,7 +732,8 @@ final class WindowLayoutService: ObservableObject {
             scheduleSettle(context, attempt: 1)
             return
         }
-        if let original = context.original, shouldUseMaximizeFallback(for: context.action) {
+        if let original = context.original, let action = context.action,
+           shouldUseMaximizeFallback(for: action) {
             // An ungapped scratch frame that coaxes a stubborn window into
             // resizing; the gapped target is re-applied right after.
             let currentRect = appKitFrame(fromAX: original)
@@ -754,7 +756,8 @@ final class WindowLayoutService: ObservableObject {
     private func verified(_ context: SettleContext) -> Bool {
         guard let actual = frame(of: context.window) else { return false }
         return actual.isClose(to: context.frame, tolerance: frameTolerance)
-            || accepted(actual: actual, targetRect: context.targetRect, action: context.action)
+            || accepted(actual: actual, targetRect: context.targetRect, action: context.action,
+                        visibleFrame: context.screenVisibleFrame)
     }
 
     // The action already reported success while the window was settling, so a
@@ -770,7 +773,7 @@ final class WindowLayoutService: ObservableObject {
             }
             return
         }
-        settledFrames.removeValue(forKey: context.windowKey)
+        settledFrames[context.windowKey] = context.previousSettledFrame
         restoreFrames[context.windowKey] = context.previousRestoreFrame
         if let original = context.original {
             applyFrame(original, on: context.window)
@@ -799,7 +802,7 @@ final class WindowLayoutService: ObservableObject {
     private func attempt(_ frame: WindowLayoutFrame,
                          targetRect: NSRect,
                          visibleFrame: NSRect,
-                         action: WindowLayoutAction,
+                         action: WindowLayoutAction?,
                          on window: AXUIElement) -> Bool {
         for _ in 0..<3 {
             applyFrame(frame,
@@ -809,7 +812,7 @@ final class WindowLayoutService: ObservableObject {
                        on: window)
             guard let actual = self.frame(of: window) else { continue }
             if actual.isClose(to: frame, tolerance: frameTolerance)
-                || accepted(actual: actual, targetRect: targetRect, action: action) {
+                || accepted(actual: actual, targetRect: targetRect, action: action, visibleFrame: visibleFrame) {
                 return true
             }
         }
@@ -842,7 +845,7 @@ final class WindowLayoutService: ObservableObject {
     private func applyFrame(_ frame: WindowLayoutFrame,
                             targetRect: NSRect,
                             visibleFrame: NSRect,
-                            action: WindowLayoutAction,
+                            action: WindowLayoutAction?,
                             on window: AXUIElement) {
         let requestedRect = WindowLayoutGeometry.anchoredRect(for: action,
                                                               targetRect: targetRect,
@@ -869,8 +872,16 @@ final class WindowLayoutService: ObservableObject {
 
     private func accepted(actual: WindowLayoutFrame,
                           targetRect: NSRect,
-                          action: WindowLayoutAction) -> Bool {
+                          action: WindowLayoutAction?, visibleFrame: NSRect) -> Bool {
         let actualRect = appKitFrame(fromAX: actual)
+        guard let action else {
+            let anchored = WindowLayoutGeometry.anchoredRect(
+                for: nil, targetRect: targetRect, actualSize: actual.size, visibleFrame: visibleFrame)
+            return abs(actualRect.minX - anchored.minX) <= anchorTolerance
+                && abs(actualRect.minY - anchored.minY) <= anchorTolerance
+                && actualRect.width >= targetRect.width - anchorTolerance
+                && actualRect.height >= targetRect.height - anchorTolerance
+        }
         return WindowLayoutGeometry.accepts(actualRect: actualRect,
                                             targetRect: targetRect,
                                             action: action,
@@ -2228,10 +2239,11 @@ final class WindowLayoutService: ObservableObject {
             storageValue: UserDefaults.standard.string(forKey: DefaultsKey.windowCustomZoneLayouts))
         for screen in NSScreen.screens {
             let id = WindowCustomZoneLayouts.id(for: screen)
-            let ratio = screen.visibleFrame.width / max(screen.visibleFrame.height, 1)
+            let visibleFrame = screen.windowLayoutVisibleFrame
+            let ratio = visibleFrame.width / max(visibleFrame.height, 1)
             let zones = layouts.zones(for: id, aspectRatio: ratio)
             guard !zones.isEmpty else { continue }
-            let panel = OverlayPanel(contentRect: screen.visibleFrame,
+            let panel = OverlayPanel(contentRect: visibleFrame,
                                      styleMask: [.borderless, .nonactivatingPanel],
                                      backing: .buffered, defer: false)
             panel.backgroundColor = .clear
@@ -2256,7 +2268,7 @@ final class WindowLayoutService: ObservableObject {
     private func customZoneTarget(atQuartzPoint point: CGPoint) -> WindowCustomZoneTarget? {
         let appKitPoint = CGPoint(x: point.x, y: menuBarScreenTopY - point.y)
         let screens = NSScreen.screens.map {
-            WindowCustomZoneScreen(id: WindowCustomZoneLayouts.id(for: $0), visibleFrame: $0.visibleFrame)
+            WindowCustomZoneScreen(id: WindowCustomZoneLayouts.id(for: $0), visibleFrame: $0.windowLayoutVisibleFrame)
         }
         let layouts = WindowCustomZoneLayouts(
             storageValue: UserDefaults.standard.string(forKey: DefaultsKey.windowCustomZoneLayouts))
@@ -2277,7 +2289,7 @@ final class WindowLayoutService: ObservableObject {
         guard customZonesEnabled, AXIsProcessTrusted(),
               NSScreen.screens.contains(where: {
                   WindowCustomZoneLayouts.id(for: $0) == target.displayID
-                      && $0.visibleFrame == target.visibleFrame
+                      && $0.windowLayoutVisibleFrame == target.visibleFrame
               }),
               canSetFrame(on: drag.window),
               AXWindowResolver.windowID(for: drag.window) == drag.key.windowID,
@@ -2288,12 +2300,15 @@ final class WindowLayoutService: ObservableObject {
               pid == drag.key.processID else { return }
 
         pruneWindowState(keeping: drag.key)
-        frameHistory.record(WindowLayoutFrame(origin: drag.initialFrame.origin,
-                                              size: drag.initialFrame.size), for: drag.key)
+        let beforeDrag = WindowLayoutFrame(origin: drag.initialFrame.origin,
+                                           size: drag.initialFrame.size)
+        let wasSnapped = isSnapped(WindowLayoutTarget(window: drag.window, key: drag.key, frame: beforeDrag))
+        frameHistory.record(beforeDrag, for: drag.key)
         let requestedFrame = axFrame(fromAppKit: target.frame)
         if setFrame(requestedFrame, targetRect: target.frame,
                     screenVisibleFrame: target.visibleFrame,
-                    action: .maximize, on: drag.window, windowKey: drag.key) {
+                    action: nil, on: drag.window, windowKey: drag.key) {
+            if !wasSnapped { restoreFrames[drag.key] = beforeDrag }
             lastActions.removeValue(forKey: drag.key)
             _ = finish(.success(restored: false))
         } else {
@@ -3384,10 +3399,11 @@ private struct SettleContext {
     let frame: WindowLayoutFrame
     let targetRect: NSRect
     let screenVisibleFrame: NSRect
-    let action: WindowLayoutAction
+    let action: WindowLayoutAction?
     let original: WindowLayoutFrame?
     let previousAction: WindowLayoutAction?
     let previousRestoreFrame: WindowLayoutFrame?
+    let previousSettledFrame: WindowLayoutSettledFrame?
     /// The side key recorded for the size cycle, nil for other placements.
     /// Opt-in drag restoration also uses the settled frame without a side key.
     let cyclePress: WindowLayoutAction?

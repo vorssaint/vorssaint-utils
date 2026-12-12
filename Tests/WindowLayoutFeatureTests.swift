@@ -1565,8 +1565,8 @@ enum WindowLayoutFeatureTests {
                "window layout service advances the side cycle only from the frame the previous step actually settled at")
         suite.expect(sideRepeatServiceSource.contains("settledFrames[windowKey] = ")
                 && sideRepeatServiceSource.contains("settledFrames[context.windowKey] = ")
-                && sideRepeatServiceSource.contains("settledFrames.removeValue(forKey: context.windowKey)"),
-               "window layout service records the settled frame after immediate and delayed placements and drops it on a refusal")
+                && sideRepeatServiceSource.contains("settledFrames[context.windowKey] = context.previousSettledFrame"),
+               "window layout service records settled placements and restores the prior settled frame on refusal")
         let sideRepeatImmediate = sideRepeatServiceSource.components(separatedBy: "settledFrames[windowKey] = ")
             .dropFirst().first?.components(separatedBy: "return true").first ?? ""
         suite.expect(sideRepeatImmediate.contains("scheduleSettledFrameRefresh(")
@@ -1685,6 +1685,13 @@ enum WindowLayoutFeatureTests {
                                             action: .rightHalf,
                                             anchorTolerance: 36),
                "window layout right half accepts a larger app minimum size when it spans the full height")
+        let customVisibleFrame = CGRect(x: 110, y: 24, width: 1330, height: 876)
+        let customTile = CGRect(x: 1080, y: 710, width: 360, height: 190)
+        suite.expect(WindowLayoutGeometry.anchoredRect(for: nil, targetRect: customTile,
+                                                       actualSize: CGSize(width: 700, height: 300),
+                                                       visibleFrame: customVisibleFrame)
+                     == CGRect(x: 740, y: 600, width: 700, height: 300),
+                     "custom zones clamp the size accepted by the window against the usable display")
         suite.expect(WindowLayoutGeometry.anchoredRect(for: .rightHalf,
                                                  targetRect: rightTarget,
                                                  actualSize: CGSize(width: 900, height: 700),
