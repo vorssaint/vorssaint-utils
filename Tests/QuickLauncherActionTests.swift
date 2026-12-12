@@ -7,6 +7,7 @@ import Carbon.HIToolbox
 /// The generated members are the real tile model, activation method and icon
 /// methods. Only their environment is replaced: no windows, taps or capture.
 enum QuickLauncherContract {
+    typealias PanelInteractionState = HostedUtilityCloseTests.PanelInteractionState
     static var events: [String] = []
     static var cameraInNotch = false
     enum ReviewDefaults { static var current: UserDefaults! }
@@ -23,7 +24,16 @@ enum QuickLauncherContract {
         var modifierFlags: ModifierFlags = []
         var window: Window?
     }
-    final class Window { var firstResponder: AnyObject? }
+    final class Window {
+        var firstResponder: AnyObject?
+        func orderOut(_ sender: Any?) { events.append("hide") }
+    }
+    final class NotchService {
+        static let shared = NotchService()
+        var expanded = false
+        var selected = NotchModule.tools
+        func collapse() { expanded = false }
+    }
     final class NSTextView {
         var composing = false
         func hasMarkedText() -> Bool { composing }
@@ -163,6 +173,7 @@ enum QuickLauncherContract {
                      "an active recording tile offers stopping and shows its active state")
         suite.expect(QuickLauncherItem.allCases.allSatisfy { !tile.display($0).0.isEmpty },
                      "every tile has an icon")
+        HostedUtilityCloseTests.run(suite)
         presentationContracts(suite)
         compositionContracts(suite)
         railContracts(suite)
