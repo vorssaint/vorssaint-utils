@@ -19,6 +19,15 @@ struct UninstallerHomebrewLastLog: View {
     }
 }
 
+extension AppUninstaller {
+    /// A view showing the uninstaller went away. The command bar keeps its
+    /// own result on screen until it finishes the review there.
+    func dismissFinishedResultLeftOnScreen() {
+        if case .uninstallReview = CommandBarService.shared.mode { return }
+        dismissFinishedResult()
+    }
+}
+
 /// The uninstaller, embedded as a Settings page: drop an app (or pick one),
 /// review the leftover files it found with their sizes, then move the selected
 /// ones to the Trash and see the space recovered.
@@ -40,7 +49,14 @@ struct UninstallerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { uninstaller.clearRefusal() }
-        .onDisappear { uninstaller.clearRefusal() }
+        .onDisappear {
+            uninstaller.clearRefusal()
+            uninstaller.dismissFinishedResultLeftOnScreen()
+        }
+        // Closing the Settings window does not always reach onDisappear.
+        .onReceive(SettingsWindowVisibility.shared.$isVisible) { visible in
+            if !visible { uninstaller.dismissFinishedResultLeftOnScreen() }
+        }
         .alert(l10n.s.homebrewConfirmUninstallTitle,
                isPresented: Binding(get: { pendingHomebrewRemoval != nil },
                                     set: { if !$0 { pendingHomebrewRemoval = nil } }),

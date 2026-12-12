@@ -39,6 +39,7 @@ struct PanelUninstallerView: View {
             PanelInteractionState.shared.viewKeepsPopoverOpen = false
             dismissHomebrewRemovalConfirmation()
             uninstaller.clearRefusal()
+            uninstaller.dismissFinishedResultLeftOnScreen()
         }
         .alert(l10n.s.homebrewConfirmUninstallTitle,
                isPresented: homebrewRemovalConfirmationPresented,
