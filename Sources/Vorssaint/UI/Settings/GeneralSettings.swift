@@ -9,6 +9,7 @@ struct GeneralSettings: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var appearance = AppAppearanceController.shared
     @ObservedObject private var hotkeys = HotkeyManager.shared
+    @ObservedObject private var permissions = Permissions.shared
     // Seeded from the stored choice so the switch does not flash off while
     // the status read is still on its way.
     @State private var loginRegistration: LaunchAtLoginSupport.Registration =
@@ -108,12 +109,29 @@ struct GeneralSettings: View {
                 Divider()
                 SettingsRow(symbol: "sparkles", title: appearanceStrings.liquidGlass,
                             caption: text.liquidGlassCaption) { EmptyView() }
+                let notchEditor = FeatureStrings.notchEditor(l10n.language)
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle(text.liquidGlassOtherWindows, isOn: $appearance.liquidGlassEnabled)
                         .accessibilityLabel("\(appearanceStrings.liquidGlass), \(text.liquidGlassOtherWindows)")
-                    Toggle(FeatureStrings.notch(l10n.language).title,
-                           isOn: $appearance.notchLiquidGlassEnabled)
-                        .accessibilityLabel("\(appearanceStrings.liquidGlass), \(FeatureStrings.notch(l10n.language).title)")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(FeatureStrings.notch(l10n.language).title)
+                        Picker("", selection: $appearance.notchLiquidGlassStyle) {
+                            ForEach(NotchLiquidGlassStyle.allCases, id: \.self) { style in
+                                Text(notchEditor.glassStyleTitle(style)).tag(style)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("\(appearanceStrings.liquidGlass), \(FeatureStrings.notch(l10n.language).title)")
+                    if appearance.notchLiquidGlassStyle != .normal, !permissions.screenRecording {
+                        Text(notchEditor.glassContrastPermissionHint)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        PermissionRow(kind: .screenRecording)
+                    }
                 }
                 .toggleStyle(TrailingSwitchToggleStyle())
                 .padding(.leading, settingsRowTextInset)

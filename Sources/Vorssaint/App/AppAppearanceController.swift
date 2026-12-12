@@ -34,15 +34,45 @@ final class AppAppearanceController: ObservableObject {
         didSet {
             guard notchLiquidGlassEnabled != oldValue else { return }
             UserDefaults.standard.set(notchLiquidGlassEnabled, forKey: DefaultsKey.notchLiquidGlassEnabled)
+            guard !syncingGlassStyle else { return }
+            syncingGlassStyle = true
+            defer { syncingGlassStyle = false }
+            notchLiquidGlassStyle = notchLiquidGlassEnabled ? lastGlassStyle : .normal
         }
     }
+
+    @Published var notchLiquidGlassStyle: NotchLiquidGlassStyle {
+        didSet {
+            guard notchLiquidGlassStyle != oldValue else { return }
+            UserDefaults.standard.set(notchLiquidGlassStyle.rawValue, forKey: DefaultsKey.notchLiquidGlassStyle)
+            if notchLiquidGlassStyle != .normal {
+                lastGlassStyle = notchLiquidGlassStyle
+            }
+            guard !syncingGlassStyle else { return }
+            syncingGlassStyle = true
+            defer { syncingGlassStyle = false }
+            notchLiquidGlassEnabled = notchLiquidGlassStyle != .normal
+        }
+    }
+
+    private var lastGlassStyle: NotchLiquidGlassStyle
+    private var syncingGlassStyle = false
 
     private init() {
         appearance = AppAppearance.sanitized(
             UserDefaults.standard.string(forKey: DefaultsKey.appearance)
         )
         liquidGlassEnabled = UserDefaults.standard.bool(forKey: DefaultsKey.liquidGlassEnabled)
-        notchLiquidGlassEnabled = UserDefaults.standard.bool(forKey: DefaultsKey.notchLiquidGlassEnabled)
+        let enabled = UserDefaults.standard.bool(forKey: DefaultsKey.notchLiquidGlassEnabled)
+        let storedStyle = UserDefaults.standard.string(forKey: DefaultsKey.notchLiquidGlassStyle)
+        let resolved = NotchLiquidGlassStyle.resolved(enabled: enabled, stored: storedStyle)
+        lastGlassStyle = resolved == .semi ? .semi : .full
+        let resolvedEnabled = resolved != .normal
+        if enabled != resolvedEnabled {
+            UserDefaults.standard.set(resolvedEnabled, forKey: DefaultsKey.notchLiquidGlassEnabled)
+        }
+        notchLiquidGlassEnabled = resolvedEnabled
+        notchLiquidGlassStyle = resolved
     }
 
     /// The panel is a popover anchored to the menu bar item, so it takes its

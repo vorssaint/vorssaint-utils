@@ -294,11 +294,11 @@ struct NotchCalendarView: View {
         HStack(spacing: 12) {
             Image(systemName: "calendar.badge.checkmark")
                 .font(.system(size: 26, weight: .light))
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(.primary.opacity(0.45))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
                 Text(selectedDay == nil ? text.empty : text.emptyDay)
-                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.65))
+                    .font(.system(size: 12)).foregroundStyle(.primary.opacity(0.65))
                     .fixedSize(horizontal: false, vertical: true)
                 // With no card to open it from and no room for it in the row.
                 if !rowOpensCalendar {
@@ -314,7 +314,7 @@ struct NotchCalendarView: View {
             Image(systemName: "calendar.badge.clock").font(.system(size: 28))
             Text(permissions.calendarAccess == .denied || permissions.calendarAccess == .restricted
                  ? text.denied : text.permission)
-                .font(.callout).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
+                .font(.callout).foregroundStyle(.primary.opacity(0.7)).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 if permissions.calendarAccess == .denied || permissions.calendarAccess == .restricted {
@@ -363,14 +363,14 @@ private struct NotchCalendarDayLabel: View {
     var body: some View {
         HStack(spacing: 5) {
             if Calendar.current.isDate(day, inSameDayAs: now) {
-                Text(text.today).foregroundStyle(.white)
+                Text(text.today).foregroundStyle(.primary)
             } else {
                 Text(day, format: .dateTime.weekday(.abbreviated))
             }
             Text(day, format: .dateTime.day().month(.abbreviated))
         }
         .font(.system(size: 11, weight: .medium))
-        .foregroundStyle(.white.opacity(0.5))
+        .foregroundStyle(.primary.opacity(0.5))
         .lineLimit(1)
     }
 }
@@ -411,7 +411,7 @@ private struct NotchCalendarEventRow: View {
             }
             Text(event.title.isEmpty ? text.untitled : event.title)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white.opacity(ended ? 0.65 : 1))
+                .foregroundStyle(.primary.opacity(ended ? 0.65 : 1))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Group {
@@ -438,12 +438,12 @@ private struct NotchCalendarEventRow: View {
                 }
             }
             .font(.system(size: 11)).monospacedDigit()
-            .foregroundStyle(.white.opacity(0.75))
+            .foregroundStyle(.primary.opacity(0.75))
             Text(event.calendar)
-                .font(.system(size: 10)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                .font(.system(size: 10)).foregroundStyle(.primary.opacity(0.5)).lineLimit(1)
             if !event.location.isEmpty {
                 Label(event.location, systemImage: "mappin")
-                    .font(.system(size: 10)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                    .font(.system(size: 10)).foregroundStyle(.primary.opacity(0.6)).lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
