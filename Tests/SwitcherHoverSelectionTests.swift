@@ -10,6 +10,7 @@ import Combine
 /// IDs without posting input or changing desktop focus.
 enum SwitcherHoverSelectionTests {
     typealias NSEvent = Pointer
+    typealias NSRunningApplication = Workspace.App
     typealias NSWorkspace = Workspace
     typealias DispatchQueue = Queue
     typealias WindowActivator = Activator
@@ -141,9 +142,13 @@ enum SwitcherHoverSelectionTests {
     enum Activator {
         static var activated: [String] = []
         static var onActivation: ((SwitcherItem) -> Void)?
+        static var focusedAppPID: pid_t?
         static var lastHandoffSourcePID: pid_t?
         static var lastSourceWindowID: CGWindowID?
         static var closed: [(item: SwitcherItem, completion: (Bool) -> Void)] = []
+        static func focusedApplicationPID(matching app: Workspace.App) -> pid_t? {
+            focusedAppPID
+        }
         static func focusedWindowID(for pid: pid_t) -> CGWindowID? {
             FrontAppEnumerator.WindowActivator.focusedWindowID(for: pid)
         }
@@ -370,6 +375,7 @@ enum SwitcherHoverSelectionTests {
         checkSessionPreviewCancellation(suite)
         checkTapRecovery(suite)
         checkPendingWindowSelection(suite)
+        checkForegroundAppWithoutPID(suite)
         checkOpeningOriginAndHiddenApp(suite)
         checkFreshFrontAppWindows(suite)
         checkGlobalWindowOpening(suite)
@@ -913,6 +919,38 @@ enum SwitcherHoverSelectionTests {
         let warm = press(empty)
         suite.expect(empty.startedGenerations == [warm] && empty.sessionActive,
                      "a new shortcut with a remembered window opens without another inventory notification")
+    }
+
+    private static func checkForegroundAppWithoutPID(_ suite: TestSuite) {
+        let previousApp = Workspace.shared.frontmostApplication
+        let previousFocus = Activator.focusedAppPID
+        let previousActivations = Activator.activated
+        let previousHandoff = Activator.lastHandoffSourcePID
+        let previousSource = Activator.lastSourceWindowID
+        defer {
+            Workspace.shared.frontmostApplication = previousApp
+            Activator.focusedAppPID = previousFocus
+            Activator.activated = previousActivations
+            Activator.lastHandoffSourcePID = previousHandoff
+            Activator.lastSourceWindowID = previousSource
+        }
+
+        let foreground = Inventory.sampleWindows[0]
+        let previous = Inventory.sampleWindows[1]
+        Workspace.shared.frontmostApplication = .init(processIdentifier: -1)
+        Activator.focusedAppPID = foreground.pid
+        let service = Service()
+        service.tap = Tap()
+        service.windowInventory.items = [foreground, previous]
+        _ = press(service)
+
+        let release = CGEvent(source: nil)!
+        release.type = .flagsChanged
+        release.flags = []
+        _ = service.route(type: .flagsChanged, event: release)
+        suite.expect(Activator.activated == previousActivations + [previous.id]
+                     && Activator.lastSourceWindowID == foreground.windowID,
+                     "one shortcut returns to the previous app when only Accessibility reports the foreground PID")
     }
 
     private static func checkOpeningOriginAndHiddenApp(_ suite: TestSuite) {

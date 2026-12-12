@@ -2446,6 +2446,7 @@ def main():
           + declaration(switcher_service, "    private func beginPendingSession(").replace("private func", "func", 1)
               .replace("CGEventSource.flagsState(.combinedSessionState)", "replayModifiers")
               .replace("AXIsProcessTrusted()", "true")
+          + declaration(switcher_service, "    private func sessionPID(")
           + declaration(switcher_service, "    private func resumeWindowSelection(")
           + declaration(switcher_service, "    private func isPendingStart(")
           + declaration(switcher_service, "    private func usesIndividualWindows(")

@@ -1263,7 +1263,7 @@ final class AppSwitcher: ObservableObject {
                 discardPendingSessionStart(generation: generation, reason: "no_frontmost_app")
                 return
             }
-            let pid = app.processIdentifier
+            let pid = sessionPID(for: app)
             let useAppBundle = requested.scope == .frontmostApp
                 && (app.activationPolicy == .regular || pid == ProcessInfo.processInfo.processIdentifier)
             origin = SessionOrigin(generation: generation, pid: pid,
@@ -1334,6 +1334,12 @@ final class AppSwitcher: ObservableObject {
                              windowServerSnapshot: selection.list.activationSnapshot)
     }
 
+    private func sessionPID(for app: NSRunningApplication) -> pid_t {
+        let reportedPID = app.processIdentifier
+        if reportedPID > 0 { return reportedPID }
+        return WindowActivator.focusedApplicationPID(matching: app) ?? reportedPID
+    }
+
     private func usesIndividualWindows(_ scope: SwitcherSessionScope) -> Bool {
         guard scope == .allApps else { return scope == .allWindows }
         return !UserDefaults.standard.bool(forKey: DefaultsKey.switcherMergeTabs) && (simpleModeEnabled || !iconRowModeEnabled)
@@ -1351,7 +1357,7 @@ final class AppSwitcher: ObservableObject {
         let resume = { [weak self] (focus: CGWindowID?) in
             guard let self, self.isPendingStart(origin.generation) else { return }
             let latest = needsFocus ? tracker.frontAppFocus(for: origin.pid).latest : nil
-            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == origin.pid,
+            guard NSWorkspace.shared.frontmostApplication.map(self.sessionPID(for:)) == origin.pid,
                   latest?.confirmation == observation || latest?.windowID == focus else {
                 self.discardPendingSessionStart(generation: origin.generation, reason: "all_windows_source_changed")
                 return
