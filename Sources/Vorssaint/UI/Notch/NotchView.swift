@@ -289,7 +289,14 @@ struct NotchView: View {
         let topFeedback = readsBelow ? nil : feedback
         let bottomFeedback = readsBelow ? feedback : nil
         let wraps = geometry.pageTop == .wrapsCamera
-        return page
+        return Group {
+            if showsDetail || service.showingSections {
+                page
+            } else {
+                NotchCardExpansionHost(module: service.selected, size: contentSize) { page }
+                    .id(service.selected)
+            }
+        }
             .frame(width: contentSize.width, height: contentSize.height, alignment: .top)
             .clipShape(NotchPageClip(top: geometry.pageTopInset))
             // With no title on screen, VoiceOver still names the page.
