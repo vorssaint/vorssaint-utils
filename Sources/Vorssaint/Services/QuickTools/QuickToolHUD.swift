@@ -152,7 +152,7 @@ enum QuickToolHUD {
                                                   onFinish()
                                               },
                                               onCancel: onCancel)
-        let host = ScrollingCaptureHostingView(rootView: AnyView(content))
+        let host = ScrollingCaptureHostingView(rootView: AnyView(content.appLayoutDirection()))
         host.layoutSubtreeIfNeeded()
         let size = host.fittingSize
         let panel = ensureScrollingPanel()
@@ -190,7 +190,7 @@ enum QuickToolHUD {
                                 windowShadow: Bool = true,
                                 acceptsMouse: Bool = false,
                                 collapses: Bool = false) {
-        let host = NSHostingController(rootView: content)
+        let host = NSHostingController(rootView: content.appLayoutDirection())
         host.view.layoutSubtreeIfNeeded()
         let size = host.view.fittingSize
 

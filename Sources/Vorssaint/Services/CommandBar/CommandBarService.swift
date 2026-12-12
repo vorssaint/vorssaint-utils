@@ -3632,7 +3632,7 @@ final class CommandBarService: ObservableObject {
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        let host = NSHostingController(rootView: CommandBarView())
+        let host = NSHostingController(rootView: CommandBarView().appLayoutDirection())
         host.sizingOptions = .preferredContentSize
         panel.contentViewController = host
         self.panel = panel
@@ -3847,24 +3847,35 @@ final class CommandBarService: ObservableObject {
                 // Bare arrows walk tiles. Modified arrows keep their field
                 // meaning when text is present; with an empty field they also
                 // walk the grid, including while its shortcut modifiers remain held.
+                // The tiles and the chips are drawn in reverse in a right-to-left
+                // interface, so the arrow steps the other way and the highlight
+                // still moves where the key points.
                 if CommandBarEmojiGridNavigation.consumesHorizontalArrow(
                     gridIsNavigable: self.isEmojiGridNavigable,
                     modifiersPresent: !navigationModifiers.isEmpty,
                     queryIsEmpty: self.query.isEmpty) {
-                    self.moveSelectionInGrid(-1, 0, columns: self.emojiGridColumns)
+                    self.moveSelectionInGrid(SwitcherSupport.horizontalArrowDelta(
+                        towardTrailingEdge: false,
+                        rightToLeft: L10n.shared.language.isRightToLeft), 0, columns: self.emojiGridColumns)
                     return nil
                 }
                 // Handed back untouched when there is no grid to walk.
-                return self.moveCategory(-1) ? nil : event
+                return self.moveCategory(SwitcherSupport.horizontalArrowDelta(
+                    towardTrailingEdge: false,
+                    rightToLeft: L10n.shared.language.isRightToLeft)) ? nil : event
             case kVK_RightArrow:
                 if CommandBarEmojiGridNavigation.consumesHorizontalArrow(
                     gridIsNavigable: self.isEmojiGridNavigable,
                     modifiersPresent: !navigationModifiers.isEmpty,
                     queryIsEmpty: self.query.isEmpty) {
-                    self.moveSelectionInGrid(1, 0, columns: self.emojiGridColumns)
+                    self.moveSelectionInGrid(SwitcherSupport.horizontalArrowDelta(
+                        towardTrailingEdge: true,
+                        rightToLeft: L10n.shared.language.isRightToLeft), 0, columns: self.emojiGridColumns)
                     return nil
                 }
-                return self.moveCategory(1) ? nil : event
+                return self.moveCategory(SwitcherSupport.horizontalArrowDelta(
+                    towardTrailingEdge: true,
+                    rightToLeft: L10n.shared.language.isRightToLeft)) ? nil : event
             case kVK_Tab:
                 self.completeSelection()
                 return nil
