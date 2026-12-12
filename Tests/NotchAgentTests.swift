@@ -186,6 +186,48 @@ enum NotchAgentTests {
             suite.expect(AgentPricing.cost(request, model: model, at: listStartsAt).cost == nil,
                          "\(model) leaves an unknown service tier unpriced")
         }
+        // Amazon Bedrock GPT-6.2 model and inference-profile IDs:
+        // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-2-astra.html
+        // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-2-sol.html
+        for prefix in ["openai.", "global.openai.", "us.openai."] {
+            let astraID = "\(prefix)gpt-6.2-astra"
+            var astraReq = AgentBillable(tokens: AgentTokens(input: 160_000, cacheWrite: 12_000, cacheRead: 100_000, output: 1500))
+            astraReq.longCacheWrite = 2000
+            suite.expectClose(AgentPricing.cost(astraReq, model: astraID).cost ?? -1, 1.5,
+                              "\(astraID) bills standard 30-minute cache writes at 272K prompt tokens", tol: 0.000001)
+            astraReq.serviceTier = .fast
+            suite.expect(AgentPricing.cost(astraReq, model: astraID).cost == nil,
+                         "\(astraID) has no published Bedrock Priority/Fast rate")
+            astraReq.serviceTier = .ultrafast
+            suite.expectClose(AgentPricing.cost(astraReq, model: astraID, at: promotion).cost ?? -1, 4.5,
+                              "\(astraID) applies the Ultrafast promotion at 272K", tol: 0.000001)
+            astraReq.serviceTier = .standard
+            astraReq.tokens.input += 1
+            suite.expectClose(AgentPricing.cost(astraReq, model: astraID).cost ?? -1, 2.970016,
+                              "\(astraID) bills long-context rates above 272K", tol: 0.000001)
+            astraReq.serviceTier = .ultrafast
+            suite.expectClose(AgentPricing.cost(astraReq, model: astraID, at: listStartsAt).cost ?? -1, 2.970016 * 6,
+                              "\(astraID) applies the Ultrafast list rate above 272K", tol: 0.000001)
+
+            let solID = "\(prefix)gpt-6.2-sol"
+            var solReq = AgentBillable(tokens: AgentTokens(input: 160_000, cacheWrite: 12_000, cacheRead: 100_000, output: 1500))
+            solReq.longCacheWrite = 2000
+            suite.expectClose(AgentPricing.cost(solReq, model: solID).cost ?? -1, 0.375,
+                              "\(solID) bills standard 30-minute cache writes at 272K prompt tokens", tol: 0.000001)
+            solReq.serviceTier = .fast
+            suite.expect(AgentPricing.cost(solReq, model: solID).cost == nil,
+                         "\(solID) has no published Bedrock Fast rate")
+            solReq.serviceTier = .ultrafast
+            suite.expect(AgentPricing.cost(solReq, model: solID, at: promotion).cost == nil,
+                         "\(solID) has no published Bedrock Ultrafast rate")
+            solReq.serviceTier = .standard
+            solReq.tokens.input += 1
+            suite.expectClose(AgentPricing.cost(solReq, model: solID).cost ?? -1, 0.742504,
+                              "\(solID) bills long-context rates above 272K", tol: 0.000001)
+        }
+        suite.expect(AgentPricing.price(for: "eu.openai.gpt-6.2-astra") == nil
+                        && AgentPricing.price(for: "us-gov.openai.gpt-6.2-sol") == nil,
+                     "unsupported Bedrock regional prefixes for GPT-6.2 stay unpriced")
         // Global Standard promotional rates: https://developers.openai.com/api/docs/pricing.md
         let rosalind = AgentBillable(tokens: AgentTokens(input: 170_000, cacheWrite: 2_000, cacheRead: 100_000, output: 1_000))
         suite.expectClose(AgentPricing.cost(rosalind, model: "gpt-6-rosalind").cost ?? -1, 1.875,
@@ -317,9 +359,12 @@ enum NotchAgentTests {
             suite.expect(AgentPriceList.newer(shipped, fullCache) == fullCache,
                          "a full legacy cache keeps every existing rate when the additional models cannot fit")
         }
-        let tieredIDs = ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.2-astra-law"]
+        let tieredIDs = ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.2-astra-law",
+                         "global.openai.gpt-6.2-astra", "global.openai.gpt-6.2-sol",
+                         "openai.gpt-6.2-astra", "openai.gpt-6.2-sol",
+                         "us.openai.gpt-6.2-astra", "us.openai.gpt-6.2-sol"]
         suite.expect(tieredIDs.allSatisfy { AgentPricing.price(for: $0, in: shipped) != nil && AgentPricing.price(for: $0, in: legacy) == nil },
-                     "all three GPT-6.2 entries are isolated from readers that cannot distinguish Ultrafast")
+                     "all GPT-6.2 direct and Bedrock entries are isolated from readers that cannot distinguish tiers")
         suite.expect(!AgentPricing.install(shipped), "installing the list in use changes nothing")
 
         // A newer list prices the history again.
