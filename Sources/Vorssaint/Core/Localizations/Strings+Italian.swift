@@ -801,6 +801,7 @@ extension Strings {
         diskMenuBarUsedSpace: "Spazio utilizzato",
         diskAvailable: "disponibile",
         diskPurgeable: "eliminabile",
+        diskAvailableIncludingPurgeableFormat: "%@ disponibili (di cui %@ eliminabili)",
         diskInternal: "Interno",
         diskExternal: "Esterno",
         diskSelect: "Scegli disco",

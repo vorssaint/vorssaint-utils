@@ -55,6 +55,7 @@ final class DiskSampler {
                                          ?? DiskSupport.fileSystemLabel(type: volume.fileSystemType),
                                      totalBytes: volume.totalBytes,
                                      freeBytes: volume.freeBytes,
+                                     physicalFreeBytes: volume.physicalFreeBytes,
                                      purgeableBytes: volume.purgeableBytes,
                                      usedBytes: volume.usedBytes,
                                      isInternal: isInternal,
@@ -137,6 +138,7 @@ final class DiskSampler {
         var volumeUUID: String?
         var totalBytes: UInt64
         var freeBytes: UInt64
+        var physicalFreeBytes: UInt64?
         var purgeableBytes: UInt64?
         var usedBytes: UInt64
         var isInternal: Bool
@@ -183,6 +185,7 @@ final class DiskSampler {
                                  volumeUUID: values.volumeUUIDString,
                                  totalBytes: total,
                                  freeBytes: capacity.free,
+                                 physicalFreeBytes: capacity.physicalFree,
                                  purgeableBytes: capacity.purgeable,
                                  usedBytes: capacity.used,
                                  isInternal: values.volumeIsInternal ?? false,
