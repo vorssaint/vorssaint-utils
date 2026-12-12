@@ -1058,7 +1058,7 @@ def main():
           + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
                         "    static func answerEntry(")
           + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
-                        "    private static func copyAnswer(").replace("private static", "static", 1)
+                        "    static func copyAnswer(")
           + "}\nextension CommandBarFeatureTests.CopyAnswerHost.Completion {\n"
           + declaration(bar, "    func completeSelection(")
           + "}\n")
