@@ -132,6 +132,9 @@ enum AppUpdateFeedSupport {
         let systemVersion = format == .manifest ? kernelVersion : operatingSystemVersion
         let eligible = releases.filter { release in
             let display = release.displayVersion.isEmpty ? release.version : release.displayVersion
+            let comparedInstalled = format == .manifest
+                ? AppUpdatesSupport.installedNumber(app, against: release.version)
+                : installed
             return release.hasDownload && release.channel.isEmpty
                 && stableVersion(display) && stableVersion(release.version)
                 && (release.platform.isEmpty || release.platform == "macos")
@@ -139,7 +142,7 @@ enum AppUpdateFeedSupport {
                 && (release.minimumOS.isEmpty || AppUpdatesSupport.compare(systemVersion, release.minimumOS) != .orderedAscending)
                 && (release.maximumOS.isEmpty || AppUpdatesSupport.compare(systemVersion, release.maximumOS) != .orderedDescending)
                 && (release.minimumInstalledVersion.isEmpty || AppUpdatesSupport.compare(installed, release.minimumInstalledVersion) != .orderedAscending)
-                && AppUpdatesSupport.isNewer(release.version, than: installed)
+                && AppUpdatesSupport.isNewer(release.version, than: comparedInstalled)
         }
         guard let latest = eligible.max(by: { AppUpdatesSupport.compare($0.version, $1.version) == .orderedAscending }) else { return nil }
         let display = latest.displayVersion.isEmpty ? latest.version : latest.displayVersion

@@ -2008,13 +2008,16 @@ enum UpdateFeatureTests {
                "a newer catalog number, or a short build, is still compared with the shown version")
         let dottedBuild = catalogFinding("2.19.0", build: "2258", catalog: "2.19.0.2258")
         suite.expect(dottedBuild.items.isEmpty && dottedBuild.checkedPaths == ["/Applications/Client.app"]
-                && current([("2.19.0", "2300", "2.19.0.2258")]),
+                && current([("2.19.0", "2300", "2.19.0.2258"),
+                            ("26.218.1108", "26218.1108.0006", "26.218.1108.0006")]),
                "a build written as one more dotted number is current when the bundle's own build is the same or later")
         let olderDottedBuild = catalogFinding("2.19.0", build: "2201", catalog: "2.19.0.2258")
         suite.expect(olderDottedBuild.items.map(\.versionSummary) == ["2.19.0 → 2.19.0.2258"]
                 && updated([("2.18.0", "2258", "2.19.0.2258"), ("2.19.0", "2.19.0.2201", "2.19.0.2258"),
                             ("1.2", "3", "1.2.1"), ("1.2", "25", "1.2.10"),
-                            ("3.22.3", "3.22.3.104", "3.22.3+105"), ("4.0.4", "4.0.4.4900", "4.0.4-4926")])
+                            ("3.22.3", "3.22.3.104", "3.22.3+105"), ("4.0.4", "4.0.4.4900", "4.0.4-4926"),
+                            ("26.218.1108", "26218.1108.0006", "26.218.1108.0007"),
+                            ("1.2.3", "1.2.1", "1.2.3.1")])
                 && current([("2.19.0", "2.19.0.2300", "2.19.0.2258"), ("3.22.3", "3.22.3.105", "3.22.3+105"),
                             ("4.0.4", "4.0.4.4926", "4.0.4-4926")]),
                "an older build of the same release, or an older release, is still an update")
