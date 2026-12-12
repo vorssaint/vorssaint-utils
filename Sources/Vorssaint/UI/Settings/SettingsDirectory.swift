@@ -241,6 +241,7 @@ enum SettingsDirectory {
                          state: SettingsSearchState)
         -> [(title: String, items: [SettingsDirectoryItem])] {
         let categories = FeatureStrings.settingsCategories(language)
+        let battery: BatteryControlStrings = .forLanguage(language)
         let finderNewFile = FeatureStrings.finderNewFile(language)
         let quitProtection = FeatureStrings.quitProtection(language)
         let brightness = FeatureStrings.brightness(language)
@@ -400,6 +401,8 @@ enum SettingsDirectory {
                                         (.monitorNetwork, [FeatureStrings.monitorLayout(language).networkSpeedUnit]),
                                         (.fanControl, [FeatureStrings.fanControl(language).menuBarTitle]),
                                        ], terms: [
+                                        .init([s.batteryCharge, battery.chargeLimit],
+                                              feature: .monitorPower, when: state.hardware.battery),
                                         .init([s.monitorCombineTemperatures], when: !state.bars),
                                         .init([s.monitorMenuBarReadingClicks], when: !state.on(DefaultsKey.menuBarSeparateMetrics)),
                                         .init([barStyle.customize, barStyle.normalColor, barStyle.mediumColor, barStyle.highColor,

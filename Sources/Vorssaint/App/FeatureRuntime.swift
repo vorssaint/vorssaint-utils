@@ -416,7 +416,15 @@ final class FeatureRuntime: ObservableObject {
         .monitorMemory: { FeatureRuntime.syncMonitor() },
         .monitorNetwork: { FeatureRuntime.syncMonitor() },
         .monitorDisk: { FeatureRuntime.syncMonitor() },
-        .monitorPower: { FeatureRuntime.syncMonitor() },
+        .monitorPower: {
+            FeatureRuntime.syncMonitor()
+            if !AppFeature.monitorPower.isAvailable,
+               UserDefaults.standard.bool(forKey: DefaultsKey.batteryControlHelperRequested) {
+                UserDefaults.standard.removeObject(forKey: DefaultsKey.batteryControlHelperRequested)
+                Task { @MainActor in BatteryControlService.shared.disconnect() }
+                FanControlService.shared.syncWithPreferences()
+            }
+        },
         .fanControl: {
             SystemMonitor.shared.planDidChange()
             let defaults = UserDefaults.standard
