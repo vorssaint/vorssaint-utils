@@ -458,12 +458,12 @@ final class RecorderExporter {
 
         var prioritizesSpeed: Bool { self == .quick }
 
-        /// Frames the encoder may reorder cost it no time and are worth 1.5
-        /// to 2.7 dB at the same bit rate, measured on a page of code that
-        /// scrolls in every frame. With speed first they buy back part of
-        /// what speed costs the picture, which then runs from a few tenths
-        /// of a dB to about 3 dB below the plain settings and shows in none
-        /// of the small text.
+        /// Frames the encoder may reorder cost it no time and are worth from
+        /// a few tenths of a dB to 2.7 dB at the same bit rate, depending on
+        /// the content. With speed first they buy back part of what speed
+        /// costs the picture, which then runs from a few tenths of a dB to
+        /// about 3 dB below the plain settings and shows in none of the
+        /// small text.
         var reordersFrames: Bool { self != .plain }
 
         /// The same requests as the encoder names them, so the probe tries
