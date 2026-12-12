@@ -108,6 +108,15 @@ extension ScreenshotRectangleDetection {
         return (edge(point.x, rect.minX, rect.maxX), edge(point.y, rect.minY, rect.maxY))
     }
 
+    static func resized(_ rect: CGRect, from origin: CGPoint, to point: CGPoint,
+                        edges: (horizontal: CGFloat, vertical: CGFloat), within bounds: CGRect) -> CGRect {
+        let edgeX = edges.horizontal < 0 ? rect.minX : rect.maxX
+        let edgeY = edges.vertical < 0 ? rect.minY : rect.maxY
+        let adjustedPoint = CGPoint(x: edgeX + (point.x - origin.x),
+                                    y: edgeY + (point.y - origin.y))
+        return resized(rect, toward: adjustedPoint, edges: edges, within: bounds)
+    }
+
     static func resized(_ rect: CGRect, toward point: CGPoint,
                         edges: (horizontal: CGFloat, vertical: CGFloat), within bounds: CGRect) -> CGRect {
         let minX = edges.horizontal < 0 ? max(bounds.minX, min(point.x, rect.maxX - 2)) : rect.minX

@@ -755,7 +755,8 @@ final class ScreenshotSelectionController {
             }
             try? await Task.sleep(nanoseconds: 120_000_000)
             if !self.finished, currentFrame() == target.frame,
-               let capture = await ScreenshotCaptureEngine.captureWindow(target.id, scale: scale),
+               let capture = await ScreenshotCaptureEngine.captureWindow(
+                   target.id, scale: scale, includePointer: self.includePointer),
                currentFrame() == target.frame,
                let image = target.crop(rect, from: capture.image) {
                 self.finish(.captured(Capture(image: image, scale: CGFloat(image.width) / rect.width,
@@ -1550,7 +1551,7 @@ private final class ScreenshotOverlayView: NSView {
         if let resizeFrom {
             didResize = true
             selection = ScreenshotRectangleDetection.resized(
-                resizeFrom, toward: point, edges: resizingEdges, within: bounds)
+                resizeFrom, from: origin, to: point, edges: resizingEdges, within: bounds)
             lastDragPoint = point
             needsDisplay = true
             return
@@ -1588,7 +1589,7 @@ private final class ScreenshotOverlayView: NSView {
 
         if let resizeFrom, ScreenshotRectangleDetection.completesResize(from: origin, to: point, didDrag: didResize) {
             selection = ScreenshotRectangleDetection.resized(
-                resizeFrom, toward: point, edges: resizingEdges, within: bounds)
+                resizeFrom, from: origin, to: point, edges: resizingEdges, within: bounds)
             controller.setSelectionInProgress(false)
             needsDisplay = true
             return

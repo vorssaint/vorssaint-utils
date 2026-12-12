@@ -171,7 +171,8 @@ enum ScreenshotCaptureEngine {
     /// at, which on mixed displays can differ from the one asked for.
     static func captureWindow(_ windowID: CGWindowID,
                               scale: CGFloat,
-                              preferComposited: Bool = false) async -> (image: CGImage, scale: CGFloat)? {
+                              preferComposited: Bool = false,
+                              includePointer: Bool = false) async -> (image: CGImage, scale: CGFloat)? {
         // A sheet or dialog the app stacked on the window is a window of its
         // own, and neither single-window route draws it (issue #1098). The
         // window list answers this without waiting on shareable content, so
@@ -189,17 +190,17 @@ enum ScreenshotCaptureEngine {
             }
             // A filtered display capture includes the window's composited
             // video layers without exposing pixels belonging to other apps.
-            if preferComposited && plan == nil {
+            if (preferComposited || includePointer) && plan == nil {
                 plan = .init(windowIDs: [windowID], bounds: target.frame)
             }
             if let plan,
-               let composited = await captureAttached(plan) {
+               let composited = await captureAttached(plan, includePointer: includePointer) {
                 return composited
             }
             // A window spanning two displays has no single display image to
             // crop from; draw each window's own buffer at its place instead
             // of dropping the dialog on it.
-            if let plan, plan.windowIDs.count > 1,
+            if !includePointer, let plan, plan.windowIDs.count > 1,
                let composited = await composeAttached(plan, frames: Dictionary(
                    onScreen.map { ($0.id, $0.frame) }, uniquingKeysWith: { first, _ in first })) {
                 return composited
@@ -207,8 +208,9 @@ enum ScreenshotCaptureEngine {
         }
         // The frozen chooser promised the whole isolated window. A display
         // seam or an offscreen portion must never turn into a cropped preview.
-        if preferComposited {
-            return await captureIndependentWindow(windowID, scale: scale, requireFullFrame: true)
+        if preferComposited || includePointer {
+            return await captureIndependentWindow(windowID, scale: scale, requireFullFrame: true,
+                                                  includePointer: includePointer)
                 .map { ($0, scale) }
         }
         var clippedFallback: CGImage?
@@ -230,7 +232,8 @@ enum ScreenshotCaptureEngine {
     /// The window drawn on its own by ScreenCaptureKit, whole wherever it
     /// sits. Watch reads a window through this as well, in its capture turn.
     static func captureIndependentWindow(_ windowID: CGWindowID, scale: CGFloat,
-                                         requireFullFrame: Bool = false) async -> CGImage? {
+                                         requireFullFrame: Bool = false,
+                                         includePointer: Bool = false) async -> CGImage? {
         guard let content = try? await SCShareableContent.excludingDesktopWindows(
             false, onScreenWindowsOnly: true),
             let window = content.windows.first(where: { $0.windowID == windowID })
@@ -244,7 +247,7 @@ enum ScreenshotCaptureEngine {
         // for the best one; this is the only window stream here.
         configuration.captureResolution = .best
         if requireFullFrame { configuration.ignoreGlobalClipSingleWindow = true }
-        configuration.showsCursor = false
+        configuration.showsCursor = includePointer
         configuration.colorSpaceName = CGColorSpace.sRGB
         let filter = SCContentFilter(desktopIndependentWindow: window)
         guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter,
@@ -346,7 +349,8 @@ enum ScreenshotCaptureEngine {
     /// `nil` leaves the single-window routes to answer. The scale is that
     /// display's, which the crop keeps.
     private static func captureAttached(
-        _ plan: ScreenshotCapturePolicy.AttachedCapturePlan) async -> (image: CGImage, scale: CGFloat)? {
+        _ plan: ScreenshotCapturePolicy.AttachedCapturePlan,
+        includePointer: Bool) async -> (image: CGImage, scale: CGFloat)? {
         guard let content = try? await SCShareableContent.excludingDesktopWindows(
             false, onScreenWindowsOnly: true)
         else { return nil }
@@ -366,7 +370,7 @@ enum ScreenshotCaptureEngine {
         let pixelScale = CGFloat(filter.pointPixelScale)
         configuration.width = max(1, Int((CGFloat(display.width) * pixelScale).rounded()))
         configuration.height = max(1, Int((CGFloat(display.height) * pixelScale).rounded()))
-        configuration.showsCursor = false
+        configuration.showsCursor = includePointer
         configuration.colorSpaceName = CGColorSpace.sRGB
         guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter,
                                                                       configuration: configuration)

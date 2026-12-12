@@ -35,6 +35,11 @@ enum ScreenshotFeatureTests {
                 == CGRect(x: 250, y: 200, width: 750, height: 400),
             "dragging a detectedCrop edge clamps it to the display and leaves the other dimension intact")
 
+        suite.expect(ScreenshotRectangleDetection.resized(
+            detectedCrop, from: CGPoint(x: 756, y: 400), to: CGPoint(x: 757, y: 400),
+            edges: right, within: screen).maxX == 751,
+            "a resize uses pointer displacement even when the grab starts outside the border")
+
         let edgeOrigin = CGPoint(x: 750, y: 400)
         let fineEnd = CGPoint(x: 751, y: 400)
         suite.expect(ScreenshotSupport.isClick(from: edgeOrigin, to: fineEnd)

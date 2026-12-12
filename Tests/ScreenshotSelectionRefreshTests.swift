@@ -140,7 +140,7 @@ enum ScreenshotSelectionRefreshContract {
         /// on a 2x display; `nil` echoes the scale asked for.
         static var windowCaptureScale: CGFloat?
         static var windowRequest: (id: CGWindowID, composited: Bool)?
-        static func captureWindow(_ id: CGWindowID, scale: CGFloat, preferComposited: Bool = false) async -> (image: CGImage, scale: CGFloat)? {
+        static func captureWindow(_ id: CGWindowID, scale: CGFloat, preferComposited: Bool = false, includePointer: Bool = false) async -> (image: CGImage, scale: CGFloat)? {
             windowRequest = (id, preferComposited)
             return (CGImage(excluded: []), windowCaptureScale ?? scale)
         }
