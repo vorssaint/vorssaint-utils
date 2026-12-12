@@ -414,7 +414,10 @@ final class FeatureRuntime: ObservableObject {
         .monitorCPU: { FeatureRuntime.syncMonitor() },
         .monitorGPU: { FeatureRuntime.syncMonitor() },
         .monitorMemory: { FeatureRuntime.syncMonitor() },
-        .monitorNetwork: { FeatureRuntime.syncMonitor() },
+        .monitorNetwork: {
+            FeatureRuntime.syncMonitor()
+            NetworkUsageRecorder.shared.syncWithFeatures()
+        },
         .monitorDisk: { FeatureRuntime.syncMonitor() },
         .monitorPower: { FeatureRuntime.syncMonitor() },
         .fanControl: {
