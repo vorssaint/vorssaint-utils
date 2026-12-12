@@ -8,6 +8,7 @@ import Combine
 import CoreGraphics
 import HIDEventSystem
 import IOKit
+import IOKit.hid
 import IOKit.hidsystem
 
 /// The outcome of one mapping write. Richer than `SuperKeyMappingFailure`
@@ -104,7 +105,14 @@ final class SuperKeyService: ObservableObject {
     // to main, including two solo releases waiting for the same busy queue.
     private var rawCapsLockCount: UInt = 0
     private var soloCapsLockWrite: (generation: UInt, count: UInt, on: Bool)?
-    private var wakeObserver: NSObjectProtocol?
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var distributedObservers: [NSObjectProtocol] = []
+    private var hidManager: IOHIDManager?
+    private var reapplySchedule = SuperKeySupport.MappingReapplySchedule()
+    private var reapplyWork: DispatchWorkItem?
+    /// Keeps macOS App Nap from throttling this menu-bar app's event tap after
+    /// idle stretches while still allowing normal display and system sleep.
+    private var activityToken: NSObjectProtocol?
     private var exceptionObservation: AnyCancellable?
     /// The mapping is written off the main thread, and in the order it was
     /// asked for: a queue of one keeps an apply and a clear from crossing.
@@ -227,6 +235,7 @@ final class SuperKeyService: ObservableObject {
             return
         }
         forgetHeldKey()
+        beginActivity()
         let thread = lifecycleLock.withLock { () -> Thread? in
             if tapThread != nil {
                 if shouldStopTapThread { pendingTapRestart = true }
@@ -268,10 +277,8 @@ final class SuperKeyService: ObservableObject {
         }
         forgetHeldKey()
         Self.isEngaged = false
-        if let wakeObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
-            self.wakeObserver = nil
-        }
+        stopSystemAndDeviceObservation()
+        endActivity()
         clearLeftoverMapping(synchronously: synchronously)
         isRunning = false
         setMappingFailure(nil)
@@ -313,6 +320,7 @@ final class SuperKeyService: ObservableObject {
                     }
                     guard stillStopped else { return }
                     self.clearLeftoverMapping()
+                    self.endActivity()
                     self.isRunning = false
                     Self.isEngaged = false
                     self.setMappingFailure(.keyboardTapRefused)
@@ -349,7 +357,7 @@ final class SuperKeyService: ObservableObject {
                     guard let userInfo else { return Unmanaged.passUnretained(event) }
                     let service = Unmanaged<SuperKeyService>.fromOpaque(userInfo)
                         .takeUnretainedValue()
-                    return service.handle(type: type, event: event)
+                    return service.handle(type: type, event: event, isMouseTap: true)
                 },
                 userInfo: Unmanaged.passUnretained(self).toOpaque()
             )
@@ -426,22 +434,157 @@ final class SuperKeyService: ObservableObject {
         }
     }
 
-    /// Sleep can bring the keyboard back without the mapping, and so can
-    /// plugging in another one. Waking is the cheap moment to put it back.
+    /// System wake, display wake, screen unlock, and keyboard hotplug can all
+    /// bring a keyboard back without its mapping — and Bluetooth/USB keyboards
+    /// often finish attaching a moment after the notification fires.
     private func observeWake() {
-        guard wakeObserver == nil else { return }
-        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            guard let self,
-                  let active = self.lifecycleLock.withLock({
-                      self.shouldStopTapThread ? nil : self.tap.map { ($0, self.mappingGeneration) }
-                  })
-            else { return }
-            self.confirmMapping(for: active.0, generation: active.1, publishingRunState: false)
+        observeSystemEvents()
+        startKeyboardObservation()
+    }
+
+    private func stopSystemAndDeviceObservation() {
+        cancelMappingReapply()
+        stopKeyboardObservation()
+        let workspace = NSWorkspace.shared.notificationCenter
+        for observer in workspaceObservers { workspace.removeObserver(observer) }
+        workspaceObservers = []
+        let distributed = DistributedNotificationCenter.default()
+        for observer in distributedObservers { distributed.removeObserver(observer) }
+        distributedObservers = []
+    }
+
+    private func observeSystemEvents() {
+        guard workspaceObservers.isEmpty else { return }
+        let workspace = NSWorkspace.shared.notificationCenter
+        let onWakeOrUnlock: (Notification) -> Void = { [weak self] _ in
+            self?.handleSystemWakeOrUnlock()
         }
+        workspaceObservers = [
+            workspace.addObserver(forName: NSWorkspace.didWakeNotification,
+                                  object: nil, queue: .main, using: onWakeOrUnlock),
+            workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification,
+                                  object: nil, queue: .main, using: onWakeOrUnlock),
+        ]
+        distributedObservers = [
+            DistributedNotificationCenter.default().addObserver(
+                forName: Notification.Name("com.apple.screenIsUnlocked"),
+                object: nil, queue: .main, using: onWakeOrUnlock
+            ),
+        ]
+    }
+
+    private func handleSystemWakeOrUnlock() {
+        ensureTapsEnabledAfterIdle()
+        scheduleMappingReapply()
+    }
+
+    /// If macOS disabled a tap while asleep or locked, bring it back before the
+    /// user presses the Super key so the very first shortcut is not dropped.
+    private func ensureTapsEnabledAfterIdle() {
+        let currentTaps = lifecycleLock.withLock {
+            shouldStopTapThread ? (nil, nil) : (tap, mouseTap)
+        }
+        guard currentTaps.0 != nil else { return }
+        if SessionActivity.shared.isActive, AXIsProcessTrusted() {
+            if let currentTap = currentTaps.0, !CGEvent.tapIsEnabled(tap: currentTap) {
+                CGEvent.tapEnable(tap: currentTap, enable: true)
+            }
+            if let currentMouseTap = currentTaps.1, !CGEvent.tapIsEnabled(tap: currentMouseTap) {
+                CGEvent.tapEnable(tap: currentMouseTap, enable: true)
+            }
+        } else {
+            syncWithPreferences()
+        }
+    }
+
+    private static let keyboardConnected: IOHIDDeviceCallback = { context, _, _, _ in
+        guard let context else { return }
+        let service = Unmanaged<SuperKeyService>.fromOpaque(context).takeUnretainedValue()
+        service.scheduleMappingReapply(delays: [0.25, 1.0, 2.5])
+    }
+
+    private func startKeyboardObservation() {
+        guard hidManager == nil else { return }
+        let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
+        let matches: [[String: Any]] = [
+            [
+                kIOHIDDeviceUsagePageKey as String: kHIDPage_GenericDesktop,
+                kIOHIDDeviceUsageKey as String: kHIDUsage_GD_Keyboard,
+            ],
+            [
+                kIOHIDDeviceUsagePageKey as String: kHIDPage_GenericDesktop,
+                kIOHIDDeviceUsageKey as String: kHIDUsage_GD_Keypad,
+            ],
+        ]
+        IOHIDManagerSetDeviceMatchingMultiple(manager, matches as CFArray)
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        IOHIDManagerRegisterDeviceMatchingCallback(manager, Self.keyboardConnected, context)
+        IOHIDManagerScheduleWithRunLoop(manager,
+                                        CFRunLoopGetMain(),
+                                        CFRunLoopMode.commonModes.rawValue)
+        guard IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else {
+            IOHIDManagerUnscheduleFromRunLoop(manager,
+                                              CFRunLoopGetMain(),
+                                              CFRunLoopMode.commonModes.rawValue)
+            return
+        }
+        hidManager = manager
+    }
+
+    private func stopKeyboardObservation() {
+        guard let manager = hidManager else { return }
+        IOHIDManagerUnscheduleFromRunLoop(manager,
+                                          CFRunLoopGetMain(),
+                                          CFRunLoopMode.commonModes.rawValue)
+        IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+        hidManager = nil
+    }
+
+    private func scheduleMappingReapply(delays: [TimeInterval] = [0, 0.5, 1.5, 3.0]) {
+        let isActive = lifecycleLock.withLock { tap != nil && !shouldStopTapThread }
+        guard isActive else { return }
+        reapplyWork?.cancel()
+        let token = reapplySchedule.restart(delays: delays)
+        scheduleMappingReapplyStep(for: token)
+    }
+
+    private func scheduleMappingReapplyStep(for token: UUID) {
+        guard let delay = reapplySchedule.nextDelay(for: token) else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.reapplySchedule.isCurrent(token) else { return }
+            self.reapplyWork = nil
+            guard let active = self.lifecycleLock.withLock({
+                self.shouldStopTapThread ? nil : self.tap.map { ($0, self.mappingGeneration) }
+            }) else { return }
+            self.confirmMapping(for: active.0, generation: active.1, publishingRunState: false)
+            self.scheduleMappingReapplyStep(for: token)
+        }
+        reapplyWork = work
+        if delay == 0 {
+            DispatchQueue.main.async(execute: work)
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
+    }
+
+    private func cancelMappingReapply() {
+        reapplyWork?.cancel()
+        reapplyWork = nil
+        reapplySchedule.cancel()
+    }
+
+    private func beginActivity() {
+        guard activityToken == nil else { return }
+        activityToken = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiatedAllowingIdleSystemSleep,
+            reason: "Keep Super Key event tap responsive"
+        )
+    }
+
+    private func endActivity() {
+        guard let token = activityToken else { return }
+        ProcessInfo.processInfo.endActivity(token)
+        activityToken = nil
     }
 
     // MARK: - The key mapping
@@ -560,6 +703,22 @@ final class SuperKeyService: ObservableObject {
         )
         if !enabled, ownedSource == nil,
            SuperKeySupport.mappingsMatch(existing, wanted) { return .applied }
+        if SuperKeySupport.canSkipMappingWrite(
+            enabled: enabled,
+            existingReport: report.output,
+            expected: wanted,
+            guardMatchesSource: mappingGuard?.source == source
+        ) {
+            let armed = lifecycleLock.withLock {
+                guard generation == mappingGeneration, !shouldStopTapThread else { return false }
+                stateLock.withLock { capturesMappedKeys = true }
+                return true
+            }
+            guard armed else { return .failed(.systemRefused) }
+            UserDefaults.standard.set(true, forKey: DefaultsKey.superKeyMappingApplied)
+            UserDefaults.standard.set(source.rawValue, forKey: DefaultsKey.superKeyMappedSource)
+            return .applied
+        }
         var startedGuard = false
         var mappingConfirmed = false
         if enabled {
@@ -753,7 +912,7 @@ final class SuperKeyService: ObservableObject {
 
     // MARK: - The tap
 
-    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    private func handle(type: CGEventType, event: CGEvent, isMouseTap: Bool = false) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             let currentTaps = lifecycleLock.withLock {
                 shouldStopTapThread ? (nil, nil) : (tap, mouseTap)
@@ -764,7 +923,7 @@ final class SuperKeyService: ObservableObject {
             } else {
                 DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
             }
-            forgetHeldKey()
+            if !isMouseTap { forgetHeldKey() }
             return Unmanaged.passUnretained(event)
         }
         let source = stateLock.withLock { eventSource }

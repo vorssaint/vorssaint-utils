@@ -281,6 +281,50 @@ enum SuperKeySupport {
         requestGeneration == currentGeneration && tapIsCurrent && !stopping
     }
 
+    /// When every connected keyboard already carries the exact expected mapping
+    /// and the crash guard is watching this source, a wake or hotplug check can
+    /// skip `hidutil --set` and its second readback.
+    static func canSkipMappingWrite(enabled: Bool,
+                                    existingReport: String,
+                                    expected: [SuperKeyMapping],
+                                    guardMatchesSource: Bool) -> Bool {
+        guard enabled, guardMatchesSource else { return false }
+        return mappingReportConfirms(existingReport, expected: expected)
+    }
+
+    /// A short settling window after system wake, display wake, screen unlock,
+    /// or keyboard hotplug. Bluetooth and USB keyboards often finish attaching
+    /// to `hidd` slightly after the initial notification. Never an idle timer.
+    struct MappingReapplySchedule {
+        private var generation: UUID?
+        private var delays: ArraySlice<TimeInterval> = []
+
+        mutating func restart(delays: [TimeInterval] = [0, 0.5, 1.5, 3.0]) -> UUID {
+            let token = UUID()
+            generation = token
+            self.delays = ArraySlice(delays)
+            return token
+        }
+
+        func isCurrent(_ token: UUID) -> Bool {
+            generation == token
+        }
+
+        mutating func nextDelay(for token: UUID) -> TimeInterval? {
+            guard isCurrent(token) else { return nil }
+            guard let delay = delays.popFirst() else {
+                cancel()
+                return nil
+            }
+            return delay
+        }
+
+        mutating func cancel() {
+            generation = nil
+            delays = []
+        }
+    }
+
     /// The mapping table as the command line takes it.
     static func mappingArgument(_ mappings: [SuperKeyMapping]) -> String {
         let entries = mappings.map {

@@ -2933,6 +2933,53 @@ enum PointerInputFeatureTests {
                 && waitingState.shouldCapture(f18Up, enabled: true),
                "a lost native F18 release cannot prevent capture of a fresh press")
 
+        // Proactive mapping checks skip redundant hidutil writes when every
+        // keyboard already carries the expected mapping and the crash guard
+        // matches the active source.
+        suite.expect(SuperKeySupport.canSkipMappingWrite(
+            enabled: true,
+            existingReport: mappingReport,
+            expected: [capsMapping],
+            guardMatchesSource: true
+        )
+                && !SuperKeySupport.canSkipMappingWrite(
+                    enabled: true,
+                    existingReport: mappingReport,
+                    expected: [capsMapping],
+                    guardMatchesSource: false
+                )
+                && !SuperKeySupport.canSkipMappingWrite(
+                    enabled: true,
+                    existingReport: partiallyMappedReport,
+                    expected: [capsMapping],
+                    guardMatchesSource: true
+                )
+                && !SuperKeySupport.canSkipMappingWrite(
+                    enabled: false,
+                    existingReport: mappingReport,
+                    expected: [capsMapping],
+                    guardMatchesSource: true
+                ),
+               "mapping write is skipped only when enabled, guarded for this source, and confirmed on every keyboard")
+
+        var reapplySchedule = SuperKeySupport.MappingReapplySchedule()
+        let firstToken = reapplySchedule.restart(delays: [0, 0.5, 1.5])
+        suite.expect(reapplySchedule.nextDelay(for: firstToken) == 0
+                && reapplySchedule.nextDelay(for: firstToken) == 0.5,
+               "settling schedule delivers each configured delay in order")
+        let secondToken = reapplySchedule.restart(delays: [0.25, 1.0])
+        suite.expect(!reapplySchedule.isCurrent(firstToken)
+                && reapplySchedule.nextDelay(for: firstToken) == nil
+                && reapplySchedule.nextDelay(for: secondToken) == 0.25
+                && reapplySchedule.nextDelay(for: secondToken) == 1.0
+                && reapplySchedule.nextDelay(for: secondToken) == nil,
+               "restarting the settling schedule invalidates earlier tokens and terminates cleanly")
+        let cancelledToken = reapplySchedule.restart(delays: [0.5])
+        reapplySchedule.cancel()
+        suite.expect(!reapplySchedule.isCurrent(cancelledToken)
+                && reapplySchedule.nextDelay(for: cancelledToken) == nil,
+               "cancelling the settling schedule stops pending checks")
+
         // MARK: Mouse app exceptions (issue #358)
 
         suite.expect(MouseExceptionScope.allCases.allSatisfy {
