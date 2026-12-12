@@ -190,7 +190,11 @@ final class ScreenTextService: ObservableObject {
         request.recognitionLevel = level
         request.usesLanguageCorrection = true
         request.automaticallyDetectsLanguage = automaticallyDetectLanguage
-        if !preferredLanguages.isEmpty,
+        // Restricting recognitionLanguages to e.g. ["en-US"] while
+        // automaticallyDetectsLanguage is enabled prevents Vision from
+        // detecting non-Latin scripts such as Chinese and Korean.
+        if !automaticallyDetectLanguage,
+           !preferredLanguages.isEmpty,
            let supported = try? request.supportedRecognitionLanguages() {
             let available = preferredLanguages.filter { supported.contains($0) }
             if !available.isEmpty { request.recognitionLanguages = available }
