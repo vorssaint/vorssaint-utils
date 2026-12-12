@@ -22,6 +22,11 @@ MUTATIONS = [
      "        if !allowCallAppVolume, needsScreenSharingProtection(bundleIdentifier: bundleIdentifier) {\n"
      "            return true\n        }\n", "",
      "com.hnc.Discord cannot be tapped by saved gain or routing while protected"),
+    ("a playing app loses its tap at 100%", "mixer",
+     "Sources/Vorssaint/Services/Audio/MixerRoutingSupport.swift",
+     "        isUnity(volume) && isPlaying && engineMatchesRoute\n",
+     "        false\n",
+     "a playing app keeps its tap when the slider passes through 100%, so the sound does not drop"),
     ("call audio protection accepts an old engine build", "mixer",
      "Sources/Vorssaint/Services/Audio/AppVolumeMixer.swift",
      "        builds.invalidate(app.id)\n", "",
@@ -46,8 +51,12 @@ MUTATIONS = [
      "localization en-US switcher secure input captions give the typing captions' advice"),
     ("screenshot OCR reuses a request generation", "screenshots",
      "Sources/Vorssaint/Services/QuickTools/ScreenTextService.swift",
-     "        recognitionGeneration += 1\n        let generation",
-     "        let generation",
+     "        recognitionGeneration += 1\n        let generation = recognitionGeneration\n"
+     "        let pasteboardChangeCount = NSPasteboard.general.changeCount\n"
+     "        let removeLineBreaks",
+     "        let generation = recognitionGeneration\n"
+     "        let pasteboardChangeCount = NSPasteboard.general.changeCount\n"
+     "        let removeLineBreaks",
      "only the latest OCR request copies, with newestFirst=false"),
     ("screenshot OCR ignores the line-break preference", "screenshots",
      "Sources/Vorssaint/Services/QuickTools/ScreenTextService.swift",
@@ -1373,6 +1382,30 @@ MUTATIONS = [
      "Sources/Vorssaint/Services/FocusFollowsMouse/FocusFollowsMouseService.swift",
      "focusedWindowSharesRoot: target.focusedWindowSharesRoot,", "focusedWindowSharesRoot: false,",
      "hover asks the window server whether the hovered and focused windows hang from the same window"),
+    ("hover focuses a window its app no longer lists", "pointer-input",
+     "Sources/Vorssaint/Services/FocusFollowsMouse/FocusFollowsMouseSupport.swift",
+     "        targetWindowID == focusedWindowID || appListsTarget()\n", "        true\n",
+     "hover leaves alone a window its app no longer lists, such as one that was just closed"),
+    ("hover names a target without asking the app's window list", "pointer-input",
+     "Sources/Vorssaint/Services/FocusFollowsMouse/FocusFollowsMouseService.swift",
+     "            appListsTarget: { AXWindowResolver.element(for: windowID, in: application) != nil })\n",
+     "            appListsTarget: { true })\n",
+     "hover asks the app's window list for the hovered window before it names a target"),
+    ("a closed window resolves for the activator", "switcher",
+     "Sources/Vorssaint/Services/Switcher/AXWindowResolver.swift",
+     "        guard !SpaceWindowBridge.unlistedWindowWasClosed(windowID, ownerPID: pid,\n"
+     "                                                         isMinimized: { isMinimized(element) })\n"
+     "        else { return nil }\n", "",
+     "a window its app closed and kept resolves to nothing, so nothing can raise it back"),
+    ("a window with an unknown minimized state is taken for a closed one", "switcher-model",
+     "Sources/Vorssaint/Services/Switcher/SpaceHopSupport.swift",
+     "        return isMinimized() == false\n", "        return isMinimized() != true\n",
+     "a minimized window, or one whose minimized state is unknown, is not taken for a closed one"),
+    ("the bridge takes a hidden app's windows for closed ones", "switcher-model",
+     "Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift",
+     "            appIsHidden: NSRunningApplication(processIdentifier: ownerPID)?.isHidden == true,\n",
+     "            appIsHidden: false,\n",
+     "the bridge decides a closed window from the window server's ordering and tags, and asks the window only for a minimized state the tags do not give"),
     ("a pop-up's root stops at the overlay it hangs from", "pointer-input",
      "Sources/Vorssaint/Services/FocusFollowsMouse/FocusFollowsMouseSupport.swift",
      "            root = parent\n        }\n        return root",
@@ -1647,6 +1680,28 @@ MUTATIONS = [
      "Sources/Vorssaint/Core/SettingsBackupSupport.swift",
      "        settings = exportedAppVolumes(settings)\n", "",
      "a backup saves app volumes as the gains 3.4.1 plays, at the same loudness"),
+    ("the Quick toggles tab holds the menu panel open", "utilities",
+     "Sources/Vorssaint/UI/MenuPanel/QuickTogglesSection.swift",
+     "            QuickTogglesList(editing: editing, draggingItem: $draggingItem) {\n"
+     "                appDelegate()?.closePopover()\n            }\n",
+     "            QuickTogglesList(editing: editing, draggingItem: $draggingItem) {\n"
+     "                appDelegate()?.closePopover()\n            }\n"
+     "            .onAppear { PanelInteractionState.shared.viewKeepsPopoverOpen = true }\n",
+     "the Quick toggles tab never holds the menu panel open against a click away"),
+    ("the Trash confirmation leaves the menu panel free to close", "utilities",
+     "Sources/Vorssaint/Services/QuickTools/QuickTogglesService.swift",
+     "        interaction.isPresentingPopoverModal = true\n", "",
+     "the menu panel waits behind the Trash confirmation and is released once it answers"),
+    ("Mission Control takes the island from under a file", "notch",
+     "Sources/Vorssaint/Services/Notch/NotchWindowHost.swift",
+     "        guard concealedForMissionControl || !holdsFileDrop else {\n",
+     "        guard true else {\n",
+     "an overview that opens under an accepted file leaves the island up and reads no frame"),
+    ("a file no longer in the hand holds the island", "shelf",
+     "Sources/Vorssaint/Services/Notch/NotchWindowHost.swift",
+     "        acceptingDrag && pressedMouseButtons() & 1 != 0\n",
+     "        acceptingDrag\n",
+     "an accepted file no button holds does not hold the island"),
 ]
 
 

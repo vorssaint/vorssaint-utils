@@ -91,6 +91,9 @@ final class KeepAwakeManager: ObservableObject {
     private var screenLocked = false
     private var sessionPausedForScreenLock = false
     private var automationSuppressedUntilConditionsClear = false
+    /// Whether power was connected at some point during the current session.
+    /// Only then can losing it end an open-ended session that is not automatic.
+    private var sessionSawPower = false
     private var recoveryCompleted = false
     private var launchActivationPending = true
     private var isTerminating = false
@@ -224,7 +227,7 @@ final class KeepAwakeManager: ObservableObject {
     func syncWithPreferences() {
         guard !isTerminating else { return }
         syncAutomationMonitoring()
-        if isActive, !sessionPausedForScreenLock { applyAssertions() }
+        if isActive, !sessionPausedForScreenLock, !applyAssertions() { return }
         syncMouseJiggleTimer()
     }
 
@@ -269,7 +272,8 @@ final class KeepAwakeManager: ObservableObject {
         }
     }
 
-    private func activate(end: Date?, trigger: SessionTrigger, minutes: Int? = nil) {
+    private func activate(end: Date?, trigger: SessionTrigger, minutes: Int? = nil,
+                          assertionFailureReason: EndReason = .manual) {
         guard !isTerminating, AppFeature.keepAwake.isAvailable else { return }
         clearPowerDisconnectGrace()
         lidSleepGeneration &+= 1
@@ -279,9 +283,12 @@ final class KeepAwakeManager: ObservableObject {
         syncScreenLockMonitoring()
         sessionPausedForScreenLock = screenLocked
             && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
-        if !sessionPausedForScreenLock { applyAssertions() }
+        guard sessionPausedForScreenLock || applyAssertions(orEndWith: assertionFailureReason) else { return }
         sessionTrigger = trigger
         sessionMinutes = minutes
+        // A session started on power has seen it already, even before the
+        // next evaluation.
+        sessionSawPower = currentMatchingAutomationConditions(enabled: [.power]).contains(.power)
         if trigger != .automation {
             activeAutomationConditions.removeAll()
         }
@@ -482,8 +489,7 @@ final class KeepAwakeManager: ObservableObject {
             return
         }
         startBatteryWatch()
-        guard isActive else { return }
-        applyAssertions()
+        guard isActive, applyAssertions() else { return }
         syncMouseJiggleTimer()
         if clamshellPreferred { applyClamshellPreference() }
     }
@@ -591,8 +597,22 @@ final class KeepAwakeManager: ObservableObject {
 
         let available = AppFeature.keepAwake.isAvailable
         let automaticSessionActive = isActive && sessionTrigger == .automation
-        let effectiveMatches = available && automaticSessionActive
+        if isActive, matches.contains(.power) { sessionSawPower = true }
+        // An open-ended session that is not automatic (a manual one, or the
+        // one restored on relaunch) follows the Power rule too, grace included.
+        let followsPowerRule = KeepAwakeAutomationSupport.powerRuleFollowsSession(
+            sessionActive: isActive,
+            automatic: automaticSessionActive,
+            openEnded: endDate == nil,
+            sawPower: sessionSawPower,
+            powerRuleEnabled: enabled.contains(.power),
+            powerSourceReadable: enabled.contains(.power) && powerSourceIsReadable())
+        let effectiveMatches = available && (automaticSessionActive || followsPowerRule)
             ? activeAutomationMatches(matches, enabled: enabled) : matches
+        // Such a session ends only when the power itself is gone, so another
+        // enabled condition that is missing (All mode) cannot end it on AC.
+        let sessionEndsWithRules = automaticSessionActive
+            || (followsPowerRule && !effectiveMatches.contains(.power))
         if screenLocked,
            UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked) {
             waitingForPower = false
@@ -608,7 +628,7 @@ final class KeepAwakeManager: ObservableObject {
             enabledConditions: enabled,
             requireAll: requireAll,
             sessionActive: isActive,
-            automaticSessionActive: automaticSessionActive
+            automaticSessionActive: sessionEndsWithRules
         )
         switch action {
         case .none:
@@ -622,6 +642,11 @@ final class KeepAwakeManager: ObservableObject {
         case .deactivate:
             deactivate(reason: .manual)
         }
+    }
+
+    /// Desktop Macs report no battery, so the Power rule can never match there.
+    private func powerSourceIsReadable() -> Bool {
+        SystemInfo.batterySnapshot() != nil
     }
 
     private var powerDisconnectDelay: Int {
@@ -762,7 +787,8 @@ final class KeepAwakeManager: ObservableObject {
                 enabled: enabled,
                 requireAll: automationRequiresAllConditions()) else { return false }
         activeAutomationConditions = matches
-        activate(end: nil, trigger: .automation)
+        // The timer has expired even if the automatic session cannot take over.
+        activate(end: nil, trigger: .automation, assertionFailureReason: .timer)
         return true
     }
 
@@ -780,7 +806,7 @@ final class KeepAwakeManager: ObservableObject {
 
     // MARK: - IOKit assertions
 
-    private func applyAssertions() {
+    private func applyAssertions(orEndWith reason: EndReason = .manual) -> Bool {
         if !hasSystemAssertion {
             var id = IOPMAssertionID(0)
             let ok = IOPMAssertionCreateWithName("PreventUserIdleSystemSleep" as CFString,
@@ -790,6 +816,8 @@ final class KeepAwakeManager: ObservableObject {
             if ok == kIOReturnSuccess {
                 systemAssertion = id
                 hasSystemAssertion = true
+            } else {
+                Self.log.error("Could not keep the Mac awake (IOKit status \(ok)).")
             }
         }
         let allowDisplaySleep = UserDefaults.standard.bool(
@@ -798,7 +826,7 @@ final class KeepAwakeManager: ObservableObject {
         if allowDisplaySleep, hasDisplayAssertion {
             IOPMAssertionRelease(displayAssertion)
             hasDisplayAssertion = false
-        } else if !allowDisplaySleep, !hasDisplayAssertion {
+        } else if hasSystemAssertion, !allowDisplaySleep, !hasDisplayAssertion {
             var id = IOPMAssertionID(0)
             let ok = IOPMAssertionCreateWithName("PreventUserIdleDisplaySleep" as CFString,
                                                  IOPMAssertionLevel(kIOPMAssertionLevelOn),
@@ -807,8 +835,17 @@ final class KeepAwakeManager: ObservableObject {
             if ok == kIOReturnSuccess {
                 displayAssertion = id
                 hasDisplayAssertion = true
+            } else {
+                Self.log.error("Could not keep the display awake (IOKit status \(ok)).")
             }
         }
+        guard hasSystemAssertion, allowDisplaySleep || hasDisplayAssertion else {
+            // Ending the session writes preferences and schedules another automation evaluation.
+            automationSuppressedUntilConditionsClear = automationConditionsHold()
+            deactivate(reason: reason)
+            return false
+        }
+        return true
     }
 
     private func releaseAssertions() {

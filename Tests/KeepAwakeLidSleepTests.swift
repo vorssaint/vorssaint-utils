@@ -6,6 +6,16 @@ import Foundation
 /// Runs the production retry body without sleeping the computer. Native facts,
 /// transport and time are controlled; the sleep policy itself is production.
 enum KeepAwakeLidSleepContract {
+    typealias IOPMAssertionID = UInt32
+    typealias IOPMAssertionLevel = UInt32
+    static let kIOPMAssertionLevelOn = 255
+
+    final class PowerAssertions {
+        var refused: String?
+        var requests: [String] = []
+        var releases: [IOPMAssertionID] = []
+    }
+
     struct Instant {
         static func now() -> Instant { Instant() }
         static func + (lhs: Instant, rhs: Double) -> Instant { lhs }
@@ -145,6 +155,24 @@ enum KeepAwakeLidSleepContract {
     }
 }
 
+extension KeepAwakeLidSleepContract.Service {
+    var assertionsHeld: Bool { hasSystemAssertion }
+    var assertionReleases: Int { powerAssertions.releases.count }
+
+    func IOPMAssertionCreateWithName(_ type: CFString, _ level: UInt32, _ reason: CFString,
+                                     _ id: inout UInt32) -> Int {
+        let type = type as String
+        powerAssertions.requests.append(type)
+        guard type != powerAssertions.refused else { return 1 }
+        id = UInt32(powerAssertions.requests.count)
+        return 0
+    }
+
+    func IOPMAssertionRelease(_ id: UInt32) {
+        powerAssertions.releases.append(id)
+    }
+}
+
 enum KeepAwakeLidSleepTests {
     private typealias C = KeepAwakeLidSleepContract
 
@@ -253,10 +281,94 @@ enum KeepAwakeLidSleepTests {
         let missing = C.reset(); C.port = 0
         missing.sleepIfLidAlreadyClosed()
         expect(C.calls == 0 && C.closes == 0, "an unavailable sleep service is not called or closed")
+        assertionFailures(expect: expect)
+        expiredSessionAtUnlock(expect: expect)
         KeepAwakeClamshellTests.run(expect: expect)
         KeepAwakeDimmingTests.run(expect: expect)
         powerNotifications(expect: expect)
         powerDisconnectDelay(expect: expect)
+        openEndedSessionFollowsPowerRule(expect: expect)
+        powerRuleSessionNeighbors(expect: expect)
+    }
+
+    private static func assertionFailures(expect: (Bool, String) -> Void) {
+        let system = "PreventUserIdleSystemSleep"
+        let display = "PreventUserIdleDisplaySleep"
+        let prefs = C.UserDefaults.standard
+        for refused in [system, display] {
+            let service = C.reset()
+            service.powerAssertions.refused = refused
+            service.activate(minutes: 15)
+            expect(!service.isActive && service.sessionTrigger == nil && service.endTimer == nil
+                   && prefs.object(forKey: C.DefaultsKey.keepAwakeSessionEnd) == nil && C.Sudoers.calls.isEmpty,
+                   "refusing \(refused) leaves no active or saved manual session")
+            expect(service.powerAssertions.requests == (refused == system ? [system] : [system, display])
+                   && service.powerAssertions.releases == (refused == system ? [] : [1]),
+                   "refusing \(refused) releases exactly the acquired protections")
+        }
+
+        let running = C.reset()
+        running.clamshellPreferred = false
+        running.powerAssertions.refused = display
+        prefs.set(true, forKey: C.DefaultsKey.keepAwakeAllowDisplaySleep)
+        running.activate(minutes: 15)
+        expect(running.isActive && running.powerAssertions.requests == [system],
+               "allowing display sleep requires only the system assertion")
+        prefs.set(false, forKey: C.DefaultsKey.keepAwakeAllowDisplaySleep)
+        running.syncWithPreferences()
+        expect(!running.isActive && running.powerAssertions.releases == [1] && running.endTimer == nil
+               && prefs.object(forKey: C.DefaultsKey.keepAwakeSessionEnd) == nil,
+               "a failed change to display protection ends the existing session")
+
+        let automatic = C.reset()
+        automatic.clamshellPreferred = false
+        automatic.recoveryCompleted = true
+        automatic.matchingConditions = [.power]
+        automatic.powerAssertions.refused = display
+        automatic.evaluateAutomation()
+        automatic.evaluateAutomation()
+        expect(!automatic.isActive && automatic.activeAutomationConditions.isEmpty
+               && automatic.powerAssertions.requests == [system, display],
+               "failed automation waits for a new match before retrying")
+        automatic.matchingConditions = []
+        automatic.evaluateAutomation()
+        automatic.powerAssertions.refused = nil
+        automatic.matchingConditions = [.power]
+        automatic.evaluateAutomation()
+        expect(automatic.isActive && automatic.sessionTrigger == .automation,
+               "a fresh automation match can acquire the protections after a failure")
+
+        prefs.set(true, forKey: C.DefaultsKey.keepAwakePauseWhenLocked)
+        automatic.screenLockStateDidChange(locked: true)
+        automatic.powerAssertions.refused = display
+        automatic.screenLockStateDidChange(locked: false)
+        expect(!automatic.isActive && !automatic.hasSystemAssertion && !automatic.hasDisplayAssertion
+               && automatic.powerAssertions.requests == [system, display, system, display, system, display],
+               "a failed unlock releases partial protection and skips an immediate automatic restart")
+    }
+
+    private static func expiredSessionAtUnlock(expect: (Bool, String) -> Void) {
+        for refuseDisplay in [true, false] {
+            let service = C.reset()
+            service.clamshellPreferred = false
+            service.recoveryCompleted = true
+            service.matchingConditions = [.power]
+            C.UserDefaults.standard.set(true, forKey: C.DefaultsKey.keepAwakePauseWhenLocked)
+            var endReasons: [C.EndReason] = []
+            service.onSessionEnded = { endReasons.append($0) }
+            service.activate(minutes: 15)
+            service.screenLockStateDidChange(locked: true)
+            service.endDate = .distantPast
+            if refuseDisplay { service.powerAssertions.refused = "PreventUserIdleDisplaySleep" }
+            service.screenLockStateDidChange(locked: false)
+            if refuseDisplay {
+                expect(!service.isActive && endReasons == [.timer],
+                       "a refused handoff at unlock delivers the expired timer notification once")
+            } else {
+                expect(service.isActive && service.sessionTrigger == .automation && endReasons.isEmpty,
+                       "a successful handoff at unlock continues without a timer notification")
+            }
+        }
     }
 
     private static func powerNotifications(expect: (Bool, String) -> Void) {
@@ -438,11 +550,11 @@ enum KeepAwakeLidSleepTests {
         C.UserDefaults.standard.set(10, forKey: C.DefaultsKey.batteryLimit)
         C.SystemInfo.battery = (isOnBattery: true, percent: 11)
         evaluate(lowBattery, matching: [])
-        var endReason: C.EndReason?
-        lowBattery.onSessionEnded = { endReason = $0 }
+        var endReasons: [C.EndReason] = []
+        lowBattery.onSessionEnded = { endReasons.append($0) }
         C.SystemInfo.battery = (isOnBattery: true, percent: 10)
         lowBattery.evaluateAutomation()
-        expect(endReason == .battery && !lowBattery.isActive && !lowBattery.assertionsHeld
+        expect(endReasons == [.battery] && !lowBattery.isActive && !lowBattery.assertionsHeld
                 && lowBattery.powerDisconnectEvaluation == nil,
                "reaching the battery cutoff during the delay ends the session and cancels its deadline")
 
@@ -453,5 +565,199 @@ enum KeepAwakeLidSleepTests {
         expect(!lowBatteryWithApp.isActive && !lowBatteryWithApp.assertionsHeld
                 && lowBatteryWithApp.powerDisconnectEvaluation == nil,
                "battery protection wins on unplug even if another Any condition still matches")
+    }
+
+    /// Issue #4501: a manual session is restored on relaunch, and an Infinite
+    /// one has no end time, so only the Power rule can still end it.
+    private static func openEndedSessionFollowsPowerRule(expect: (Bool, String) -> Void) {
+        let key = C.DefaultsKey.keepAwakeSessionEnd
+        func service(delay: Int = 0, conditions: Set<KeepAwakeAutomationCondition> = [.power],
+                     requireAll: Bool = false, onPower: Bool = true) -> C.Service {
+            let service = C.reset()
+            service.clamshellPreferred = false
+            service.recoveryCompleted = true
+            C.UserDefaults.standard.set(delay, forKey: C.DefaultsKey.keepAwakePowerDisconnectDelay)
+            service.enabledConditions = conditions
+            service.requireAll = requireAll
+            service.matchingConditions = onPower ? [.power] : []
+            return service
+        }
+        func evaluate(_ service: C.Service, matching conditions: Set<KeepAwakeAutomationCondition>) {
+            service.matchingConditions = conditions
+            service.evaluateAutomation()
+        }
+
+        let infinite = service()
+        infinite.activate(minutes: 0)
+        infinite.evaluateAutomation()
+        expect(infinite.isActive && infinite.sessionTrigger == .manual && infinite.endDate == nil,
+               "an Infinite manual session stays manual while the Mac is on power")
+        evaluate(infinite, matching: [])
+        expect(!infinite.isActive && !infinite.assertionsHeld && C.UserDefaults.standard.object(forKey: key) == nil,
+               "unplugging ends an Infinite manual session when the Power rule is on, and forgets it")
+        evaluate(infinite, matching: [.power])
+        expect(infinite.isActive && infinite.sessionTrigger == .automation,
+               "plugging back in starts the automatic session again")
+        infinite.deactivate(reason: .manual)
+
+        let restored = service(onPower: false)
+        C.UserDefaults.standard.set(["end": 0.0], forKey: key)
+        restored.activateOnLaunchIfNeeded()
+        restored.evaluateAutomation()
+        expect(restored.isActive && restored.sessionTrigger == .manual,
+               "an Infinite session restored on relaunch while on battery stays on until it has seen power")
+        evaluate(restored, matching: [.power])
+        evaluate(restored, matching: [])
+        expect(!restored.isActive && !restored.assertionsHeld && C.UserDefaults.standard.object(forKey: key) == nil,
+               "once plugged in, unplugging ends the restored Infinite session")
+
+        let onBattery = service(onPower: false)
+        onBattery.activate(minutes: 0)
+        onBattery.evaluateAutomation()
+        evaluate(onBattery, matching: [])
+        expect(onBattery.isActive && onBattery.sessionTrigger == .manual,
+               "an Infinite session started by hand on battery is not ended by the Power rule")
+        onBattery.deactivate(reason: .manual)
+        let restoredOnPower = service()
+        C.UserDefaults.standard.set(["end": 0.0], forKey: key)
+        restoredOnPower.activateOnLaunchIfNeeded()
+        restoredOnPower.evaluateAutomation()
+        expect(restoredOnPower.isActive && restoredOnPower.sessionTrigger == .manual,
+               "an Infinite session restored on relaunch while on power keeps running")
+        evaluate(restoredOnPower, matching: [])
+        expect(!restoredOnPower.isActive, "and it ends when the power goes away later")
+
+        let timed = service()
+        timed.activate(minutes: 15)
+        let timedEnd = timed.endDate
+        evaluate(timed, matching: [])
+        expect(timed.isActive && timed.assertionsHeld && timed.endDate == timedEnd,
+               "a timed manual session keeps its own end when power is lost")
+        timed.deactivate(reason: .manual)
+
+        let ruleOff = service(conditions: [.runningApps], onPower: false)
+        ruleOff.activate(minutes: 0)
+        ruleOff.evaluateAutomation()
+        expect(ruleOff.isActive && ruleOff.sessionTrigger == .manual,
+               "an Infinite session is left alone when the Power rule is not enabled")
+        ruleOff.deactivate(reason: .manual)
+
+        let desktop = service(onPower: false)
+        desktop.powerSourceReadable = false
+        desktop.activate(minutes: 0)
+        desktop.evaluateAutomation()
+        expect(desktop.isActive, "a Mac with no readable battery never loses an Infinite session to the Power rule")
+        desktop.deactivate(reason: .manual)
+
+        let anyMode = service(conditions: [.power, .externalDisplay])
+        anyMode.activate(minutes: 0)
+        evaluate(anyMode, matching: [.externalDisplay])
+        expect(anyMode.isActive, "another matching Any condition keeps an Infinite session when power is lost")
+        evaluate(anyMode, matching: [])
+        expect(!anyMode.isActive, "and losing the last match ends it")
+
+        let allMode = service(conditions: [.power, .externalDisplay], requireAll: true)
+        allMode.activate(minutes: 0)
+        evaluate(allMode, matching: [.power])
+        expect(allMode.isActive, "under All a missing display alone does not end an Infinite session while on power")
+        evaluate(allMode, matching: [.externalDisplay])
+        expect(!allMode.isActive, "under All losing power ends it even with the display connected")
+
+        let delayed = service(delay: 20)
+        delayed.activate(minutes: 0)
+        delayed.evaluateAutomation()
+        evaluate(delayed, matching: [])
+        expect(delayed.isActive && delayed.assertionsHeld && delayed.powerDisconnectEvaluation != nil,
+               "the unplug delay applies to an Infinite manual session as well")
+        evaluate(delayed, matching: [.power])
+        expect(delayed.isActive && delayed.powerDisconnectEvaluation == nil,
+               "reconnecting inside the delay keeps the Infinite session")
+        delayed.deactivate(reason: .manual)
+    }
+    /// The cases around issue #4501 that share the same path: the other way a
+    /// session starts without the automation, the rule changing under a
+    /// running session, the screen lock pause and the closed lid.
+    private static func powerRuleSessionNeighbors(expect: (Bool, String) -> Void) {
+        func service(delay: Int = 0, conditions: Set<KeepAwakeAutomationCondition> = [.power]) -> C.Service {
+            let service = C.reset()
+            service.clamshellPreferred = false
+            service.recoveryCompleted = true
+            C.UserDefaults.standard.set(delay, forKey: C.DefaultsKey.keepAwakePowerDisconnectDelay)
+            service.enabledConditions = conditions
+            service.matchingConditions = [.power]
+            return service
+        }
+        func evaluate(_ service: C.Service, matching conditions: Set<KeepAwakeAutomationCondition>) {
+            service.matchingConditions = conditions
+            service.evaluateAutomation()
+        }
+
+        let launched = service()
+        C.UserDefaults.standard.set(true, forKey: C.DefaultsKey.keepAwakeAutoStart)
+        launched.activateOnLaunchIfNeeded()
+        launched.evaluateAutomation()
+        expect(launched.isActive && launched.sessionTrigger == .launch && launched.endDate == nil,
+               "start at launch opens an Infinite session that the automation does not own")
+        evaluate(launched, matching: [])
+        expect(!launched.isActive && !launched.assertionsHeld,
+               "an Infinite session started at launch on power ends when unplugged, like a manual one")
+
+        let ruleAddedLater = service(conditions: [.runningApps])
+        ruleAddedLater.activate(minutes: 0)
+        ruleAddedLater.evaluateAutomation()
+        ruleAddedLater.enabledConditions = [.power]
+        ruleAddedLater.evaluateAutomation()
+        expect(ruleAddedLater.isActive && ruleAddedLater.sessionTrigger == .manual,
+               "switching the Power rule on while plugged in keeps the running Infinite session")
+        evaluate(ruleAddedLater, matching: [])
+        expect(!ruleAddedLater.isActive, "and the next unplug ends it")
+
+        let ruleRemoved = service(delay: 20)
+        ruleRemoved.activate(minutes: 0)
+        ruleRemoved.evaluateAutomation()
+        evaluate(ruleRemoved, matching: [])
+        ruleRemoved.enabledConditions = []
+        ruleRemoved.evaluateAutomation()
+        expect(ruleRemoved.isActive && ruleRemoved.assertionsHeld && ruleRemoved.sessionTrigger == .manual,
+               "switching the Power rule off during the unplug delay leaves the Infinite session to the person")
+        ruleRemoved.deactivate(reason: .manual)
+
+        let startedAgain = service()
+        startedAgain.activate(minutes: 0)
+        startedAgain.evaluateAutomation()
+        evaluate(startedAgain, matching: [])
+        startedAgain.activate(minutes: 0)
+        startedAgain.evaluateAutomation()
+        expect(startedAgain.isActive && startedAgain.sessionTrigger == .manual && startedAgain.assertionsHeld
+                && C.UserDefaults.standard.object(forKey: C.DefaultsKey.keepAwakeSessionEnd) != nil,
+               "turning Keep Awake on again on battery after the rule ended it keeps it on")
+        startedAgain.deactivate(reason: .manual)
+
+        let locked = service()
+        C.UserDefaults.standard.set(true, forKey: C.DefaultsKey.keepAwakePauseWhenLocked)
+        locked.activate(minutes: 0)
+        locked.evaluateAutomation()
+        locked.screenLockStateDidChange(locked: true)
+        evaluate(locked, matching: [])
+        expect(locked.isActive && locked.sessionPausedForScreenLock && !locked.assertionsHeld,
+               "unplugging while the session is paused for the screen lock waits for the unlock")
+        locked.screenLockStateDidChange(locked: false)
+        expect(!locked.isActive && !locked.assertionsHeld,
+               "unlocking on battery ends the Infinite session instead of resuming it")
+
+        // The fixture starts with the closed-lid preference on and its rule installed.
+        let lid = C.reset()
+        lid.recoveryCompleted = true
+        lid.matchingConditions = [.power]
+        lid.activate(minutes: 0)
+        C.drain()
+        lid.evaluateAutomation()
+        expect(lid.isActive && lid.clamshellActive && C.Sudoers.disabled,
+               "an Infinite manual session on power holds closed-lid mode")
+        C.connectedToPower = false
+        evaluate(lid, matching: [])
+        C.drain()
+        expect(!lid.isActive && !lid.clamshellActive && !C.Sudoers.disabled && C.calls == 1,
+               "unplugging with the lid closed ends it, restores lid sleep and asks the Mac to sleep")
     }
 }

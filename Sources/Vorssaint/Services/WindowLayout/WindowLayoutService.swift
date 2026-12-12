@@ -519,8 +519,10 @@ final class WindowLayoutService: ObservableObject {
         guard hasRequiredCapability else { return nil }
         let key = WindowLayoutWindowKey(
             processID: app.processIdentifier,
-            processLaunchTime: app.launchDate?.timeIntervalSinceReferenceDate ?? 0,
-            windowID: windowID
+            processLaunchTime: WindowLayoutProcessStartTime(of: app.processIdentifier),
+            windowID: windowID,
+            application: app,
+            element: window
         )
         return WindowLayoutTarget(window: window, key: key, frame: frame)
     }
@@ -537,7 +539,11 @@ final class WindowLayoutService: ObservableObject {
     /// Removes histories whose process or window no longer exists. This runs
     /// only for an explicit layout action, never from a timer or input tap.
     private func pruneWindowState(keeping current: WindowLayoutWindowKey) {
-        guard var activeWindows = activeWindowKeys() else { return }
+        // A fresh session has nothing to prune, and the window-server and
+        // launch-time lookups below cost more than the placement itself.
+        guard !frameHistory.isEmpty || !lastActions.isEmpty
+                || !settledFrames.isEmpty || !restoreFrames.isEmpty else { return }
+        guard var activeWindows = activeWindows() else { return }
         activeWindows.insert(current)
         frameHistory.removeStaleWindows(keeping: activeWindows)
         lastActions = lastActions.filter { activeWindows.contains($0.key) }
@@ -545,28 +551,30 @@ final class WindowLayoutService: ObservableObject {
         restoreFrames = restoreFrames.filter { activeWindows.contains($0.key) }
     }
 
-    private func activeWindowKeys() -> Set<WindowLayoutWindowKey>? {
+    private func activeWindows() -> WindowLayoutActiveWindows? {
         guard let windows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements],
                                                        kCGNullWindowID) as? [[String: Any]]
         else { return nil }
         var launchTimes: [pid_t: TimeInterval] = [:]
-        var keys = Set<WindowLayoutWindowKey>()
+        var unidentified: Set<pid_t> = []
+        var active = WindowLayoutActiveWindows()
         for window in windows {
             guard (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
                   let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
                   let windowID = (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value
             else { continue }
-            if launchTimes[pid] == nil {
-                guard let app = NSRunningApplication(processIdentifier: pid),
-                      app.activationPolicy == .regular else { continue }
-                launchTimes[pid] = app.launchDate?.timeIntervalSinceReferenceDate ?? 0
+            if launchTimes[pid] == nil, !unidentified.contains(pid) {
+                if let startTime = WindowLayoutProcessStartTime(of: pid) {
+                    launchTimes[pid] = startTime
+                } else {
+                    unidentified.insert(pid)
+                }
             }
-            guard let launchTime = launchTimes[pid] else { continue }
-            keys.insert(WindowLayoutWindowKey(processID: pid,
-                                              processLaunchTime: launchTime,
-                                              windowID: windowID))
+            active.insert(processID: pid,
+                          windowID: windowID,
+                          processLaunchTime: launchTimes[pid])
         }
-        return keys.isEmpty ? nil : keys
+        return active.isEmpty ? nil : active
     }
 
     private func placement(for action: WindowLayoutAction,
@@ -1079,7 +1087,7 @@ final class WindowLayoutService: ObservableObject {
             pointerTapDemand = demand
             return
         }
-        guard let tap = CGEvent.tapCreate(
+        let created = MainHandledTap.create(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
@@ -1090,7 +1098,14 @@ final class WindowLayoutService: ObservableObject {
                 return service.handlePointerTapEvent(proxy: proxy, type: type, event: event)
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ), let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+        )
+        guard let tap = created,
+              let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            // A tap nothing can serve is switched off and handed back.
+            if let created {
+                CGEvent.tapEnable(tap: created, enable: false)
+                MainHandledTap.retire(created, source: nil)
+            }
             // Keep an existing gesture alive when its replacement cannot be installed.
             // A disabled feature stops receiving events even if its old mask is broader.
             pointerTapDemand = registeredPointerDemand.intersection(demand)
@@ -1103,19 +1118,16 @@ final class WindowLayoutService: ObservableObject {
         pointerTapDemand = demand
         pointerTap = tap
         pointerTapSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
     }
 
     private func stopPointerTap() {
-        if let pointerTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), pointerTapSource, .commonModes)
-        }
-        pointerTapSource = nil
         if let pointerTap {
             CGEvent.tapEnable(tap: pointerTap, enable: false)
-            CFMachPortInvalidate(pointerTap)
         }
+        MainHandledTap.retire(pointerTap, source: pointerTapSource)
+        pointerTapSource = nil
         pointerTap = nil
         registeredPointerDemand = []
         pointerTapDemand = []
@@ -1276,7 +1288,7 @@ final class WindowLayoutService: ObservableObject {
             | CGEventMask(1 << CGEventType.rightMouseDown.rawValue)
             | CGEventMask(1 << CGEventType.otherMouseDown.rawValue)
             | CGEventMask(1 << CGEventType.keyDown.rawValue)
-        guard let tap = CGEvent.tapCreate(
+        guard let tap = MainHandledTap.create(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
@@ -1292,7 +1304,7 @@ final class WindowLayoutService: ObservableObject {
         directionalTap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         directionalTapSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
         return true
     }
@@ -1470,14 +1482,11 @@ final class WindowLayoutService: ObservableObject {
     }
 
     private func stopDirectionalTap() {
-        if let directionalTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), directionalTapSource, .commonModes)
-        }
-        directionalTapSource = nil
         if let directionalTap {
             CGEvent.tapEnable(tap: directionalTap, enable: false)
-            CFMachPortInvalidate(directionalTap)
         }
+        MainHandledTap.retire(directionalTap, source: directionalTapSource)
+        directionalTapSource = nil
         directionalTap = nil
     }
 
@@ -2038,10 +2047,13 @@ final class WindowLayoutService: ObservableObject {
     private func edgeSnapWindowIsEligible(_ drag: WindowEdgeSnapDrag) -> Bool {
         guard let app = NSRunningApplication(processIdentifier: drag.key.processID),
               !app.isTerminated,
-              (app.launchDate?.timeIntervalSinceReferenceDate ?? 0) == drag.key.processLaunchTime,
+              drag.key.application.isEqual(app),
               !WindowLayoutIgnoredApps.shared.contains(bundleID: app.bundleIdentifier,
                                                        executablePath: app.executableURL?.path)
         else { return false }
+        if let saved = drag.key.processLaunchTime,
+           let observed = WindowLayoutProcessStartTime(of: drag.key.processID),
+           saved != observed { return false }
         return AXWindowResolver.windowID(for: drag.window) == drag.key.windowID
     }
 
@@ -2557,13 +2569,18 @@ final class WindowLayoutService: ObservableObject {
         down.location = point ?? pending.origin
         down.timestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         down.setIntegerValueField(.eventSourceUserData, value: Self.syntheticEventMarker)
+        // Posted through the tap it is leaving, which places it ahead of
+        // the event this callback is about to return.
         if let proxy {
-            // Posted through the tap it is leaving, which places it ahead of
-            // the event this callback is about to return.
-            down.tapPostEvent(proxy)
-        } else {
-            down.post(tap: .cgSessionEventTap)
+            if MainHandledTap.post(down, through: proxy) { return }
+            // The callback stopped waiting for this handler, so the event it
+            // held has gone on without the press. Behind its own release the
+            // press would stay down with nothing left to lift it.
+            guard CGEventSource.buttonState(.combinedSessionState,
+                                            button: pending.button == .primary ? .left : .right)
+            else { return }
         }
+        down.post(tap: .cgSessionEventTap)
     }
 
     /// Window frames are written here, never on the thread that answers the
