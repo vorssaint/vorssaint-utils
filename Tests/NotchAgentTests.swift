@@ -2612,6 +2612,12 @@ enum NotchAgentTests {
         suite.expect(NotchAgentSupport.stripReading(mixed, readout: .cost, display: .remaining, now: now) == "—"
                         && NotchAgentSupport.stripReading(mixed, readout: .tokens, display: .remaining, now: now) == "—",
                      "while Cursor works, a metered turn without any usage yet cannot give a positive lower bound")
+        let overlap = snapshot([session(.claude, startedAgo: 5), session(.codex, startedAgo: 1200)])
+        for readout in [NotchAgentReadout.elapsed, .limit] {
+            let reading = NotchAgentSupport.stripReadingDetails(overlap, readout: readout, display: .remaining, now: now)
+            suite.expect(reading.text == "20:00" && reading.provider == .codex,
+                         "the \(readout.rawValue) readout uses Codex's color while it shows Codex's elapsed time")
+        }
         let long = snapshot([session(.claude, startedAgo: 3723), session(.codex, startedAgo: 60)])
         suite.expect(NotchAgentSupport.stripReading(short, readout: .elapsed, display: .remaining, now: now) == "12:34"
                         && NotchAgentSupport.stripReading(long, readout: .elapsed, display: .remaining, now: now) == "1:02:03",
