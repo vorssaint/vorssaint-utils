@@ -12,7 +12,7 @@ enum QuickLauncherItem: String, PanelOrderItem, Identifiable {
     // after Keep awake, by the owner's decision. Saved orders are untouched
     // (a case added later joins a saved order at the end).
     case keepAwake, cleaner, toggles, micMute, screenOCR, colorPicker, clipboard, windowLayout,
-         cleaning, homebrew, media, urlCleaner, uninstaller, screenshot, screenRecorder,
+         cleaning, homebrew, media, pdfCompressor, urlCleaner, uninstaller, screenshot, screenRecorder,
          cameraPreview, scratchpad
 
     var id: String { rawValue }
@@ -31,7 +31,7 @@ enum QuickLauncherItem: String, PanelOrderItem, Identifiable {
         case .windowLayout: return .windowLayout
         case .cleaning: return .cleaningMode
         case .homebrew: return .homebrew
-        case .media: return .mediaTools
+        case .media, .pdfCompressor: return .mediaTools
         case .urlCleaner: return .urlCleaner
         case .uninstaller: return .uninstaller
         case .screenshot: return .screenshot
@@ -196,6 +196,12 @@ final class QuickLauncherService: ObservableObject {
         activeUtility = nil
     }
 
+    func showPDFCompressor() {
+        show()
+        activeUtility = .pdfCompressor
+        refreshPanelLayout()
+    }
+
     /// Hands key focus back after a modal dialog ran on top of the launcher
     /// (choosing a file in Media, for example), so Esc and the keyboard
     /// shortcuts keep working without an extra click.
@@ -318,7 +324,7 @@ final class QuickLauncherService: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                 CleaningModeManager.shared.activate()
             }
-        case .windowLayout, .homebrew, .media, .urlCleaner, .uninstaller, .cleaner, .toggles:
+        case .windowLayout, .homebrew, .media, .pdfCompressor, .urlCleaner, .uninstaller, .cleaner, .toggles:
             activeUtility = item
         }
     }
