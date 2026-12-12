@@ -16,7 +16,7 @@ import Network
 /// price list is fetched only when the person keeps prices up to date.
 ///
 /// Reading happens on a private queue; the main thread and that queue hand
-/// work to each other asynchronously, except that a stop waits for progress
+/// work to each other asynchronously, except that a final stop waits for progress
 /// to be saved. The queue never waits for the main thread.
 final class AgentUsageService: ObservableObject {
     static let shared = AgentUsageService()
@@ -27,6 +27,17 @@ final class AgentUsageService: ObservableObject {
     @Published private(set) var claudeAccountChecking = false
     @Published private(set) var claudeAccountFailure: AgentClaudeServer.Failure?
     @Published private(set) var claudeProfile = ClaudeAccountProfile()
+    @Published private(set) var claudeAccounts: [ClaudeMonitoredAccount] = []
+    @Published var claudeAccountFilter: String? {
+        didSet {
+            let filter = claudeAccountFilter
+            queue.async { [self] in
+                readerClaudeFilter = filter
+                if readerSession >= 0 { publish() }
+            }
+        }
+    }
+    @Published private(set) var claudeSnapshots: [String: AgentUsageSnapshot] = [:]
     @Published private(set) var claudeAccountIdentity: ClaudeAccountProfile.Identity?
     /// The day of the price list in use.
     @Published private(set) var pricesUpdated: Date?
@@ -80,6 +91,11 @@ final class AgentUsageService: ObservableObject {
     private var online = true
     /// The AI page is on the island, which asks Claude Code more often.
     private var pageVisible = false
+    private var claudeLimitsSubscription: AnyCancellable?
+    /// Limit reading keys as last published, used on the main thread.
+    private var claudeLimitKeys: [String: String] = [:]
+    /// Each additional account's login as its profile last said.
+    private var claudeLogins: [String: ClaudeProfileLimitsState.Login] = [:]
 
     // Confined to `queue`.
     private var readerSession = -1
@@ -103,7 +119,17 @@ final class AgentUsageService: ObservableObject {
     private var claudeOrganization: String?
     private var claudeIdentity: ClaudeAccountProfile.Identity?
     private var readerClaudeProfile = ClaudeAccountProfile()
+    private var readerClaudeAccounts: [ClaudeMonitoredAccount] = []
+    private var readerClaudeScopes: [String: String] = [:]
+    /// Each Claude account's limit readings key, resolved off the main thread.
+    private var readerClaudeLimitKeys: [String: String] = [:]
+    /// Accounts whose folder turned out to be an earlier account's.
+    private var readerClaudeAliases: Set<String> = []
+    private var readerClaudeFilter: String?
     private var claudeProfileModified: Date?
+    /// A plan's price comes from the price list as well as the profile.
+    private var claudePlanPrices: AgentPriceList?
+    private var additionalClaudePlans: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?, login: ClaudeProfileLimitsState.Login)] = [:]
     private var claudeAppModified: Date?
     private var claudeAppSamples: [AgentClaudeAppUsage.Sample] = []
     private var claudeAccountLimits: AgentLimits?
@@ -119,29 +145,44 @@ final class AgentUsageService: ObservableObject {
     private var savedMark: Int?
     private var lastSave = Date.distantPast
 
-    private init() {}
+    private init() {
+        claudeLimitsSubscription = ClaudeProfileLimitsService.shared.$states.dropFirst().sink { [weak self] states in
+            guard let self else { return }
+            let readings = ClaudeProfileLimitsState.readings(primary: self.claudeAccounts.first,
+                limits: self.snapshot.limits[.claude], additional: states, keys: self.claudeLimitKeys, logins: self.claudeLogins)
+            if self.snapshot.claudeLimits != readings { self.snapshot.claudeLimits = readings }
+        }
+    }
 
     func syncWithPreferences() {
         CodexProfileLimitsService.shared.synchronize()
-        guard NotchAgentSupport.isEnabled() else { stop(); return }
+        guard NotchAgentSupport.isEnabled() else {
+            ClaudeProfileLimitsService.shared.synchronize()
+            stop()
+            return
+        }
         let wanted = NotchAgentSupport.providers()
-        let profile = ClaudeAccountProfile.selected()
+        let accounts = ClaudeMonitoredAccount.configured()
+        let profile = accounts[0].profile
         let showingPage = pageVisible
         // An agent turned off is no longer read at all, and one turned on is
         // read from its start: both take a fresh reading, which would not
         // resume progress saved for the old set, so it goes at once. Codex
         // accounts keep their checks: they read no log.
-        if running, wanted != providers || profile != claudeProfile {
-            stop(keepingProgress: false, pausingAccounts: false)
+        if running, wanted != providers || accounts.map(\.directory) != claudeAccounts.map(\.directory) {
+            stop(keepingProgress: false, pausingAccounts: false, waitingForReader: false)
         }
         if claudeProfile != profile { claudeProfile = profile }
+        if claudeAccounts != accounts { claudeAccounts = accounts }
+        ClaudeProfileLimitsService.shared.synchronize()
+        if let selected = claudeAccountFilter, accounts.count <= 1 || !accounts.contains(where: { $0.id == selected }) { claudeAccountFilter = nil }
         pageVisible = showingPage
         if !running {
             running = true
             session += 1
             cancellation = Cancellation()
             providers = wanted
-            start(session: session, providers: Set(wanted), cancellation: cancellation, claudeProfile: profile)
+            start(session: session, providers: Set(wanted), cancellation: cancellation, claudeProfile: profile, claudeAccounts: accounts)
         } else if paused {
             resume()
         }
@@ -154,6 +195,7 @@ final class AgentUsageService: ObservableObject {
     /// way back costs far more than the pause saves.
     func pause() {
         CodexProfileLimitsService.shared.pause()
+        ClaudeProfileLimitsService.shared.pause()
         // A page torn down with the island never reports leaving, so the
         // minute cadence would outlive it.
         pageVisible = false
@@ -176,7 +218,11 @@ final class AgentUsageService: ObservableObject {
         startTimer()
         queue.async { [self] in
             guard readerSession >= 0 else { return }
-            watch(AgentLogRoot.all(home: home, claudeProfile: readerClaudeProfile, providers: enabled))
+            // A projects folder relinked during the pause moves history between accounts.
+            _ = refreshClaudeOwnership()
+            watch(AgentLogRoot.all(home: home, claudeProfile: readerClaudeProfile,
+                additionalClaudeProfiles: readerClaudeAccounts.dropFirst().map(\.profile), providers: enabled))
+            _ = retireUnwatchedClaudeLogs()
             filesChanged([], rescan: true)
             startPolling()
             // Time went by meanwhile: a window or the day may have moved on.
@@ -184,13 +230,64 @@ final class AgentUsageService: ObservableObject {
         }
     }
 
-    func stop(keepingProgress keeps: Bool = true, pausingAccounts: Bool = true) {
-        if pausingAccounts { CodexProfileLimitsService.shared.pause() }
+    /// Which account's view shows each Claude history. Resolving it reads
+    /// every configured folder, which a slow or sleeping disk can hold up, so
+    /// a session that does not read Claude never resolves it. Responses are
+    /// counted by their own ids, whichever folder holds them, so a relinked
+    /// folder only moves history between views. True when ownership changed.
+    @discardableResult
+    private func refreshClaudeOwnership() -> Bool {
+        guard enabled.contains(.claude) else {
+            readerClaudeScopes = [:]
+            readerClaudeLimitKeys = [:]
+            readerClaudeAliases = []
+            return false
+        }
+        let resolved = resolveClaudeScopes(readerClaudeAccounts)
+        let aliases = ClaudeMonitoredAccount.aliases(readerClaudeAccounts, profiles: resolved.profiles)
+        readerClaudeAliases = aliases
+        // Two logins sharing one folder leave a live session's login unknown,
+        // so neither one's limits stand for that folder.
+        var logins: [String: Set<String>] = [:]
+        for account in readerClaudeAccounts where !aliases.contains(account.id) {
+            if let key = resolved.limitKeys[account.id] { logins[key, default: []].insert(account.id) }
+        }
+        readerClaudeLimitKeys = resolved.limitKeys.filter { (logins[$0.value]?.count ?? 0) <= 1 }
+        guard resolved.logs != readerClaudeScopes else { return false }
+        readerClaudeScopes = resolved.logs
+        return true
+    }
+
+    /// A folder no configured account reaches any more, as after a projects
+    /// folder was relinked, is no longer polled and its turns end; what it
+    /// already counted stays. True when a turn ended.
+    @discardableResult
+    private func retireUnwatchedClaudeLogs() -> Bool {
+        let roots = watchedRoots.filter { $0.provider == .claude }
+        var ended = false
+        for (path, cursor) in cursors where cursor.provider == .claude && !roots.contains(where: { $0.accepts(path) }) {
+            cursors[path] = nil
+            if store.forget(file: path) { ended = true }
+        }
+        return ended
+    }
+
+    private func resolveClaudeScopes(_ accounts: [ClaudeMonitoredAccount])
+        -> (logs: [String: String], limitKeys: [String: String], profiles: [String: String]) {
+        (ClaudeMonitoredAccount.logScopes(accounts, home: home), ClaudeProfileLimitsState.limitKeys(accounts, home: home),
+         ClaudeMonitoredAccount.profilePaths(accounts, home: home))
+    }
+
+    func stop(keepingProgress keeps: Bool = true, pausingAccounts: Bool = true, waitingForReader waits: Bool = true) {
+        if pausingAccounts {
+            CodexProfileLimitsService.shared.pause()
+            ClaudeProfileLimitsService.shared.pause()
+        }
         pageVisible = false
-        // A first read still going stops at its next chunk, so the wait
-        // below is short.
+        // A first read still going stops at its next chunk. A settings restart
+        // leaves its cleanup queued before the new read.
         if running { cancellation.cancel() }
-        settleArchive(keeping: keeps && NotchAgentSupport.isEnabled())
+        settleArchive(keeping: keeps && NotchAgentSupport.isEnabled(), waitingForReader: waits)
         guard running else { return }
         running = false
         cancelClaudeLimits()
@@ -206,6 +303,7 @@ final class AgentUsageService: ObservableObject {
         pricesInFlight = false
         pricesSaved = nil
         snapshot = AgentUsageSnapshot()
+        claudeSnapshots = [:]
         claudeAppChecked = nil
         claudeAccountIdentity = nil
         queue.async { [self] in
@@ -229,6 +327,8 @@ final class AgentUsageService: ObservableObject {
             claudeOrganization = nil
             claudeIdentity = nil
             claudeProfileModified = nil
+            claudePlanPrices = nil
+            additionalClaudePlans.removeAll()
             claudeAppModified = nil
             claudeAppSamples = []
             claudeAccountLimits = nil
@@ -258,6 +358,7 @@ final class AgentUsageService: ObservableObject {
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             readClaudePlan()
+            readAdditionalClaudePlans()
             readClaudeApp(now: Date())
             checkLimits()
             publish()
@@ -285,20 +386,26 @@ final class AgentUsageService: ObservableObject {
     }
 
     private func start(session: Int, providers: Set<AgentProvider>, cancellation: Cancellation,
-                       claudeProfile: ClaudeAccountProfile = ClaudeAccountProfile()) {
+                       claudeProfile: ClaudeAccountProfile = ClaudeAccountProfile(),
+                       claudeAccounts: [ClaudeMonitoredAccount] = []) {
         startTimer()
         queue.async { [self] in
+            guard !cancellation.isCancelled else { return }
             readerSession = session
             readerCancellation = cancellation
             enabled = providers
             readerClaudeProfile = claudeProfile
+            readerClaudeAccounts = claudeAccounts
+            additionalClaudePlans.removeAll()
             store = AgentUsageStore()
             cursors.removeAll()
+            _ = refreshClaudeOwnership()
             // Prices first, so the first read is already priced.
             loadPrices()
             // Keep the loading state until all initial history has been read.
             let horizon = Date().addingTimeInterval(-Self.horizon)
-            let roots = AgentLogRoot.all(home: home, claudeProfile: claudeProfile, providers: providers)
+            let roots = AgentLogRoot.all(home: home, claudeProfile: claudeProfile,
+                additionalClaudeProfiles: claudeAccounts.dropFirst().map(\.profile), providers: providers)
             let cursorRoot = roots.first { $0.provider == .cursor }?.url
             let files = AgentLogReader.discover(roots, since: horizon)
             // Resumes where the last launch stopped, among the logs there now.
@@ -322,9 +429,10 @@ final class AgentUsageService: ObservableObject {
             let now = Date()
             // A turn left open by a crash would otherwise stay working.
             store.closeIdleTurns(now: now, after: NotchAgentSupport.idleTurn)
-            closeEndedTurns(roots, atLaunch: true)
+            closeEndedTurns(atLaunch: true)
             // The account Claude Code uses picks the Claude app's readings.
             readClaudePlan()
+            readAdditionalClaudePlans()
             readClaudeApp(now: now)
             store.reportsTransitions = true
             previousLimits = store.limits
@@ -343,13 +451,14 @@ final class AgentUsageService: ObservableObject {
     }
 
     /// Saves progress, or removes it once the section is off, even what an
-    /// earlier launch saved. Quitting stops the service too and ends the
-    /// process right after, so this returns only once the file is settled.
+    /// earlier launch saved. Quitting waits for the file to settle; a settings
+    /// restart queues it before the new read without holding up the main thread.
     /// Main thread.
-    private func settleArchive(keeping keeps: Bool) {
-        queue.sync {
+    private func settleArchive(keeping keeps: Bool, waitingForReader waits: Bool = true) {
+        let settle = { [self] in
             if keeps { saveProgress() } else { AgentUsageArchive.remove() }
         }
+        if waits { queue.sync { settle() } } else { queue.async { settle() } }
     }
 
     /// Saves what was read, when reading moved on since the last save. Runs
@@ -417,7 +526,7 @@ final class AgentUsageService: ObservableObject {
                 stopped = true
             }
             // After the logs, so a turn its last lines ended ends as usual.
-            guard self.closeEndedTurns(self.watchedRoots) || read || stopped else { return }
+            guard self.closeEndedTurns() || read || stopped else { return }
             self.checkLimits()
             self.schedulePublish()
         }
@@ -531,11 +640,11 @@ final class AgentUsageService: ObservableObject {
 
     /// Ends the Claude turns whose process is gone. True when one was showing.
     @discardableResult
-    private func closeEndedTurns(_ roots: [AgentLogRoot], atLaunch: Bool = false) -> Bool {
+    private func closeEndedTurns(atLaunch: Bool = false) -> Bool {
         guard store.showsClaudeTurn else { return false }
-        let folders = roots.filter { $0.provider == .claude }
-            .map { $0.url.deletingLastPathComponent().appending(path: "sessions", directoryHint: .isDirectory) }
-        return store.closeEndedTurns(AgentSessionRegistry.read(folders), atLaunch: atLaunch)
+        let accounts = readerClaudeAccounts.isEmpty ? [ClaudeMonitoredAccount(directory: readerClaudeProfile.directory)]
+            : readerClaudeAccounts
+        return store.closeEndedTurns(atLaunch: atLaunch, accounts: AgentSessionRegistry.read(accounts: accounts, home: home))
     }
 
     /// True when the log had entries to apply, or was gone and took a
@@ -629,6 +738,7 @@ final class AgentUsageService: ObservableObject {
         // Saved tool output and lines with nothing to keep do not change the
         // summary or require a display update.
         guard changed else { return }
+        closeEndedTurns()
         checkLimits()
         schedulePublish()
     }
@@ -660,7 +770,10 @@ final class AgentUsageService: ObservableObject {
             // A folder that appears later, like a first Codex session, is
             // picked up without a restart.
             if now.timeIntervalSince(lastRootCheck) > 300 {
-                let roots = AgentLogRoot.all(home: home, claudeProfile: readerClaudeProfile, providers: enabled)
+                let roots = AgentLogRoot.all(home: home, claudeProfile: readerClaudeProfile,
+                    additionalClaudeProfiles: readerClaudeAccounts.dropFirst().map(\.profile), providers: enabled)
+                // Ownership can move while the watched folders stay the same.
+                if refreshClaudeOwnership() { changed = true }
                 if roots.filter(\.exists) != watchedRoots {
                     changed = true
                     let cursorRoot = roots.first { $0.provider == .cursor }?.url
@@ -668,10 +781,12 @@ final class AgentUsageService: ObservableObject {
                         if read(file.path, provider: file.provider, cursorRoot: cursorRoot) { changed = true }
                     }
                     watch(roots)
+                    if retireUnwatchedClaudeLogs() { changed = true }
                 }
                 lastRootCheck = now
             }
             readClaudePlan()
+            readAdditionalClaudePlans()
             readClaudeApp(now: now)
             checkLimits()
             reportRenewals(now: now)
@@ -690,6 +805,9 @@ final class AgentUsageService: ObservableObject {
         let limits: [AgentProvider: AgentLimits]
         let codexPlan: String?
         let claudePlan: AgentPlan?
+        let additionalClaudePlans: [String: AgentPlan]
+        /// A login change on the same plan still changes whose limits show.
+        let additionalClaudeLogins: [String: ClaudeAccountProfile.Identity?]
         let claudeOrganization: String?
         let claudeIdentity: ClaudeAccountProfile.Identity?
         let claudeApp: [AgentClaudeAppUsage.Sample]
@@ -698,7 +816,9 @@ final class AgentUsageService: ObservableObject {
     /// Runs on `queue`.
     private var inputs: Inputs {
         Inputs(records: store.records.count, turns: store.turns, limits: store.limits, codexPlan: store.codexPlan,
-               claudePlan: claudePlan, claudeOrganization: claudeOrganization, claudeIdentity: claudeIdentity,
+               claudePlan: claudePlan, additionalClaudePlans: additionalClaudePlans.compactMapValues(\.plan),
+               additionalClaudeLogins: additionalClaudePlans.mapValues(\.login.identity),
+               claudeOrganization: claudeOrganization, claudeIdentity: claudeIdentity,
                claudeApp: claudeAppSamples)
     }
 
@@ -707,14 +827,36 @@ final class AgentUsageService: ObservableObject {
         let session = readerSession
         guard session >= 0 else { return }
         var plans: [AgentProvider: AgentPlan] = [:]
-        if let claudePlan { plans[.claude] = claudePlan }
+        var claudePlans: [String: AgentPlan] = [:]
+        if enabled.contains(.claude) {
+            let accounts = readerClaudeAccounts.isEmpty
+                ? [ClaudeMonitoredAccount(directory: readerClaudeProfile.directory)] : readerClaudeAccounts
+            for account in accounts {
+                claudePlans[account.id] = account.id == accounts.first?.id
+                    ? claudePlan : additionalClaudePlans[account.id]?.plan
+            }
+            var identities = additionalClaudePlans.mapValues(\.login.identity)
+            if let first = accounts.first { identities[first.id] = claudeIdentity }
+            let paying = ClaudeMonitoredAccount.paying(accounts, aliases: readerClaudeAliases, identities: identities)
+            plans[.claude] = AgentPlans.combined(paying.map { claudePlans[$0.id] })
+        }
         if let codex = AgentPlans.codex(planType: store.codexPlan) { plans[.codex] = codex }
         let hasCursor = watchedRoots.contains { $0.provider == .cursor }
         let transcripts = hasCursor ? cursors.values.filter { $0.provider == .cursor } : []
-        let next = store.snapshot(plans: plans, providers: enabled, now: Date(), cursorProjectsFound: hasCursor,
+        var next = store.snapshot(plans: plans, providers: enabled, now: Date(), cursorProjectsFound: hasCursor,
                                   cursorActivity: transcripts.map { $0.transcriptActivity(in: store) },
                                   cursorLastActivity: transcripts.compactMap(\.state.cursorLastActivity).max())
+        next.claudePlans = claudePlans
+        if readerClaudeAccounts.count > 1 { next.claudeBlock = nil }
         published = next
+        var accountSnapshots: [String: AgentUsageSnapshot] = [:]
+        if enabled.contains(.claude), let account = readerClaudeAccounts.first(where: { $0.id == readerClaudeFilter }) {
+            accountSnapshots[account.id] = store.claudeSnapshot(roots: account.logURLs(home: home, scopes: readerClaudeScopes),
+                profile: readerClaudeLimitKeys[account.id],
+                excluding: account.excludedLogURLs(home: home, scopes: readerClaudeScopes),
+                now: next.now, plan: claudePlans[account.id])
+        }
+        let snapshots = accountSnapshots
         checkBudget(next)
         let checked = enabled.contains(.claude) ? claudeAppSamples.last(where: {
             claudeOrganization == nil || $0.organization == nil || $0.organization == claudeOrganization
@@ -722,12 +864,22 @@ final class AgentUsageService: ObservableObject {
         let listed = AgentPricing.list.updated
         let prices = listed == AgentPriceList.empty.updated ? nil : listed
         let identity = claudeIdentity
+        let limitKeys = readerClaudeLimitKeys
+        let logins = additionalClaudePlans.mapValues(\.login)
         DispatchQueue.main.async { [weak self] in
             guard let self, self.running, self.session == session else { return }
             if self.claudeAppChecked != checked { self.claudeAppChecked = checked }
             if self.claudeAccountIdentity != identity { self.claudeAccountIdentity = identity }
             if self.pricesUpdated != prices { self.pricesUpdated = prices }
-            if self.snapshot != next { self.snapshot = next }
+            var current = next
+            if self.claudeLimitKeys != limitKeys { self.claudeLimitKeys = limitKeys }
+            self.claudeLogins = logins
+            for (id, login) in logins { ClaudeProfileLimitsService.shared.loginChanged(to: login, for: id) }
+            current.claudeLimits = ClaudeProfileLimitsState.readings(primary: self.claudeAccounts.first,
+                limits: current.limits[.claude], additional: ClaudeProfileLimitsService.shared.states, keys: limitKeys,
+                logins: logins)
+            if self.snapshot != current { self.snapshot = current }
+            if self.claudeSnapshots != snapshots { self.claudeSnapshots = snapshots }
         }
     }
 
@@ -800,9 +952,13 @@ final class AgentUsageService: ObservableObject {
     private func readClaudePlan() {
         guard enabled.contains(.claude) else { return }
         let url = readerClaudeProfile.profileURL(home: home)
-        let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        guard modified != claudeProfileModified || !readerClaudeProfile.isAvailable(home: home) else { return }
+        let modified = (try? url.resourceValues(forKeys: [.attributeModificationDateKey]))?.attributeModificationDate
+        // A corrected list can keep its date, so the whole list is compared.
+        let prices = AgentPricing.list
+        guard modified != claudeProfileModified || prices != claudePlanPrices
+                || !readerClaudeProfile.isAvailable(home: home) else { return }
         claudeProfileModified = modified
+        claudePlanPrices = prices
         let reading = readerClaudeProfile.read(home: home)
         if reading.identity != claudeIdentity {
             claudeAccountLimits = nil
@@ -821,6 +977,38 @@ final class AgentUsageService: ObservableObject {
         claudeIdentity = identity
         claudeOrganization = identity.organization
         claudePlan = reading.plan
+    }
+
+    /// Caches each additional Claude account's plan by profile modification date
+    /// so `publish()` reads no `.claude.json` files from disk. Runs on `queue`.
+    private func readAdditionalClaudePlans() {
+        guard enabled.contains(.claude) else { return }
+        var kept: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?, login: ClaudeProfileLimitsState.Login)] = [:]
+        let prices = AgentPricing.list
+        for account in readerClaudeAccounts.dropFirst() {
+            let profile = account.profile
+            let url = profile.profileURL(home: home)
+            let observed = ProcessInfo.processInfo.systemUptime
+            let readable = profile.isAvailable(home: home) && FileManager.default.isReadableFile(atPath: url.path)
+            // The inode change time moves on every write or rename, even for
+            // a restored file that keeps the cached content date.
+            let modified = readable
+                ? (try? url.resourceValues(forKeys: [.attributeModificationDateKey]))?.attributeModificationDate
+                : nil
+            if readable, let modified, var cached = additionalClaudePlans[account.id], cached.modified == modified,
+               cached.prices == prices {
+                // Unchanged since it was read, so its login is current now,
+                // even after another reader saw the folder go missing.
+                cached.login.observed = observed
+                kept[account.id] = cached
+                continue
+            }
+            let reading = readable ? profile.read(home: home) : nil
+            kept[account.id] = (modified: modified, prices: prices, plan: reading?.plan,
+                                login: .init(identity: reading?.identity, observed: reading?.observed ?? observed,
+                                             plan: reading?.plan))
+        }
+        additionalClaudePlans = kept
     }
 
     /// Reads the limits the Claude app saved when the file changes, and
@@ -855,7 +1043,7 @@ final class AgentUsageService: ObservableObject {
                 : (try? Data(contentsOf: url)).flatMap(AgentClaudeAppUsage.samples) ?? []
         }
         // Claude Code's own first request can place the session's start.
-        let start = AgentClaudeAppUsage.sessionStart(store.records, samples: claudeAppSamples,
+        let start = AgentClaudeAppUsage.sessionStart(store.claudeRecords(roots: ClaudeMonitoredAccount(directory: readerClaudeProfile.directory).logURLs(home: home)), samples: claudeAppSamples,
                                                      organization: claudeOrganization)
         let desktop = AgentClaudeAppUsage.limits(from: claudeAppSamples, now: now, sessionStart: start,
                                                  organization: claudeOrganization)
@@ -941,6 +1129,7 @@ final class AgentUsageService: ObservableObject {
     /// Back online, the checks start over from the shortest wait: those the
     /// network failed say nothing about how Claude Code is set up. Main thread.
     private func networkChanged(online: Bool) {
+        ClaudeProfileLimitsService.shared.setOnline(online)
         guard online != self.online else { return }
         self.online = online
         if online { claudeAccountUnreachable = 0 }
@@ -990,6 +1179,9 @@ final class AgentUsageService: ObservableObject {
                     guard self.readerSession == session,
                           AgentPricing.install(AgentPriceList.newer(self.shippedPrices, list) ?? list) else { return }
                     self.store.reprice()
+                    // Plan prices come from the same list.
+                    self.readClaudePlan()
+                    self.readAdditionalClaudePlans()
                     self.publish()
                 }
             }

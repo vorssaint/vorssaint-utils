@@ -108,6 +108,9 @@ struct AgentUsageSnapshot: Equatable {
     var hours: [AgentBucket] = []
     var limits: [AgentProvider: AgentLimits] = [:]
     var plans: [AgentProvider: AgentPlan] = [:]
+    var claudePlans: [String: AgentPlan] = [:]
+    /// Live allowances by canonical configuration directory, separate from resting limits.
+    var claudeLimits: [String: AgentLimits] = [:]
     var live: [AgentLiveSession] = []
     var claudeBlock: AgentBlock?
     /// The last half hour, scaled to an hour.
@@ -198,6 +201,14 @@ struct AgentUsageSnapshot: Equatable {
             }
             periods[period] = usage
         }
+    }
+
+    /// Thirty days of API value against the monthly price of every plan the
+    /// provider's accounts hold; nil while part of that value is unpriced.
+    func planMultiple(for provider: AgentProvider) -> Double? {
+        guard let price = plans[provider]?.monthlyPrice, price.isFinite, price > 0,
+              let totals = usage(.month).byProvider[provider], !totals.hasPartialCost, totals.cost > 0 else { return nil }
+        return totals.cost / price
     }
 }
 
