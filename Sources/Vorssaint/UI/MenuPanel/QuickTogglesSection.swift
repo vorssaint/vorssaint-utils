@@ -25,6 +25,7 @@ struct QuickTogglesSection: View {
                 appDelegate()?.closePopover()
             }
         }
+        .background(PanelPageMarker())
     }
 }
 
