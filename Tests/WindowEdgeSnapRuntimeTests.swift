@@ -46,6 +46,7 @@ enum WindowEdgeSnapRuntimeTests {
     static var reserveStageManager = false
     static var restoreEnabled = false
     static var edgeSnappingEnabled = true
+    static var customZoneStorage: String?
     enum ResizeResponse { case accept, refuse, clamp(CGSize), delayed }
     static var resizeResponse = ResizeResponse.accept
     static var pendingSize: CGSize?
@@ -95,7 +96,8 @@ enum WindowEdgeSnapRuntimeTests {
                 }
             }
             func string(forKey key: String) -> String? {
-                key == DefaultsKey.windowEdgeSnapZoneActions ? zoneActions : nil
+                if key == DefaultsKey.windowCustomZoneLayouts { return customZoneStorage }
+                return key == DefaultsKey.windowEdgeSnapZoneActions ? zoneActions : nil
             }
         }
         static let standard = Store()
@@ -194,6 +196,7 @@ enum WindowEdgeSnapRuntimeTests {
     final class NSScreen {
         let frame: CGRect
         let visibleFrame: CGRect
+        var customZoneID: String { frame.minX == 0 ? "primary" : "beside" }
         var windowLayoutVisibleFrame: CGRect {
             WindowStageManagerSupport.adjustedFrame(
                 visibleFrame: visibleFrame, screenFrame: frame, enabled: reserveStageManager,
@@ -316,6 +319,8 @@ enum WindowEdgeSnapRuntimeTests {
         var edgeSnapResolving = false
         var edgeSnapLastPointer: CGPoint?
         var edgeSnapTrail = WindowEdgeSnapPointerTrail()
+        var customZonesShiftDown = false
+        var customZonesEnabled = false
         var edgeSnapFollowsMoveGesture = false
         var edgeSnapStillCheckGeneration = 0
         var edgeSnapStillCheckPending = false
@@ -343,6 +348,21 @@ enum WindowEdgeSnapRuntimeTests {
         var settleTimers: [CGWindowID: SettleTimer] = [:]
 
         func syncWithPreferences() {}
+        func setCustomZoneShiftDown(_ held: Bool) {
+            customZonesShiftDown = held && customZonesEnabled
+            syncCustomZoneOverlaysForDrag()
+        }
+        var customOverlayShown = false
+        var customHighlight: WindowCustomZoneTarget?
+        var customPlacements: [WindowCustomZoneTarget] = []
+        func syncCustomZoneOverlaysForDrag() {
+            customOverlayShown = customZonesShiftDown && edgeSnapDrag?.isMoving == true
+            if !customOverlayShown { customHighlight = nil }
+        }
+        func setCustomZoneHighlight(_ target: WindowCustomZoneTarget?) { customHighlight = target }
+        func applyCustomZone(_ drag: WindowEdgeSnapDrag, target: WindowCustomZoneTarget) {
+            customPlacements.append(target)
+        }
         func edgeSnapQuartzScreenFrames() -> [CGRect] { [CGRect(x: 0, y: 0, width: 1440, height: 900)] }
         var menuBarScreenTopY: CGFloat { NSScreen.primary.frame.maxY }
         static var uptimeSeconds: TimeInterval { clockStart + clock }
@@ -462,6 +482,7 @@ enum WindowEdgeSnapRuntimeTests {
         reserveStageManager = false
         restoreEnabled = false
         edgeSnappingEnabled = true
+        customZoneStorage = nil
         resizeResponse = .accept
         pendingSize = nil
         sizeWrites.removeAll()
@@ -886,9 +907,105 @@ enum WindowEdgeSnapRuntimeTests {
         suite.expect(sizeWrites.isEmpty, "a newer press cancels the older drag's delayed movement check")
     }
 
+    private static func runCustomZoneTests(_ suite: TestSuite) {
+        let drop = CGPoint(x: 1200, y: 200)
+        let moved = initialFrame.offsetBy(dx: drop.x - pressPoint.x, dy: drop.y - pressPoint.y)
+        let zone = WindowCustomZone(x: 0, y: 0, width: 0.5, height: 1,
+                                    trigger: CGRect(x: 0.8, y: 0.1, width: 0.1, height: 0.2))
+        func host() -> Host {
+            reset()
+            edgeSnappingEnabled = false
+            var layouts = WindowCustomZoneLayouts(storageValue: nil)
+            layouts.set([zone], for: "primary")
+            customZoneStorage = layouts.storageValue
+            let host = Host()
+            host.customZonesEnabled = true
+            return host
+        }
+        let destination = zone.frame(in: NSScreen.primary.visibleFrame)
+        for resolveBeforeRelease in [false, true] {
+            let h = host()
+            hand(h, .leftMouseDown, pressPoint, flags: .maskShift)
+            hand(h, .leftMouseDragged, drop, flags: .maskShift)
+            if resolveBeforeRelease {
+                DispatchQueue.drainLookups()
+                DispatchQueue.main.runDue()
+            }
+            suite.expect(!h.customOverlayShown, "custom targets do not require a visible overlay")
+            currentFrame = moved
+            hand(h, .leftMouseUp, drop, flags: .maskShift)
+            DispatchQueue.main.drain()
+            DispatchQueue.drainLookups()
+            DispatchQueue.main.drain()
+            suite.expect(h.customPlacements.map(\.frame) == [destination] && !h.customOverlayShown,
+                         "quick custom drop uses independent destination whether AX lookup has returned or not")
+        }
+
+        let late = host()
+        hand(late, .leftMouseDown, pressPoint, flags: .maskShift)
+        hand(late, .leftMouseDragged, drop, flags: .maskShift)
+        hand(late, .leftMouseUp, drop, flags: .maskShift)
+        currentFrame = moved
+        DispatchQueue.main.drain()
+        DispatchQueue.drainLookups()
+        DispatchQueue.main.drain()
+        suite.expect(late.customPlacements.map(\.frame) == [destination],
+                     "custom release fallback waits for late window-server movement")
+
+        for resize in [false, true] {
+            let h = host()
+            hand(h, .leftMouseDown, pressPoint, flags: .maskShift)
+            hand(h, .leftMouseDragged, drop, flags: .maskShift)
+            if resize { currentFrame.size.width += 150 }
+            hand(h, .leftMouseUp, drop, flags: .maskShift)
+            DispatchQueue.main.drain()
+            DispatchQueue.drainLookups()
+            DispatchQueue.main.drain()
+            suite.expect(h.customPlacements.isEmpty && !h.customOverlayShown,
+                         "content drags and resizes cannot apply a custom destination")
+        }
+
+        let ordinaryOff = host()
+        WindowEdgeSnapSupport.isSystemTopWindowOverviewDragEnabled = true
+        pressAndTrack(ordinaryOff)
+        move(ordinaryOff, to: edgePoint)
+        let top = event(.leftMouseDragged, at: CGPoint(x: 700, y: 0))
+        _ = ordinaryOff.handlePointerTapEvent(proxy: nil, type: .leftMouseDragged, event: top)
+        DispatchQueue.main.runDue()
+        suite.expect(top.location.y == 0 && ordinaryOff.previews == 0 && ordinaryOff.edgeSnapDrag?.target == nil,
+                     "custom-only tracking never previews ordinary targets or rewrites native top-edge events")
+        move(ordinaryOff, to: drop)
+        hand(ordinaryOff, .flagsChanged, drop, flags: .maskShift)
+        hand(ordinaryOff, .leftMouseDragged, drop, flags: .maskShift)
+        suite.expect(ordinaryOff.customOverlayShown && ordinaryOff.customHighlight?.frame == destination,
+                     "Shift pressed after a confirmed drag activates and highlights the independent target")
+        hand(ordinaryOff, .leftMouseUp, drop, flags: .maskShift)
+        DispatchQueue.main.drain()
+        suite.expect(ordinaryOff.customPlacements.map(\.frame) == [destination] && ordinaryOff.placements.isEmpty,
+                     "custom-only tracking places only the selected custom zone")
+
+        let noShift = host()
+        pressAndTrack(noShift)
+        move(noShift, to: edgePoint)
+        send(noShift, .leftMouseUp, edgePoint)
+        suite.expect(noShift.previews == 0 && noShift.placements.isEmpty && noShift.customPlacements.isEmpty,
+                     "unmodified custom-only drags never snap")
+
+        let noFallback = host()
+        currentFrame = initialFrame
+        hand(noFallback, .leftMouseDown, pressPoint)
+        move(noFallback, to: edgePoint)
+        send(noFallback, .leftMouseUp, edgePoint)
+        DispatchQueue.drainLookups()
+        DispatchQueue.main.drain()
+        suite.expect(noFallback.placements.isEmpty && mainLookupsAfterRelease == 0,
+                     "custom-only quick unmodified release never enters ordinary snap lookup")
+    }
+
     static func run(_ suite: TestSuite) {
         defer { reset() }
         runRestoreTests(suite)
+        runCustomZoneTests(suite)
 
         reset()
         reserveStageManager = true
@@ -1021,6 +1138,22 @@ enum WindowEdgeSnapRuntimeTests {
             DispatchQueue.main.drain()
             suite.expect(host.placements.count == 1, "the next unmodified drag can snap")
         }
+
+        reset()
+        WindowEdgeSnapSupport.isSystemTilingEnabled = true
+        let customTiles = Host()
+        customTiles.customZonesEnabled = true
+        let customShift = event(.leftMouseDown, at: pressPoint)
+        customShift.flags = .maskShift
+        _ = customTiles.observeEdgeSnapEvent(type: .flagsChanged, event: customShift)
+        DispatchQueue.main.drain()
+        let customPress = event(.leftMouseDown, at: pressPoint)
+        customPress.flags = .maskShift
+        _ = customTiles.observeEdgeSnapEvent(type: .leftMouseDown, event: customPress)
+        DispatchQueue.main.drain()
+        suite.expect(customTiles.customZonesShiftDown && customTiles.edgeSnapSystemDrag != .claimed
+                        && !customTiles.edgeSnapSequenceSuppressed,
+                     "opt-in custom tiles receive Shift drags even when macOS tiling is enabled")
 
         reset()
         zoneActions = "right=rightThird"
