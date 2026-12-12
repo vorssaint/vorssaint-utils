@@ -421,7 +421,8 @@ final class SwitcherWindowInventory {
         // Another app can take focus in the middle of a settle. Its successor
         // decides the old batch first, so the batch is never mixed.
         if focusBurst.pid != pid { flushFocusBurst() }
-        focusBurst.add(windowID, pid: pid)
+        focusBurst.add(windowID, pid: pid,
+                       observation: WindowUseTracker.shared.frontAppFocus(for: pid).latest?.confirmation)
         scheduleFocusBurstFlush()
     }
 
@@ -456,16 +457,22 @@ final class SwitcherWindowInventory {
         focusBurstWork = nil
         focusBurstGeneration &+= 1
         guard let pid = focusBurst.pid else { return }
-        // A raised window can sit above the key window without taking keyboard
-        // focus, so a live Accessibility observation is better evidence than
-        // the window server's order. The order remains the fallback while
-        // Accessibility has no answer; a fallback recorded by an earlier burst
-        // is not such an observation and must not outrank this burst's order.
-        let accessibilityFocus = WindowUseTracker.shared.frontAppFocus(for: pid).accessibilityWindowID
-        guard let windowID = focusBurst.resolve(frontToBack: WindowUseTracker.frontToBack().windows,
-                                                confirmedFocus: accessibilityFocus) else { return }
-        WindowUseTracker.shared.recordObservedFocus(windowID: windowID, pid: pid,
-                                                    observedByAccessibility: accessibilityFocus == windowID)
+        // What the history already knows about this app's focus decides before
+        // the window server's order does: an Accessibility read, or the
+        // switcher's own switch. Either can land while the burst settles, and a
+        // held announcement must not overrule it afterwards. The order is the
+        // fallback, and is only queried when it can change the answer.
+        let focus = WindowUseTracker.shared.frontAppFocus(for: pid)
+        // An unlisted window, an inspector for example, can hold Accessibility
+        // focus while the user works in a listed one. It is no evidence about
+        // which listed window is in use.
+        let known = focus.knownToFocusBurst.flatMap { known in
+            remembered.items.contains { $0.windowID == known.windowID } ? known : nil
+        }
+        guard let windowID = focusBurst.resolve(known: known,
+                                                frontToBack: { WindowUseTracker.frontToBack().windows }) else { return }
+        let confirmed = focus.latest.map { $0.windowID == windowID && $0.observedByAccessibility } ?? false
+        WindowUseTracker.shared.recordObservedFocus(windowID: windowID, pid: pid, observedByAccessibility: confirmed)
     }
 
     private func discover(_ windowID: CGWindowID) {

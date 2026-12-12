@@ -42,13 +42,6 @@ struct WindowFocusHistory {
         let observedWindows: [CGWindowID]
         let latest: Observation?
         let recentSwitch: (windowID: CGWindowID, previousWindowID: CGWindowID)?
-
-        /// The window Accessibility last confirmed. A burst fallback is an
-        /// inference from the window server's order, not a confirmation.
-        var accessibilityWindowID: CGWindowID? {
-            guard let latest, latest.wasObserved, latest.observedByAccessibility else { return nil }
-            return latest.windowID
-        }
     }
 
     /// The first focus retry marks the end of the immediate switch handoff.
