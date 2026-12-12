@@ -63,6 +63,11 @@ final class KillProcessService: ObservableObject {
     /// "search matched nothing" - both look like an empty `entries` array
     /// otherwise.
     @Published private(set) var hasLoadedOnce = false
+    /// True when the last request finished without a usable snapshot (a
+    /// timed-out or failed `ps`). Lets a view that only refreshes on
+    /// appearance or a click show a retry instead of waiting on a load that
+    /// already ended. A later successful snapshot clears it.
+    @Published private(set) var refreshFailed = false
 
     private let cacheLock = NSLock()
     private var lastRefresh: TimeInterval = 0
@@ -153,6 +158,7 @@ final class KillProcessService: ObservableObject {
         }
 
         isRefreshing = true
+        refreshFailed = false
         let grouped = groupRelated
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let rows = Self.snapshot(grouped: grouped)
@@ -168,10 +174,16 @@ final class KillProcessService: ObservableObject {
                     self.entries = rows
                     self.hasLoadedOnce = true
                 }
+                self.refreshFailed = rows == nil
                 self.isRefreshing = false
-                self.cacheLock.lock()
-                self.lastRefresh = ProcessInfo.processInfo.systemUptime
-                self.cacheLock.unlock()
+                // A failed request is not a fresh snapshot: leave the cache
+                // stale so the next appearance or timer tick retries instead
+                // of short-circuiting on `force == false`.
+                if rows != nil {
+                    self.cacheLock.lock()
+                    self.lastRefresh = ProcessInfo.processInfo.systemUptime
+                    self.cacheLock.unlock()
+                }
                 completion?()
             }
         }
