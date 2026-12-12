@@ -380,6 +380,39 @@ enum UtilitiesFeatureTests {
                 "expansion: .immediate, snippets: immediateSnippets, swallowed: typed)"),
                "each typing path hands the match that sets its backspaces the key it swallowed")
 
+        // Delete right after an expansion takes it back, like an autocorrection.
+        suite.expect(TextSnippetSupport.undoableInsertion(text: "(555) 123-4567", trailingText: "")
+                == "(555) 123-4567",
+               "an immediate expansion can be taken back whole")
+        suite.expect(TextSnippetSupport.undoableInsertion(text: "me@example.com", trailingText: " ")
+                == "me@example.com ",
+               "a delimiter that stays in the field is taken back with the expansion")
+        suite.expect(TextSnippetSupport.undoableInsertion(text: "first\nsecond", trailingText: "") == nil,
+               "a pasted multi-line expansion arms no undo")
+        suite.expect(TextSnippetSupport.undoableInsertion(text: "hello", trailingText: "\r") == nil
+                && TextSnippetSupport.undoableInsertion(text: "hello", trailingText: "\t") == nil,
+               "Return or Tab after the trigger may have sent or moved on, so no undo")
+        suite.expect(TextSnippetSupport.undoableInsertion(text: "", trailingText: " ") == nil,
+               "an empty expansion has nothing to take back")
+        suite.expect(TextSnippetSupport.undoableInsertion(text: "👋🏽 hi", trailingText: "")?.count == 4,
+               "backspaces are counted in characters, so an emoji takes one")
+        suite.expect(TextSnippetSupport.undoesExpansion(keyCode: kVK_Delete, flags: []),
+               "plain Delete takes an expansion back")
+        suite.expect(TextSnippetSupport.undoesExpansion(keyCode: kVK_Delete, flags: .maskAlphaShift),
+               "Caps Lock does not stop the undo")
+        for flag: CGEventFlags in [.maskAlternate, .maskCommand, .maskControl, .maskShift] {
+            suite.expect(!TextSnippetSupport.undoesExpansion(keyCode: kVK_Delete, flags: flag),
+                   "Delete with a modifier deletes as the user asked")
+        }
+        suite.expect(!TextSnippetSupport.undoesExpansion(keyCode: kVK_ForwardDelete, flags: [])
+                && !TextSnippetSupport.undoesExpansion(keyCode: kVK_ANSI_A, flags: []),
+               "only Delete takes an expansion back")
+        suite.expect(snippetServiceCode.contains("restoredTrigger: matched.typedTrigger + typed,")
+                && snippetServiceCode.contains("restoredTrigger: matched.typedTrigger, trailingKeyCode"),
+               "each typing path restores the whole trigger: an immediate one with the key that completed it")
+        suite.expect(snippetServiceCode.contains("defer { undoableExpansion = nil }"),
+               "only the very next key can take an expansion back")
+
         // Custom date patterns after a colon (issue #348)
         let enUS = Locale(identifier: "en_US")
         suite.expect(TextSnippetSupport.expand("{{date:yyyy-MM-dd}}", date: fixedDate, clipboard: nil,

@@ -28,6 +28,10 @@ final class TextSnippetService {
     private var activationObserver: NSObjectProtocol?
     private let inputLock = NSLock()
     private var buffer = ""
+    /// The last expansion, while plain Delete can still take it back: what
+    /// it left in the field and the trigger to put back. Any other key, a
+    /// click or another app clears it, like an autocorrection's undo.
+    private var undoableExpansion: (inserted: String, trigger: String)?
     private var libraryVisible = false
     private var commandBarVisible = false
     /// Registered once when the preferences change, so no expansion pays
@@ -259,7 +263,10 @@ final class TextSnippetService {
     }
 
     private func resetBuffer() {
-        inputLock.withLock { buffer = "" }
+        inputLock.withLock {
+            buffer = ""
+            undoableExpansion = nil
+        }
     }
 
     // MARK: - Tap
@@ -310,6 +317,14 @@ final class TextSnippetService {
         }
 
         let keyCode = Int(event.getIntegerValueField(.keyboardEventKeycode))
+        // Only the very next key can take an expansion back.
+        let undoable = inputLock.withLock { () -> (inserted: String, trigger: String)? in
+            defer { undoableExpansion = nil }
+            return undoableExpansion
+        }
+        if let undoable, TextSnippetSupport.undoesExpansion(keyCode: keyCode, flags: event.flags) {
+            return undoExpansion(undoable) ? nil : Unmanaged.passUnretained(event)
+        }
         switch keyCode {
         case kVK_Delete:
             inputLock.withLock {
@@ -346,6 +361,7 @@ final class TextSnippetService {
                 return expand(matched.snippet,
                               deleteCount: matched.deleteCount,
                               typedTrigger: matched.typedTrigger,
+                              restoredTrigger: matched.typedTrigger,
                               trailingKeyCode: CGKeyCode(keyCode),
                               trailingFlags: event.flags,
                               trailingText: typed,
@@ -371,6 +387,7 @@ final class TextSnippetService {
             return expand(matched.snippet,
                           deleteCount: matched.deleteCount,
                           typedTrigger: matched.typedTrigger,
+                          restoredTrigger: matched.typedTrigger + typed,
                           trailingKeyCode: nil,
                           trailingFlags: [],
                           trailingText: "",
@@ -388,6 +405,7 @@ final class TextSnippetService {
     private func expand(_ snippet: TextSnippet,
                         deleteCount: Int,
                         typedTrigger: String,
+                        restoredTrigger: String,
                         trailingKeyCode: CGKeyCode?,
                         trailingFlags: CGEventFlags,
                         trailingText: String,
@@ -407,15 +425,39 @@ final class TextSnippetService {
                 date: Date(),
                 clipboard: clipboard
             )
-            return Self.postExpansion(deleteCount: deleteCount,
-                                      typedTrigger: typedTrigger,
-                                      text: text,
-                                      trailingKeyCode: trailingKeyCode,
-                                      trailingFlags: trailingFlags,
-                                      trailingText: trailingText,
-                                      failureKeyCode: failureKeyCode,
-                                      failureFlags: failureFlags,
-                                      didExpand: didExpand)
+            let posted = Self.postExpansion(deleteCount: deleteCount,
+                                            typedTrigger: typedTrigger,
+                                            text: text,
+                                            trailingKeyCode: trailingKeyCode,
+                                            trailingFlags: trailingFlags,
+                                            trailingText: trailingText,
+                                            failureKeyCode: failureKeyCode,
+                                            failureFlags: failureFlags,
+                                            didExpand: didExpand)
+            // Armed before the tap callback returns, so the next real key
+            // is the first to see it.
+            if posted, let inserted = TextSnippetSupport.undoableInsertion(text: text,
+                                                                          trailingText: trailingText) {
+                self.inputLock.withLock {
+                    self.undoableExpansion = (inserted, restoredTrigger)
+                }
+            }
+            return posted
+        }
+        return Thread.isMainThread ? post() : DispatchQueue.main.sync(execute: post)
+    }
+
+    /// Delete right after an expansion: clears what it typed and types the
+    /// trigger back, through the same routine, so the backspaces count the
+    /// same way. The restored trigger is not expanded again: the buffer
+    /// starts empty, the way a reverted autocorrection stays reverted.
+    private func undoExpansion(_ undoable: (inserted: String, trigger: String)) -> Bool {
+        let post = { () -> Bool in
+            Self.postExpansion(deleteCount: undoable.inserted.count,
+                               typedTrigger: undoable.inserted,
+                               text: undoable.trigger,
+                               trailingKeyCode: nil,
+                               trailingFlags: [])
         }
         if Thread.isMainThread { return post() }
         // The main thread gets a limited time to make the replacement. One it
