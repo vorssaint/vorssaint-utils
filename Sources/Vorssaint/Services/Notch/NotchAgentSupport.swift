@@ -87,17 +87,19 @@ enum NotchAgentSupport {
 
     static func providers(in defaults: UserDefaults = .standard) -> [AgentProvider] {
         AgentProvider.allCases.filter {
-            defaults.object(forKey: key(for: $0)) as? Bool ?? true
+            defaults.object(forKey: key(for: $0)) as? Bool ?? ($0 != .omp)
         }
     }
 
     static func pageProviders(snapshot: AgentUsageSnapshot, hasCodexAccounts: Bool, hasClaudeAccount: Bool,
+                              hasOMPAccount: Bool = false,
                               in defaults: UserDefaults = .standard) -> [AgentProvider] {
         providers(in: defaults).filter { provider in
             snapshot.seen.contains(provider)
                 || (provider == .cursor && snapshot.cursorProjectsFound)
                 || (provider == .codex && hasCodexAccounts)
                 || (provider == .claude && hasClaudeAccount)
+                || (provider == .omp && hasOMPAccount)
         }
     }
 
@@ -108,6 +110,7 @@ enum NotchAgentSupport {
         case .opencode: return DefaultsKey.notchAgentsOpenCode
         case .copilot: return DefaultsKey.notchAgentsCopilot
         case .cursor: return DefaultsKey.notchAgentsCursor
+        case .omp: return DefaultsKey.notchAgentsOMP
         }
     }
 
@@ -314,6 +317,7 @@ enum NotchAgentSupport {
     /// card, the usual home among them when they add it.
     static func tiles(cards: [NotchAgentCard], providers: [AgentProvider],
                       codexAccounts: [String] = [], claudeAccount: String? = nil,
+                      ompAccounts: [String] = [],
                       snapshot: AgentUsageSnapshot = AgentUsageSnapshot()) -> [NotchAgentTile] {
         let activityOnly = providers == [.cursor] && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
         let shown = activityOnly ? cards.filter { $0 == .live } : cards
@@ -322,6 +326,11 @@ enum NotchAgentSupport {
             case .limits: return providers.filter(\.reportsLimits).flatMap { provider -> [NotchAgentTile] in
                 if provider == .claude, let claudeAccount {
                     return [NotchAgentTile(card: .limits, provider: provider, accountID: claudeAccount)]
+                }
+                if provider == .omp {
+                    return (ompAccounts.isEmpty ? ["cli"] : ompAccounts).map {
+                        NotchAgentTile(card: .limits, provider: provider, accountID: $0)
+                    }
                 }
                 guard provider == .codex, !codexAccounts.isEmpty else { return [NotchAgentTile(card: .limits, provider: provider)] }
                 return codexAccounts.map { NotchAgentTile(card: .limits, provider: provider, accountID: $0) }
