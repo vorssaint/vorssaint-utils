@@ -331,12 +331,15 @@ enum AppUpdatesSupport {
 
     /// App bundles a package might have put in place. Some packages install
     /// through an installer instead of dropping a bundle, so they declare no
-    /// app at all; for those the catalog name is tried as a bundle name.
-    /// A name that matches nothing is left out because there is no installed
-    /// app to update.
+    /// app at all; for those the catalog name and its hyphenated spelling are
+    /// tried as bundle names. A name that matches nothing is left out because
+    /// there is no installed app to update.
     private static func candidateBundleNames(for record: HomebrewCaskRecord) -> [String] {
         guard record.appFileNames.isEmpty else { return record.appFileNames }
-        return record.displayName.isEmpty ? [] : ["\(record.displayName).app"]
+        guard !record.displayName.isEmpty else { return [] }
+        let exact = "\(record.displayName).app"
+        let hyphenated = "\(record.displayName.replacingOccurrences(of: " ", with: "-")).app"
+        return exact == hyphenated ? [exact] : [exact, hyphenated]
     }
 
     // MARK: - App Store source
