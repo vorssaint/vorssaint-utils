@@ -9,6 +9,8 @@ struct NotchView: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var music = NotchMusicService.shared
     @ObservedObject private var launcher = QuickLauncherService.shared
+    @ObservedObject private var updates = UpdateService.shared
+    @ObservedObject private var diskAnalyzer = DiskAnalyzerService.shared
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
     @AppStorage(DefaultsKey.notchLevelBelow) private var levelBelow = false
     @Environment(\.colorSchemeContrast) private var contrast
@@ -49,6 +51,9 @@ struct NotchView: View {
             // draws nothing, so it does not hold a click in this window at the
             // window server; the fill above does.
             .onTapGesture { }
+            .onChange(of: diskAnalyzer.islandContentHeight) {
+                DispatchQueue.main.async { service.refreshPresentation() }
+            }
             .onChange(of: reduceTransparency) {
                 DispatchQueue.main.async { service.refreshPresentation(animated: false) }
             }
