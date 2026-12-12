@@ -285,9 +285,15 @@ enum DefaultsKey {
     static let startupDidNotFinish = "startupDidNotFinish"
     static let bluetoothSleepEnabled = "bluetoothSleepEnabled"
     static let bluetoothSleepRestoreOnWake = "bluetoothSleepRestoreOnWake"
+    static let bluetoothSleepDelay = "bluetoothSleepDelay"
+    static let bluetoothSleepCustomMinutes = "bluetoothSleepCustomMinutes"
+    static let bluetoothLidEnabled = "bluetoothLidEnabled"
+    static let bluetoothReconnectEnabled = "bluetoothReconnectEnabled"
+    static let bluetoothReconnectPendingAddresses = "bluetoothReconnectPendingAddresses"
     // Set only while Vorssaint owes a Bluetooth restore, so a Mac shut down
     // while asleep still gets it back on the next launch.
     static let bluetoothSleepRestorePending = "bluetoothSleepRestorePending"
+    static let bluetoothLidRestorePending = "bluetoothLidRestorePending"
     static let musicBlockEnabled = "musicBlockEnabled"
     static let musicBlockReplacementPath = "musicBlockReplacementPath"  // app bundle path ("" = none)
     static let musicBlockPlayReplacement = "musicBlockPlayReplacement" // play after Play/Pause opens the replacement
@@ -1470,7 +1476,12 @@ enum Defaults {
         DefaultsKey.keyboardBrightnessIncreaseShortcut: "option+command:24",
         DefaultsKey.bluetoothSleepEnabled: false,
         DefaultsKey.bluetoothSleepRestoreOnWake: true,
+        DefaultsKey.bluetoothSleepDelay: BluetoothSleepSupport.Delay.immediately.rawValue,
+        DefaultsKey.bluetoothSleepCustomMinutes: BluetoothSleepSupport.Delay.defaultCustomMinutes,
+        DefaultsKey.bluetoothLidEnabled: false,
+        DefaultsKey.bluetoothReconnectEnabled: false,
         DefaultsKey.bluetoothSleepRestorePending: false,
+        DefaultsKey.bluetoothLidRestorePending: false,
         DefaultsKey.musicBlockEnabled: false,
         DefaultsKey.musicBlockReplacementPath: "",
         DefaultsKey.musicBlockPlayReplacement: true,

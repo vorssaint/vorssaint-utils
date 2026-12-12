@@ -26,6 +26,12 @@ struct EnergySettings: View {
     @AppStorage(DefaultsKey.extraBrightnessLevel) private var extraBrightnessLevel = 100
     @AppStorage(DefaultsKey.bluetoothSleepEnabled) private var bluetoothSleepEnabled = false
     @AppStorage(DefaultsKey.bluetoothSleepRestoreOnWake) private var bluetoothSleepRestoreOnWake = true
+    @AppStorage(DefaultsKey.bluetoothSleepDelay) private var bluetoothSleepDelay = 0
+    @AppStorage(DefaultsKey.bluetoothSleepCustomMinutes)
+    private var bluetoothSleepCustomMinutes = BluetoothSleepSupport.Delay.defaultCustomMinutes
+    @AppStorage(DefaultsKey.bluetoothLidEnabled) private var bluetoothLidEnabled = false
+    @AppStorage(DefaultsKey.bluetoothReconnectEnabled) private var bluetoothReconnectEnabled = false
+    @AppStorage(DefaultsKey.clamshellPreferred) private var clamshellPreferred = false
     @AppStorage(DefaultsKey.defaultDuration) private var defaultDuration = 0
     @AppStorage(DefaultsKey.batteryLimit) private var batteryLimit = 10
     @AppStorage(DefaultsKey.keepAwakeAutoStart) private var keepAwakeAutoStart = false
@@ -64,8 +70,22 @@ struct EnergySettings: View {
                         .settingsSectionAnchor(.extraBrightness, cornerRadius: 16)
                 }
                 if (focus == nil || focus == .bluetoothSleep), AppFeature.bluetoothSleep.isAvailable {
-                    bluetoothCard
+                    let paused = BluetoothSleepSupport.pausesForKeepAwake(
+                        keepAwakeAvailable: AppFeature.keepAwake.isAvailable, clamshellPreferred: clamshellPreferred)
+                    if BluetoothSleepService.isSupported, permissions.bluetooth != .granted, !paused {
+                        SettingsCard {
+                            PermissionsPortalSections(hub: FeatureStrings.hub(l10n.language),
+                                                       visiblePermissions: [.bluetooth])
+                        }
                         .settingsSectionAnchor(.bluetoothSleep, cornerRadius: 16)
+                    } else {
+                        bluetoothCard(paused: paused)
+                            .settingsSectionAnchor(.bluetoothSleep, cornerRadius: 16)
+                        if BluetoothSleepService.isSupported {
+                            bluetoothOptionsCard
+                                .disabled(paused)
+                        }
+                    }
                 }
             }
             .frame(maxWidth: 760)
@@ -499,10 +519,17 @@ struct EnergySettings: View {
 
     // MARK: - Bluetooth on sleep
 
-    private var bluetoothCard: some View {
+    private func bluetoothCard(paused: Bool) -> some View {
         let strings = FeatureStrings.bluetoothSleep(l10n.language)
         return SettingsCard {
             if BluetoothSleepService.isSupported {
+                if paused {
+                    Label(String(format: strings.pausedForKeepAwake, l10n.s.clamshellTitle),
+                          systemImage: "pause.circle")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 SettingsRow(symbol: "dot.radiowaves.left.and.right", title: strings.enable,
                             caption: strings.enableCaption) {
                     Toggle(strings.enable, isOn: $bluetoothSleepEnabled)
@@ -511,11 +538,16 @@ struct EnergySettings: View {
                             BluetoothSleepService.shared.syncWithPreferences()
                         }
                 }
-                if bluetoothSleepEnabled {
-                    SettingsRow(symbol: "arrow.counterclockwise", title: strings.restoreToggle,
-                                caption: strings.restoreCaption) {
-                        Toggle(strings.restoreToggle, isOn: $bluetoothSleepRestoreOnWake).labelsHidden()
+                .disabled(paused)
+                if BluetoothSleepService.supportsLid {
+                    SettingsRow(symbol: "laptopcomputer", title: strings.lid, caption: strings.lidCaption) {
+                        Toggle(strings.lid, isOn: $bluetoothLidEnabled)
+                            .labelsHidden()
+                            .onChange(of: bluetoothLidEnabled) { _, _ in
+                                BluetoothSleepService.shared.syncWithPreferences()
+                            }
                     }
+                    .disabled(paused)
                 }
             } else {
                 SettingsRow(symbol: "dot.radiowaves.left.and.right", title: strings.pageTitle,
@@ -523,6 +555,86 @@ struct EnergySettings: View {
                     EmptyView()
                 }
             }
+        }
+    }
+
+    private var bluetoothOptionsCard: some View {
+        let strings = FeatureStrings.bluetoothSleep(l10n.language)
+        return SettingsCard(title: l10n.s.panelSettings) {
+            SettingsRow(symbol: "timer", title: strings.delay, caption: strings.delayCaption) {
+                Picker(strings.delay, selection: bluetoothSleepDelaySelection) {
+                    ForEach(BluetoothSleepSupport.Delay.allCases, id: \.self) { delay in
+                        Text(bluetoothDelayLabel(delay, strings: strings)).tag(delay)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .disabled(!bluetoothSleepEnabled)
+            }
+            if bluetoothSleepDelaySelection.wrappedValue == .custom {
+                SettingsRow(symbol: "number", title: strings.customMinutes) {
+                    TextField(strings.customMinutes, value: bluetoothCustomMinutesSelection,
+                              format: .number.grouping(.never))
+                        .accessibilityLabel(strings.customMinutes)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 80)
+                        .disabled(!bluetoothSleepEnabled)
+                }
+            }
+            SettingsRow(symbol: "arrow.counterclockwise", title: strings.restoreToggle,
+                        caption: strings.restoreCaption) {
+                Toggle(strings.restoreToggle, isOn: $bluetoothSleepRestoreOnWake)
+                    .labelsHidden()
+                    .onChange(of: bluetoothSleepRestoreOnWake) { _, _ in
+                        BluetoothSleepService.shared.syncWithPreferences()
+                    }
+            }
+            SettingsRow(symbol: "link", title: strings.reconnect,
+                        caption: bluetoothSleepRestoreOnWake ? strings.reconnectCaption : strings.reconnectRequiresRestore) {
+                Toggle(strings.reconnect, isOn: bluetoothReconnectSelection)
+                    .labelsHidden()
+                    .disabled(!bluetoothSleepRestoreOnWake)
+            }
+        }
+    }
+
+    private var bluetoothReconnectSelection: Binding<Bool> {
+        Binding(get: {
+            BluetoothSleepSupport.shouldReconnect(enabled: bluetoothReconnectEnabled,
+                                                  restoresOnWake: bluetoothSleepRestoreOnWake)
+        }, set: { enabled in
+            guard bluetoothSleepRestoreOnWake else { return }
+            bluetoothReconnectEnabled = enabled
+            BluetoothSleepService.shared.syncWithPreferences()
+        })
+    }
+
+    private var bluetoothSleepDelaySelection: Binding<BluetoothSleepSupport.Delay> {
+        Binding(get: { BluetoothSleepSupport.Delay(rawValue: bluetoothSleepDelay) ?? .immediately },
+                set: { delay in
+                    bluetoothSleepDelay = delay.rawValue
+                    BluetoothSleepService.shared.syncWithPreferences()
+                })
+    }
+
+    private var bluetoothCustomMinutesSelection: Binding<Int> {
+        let range = BluetoothSleepSupport.Delay.customMinutesRange
+        return Binding(get: {
+            BluetoothSleepSupport.Delay.minutes(for: BluetoothSleepSupport.Delay.custom.rawValue,
+                                                customMinutes: bluetoothSleepCustomMinutes)
+        }, set: { minutes in
+            bluetoothSleepCustomMinutes = min(max(minutes, range.lowerBound), range.upperBound)
+            BluetoothSleepService.shared.syncWithPreferences()
+        })
+    }
+
+    private func bluetoothDelayLabel(_ delay: BluetoothSleepSupport.Delay, strings: BluetoothSleepStrings) -> String {
+        switch delay {
+        case .immediately: return strings.immediately
+        case .custom: return strings.custom
+        default:
+            return Measurement(value: Double(delay.rawValue), unit: UnitDuration.minutes)
+                .formatted(.measurement(width: .abbreviated, usage: .asProvided).locale(l10n.language.formattingLocale()))
         }
     }
 

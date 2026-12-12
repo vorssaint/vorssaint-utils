@@ -217,6 +217,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             }
             .store(in: &cancellables)
 
+        Permissions.shared.$bluetooth
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { _ in FeatureRuntime.shared.sync([.bluetoothSleep]) }
+            .store(in: &cancellables)
+
         // The Trash can only be watched once Full Disk Access is granted.
         Permissions.shared.$fullDiskAccess
             .removeDuplicates()

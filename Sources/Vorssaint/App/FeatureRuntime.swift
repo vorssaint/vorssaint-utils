@@ -16,6 +16,13 @@ final class FeatureRuntime: ObservableObject {
     /// re-read the catalog when it moves.
     @Published private(set) var revision = 0
 
+    enum BluetoothInstallState {
+        case idle, requesting, needsPermission
+    }
+
+    @Published private(set) var bluetoothInstallState = BluetoothInstallState.idle
+    private var bluetoothInstallRequest: UUID?
+
     /// Every feature that came to life in THIS process: available at launch
     /// or installed later in the session. A feature uninstalled mid-session
     /// stops working immediately, but its (inert) singleton only leaves
@@ -108,6 +115,32 @@ final class FeatureRuntime: ObservableObject {
         return !available || feature.isHardwareSupported
     }
 
+    private func canInstall(_ feature: AppFeature, enablingFirstInstall: Bool) -> Bool {
+        guard feature == .bluetoothSleep else { return true }
+        if BluetoothPermissionRequest.status == .granted {
+            cancelBluetoothInstall()
+            return true
+        }
+        guard bluetoothInstallRequest == nil else { return false }
+        let request = UUID()
+        bluetoothInstallRequest = request
+        bluetoothInstallState = .requesting
+        Permissions.shared.requestBluetooth { [weak self] granted in
+            guard let self, self.bluetoothInstallRequest == request else { return }
+            self.bluetoothInstallRequest = nil
+            self.bluetoothInstallState = granted ? .idle : .needsPermission
+            if granted {
+                self.setAvailable([.bluetoothSleep], true, enablingFirstInstalls: enablingFirstInstall)
+            }
+        }
+        return false
+    }
+
+    private func cancelBluetoothInstall() {
+        bluetoothInstallRequest = nil
+        if bluetoothInstallState != .idle { bluetoothInstallState = .idle }
+    }
+
     /// Flipping availability runs each feature's binding immediately, in the
     /// order given: off tears every resource down on the spot, while a first
     /// install turns on the feature's main control. Saved choices survive a
@@ -117,6 +150,7 @@ final class FeatureRuntime: ObservableObject {
     /// intrusive features nobody picked, such as focus follows mouse.
     func setAvailable(_ features: [AppFeature], _ available: Bool,
                       enablingFirstInstalls: Bool = true) {
+        if !available, features.contains(.bluetoothSleep) { cancelBluetoothInstall() }
         var changed = false
         let firstIslandInstall = available && features.contains(.notch)
             && mayFlip(.notch, to: true)
@@ -126,6 +160,7 @@ final class FeatureRuntime: ObservableObject {
             : features
         let savedValues = savedPreferences()
         for feature in requested where mayFlip(feature, to: available) {
+            if available, !canInstall(feature, enablingFirstInstall: enablingFirstInstalls) { continue }
             if available && enablingFirstInstalls {
                 feature.enableOnFirstInstall(in: .standard, savedValues: savedValues)
             }
@@ -156,6 +191,7 @@ final class FeatureRuntime: ObservableObject {
     /// losing any of their settings.
     func replaceAvailable(with selected: Set<AppFeature>, enabling keys: [String] = [],
                           preservingEnableSettingsFor bulkAddedFeatures: Set<AppFeature> = []) {
+        if !selected.contains(.bluetoothSleep) { cancelBluetoothInstall() }
         for key in keys {
             UserDefaults.standard.set(true, forKey: key)
         }
@@ -163,7 +199,9 @@ final class FeatureRuntime: ObservableObject {
         for feature in AppFeature.allCases
         where mayFlip(feature, to: selected.contains(feature)) {
             let joins = selected.contains(feature)
-            if joins && !bulkAddedFeatures.contains(feature) {
+            let enablesFirstInstall = !bulkAddedFeatures.contains(feature)
+            if joins, !canInstall(feature, enablingFirstInstall: enablesFirstInstall) { continue }
+            if joins && enablesFirstInstall {
                 feature.enableOnFirstInstall(in: .standard, savedValues: savedValues)
             }
             UserDefaults.standard.set(joins, forKey: feature.availabilityKey)
@@ -445,6 +483,9 @@ extension AppFeature {
     /// or when the feature depends on no hardware at all.
     var hardwareUnsupportedReason: String? {
         switch self {
+        case .bluetoothSleep:
+            return BluetoothSleepService.isSupported
+                ? nil : FeatureStrings.bluetoothSleep(L10n.shared.language).unsupported
         case .fanControl:
             return FanControlHardware.hasControllableFan
                 ? nil : FeatureStrings.fanControl(L10n.shared.language).noFans
