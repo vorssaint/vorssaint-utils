@@ -4,6 +4,7 @@
 import AVFoundation
 import CoreGraphics
 import CoreImage
+import VideoToolbox
 
 /// Writes the finished file: reads the master, applies the edit and encodes.
 ///
@@ -68,7 +69,7 @@ final class RecorderExporter {
             naturalSize: naturalSize,
             preferredTransform: preferredTransform).size
         guard sourceSize.width > 0, sourceSize.height > 0 else { return .noVideo }
-        let frameRate = Int(((try? await videoTrack.load(.nominalFrameRate)) ?? 60).rounded())
+        let frameRate = await RecorderCaptureRate.frameRate(of: videoTrack)
 
         // The file is written beside the destination and only takes its place
         // once it is whole. Save as can be pointed at a recording that already
@@ -85,7 +86,7 @@ final class RecorderExporter {
                                         document: document,
                                         trim: trim,
                                         sourceSize: sourceSize,
-                                        frameRate: RecorderSupport.sanitizedFrameRate(frameRate),
+                                        frameRate: frameRate,
                                         to: staged,
                                         progress: progress)
         case .gif:
@@ -133,8 +134,7 @@ final class RecorderExporter {
         guard sourceSize.width > 0, sourceSize.height > 0 else {
             return (nil, .noVideo)
         }
-        let frameRate = RecorderSupport.sanitizedFrameRate(
-            Int(((try? await videoTrack.load(.nominalFrameRate)) ?? 60).rounded()))
+        let frameRate = await RecorderCaptureRate.frameRate(of: videoTrack)
         guard let directory = Self.shareDirectory() else { return (nil, .writeFailed) }
         let destination = directory
             .appendingPathComponent(UUID().uuidString, isDirectory: false)
@@ -300,17 +300,11 @@ final class RecorderExporter {
                                                  frameRate: outputFrameRate,
                                                  bitRate: sharingPlan.videoBitRate)
         } else {
-            let preferred = Self.videoSettings(size: outputSize,
-                                               frameRate: outputFrameRate,
-                                               quality: document.resolvedQuality,
-                                               codec: .hevc)
-            resolved = writer.canApply(outputSettings: preferred, forMediaType: .video)
-                && RecorderWriter.hevcEncodes(width: Int(outputSize.width), height: Int(outputSize.height))
-                ? preferred
-                : Self.videoSettings(size: outputSize,
-                                     frameRate: outputFrameRate,
-                                     quality: document.resolvedQuality,
-                                     codec: .h264)
+            resolved = Self.resolvedVideoSettings(size: outputSize,
+                                                  frameRate: outputFrameRate,
+                                                  quality: document.resolvedQuality) {
+                writer.canApply(outputSettings: $0, forMediaType: .video)
+            }
         }
         guard writer.canApply(outputSettings: resolved, forMediaType: .video) else {
             return .writeFailed
@@ -433,10 +427,49 @@ final class RecorderExporter {
         }
     }
 
-    private static func videoSettings(size: CGSize,
+    /// The encoder settings a saved video is written with: the first of the
+    /// three below that the writer takes and, for HEVC, that the machine's
+    /// encoder really encodes a frame with.
+    ///
+    /// An export waits on the encoder and on little else. Left to itself, the
+    /// hardware HEVC encoder gives a file the same care frame after frame and
+    /// tops out near 4K at 60 frames a second, which a Retina recording almost
+    /// fills on its own: a minute of one took 45 s to save on an M4, and a
+    /// minute with a background took 63 s. Asked to put speed first it does
+    /// the same work in a little over half the time, and frames it may reorder
+    /// buy back part of what that costs the picture. The bit rate asked for
+    /// is the same, and the file usually comes out a little smaller.
+    static func resolvedVideoSettings(size: CGSize,
                                       frameRate: Int,
                                       quality: RecorderSupport.Quality,
-                                      codec: AVVideoCodecType) -> [String: Any] {
+                                      hevcEncodes: (Int, Int, [CFString: Any]) -> Bool = {
+                                          RecorderWriter.hevcEncodes(width: $0, height: $1, properties: $2)
+                                      },
+                                      canApply: ([String: Any]) -> Bool) -> [String: Any] {
+        let width = Int(size.width)
+        let height = Int(size.height)
+        let fast = videoSettings(size: size, frameRate: frameRate, quality: quality,
+                                 codec: .hevc, prioritizesSpeed: true)
+        if canApply(fast), hevcEncodes(width, height, fastEncoderProperties) { return fast }
+        let careful = videoSettings(size: size, frameRate: frameRate, quality: quality,
+                                    codec: .hevc, prioritizesSpeed: false)
+        if canApply(careful), hevcEncodes(width, height, [:]) { return careful }
+        return videoSettings(size: size, frameRate: frameRate, quality: quality,
+                             codec: .h264, prioritizesSpeed: false)
+    }
+
+    /// What the fast settings ask of the encoder, as the encoder names them,
+    /// so the probe tries the same thing the writer will.
+    static let fastEncoderProperties: [CFString: Any] = [
+        kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality: true,
+        kVTCompressionPropertyKey_AllowFrameReordering: true,
+    ]
+
+    static func videoSettings(size: CGSize,
+                              frameRate: Int,
+                              quality: RecorderSupport.Quality,
+                              codec: AVVideoCodecType,
+                              prioritizesSpeed: Bool) -> [String: Any] {
         let width = Int(size.width)
         let height = Int(size.height)
         var compression: [String: Any] = [
@@ -446,8 +479,15 @@ final class RecorderExporter {
                                                                      quality: quality),
             AVVideoExpectedSourceFrameRateKey: frameRate,
             AVVideoMaxKeyFrameIntervalDurationKey: quality.keyframeSeconds,
-            AVVideoAllowFrameReorderingKey: false,
+            // Speed and reordering go together: reordering buys back part of
+            // what speed costs the picture at this bit rate. With both, the
+            // measured loss runs from a few tenths of a dB to about 3 dB,
+            // depending on the content, and none of it shows in small text.
+            AVVideoAllowFrameReorderingKey: prioritizesSpeed,
         ]
+        if prioritizesSpeed {
+            compression[kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality as String] = true
+        }
         if codec == .h264 {
             compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
         }
@@ -575,12 +615,12 @@ final class RecorderExporter {
 
         // Rendered through the same composer as the video, so a background and
         // a smoothed pointer are in it too, at the editor's GIF scale.
-        let frameRate = Int(((try? await videoTrack.load(.nominalFrameRate)) ?? 60).rounded())
+        let frameRate = await RecorderCaptureRate.frameRate(of: videoTrack)
         let track = RecorderPointerTrack.decoded(try? Data(contentsOf: pointerURL))
         let plan = RecorderComposer.makePlan(document: document,
                                              track: track,
                                              sourceSize: sourceSize,
-                                             frameRate: RecorderSupport.sanitizedFrameRate(frameRate),
+                                             frameRate: frameRate,
                                              duration: duration,
                                              outputScale: CGFloat(document.outputScale(for: .gif)),
                                              outputFormat: .gif)
@@ -611,7 +651,7 @@ final class RecorderExporter {
                 track: timelineVideo,
                 asset: timeline,
                 duration: (try? await timeline.load(.duration)) ?? .zero,
-                frameRate: RecorderSupport.sanitizedFrameRate(frameRate),
+                frameRate: frameRate,
                 composer: composer,
                 sourceSize: sourceSize,
                 outputSize: canvas,
