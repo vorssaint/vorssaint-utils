@@ -725,7 +725,7 @@ def main():
                     .replace("private var", "var", 1)
                     .replace("private func", "func", 1) for prefix in [
                         "    static func recoverIfNeeded(", "    func syncWithPreferences(",
-                        "    func refresh()", "    func panelDidAppear()", "    func panelDidDisappear()",
+                        "    func refresh()", "    func panelDidAppear(", "    func panelDidDisappear(",
                         "    private func replaceRegistrationIfNeeded(",
                         "    private func replaceReservedRegistration(",
                         "    func returnToSystem(", "    func forgetResume(", "    private func dismissStop(",
@@ -736,7 +736,7 @@ def main():
                         "    @objc private func workspaceDidWake(", "    @objc private func workspaceWillSleep(",
                         "    private func beginResume(", "    private func cancelResumeRetry(",
                         "    private func resumeDidFail(", "    private func scheduleResumeRetry(",
-                        "    private func retryResume(", "    private func applyStatus(", "    private func apply(_ response:",
+                        "    private func retryResume(", "    private func publishReading(", "    private func applyStatus(", "    private func apply(_ response:",
                         "    private var interruptedStop:", "    private var hadActiveControl:",
                         "    private func restoreAutomatic(supersedingCurrentRequest:",
                         "    private func disconnectForRecovery(",
