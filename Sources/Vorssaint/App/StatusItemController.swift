@@ -15,6 +15,9 @@ final class StatusItemController {
     /// button for a separate metric item, so the panel opens under it.
     var onMetricClick: ((MenuBarMetric, NSStatusBarButton, NSRect) -> Void)?
     var onClipboardPreviewClick: (() -> Void)?
+    var onSoundClick: ((NSStatusBarButton) -> Void)?
+    /// Runs before the sound item leaves the bar, so a panel anchored to it can close.
+    var onSoundItemWillRemove: (() -> Void)?
 
     private(set) var statusItem: NSStatusItem!
     /// The optional "show latest copy" item: same shape as a metric item —
@@ -22,6 +25,8 @@ final class StatusItemController {
     /// MenuBarMetric, since its content comes from ClipboardHistoryService
     /// rather than a SystemSnapshot reading.
     private var clipboardPreviewStatusItem: NSStatusItem?
+    /// The optional sound item: a speaker glyph that opens only the mixer.
+    private var soundStatusItem: NSStatusItem?
     private var metricStatusItems: [String: NSStatusItem] = [:]
     private var metricStatusItemFocus: [String: MenuBarMetric] = [:]
     /// Ranges of the readings combined into the main item's title. Only
@@ -62,9 +67,13 @@ final class StatusItemController {
     /// so bind() only touches it once the feature is actually available,
     /// rather than for every launch regardless of whether anyone uses it.
     private var clipboardBindingsInstalled = false
+    /// Volume updates for the sound item, held only while the item exists.
+    private var soundVolumeSubscription: AnyCancellable?
+    private var soundSymbolName: String?
     private static let mainAutosaveName = "VorssaintMenuBarItem"
     private static let metricAutosavePrefix = "VorssaintMetric"
     private static let clipboardPreviewAutosaveName = "VorssaintClipboardPreview"
+    private static let soundAutosaveName = "VorssaintSound"
     private static let emptyStatusImage = NSImage()
 
     /// One separate menu bar item: a metric, or a metric with its temperature
@@ -115,7 +124,7 @@ final class StatusItemController {
     }
 
     func containsStatusItem(at screenPoint: NSPoint) -> Bool {
-        let items = [statusItem, clipboardPreviewStatusItem].compactMap { $0 } + Array(metricStatusItems.values)
+        let items = [statusItem, clipboardPreviewStatusItem, soundStatusItem].compactMap { $0 } + Array(metricStatusItems.values)
         // A hidden item keeps its last frame, which another app's item may
         // occupy by now.
         let buttons = items.filter(\.isVisible).compactMap(\.button)
@@ -250,6 +259,7 @@ final class StatusItemController {
             .store(in: &cancellables)
 
         bindClipboardPreviewIfAvailable()
+        syncSoundItem()
 
         // A preference written away from the main thread must not wait for
         // it here (see `DefaultsChangeObserver`).
@@ -274,6 +284,7 @@ final class StatusItemController {
             self.refresh()
             self.bindClipboardPreviewIfAvailable()
             self.syncClipboardPreviewItem()
+            self.syncSoundItem()
         }
     }
 
@@ -309,6 +320,9 @@ final class StatusItemController {
         }
         if let clipboardPreviewStatusItem {
             NSStatusBar.system.removeStatusItem(clipboardPreviewStatusItem)
+        }
+        if let soundStatusItem {
+            NSStatusBar.system.removeStatusItem(soundStatusItem)
         }
     }
 
@@ -530,7 +544,7 @@ final class StatusItemController {
     /// that is out of the bar has nowhere on screen to open from.
     func menuHost(for button: NSStatusBarButton?) -> NSStatusItem {
         guard !statusItem.isVisible, let button else { return statusItem }
-        let others = [clipboardPreviewStatusItem].compactMap { $0 } + Array(metricStatusItems.values)
+        let others = [clipboardPreviewStatusItem, soundStatusItem].compactMap { $0 } + Array(metricStatusItems.values)
         return others.first { $0.button === button } ?? statusItem
     }
 
@@ -1029,6 +1043,77 @@ final class StatusItemController {
     private func removeClipboardPreviewStatusItem() {
         guard let item = clipboardPreviewStatusItem else { return }
         clipboardPreviewStatusItem = nil
+        NSStatusBar.system.removeStatusItem(item)
+    }
+
+    // MARK: - Sound item
+
+    private func syncSoundItem() {
+        guard AppFeature.mixer.isAvailable,
+              UserDefaults.standard.bool(forKey: DefaultsKey.mixerMenuBarIcon) else {
+            removeSoundStatusItem()
+            return
+        }
+        let mixer = AppVolumeMixer.shared
+        let symbolName = MenuBarSoundGlyph.symbolName(volume: mixer.systemOutputVolume,
+                                                      muted: mixer.systemOutputMuted)
+        let item = soundStatusItem ?? installSoundStatusItem()
+        guard let button = item.button else { return }
+        if soundSymbolName != symbolName,
+           let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 14, weight: .regular)) {
+            image.isTemplate = true
+            button.image = image
+            soundSymbolName = symbolName
+        }
+        let title = L10n.shared.s.mixerSection
+        if button.toolTip != title {
+            button.toolTip = title
+            button.setAccessibilityLabel(title)
+        }
+    }
+
+    private func installSoundStatusItem() -> NSStatusItem {
+        // A fixed width, so the bar does not shift as the wave count changes.
+        let item = NSStatusBar.system.statusItem(withLength: 28)
+        item.autosaveName = Self.soundAutosaveName
+        item.behavior = []
+        // Registered before it is shown, for the same reason as
+        // installMetricStatusItem.
+        soundStatusItem = item
+        item.isVisible = true
+        // The mixer already watches the default output while it runs, so
+        // this adds no listener of its own.
+        let mixer = AppVolumeMixer.shared
+        soundVolumeSubscription = mixer.$systemOutputVolume.combineLatest(mixer.$systemOutputMuted)
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.syncSoundItem() }
+        if let button = item.button {
+            button.imagePosition = .imageOnly
+            button.imageScaling = .scaleNone
+            button.target = self
+            button.action = #selector(soundClicked)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+        return item
+    }
+
+    @objc private func soundClicked() {
+        guard let button = soundStatusItem?.button else { return }
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            onRightClick?(button)
+            return
+        }
+        onSoundClick?(button)
+    }
+
+    private func removeSoundStatusItem() {
+        guard let item = soundStatusItem else { return }
+        onSoundItemWillRemove?()
+        soundStatusItem = nil
+        soundSymbolName = nil
+        soundVolumeSubscription = nil
         NSStatusBar.system.removeStatusItem(item)
     }
 }

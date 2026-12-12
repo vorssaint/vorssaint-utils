@@ -372,3 +372,16 @@ enum StatusItemPlacementSupport {
         !isOnScreen && isSettling && settlingGraceLeft > 0
     }
 }
+
+/// The sound item's speaker glyph: slashed when muted or silent, then one to
+/// three waves for the system output volume, like the macOS Sound item.
+enum MenuBarSoundGlyph {
+    static func symbolName(volume: Double?, muted: Bool?) -> String {
+        if muted == true { return "speaker.slash" }
+        guard let volume else { return "speaker.wave.2" }
+        if volume <= 0.001 { return "speaker.slash" }
+        if volume < 1.0 / 3.0 { return "speaker.wave.1" }
+        if volume < 2.0 / 3.0 { return "speaker.wave.2" }
+        return "speaker.wave.3"
+    }
+}

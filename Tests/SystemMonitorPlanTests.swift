@@ -23,6 +23,7 @@ enum SystemMonitorPlanTests {
     class PanelFixture {
         var selectedMetric: MetricDetailKind?
         var activeSection = PanelSectionID.keepAwake
+        var showsSoundOnly = false
     }
 
     static func run(_ suite: TestSuite) {
@@ -107,6 +108,12 @@ enum SystemMonitorPlanTests {
         monitor.menuPanelNeeds = .none
         suite.expect(!monitor.currentPlan(defaults: defaults).needPeripheralBattery,
                      "a closed panel does not read peripheral batteries")
+        panel.showsSoundOnly = true
+        monitor.menuPanelNeeds = panel.monitorNeeds
+        suite.expect(!monitor.currentPlan(defaults: defaults).needPeripheralBattery,
+                     "the sound-only panel reads nothing for the section it hides")
+        panel.showsSoundOnly = false
+        monitor.menuPanelNeeds = .none
         panel.selectedMetric = .power
         monitor.menuPanelNeeds = panel.monitorNeeds
         suite.expect(!monitor.currentPlan(defaults: defaults).needPeripheralBattery,
