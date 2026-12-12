@@ -2825,6 +2825,13 @@ enum PointerInputFeatureTests {
                && superKeyServiceCode.contains("mouseDownTypes.contains(type) { return .otherKey }")
                && superKeyServiceCode.range(of: "tap: .cghidEventTap") != nil,
                "every mouse press while the super key is held carries the modifiers, stamped at the HID stage")
+        // A connecting keyboard is announced by a manager that is never
+        // opened. The notice needs no access to the keyboard, and opening one
+        // is what macOS puts behind Input Monitoring.
+        suite.expect(superKeyServiceCode.contains(
+            "IOHIDManagerRegisterDeviceMatchingCallback(manager, Self.keyboardConnected, context)")
+               && !superKeyServiceCode.contains("IOHIDManagerOpen"),
+               "the super key hears about a new keyboard without opening any keyboard")
         // A mouse event carries no keycode of its own: the field reads back as
         // 0 on one, which is the keycode for A. The read lives inside classify,
         // below the line that answers the mouse types, so no caller holds a

@@ -503,6 +503,9 @@ final class SuperKeyService: ObservableObject {
         service.scheduleMappingReapply(delays: [0.25, 1.0, 2.5])
     }
 
+    /// Watches for keyboards that connect. The manager is never opened: an
+    /// arrival notice needs no access to the keyboard itself, and opening one
+    /// is what macOS puts behind Input Monitoring.
     private func startKeyboardObservation() {
         guard hidManager == nil else { return }
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
@@ -522,21 +525,15 @@ final class SuperKeyService: ObservableObject {
         IOHIDManagerScheduleWithRunLoop(manager,
                                         CFRunLoopGetMain(),
                                         CFRunLoopMode.commonModes.rawValue)
-        guard IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else {
-            IOHIDManagerUnscheduleFromRunLoop(manager,
-                                              CFRunLoopGetMain(),
-                                              CFRunLoopMode.commonModes.rawValue)
-            return
-        }
         hidManager = manager
     }
 
     private func stopKeyboardObservation() {
         guard let manager = hidManager else { return }
+        IOHIDManagerRegisterDeviceMatchingCallback(manager, nil, nil)
         IOHIDManagerUnscheduleFromRunLoop(manager,
                                           CFRunLoopGetMain(),
                                           CFRunLoopMode.commonModes.rawValue)
-        IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
         hidManager = nil
     }
 
