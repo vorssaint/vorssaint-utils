@@ -3,10 +3,10 @@
 
 import Foundation
 
-/// The coding agents whose session logs the island reads. Their names are
-/// product names and stay untranslated.
+/// The coding agents whose session logs or usage feeds the island reads. Their
+/// names are product names and stay untranslated.
 enum AgentProvider: String, CaseIterable, Identifiable, Codable {
-    case claude, codex, opencode, copilot, cursor
+    case claude, codex, opencode, copilot, cursor, dsh
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
         case .opencode: return "OpenCode"
         case .copilot: return "GitHub Copilot"
         case .cursor: return "Cursor"
+        case .dsh: return "DeepSeek Harness"
         }
     }
 
@@ -27,11 +28,18 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
         case .opencode: return "terminal"
         case .copilot: return "infinity"
         case .cursor: return "cursorarrow"
+        case .dsh: return "fish"
         }
     }
 
     /// Whether the provider records a plan allowance in its local logs.
-    var reportsLimits: Bool { self != .copilot && self != .cursor }
+    var reportsLimits: Bool { self != .copilot && self != .cursor && self != .dsh }
+
+    /// Whether the provider's own records state what a response cost, rather
+    /// than leaving the bill to the public price list. A reported charge stays
+    /// as reported when a log is read again or the list is refreshed, and a
+    /// model the list does not know keeps the amount the agent charged.
+    var reportsUsageCost: Bool { self == .opencode || self == .dsh }
 }
 
 /// Token counts in the shape both logs can be reduced to. `input` excludes

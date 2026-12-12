@@ -237,7 +237,7 @@ final class AgentUsageStore {
             let pricingChanged = record.provider == .codex && (tier != previous.serviceTier || date != old.date
                 || assumesStandardTier != previous.assumesStandardTier || hasEventTimestamp != previous.hasEventTimestamp)
             if merged == old.tokens && !pricingChanged {
-                if record.provider == .opencode {
+                if record.provider.reportsUsageCost {
                     let newCost: Double?
                     let isReported: Bool
                     if record.reportedCost {
@@ -278,7 +278,7 @@ final class AgentUsageStore {
             let priced = AgentPricing.cost(combined, model: old.model, at: hasEventTimestamp ? date : nil)
             let newCost: Double?
             let isReported: Bool
-            if record.provider == .opencode {
+            if record.provider.reportsUsageCost {
                 if record.reportedCost {
                     newCost = record.cost
                     isReported = true
@@ -641,7 +641,7 @@ struct AgentLogRoot: Equatable {
         } : []
         return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
-         (.cursor, ".cursor/projects")].compactMap { provider, path in
+         (.cursor, ".cursor/projects"), (.dsh, ".vorssaint/agents/dsh")].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
         }
