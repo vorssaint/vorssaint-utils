@@ -96,6 +96,13 @@ enum RecorderExportPresetTests {
                 && RecorderSupport.exportBitScale(captured: 60, saved: 60) == 1
                 && RecorderSupport.exportBitScale(captured: 30, saved: 30) == 1,
                      "Fast gives each frame it keeps half as many bits again")
+        // Only the export knows both rates, and the settings give the extra
+        // bits only when it hands them the one the recording was captured at.
+        let exporter = ((try? String(contentsOfFile: "Sources/Vorssaint/Services/Recorder/RecorderExporter.swift",
+                                     encoding: .utf8)) ?? "").filter { !$0.isWhitespace }
+        suite.expect(exporter.contains("frameRate:outputFrameRate,capturedFrameRate:frameRate,"
+                                           + "quality:document.resolvedQuality"),
+                     "the export tells the settings the rate the recording was captured at")
         suite.expect(NSDictionary(dictionary: request(.fast, captured: 30))
                 .isEqual(to: request(.balanced, captured: 30))
                 && RecorderSupport.exportFrameRate(captured: 30, quality: .fast) == 30,
@@ -183,6 +190,21 @@ enum RecorderExportPresetTests {
                     && codec(nothing.settings) == .h264 && isPlain(nothing.settings),
                          "\(quality.rawValue) falls back to the plain settings and then to H.264")
         }
+
+        // What Fast gives each frame it keeps does not depend on the settings
+        // it ends up with.
+        func fast(encoderTakes: ([CFString: Any]) -> Bool) -> [String: Any] {
+            RecorderExporter.resolvedVideoSettings(
+                size: retina, frameRate: 30, capturedFrameRate: 60, quality: .fast,
+                hevcEncodes: { _, _, properties in encoderTakes(properties) }, canApply: { _ in true })
+        }
+        let plainFast = fast { $0.isEmpty }
+        let lastFast = fast { _ in false }
+        suite.expect(codec(plainFast) == .hevc && isPlain(plainFast)
+                && number(plainFast, AVVideoAverageBitRateKey) == 16_035_667
+                && codec(lastFast) == .h264 && isPlain(lastFast)
+                && number(lastFast, AVVideoAverageBitRateKey) == 16_035_667,
+                     "Fast keeps its extra bits a frame on the settings it falls back to")
     }
 
     private static func storedValues(_ suite: TestSuite) {
@@ -247,6 +269,13 @@ enum RecorderExportPresetTests {
                 && source.contains("Text(strings.qualityChoice(quality)).tag(quality.rawValue)")
             suite.expect(listed, "\(path) lists every preset with what it trades")
         }
+        // Settings reads the stored value directly, so it is the one place a
+        // value this version does not know could show as nothing picked.
+        let settings = (try? String(contentsOfFile: "Sources/Vorssaint/UI/Settings/ScreenRecorderSettings.swift",
+                                    encoding: .utf8)) ?? ""
+        suite.expect(settings.contains("get: { RecorderSupport.sanitizedQuality(qualityRaw).rawValue }")
+                && !settings.contains("selection: $qualityRaw"),
+                     "Settings shows a stored preset it does not know as Balanced")
     }
 
     // MARK: - The files
