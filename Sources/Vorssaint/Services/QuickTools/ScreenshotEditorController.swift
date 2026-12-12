@@ -711,6 +711,37 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         recordCleanState()
     }
 
+    /// What an export was rendered from, for an output that finishes later.
+    struct ExportSnapshot {
+        fileprivate let image: CGImage
+        fileprivate let annotations: [ScreenshotSupport.SavedAnnotation]
+        fileprivate let backdropStyle: ScreenshotSupport.BackdropStyle
+        fileprivate let watermarkStyle: ScreenshotSupport.WatermarkStyle
+        fileprivate let annotationShadowsEnabled: Bool
+        fileprivate let spotlightDimStrength: CGFloat
+    }
+
+    func exportSnapshot() -> ExportSnapshot {
+        ExportSnapshot(image: baseImage,
+                       annotations: annotations.map(ScreenshotSupport.SavedAnnotation.init),
+                       backdropStyle: backdropStyle.sanitized(),
+                       watermarkStyle: watermarkStyle.sanitized(),
+                       annotationShadowsEnabled: annotationShadowsEnabled,
+                       spotlightDimStrength: spotlightDimStrength)
+    }
+
+    /// Marks only what was sent as saved, so an edit made while it was on
+    /// its way still counts as unsaved.
+    func markExported(_ snapshot: ExportSnapshot) {
+        cleanImage = snapshot.image
+        cleanAnnotations = snapshot.annotations
+        cleanBackdropStyle = snapshot.backdropStyle
+        cleanWatermarkStyle = snapshot.watermarkStyle
+        cleanAnnotationShadowsEnabled = snapshot.annotationShadowsEnabled
+        cleanSpotlightDimStrength = snapshot.spotlightDimStrength
+        refreshDirtyState()
+    }
+
     private func recordCleanState() {
         cleanImage = baseImage
         cleanAnnotations = annotations.map(ScreenshotSupport.SavedAnnotation.init)
@@ -1424,6 +1455,12 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     let sourceFormat: MediaImageFormat
     private var window: NSWindow?
     private var keyMonitor: Any?
+    /// One upload at a time; discarding the edits stops it.
+    private var uploadTask: Task<Void, Never>?
+    /// An upload the quick preview started before Edit opened this editor.
+    /// It sends the same capture, so discarding it here stops that one too,
+    /// as Trash in the preview would have.
+    private let previewUpload: Task<Void, Never>?
     private var scrollMonitor: Any?
     private var pointerMonitor: Any?
 
@@ -1435,9 +1472,10 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         FeatureStrings.screenshot(L10n.shared.language)
     }
 
-    init(capture: ScreenshotSelectionController.Capture) {
+    init(capture: ScreenshotSelectionController.Capture, previewUpload: Task<Void, Never>? = nil) {
         model = ScreenshotEditorModel(image: capture.image, scale: capture.scale)
         sourceFormat = capture.sourceFormat
+        self.previewUpload = previewUpload
         super.init()
     }
 
@@ -1493,7 +1531,10 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     }
 
     /// Closes without the discard confirmation used by the titlebar button.
+    /// What was discarded is not sent, so an upload on its way stops.
     func discardAndClose() {
+        uploadTask?.cancel()
+        previewUpload?.cancel()
         window?.close()
     }
 
@@ -1706,6 +1747,51 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
                                                      strings: strings, preferredFormat: sourceFormat)
     }
 
+    /// The editor stays open afterwards, as it does after a temporary link.
+    /// A second click while one is on its way does nothing, and the first
+    /// one's completion ends both.
+    func upload(completion: @escaping () -> Void) {
+        guard uploadTask == nil else { return }
+        let destination = CaptureUploadService.shared.destination
+        let snapshot = model.exportSnapshot()
+        guard let export = model.exportImage() else {
+            CaptureUploadService.shared.announce(failure: .invalidArtifact)
+            completion()
+            return
+        }
+        uploadTask = Task { @MainActor [weak self] in
+            defer {
+                self?.uploadTask = nil
+                completion()
+            }
+            let data = await Task.detached(priority: .userInitiated) {
+                ScreenshotRenderer.compactPNGData(from: export.image, scale: export.scale)
+            }.value
+            // Discarding cancels this task, and may do so after the render or
+            // the transfer has finished but before the task resumes. So the
+            // task checks before acting on either: what was discarded is not
+            // marked saved, and no link or message follows it.
+            guard !Task.isCancelled else { return }
+            guard let data else {
+                CaptureUploadService.shared.announce(failure: .invalidArtifact)
+                return
+            }
+            do {
+                let outcome = try await CaptureUploadService.shared.upload(pngData: data,
+                                                                           to: destination)
+                guard !Task.isCancelled else { return }
+                // A 202 only promises to keep it, so closing still asks first.
+                if outcome.stored { self?.model.markExported(snapshot) }
+                CaptureUploadService.shared.announce(outcome)
+            } catch where error is CancellationError || Task.isCancelled {
+            } catch let failure as CaptureUploadService.Failure {
+                CaptureUploadService.shared.announce(failure: failure)
+            } catch {
+                CaptureUploadService.shared.announce(failure: .unavailable)
+            }
+        }
+    }
+
     /// Every final output closes the editor: the capture leaves the app
     /// and the window's job is done, so nothing lingers to tidy up.
     func copyToClipboard() {
@@ -1895,7 +1981,12 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         alert.addButton(withTitle: strings.discardConfirm)
         alert.addButton(withTitle: strings.cancel)
         alert.alertStyle = .warning
-        return alert.runModal() == .alertFirstButtonReturn
+        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        // What was discarded is not sent, as with Trash. A close with nothing
+        // to discard lets an upload finish, as Esc does in the preview.
+        uploadTask?.cancel()
+        previewUpload?.cancel()
+        return true
     }
 
     func windowWillClose(_ notification: Notification) {
