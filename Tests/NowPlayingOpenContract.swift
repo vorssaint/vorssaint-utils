@@ -14,6 +14,7 @@ enum NowPlayingOpenContract {
     static var ownerLookups: [pid_t] = []
     static var installed: [String: URL] = [:]
     static var windowOnScreen = true
+    static var tabSelections: [String] = []
 
     final class App {
         static let current = App(pid: 1)
@@ -71,11 +72,17 @@ enum NowPlayingOpenContract {
             events.append("\(quiet ? "reopen" : "launch"):\(url.lastPathComponent)")
         }
     }
+    enum TabFocus {
+        static func select(trackTitle: String?, in application: App) {
+            tabSelections.append("\(trackTitle ?? "nil"):\(application.processIdentifier)")
+        }
+    }
     enum Application {
         typealias NSRunningApplication = App
         typealias ActivationHandoff = Handoff
         typealias ResponsibleProcess = Responsibility
         typealias NSWorkspace = Workspace
+        typealias NowPlayingTabFocus = TabFocus
         static func hasWindowOnScreen(pid: pid_t) -> Bool { windowOnScreen }
     }
 
@@ -84,6 +91,7 @@ enum NowPlayingOpenContract {
                                              appBundleIdentifier: "org.example.player", appPID: 20)
         func open(_ app: App?, cooperative: Bool = true, installedAt url: URL? = nil, window: Bool = true) {
             events = []
+            tabSelections = []
             running = app.map { [$0] } ?? []
             owners = [:]
             ownerLookups = []
@@ -95,6 +103,8 @@ enum NowPlayingOpenContract {
         open(App(pid: 20))
         suite.expect(events == ["yield:20", "activate:20:1:true"],
                      "the cover hands Vorssaint's activation to the player before asking for all its windows")
+        suite.expect(tabSelections == ["Track:20"],
+                     "a running player also gets its playing tab selected, by the track's title")
         open(App(pid: 20), cooperative: false)
         suite.expect(events == ["yield:20", "activate:20:1:true", "fallback:20:true"],
                      "a refused cooperative request still falls back to a direct one")
@@ -104,7 +114,7 @@ enum NowPlayingOpenContract {
         for policy in [NSApplication.ActivationPolicy.accessory, .prohibited] {
             open(App(pid: 20, activationPolicy: policy),
                  installedAt: URL(fileURLWithPath: "/Applications/Player.app"))
-            suite.expect(events.isEmpty,
+            suite.expect(events.isEmpty && tabSelections.isEmpty,
                          "a helper that takes no activation leaves Vorssaint inactive and launches nothing")
         }
         open(App(pid: 20), window: false)
@@ -114,9 +124,11 @@ enum NowPlayingOpenContract {
         suite.expect(events == ["unhide:20", "yield:20", "activate:20:1:true"],
                      "a hidden player's own windows come back with it, so no reopen is sent")
         open(nil, installedAt: URL(fileURLWithPath: "/Applications/Player.app"))
-        suite.expect(events == ["launch:Player.app"], "a player that has quit opens again from its bundle")
+        suite.expect(events == ["launch:Player.app"] && tabSelections.isEmpty,
+                     "a player that has quit opens again from its bundle, with no tab to select yet")
         open(nil)
-        suite.expect(events.isEmpty, "a player that is neither running nor installed is left alone")
+        suite.expect(events.isEmpty && tabSelections.isEmpty,
+                     "a player that is neither running nor installed is left alone")
 
         checkWebKitPlayers(suite)
     }
@@ -137,6 +149,7 @@ enum NowPlayingOpenContract {
             ownerLookups = []
             installed = [:]
             events = []
+            tabSelections = []
         }
 
         // Go through the adapter decoder and snapshot builder, including their
@@ -160,12 +173,13 @@ enum NowPlayingOpenContract {
                     continue
                 }
                 events = []
+                tabSelections = []
                 ownerLookups = []
                 let application = Application.runningApplication(for: snapshot)
                 Application.open(snapshot)
                 suite.expect(snapshot.appPID == nil && application?.processIdentifier == helpers[0].processIdentifier,
                              "without a reading pid either shared helper remains the unresolved fallback")
-                suite.expect(ownerLookups.isEmpty && events.isEmpty,
+                suite.expect(ownerLookups.isEmpty && events.isEmpty && tabSelections.isEmpty,
                              "an ambiguous helper neither resolves an owner nor activates or launches another app")
             }
         }
@@ -181,10 +195,12 @@ enum NowPlayingOpenContract {
                 continue
             }
             events = []
+            tabSelections = []
             ownerLookups = []
             Application.open(snapshot)
-            suite.expect(events == ["yield:\(expected)", "activate:\(expected):1:true"],
-                         "a helper's own pid or a regular player's identity opens the intended app")
+            suite.expect(events == ["yield:\(expected)", "activate:\(expected):1:true"]
+                            && tabSelections == ["Track:\(expected)"],
+                         "a helper's own pid or a regular player's identity opens the intended app and selects its tab")
         }
 
         let orphan = App(pid: 4242, bundleIdentifier: bundle, activationPolicy: .prohibited)
@@ -194,9 +210,10 @@ enum NowPlayingOpenContract {
             return
         }
         events = []
+        tabSelections = []
         let application = Application.runningApplication(for: snapshot)
         Application.open(snapshot)
-        suite.expect(application?.processIdentifier == 4242 && events.isEmpty,
+        suite.expect(application?.processIdentifier == 4242 && events.isEmpty && tabSelections.isEmpty,
                      "a helper with no owner stays itself and opens no other WebKit app")
     }
 }
