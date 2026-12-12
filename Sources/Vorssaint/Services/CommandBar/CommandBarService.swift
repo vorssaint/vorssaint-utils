@@ -299,11 +299,13 @@ final class CommandBarService: ObservableObject {
             && UserDefaults.standard.bool(forKey: DefaultsKey.commandBarShortcutEnabled)
         let shortcut = GlobalShortcut.saved(for: DefaultsKey.commandBarShortcut,
                                             fallback: .commandBarDefault)
-        shortcutRegistrationFailed = !hotkey.sync(enabled: enabled, shortcut: shortcut,
-                                                  storageKey: DefaultsKey.commandBarShortcut)
-        syncEmojiShortcut()
-        reloadPreferenceCaches()
-        syncRowHotkeys()
+        ScreenCaptureService.updateConflictingShortcuts {
+            shortcutRegistrationFailed = !hotkey.sync(enabled: enabled, shortcut: shortcut,
+                                                      storageKey: DefaultsKey.commandBarShortcut)
+            syncEmojiShortcut()
+            reloadPreferenceCaches()
+            registerRowHotkeys()
+        }
         if !available {
             hide()
             panel = nil
@@ -912,7 +914,8 @@ final class CommandBarService: ObservableObject {
     /// The one write path for a row binding: the ordinary save, the offer's
     /// acceptance and the removal all land here.
     private func storeRowShortcut(_ shortcut: GlobalShortcut?, forKey key: String) {
-        let next = CommandBarRowShortcuts.setting(shortcut, for: key, in: rowShortcuts)
+        let previous = rowShortcuts
+        let next = CommandBarRowShortcuts.setting(shortcut, for: key, in: previous)
         UserDefaults.standard.set(CommandBarRowShortcuts.encode(next),
                                   forKey: DefaultsKey.commandBarRowShortcuts)
         syncRowHotkeys()
@@ -945,6 +948,12 @@ final class CommandBarService: ObservableObject {
     /// One Carbon key per binding, and not one more. Ids start well past the
     /// quick tools so the two can never collide.
     private func syncRowHotkeys() {
+        ScreenCaptureService.updateConflictingShortcuts {
+            registerRowHotkeys()
+        }
+    }
+
+    private func registerRowHotkeys() {
         let wanted = AppFeature.commandBar.isAvailable ? rowShortcuts : [:]
         for hotkey in rowHotkeys.values { hotkey.unregister() }
         rowHotkeys = [:]

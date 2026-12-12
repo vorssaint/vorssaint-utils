@@ -73,7 +73,7 @@ final class ScreenshotSelectionController {
     /// Old pixels and window choices remain visible during refresh, but cannot
     /// be used by either pointer actions or keyboard confirmations.
     fileprivate var acceptsCaptureInput: Bool {
-        !finished && !sourceRefreshPending
+        !finished && !sourceRefreshPending && activeTool?.requiresScreenSelection != false
     }
     fileprivate let requiresDraggedRegion: Bool
     private var finished = false
@@ -125,7 +125,7 @@ final class ScreenshotSelectionController {
         return panels.first { $0.displayID == last.displayID }
     }
     fileprivate var offersRepeatLastRegion: Bool {
-        ScreenshotSupport.offersRepeatLastRegion(
+        activeTool?.requiresScreenSelection != false && ScreenshotSupport.offersRepeatLastRegion(
             isPickingColor: isPickingColor,
             storedRegionDisplayIsAvailable: repeatTargetPanel != nil)
     }
@@ -208,7 +208,8 @@ final class ScreenshotSelectionController {
             hideVorssaintWindows: hideVorssaintWindows,
             keepsContentWindowsOut: hideVorssaintWindows
                 || screenCaptureOptions?.selectedTool == .recording,
-            usesGeometry: mode == .geometry)
+            usesGeometry: mode == .geometry,
+            requiresScreenSelection: screenCaptureOptions?.selectedTool.requiresScreenSelection ?? true)
         defaults.set(Double(loupeZoom), forKey: DefaultsKey.screenshotLoupeLastZoom)
     }
 
@@ -219,7 +220,7 @@ final class ScreenshotSelectionController {
         case .recording, .scrolling: return .geometry
         case .color: return .color
         case .screenshot, .text, .qr: return .image
-        case .none: return baseMode
+        case .audioRecording, .none: return baseMode
         }
     }
 
@@ -250,9 +251,9 @@ final class ScreenshotSelectionController {
 
     private func present(frozenImages: [CGDirectDisplayID: CGImage]) {
         guard !finished else { return }
-        let pickable = ScreenshotCaptureEngine.pickableWindows(
+        let pickable = capturePolicy.requiresScreenSelection ? ScreenshotCaptureEngine.pickableWindows(
             hideVorssaintWindows: hideVorssaintWindows,
-            protectedWindowIDs: captureExcludedWindowIDs)
+            protectedWindowIDs: captureExcludedWindowIDs) : []
         let mainHeight = NSScreen.screens.first?.frame.height ?? 0
 
         for screen in NSScreen.screens {
@@ -294,14 +295,14 @@ final class ScreenshotSelectionController {
         guard !finished else { return }
         panels.forEach { $0.orderFrontRegardless() }
         if screenCaptureOptions?.controlsInNotch != true { keyPanelUnderMouse()?.makeKey() }
-        if isPickingColor
-            || UserDefaults.standard.bool(forKey: DefaultsKey.screenshotLoupeStartsOn) {
+        if acceptsCaptureInput && (isPickingColor
+            || UserDefaults.standard.bool(forKey: DefaultsKey.screenshotLoupeStartsOn)) {
             // Opt-in: the session opens with the magnifier already up,
             // instead of waiting for the Z toggle.
             toggleLoupe()
         }
         BackgroundCursor.setAllowed(true)
-        NSCursor.crosshair.set()
+        (capturePolicy.requiresScreenSelection ? NSCursor.crosshair : NSCursor.arrow).set()
     }
 
     private func screenCaptureToolDidChange() {
@@ -358,9 +359,9 @@ final class ScreenshotSelectionController {
             finish(.failed)
             return
         }
-        let pickable = ScreenshotCaptureEngine.pickableWindows(
+        let pickable = capturePolicy.requiresScreenSelection ? ScreenshotCaptureEngine.pickableWindows(
             hideVorssaintWindows: hideVorssaintWindows,
-            protectedWindowIDs: captureExcludedWindowIDs)
+            protectedWindowIDs: captureExcludedWindowIDs) : []
         let mainHeight = NSScreen.screens.first?.frame.height ?? 0
         for panel in panels {
             let image = freeze ? frozenImages[panel.displayID] : nil
@@ -510,6 +511,7 @@ final class ScreenshotSelectionController {
     }
 
     private func toggleLoupe() {
+        guard acceptsCaptureInput else { return }
         loupeEnabled.toggle()
         // Live mode has no frozen shot to sample. Pixels are fetched only
         // when the loupe actually turns on, and fresh each time, so it
@@ -620,7 +622,10 @@ final class ScreenshotSelectionController {
     // MARK: - Confirmations (called by the views)
 
     private func confirmSelectionWithKeyboard() {
-        if isPickingColor {
+        if activeTool == .audioRecording {
+            guard !finished else { return }
+            screenCaptureOptions?.onStartAudio?()
+        } else if isPickingColor {
             guard acceptsCaptureInput, !panels.contains(where: { $0.overlayView.isDragging }),
                   let panel = panelUnderMouse() else { return }
             let location = currentPointerLocation ?? NSEvent.mouseLocation
@@ -1172,7 +1177,7 @@ private final class ScreenshotOverlayView: NSView {
     required init?(coder: NSCoder) { nil }
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .crosshair)
+        addCursorRect(bounds, cursor: screenCaptureOptions?.selectedTool == .audioRecording ? .arrow : .crosshair)
     }
 
     /// The panels never activate the app, and AppKit only reads cursor rects
@@ -1181,16 +1186,22 @@ private final class ScreenshotOverlayView: NSView {
     private func refreshCursor(at point: CGPoint) {
         let overControl = pointerIsOverFullScreenControl(point)
             || (!guideHost.isHidden && !guideHost.passesThrough && guideHost.frame.contains(point))
-        (overControl ? NSCursor.arrow : NSCursor.crosshair).set()
+        let audioOnly = screenCaptureOptions?.selectedTool == .audioRecording
+        (overControl || audioOnly ? NSCursor.arrow : NSCursor.crosshair).set()
     }
 
     override func layout() {
         super.layout()
-        let width = min(screenCaptureOptions == nil ? 680 : 620,
-                        max(280, bounds.width - 32))
-        let height: CGFloat = screenCaptureOptions != nil
-            ? (screenCaptureOptions?.showsCaptureMenu == false ? 82 : 146)
-            : 72
+        let wideGuide = screenCaptureOptions == nil || screenCaptureOptions?.availableTools.contains(.audioRecording) == true
+        let width = min(wideGuide ? 680 : 620, max(280, bounds.width - 32))
+        let height: CGFloat
+        if let options = screenCaptureOptions {
+            height = options.showsCaptureMenu
+                ? CaptureOverlayPaletteLayout(guideWidth: width, toolCount: options.availableTools.count).guideHeight
+                : 82
+        } else {
+            height = 72
+        }
         guideHost.frame = CGRect(x: bounds.midX - width / 2,
                                  y: bounds.maxY - height - 32,
                                  width: width,
@@ -1488,7 +1499,8 @@ private final class ScreenshotOverlayView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext,
               let controller,
-              let panel
+              let panel,
+              screenCaptureOptions?.selectedTool.requiresScreenSelection != false
         else { return }
         // Opening controls in the notch should not darken the whole desktop.
         // Keep selection feedback, without the initial full-screen dim/tint.
@@ -2023,6 +2035,8 @@ private struct CaptureGuideView: View {
 }
 
 private struct UnifiedCaptureGuideContent: View {
+    private static let contextHeight: CGFloat = 30
+
     let strings: ScreenshotFeatureStrings
     let isFrozen: Bool
     @ObservedObject var options: ScreenCaptureSelectionOptions
@@ -2034,23 +2048,29 @@ private struct UnifiedCaptureGuideContent: View {
     @State private var hoveredTool: ScreenCaptureTool?
 
     var body: some View {
-        VStack(spacing: 8) {
-            if options.showsCaptureMenu {
+        GeometryReader { geometry in
+            let layout = CaptureOverlayPaletteLayout(guideWidth: geometry.size.width,
+                                                     toolCount: options.availableTools.count)
+            VStack(spacing: 8) {
+                if options.showsCaptureMenu {
+                    HStack(spacing: 8) {
+                        captureModePalette(layout: layout)
+                        escapeHint
+                    }
+                    .frame(height: layout.height)
+                }
                 HStack(spacing: 8) {
-                    captureModePalette
-                    escapeHint
+                    if options.selectedTool.requiresScreenSelection { contextualGuide }
+                    if !options.showsCaptureMenu { escapeHint }
                 }
+                .frame(height: Self.contextHeight)
+                RecorderSelectionAudioControls(options: options.recorderAudio,
+                                               start: options.selectedTool == .audioRecording ? options.onStartAudio : nil)
+                    .opacity(options.selectedTool.capturesAudio ? 1 : 0)
+                    .allowsHitTesting(options.selectedTool.capturesAudio)
+                    .accessibilityHidden(!options.selectedTool.capturesAudio)
             }
-            HStack(spacing: 8) {
-                contextualGuide
-                if !options.showsCaptureMenu {
-                    escapeHint
-                }
-            }
-            RecorderSelectionAudioControls(options: options.recorderAudio)
-                .opacity(options.selectedTool == .recording ? 1 : 0)
-                .allowsHitTesting(options.selectedTool == .recording)
-                .accessibilityHidden(options.selectedTool != .recording)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -2086,7 +2106,7 @@ private struct UnifiedCaptureGuideContent: View {
             }
         }
         .padding(.horizontal, 10)
-        .frame(height: 30)
+        .frame(height: Self.contextHeight)
         .background(CaptureChromeBackdrop(material: .ultraThinMaterial,
                                           shape: Capsule(style: .continuous)))
         .overlay {
@@ -2116,12 +2136,15 @@ private struct UnifiedCaptureGuideContent: View {
         .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
     }
 
-    private var captureModePalette: some View {
-        HStack(spacing: 2) {
+    private func captureModePalette(layout: CaptureOverlayPaletteLayout) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(layout.tileWidth),
+                                                    spacing: CaptureOverlayPaletteLayout.spacing),
+                                  count: layout.columnCount), spacing: CaptureOverlayPaletteLayout.spacing) {
             ForEach(options.availableTools, id: \.self) { tool in
-                captureModeButton(tool)
+                captureModeButton(tool, width: layout.tileWidth)
             }
         }
+        .fixedSize(horizontal: true, vertical: true)
         .padding(4)
         .background(CaptureChromeBackdrop(
             material: .regularMaterial,
@@ -2133,7 +2156,7 @@ private struct UnifiedCaptureGuideContent: View {
         .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
     }
 
-    private func captureModeButton(_ tool: ScreenCaptureTool) -> some View {
+    private func captureModeButton(_ tool: ScreenCaptureTool, width: CGFloat) -> some View {
         let selected = options.selectedTool == tool
         let hovered = hoveredTool == tool
         let title = tool.settingsTitle(l10n.s, language: l10n.language)
@@ -2145,23 +2168,26 @@ private struct UnifiedCaptureGuideContent: View {
         } label: {
             VStack(spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(tool.shortcutKey)
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .foregroundStyle(selected ? Color.white : Color.primary)
-                        .frame(width: 19, height: 19)
-                        .background(selected ? Color.accentColor : Color.primary.opacity(0.11),
-                                    in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    if width >= 44 {
+                        Text(tool.shortcutKey)
+                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .foregroundStyle(selected ? Color.white : Color.primary)
+                            .frame(width: 19, height: 19)
+                            .background(selected ? Color.accentColor : Color.primary.opacity(0.11),
+                                        in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    }
                     Image(systemName: tool.systemImageName)
                         .font(.system(size: 13, weight: .semibold))
                         .symbolRenderingMode(.hierarchical)
                 }
                 Text(title)
                     .font(.system(size: 10, weight: selected ? .semibold : .medium))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
                     .minimumScaleFactor(0.72)
             }
             .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.78))
-            .frame(width: 116, height: 48)
+            .frame(width: width, height: CaptureOverlayPaletteLayout.tileHeight)
             .background(selected ? Color.accentColor.opacity(0.16)
                         : Color.primary.opacity(hovered ? 0.08 : 0.035),
                         in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -2195,6 +2221,8 @@ private struct UnifiedCaptureGuideContent: View {
         case .recording:
             return FeatureStrings.recorder(l10n.language).selectionPurpose
                 + "  ·  " + strings.hintDrag + "  ·  " + strings.hintClick
+        case .audioRecording:
+            return FeatureStrings.recorder(l10n.language).audioRecordButton
         case .text:
             return isFrozen ? l10n.s.ocrName + "  ·  " + strings.frozenSelectionHint : l10n.s.ocrCaption
         case .qr:
@@ -2226,6 +2254,7 @@ private struct CaptureKeyHint: View {
 
 private struct RecorderSelectionAudioControls: View {
     @ObservedObject var options: RecorderSelectionAudioOptions
+    let start: (() -> Void)?
     @ObservedObject private var l10n = L10n.shared
 
     private var strings: RecorderFeatureStrings { FeatureStrings.recorder(l10n.language) }
@@ -2237,6 +2266,13 @@ private struct RecorderSelectionAudioControls: View {
             }
             Toggle(isOn: $options.microphone) {
                 Label(strings.microphoneTrackLabel, systemImage: "mic.fill")
+            }
+            if let start {
+                Button(action: start) {
+                    Label(strings.audioRecordButton, systemImage: "waveform")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!options.hasSource)
             }
         }
         .toggleStyle(.button)

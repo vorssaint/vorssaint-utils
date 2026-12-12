@@ -5,6 +5,7 @@ import AppKit
 import Combine
 import Foundation
 import CoreGraphics
+import CoreText
 
 enum NotchModule: String, CaseIterable, Identifiable {
     case controls, mixer, music, clipboard, captures, files, system, tools, calendar, notifications, timer, camera, downloads, scratchpad, agents, watch
@@ -1273,10 +1274,31 @@ struct NotchCaptureControlsLayout {
     let cameraGap: CGFloat
     /// Each side of the camera, from the island's inset to the cutout.
     let sideWidth: CGFloat
+    static let tileInset: CGFloat = 18
+    static let tileMinimumWidth: CGFloat = 48
+    static let sectionSpacing: CGFloat = 12
+    static let sourceRowHeight: CGFloat = 28
+    static let startRowHeight: CGFloat = 28
+    let toolColumns: Int
+    let toolRows: Int
     let size: CGSize
 
+    /// The tile uses an 11-point medium label, two lines, an 85% scale floor
+    /// and four points of padding at either side.
+    static func toolTitleFits(_ title: String, tileWidth: CGFloat) -> Bool {
+        let width = Double(tileWidth - 8)
+        guard width > 0 else { return false }
+        let font = NSFont.systemFont(ofSize: 11 * 0.85, weight: .medium)
+        let label = NSAttributedString(string: title, attributes: [.font: font])
+        let typesetter = CTTypesetterCreateWithAttributedString(label as CFAttributedString)
+        let first = CTTypesetterSuggestLineBreak(typesetter, 0, width)
+        if first >= label.length { return true }
+        return first + CTTypesetterSuggestLineBreak(typesetter, first, width) >= label.length
+    }
+
     /// `titleWidth` is measured with the title's font.
-    init(geometry: NotchGeometry, titleWidth: CGFloat, capturesAudio: Bool) {
+    init(geometry: NotchGeometry, titleWidth: CGFloat, capturesAudio: Bool,
+         toolTitles: [String] = [], showsAudioStart: Bool = false) {
         let side = (geometry.contentWidth - geometry.headerCameraGap) / 2
         let fits = max(titleWidth, Self.narrowButtonsWidth) + Self.cameraClearance <= side
         // Without a camera one row spans the top, as the open header does,
@@ -1291,9 +1313,24 @@ struct NotchCaptureControlsLayout {
             cameraGap = 0
         }
         sideWidth = cameraGap > 0 ? side : 0
+        let usableWidth = geometry.expandedWidth - 2 * Self.tileInset
+        let capacity = max(1, Int((usableWidth + Self.buttonSpacing) / (Self.tileMinimumWidth + Self.buttonSpacing)))
+        let tools = max(1, toolTitles.count)
+        var columns = min(capacity, tools)
+        while columns > 1 {
+            let width = (usableWidth - CGFloat(columns - 1) * Self.buttonSpacing) / CGFloat(columns)
+            if toolTitles.allSatisfy({ Self.toolTitleFits($0, tileWidth: width) }) { break }
+            columns -= 1
+        }
+        toolRows = (tools + columns - 1) / columns
+        toolColumns = (tools + toolRows - 1) / toolRows
+        let toolHeight = CGFloat(toolRows) * NotchLayout.shortcutHeight
+            + CGFloat(toolRows - 1) * Self.buttonSpacing
+        let sourceHeight = capturesAudio ? Self.sectionSpacing + Self.sourceRowHeight : 0
+        let startHeight = showsAudioStart ? Self.buttonSpacing + Self.startRowHeight : 0
         size = CGSize(width: geometry.expandedWidth,
-                      height: headerTop + headerHeight + 12 + NotchLayout.shortcutHeight + 16
-                        + (capturesAudio ? 40 : 0))
+                      height: headerTop + headerHeight + Self.sectionSpacing + toolHeight + 16
+                        + sourceHeight + startHeight)
     }
 }
 

@@ -27,12 +27,15 @@ enum ScreenshotCountdownTests {
     final class ScreenRecorderService {
         static let shared = ScreenRecorderService()
         let hasActiveCapture = false
+        var audioToggles = 0
+        func toggleAudioRecording() { audioToggles += 1 }
         func stopOrCancelActiveCapture() -> Bool { false }
         func prepareForSelection() -> Bool { true }
     }
     final class Permissions {
         static let shared = Permissions()
-        let screenRecording = true
+        var screenRecording = true
+        var accessibility = true
         func requestScreenRecording() {}
     }
     final class ColorSamplerService {
@@ -74,12 +77,37 @@ enum ScreenshotCountdownTests {
         suite.expect(QuickToolHUD.ticks == [3, 3] && chooser.countdown == nil
                      && chooser.selections.isEmpty && screenshot.captures == 0,
                      "full-screen and scrolling actions cancel each other's countdown in either order")
+        suite.expect(chooser.canStartAudioCapture, "audio can start before a screenshot countdown")
         screenshot.captureScrolling()
+        suite.expect(!chooser.canStartAudioCapture, "audio admission closes when a real screenshot countdown starts")
         for _ in 0..<3 { Clock.main.advance() }
+        suite.expect(chooser.canStartAudioCapture, "audio admission reopens when the countdown completes")
+        screenshot.captureFullScreen()
+        suite.expect(!chooser.canStartAudioCapture && chooser.cancelCountdownIfActive()
+                     && chooser.canStartAudioCapture,
+                     "cancelling an active screenshot countdown immediately reopens audio admission")
+        Clock.main.advance()
         screenshot.captureFullScreen()
         for _ in 0..<3 { Clock.main.advance() }
         suite.expect(chooser.selections == [.scrolling] && screenshot.captures == 1
                      && chooser.countdown == nil && Clock.main.pending.isEmpty,
                      "each completed countdown runs exactly the requested capture and releases the next one")
+        Permissions.shared.screenRecording = false
+        defer {
+            Permissions.shared.screenRecording = true
+            Permissions.shared.accessibility = true
+        }
+        defaults.set(0, forKey: DefaultsKey.screenshotDelay)
+        chooser.capture(initial: .screenshot)
+        suite.expect(chooser.selections.last == .audioRecording,
+                     "the visible menu still opens on audio without Screen Recording access")
+        Permissions.shared.screenRecording = true
+        Permissions.shared.accessibility = false
+        chooser.capture(initial: .recording)
+        suite.expect(chooser.selections.last == .audioRecording,
+                     "the visible menu still opens on audio with screen access but without Accessibility")
+        chooser.capture(initial: .audioRecording, fromShortcut: true)
+        suite.expect(ScreenRecorderService.shared.audioToggles == 1 && chooser.selections.count == 3,
+                     "the audio shortcut routes directly to the audio recorder without the chooser")
     }
 }

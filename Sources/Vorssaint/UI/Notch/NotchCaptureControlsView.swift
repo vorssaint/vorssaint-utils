@@ -4,7 +4,7 @@
 import SwiftUI
 
 private enum NotchCaptureControl: Hashable {
-    case collapse, close, tool(ScreenCaptureTool), systemAudio, microphone
+    case collapse, close, tool(ScreenCaptureTool), systemAudio, microphone, startAudio
 }
 
 /// The same selection model drives keyboard shortcuts and the screen overlay.
@@ -17,21 +17,26 @@ struct NotchCaptureControlsView: View {
     @FocusState private var focusedControl: NotchCaptureControl?
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: NotchCaptureControlsLayout.sectionSpacing) {
             header
                 .padding(.horizontal, NotchLayout.horizontalInset)
                 .frame(height: layout.headerHeight)
-            HStack(spacing: 6) {
-                ForEach(options.showsCaptureMenu ? options.availableTools : [options.selectedTool], id: \.self) { tool in
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: NotchCaptureControlsLayout.tileMinimumWidth),
+                                                        spacing: NotchCaptureControlsLayout.buttonSpacing),
+                                      count: layout.toolColumns),
+                      spacing: NotchCaptureControlsLayout.buttonSpacing) {
+                ForEach(options.displayedTools, id: \.self) { tool in
                     NotchActionTile(symbol: tool.systemImageName,
                                     title: tool.settingsTitle(l10n.s, language: l10n.language),
                                     active: options.selectedTool == tool) { options.select(tool) }
                         .focused($focusedControl, equals: .tool(tool))
                 }
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, NotchCaptureControlsLayout.tileInset)
             if options.selectedTool.capturesAudio {
-                NotchRecordingAudioOptions(options: options.recorderAudio, focusedControl: $focusedControl)
+                NotchRecordingAudioOptions(options: options.recorderAudio,
+                                           start: options.selectedTool == .audioRecording ? options.onStartAudio : nil,
+                                           focusedControl: $focusedControl)
             }
         }
         .padding(.top, layout.headerTop)
@@ -98,17 +103,43 @@ struct NotchCaptureControlsView: View {
 private struct NotchRecordingAudioOptions: View {
     @ObservedObject var options: RecorderSelectionAudioOptions
     @ObservedObject private var l10n = L10n.shared
+    let start: (() -> Void)?
     var focusedControl: FocusState<NotchCaptureControl?>.Binding
     var body: some View {
-        HStack(spacing: 16) {
-            Toggle(FeatureStrings.recorder(l10n.language).systemAudioTrackLabel, isOn: $options.systemAudio)
+        let strings = FeatureStrings.recorder(l10n.language)
+        VStack(spacing: NotchCaptureControlsLayout.buttonSpacing) {
+            HStack(spacing: 16) {
+                Toggle(isOn: $options.systemAudio) {
+                    sourceLabel(strings.systemAudioTrackLabel)
+                }
                 .focused(focusedControl, equals: .systemAudio)
-            Toggle(FeatureStrings.recorder(l10n.language).microphoneTrackLabel, isOn: $options.microphone)
+                Toggle(isOn: $options.microphone) {
+                    sourceLabel(strings.microphoneTrackLabel)
+                }
                 .focused(focusedControl, equals: .microphone)
+            }
+            .frame(height: NotchCaptureControlsLayout.sourceRowHeight)
+            if let start {
+                Button(action: start) {
+                    Label(strings.audioRecordButton, systemImage: "waveform")
+                        .lineLimit(2)
+                }
+                .buttonStyle(.bordered)
+                .disabled(!options.hasSource)
+                .focused(focusedControl, equals: .startAudio)
+                .frame(height: NotchCaptureControlsLayout.startRowHeight)
+            }
         }
+        .padding(.horizontal, NotchCaptureControlsLayout.tileInset)
         .toggleStyle(.switch)
         .tint(.green)
         .controlSize(.small)
-        .fixedSize()
+    }
+
+    private func sourceLabel(_ title: String) -> some View {
+        Text(title)
+            .lineLimit(2)
+            .minimumScaleFactor(0.85)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

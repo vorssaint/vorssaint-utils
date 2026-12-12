@@ -12,9 +12,179 @@ import ImageIO
 import VMStatisticsCompat
 
 enum RecorderFeatureTests {
+    enum AudioCatalog {
+        enum AppFeature {
+            case screenRecorder
+            var isAvailable: Bool { AudioCatalog.installed }
+        }
+
+        final class ScreenRecorderService {
+            static let shared = ScreenRecorderService()
+            var isRecording = false
+            var activeAudioTakeID: UUID?
+            var audioStopRequests: [UUID] = []
+            var hasActiveCapture = false
+            var videoCalls = 0
+            var audioStarts = 0
+            var audioStops = 0
+            func toggle() { videoCalls += 1 }
+            func stopAudioRecording(takeID: UUID) {
+                audioStopRequests.append(takeID)
+                if activeAudioTakeID == takeID { audioStops += 1 }
+            }
+            func toggleAudioRecording(allowsStarting: Bool, allowsStopping: Bool) {
+                if allowsStarting { audioStarts += 1 }
+                if allowsStopping { audioStops += 1 }
+            }
+        }
+
+        final class ScreenCaptureService {
+            static let shared = ScreenCaptureService()
+            var toolShortcutRegistrationFailures: Set<ScreenCaptureTool> = []
+            var canStartAudioCapture = true
+        }
+
+        final class Permissions {
+            enum Microphone { case granted, denied }
+            static let shared = Permissions()
+            var screenRecording = false
+            var microphone = Microphone.denied
+        }
+
+        static var installed = true
+        static let suiteName = "com.vorssaint.tests.audio-entry." + UUID().uuidString
+        static let defaults = UserDefaults(suiteName: suiteName)!
+
+        static func area(_ feature: AppFeature, under title: String = "") -> String {
+            title.isEmpty ? "Screen Recorder" : "Tools"
+        }
+        static func roleShortcut(_ role: GlobalShortcutRole) -> GlobalShortcut? {
+            guard role.requiredEnableKeys.allSatisfy(defaults.bool(forKey:)) else { return nil }
+            return role.assignedShortcut(storedValue: defaults.string(forKey:))
+        }
+        static func afterBeat(_ work: () -> Void) { work() }
+
+        static func check(_ suite: TestSuite) {
+            let recorder = ScreenRecorderService.shared
+            defer { defaults.removePersistentDomain(forName: suiteName) }
+            let audio = RecorderSelectionAudioOptions(defaults: defaults)
+            audio.systemAudio = true
+            audio.microphone = true
+            let restored = RecorderSelectionAudioOptions(defaults: defaults)
+            suite.expect(restored.systemAudio && restored.microphone && restored.hasSource,
+                         "capture-menu source changes persist in the existing recorder preferences")
+            audio.systemAudio = false
+            Permissions.shared.microphone = .granted
+            let initial = entries(language: .ru)
+            let audioRow = initial.first { $0.id == "action.audioRecorder" }
+            let videoRow = initial.first { $0.id == "action.screenRecorder" }
+            suite.expect(initial.count == 2 && audioRow?.trouble == nil && audioRow?.shortcut == nil
+                         && audioRow?.title == FeatureStrings.recorder(.ru).audioRecordButton,
+                         "localized microphone-only audio is available without Screen Recording access or a shortcut")
+            audioRow?.run(nil)
+            videoRow?.run(nil)
+            suite.expect(recorder.audioStarts == 1 && recorder.audioStops == 0 && recorder.videoCalls == 1,
+                         "Command Bar routes audio and video to their distinct recorder actions")
+
+            func audioTrouble() -> CommandBarEntry.Trouble? {
+                entries(language: .enUS).first { $0.id == "action.audioRecorder" }?.trouble
+            }
+
+            let shortcut = GlobalShortcut.screenRecorderDefault
+            defaults.set(shortcut.storageValue, forKey: DefaultsKey.audioRecorderShortcut)
+            suite.expect(entries(language: .enUS).last?.shortcut == nil,
+                         "Command Bar hides a saved audio shortcut while it is disabled")
+            defaults.set(true, forKey: DefaultsKey.audioRecorderShortcutEnabled)
+            suite.expect(entries(language: .enUS).last?.shortcut == shortcut,
+                         "Command Bar displays the configured audio shortcut")
+            ScreenCaptureService.shared.toolShortcutRegistrationFailures.insert(.audioRecording)
+            suite.expect(entries(language: .enUS).last?.shortcut == nil,
+                         "Command Bar hides an audio hotkey that failed registration")
+            ScreenCaptureService.shared.toolShortcutRegistrationFailures.removeAll()
+
+            audio.microphone = false
+            if case .warning(let message) = audioTrouble() {
+                suite.expect(message == FeatureStrings.recorder(.enUS).audioSourcesRequired,
+                             "the audio action explains why it cannot start with both sources off")
+            } else {
+                suite.expect(false, "disabled audio sources produce a warning")
+            }
+            audio.systemAudio = true
+            if case .needsPermission = audioTrouble() {
+                suite.expect(true, "the permission hint follows the selected Mac sound source")
+            } else {
+                suite.expect(false, "denied screen access is shown for the ScreenCaptureKit audio path")
+            }
+            audio.systemAudio = false
+            audio.microphone = true
+            Permissions.shared.microphone = .denied
+            if case .needsPermission = audioTrouble() {
+                suite.expect(true, "the permission hint follows the selected microphone")
+            } else {
+                suite.expect(false, "denied microphone access is shown")
+            }
+            ScreenCaptureService.shared.canStartAudioCapture = false
+            if case .warning(let message) = audioTrouble() {
+                suite.expect(message == FeatureStrings.recorder(.enUS).recorderBusy,
+                             "audio reports a busy capture chooser even when the recorder is idle")
+            } else {
+                suite.expect(false, "an open chooser produces a warning")
+            }
+            ScreenCaptureService.shared.canStartAudioCapture = true
+            let idleAudio = entries(language: .enUS).last
+            recorder.hasActiveCapture = true
+            if case .warning(let message) = audioTrouble() {
+                suite.expect(message == FeatureStrings.recorder(.enUS).recorderBusy,
+                             "audio reports a busy recorder during video or startup")
+            } else {
+                suite.expect(false, "a busy recorder produces a warning")
+            }
+            let originalTake = UUID()
+            recorder.activeAudioTakeID = originalTake
+            let stop = entries(language: .enUS).last
+            suite.expect(audioTrouble() == nil && stop?.isActive == true
+                         && stop?.title == FeatureStrings.recorder(.enUS).stopButton
+                         && idleAudio?.subtitle == "Screen Recorder"
+                         && stop?.subtitle == idleAudio?.subtitle,
+                         "the active audio action can stop and stays grouped with the recorder")
+            recorder.activeAudioTakeID = nil
+            stop?.run(nil)
+            suite.expect(recorder.audioStarts == 1 && recorder.audioStops == 0,
+                         "a stale stop row never routes to start")
+            let replacementTake = UUID()
+            recorder.activeAudioTakeID = replacementTake
+            stop?.run(nil)
+            suite.expect(recorder.audioStopRequests == [originalTake, originalTake] && recorder.audioStops == 0,
+                         "a stale stop row keeps its original take ID when another take is recording")
+            entries(language: .enUS).last?.run(nil)
+            suite.expect(recorder.audioStopRequests.last == replacementTake && recorder.audioStops == 1,
+                         "the current stop row carries the replacement take ID")
+            installed = false
+            suite.expect(entries(language: .enUS).isEmpty,
+                         "both recorder actions follow feature availability")
+            installed = true
+        }
+    }
+
     static func run(_ suite: TestSuite) {
+        AudioCatalog.check(suite)
         RecorderSystemAudioTapLifecycleTests.run(suite)
         RecorderSystemAudioTrustTests.run(suite)
+        suite.expect(RecorderSupport.audioShortcutAction(isActive: false, isRecordingAudio: false,
+                                                          hasSource: true) == .start
+                && RecorderSupport.audioShortcutAction(isActive: false, isRecordingAudio: false,
+                                                        hasSource: false) == .needsSource,
+               "an idle recorder starts audio only when at least one source is selected")
+        suite.expect(RecorderSupport.audioShortcutAction(isActive: true, isRecordingAudio: false,
+                                                          hasSource: true) == .ignore
+                && RecorderSupport.audioShortcutAction(isActive: true, isRecordingAudio: true,
+                                                        hasSource: false) == .stop,
+               "repeated audio activation ignores startup and video but can stop an active audio take")
+        for (system, mic, canStart) in [(true, false, true), (false, true, true),
+                                       (true, true, true), (false, false, false)] {
+            suite.expect(RecorderSupport.hasAudioSource(systemAudio: system, microphone: mic) == canStart,
+                   "source selection accepts either or both, and rejects neither")
+        }
         func pageVisible(_ page: SettingsPage, available: Set<AppFeature>) -> Bool {
             FeatureVisibilitySupport.isPageVisible(page) { available.contains($0) }
         }
@@ -1514,8 +1684,8 @@ enum RecorderFeatureTests {
         suite.expect(commandBarSettingsSource.contains("Toggle(text.shortcutToggle,")
                 && !commandBarSettingsSource.contains("l10n.s.quickToolShortcutToggle"),
                "the command bar shortcut toggle says what the shortcut opens")
-        suite.expect(Set(GlobalShortcutRole.allCases.map(\.defaultShortcut)).count
-                == GlobalShortcutRole.allCases.count,
+        let defaultShortcuts = GlobalShortcutRole.allCases.compactMap(\.defaultAssignedShortcut)
+        suite.expect(Set(defaultShortcuts).count == defaultShortcuts.count,
                "no two shortcut roles share a default combination")
 
         // A heavy, rare verb stays out of the list until it is asked for, in
