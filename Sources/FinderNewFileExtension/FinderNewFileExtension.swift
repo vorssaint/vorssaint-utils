@@ -48,12 +48,18 @@ final class FinderNewFileExtension: FIFinderSync {
             guard let directory, FinderNewFileRequest.isLocalDirectoryURL(directory) else { return nil }
         }
         let strings = FinderNewFileStrings.localized(snapshot.language)
+        // Finder owns this menu and follows the Mac's appearance, not the
+        // app's own light/dark preference. Finder also re-encodes extension
+        // menu images and drops the template flag, so resolve the menu's
+        // appearance once and bake that tone into every image.
+        let dark = NSApplication.shared.effectiveAppearance
+            .bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         if actions.count > 256 { actions.removeAll() }
         let submenu = NSMenu()
         for entry in snapshot.entries {
             guard nextTag < Int.max else { break }
             let item = NSMenuItem(title: entry.title, action: #selector(create(_:)), keyEquivalent: "")
-            item.image = NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil)
+            item.image = Self.menuImage(entry.symbol, dark: dark)
             item.target = self
             item.tag = nextTag
             actions[nextTag] = Action(id: entry.id, directory: directory)
@@ -63,10 +69,21 @@ final class FinderNewFileExtension: FIFinderSync {
         if menuKind == .toolbarItemMenu { return submenu }
         let menu = NSMenu()
         let parent = NSMenuItem(title: strings.title, action: nil, keyEquivalent: "")
-        parent.image = NSImage(systemSymbolName: "doc.badge.plus", accessibilityDescription: nil)
+        parent.image = Self.menuImage("doc.badge.plus", dark: dark)
         parent.submenu = submenu
         menu.addItem(parent)
         return menu
+    }
+
+    /// Finder stops honoring `isTemplate` when it re-encodes extension menu
+    /// images, so a plain template symbol would stay black in a dark menu.
+    /// Bake the tone into the symbol's palette and clear the template flag.
+    static func menuImage(_ name: String, dark: Bool) -> NSImage? {
+        let color: NSColor = dark ? .white : .black
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(paletteColors: [color]))
+        image?.isTemplate = false
+        return image
     }
 
     static func destination(for kind: FIMenuKind, snapshot: FinderNewFileSnapshot,
