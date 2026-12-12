@@ -2526,7 +2526,7 @@ final class BrightnessService: ObservableObject {
                     if !rememberedWriteOnly, let pathKey {
                         let attempt = (ddcRetryAttempts[pathKey] ?? 0) + 1
                         if let delay = BrightnessSupport.ddcRetryDelay(
-                            attempt: attempt, probesAudio: probesAudio,
+                            attempt: attempt,
                             repliedThisSession: ddcRepliedPaths.contains(pathKey)) {
                             ddcRetryAttempts[pathKey] = attempt
                             recheckedWriteOnlyPaths.remove(pathKey)
@@ -2638,7 +2638,7 @@ final class BrightnessService: ObservableObject {
             guard let probed = probeAudio(for: id, service: matched.service, chip: matched.chipAddress,
                                           path: path, registryEntryID: matched.registryEntryID) else {
                 let attempt = (ddcRetryAttempts[speakerKey] ?? 0) + 1
-                if let delay = BrightnessSupport.ddcRetryDelay(attempt: attempt, probesAudio: probesAudio,
+                if let delay = BrightnessSupport.ddcRetryDelay(attempt: attempt,
                                                               repliedThisSession: ddcRepliedPaths.contains(speakerKey)) {
                     ddcRetryAttempts[speakerKey] = attempt
                     retryDelay = min(retryDelay ?? delay, delay)

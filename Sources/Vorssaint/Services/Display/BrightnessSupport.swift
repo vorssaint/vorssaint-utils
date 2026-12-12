@@ -291,11 +291,11 @@ enum BrightnessSupport {
     /// How long to wait before reading a monitor again after a brightness
     /// read failed, or nil when its write-only answer stands. A monitor that
     /// answered earlier this session can still be renegotiating its link
-    /// after a wake or a dropout, and one failed read would hide its speakers
-    /// until the next wake. `attempt` counts from 1.
-    static func ddcRetryDelay(attempt: Int, probesAudio: Bool,
-                              repliedThisSession: Bool) -> TimeInterval? {
-        guard probesAudio, repliedThisSession,
+    /// after a wake or a dropout, and one failed read would hide its reading
+    /// and speakers until the next wake, with or without speaker volume. A
+    /// monitor that never answered is not read again. `attempt` counts from 1.
+    static func ddcRetryDelay(attempt: Int, repliedThisSession: Bool) -> TimeInterval? {
+        guard repliedThisSession,
               attempt >= 1, attempt <= ddcRetryDelays.count else { return nil }
         return ddcRetryDelays[attempt - 1]
     }

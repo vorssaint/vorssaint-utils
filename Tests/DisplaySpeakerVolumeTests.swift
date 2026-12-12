@@ -1094,15 +1094,14 @@ enum DisplaySpeakerVolumeTests {
         _ = scan(26, responses: [7: true])
         _ = scan(27, online: [], fingerprints: [:], responses: [:])
         suite.expect(scan(28) == nil, "a disconnected monitor leaves no retry history on its display number")
-        suite.expect(BrightnessSupport.ddcRetryDelay(attempt: 1, probesAudio: true, repliedThisSession: true) == 2
-                     && BrightnessSupport.ddcRetryDelay(attempt: 2, probesAudio: true, repliedThisSession: true) == 5
-                     && BrightnessSupport.ddcRetryDelay(attempt: 3, probesAudio: true, repliedThisSession: true) == 15,
+        suite.expect(BrightnessSupport.ddcRetryDelay(attempt: 1, repliedThisSession: true) == 2
+                     && BrightnessSupport.ddcRetryDelay(attempt: 2, repliedThisSession: true) == 5
+                     && BrightnessSupport.ddcRetryDelay(attempt: 3, repliedThisSession: true) == 15,
                      "a monitor that answered before is read again after about 2, 5 and 15 seconds")
-        suite.expect(BrightnessSupport.ddcRetryDelay(attempt: 4, probesAudio: true, repliedThisSession: true) == nil,
+        suite.expect(BrightnessSupport.ddcRetryDelay(attempt: 4, repliedThisSession: true) == nil,
                      "the write-only answer stands once the third retry fails")
-        suite.expect(BrightnessSupport.ddcRetryDelay(attempt: 1, probesAudio: false, repliedThisSession: true) == nil
-                     && BrightnessSupport.ddcRetryDelay(attempt: 1, probesAudio: true, repliedThisSession: false) == nil,
-                     "a failed read is retried only while speakers are wanted and the monitor answered this session")
+        suite.expect(BrightnessSupport.ddcRetryDelay(attempt: 1, repliedThisSession: false) == nil,
+                     "a failed read is retried only for a monitor that answered this session, with or without speakers")
         var discovery = BrightnessSupport.ServiceDiscoveryRetries()
         suite.expect(discovery.missing(7, now: 0) == 2 && discovery.missing(8, now: 0) == 2,
                      "identical monitors at separate display IDs get separate retry deadlines")
