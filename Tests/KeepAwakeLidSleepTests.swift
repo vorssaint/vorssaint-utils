@@ -178,14 +178,22 @@ enum KeepAwakeLidSleepTests {
 
     static func run(expect: (Bool, String) -> Void) {
         func allowed(_ policy: Bool?, _ assertions: [[String: Any]]?,
-                     external: Bool? = false, power: Bool? = true) -> Bool {
+                     external: Bool? = false, power: Bool? = true, limit: Bool = false) -> Bool {
             KeepAwakeAutomationSupport.lidSleepIsAllowed(systemAllowsSleep: policy,
                                                          externalDisplayConnected: external,
                                                          connectedToPower: power,
-                                                         assertions: assertions)
+                                                         assertions: assertions,
+                                                         batteryLimitReached: limit)
         }
         let connection: [String: Any] = ["AssertType": "PreventSystemSleep", "AssertLevel": 1,
                                           "ProcessingHotPlug": true]
+        expect(allowed(false, [], external: true, power: false, limit: true)
+               && allowed(nil, [], external: nil, power: false, limit: true),
+               "after the closed-lid battery limit, confirmed battery power stands in for a stale lid policy")
+        expect(!allowed(false, [], power: true, limit: true) && !allowed(false, [], power: nil, limit: true)
+               && !allowed(false, [connection], power: false, limit: true)
+               && !allowed(false, nil, power: false, limit: true),
+               "the limit never overrides the policy on AC or unknown power, a live lid protection or unread assertions")
         expect(!allowed(true, [connection]),
                "a live monitor transition overrides a stale allowed lid policy")
         expect(!allowed(true, [], external: true),

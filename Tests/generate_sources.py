@@ -3033,6 +3033,9 @@ def main():
         "    private func startBatteryWatch(",
         "    private func stopBatteryWatch(",
         "    private func checkBattery(",
+        "    private func checkClamshellBatteryLimit(",
+        "    private func clamshellBatteryDeadline(",
+        "    private func clamshellBatteryLimit(",
         "    func batteryProtectionPercent(",
         "    private func applyClamshellPreference(",
         "    private func prepareClamshellPreference(",
@@ -3103,9 +3106,11 @@ def main():
           + "func syncScreenLockMonitoring() {}\nfunc syncAutomationMonitoring() {}\n"
           + "func syncMouseJiggleTimer() {}\n"
           + "func stopMouseJiggleTimer() {}\nfunc stopAutomationMonitoring() {}\n"
-          + "static func lidSleepIsAllowed() -> Bool { KeepAwakeAutomationSupport.lidSleepIsAllowed("
+          + "var lidClosedOnBatterySince: Date?\nvar batteryLimitSleepGeneration: Int?\n"
+          + "func clamshellBatteryLimitKeepsSession() -> Bool { false }\n"
+          + "static func lidSleepIsAllowed(batteryLimitReached: Bool) -> Bool { KeepAwakeAutomationSupport.lidSleepIsAllowed("
           + "systemAllowsSleep: policy, externalDisplayConnected: externalDisplay, "
-          + "connectedToPower: connectedToPower, assertions: assertions) }\n"
+          + "connectedToPower: connectedToPower, assertions: assertions, batteryLimitReached: batteryLimitReached) }\n"
           + "".join(declaration(keep_awake, prefix).replace("private ", "", 1) for prefix in keep_awake_methods)
           + "}\n}\n"
           + "extension KeepAwakeLidSleepContract.Sudoers {\n"
