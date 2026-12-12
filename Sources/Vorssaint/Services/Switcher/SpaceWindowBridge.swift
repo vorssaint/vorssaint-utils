@@ -423,6 +423,11 @@ enum SpaceWindowBridge {
         return unsafeBitCast(symbol, to: ProcessForPIDFunction.self)
     }()
 
+    private static let needsFocusPress: Bool = {
+        if #available(macOS 26, *) { return true }
+        return false
+    }()
+
     /// Asks the window server to bring the process forward with this exact
     /// window as the one that comes up front, marked as user-initiated. Older
     /// macOS also travels to the window's Space; current macOS ignores the
@@ -450,6 +455,7 @@ enum SpaceWindowBridge {
         let userGenerated: UInt32 = 0x200
         guard setFrontProcess(&psn, windowID, userGenerated) == .success else { return false }
         guard usesClick else { return true }
+        if needsFocusPress { return postKeyPress(windowID, psn: &psn) }
         guard let postEventRecord else { return false }
         var targetID = windowID
         var record = [UInt8](repeating: 0, count: 0x100)
@@ -495,6 +501,7 @@ enum SpaceWindowBridge {
                 reportedFocusedWindowID: WindowActivator.focusedWindowID(for: ownerPID),
                 appIsFrontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier == ownerPID) {
                 postFocusRecord(focusedWindowID, ownerPID: ownerPID, gained: true)
+                if needsFocusPress { _ = makeKeyWithoutRaise(focusedWindowID, ownerPID: ownerPID) }
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
@@ -503,6 +510,7 @@ enum SpaceWindowBridge {
                 completion(false)
                 return
             }
+            if needsFocusPress { postFocusRecord(windowID, ownerPID: ownerPID, gained: true) }
             let succeeded = makeKeyWithoutRaise(windowID, ownerPID: ownerPID)
             if !succeeded { restoreFocus() }
             completion(succeeded)
@@ -514,6 +522,7 @@ enum SpaceWindowBridge {
     /// fall back to frontWindow: its user-generated activation and mouse press
     /// can raise the window when the user disabled raising.
     private static func makeKeyWithoutRaise(_ windowID: CGWindowID, ownerPID: pid_t) -> Bool {
+        if needsFocusPress { return makeKeyWithPress(windowID, ownerPID: ownerPID) }
         if let setFrontProcess, let processForPID, postEventRecord != nil {
             var psn = ProcessSerialNumber()
             if processForPID(ownerPID, &psn) == noErr {
@@ -522,6 +531,39 @@ enum SpaceWindowBridge {
             }
         }
         return postFocusRecord(windowID, ownerPID: ownerPID, gained: true)
+    }
+
+    private static func makeKeyWithPress(_ windowID: CGWindowID, ownerPID: pid_t) -> Bool {
+        if let setFrontProcess, let processForPID {
+            var psn = ProcessSerialNumber()
+            let userGenerated: UInt32 = 0x200
+            if processForPID(ownerPID, &psn) == noErr,
+               setFrontProcess(&psn, windowID, userGenerated) == .success {
+                let app = NSRunningApplication(processIdentifier: ownerPID)
+                guard SwitcherSupport.usesActivationClick(executablePath: app?.executableURL?.path,
+                                                          localizedName: app?.localizedName) else { return true }
+                return postKeyPress(windowID, psn: &psn)
+            }
+        }
+        return postFocusRecord(windowID, ownerPID: ownerPID, gained: true)
+    }
+
+    private static func postKeyPress(_ windowID: CGWindowID, psn: inout ProcessSerialNumber) -> Bool {
+        guard let postEventRecord else { return false }
+        var targetID = windowID
+        var farPoint = CGPoint(x: 300_000, y: 300_000)
+        for type: UInt8 in [0x01, 0x02] {
+            var record = [UInt8](repeating: 0, count: 0x100)
+            record[0x04] = 0xf8
+            record[0x08] = type
+            record[0x3a] = 0x10
+            withUnsafeBytes(of: &targetID) { record.replaceSubrange(0x3c..<0x3c + $0.count, with: $0) }
+            for offset in [0x10, 0x20] {
+                withUnsafeBytes(of: &farPoint) { record.replaceSubrange(offset..<offset + $0.count, with: $0) }
+            }
+            guard postEventRecord(&psn, &record) == .success else { return false }
+        }
+        return true
     }
 
     @discardableResult
