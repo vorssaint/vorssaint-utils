@@ -1036,14 +1036,7 @@ final class ScreenshotService: ObservableObject {
         }
         let name = ScreenshotSupport.fileName(prefix: strings.fileNamePrefix, date: Date(),
                                              fileExtension: file.format.fileExtension)
-        guard let url = try? ScreenshotSupport.temporaryDragFile(data: file.data, name: name) else {
-            return nil
-        }
-        let folder = url.deletingLastPathComponent()
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60 * 60) {
-            try? FileManager.default.removeItem(at: folder)
-        }
-        return url
+        return try? ScreenshotSupport.temporaryDragFile(data: file.data, name: name)
     }
 
     // MARK: - Save location
