@@ -535,9 +535,19 @@ enum MetricsFeatureTests {
                                             kind: .mouse)
         suite.expect(PeripheralBatterySupport.sorted([keyboard, mouse]).map(\.id) == ["mouse", "keyboard"],
                "peripheral battery devices sort by lowest charge first")
-        let menuMetric = PeripheralBatterySupport.menuBarMetric(for: [keyboard, mouse])
-        suite.expect(menuMetric?.label == "MOU" && menuMetric?.value == "24%+1",
-               "peripheral battery menu metric shows the lowest device and extra count")
+        let rows = PeripheralBatterySupport.menuBarRows(for: [keyboard, mouse])
+        suite.expect(rows.map(\.label) == ["MOU", "KBD"] && rows.map(\.value) == ["24%", "78%"],
+               "peripheral battery menu rows stack the two lowest devices with kind labels")
+        let singleRow = PeripheralBatterySupport.menuBarRows(for: [keyboard])
+        suite.expect(singleRow == [PeripheralBatteryMenuBarRow(label: "KBD", value: "78%")],
+               "peripheral battery menu keeps the single-device reading unchanged")
+        let trackpad = PeripheralBatteryDevice(id: "trackpad",
+                                               name: "Magic Trackpad",
+                                               percent: 50,
+                                               kind: .trackpad)
+        let cappedRows = PeripheralBatterySupport.menuBarRows(for: [keyboard, mouse, trackpad])
+        suite.expect(cappedRows.map(\.label) == ["MOU", "TRK"] && cappedRows.map(\.value) == ["24%", "50%"],
+               "peripheral battery menu caps the stack at two rows without an extra count")
         suite.expect(PeripheralBatteryRefreshPolicy.shouldStartBluetoothRefresh(
             now: 300,
             lastStartedAt: -.greatestFiniteMagnitude,
