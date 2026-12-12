@@ -69,6 +69,7 @@ struct QuickTogglesList: View {
     @ObservedObject private var toggles = QuickTogglesService.shared
     @ObservedObject private var micMute = MicMuteService.shared
     @ObservedObject private var brightness = BrightnessService.shared
+    @State private var windowVisible = false
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(DefaultsKey.panelToggleDarkMode) private var showDarkMode = true
     @AppStorage(DefaultsKey.panelToggleKeyboardLight) private var showKeyboardLight = true
@@ -100,10 +101,19 @@ struct QuickTogglesList: View {
                     .disabled(toggles.state(for: item) == .running)
             }
         }
-        .onAppear {
-            toggles.refreshPermissionStates()
-            brightness.refreshKeyboardLight()
+        .onAppear { toggles.refreshPermissionStates() }
+        .background(WindowVisibilityReader { windowVisible = $0 })
+        .task(id: shouldRefreshKeyboardLight) {
+            guard shouldRefreshKeyboardLight, BrightnessService.keyboardLightIsSupported else { return }
+            while !Task.isCancelled {
+                brightness.refreshKeyboardLight()
+                try? await Task.sleep(for: .milliseconds(500))
+            }
         }
+    }
+
+    private var shouldRefreshKeyboardLight: Bool {
+        windowVisible && (editing || showKeyboardLight) && QuickToggleAction.keyboardLight.feature.isAvailable
     }
 
     static func resetPanelDefaults() {
