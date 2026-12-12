@@ -350,7 +350,6 @@ enum NotchTimerSupport {
     /// Air between the camera and what sits beside it.
     static let stripCameraGap: CGFloat = 6
 
-    static func stripTextSize(height: CGFloat) -> CGFloat { min(16, height - 6) }
     /// The mark takes the strip's height less an even gap above and below.
     static func stripIconSize(height: CGFloat) -> CGFloat { min(20, height - NotchLayout.compactEdgeGap * 2) }
     static func stripAgentMarkSize(height: CGFloat, working: Int) -> CGFloat {
