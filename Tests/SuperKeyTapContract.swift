@@ -15,7 +15,12 @@ enum SuperKeyTapContract {
     }
     enum Tap {
         static var requests: [Request] = []
-        static func enable(tap: CFMachPort, enable: Bool) {}
+        static var disabled: [CFMachPort] = []
+        static func enable(tap: CFMachPort, enable: Bool) {
+            disabled.removeAll { $0 === tap }
+            if !enable { disabled.append(tap) }
+        }
+        static func isEnabled(tap: CFMachPort) -> Bool { !disabled.contains { $0 === tap } }
         static func create(tap: CGEventTapLocation, place: CGEventTapPlacement, options: CGEventTapOptions,
                            eventsOfInterest: CGEventMask, callback: CGEventTapCallBack,
                            userInfo: UnsafeMutableRawPointer?) -> CFMachPort? {
@@ -28,6 +33,9 @@ enum SuperKeyTapContract {
         var pending: [() -> Void] = []
         var delayed: [DispatchWorkItem] = []
         func async(execute: @escaping () -> Void) { pending.append(execute) }
+        func async(execute work: DispatchWorkItem) {
+            pending.append { if !work.isCancelled { work.perform() } }
+        }
         func asyncAfter(deadline: DispatchTime, execute work: DispatchWorkItem) { delayed.append(work) }
         func sync(execute: () -> Void) { drain(); execute() }
         func drain() {
@@ -92,7 +100,10 @@ enum SuperKeyTapContract {
         var tapThread: Thread?
         var shouldStopTapThread = false
         var pendingTapRestart = false
-        var wakeObserver: NSObjectProtocol?
+        var workspaceObservers: [NSObjectProtocol] = []
+        var distributedObservers: [NSObjectProtocol] = []
+        var reapplySchedule = SuperKeySupport.MappingReapplySchedule()
+        var reapplyWork: DispatchWorkItem?
         var tap: CFMachPort?
         var mouseTap: CFMachPort?
         var mouseTapRefusals = 0
@@ -137,7 +148,7 @@ enum SuperKeyTapContract {
         func armHeldKeyWatchdog() {}
         func cancelHeldKeyWatchdog() {}
         func observeWake() {}
-        func stopSystemAndDeviceObservation() {}
+        func stopKeyboardObservation() {}
         static func hasKeyboardService() -> Bool? {
             shared.presenceChecks += 1
             return shared.presenceReadable ? !shared.keyboards.isEmpty : nil
@@ -276,6 +287,7 @@ enum SuperKeyTapContract {
         guard let request = Tap.requests.first else { return }
         defer {
             Tap.requests = []
+            Tap.disabled = []
             Queue.main.pending = []
             Queue.main.delayed = []
             State.shared = State()
@@ -442,6 +454,7 @@ enum SuperKeyTapContract {
         }
         checkCapsLock(suite, request: request)
         checkKeyboardWait(suite)
+        checkMappingRecheck(suite)
 
         // A mouse-tap timeout must not wipe an active keyboard Super Key hold,
         // while a keyboard-tap timeout still resets it.
@@ -469,6 +482,111 @@ enum SuperKeyTapContract {
         suite.expect(noopService.hidutilReads == 1 && noopService.repairs == 0
                      && noopService.capturesMappedKeys && noopService.isRunning,
                      "an already-mapped keyboard with an active guard skips redundant hidutil writes")
+    }
+
+    /// Wake, unlock and a connecting keyboard all end in the same check. No
+    /// notification or device takes part: each entry point is called the way
+    /// its observer calls it.
+    private static func checkMappingRecheck(_ suite: TestSuite) {
+        guard let port = CFMachPortCreate(nil, { _, _, _, _ in }, nil, nil),
+              let mousePort = CFMachPortCreate(nil, { _, _, _, _ in }, nil, nil) else {
+            suite.expect(false, "local ports represent the Super key taps while the mapping is rechecked")
+            return
+        }
+        defer {
+            CFMachPortInvalidate(port)
+            CFMachPortInvalidate(mousePort)
+            Tap.disabled = []
+        }
+        func running() -> SuperKeyService {
+            Queue.main.pending = []
+            Queue.main.delayed = []
+            Tap.disabled = []
+            let service = SuperKeyService()
+            State.shared = service
+            service.tap = port
+            service.mouseTap = mousePort
+            service.mappingGeneration = 1
+            service.mappingGuard = MappingGuard(source: .capsLock)
+            service.defaults.set(true, forKey: DefaultsKey.superKeyMappingApplied)
+            service.defaults.set(SuperKeySource.capsLock.rawValue, forKey: DefaultsKey.superKeyMappedSource)
+            service.keyboards = [Keyboard(mapped: true)]
+            return service
+        }
+        func settle(_ service: SuperKeyService) {
+            Queue.main.drain()
+            service.mappingQueue.drain()
+            Queue.main.drain()
+        }
+
+        // The reported case: one keyboard stays, another comes back unmapped.
+        let service = running()
+        let late = Keyboard(mapped: false)
+        service.keyboards.append(late)
+        service.scheduleMappingReapply(delays: [0.25, 1.0])
+        settle(service)
+        let waitedForTheDevice = late.mapping == nil && service.repairs == 0 && Queue.main.delayed.count == 1
+        Queue.main.advance()
+        settle(service)
+        let mappedByTheCheck = late.mapping != nil && service.repairs == 1
+        Queue.main.advance()
+        settle(service)
+        suite.expect(waitedForTheDevice && mappedByTheCheck && service.repairs == 1
+                     && service.isRunning && service.mappingFailure == nil,
+                     "a keyboard that connects beside a mapped one is mapped by the scheduled check, before its first press, "
+                     + "and the next check writes nothing")
+        Queue.main.advance()
+        settle(service)
+        suite.expect(Queue.main.delayed.isEmpty && service.reapplyWork == nil && service.repairs == 1,
+                     "the mapping check ends with its last delay instead of repeating")
+
+        let restarted = running()
+        restarted.scheduleMappingReapply(delays: [0.25, 1.0])
+        let replaced = restarted.reapplyWork
+        restarted.scheduleMappingReapply(delays: [0.25])
+        let readsBefore = restarted.hidutilReads
+        Queue.main.advance()
+        settle(restarted)
+        let readsForOneCheck = restarted.hidutilReads - readsBefore
+        Queue.main.advance()
+        settle(restarted)
+        suite.expect(replaced?.isCancelled == true && readsForOneCheck > 0
+                     && restarted.hidutilReads - readsBefore == readsForOneCheck && Queue.main.delayed.isEmpty,
+                     "a second keyboard event replaces the pending checks instead of adding to them")
+
+        let stopping = running()
+        stopping.keyboards.append(Keyboard(mapped: false))
+        stopping.scheduleMappingReapply(delays: [0.25])
+        let pending = stopping.reapplyWork
+        stopping.stop()
+        Queue.main.advance()
+        settle(stopping)
+        suite.expect(pending?.isCancelled == true && stopping.reapplyWork == nil && stopping.repairs == 0,
+                     "turning the key off cancels a pending mapping check")
+
+        // Waking or unlocking: the taps come back first, then the mapping is
+        // checked at once and again while late keyboards settle.
+        let woken = running()
+        let unmapped = Keyboard(mapped: false)
+        woken.keyboards = [unmapped]
+        Tap.enable(tap: port, enable: false)
+        Tap.enable(tap: mousePort, enable: false)
+        woken.handleSystemWakeOrUnlock()
+        let tapsAreBack = Tap.isEnabled(tap: port) && Tap.isEnabled(tap: mousePort)
+        settle(woken)
+        suite.expect(tapsAreBack, "waking or unlocking switches disabled taps back on")
+        suite.expect(unmapped.mapping != nil && woken.repairs == 1 && Queue.main.delayed.count == 1,
+                     "waking or unlocking restores a lost mapping without a key press and keeps checking while keyboards settle")
+
+        let stopped = running()
+        stopped.tap = nil
+        Tap.enable(tap: mousePort, enable: false)
+        stopped.handleSystemWakeOrUnlock()
+        settle(stopped)
+        suite.expect(!Tap.isEnabled(tap: mousePort) && stopped.reapplyWork == nil && stopped.hidutilReads == 0
+                     && Queue.main.delayed.isEmpty,
+                     "waking with the key off touches neither the taps nor the mapping")
+        Queue.main.delayed = []
     }
 
     private static func checkKeyboardWait(_ suite: TestSuite) {
