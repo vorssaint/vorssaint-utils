@@ -525,6 +525,9 @@ def main():
           + declaration(brightness, "    private func writeDDCLuminance(").replace("private ", "", 1)
           + declaration(brightness, "    private func writeExtendedBrightness(").replace("private ", "", 1)
           + declaration(brightness, "    private static func writeSystemBrightness(").replace("private ", "", 1)
+          + "}\n"
+          + "final class RememberedLevelService: RememberedLevelFixture {\n"
+          + declaration(brightness, "    private func rememberedLevel(").replace("private ", "", 1)
           + "}\n}\n")
     write("DisplaySpeakerService.swift", "import CoreAudio\nimport CoreGraphics\nimport Darwin\nimport Foundation\n"
           + "extension DisplaySpeakerVolumeTests {\n"

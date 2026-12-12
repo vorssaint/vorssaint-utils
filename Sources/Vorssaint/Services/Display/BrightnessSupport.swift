@@ -58,6 +58,56 @@ enum BrightnessSupport {
         pending ?? probed
     }
 
+    struct RememberedBrightness: Equatable {
+        var value: Double
+        var fingerprint: String
+    }
+
+    /// True when CoreGraphics identified the physical monitor (`vendor:model:serial`),
+    /// matching `BrightnessService.restorationDisplayFingerprint`.
+    static func isIdentifiableDisplayFingerprint(_ fingerprint: String) -> Bool {
+        !fingerprint.isEmpty
+            && fingerprint != "0:0:0"
+            && !fingerprint.contains(String(UInt32.max))
+            && !fingerprint.hasPrefix("\(0x756E6B6E):")
+    }
+
+    /// Looks up a monitor's last applied brightness by display ID first, then
+    /// falls back to its physical fingerprint when CoreGraphics reassigns or
+    /// swaps display IDs across sleep or dock replug. Duplicate or unidentifiable
+    /// fingerprints never transfer across display IDs.
+    static func rememberedBrightness(for id: UInt32,
+                                     fingerprint: String,
+                                     stored: [UInt32: RememberedBrightness],
+                                     onlineFingerprints: [UInt32: String] = [:]) -> Double? {
+        if let remembered = stored[id], remembered.fingerprint == fingerprint {
+            return remembered.value
+        }
+        guard isIdentifiableDisplayFingerprint(fingerprint),
+              onlineFingerprints.values.filter({ $0 == fingerprint }).count <= 1 else {
+            return nil
+        }
+        let matches = stored.values.filter { $0.fingerprint == fingerprint }
+        return matches.count == 1 ? matches[0].value : nil
+    }
+
+    /// Stores the brightness applied to a display and prunes any stale entry
+    /// from an earlier display ID when that physical monitor is uniquely
+    /// identifiable.
+    static func recordRememberedBrightness(_ value: Double,
+                                           for id: UInt32,
+                                           fingerprint: String,
+                                           into stored: inout [UInt32: RememberedBrightness],
+                                           onlineFingerprints: [UInt32: String] = [:]) {
+        if isIdentifiableDisplayFingerprint(fingerprint),
+           onlineFingerprints.values.filter({ $0 == fingerprint }).count <= 1 {
+            for (existingID, remembered) in stored where existingID != id && remembered.fingerprint == fingerprint {
+                stored.removeValue(forKey: existingID)
+            }
+        }
+        stored[id] = RememberedBrightness(value: value, fingerprint: fingerprint)
+    }
+
     /// VCP code for luminance in the DDC/CI standard.
     static let luminanceCode: UInt8 = 0x10
     /// 7-bit I2C address DDC displays listen on.

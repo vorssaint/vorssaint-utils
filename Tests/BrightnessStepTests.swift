@@ -100,6 +100,16 @@ enum BrightnessStepTests {
         func rememberWriteOnlyDDCPath(_ path: String?) {}
     }
 
+    class RememberedLevelFixture {
+        typealias RememberedLevel = BrightnessSupport.RememberedBrightness
+        static var fingerprints: [UInt32: String] = [:]
+        static func displayFingerprint(_ id: UInt32) -> String {
+            fingerprints[id] ?? "0:0:0"
+        }
+        var knownDisplayFingerprints: [UInt32: String] = [:]
+        var lastApplied: [UInt32: RememberedLevel] = [:]
+    }
+
     static func run(_ suite: TestSuite) {
         UserDefaults.standard = UserDefaults.Store()
         let service = Service()
@@ -185,6 +195,7 @@ enum BrightnessStepTests {
                      "a physical monitor adjustment cannot suppress a step back to the app's previous value")
 
         dimmingRouteChanges(suite)
+        rememberedBrightnessAcrossReplug(suite)
 
         // A key step on a system display eases by the change from the level
         // the system reports. Everything else writes the level itself, once,
@@ -362,5 +373,72 @@ enum BrightnessStepTests {
         suite.expect(unkeyed.committed == [0.5 - delta] && unkeyed.refreshes == 0,
                      "an unavailable dimming choice leaves a legitimate unkeyed DDC step intact")
         UserDefaults.standard = UserDefaults.Store()
+    }
+
+    private static func rememberedBrightnessAcrossReplug(_ suite: TestSuite) {
+        typealias Level = RememberedLevelFixture.RememberedLevel
+
+        let replugged = RememberedLevelService()
+        RememberedLevelFixture.fingerprints = [5: "1001:2002:3003"]
+        replugged.knownDisplayFingerprints = RememberedLevelFixture.fingerprints
+        replugged.lastApplied[2] = Level(value: 1.0, fingerprint: "1001:2002:3003")
+        suite.expect(replugged.rememberedLevel(for: 5) == 1.0,
+                     "a uniquely identifiable external monitor keeps its remembered brightness when its display ID changes on replug")
+
+        let swapped = RememberedLevelService()
+        RememberedLevelFixture.fingerprints = [
+            2: "4004:5005:6006",
+            3: "1001:2002:3003",
+        ]
+        swapped.knownDisplayFingerprints = RememberedLevelFixture.fingerprints
+        swapped.lastApplied[2] = Level(value: 1.0, fingerprint: "1001:2002:3003")
+        swapped.lastApplied[3] = Level(value: 0.8, fingerprint: "4004:5005:6006")
+        suite.expect(swapped.rememberedLevel(for: 2) == 0.8 && swapped.rememberedLevel(for: 3) == 1.0,
+                     "two external monitors that swap display IDs on replug each keep their own brightness")
+
+        let identical = RememberedLevelService()
+        RememberedLevelFixture.fingerprints = [
+            2: "1001:2002:0",
+            3: "1001:2002:0",
+            4: "1001:2002:0",
+        ]
+        identical.knownDisplayFingerprints = RememberedLevelFixture.fingerprints
+        identical.lastApplied[2] = Level(value: 0.9, fingerprint: "1001:2002:0")
+        identical.lastApplied[3] = Level(value: 0.4, fingerprint: "1001:2002:0")
+        suite.expect(identical.rememberedLevel(for: 2) == 0.9
+                     && identical.rememberedLevel(for: 3) == 0.4
+                     && identical.rememberedLevel(for: 4) == nil,
+                     "identical monitors sharing a fingerprint only match their exact display ID")
+
+        let unidentifiable = RememberedLevelService()
+        for (index, badFingerprint) in ["0:0:0", "\(UInt32.max):2002:3003", "\(0x756E6B6E):2002:3003"].enumerated() {
+            let oldID = UInt32(10 + index * 2)
+            let newID = oldID + 1
+            RememberedLevelFixture.fingerprints = [oldID: badFingerprint, newID: badFingerprint]
+            unidentifiable.knownDisplayFingerprints = RememberedLevelFixture.fingerprints
+            unidentifiable.lastApplied[oldID] = Level(value: 0.75, fingerprint: badFingerprint)
+            suite.expect(unidentifiable.rememberedLevel(for: oldID) == 0.75
+                         && unidentifiable.rememberedLevel(for: newID) == nil,
+                         "unidentifiable fingerprint \(badFingerprint) never transfers brightness across display IDs")
+        }
+
+        var stored: [UInt32: Level] = [2: Level(value: 1.0, fingerprint: "1001:2002:3003")]
+        BrightnessSupport.recordRememberedBrightness(
+            0.7, for: 5, fingerprint: "1001:2002:3003",
+            into: &stored, onlineFingerprints: [5: "1001:2002:3003"])
+        suite.expect(stored[2] == nil && stored[5]?.value == 0.7,
+                     "recording brightness after a display ID change prunes the stale ID entry")
+
+        var sharedStored: [UInt32: Level] = [
+            2: Level(value: 0.9, fingerprint: "1001:2002:0"),
+            3: Level(value: 0.4, fingerprint: "1001:2002:0"),
+        ]
+        BrightnessSupport.recordRememberedBrightness(
+            0.6, for: 2, fingerprint: "1001:2002:0",
+            into: &sharedStored, onlineFingerprints: [2: "1001:2002:0", 3: "1001:2002:0"])
+        suite.expect(sharedStored[2]?.value == 0.6 && sharedStored[3]?.value == 0.4,
+                     "recording brightness for one of two identical monitors keeps the other monitor's entry")
+
+        RememberedLevelFixture.fingerprints = [:]
     }
 }

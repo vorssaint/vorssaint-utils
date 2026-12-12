@@ -296,10 +296,7 @@ final class BrightnessService: ObservableObject {
     /// which physical monitor it belonged to: display numbers are handed out
     /// again after a reconnection, and a level saved for one monitor must
     /// never dim whatever inherits its number.
-    private struct RememberedLevel {
-        var value: Double
-        var fingerprint: String
-    }
+    private typealias RememberedLevel = BrightnessSupport.RememberedBrightness
     private var lastApplied: [CGDirectDisplayID: RememberedLevel] = [:]
     /// When each display's remembered level was last known to match the
     /// monitor, so a step can tell a value it just wrote from one that has
@@ -352,12 +349,16 @@ final class BrightnessService: ObservableObject {
         return fingerprint
     }
 
-    /// A remembered level, only if it was saved for the monitor currently
-    /// behind this display number. Callers hold the state lock.
-    private func rememberedLevel(for id: CGDirectDisplayID) -> Double? {
-        guard let remembered = lastApplied[id],
-              remembered.fingerprint == Self.displayFingerprint(id) else { return nil }
-        return remembered.value
+    /// A remembered level for this display ID, or for the uniquely identifiable
+    /// physical monitor if CoreGraphics reassigned its display ID after sleep or
+    /// replug. Callers hold the state lock.
+    private func rememberedLevel(for id: CGDirectDisplayID,
+                                 onlineFingerprints: [CGDirectDisplayID: String]? = nil) -> Double? {
+        BrightnessSupport.rememberedBrightness(
+            for: id,
+            fingerprint: Self.displayFingerprint(id),
+            stored: lastApplied,
+            onlineFingerprints: onlineFingerprints ?? knownDisplayFingerprints)
     }
     private var knownTopology = Set<CGDirectDisplayID>()
     private var knownActiveTopology = Set<CGDirectDisplayID>()
@@ -836,8 +837,11 @@ final class BrightnessService: ObservableObject {
         pendingLevels[id] = PendingWrite(value: clamped,
                                          showOSD: showOSD && !shownInNotch,
                                          sequence: writeSequence, smooth: smooth)
-        lastApplied[id] = RememberedLevel(value: clamped,
-                                          fingerprint: Self.displayFingerprint(id))
+        BrightnessSupport.recordRememberedBrightness(
+            clamped, for: id,
+            fingerprint: Self.displayFingerprint(id),
+            into: &lastApplied,
+            onlineFingerprints: knownDisplayFingerprints)
         levelKnownAt[id] = Date()
         let schedule = !drainScheduled
         if schedule { drainScheduled = true }
@@ -2311,7 +2315,7 @@ final class BrightnessService: ObservableObject {
 
             if !isActive {
                 stateLock.lock()
-                let level = rememberedLevel(for: id) ?? 1.0
+                let level = rememberedLevel(for: id, onlineFingerprints: fingerprints) ?? 1.0
                 stateLock.unlock()
                 built.append(BrightnessDisplay(id: id, name: name, isBuiltIn: isBuiltIn,
                                                method: nil, isActive: false,
@@ -2334,7 +2338,7 @@ final class BrightnessService: ObservableObject {
                 // third of its range, and a later key press would step up
                 // from that nothing (issue #370).
                 stateLock.lock()
-                let remembered = rememberedLevel(for: id)
+                let remembered = rememberedLevel(for: id, onlineFingerprints: fingerprints)
                 stateLock.unlock()
                 let trusted = asleep ? (remembered ?? Double(level)) : Double(level)
                 built.append(BrightnessDisplay(id: id, name: name, isBuiltIn: isBuiltIn,
@@ -2504,7 +2508,7 @@ final class BrightnessService: ObservableObject {
                     let extendsDimming = wantsExtendedDimming
                         && gammaBaselines[id]?.fingerprint == Self.displayFingerprint(id)
                     stateLock.lock()
-                    let remembered = rememberedLevel(for: id)
+                    let remembered = rememberedLevel(for: id, onlineFingerprints: fingerprints)
                     stateLock.unlock()
                     var level = extendsDimming
                         ? BrightnessSupport.extendedDimmingLevel(
@@ -2551,7 +2555,7 @@ final class BrightnessService: ObservableObject {
                     // Reads fail on some monitors whose writes still work:
                     // keep the slider, seeded from this session's last value.
                     stateLock.lock()
-                    let remembered = rememberedLevel(for: id) ?? 0.5
+                    let remembered = rememberedLevel(for: id, onlineFingerprints: fingerprints) ?? 0.5
                     let seed = routes[id]?.extendedDimming == true
                         ? BrightnessSupport.extendedDimmingComponents(for: remembered).hardware
                         : remembered
@@ -2599,7 +2603,7 @@ final class BrightnessService: ObservableObject {
         for index in softwareIndices.sorted() {
             let id = built[index].id
             stateLock.lock()
-            let remembered = rememberedLevel(for: id)
+            let remembered = rememberedLevel(for: id, onlineFingerprints: fingerprints)
             let previousExtended = routes[id]?.extendedDimming == true
             let softwareLevel = previousExtended
                 ? remembered.map { BrightnessSupport.extendedDimmingComponents(for: $0).picture }
@@ -2720,9 +2724,11 @@ final class BrightnessService: ObservableObject {
                                      fingerprints: fingerprints)
             rebuildingTopology = nil
             for display in resolved where display.method != nil {
-                lastApplied[display.id] = RememberedLevel(
-                    value: display.brightness,
-                    fingerprint: Self.displayFingerprint(display.id))
+                BrightnessSupport.recordRememberedBrightness(
+                    display.brightness, for: display.id,
+                    fingerprint: Self.displayFingerprint(display.id),
+                    into: &lastApplied,
+                    onlineFingerprints: fingerprints)
             }
         }
         stateLock.unlock()
