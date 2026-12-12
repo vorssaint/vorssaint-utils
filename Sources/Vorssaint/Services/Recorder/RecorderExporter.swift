@@ -222,7 +222,8 @@ final class RecorderExporter {
                 bitRateScale: $0)
         }
         if sharingBitRateScale != nil, sharingPlan == nil { return .tooLargeForSharing }
-        let outputFrameRate = sharingPlan?.frameRate ?? frameRate
+        let outputFrameRate = sharingPlan?.frameRate
+            ?? RecorderSupport.exportFrameRate(captured: frameRate, quality: document.resolvedQuality)
         let outputScale: CGFloat
         if let sharingPlan {
             outputScale = min(1, min(sharingPlan.size.width / max(1, fullCanvas.width),
@@ -302,6 +303,7 @@ final class RecorderExporter {
         } else {
             resolved = Self.resolvedVideoSettings(size: outputSize,
                                                   frameRate: outputFrameRate,
+                                                  capturedFrameRate: frameRate,
                                                   quality: document.resolvedQuality) {
                 writer.canApply(outputSettings: $0, forMediaType: .video)
             }
@@ -427,20 +429,60 @@ final class RecorderExporter {
         }
     }
 
-    /// The encoder settings a saved video is written with: the first of the
-    /// three below that the writer takes and, for HEVC, that the machine's
-    /// encoder really encodes a frame with.
+    /// How the encoder is asked to spend its time on a saved video.
     ///
     /// An export waits on the encoder and on little else. Left to itself, the
     /// hardware HEVC encoder gives a file the same care frame after frame and
     /// tops out near 4K at 60 frames a second, which a Retina recording almost
     /// fills on its own: a minute of one took 45 s to save on an M4, and a
     /// minute with a background took 63 s. Asked to put speed first it does
-    /// the same work in a little over half the time, and frames it may reorder
-    /// buy back part of what that costs the picture. The bit rate asked for
-    /// is the same, and the file usually comes out a little smaller.
+    /// the same work in a little over half the time.
+    enum EncoderEffort: CaseIterable {
+        /// Speed first. What every preset but High asks for.
+        case quick
+        /// The encoder's full care for every frame. What High asks for: it
+        /// takes as long as an export always did and gives the best picture
+        /// the bit rate allows.
+        case thorough
+        /// Full care and frames kept in order, which is what every export
+        /// asked for at first and what the other two fall back to.
+        case plain
+
+        var prioritizesSpeed: Bool { self == .quick }
+
+        /// Frames the encoder may reorder cost it no time and are worth 1.5
+        /// to 2.7 dB at the same bit rate, measured on a page of code that
+        /// scrolls in every frame. With speed first they buy back part of
+        /// what speed costs the picture, which then runs from a few tenths
+        /// of a dB to about 3 dB below the plain settings and shows in none
+        /// of the small text.
+        var reordersFrames: Bool { self != .plain }
+
+        /// The same requests as the encoder names them, so the probe tries
+        /// what the writer will.
+        var encoderProperties: [CFString: Any] {
+            var properties: [CFString: Any] = [:]
+            if prioritizesSpeed {
+                properties[kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality] = true
+            }
+            if reordersFrames {
+                properties[kVTCompressionPropertyKey_AllowFrameReordering] = true
+            }
+            return properties
+        }
+
+        static func preferred(for quality: RecorderSupport.Quality) -> EncoderEffort {
+            quality.prioritizesEncodingSpeed ? .quick : .thorough
+        }
+    }
+
+    /// The encoder settings a saved video is written with: what its preset
+    /// asks for, then the plain settings, then H.264. For HEVC a step counts
+    /// only if the writer takes it and the machine's encoder really encodes
+    /// a frame that way.
     static func resolvedVideoSettings(size: CGSize,
                                       frameRate: Int,
+                                      capturedFrameRate: Int? = nil,
                                       quality: RecorderSupport.Quality,
                                       hevcEncodes: (Int, Int, [CFString: Any]) -> Bool = {
                                           RecorderWriter.hevcEncodes(width: $0, height: $1, properties: $2)
@@ -448,44 +490,36 @@ final class RecorderExporter {
                                       canApply: ([String: Any]) -> Bool) -> [String: Any] {
         let width = Int(size.width)
         let height = Int(size.height)
-        let fast = videoSettings(size: size, frameRate: frameRate, quality: quality,
-                                 codec: .hevc, prioritizesSpeed: true)
-        if canApply(fast), hevcEncodes(width, height, fastEncoderProperties) { return fast }
-        let careful = videoSettings(size: size, frameRate: frameRate, quality: quality,
-                                    codec: .hevc, prioritizesSpeed: false)
-        if canApply(careful), hevcEncodes(width, height, [:]) { return careful }
+        let bitScale = RecorderSupport.exportBitScale(captured: capturedFrameRate ?? frameRate,
+                                                      saved: frameRate)
+        for effort in [EncoderEffort.preferred(for: quality), .plain] {
+            let settings = videoSettings(size: size, frameRate: frameRate, quality: quality,
+                                         codec: .hevc, effort: effort, bitScale: bitScale)
+            if canApply(settings), hevcEncodes(width, height, effort.encoderProperties) { return settings }
+        }
         return videoSettings(size: size, frameRate: frameRate, quality: quality,
-                             codec: .h264, prioritizesSpeed: false)
+                             codec: .h264, effort: .plain, bitScale: bitScale)
     }
-
-    /// What the fast settings ask of the encoder, as the encoder names them,
-    /// so the probe tries the same thing the writer will.
-    static let fastEncoderProperties: [CFString: Any] = [
-        kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality: true,
-        kVTCompressionPropertyKey_AllowFrameReordering: true,
-    ]
 
     static func videoSettings(size: CGSize,
                               frameRate: Int,
                               quality: RecorderSupport.Quality,
                               codec: AVVideoCodecType,
-                              prioritizesSpeed: Bool) -> [String: Any] {
+                              effort: EncoderEffort,
+                              bitScale: Double = 1) -> [String: Any] {
         let width = Int(size.width)
         let height = Int(size.height)
         var compression: [String: Any] = [
             AVVideoAverageBitRateKey: RecorderSupport.averageBitRate(width: width,
                                                                      height: height,
                                                                      fps: frameRate,
-                                                                     quality: quality),
+                                                                     quality: quality,
+                                                                     scale: bitScale),
             AVVideoExpectedSourceFrameRateKey: frameRate,
             AVVideoMaxKeyFrameIntervalDurationKey: quality.keyframeSeconds,
-            // Speed and reordering go together: reordering buys back part of
-            // what speed costs the picture at this bit rate. With both, the
-            // measured loss runs from a few tenths of a dB to about 3 dB,
-            // depending on the content, and none of it shows in small text.
-            AVVideoAllowFrameReorderingKey: prioritizesSpeed,
+            AVVideoAllowFrameReorderingKey: effort.reordersFrames,
         ]
-        if prioritizesSpeed {
+        if effort.prioritizesSpeed {
             compression[kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality as String] = true
         }
         if codec == .h264 {
