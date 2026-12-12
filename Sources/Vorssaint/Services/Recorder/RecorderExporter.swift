@@ -235,10 +235,18 @@ final class RecorderExporter {
         // The export preset is folded into the canvas the composer draws, so
         // the background is rendered at the size it ships at instead of being
         // resampled afterwards.
+        //
+        // The pointer, the zoom and the fades are solved at the rate the
+        // recording was captured at, as the preview and the GIF solve them,
+        // and not at the rate the file is written at. A file written at fewer
+        // frames then draws what the preview showed at the moments it keeps.
+        // Slowed down as well, every frame it writes is a different frame of
+        // the recording, and the pointer has to move in each of them rather
+        // than in every other one.
         let plan = RecorderComposer.makePlan(document: document,
                                              track: track,
                                              sourceSize: sourceSize,
-                                             frameRate: outputFrameRate,
+                                             frameRate: frameRate,
                                              duration: duration,
                                              outputScale: outputScale)
         let composer = plan.map { RecorderComposer(plan: $0) }

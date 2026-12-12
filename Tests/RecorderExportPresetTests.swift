@@ -19,6 +19,7 @@ enum RecorderExportPresetTests {
         Task.detached {
             do {
                 try await exports(suite)
+                try await slowed(suite)
             } catch {
                 suite.expect(false, "preset export fixture failed \(error)")
             }
@@ -303,5 +304,92 @@ enum RecorderExportPresetTests {
                                  + "\(shown.count) frames, first misplaced \(String(describing: misplaced))")
             }
         }
+    }
+
+    // MARK: - What is drawn on the frames
+
+    /// The column the drawn pointer is centred on in each frame a player
+    /// shows, over a picture that is `grey` everywhere but in the fixture's
+    /// bar, which stays out of the rows read here. Minus one where no
+    /// pointer is found.
+    private static func pointerColumns(_ url: URL, grey: Int) async throws -> [Double] {
+        let asset = AVURLAsset(url: url)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+            throw RecorderExportEncoderTests.FixtureFailure.readFailed
+        }
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+        ])
+        reader.add(output)
+        guard reader.startReading() else { throw RecorderExportEncoderTests.FixtureFailure.readFailed }
+        var columns: [Double] = []
+        while let sample = output.copyNextSampleBuffer() {
+            guard let pixel = CMSampleBufferGetImageBuffer(sample) else { continue }
+            CVPixelBufferLockBaseAddress(pixel, .readOnly)
+            let base = CVPixelBufferGetBaseAddress(pixel)!.assumingMemoryBound(to: UInt8.self)
+            let stride = CVPixelBufferGetBytesPerRow(pixel)
+            let rows = CVPixelBufferGetHeight(pixel), width = CVPixelBufferGetWidth(pixel)
+            var sum = 0, count = 0
+            for y in 60..<(rows - 60) {
+                for x in 0..<width where abs(Int(base[y * stride + x * 4 + 1]) - grey) > 60 {
+                    sum += x
+                    count += 1
+                }
+            }
+            CVPixelBufferUnlockBaseAddress(pixel, .readOnly)
+            columns.append(count < 20 ? -1 : Double(sum) / Double(count))
+        }
+        guard reader.status == .completed else { throw RecorderExportEncoderTests.FixtureFailure.readFailed }
+        return columns
+    }
+
+    /// At half speed Fast writes every frame of a 60 frames a second
+    /// recording once, so each frame it writes is a different moment and the
+    /// pointer drawn on it has to be where it was at that moment. Solved at
+    /// the 30 frames a second of the file, the pointer stood still on every
+    /// other frame while the picture under it moved on.
+    private static func slowed(_ suite: TestSuite) async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("recorder-preset-pointer-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let take = RecorderTakeStore.Take(id: UUID(), folder: folder)
+        // The same two seconds at 60 frames a second, one grey throughout,
+        // under a pointer that crosses the picture at one steady speed.
+        let grey = 128
+        try await RecorderExportEncoderTests.writeMaster(to: take.videoURL, grey: { _ in grey })
+        let seconds = 2.0, from = 0.1, to = 0.9, width = 640.0
+        let samples = (0...240).map { index -> RecorderMotion.Sample in
+            let time = Double(index) / 120
+            return RecorderMotion.Sample(time: time,
+                                         point: CGPoint(x: from + (to - from) * time / seconds, y: 0.6))
+        }
+        try RecorderPointerTrack(samples: samples, displayScale: 1).encoded().write(to: take.pointerURL)
+
+        var document = RecorderEditDocument()
+        document.zoomEnabled = false
+        document.showsClickRing = false
+        document.pointerSmoothing = RecorderMotion.Smoothing.off.rawValue
+        document.exportSpeed = 0.5
+        document.quality = Quality.fast.rawValue
+        let output = folder.appendingPathComponent("slowed-fast.mp4")
+        let failure = await RecorderExporter().export(take: take, document: document, output: .video,
+                                                      to: output, progress: { _ in })
+        suite.expect(failure == nil, "a Fast export at half speed is written: \(String(describing: failure))")
+        guard failure == nil else { return }
+
+        // Four seconds at 30 frames a second, each a sixtieth of the
+        // recording after the one before it.
+        let columns = try await pointerColumns(output, grey: grey)
+        let written = Int(seconds / document.exportSpeed) * RecorderSupport.fastFrameRate
+        let step = (to - from) * width / Double(written)
+        // The first and last frames are left out: the pointer is held at the
+        // ends of its path there.
+        let steps = zip(columns, columns.dropFirst()).map { $1 - $0 }.dropFirst(4).dropLast(4)
+        let uneven = steps.filter { abs($0 - step) > step / 2 }.count
+        suite.expect(columns.count == written && !columns.contains(-1) && uneven == 0,
+                     "Fast at half speed moves the pointer in every frame it writes: "
+                         + "\(columns.count) frames, \(uneven) of \(steps.count) steps off \(step) px")
     }
 }

@@ -149,7 +149,10 @@ enum RecorderExportEncoderTests {
     /// across it so the encoder has motion to predict.
     static func level(_ index: Int) -> Int { 20 + (index % levels) * 19 }
 
-    static func writeMaster(to url: URL) async throws {
+    /// `grey` picks the grey of each frame, for a check that needs the
+    /// picture to hold still under what is drawn on it.
+    static func writeMaster(to url: URL,
+                            grey level: (Int) -> Int = RecorderExportEncoderTests.level) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,

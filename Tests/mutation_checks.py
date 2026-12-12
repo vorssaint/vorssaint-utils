@@ -510,6 +510,15 @@ MUTATIONS = [
      "        saved < captured ? 1.5 : 1\n",
      "        1\n",
      "Fast gives each frame it keeps half as many bits again"),
+    ("the pointer is solved at the rate the file is written at", "recorder",
+     "Sources/Vorssaint/Services/Recorder/RecorderExporter.swift",
+     "                                             frameRate: frameRate,\n"
+     "                                             duration: duration,\n"
+     "                                             outputScale: outputScale)\n",
+     "                                             frameRate: outputFrameRate,\n"
+     "                                             duration: duration,\n"
+     "                                             outputScale: outputScale)\n",
+     "Fast at half speed moves the pointer in every frame it writes"),
     ("a menu names a preset without what it trades", "recorder",
      "Sources/Vorssaint/Core/RecorderStrings.swift",
      "        \"\\(qualityTitle(quality)) (\\(qualityHint(quality)))\"\n",
