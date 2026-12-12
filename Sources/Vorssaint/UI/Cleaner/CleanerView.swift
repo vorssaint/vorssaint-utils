@@ -888,7 +888,8 @@ struct CleanerView: View {
             }
         } label: {
             HStack(spacing: 10) {
-                Toggle("", isOn: groupBinding(group)).labelsHidden().toggleStyle(.checkbox)
+                Toggle("", sources: groupMarks(group), isOn: \.self)
+                    .labelsHidden().toggleStyle(.checkbox)
                 Image(systemName: group.icon)
                     .font(.system(size: 14))
                     .foregroundStyle(.secondary)
@@ -1017,6 +1018,24 @@ struct CleanerView: View {
                 cleaner.setInclude(include, forItems: Set(items(for: group).map(\.id)))
             }
         )
+    }
+
+    /// The group's checkbox with three states: checked with every find
+    /// selected, empty with none, mixed with part of them. A group can hold
+    /// selected finds past the rows it draws, and an empty box would hide
+    /// them. The system toggle draws two sources that disagree as mixed:
+    /// the first is the whole group, the second only tells part from none.
+    /// A click on the mixed mark selects the whole group.
+    private func groupMarks(_ group: DisplayGroup) -> [Binding<Bool>] {
+        let whole = groupBinding(group)
+        let hasSelection = { items(for: group).contains(where: \.include) }
+        return [
+            Binding(get: { whole.wrappedValue },
+                    set: { include in
+                        whole.wrappedValue = include || (hasSelection() && !whole.wrappedValue)
+                    }),
+            Binding(get: hasSelection, set: { _ in }),
+        ]
     }
 
     private func prettyPath(_ url: URL) -> String {
