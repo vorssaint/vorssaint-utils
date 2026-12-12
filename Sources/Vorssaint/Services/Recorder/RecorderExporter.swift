@@ -4,6 +4,7 @@
 import AVFoundation
 import CoreGraphics
 import CoreImage
+import VideoToolbox
 
 /// Writes the finished file: reads the master, applies the edit and encodes.
 ///
@@ -300,17 +301,11 @@ final class RecorderExporter {
                                                  frameRate: outputFrameRate,
                                                  bitRate: sharingPlan.videoBitRate)
         } else {
-            let preferred = Self.videoSettings(size: outputSize,
-                                               frameRate: outputFrameRate,
-                                               quality: document.resolvedQuality,
-                                               codec: .hevc)
-            resolved = writer.canApply(outputSettings: preferred, forMediaType: .video)
-                && RecorderWriter.hevcEncodes(width: Int(outputSize.width), height: Int(outputSize.height))
-                ? preferred
-                : Self.videoSettings(size: outputSize,
-                                     frameRate: outputFrameRate,
-                                     quality: document.resolvedQuality,
-                                     codec: .h264)
+            resolved = Self.resolvedVideoSettings(size: outputSize,
+                                                  frameRate: outputFrameRate,
+                                                  quality: document.resolvedQuality) {
+                writer.canApply(outputSettings: $0, forMediaType: .video)
+            }
         }
         guard writer.canApply(outputSettings: resolved, forMediaType: .video) else {
             return .writeFailed
@@ -433,10 +428,49 @@ final class RecorderExporter {
         }
     }
 
-    private static func videoSettings(size: CGSize,
+    /// The encoder settings a saved video is written with: the first of the
+    /// three below that the writer takes and, for HEVC, that the machine's
+    /// encoder really encodes a frame with.
+    ///
+    /// An export waits on the encoder and on little else. Left to itself, the
+    /// hardware HEVC encoder gives a file the same care frame after frame and
+    /// tops out near 4K at 60 frames a second, which a Retina recording almost
+    /// fills on its own: a minute of one took 45 s to save on an M4, and a
+    /// minute with a background took 63 s. Asked to put speed first it does
+    /// the same work in a little over half the time, and frames it may reorder
+    /// buy back most of what that costs the picture, at the same bit rate and
+    /// the same file size.
+    static func resolvedVideoSettings(size: CGSize,
                                       frameRate: Int,
                                       quality: RecorderSupport.Quality,
-                                      codec: AVVideoCodecType) -> [String: Any] {
+                                      hevcEncodes: (Int, Int, [CFString: Any]) -> Bool = {
+                                          RecorderWriter.hevcEncodes(width: $0, height: $1, properties: $2)
+                                      },
+                                      canApply: ([String: Any]) -> Bool) -> [String: Any] {
+        let width = Int(size.width)
+        let height = Int(size.height)
+        let fast = videoSettings(size: size, frameRate: frameRate, quality: quality,
+                                 codec: .hevc, prioritizesSpeed: true)
+        if canApply(fast), hevcEncodes(width, height, fastEncoderProperties) { return fast }
+        let careful = videoSettings(size: size, frameRate: frameRate, quality: quality,
+                                    codec: .hevc, prioritizesSpeed: false)
+        if canApply(careful), hevcEncodes(width, height, [:]) { return careful }
+        return videoSettings(size: size, frameRate: frameRate, quality: quality,
+                             codec: .h264, prioritizesSpeed: false)
+    }
+
+    /// What the fast settings ask of the encoder, as the encoder names them,
+    /// so the probe tries the same thing the writer will.
+    static let fastEncoderProperties: [CFString: Any] = [
+        kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality: true,
+        kVTCompressionPropertyKey_AllowFrameReordering: true,
+    ]
+
+    static func videoSettings(size: CGSize,
+                              frameRate: Int,
+                              quality: RecorderSupport.Quality,
+                              codec: AVVideoCodecType,
+                              prioritizesSpeed: Bool) -> [String: Any] {
         let width = Int(size.width)
         let height = Int(size.height)
         var compression: [String: Any] = [
@@ -446,8 +480,14 @@ final class RecorderExporter {
                                                                      quality: quality),
             AVVideoExpectedSourceFrameRateKey: frameRate,
             AVVideoMaxKeyFrameIntervalDurationKey: quality.keyframeSeconds,
-            AVVideoAllowFrameReorderingKey: false,
+            // Speed and reordering go together: alone, speed costs about
+            // 1.5 dB of the picture at this bit rate, and with reordering a
+            // few tenths.
+            AVVideoAllowFrameReorderingKey: prioritizesSpeed,
         ]
+        if prioritizesSpeed {
+            compression[kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality as String] = true
+        }
         if codec == .h264 {
             compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
         }
