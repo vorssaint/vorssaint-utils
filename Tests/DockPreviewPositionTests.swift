@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
-import CoreGraphics
+import AppKit
 import Foundation
 
 /// Production hover and placement methods against a panel double. No native
@@ -32,7 +32,19 @@ enum DockPreviewPositionTests {
     final class Service {
         typealias DockHit = DockPreviewPositionTests.DockHit
         typealias Zone = DockPreviewPositionTests.Zone
+        let menuCenter = NotificationCenter()
+        var menuObservers: [NSObjectProtocol] = []
+        weak var trackingMenu: NSMenu?
+        var pointerEventGeneration = 0
+        var isRunning = true
+        var pinnedPanelWindows: [UUID: Panel] = [:]
         var panel: Panel? = Panel()
+        var eventWindow: Panel?
+        var mouseLocation = CGPoint.zero
+        func axPoint(fromAppKit point: CGPoint) -> CGPoint { point }
+        var pendingMove = false
+        func cancelPendingMove() { pendingMove = false }
+        func endSession() { panel?.isVisible = false }
         var isVisible: Bool { panel?.isVisible == true }
         var isPinned = false
         var isDraggingWindow = false
@@ -68,7 +80,67 @@ enum DockPreviewPositionTests {
         func startDockVisibilityTimerIfNeeded() { visibilityWatchRequests += 1 }
     }
 
+    private static func checkContextMenu(_ suite: TestSuite) {
+        let service = Service()
+        service.screenVisibleFrame = CGRect(x: 0, y: 80, width: 1440, height: 820)
+        let icon = CGRect(x: 680, y: 0, width: 80, height: 80)
+        let preferences = DockPreviewPreferences(orientation: .bottom, autohide: false,
+                                                 tileSize: 80, magnification: false, magnifiedTileSize: 80)
+        let hit = DockHit(app: App(processIdentifier: 20), iconFrame: icon, preferences: preferences)
+        service.showPanel(for: hit, itemCount: 1)
+        let frame = service.panel!.frame
+        let inside = CGPoint(x: frame.midX, y: frame.minY + 15)
+        let outside = CGPoint(x: frame.midX, y: frame.minY - 60)
+        let menu = NSMenu()
+        let other = NSMenu()
+        service.handleOnMain(type: .mouseMoved, axPoint: inside)
+        service.handleOnMain(type: .rightMouseDown, axPoint: inside)
+        service.eventWindow = Panel()
+        service.menuCenter.post(name: NSMenu.didBeginTrackingNotification, object: other)
+        service.handleOnMain(type: .mouseMoved, axPoint: outside)
+        suite.expect(service.pendingHide, "another window’s menu cannot keep a Dock preview alive")
+        service.menuCenter.post(name: NSMenu.didEndTrackingNotification, object: other)
+
+        service.eventWindow = service.panel
+        service.pendingHover = hit
+        service.menuCenter.post(name: NSMenu.didBeginTrackingNotification, object: menu)
+        suite.expect(!service.pendingHide && service.pendingHover == nil,
+                     "opening the card menu cancels pending dismissal and switching")
+        service.handleOnMain(type: .mouseMoved, axPoint: outside)
+        suite.expect(!service.pendingHide, "moving down the card menu cannot dismiss its preview")
+        service.revealedDockHit = DockHit(app: App(processIdentifier: 30), iconFrame: icon, preferences: preferences)
+        service.menuCenter.post(name: NSMenu.didEndTrackingNotification, object: other)
+        service.handleOnMain(type: .mouseMoved, axPoint: outside)
+        suite.expect(service.pendingHover == nil, "a Dock icon behind the menu cannot switch the preview")
+        service.handleOnMain(type: .leftMouseDown, axPoint: outside)
+        suite.expect(service.isVisible && service.panelCovers(axPoint: outside),
+                     "a menu click belongs to the preview even over the Dock")
+        service.pendingMove = true
+        let generation = service.pointerEventGeneration
+        service.mouseLocation = inside
+        service.menuCenter.post(name: NSMenu.didEndTrackingNotification, object: menu)
+        suite.expect(!service.pendingHide && !service.panelCovers(axPoint: outside),
+                     "closing over the panel keeps it open and releases Dock clicks")
+        suite.expect(!service.pendingMove && service.pointerEventGeneration != generation,
+                     "queued menu input cannot dismiss the preview after tracking ends")
+        service.handleOnMain(type: .mouseMoved, axPoint: outside)
+        suite.expect(service.pendingHover?.app.processIdentifier == 30, "switching resumes after menu dismissal")
+
+        service.menuCenter.post(name: NSMenu.didBeginTrackingNotification, object: menu)
+        service.revealedDockHit = nil
+        service.mouseLocation = outside
+        service.menuCenter.post(name: NSMenu.didEndTrackingNotification, object: menu)
+        suite.expect(service.pendingHide, "closing outside schedules dismissal without another mouse move")
+
+        service.menuCenter.post(name: NSMenu.didBeginTrackingNotification, object: menu)
+        service.stopMenuObservation()
+        service.menuCenter.post(name: NSMenu.didEndTrackingNotification, object: menu)
+        suite.expect(!service.pendingHide && !service.panelCovers(axPoint: outside),
+                     "ending a session during tracking releases clicks and ignores late menu dismissal")
+    }
+
     static func run(_ suite: TestSuite) {
+        checkContextMenu(suite)
         let screen = CGRect(x: -1440, y: 120, width: 1440, height: 900)
         let icons: [(DockPreviewOrientation, CGRect)] = [
             (.bottom, CGRect(x: -780, y: 120, width: 80, height: 80)),

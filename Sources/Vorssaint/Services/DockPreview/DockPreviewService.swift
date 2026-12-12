@@ -29,6 +29,8 @@ final class DockPreviewService: ObservableObject {
     /// Which edge the Dock is on, so the panel can run its cards along it.
     @Published private(set) var orientation: DockPreviewOrientation = .bottom
     private var isDraggingWindow = false
+    private var menuObservers: [NSObjectProtocol] = []
+    private weak var trackingMenu: NSMenu?
 
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -171,6 +173,8 @@ final class DockPreviewService: ObservableObject {
     /// their card clicks must stay theirs. Main-thread only, like all panel
     /// state here.
     func panelCovers(axPoint: CGPoint) -> Bool {
+        // AppKit owns the click while tracking, even above a Dock icon.
+        if trackingMenu != nil { return true }
         let point = appKitPoint(fromAX: axPoint)
         if isVisible, activePanelFrame?.contains(point) == true { return true }
         return pinnedPanelWindows.values.contains { $0.isVisible && $0.frame.contains(point) }
@@ -493,7 +497,7 @@ final class DockPreviewService: ObservableObject {
     }
 
     private func handleOnMain(type: CGEventType, axPoint: CGPoint) {
-        guard isRunning else { return }
+        guard isRunning, trackingMenu == nil else { return }
         switch type {
         case .mouseMoved:
             handleMouseMoved(axPoint)
@@ -797,6 +801,7 @@ final class DockPreviewService: ObservableObject {
     /// Clears all per-app panel state while leaving the panel window available
     /// so the same session can be re-pointed during a Dock switch.
     private func tearDownVisuals() {
+        stopMenuObservation()
         cancelPendingMinimizeConfirmations()
 
         windows = []
@@ -958,6 +963,38 @@ final class DockPreviewService: ObservableObject {
         panel.setFrame(frame, display: true, animate: false)
         panel.contentViewController?.view.layoutSubtreeIfNeeded()
         panel.orderFrontRegardless()
+        observePanelMenu()
+    }
+
+    // The card’s SwiftUI context menu extends beyond the panel. Keep the
+    // session intact until AppKit finishes tracking that specific menu.
+    private func observePanelMenu() {
+        let center = NotificationCenter.default
+        let begin = center.addObserver(forName: NSMenu.didBeginTrackingNotification,
+                                       object: nil, queue: .main) { [weak self] note in
+            guard let self, self.isVisible, NSApp.currentEvent?.window === self.panel,
+                  let menu = note.object as? NSMenu else { return }
+            self.trackingMenu = menu
+            self.cancelPendingHide()
+            self.cancelPendingHover()
+        }
+        let end = center.addObserver(forName: NSMenu.didEndTrackingNotification,
+                                     object: nil, queue: .main) { [weak self] note in
+            guard let self, let menu = note.object as? NSMenu, menu === self.trackingMenu else { return }
+            // Drop queued menu input (including the selection click), then
+            // recheck the pointer even if it stays still after dismissal.
+            self.pointerEventGeneration &+= 1
+            self.cancelPendingMove()
+            self.trackingMenu = nil
+            self.handleMouseMoved(self.axPoint(fromAppKit: NSEvent.mouseLocation))
+        }
+        menuObservers = [begin, end]
+    }
+
+    private func stopMenuObservation() {
+        for observer in menuObservers { NotificationCenter.default.removeObserver(observer) }
+        menuObservers.removeAll()
+        trackingMenu = nil
     }
 
     private func resizePanelForCurrentWindows() {
