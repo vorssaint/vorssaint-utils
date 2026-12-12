@@ -522,44 +522,102 @@ final class SuperKeyService: ObservableObject {
                                 source: SuperKeySource,
                                 ownedSource: SuperKeySource?,
                                 generation: UInt?) -> SuperKeyMappingResult {
-        let report = Shell.run(
-            hidutilPath,
-            ["property", "--matching", keyboardMatch,
-             "--get", SuperKeySupport.userMappingProperty]
-        )
-        guard report.status == 0 else { return .failed(.systemRefused) }
-        let existing: [SuperKeyMapping]
-        switch SuperKeySupport.readMappings(
-            report.output,
-            property: SuperKeySupport.userMappingProperty,
-            ownedSource: ownedSource
-        ) {
-        case .noKeyboard:
-            // No keyboard is present yet. Nothing was read, so nothing can be
-            // written or refused; the caller keeps the tap up and retries once
-            // a keyboard appears.
-            return .noKeyboard
-        case .foreignMapping:
-            return .failed(.foreignMapping)
-        case .unreadable:
-            return .failed(.systemRefused)
-        case .consistent(let mappings):
-            existing = mappings
+        let client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault)
+        defer { withExtendedLifetime(client) {} }
+        func enumeratedKeyboards() -> [IOHIDServiceClient]? {
+            guard let services = IOHIDEventSystemClientCopyServices(client) as? [IOHIDServiceClient] else {
+                return nil
+            }
+            var keyboards: [IOHIDServiceClient] = []
+            for service in services where IOHIDServiceClientConformsTo(
+                service, UInt32(kHIDPage_GenericDesktop), UInt32(kHIDUsage_GD_Keyboard)
+            ) != 0 {
+                guard let page = IOHIDServiceClientCopyProperty(
+                    service, kIOHIDPrimaryUsagePageKey as CFString
+                ) as? NSNumber,
+                      let usage = IOHIDServiceClientCopyProperty(
+                          service, kIOHIDPrimaryUsageKey as CFString
+                      ) as? NSNumber
+                else { return nil }
+                if page.uint32Value == UInt32(kHIDPage_GenericDesktop),
+                   usage.uint32Value == UInt32(kHIDUsage_GD_Keyboard) {
+                    keyboards.append(service)
+                }
+            }
+            return keyboards
         }
-        guard !enabled || !SuperKeySupport.hasMappingConflict(
-            in: existing,
-            source: source,
-            ownedSource: ownedSource
-        )
-        else { return .failed(.foreignMapping) }
-        let wanted = SuperKeySupport.mappings(
-            enablingSuperKey: enabled,
-            existing: existing,
-            source: source,
-            ownedSource: ownedSource
-        )
-        if !enabled, ownedSource == nil,
-           SuperKeySupport.mappingsMatch(existing, wanted) { return .applied }
+
+        let perKeyboard: ([IOHIDServiceClient], [SuperKeySupport.KeyboardMappingPlan])?
+        let sharedWanted: [SuperKeyMapping]
+        let needsCapsLockReset: Bool
+        if let keyboards = enumeratedKeyboards() {
+            var tables: [[SuperKeyMapping]] = []
+            for keyboard in keyboards {
+                let raw = IOHIDServiceClientCopyProperty(
+                    keyboard, SuperKeySupport.userMappingProperty as CFString
+                )
+                guard let parsed = SuperKeySupport.parseMappings(property: raw) else {
+                    return .failed(.systemRefused)
+                }
+                tables.append(parsed)
+            }
+            switch SuperKeySupport.planPerKeyboardMappings(
+                tables: tables, enabled: enabled, source: source, ownedSource: ownedSource
+            ) {
+            case .noKeyboard:
+                return .noKeyboard
+            case .foreignMapping:
+                return .failed(.foreignMapping)
+            case .apply(let plans):
+                if !enabled, ownedSource == nil, !plans.contains(where: \.needsWrite) {
+                    return .applied
+                }
+                perKeyboard = (keyboards, plans)
+                sharedWanted = []
+                needsCapsLockReset = enabled && source == .capsLock && plans.contains(where: \.needsWrite)
+            }
+        } else {
+            let report = Shell.run(
+                hidutilPath,
+                ["property", "--matching", keyboardMatch,
+                 "--get", SuperKeySupport.userMappingProperty]
+            )
+            guard report.status == 0 else { return .failed(.systemRefused) }
+            let existing: [SuperKeyMapping]
+            switch SuperKeySupport.readMappings(
+                report.output,
+                property: SuperKeySupport.userMappingProperty,
+                ownedSource: ownedSource
+            ) {
+            case .noKeyboard:
+                return .noKeyboard
+            case .foreignMapping:
+                return .failed(.foreignMapping)
+            case .unreadable:
+                return .failed(.systemRefused)
+            case .consistent(let mappings):
+                existing = mappings
+            }
+            guard !enabled || !SuperKeySupport.hasMappingConflict(
+                in: existing,
+                source: source,
+                ownedSource: ownedSource
+            )
+            else { return .failed(.foreignMapping) }
+            let wanted = SuperKeySupport.mappings(
+                enablingSuperKey: enabled,
+                existing: existing,
+                source: source,
+                ownedSource: ownedSource
+            )
+            if !enabled, ownedSource == nil,
+               SuperKeySupport.mappingsMatch(existing, wanted) { return .applied }
+            perKeyboard = nil
+            sharedWanted = wanted
+            needsCapsLockReset = enabled && source == .capsLock
+                && !SuperKeySupport.mappingReportConfirms(report.output, expected: wanted)
+        }
+
         var startedGuard = false
         var mappingConfirmed = false
         if enabled {
@@ -594,8 +652,7 @@ final class SuperKeyService: ObservableObject {
         // A wake or an already queued repair can adopt a new keyboard before
         // the work for its raw key runs. Clear its native lock while the
         // missing mapping still identifies that keyboard.
-        if enabled, source == .capsLock,
-           !SuperKeySupport.mappingReportConfirms(report.output, expected: wanted) {
+        if needsCapsLockReset {
             clearUnmappedCapsLock(reportedOn: false)
         }
         if enabled {
@@ -606,10 +663,40 @@ final class SuperKeyService: ObservableObject {
             }
             guard armed else { return .failed(.systemRefused) }
         }
+
+        if let (keyboards, plans) = perKeyboard {
+            for (keyboard, plan) in zip(keyboards, plans) where plan.needsWrite {
+                guard IOHIDServiceClientSetProperty(
+                    keyboard,
+                    SuperKeySupport.userMappingProperty as CFString,
+                    SuperKeySupport.mappingProperty(plan.wanted) as CFArray
+                ) else { return .failed(.systemRefused) }
+            }
+            guard let readbackKeyboards = enumeratedKeyboards() else {
+                return .failed(.systemRefused)
+            }
+            if enabled, readbackKeyboards.isEmpty {
+                return .noKeyboard
+            }
+            guard readbackKeyboards.count == plans.count else {
+                return .failed(.systemRefused)
+            }
+            for (keyboard, plan) in zip(readbackKeyboards, plans) {
+                let raw = IOHIDServiceClientCopyProperty(
+                    keyboard, SuperKeySupport.userMappingProperty as CFString
+                )
+                guard let actual = SuperKeySupport.parseMappings(property: raw),
+                      SuperKeySupport.mappingsMatch(actual, plan.wanted)
+                else { return .failed(.systemRefused) }
+            }
+            mappingConfirmed = true
+            return .applied
+        }
+
         let write = Shell.run(
             hidutilPath,
             ["property", "--matching", keyboardMatch,
-             "--set", SuperKeySupport.mappingArgument(wanted)]
+             "--set", SuperKeySupport.mappingArgument(sharedWanted)]
         )
         guard write.status == 0 else { return .failed(.systemRefused) }
         let readback = Shell.run(
@@ -618,7 +705,7 @@ final class SuperKeyService: ObservableObject {
              "--get", SuperKeySupport.userMappingProperty]
         )
         guard readback.status == 0 else { return .failed(.systemRefused) }
-        mappingConfirmed = SuperKeySupport.mappingReportConfirms(readback.output, expected: wanted)
+        mappingConfirmed = SuperKeySupport.mappingReportConfirms(readback.output, expected: sharedWanted)
         if enabled, !mappingConfirmed, SuperKeySupport.reportsNoKeyboard(readback.output) {
             return .noKeyboard
         }

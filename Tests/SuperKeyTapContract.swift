@@ -122,6 +122,8 @@ enum SuperKeyTapContract {
         typealias IOHIDServiceClient = Keyboard
         let kHIDPage_GenericDesktop = 1
         let kHIDUsage_GD_Keyboard = 6
+        let kIOHIDPrimaryUsagePageKey = "PrimaryUsagePage"
+        let kIOHIDPrimaryUsageKey = "PrimaryUsage"
         var releasedClientAccesses = 0
         var propertyReads: [String] = []
         var lockReadable = true
@@ -165,6 +167,7 @@ enum SuperKeyTapContract {
             EventSystemClient()
         }
         func IOHIDEventSystemClientCopyServices(_ client: EventSystemClient) -> AnyObject? {
+            hidutilReads += 1
             for keyboard in keyboards { keyboard.client = client }
             return keyboards as NSArray
         }
@@ -174,15 +177,24 @@ enum SuperKeyTapContract {
         }
         func IOHIDServiceClientCopyProperty(_ keyboard: Keyboard, _ key: CFString) -> AnyObject? {
             if keyboard.client == nil { releasedClientAccesses += 1 }
+            if key as String == kIOHIDPrimaryUsagePageKey { return NSNumber(value: kHIDPage_GenericDesktop) }
+            if key as String == kIOHIDPrimaryUsageKey { return NSNumber(value: kHIDUsage_GD_Keyboard) }
             propertyReads.append(key as String)
             if key as String == SuperKeySupport.userMappingProperty { return keyboard.mapping as NSArray? }
             guard key as String == "HIDCapsLockState", keyboard.lockReadable else { return nil }
             return NSNumber(value: keyboard.lockOn)
         }
-        func IOHIDServiceClientSetProperty(_ keyboard: Keyboard, _ key: CFString, _ value: CFBoolean) -> Bool {
+        func IOHIDServiceClientSetProperty(_ keyboard: Keyboard, _ key: CFString, _ value: AnyObject) -> Bool {
             if keyboard.client == nil { releasedClientAccesses += 1 }
+            if key as String == SuperKeySupport.userMappingProperty,
+               let mappings = value as? [[String: NSNumber]] {
+                repairs += 1
+                onMappingWrite?()
+                keyboard.mapping = mappings.isEmpty ? nil : mappings
+                return true
+            }
             guard key as String == "HIDCapsLockState" else { return false }
-            keyboard.lockOn = CFBooleanGetValue(value)
+            keyboard.lockOn = CFBooleanGetValue((value as! CFBoolean))
             keyboard.deviceWrites.append(keyboard.lockOn)
             return true
         }
@@ -575,6 +587,61 @@ enum SuperKeyTapContract {
                          && disabled.repairs == 0 && !disabled.isRunning,
                          "disabling cancels a pending keyboard check, including one already on the mapping queue")
         }
+
+        let perDevice = SuperKeyService()
+        State.shared = perDevice
+        perDevice.tap = port
+        let mainKeyboard = Keyboard(mapped: false)
+        let remoteKeyboard = Keyboard(mapped: false)
+        let remoteF5Mapping: [String: NSNumber] = [
+            "HIDKeyboardModifierMappingSrc": NSNumber(value: UInt64(0x70000003E)),
+            "HIDKeyboardModifierMappingDst": NSNumber(value: UInt64(0)),
+        ]
+        let remotePowerMapping: [String: NSNumber] = [
+            "HIDKeyboardModifierMappingSrc": NSNumber(value: UInt64(0x700000066)),
+            "HIDKeyboardModifierMappingDst": NSNumber(value: UInt64(0x70000006F)),
+        ]
+        remoteKeyboard.mapping = [remoteF5Mapping, remotePowerMapping]
+        perDevice.keyboards = [mainKeyboard, remoteKeyboard]
+        perDevice.confirmMapping(for: port, generation: 0, publishingRunState: true)
+        perDevice.mappingQueue.drain()
+        Queue.main.drain()
+        func mappingPairs(_ mapping: [[String: NSNumber]]?) -> Set<String> {
+            Set((mapping ?? []).compactMap { entry in
+                guard let s = entry["HIDKeyboardModifierMappingSrc"]?.uint64Value,
+                      let d = entry["HIDKeyboardModifierMappingDst"]?.uint64Value
+                else { return nil }
+                return "\(s)->\(d)"
+            })
+        }
+        let ownedPair = "\(SuperKeySource.capsLock.usage)->\(SuperKeySupport.triggerUsage)"
+        let remotePairs = Set(["\(0x70000003E)->0", "\(0x700000066)->\(0x70000006F)"])
+        suite.expect(perDevice.isRunning && perDevice.mappingFailure == nil
+                     && mappingPairs(mainKeyboard.mapping) == [ownedPair]
+                     && mappingPairs(remoteKeyboard.mapping) == remotePairs.union([ownedPair]),
+                     "unrelated per-device mappings survive on their keyboard without blocking activation or copying onto others")
+        perDevice.applyMapping(false)
+        perDevice.mappingQueue.drain()
+        suite.expect(mappingPairs(mainKeyboard.mapping).isEmpty
+                     && mappingPairs(remoteKeyboard.mapping) == remotePairs,
+                     "disabling removes only the owned mapping from each keyboard and preserves per-device rules")
+
+        let f18ConflictService = SuperKeyService()
+        State.shared = f18ConflictService
+        f18ConflictService.tap = port
+        let cleanBoard = Keyboard(mapped: false)
+        let triggerConflictBoard = Keyboard(mapped: false)
+        triggerConflictBoard.mapping = [[
+            "HIDKeyboardModifierMappingSrc": NSNumber(value: UInt64(0x70000003E)),
+            "HIDKeyboardModifierMappingDst": NSNumber(value: SuperKeySupport.triggerUsage),
+        ]]
+        f18ConflictService.keyboards = [cleanBoard, triggerConflictBoard]
+        f18ConflictService.confirmMapping(for: port, generation: 0, publishingRunState: true)
+        f18ConflictService.mappingQueue.drain()
+        Queue.main.drain()
+        suite.expect(!f18ConflictService.isRunning && f18ConflictService.mappingFailure == .foreignMapping
+                     && mappingPairs(cleanBoard.mapping).isEmpty,
+                     "another device mapping a key onto F18 still refuses activation without modifying other keyboards")
     }
 
     private static func checkCapsLock(_ suite: TestSuite, request: Request) {

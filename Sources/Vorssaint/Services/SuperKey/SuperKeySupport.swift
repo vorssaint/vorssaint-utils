@@ -178,13 +178,80 @@ enum SuperKeySupport {
                                    source: SuperKeySource = .capsLock,
                                    ownedSource: SuperKeySource? = nil) -> Bool {
         mappings.contains {
-            $0.source == source.usage
-                && ($0.destination != triggerUsage || source != ownedSource)
+            !isOwnedMapping($0, source: ownedSource)
+                && ($0.source == source.usage || $0.destination == triggerUsage)
         }
     }
 
     static func mappingsMatch(_ lhs: [SuperKeyMapping], _ rhs: [SuperKeyMapping]) -> Bool {
         lhs.count == rhs.count && lhs.allSatisfy(rhs.contains)
+    }
+
+    struct KeyboardMappingPlan: Equatable {
+        let existing: [SuperKeyMapping]
+        let wanted: [SuperKeyMapping]
+
+        var needsWrite: Bool {
+            !SuperKeySupport.mappingsMatch(existing, wanted)
+        }
+    }
+
+    enum PerKeyboardMappingPlan: Equatable {
+        case noKeyboard
+        case foreignMapping
+        case apply([KeyboardMappingPlan])
+    }
+
+    /// Evaluates each keyboard's table independently so unrelated per-device
+    /// entries on one keyboard stay preserved while checking every keyboard
+    /// for conflicts against `source` and `triggerUsage`.
+    static func planPerKeyboardMappings(tables: [[SuperKeyMapping]],
+                                        enabled: Bool,
+                                        source: SuperKeySource = .capsLock,
+                                        ownedSource: SuperKeySource? = nil) -> PerKeyboardMappingPlan {
+        guard !tables.isEmpty else { return .noKeyboard }
+        if enabled, tables.contains(where: {
+            hasMappingConflict(in: $0, source: source, ownedSource: ownedSource)
+        }) {
+            return .foreignMapping
+        }
+        return .apply(tables.map { table in
+            KeyboardMappingPlan(
+                existing: table,
+                wanted: mappings(
+                    enablingSuperKey: enabled,
+                    existing: table,
+                    source: source,
+                    ownedSource: ownedSource
+                )
+            )
+        })
+    }
+
+    static func parseMappings(property: Any?) -> [SuperKeyMapping]? {
+        guard let property else { return [] }
+        guard let entries = property as? [[String: Any]] else { return nil }
+        var result: [SuperKeyMapping] = []
+        for entry in entries {
+            guard let source = entry["HIDKeyboardModifierMappingSrc"] as? NSNumber,
+                  let destination = entry["HIDKeyboardModifierMappingDst"] as? NSNumber
+            else { return nil }
+            let mapping = SuperKeyMapping(
+                source: source.uint64Value,
+                destination: destination.uint64Value
+            )
+            if !result.contains(mapping) { result.append(mapping) }
+        }
+        return result
+    }
+
+    static func mappingProperty(_ mappings: [SuperKeyMapping]) -> [[String: NSNumber]] {
+        mappings.map {
+            [
+                "HIDKeyboardModifierMappingSrc": NSNumber(value: $0.source),
+                "HIDKeyboardModifierMappingDst": NSNumber(value: $0.destination),
+            ]
+        }
     }
 
     /// What a hidutil read of the key-mapping property means to the feature.

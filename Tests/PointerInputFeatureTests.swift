@@ -2588,14 +2588,43 @@ enum PointerInputFeatureTests {
         suite.expect(SuperKeySupport.hasMappingConflict(in: [capsMapping])
                 && !SuperKeySupport.hasMappingConflict(in: [capsMapping],
                                                        ownedSource: .capsLock)
+                && SuperKeySupport.hasMappingConflict(
+                    in: [SuperKeyMapping(source: 0x70000003E,
+                                         destination: SuperKeySupport.triggerUsage)],
+                    ownedSource: .capsLock
+                )
+                && !SuperKeySupport.hasMappingConflict(
+                    in: [capsMapping],
+                    source: .rightCommand,
+                    ownedSource: .capsLock
+                )
                 && SuperKeySupport.mappings(enablingSuperKey: true,
                                             existing: [capsMapping]) == [capsMapping],
-               "an identical external Caps Lock mapping is not claimed without ownership proof")
+               "an identical external Caps Lock mapping is not claimed without ownership proof, foreign F18 mappings conflict, and owned source transitions stay clear")
         suite.expect(SuperKeySupport.mappingArgument([capsMapping])
                 == "{\"UserKeyMapping\":[{\"HIDKeyboardModifierMappingSrc\":30064771129,\"HIDKeyboardModifierMappingDst\":30064771181}]}",
                "the mapping table goes out in the form the system takes")
         suite.expect(SuperKeySupport.mappingArgument([]) == "{\"UserKeyMapping\":[]}",
                "an empty table clears the mapping")
+        suite.expect(SuperKeySupport.parseMappings(property: nil) == []
+                && SuperKeySupport.parseMappings(property: SuperKeySupport.mappingProperty([foreignMapping]))
+                    == [foreignMapping]
+                && SuperKeySupport.parseMappings(property: ["invalid"]) == nil,
+               "per-device UserKeyMapping properties parse nil, arrays and reject malformed tables")
+        let perKeyboard = SuperKeySupport.planPerKeyboardMappings(
+            tables: [[], [foreignMapping]],
+            enabled: true,
+            source: .capsLock
+        )
+        suite.expect(perKeyboard == .apply([
+            SuperKeySupport.KeyboardMappingPlan(existing: [], wanted: [capsMapping]),
+            SuperKeySupport.KeyboardMappingPlan(existing: [foreignMapping], wanted: [capsMapping, foreignMapping]),
+        ]), "per-keyboard planning merges Super Key independently onto each keyboard without copying foreign rules")
+        suite.expect(SuperKeySupport.planPerKeyboardMappings(
+            tables: [[], [SuperKeyMapping(source: 0x70000003E, destination: SuperKeySupport.triggerUsage)]],
+            enabled: true,
+            source: .capsLock
+        ) == .foreignMapping, "a foreign F18 mapping on any keyboard rejects activation")
         suite.expect(SuperKeySupport.mappingsMatch([capsMapping, foreignMapping],
                                              [foreignMapping, capsMapping])
                 && !SuperKeySupport.mappingsMatch([capsMapping], [foreignMapping]),
