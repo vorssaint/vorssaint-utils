@@ -1565,7 +1565,7 @@ final class NotchService: ObservableObject {
     /// keyboard ownership or whether a pointer exit dismisses it.
     func open(_ module: NotchModule? = nil, pinned: Bool = false, takeFocus: Bool? = true,
               appPanel: Bool = false, metric: MetricDetailKind? = nil, feedback: Bool = true, sections: Bool = false,
-              menuBarReading: MenuBarMetric? = nil) {
+              menuBarReading: MenuBarMetric? = nil, swipeBackwards: Bool? = nil) {
         guard NotchSupport.isEnabled(), !suspended else { return }
         // The capture controls cover the open page and hold collapsing off, so
         // an island opened now would wait behind them and open by itself once
@@ -1609,7 +1609,8 @@ final class NotchService: ObservableObject {
         // An open page is followed again only from an exit report.
         if !expanded { removeHoverExitMonitors() }
         mutatePresentation(transitionContent: !changesPresentation ? .none : !expanded ? .reveal
-                               : pageSlide(to: destination, appPanel: appPanel, metric: metric, sections: sections)) {
+                               : pageSlide(to: destination, appPanel: appPanel, metric: metric, sections: sections,
+                                           swipeBackwards: swipeBackwards)) {
             showingCommandBar = false
             showingAppPanel = appPanel
             showingSections = sections
@@ -4709,27 +4710,30 @@ final class NotchService: ObservableObject {
         return true
     }
 
-    /// Spaces stop at the first and last desktop; the swipe does too, and the
-    /// keyboard's Control-Tab keeps the wrapping cycle.
     private func stepPanel(backwards: Bool) {
-        guard let next = NotchSupport.steppedItem(from: selected, in: modules, backwards: backwards),
+        guard modules.count > 1 else { return }
+        let loops = UserDefaults.standard.bool(forKey: DefaultsKey.notchGestureLoopsPages)
+        let destination = loops
+            ? NotchSupport.adjacentModule(to: selected, modules: modules, backwards: backwards)
+            : NotchSupport.steppedItem(from: selected, in: modules, backwards: backwards)
+        guard let next = destination,
               next != selected else {
             windowHost?.bumpContent(forward: !backwards)
             return
         }
-        open(next, takeFocus: nil)
+        open(next, takeFocus: nil, swipeBackwards: backwards)
     }
 
     /// One open page giving way to another slides along the page order;
     /// anything else entering or leaving, such as a detail or the gallery, fades.
     private func pageSlide(to destination: NotchModule, appPanel: Bool, metric: MetricDetailKind?,
-                           sections: Bool) -> NotchContentTransition {
+                           sections: Bool, swipeBackwards: Bool?) -> NotchContentTransition {
         guard destination != selected, !showingCommandBar, !showingAppPanel, !appPanel, selectedMetric == nil,
               metric == nil, !showingSections, !sections,
               let from = modules.firstIndex(of: selected), let to = modules.firstIndex(of: destination) else {
             return .replace
         }
-        return to > from ? .slideNext : .slidePrevious
+        return (swipeBackwards ?? (to < from)) ? .slidePrevious : .slideNext
     }
 
     private func removeEventMonitors() {

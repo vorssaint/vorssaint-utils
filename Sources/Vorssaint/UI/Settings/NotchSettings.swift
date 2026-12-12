@@ -11,6 +11,7 @@ struct NotchSettings: View {
     @ObservedObject private var notch = NotchService.shared
     @ObservedObject private var router = SettingsRouter.shared
     @AppStorage(DefaultsKey.notchGesturesEnabled) private var gesturesEnabled = true
+    @AppStorage(DefaultsKey.notchGestureLoopsPages) private var gestureLoopsPages = false
     @AppStorage(DefaultsKey.notchKeyboardLight) private var keyboardLight = true
     @AppStorage(DefaultsKey.notchNotificationsEnabled) private var notificationsEnabled = true
     @AppStorage(DefaultsKey.notchDismissNativeNotifications) private var dismissNativeNotifications = false
@@ -709,9 +710,13 @@ struct NotchSettings: View {
                             .padding(.leading, settingsRowTextInset)
                     }
                 }
-                SettingsFeatureSwitchRow(symbol: "hand.draw", title: FeatureStrings.notchGestures(l10n.language).title,
-                                         caption: gesturesEnabled ? FeatureStrings.notchGestures(l10n.language).hint : nil,
+                let gestureText = FeatureStrings.notchGestures(l10n.language)
+                SettingsFeatureSwitchRow(symbol: "hand.draw", title: gestureText.title,
+                                         caption: gesturesEnabled ? gestureText.hint : nil,
                                          isOn: $gesturesEnabled, feature: .notchGestures)
+                if gesturesEnabled && AppFeature.notchGestures.isAvailable {
+                    switchRow("repeat", gestureText.loopPages, isOn: $gestureLoopsPages)
+                }
                 switchRow("waveform.path", text.hapticFeedback, isOn: $hapticFeedback)
                 SettingsRow(symbol: "arrow.uturn.backward", title: editor.reopening) {
                     Picker(editor.reopening, selection: Binding(get: {

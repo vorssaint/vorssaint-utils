@@ -915,6 +915,7 @@ enum DefaultsKey {
     static let notchScratchpad = "notchScratchpad"
     static let notchHoverExpands = "notchHoverExpands"
     static let notchGesturesEnabled = "notchGesturesEnabled"
+    static let notchGestureLoopsPages = "notchGestureLoopsPages"
     static let notchKeyboardLight = "notchKeyboardLight"
     static let notchNotificationsEnabled = "notchNotificationsEnabled"
     static let notchDismissNativeNotifications = "notchDismissNativeNotifications"
@@ -1550,6 +1551,7 @@ enum Defaults {
         DefaultsKey.notchScratchpad: true,
         DefaultsKey.notchHoverExpands: true,
         DefaultsKey.notchGesturesEnabled: true,
+        DefaultsKey.notchGestureLoopsPages: false,
         DefaultsKey.notchKeyboardLight: true,
         DefaultsKey.notchNotificationsEnabled: true,
         DefaultsKey.notchDismissNativeNotifications: false,
