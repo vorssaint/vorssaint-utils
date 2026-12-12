@@ -403,6 +403,10 @@ enum SwitcherAccessibilitySnapshotTests {
         let main = snapshot([named, workspace], bundleIdentifier: feishu, screenFrames: desktop)
         suite.expect(main?.byID[1] != nil && main?.overlayWindowIDs.isEmpty == true,
                      "the app's main window remains switchable even with the watermark signature")
+        // The walk keeps the same exception for a surface this list left out,
+        // so the answer carries the ids of the app's main and focused window.
+        suite.expect(focused?.appNamedWindowIDs == [1, 2] && main?.appNamedWindowIDs == [1],
+                     "the answer names the app's main and focused window for the walk")
         Reader.main = nil
         let alone = snapshot([named], bundleIdentifier: feishu, screenFrames: desktop)
         suite.expect(alone?.ordered.map(\.id) == [1] && alone?.overlayWindowIDs.isEmpty == true,

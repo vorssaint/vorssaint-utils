@@ -117,10 +117,12 @@ enum SwitcherFullscreenScopeTests {
         static var lookupDuration: TimeInterval = 0
         static var overlays: Set<CGWindowID> = []
         static var overlayReads: [CGWindowID] = []
+        static var lookupBudgets: [TimeInterval] = []
         static func elementsOnHiddenSpace(windowIDs: Set<CGWindowID>, pid: pid_t,
                                           budget: TimeInterval, isCancelled: () -> Bool) -> [CGWindowID: AXUIElement] {
             guard budget > 0, !isCancelled() else { return [:] }
             lookups.append(pid)
+            lookupBudgets.append(budget)
             Clock.processInfo.systemUptime += lookupDuration
             return Dictionary(uniqueKeysWithValues: windowIDs.filter { titles[$0] != nil }
                 .map { ($0, AXUIElementCreateApplication(pid_t($0))) })
@@ -251,6 +253,7 @@ enum SwitcherFullscreenScopeTests {
             Resolver.lookupDuration = 0
             Resolver.overlays = []
             Resolver.overlayReads = []
+            Resolver.lookupBudgets = []
             Enumerator.dockSnapshot = nil
             Clock.processInfo.systemUptime = 0
             Preferences.standard.values = [:]
@@ -590,6 +593,7 @@ enum SwitcherFullscreenScopeTests {
         func dock(_ pid: pid_t = 20) -> [CGWindowID] {
             Resolver.lookups = []
             Resolver.overlayReads = []
+            Resolver.lookupBudgets = []
             return Enumerator.listWindowsForDockPreview(for: pid).compactMap(\.windowID).sorted()
         }
         func switcher() -> [CGWindowID] {
@@ -673,6 +677,22 @@ enum SwitcherFullscreenScopeTests {
         suite.expect(dock() == [50, 51, 52] && Resolver.overlayReads == [53],
                      "the window the app names as its main or focused window is never read as an overlay")
         Enumerator.answers[20]?.appNamedWindowIDs = []
+
+        // Only a surface the app answered about and left out is read. A
+        // window its list describes keeps that verdict, and neither a window
+        // whose read timed out nor an app that gave no answer is asked again.
+        Enumerator.answers = [20: described([51])]
+        suite.expect(dock() == [50, 51, 52] && Resolver.overlayReads == [53],
+                     "a window the app's own list describes is not read a second time")
+        Enumerator.answers = [20: described([])]
+        Enumerator.answers[20]?.unansweredIDs = [51, 53]
+        suite.expect(dock() == [50, 51, 52, 53] && Resolver.lookups.isEmpty && Resolver.overlayReads.isEmpty,
+                     "a window whose read timed out in the app's list is not judged by a second read")
+        Enumerator.answers = [:]
+        suite.expect(dock() == [50, 51, 52, 53] && Resolver.lookups.isEmpty && Resolver.overlayReads.isEmpty,
+                     "an app that gave no Accessibility answer is not asked again")
+        Enumerator.answers = [20: described([])]
+
         Resolver.titles[51] = nil
         suite.expect(dock() == [50, 51, 52], "a surface whose element cannot be found stays listed")
         Resolver.titles = named
@@ -682,6 +702,9 @@ enum SwitcherFullscreenScopeTests {
         Resolver.lookupDuration = Resolver.remoteLookupBudget * 2 / 3
         suite.expect(dock() == [50, 52],
                      "a lookup that ran to its own limit leaves time to read what it found")
+        suite.expect(Resolver.lookupBudgets.count == 1
+                        && abs(Resolver.lookupBudgets[0] - Resolver.remoteLookupBudget * 2 / 3) < 1e-9,
+                     "the overlay lookup is handed two thirds of the budget, and the reads keep the rest")
         Resolver.lookupDuration = 0
         Enumerator.raw = rows(owner: 21, titles: named)
         Enumerator.answers = [21: described([])]
