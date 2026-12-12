@@ -985,13 +985,15 @@ final class SuperKeyService: ObservableObject {
             else { return }
             _ = TISSelectInputSource(next)
         }
-        // TIS talks to the text-input server from the main thread. sync (not
-        // async) keeps the switch ahead of the next keystroke this tap is
-        // about to let through.
+        // TIS talks to the text-input server from the main thread. Waiting
+        // for it keeps the switch ahead of the next keystroke this tap is
+        // about to let through, but only for a limited time: a switch the main
+        // thread does not start in time is dropped rather than holding the
+        // keyboard of every app until it is free.
         if Thread.isMainThread {
             apply()
         } else {
-            DispatchQueue.main.sync(execute: apply)
+            _ = MainThreadGate.mainQueue.run(apply)
         }
     }
 
