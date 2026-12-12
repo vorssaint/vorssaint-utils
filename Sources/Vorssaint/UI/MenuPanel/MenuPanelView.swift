@@ -63,11 +63,22 @@ final class MenuPanelFocus: ObservableObject {
     }
 }
 
+/// Each host retains its own navigation while the panel is closed.
+final class MenuPanelNavigation: ObservableObject {
+    @Published var selectedSection: PanelSectionID = PanelLayout.order.first ?? .keepAwake {
+        didSet {
+            if selectedSection != .utilities, hostedUtility != nil { hostedUtility = nil }
+        }
+    }
+    @Published var hostedUtility: AppFeature?
+}
+
 /// Content of the menu bar popover: keep-awake controls, the volume mixer and
 /// the system monitor.
 struct MenuPanelView: View {
     @State private var mediaHost = MediaWorkspaceHost()
     var notchSize: CGSize? = nil
+    @ObservedObject var navigation: MenuPanelNavigation
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var updates = UpdateService.shared
     @ObservedObject private var panelFocus = MenuPanelFocus.shared
@@ -90,7 +101,6 @@ struct MenuPanelView: View {
     @State private var navigableContentHeight: CGFloat = 0
     @State private var metricContentHeight: CGFloat = 0
     @State private var updateBannerHeight: CGFloat = 0
-    @State private var selectedSection: PanelSectionID = PanelLayout.order.first ?? .keepAwake
     @State private var selectedMetric: MetricDetailKind?
     @FocusState private var focusedSection: PanelSectionID?
 
@@ -111,6 +121,7 @@ struct MenuPanelView: View {
         Group {
             if let notchSize {
                 embeddedPanel(size: notchSize)
+                    .defaultFocus($focusedSection, activeSection)
             } else if selectedMetric != nil {
                 metricPanel
             } else {
@@ -142,7 +153,7 @@ struct MenuPanelView: View {
             applyFocus(request)
         }
         .onChange(of: focusedSection) { _, section in
-            if let section { selectedSection = section }
+            if let section { navigation.selectedSection = section }
         }
     }
 
@@ -171,12 +182,14 @@ struct MenuPanelView: View {
         case .section(let section):
             guard isSectionVisible(section) else { return }
             selectedMetric = nil
-            selectedSection = section
+            navigation.selectedSection = section
             focusedSection = section
         case .metric(let metric):
+            // The island routes metric clicks to its own detail page.
+            guard notchSize == nil else { return }
             focusedSection = nil
             selectedMetric = metric
-            selectedSection = metric.panelSection
+            navigation.selectedSection = metric.panelSection
         }
     }
 
@@ -263,7 +276,7 @@ struct MenuPanelView: View {
     }
 
     private var activeSection: PanelSectionID {
-        visibleSections.contains(selectedSection) ? selectedSection : (visibleSections.first ?? .keepAwake)
+        visibleSections.contains(navigation.selectedSection) ? navigation.selectedSection : (visibleSections.first ?? .keepAwake)
     }
 
     private var navigableScrollHeight: CGFloat {
@@ -344,7 +357,9 @@ struct MenuPanelView: View {
             if showFanControl, notchSize != nil || panelFocus.popoverIsVisible {
                 FanControlSection(collapsible: collapsible)
             }
-        case .utilities: UtilitiesSection(mediaHost: mediaHost, collapsible: collapsible, startCleaning: startCleaning)
+        case .utilities:
+            UtilitiesSection(mediaHost: mediaHost, hostedUtility: $navigation.hostedUtility, collapsible: collapsible,
+                             startCleaning: startCleaning)
         case .controls: QuickControlsSection(collapsible: collapsible)
         case .toggles: QuickTogglesSection(collapsible: collapsible)
         case .wallpaper: if showWallpaper { WallpaperSection(collapsible: collapsible) }
@@ -374,7 +389,7 @@ struct MenuPanelView: View {
             ForEach(visibleSections) { id in
                 let isActive = activeSection == id
                 Button {
-                    selectedSection = id
+                    navigation.selectedSection = id
                     focusedSection = id
                 } label: {
                     Image(systemName: id.symbolName)
@@ -417,7 +432,7 @@ struct MenuPanelView: View {
         HStack(spacing: 8) {
             Button {
                 selectedMetric = nil
-                selectedSection = kind.panelSection
+                navigation.selectedSection = kind.panelSection
                 MenuPanelFocus.shared.clearMetricFocus()
             } label: {
                 Image(systemName: "chevron.left")
@@ -463,7 +478,8 @@ struct MenuPanelView: View {
                          horizontalPadding: 7) {
                 // The hosted utility's own page, or the general one from the
                 // panel's lists: the router is sticky, so it is set every time.
-                SettingsRouter.shared.page = PanelInteractionState.shared.hostedSettingsPage ?? .general
+                let tool = activeSection == .utilities && selectedMetric == nil ? navigation.hostedUtility : nil
+                SettingsRouter.shared.page = tool?.settingsDestination.page ?? .general
                 appDelegate()?.openSettingsWindow()
             }
 
@@ -592,16 +608,7 @@ struct UtilitiesSection: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var features = FeatureRuntime.shared
-    @State private var showUninstaller = false
-    @State private var showCleanerPanel = false
-    @State private var showURLCleaner = false
-    @State private var showHomebrewPanel = false
-    @State private var showAppUpdatesPanel = false
-    @State private var showMediaPanel = false
-    @State private var showClipboardPanel = false
-    @State private var showRecentCapturesPanel = false
-    @State private var showWindowLayoutPanel = false
-    @State private var showPortManagerPanel = false
+    @Binding var hostedUtility: AppFeature?
     @AppStorage(DefaultsKey.panelUtilityCleaning) private var showCleaning = true
     @AppStorage(DefaultsKey.panelUtilityURLCleaner) private var showCleanURL = true
     @AppStorage(DefaultsKey.panelUtilityUninstaller) private var showUninstallerAction = true
@@ -628,57 +635,25 @@ struct UtilitiesSection: View {
     var startCleaning: () -> Void
 
     var body: some View {
+        let utility = hostedUtility.flatMap { selected in
+            items(editing: false).contains { $0.feature == selected } ? selected : nil
+        }
         PanelSection(.utilities, title: l10n.s.utilitiesSection, collapsible: collapsible,
                      supportsEditing: true,
-                     editButtonVisible: !isHostingUtility,
+                     editButtonVisible: utility == nil,
                      resetAction: resetPanelDefaults) { editing in
-            if showUninstaller {
-                PanelUninstallerView {
-                    showUninstaller = false
-                }
-            } else if showCleanerPanel {
-                PanelCleanerView {
-                    showCleanerPanel = false
-                }
-            } else if showURLCleaner {
-                PanelURLCleanerView {
-                    showURLCleaner = false
-                }
-            } else if showHomebrewPanel {
-                PanelHomebrewView {
-                    showHomebrewPanel = false
-                }
-            } else if showMediaPanel {
-                PanelMediaView(host: mediaHost) {
-                    PanelInteractionState.shared.viewKeepsPopoverOpen = false
-                    showMediaPanel = false
-                }
-            } else if showClipboardPanel {
-                PanelClipboardView {
-                    PanelInteractionState.shared.viewKeepsPopoverOpen = false
-                    showClipboardPanel = false
-                }
-            } else if showRecentCapturesPanel {
-                PanelRecentCapturesView {
-                    PanelInteractionState.shared.viewKeepsPopoverOpen = false
-                    showRecentCapturesPanel = false
-                }
-            } else if showWindowLayoutPanel {
-                PanelWindowLayoutView {
-                    PanelInteractionState.shared.viewKeepsPopoverOpen = false
-                    showWindowLayoutPanel = false
-                }
-            } else if showAppUpdatesPanel {
-                PanelAppUpdatesView {
-                    PanelInteractionState.shared.viewKeepsPopoverOpen = false
-                    showAppUpdatesPanel = false
-                }
-            } else if showPortManagerPanel {
-                PanelPortManagerView {
-                    PanelInteractionState.shared.viewKeepsPopoverOpen = false
-                    showPortManagerPanel = false
-                }
-            } else {
+            switch utility {
+            case .uninstaller: PanelUninstallerView(onClose: closeHostedUtility)
+            case .cleaner: PanelCleanerView(onClose: closeHostedUtility)
+            case .urlCleaner: PanelURLCleanerView(onClose: closeHostedUtility)
+            case .homebrew: PanelHomebrewView(onClose: closeHostedUtility)
+            case .mediaTools: PanelMediaView(host: mediaHost, onClose: closeHostedUtility)
+            case .clipboardHistory: PanelClipboardView(onClose: closeHostedUtility)
+            case .screenshot, .screenRecorder: PanelRecentCapturesView(onClose: closeHostedUtility)
+            case .windowLayout: PanelWindowLayoutView(onClose: closeHostedUtility)
+            case .appUpdates: PanelAppUpdatesView(onClose: closeHostedUtility)
+            case .portManager: PanelPortManagerView(onClose: closeHostedUtility)
+            default:
                 PanelRowGroup(items: items(editing: editing), showsDragHandles: editing) { item in
                     PanelReorderableItem(item: item,
                                          isEnabled: editing,
@@ -690,51 +665,20 @@ struct UtilitiesSection: View {
                 }
             }
         }
-        .onChange(of: hostedUtilityKeepsPopoverOpen) { _, keepsOpen in
+        .onChange(of: utility != nil && utility != .homebrew) { _, keepsOpen in
             PanelInteractionState.shared.viewKeepsPopoverOpen = keepsOpen
         }
-        .onChange(of: hostedSettingsPage) { _, page in
-            PanelInteractionState.shared.hostedSettingsPage = page
+        .onChange(of: utility, initial: true) { _, visibleUtility in
+            if visibleUtility == nil, hostedUtility != nil { hostedUtility = nil }
         }
         .onDisappear {
-            // Another section, or a metric, replacing this one takes the
-            // tool off screen with it; a closed panel does not, and keeps it.
             PanelInteractionState.shared.viewKeepsPopoverOpen = false
-            PanelInteractionState.shared.hostedSettingsPage = nil
         }
     }
 
-    /// The Settings page that belongs to whichever tool the section is
-    /// showing, derived from the same state as `isHostingUtility` so every
-    /// hosted tool is covered by the one list. Mirrored by the `onChange`
-    /// beside it, and cleared only where this section leaves the screen.
-    private var hostedSettingsPage: SettingsPage? {
-        if showUninstaller { return .uninstaller }
-        if showCleanerPanel { return .cleaner }
-        if showURLCleaner { return .urlCleaner }
-        if showHomebrewPanel { return .homebrew }
-        if showMediaPanel { return .media }
-        if showClipboardPanel { return .clipboard }
-        if showRecentCapturesPanel { return .screenshot }
-        if showWindowLayoutPanel { return .windowLayout }
-        if showAppUpdatesPanel { return .appUpdates }
-        if showPortManagerPanel { return .portManager }
-        return nil
-    }
-
-    /// True while the section is showing one of the tools instead of its own
-    /// list. A hosted tool turns the panel into a work surface, so clicks
-    /// elsewhere in the app must not dismiss it.
-    private var isHostingUtility: Bool {
-        showUninstaller || showCleanerPanel || showURLCleaner || showHomebrewPanel
-            || showMediaPanel || showClipboardPanel || showRecentCapturesPanel
-            || showWindowLayoutPanel || showAppUpdatesPanel || showPortManagerPanel
-    }
-
-    /// Homebrew browsing behaves like an ordinary popover. Other hosted tools
-    /// intentionally span interaction with apps and windows outside the panel.
-    private var hostedUtilityKeepsPopoverOpen: Bool {
-        isHostingUtility && !showHomebrewPanel
+    private func closeHostedUtility() {
+        PanelInteractionState.shared.viewKeepsPopoverOpen = false
+        hostedUtility = nil
     }
 
     private var cleaningNeedsAccessibility: Bool {
@@ -798,7 +742,7 @@ struct UtilitiesSection: View {
                                 showsDragHandle: true,
                                 visibility: $showHomebrew,
                                 action: {
-                                    showHomebrewPanel = true
+                                    hostedUtility = .homebrew
                                 })
         case .appUpdates:
             UtilityActionButton(title: FeatureStrings.appUpdates(l10n.language).pageTitle,
@@ -808,7 +752,7 @@ struct UtilitiesSection: View {
                                 showsDragHandle: true,
                                 visibility: $showAppUpdates,
                                 action: {
-                                    showAppUpdatesPanel = true
+                                    hostedUtility = .appUpdates
                                 })
         case .media:
             UtilityActionButton(title: l10n.s.mediaName,
@@ -818,7 +762,7 @@ struct UtilitiesSection: View {
                                 showsDragHandle: true,
                                 visibility: $showMedia,
                                 action: {
-                                    showMediaPanel = true
+                                    hostedUtility = .mediaTools
                                 })
         case .clipboard:
             UtilityActionButton(title: FeatureStrings.clipboard(l10n.language).title,
@@ -832,7 +776,7 @@ struct UtilitiesSection: View {
                                 captionStaysVisible: !clipboardEnabled,
                                 shortcutHint: shortcutHint(.clipboard),
                                 action: {
-                                    showClipboardPanel = true
+                                    hostedUtility = .clipboardHistory
                                 })
         case .windowLayout:
             UtilityActionButton(title: FeatureStrings.windowLayout(l10n.language).title,
@@ -842,7 +786,7 @@ struct UtilitiesSection: View {
                                 showsDragHandle: true,
                                 visibility: $showWindowLayout,
                                 action: {
-                                    showWindowLayoutPanel = true
+                                    hostedUtility = .windowLayout
                                 })
         case .uninstaller:
             UtilityActionButton(title: l10n.s.uninstallerName,
@@ -852,7 +796,7 @@ struct UtilitiesSection: View {
                                 showsDragHandle: true,
                                 visibility: $showUninstallerAction,
                                 action: {
-                                    showUninstaller = true
+                                    hostedUtility = .uninstaller
                                 })
         case .cleaner:
             UtilityActionButton(title: l10n.s.cleanerName,
@@ -862,7 +806,7 @@ struct UtilitiesSection: View {
                                 showsDragHandle: true,
                                 visibility: $showCleanerAction,
                                 action: {
-                                    showCleanerPanel = true
+                                    hostedUtility = .cleaner
                                 })
         case .cleanURL:
             UtilityActionButton(title: l10n.s.urlCleanerName,
@@ -872,7 +816,7 @@ struct UtilitiesSection: View {
                                 showsDragHandle: true,
                                 visibility: $showCleanURL,
                                 action: {
-                                    showURLCleaner = true
+                                    hostedUtility = .urlCleaner
                                 })
         case .cleaning:
             UtilityActionButton(title: l10n.s.cleaningMenuItem,
@@ -915,7 +859,7 @@ struct UtilitiesSection: View {
                                 shortcutHint: shortcutHint(.screenshot),
                                 accessoryTitle: FeatureStrings.recentCaptures(l10n.language).title,
                                 accessorySystemImage: "clock.arrow.circlepath",
-                                accessoryAction: showRecentCaptures,
+                                accessoryAction: { hostedUtility = .screenshot },
                                 action: {
                                     appDelegate()?.closePopover()
                                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
@@ -938,7 +882,7 @@ struct UtilitiesSection: View {
                                     ? nil
                                     : FeatureStrings.recentCaptures(l10n.language).title,
                                 accessorySystemImage: "clock.arrow.circlepath",
-                                accessoryAction: recorder.isRecording ? nil : showRecentCaptures,
+                                accessoryAction: recorder.isRecording ? nil : { hostedUtility = .screenRecorder },
                                 action: {
                                     appDelegate()?.closePopover()
                                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
@@ -1027,7 +971,7 @@ struct UtilitiesSection: View {
                                 isEditing: editing,
                                 showsDragHandle: true,
                                 visibility: $showPortManager,
-                                action: { showPortManagerPanel = true })
+                                action: { hostedUtility = .portManager })
         }
     }
 
@@ -1079,10 +1023,6 @@ struct UtilitiesSection: View {
 
     private func grantScreenRecordingPermission() {
         Permissions.shared.requestScreenRecording()
-    }
-
-    private func showRecentCaptures() {
-        showRecentCapturesPanel = true
     }
 
     private func resetPanelDefaults() {

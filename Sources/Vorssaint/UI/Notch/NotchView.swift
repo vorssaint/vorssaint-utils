@@ -537,9 +537,13 @@ struct NotchView: View {
         .help(text.switchSection + "  ⌘K")
     }
 
+    private var appPanel: MenuPanelView {
+        MenuPanelView(notchSize: pageSize, navigation: service.appPanelNavigation)
+    }
+
     @ViewBuilder private var content: some View {
         if service.showingAppPanel {
-            MenuPanelView(notchSize: pageSize)
+            appPanel
         } else if let metric = service.selectedMetric {
             if metric == .fan {
                 NotchFanControlView()
