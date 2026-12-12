@@ -346,11 +346,14 @@ def main():
                     for prefix in ["    private var resultsState:", "    private var resultsGroups:",
                                    "    private func section("])
           + "}\n")
+    # The three state checkbox is only tested through its sources, so the row must draw them.
+    if declaration(cleaner_view, "    private func groupRow(").count('Toggle("", sources: groupMarks(group), isOn: \\.self)') != 1:
+        raise ValueError("Expected the Cleaner group row to draw its checkbox from groupMarks")
     write("CleanerRowPaging.swift", "import AppKit\nimport SwiftUI\nextension CleanerRowPagingTests.Rows {\n"
           + declaration(cleaner_view, "    private enum DisplayGroup:").replace("private enum", "enum", 1)
           + "".join(declaration(cleaner_view, "    private func " + name).replace("    private func", "    func", 1)
                     for name in ["items(for group:", "groupRow(", "showMoreRows(", "expansionBinding(",
-                                 "itemRow(", "includeBinding(", "groupBinding("])
+                                 "itemRow(", "includeBinding(", "groupBinding(", "groupMarks("])
           + "}\nextension CleanerRowPagingTests.Cleaner {\n"
           + "".join(declaration("Sources/Vorssaint/Services/Cleaner/JunkCleaner.swift", prefix)
                     for prefix in ["    func setInclude(_ include: Bool, for id:",
