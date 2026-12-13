@@ -63,6 +63,7 @@ All notable changes to this project are documented here. The format follows
 - The Mic Mute shortcut can turn the microphone back on without restarting the app after a temporary failure to find the audio input. Thanks to @godorowski.
 - Double-clicking a file on the Shelf opens it again. Thanks to @iva-zhu and @Bald-M.
 - Cleaner and Uninstaller return to the start screen the next time you open them after a successful cleanup. Thanks to @7Eshaan and @sringesh.
+- Clipboard History opens above floating windows. Thanks to @mesqueeb for reporting and fixing this.
 
 ## [3.4.6] - 2026-12-05
 
