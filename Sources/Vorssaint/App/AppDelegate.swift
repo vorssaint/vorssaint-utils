@@ -331,6 +331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if terminationPreparationPending { return .terminateLater }
         let finderPending = FinderNewFileService.beginTermination()
+        _ = ScreenCaptureService.shared.cancelCountdownIfActive()
         let audioPending = ScreenRecorderService.shared.beginTermination()
         if !finderPending && !audioPending && !CommandBarService.shared.hasBorrowedInputSource {
             guard FeatureRuntime.shared.prepareRelaunchIfRequested() else {

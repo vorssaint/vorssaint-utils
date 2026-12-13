@@ -167,9 +167,12 @@ def main():
     write("RecorderPreparation.swift", "import AppKit\nimport CoreFoundation\nextension RecorderPreparationTests {\n"
           + "final class Service: Fixture {\n"
           + "".join(declaration(recorder, prefix).replace("private func", "func", 1)
+                    .replace("DispatchQueue.main.asyncAfter", "ScreenshotCountdownTests.Clock.main.asyncAfter")
                     for prefix in ["    func recordAudio(", "    private func beginRecording(", "    private func pendingStartIsAuthorized(",
                                    "    private func invalidatePendingStart()", "    var hasActiveCapture:",
                                    "    func stopOrCancelActiveCapture()", "    func prepareForSelection()",
+                                   "    var countdownIsPending:", "    func record(_ region:", "    private func prepareCountdown(",
+                                   "    private func startCountdown(", "    private func tickCountdown(",
                                    "    func beginTermination()", "    func finishAudioBeforeTermination(",
                                    "    func cancelTermination()", "    private func updateAudioFile("])
           + "}\n}\nextension RecorderPreparationTests.RecorderWriter {\n"
@@ -2805,6 +2808,23 @@ def main():
           + declaration(editor_view, "    private func updateHoverCursor(").replace("private func", "func", 1)
           + "}\n}\n")
     capture_service = "Sources/Vorssaint/Services/QuickTools/ScreenCaptureService.swift"
+    hud = "Sources/Vorssaint/Services/QuickTools/QuickToolHUD.swift"
+    # Run the real button and panel on a simulated offscreen display.
+    write("CountdownHUD.swift", "import AppKit\nimport SwiftUI\nextension ScreenshotCountdownTests {\n"
+          + "enum LiveHUD {\nstatic var countdowns: [ScreenCaptureTool: CountdownHUD] = [:]\n"
+          + "".join(declaration(hud, prefix) for prefix in [
+              "    static var currentCountdownWindowNumbers:", "    static func showCountdown(",
+              "    static func endCountdown(", "    private static func makePanel(",
+              "    private static func configure("])
+          + "}\n"
+          + declaration(hud, "private final class CountdownHUD:")
+            .replace("private final class CountdownHUD:", "final class CountdownHUD:")
+            .replace("NSScreen.pointerVisibleFrame", "ScreenshotCountdownTests.screen")
+          + declaration(hud, "private struct CountdownHUDView:")
+          + declaration(hud, "private struct QuickToolCountdownView:")
+          + declaration(hud, "private final class FirstMouseHostingView:")
+          + "}\n")
+
     def countdown_method(path, prefix):
         return (declaration(path, prefix)
                 .replace("UserDefaults.standard", "ScreenshotCountdownTests.defaults")
