@@ -28,6 +28,7 @@ enum MixerRenderContinuityTests {
         let ramp = TapLevelRamp()
         let appliedGain = MixerRender.AppliedGain()
         let cycles = Counter()
+        let signal = FloatBox(0)
         let configuration = Configuration()
         let tapChannels: Int
         let limiterBox: LimiterBox
@@ -85,6 +86,7 @@ enum MixerRenderContinuityTests {
     }
 
     static func run(_ suite: TestSuite) {
+        browserPlayback(suite)
         muteDuringSilentCallbacks(suite)
         for channels in [2, 8, 16, 32] {
             let frames = 768
@@ -222,6 +224,41 @@ enum MixerRenderContinuityTests {
                      && Array(UnsafeBufferPointer(start: right, count: 65))
                         == Array(repeating: 0, count: 32) + Array(repeating: 0.2, count: 33),
                      "inactive outputs leave the delay untouched and unequal buffers stop at their common writable bound")
+    }
+
+    private static func browserPlayback(_ suite: TestSuite) {
+        let frames = 512
+        let quiet = Array(repeating: Float.zero, count: frames * 2)
+        let tone = Array(repeating: Float(0.25), count: frames * 2)
+        let bounded = Renderer()
+        _ = bounded.render(quiet + [0, -0.01], frames: frames, layout: [2])
+        _ = bounded.render(quiet + [-0.01], frames: frames + 1, layout: [2])
+        suite.expect(bounded.signal.value == 0,
+                     "unwritten frames and an incomplete stereo pair cannot prove capture")
+        _ = bounded.render(quiet + [0, -0.00001], frames: frames + 1, layout: [2])
+        suite.expect(bounded.signal.value == 1, "a quiet last sample on the right channel proves capture")
+        for volume in [0.7, 1.25, 0] {
+            let renderer = Renderer()
+            renderer.box.value = MixerRoutingSupport.gain(forVolume: volume)
+            let first = renderer.render(quiet, frames: frames, layout: [2], microphone: tone)
+            suite.expect(first == quiet && renderer.cycles.value == 1 && renderer.signal.value == 0,
+                         "silent tap frames advance the clock without borrowing a device input's signal")
+            let second = renderer.render(tone, frames: frames, layout: [2], microphone: quiet)
+            let expected = Float(0.25) * renderer.box.value
+            suite.expect(second.suffix(frames).allSatisfy { abs($0 - expected) < 0.00001 }
+                         && renderer.signal.value == 1 && renderer.cycles.value == 2,
+                         "the first valid tap block at \(volume) proves capture even when intentionally muted")
+            for level in [0.99, 1, 1.01, 1] {
+                renderer.box.value = MixerRoutingSupport.gain(forVolume: level)
+                _ = renderer.render(tone, frames: frames, layout: [2])
+                let steady = renderer.render(tone, frames: frames, layout: [2])
+                let target = Float(0.25) * renderer.box.value
+                suite.expect(steady.allSatisfy { $0 > 0 } && abs(steady.last! - target) < 0.00001,
+                             "the playing tap stays audible across \(level) after starting at \(volume)")
+            }
+            _ = renderer.render(quiet, frames: frames, layout: [2])
+            suite.expect(renderer.signal.value == 1, "a natural pause does not erase proof of a working tap")
+        }
     }
 
     /// A mute can arrive long before the next tap buffer. The production
