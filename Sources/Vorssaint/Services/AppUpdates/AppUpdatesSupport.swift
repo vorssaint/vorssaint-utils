@@ -277,14 +277,18 @@ enum AppUpdatesSupport {
                                ignoredTokens: Set<String> = [],
                                apps: [InstalledApp])
         -> [Item] {
-        let recordsByToken = Dictionary(installed.map { ($0.token, $0) }, uniquingKeysWith: { first, _ in first })
+        let recordsByToken = Dictionary(grouping: installed, by: \.token)
         return outdated.compactMap { update -> Item? in
             guard update.kind == .cask, !update.isPinned else { return nil }
             guard !ignoredTokens.contains(update.name) else { return nil }
             guard !isUncomparable(update.currentVersion) else { return nil }
-            guard let record = recordsByToken[update.name],
+            guard let records = recordsByToken[update.name], records.count == 1, let record = records.first,
                   let bundle = packageBundle(for: record, apps: apps),
                   !bundle.isFromAppStore else {
+                return nil
+            }
+            if record.appPaths.isEmpty && record.appFileNames.isEmpty,
+               hasCompetingClaim(for: bundle, excluding: record.token, installed: installed) {
                 return nil
             }
             let installedVersion = bundle.version
@@ -314,7 +318,7 @@ enum AppUpdatesSupport {
             }
             return exact.count == 1 ? exact[0] : nil
         }
-        let names = Set(candidateBundleNames(for: record))
+        let names = candidateBundleNames(for: record)
         let standardDirectories = Set([
             URL(fileURLWithPath: "/Applications", isDirectory: true).standardizedFileURL.path,
             URL(fileURLWithPath: homeDirectory, isDirectory: true)
@@ -326,20 +330,43 @@ enum AppUpdatesSupport {
             return names.contains(url.lastPathComponent)
                 && standardDirectories.contains(url.deletingLastPathComponent().path)
         }
-        return candidates.count == 1 ? candidates[0] : nil
+        guard candidates.count == 1, let candidate = candidates.first else { return nil }
+        if isKarabinerInstaller(record) {
+            guard !candidate.isFromAppStore, candidate.bundleID == "org.pqrs.Karabiner-Elements.Settings",
+                  URL(fileURLWithPath: candidate.path).standardizedFileURL.deletingLastPathComponent().path
+                    == "/Applications" else { return nil }
+        }
+        return candidate
     }
 
-    /// App bundles a package might have put in place. Some packages install
-    /// through an installer instead of dropping a bundle, so they declare no
-    /// app at all; for those the catalog name and its hyphenated spelling are
-    /// tried as bundle names. A name that matches nothing is left out because
-    /// there is no installed app to update.
-    private static func candidateBundleNames(for record: HomebrewCaskRecord) -> [String] {
-        guard record.appFileNames.isEmpty else { return record.appFileNames }
+    // The Karabiner package installs the Settings bundle in /Applications.
+    // A display name alone cannot establish the identity of a hyphenated app.
+    private static func isKarabinerInstaller(_ record: HomebrewCaskRecord) -> Bool {
+        record.token == "karabiner-elements" && record.displayName == "Karabiner Elements"
+            && record.appPaths.isEmpty && record.appFileNames.isEmpty
+    }
+
+    private static func candidateBundleNames(for record: HomebrewCaskRecord) -> Set<String> {
+        guard record.appFileNames.isEmpty else { return Set(record.appFileNames) }
         guard !record.displayName.isEmpty else { return [] }
-        let exact = "\(record.displayName).app"
-        let hyphenated = "\(record.displayName.replacingOccurrences(of: " ", with: "-")).app"
-        return exact == hyphenated ? [exact] : [exact, hyphenated]
+        var names: Set<String> = ["\(record.displayName).app"]
+        if isKarabinerInstaller(record) { names.insert("Karabiner-Elements.app") }
+        return names
+    }
+
+    // Check all receipts, even if the other cask is current or has multiple apps.
+    // A path for one artifact does not resolve a different name-only artifact.
+    private static func hasCompetingClaim(for bundle: InstalledApp, excluding token: String,
+                                          installed: [HomebrewCaskRecord]) -> Bool {
+        let target = URL(fileURLWithPath: bundle.path).standardizedFileURL
+        let name = target.lastPathComponent
+        return installed.contains { other in
+            guard other.token != token else { return false }
+            if other.appPaths.isEmpty { return candidateBundleNames(for: other).contains(name) }
+            let paths = other.appPaths.map { URL(fileURLWithPath: $0).standardizedFileURL }
+            if paths.contains(where: { $0.path == target.path }) { return true }
+            return other.appFileNames.contains(name) && !paths.contains { $0.lastPathComponent == name }
+        }
     }
 
     // MARK: - App Store source

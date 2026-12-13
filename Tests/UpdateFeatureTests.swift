@@ -12,6 +12,94 @@ import ImageIO
 import VMStatisticsCompat
 
 enum UpdateFeatureTests {
+    private static func installerBundleMatching(_ suite: TestSuite) {
+        typealias App = AppUpdatesSupport.InstalledApp
+        let inventory = #"""
+        {"casks":[
+          {"token":"karabiner-elements","name":["Karabiner Elements"],"installed":"16.3.0",
+           "artifacts":[{"pkg":["Karabiner-Elements.pkg"]}]},
+          {"token":"suite","name":["Suite"],"installed":"1.0","artifacts":[
+            {"app":["Suite.app"],"target":"/Applications/Suite.app"},
+            {"app":["Helper.app",{"target":"Karabiner-Elements.app"}]}]}
+        ]}
+        """#
+        guard let records = try? HomebrewParser.parseInstalledCaskRecords(inventory), records.count == 2 else {
+            suite.expect(false, "the installer and multi-app cask fixtures parse")
+            return
+        }
+        let installer = records[0]
+        let update = HomebrewPackageUpdate(kind: .cask, name: installer.token, installedVersions: ["16.3.0"],
+                                            currentVersion: "17.0.0", isPinned: false)
+        let identifier = "org.pqrs.Karabiner-Elements.Settings"
+        func app(_ path: String = "/Applications/Karabiner-Elements.app", id: String = identifier,
+                 version: String = "16.3.0", store: Bool = false) -> App {
+            App(name: "Karabiner-Elements", bundleID: id, path: path, version: version, isFromAppStore: store)
+        }
+        func match(_ apps: [App], for record: HomebrewCaskRecord = installer) -> App? {
+            AppUpdatesSupport.packageBundle(for: record, apps: apps, homeDirectory: "/Users/test")
+        }
+        let installed = app()
+        let rows = AppUpdatesSupport.packageUpdates(outdated: [update], installed: [installer], apps: [installed])
+        suite.expect(rows.count == 1 && rows.first?.token == "karabiner-elements"
+                     && rows.first?.bundlePath == installed.path && rows.first?.bundleID == identifier
+                     && rows.first?.installedVersion == "16.3.0" && rows.first?.latestVersion == "17.0.0",
+                     "the Karabiner installer matches its hyphenated app and reports the correct bundle and version")
+        let spaced = app("/Applications/Karabiner Elements.app")
+        let userCopy = app("/Users/test/Applications/Karabiner-Elements.app")
+        suite.expect(match([spaced]) == spaced && match([installed, spaced]) == nil
+                     && match([userCopy, installed]) == nil
+                     && match([installed, app(spaced.path, id: "com.example.other")]) == nil,
+                     "spaced and hyphenated fallback names never guess between two matching bundles")
+        suite.expect(match([userCopy]) == nil && match([app("/Users/test/Downloads/Karabiner-Elements.app")]) == nil,
+                     "the system installer cannot claim a moved user copy")
+        for other in [app(id: "org.pqrs.Karabiner-EventViewer"), app(id: ""), app(store: true)] {
+            let updates = AppUpdatesSupport.packageUpdates(outdated: [update], installed: [installer], apps: [other])
+            suite.expect(match([other]) == nil && updates.isEmpty,
+                         "unrelated, unidentified and store apps stay out of package coverage and updates (\(other.bundleID))")
+        }
+        suite.expect(AppUpdatesSupport.packageUpdates(outdated: [update], installed: [installer],
+                                                       apps: [app(version: "17.0.0")]).isEmpty,
+                     "an updated installer bundle takes precedence over a stale receipt")
+        suite.expect(AppUpdatesSupport.packageUpdates(outdated: [update], installed: [installer],
+                                                       ignoredTokens: [installer.token], apps: [installed]).isEmpty,
+                     "finding a known installer never overrides a package exclusion")
+        let unrelated = HomebrewCaskRecord(token: "microsoft-teams", displayName: "Microsoft Teams",
+                                            installedVersion: "1", appFileNames: [])
+        let namesake = App(name: "Microsoft Teams", bundleID: "com.example.unrelated",
+                           path: "/Applications/Microsoft-Teams.app", version: "1", isFromAppStore: false)
+        suite.expect(match([namesake], for: unrelated) == nil,
+                     "a hyphenated filename alone cannot tie an unrelated app to a package")
+
+        func cask(_ token: String, names: [String], paths: [String] = []) -> HomebrewCaskRecord {
+            HomebrewCaskRecord(token: token, displayName: installer.displayName, installedVersion: "16.3.0",
+                               appFileNames: names, appPaths: paths)
+        }
+        let declared = cask(installer.token, names: ["Renamed.app"])
+        let targeted = cask(installer.token, names: [], paths: ["/Applications/Renamed.app"])
+        suite.expect(match([installed], for: declared) == nil && match([installed], for: targeted) == nil
+                     && match([installed], for: cask("other", names: [])) == nil,
+                     "the installer alias cannot replace an explicit name or path or match a different token")
+        let owner = cask("owner", names: ["Karabiner-Elements.app"], paths: [installed.path])
+        let ownerUpdate = HomebrewPackageUpdate(kind: .cask, name: owner.token, installedVersions: ["16.3.0"],
+                                                 currentVersion: "18.0.0", isPinned: false)
+        let ownedRows = AppUpdatesSupport.packageUpdates(outdated: [update, ownerUpdate],
+                                                         installed: [installer, owner], apps: [installed])
+        suite.expect(ownedRows.map(\.token) == [owner.token],
+                     "only the explicitly managed cask can offer its bundle for an update")
+        let elsewhere = cask("elsewhere", names: ["Karabiner-Elements.app"], paths: [userCopy.path])
+        suite.expect(AppUpdatesSupport.packageUpdates(outdated: [update], installed: [elsewhere, installer],
+                                                       apps: [installed]) == rows,
+                     "a target at a different path does not claim the system installer's bundle")
+        let paths = cask("paths", names: [], paths: ["/Applications/Helper.app", "/Applications/./Karabiner-Elements.app"])
+        let literal = HomebrewCaskRecord(token: "legacy", displayName: "Karabiner-Elements",
+                                         installedVersion: "1", appFileNames: [])
+        for other in [records[1], cask("named", names: ["Karabiner-Elements.app"]), paths, declared, literal] {
+            suite.expect(AppUpdatesSupport.packageUpdates(outdated: [update], installed: [installer, other],
+                                                           apps: [installed]).isEmpty,
+                         "an installer cannot override competing claims or a duplicate token (\(other.token))")
+        }
+    }
+
     static func run(_ suite: TestSuite) {
         suite.expect(BrightnessUpdatePromptInfo.isUpgrade(appVersion: "3.4.0-beta.7",
                                                           previousVersion: "3.4.0-beta.6")
@@ -1444,29 +1532,7 @@ enum UpdateFeatureTests {
                                                   isFromAppStore: false)])
         suite.expect(namedRows.first?.installedVersion == "26.084",
                "a package with no declared app is matched by its catalog name")
-        let hyphenatedRecord = HomebrewCaskRecord(token: "karabiner-elements",
-                                                  displayName: "Karabiner Elements",
-                                                  installedVersion: "16.3.0",
-                                                  appFileNames: [])
-        let hyphenatedApp = AppUpdatesSupport.InstalledApp(
-            name: "Karabiner-Elements", bundleID: "org.pqrs.Karabiner-Elements.Settings",
-            path: "/Applications/Karabiner-Elements.app", version: "16.3.0",
-            isFromAppStore: false)
-        let hyphenatedRows = AppUpdatesSupport.packageUpdates(
-            outdated: [caskUpdate("karabiner-elements", installed: "16.3.0", current: "17.0.0")],
-            installed: [hyphenatedRecord],
-            apps: [hyphenatedApp])
-        suite.expect(hyphenatedRows.first?.token == "karabiner-elements"
-               && hyphenatedRows.first?.installedVersion == "16.3.0"
-               && hyphenatedRows.first?.latestVersion == "17.0.0",
-               "a package with no declared app also matches one hyphenated bundle name")
-        let spacedCopy = AppUpdatesSupport.InstalledApp(
-            name: "Karabiner Elements", bundleID: "org.pqrs.Karabiner-Elements.Settings",
-            path: "/Applications/Karabiner Elements.app", version: "16.3.0",
-            isFromAppStore: false)
-        suite.expect(AppUpdatesSupport.packageBundle(for: hyphenatedRecord,
-                                               apps: [hyphenatedApp, spacedCopy]) == nil,
-               "spaced and hyphenated fallback names never guess between two matching bundles")
+        installerBundleMatching(suite)
         let exactPathRecord = HomebrewCaskRecord(token: "editor", displayName: "Editor",
                                                  installedVersion: "1.0",
                                                  appFileNames: ["Editor.app"],
