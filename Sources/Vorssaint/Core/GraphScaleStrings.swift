@@ -12,6 +12,7 @@ struct GraphScaleStrings {
         case .tr: return .init(title: "Grafik ölçeğini göster")
         case .ru: return .init(title: "Показывать шкалу графиков")
         case .es: return .init(title: "Mostrar escala de las gráficas")
+        case .ca: return .init(title: "Mostra l’escala dels gràfics")
         case .sk: return .init(title: "Zobraziť mierku grafov")
         case .cs: return .init(title: "Zobrazit měřítko grafů")
         case .de: return .init(title: "Diagrammskala anzeigen")

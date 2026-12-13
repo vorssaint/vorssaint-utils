@@ -20,6 +20,7 @@ extension FeatureStrings {
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
         case .cs: return .cs
         case .de: return .de
@@ -82,6 +83,14 @@ extension WindowPreviewExclusionStrings {
         addButton: "Añadir app…",
         removeButton: "Quitar",
         caption: "Las miniaturas de las ventanas se detienen mientras una de estas apps está en primer plano."
+    )
+
+    static let ca = WindowPreviewExclusionStrings(
+        sectionTitle: "Miniatures de finestres",
+        listTitle: "Pausa en aquestes apps",
+        addButton: "Afegeix una app…",
+        removeButton: "Elimina",
+        caption: "Les miniatures de finestres s’aturen mentre una d’aquestes apps està en primer pla."
     )
 
     static let sk = WindowPreviewExclusionStrings(

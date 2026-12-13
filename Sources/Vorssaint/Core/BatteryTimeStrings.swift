@@ -18,6 +18,7 @@ extension FeatureStrings {
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
         case .cs: return .cs
         case .de: return .de
@@ -68,6 +69,13 @@ extension BatteryTimeFeatureStrings {
         title: "Tiempo restante de batería",
         systemEstimate: "Estimación del sistema",
         calculating: "Calculando…"
+    )
+
+    static let ca = BatteryTimeFeatureStrings(
+        title: "Temps restant de la bateria",
+        systemEstimate: "Estimació del sistema",
+        // A personal verb form, deliberately against macOS’s usual bare gerund (Softcatalà; GEIEC §29.3.2; UB style guide). The same goes for every progress state.
+        calculating: "S’està calculant…"
     )
 
     static let sk = BatteryTimeFeatureStrings(

@@ -36,6 +36,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     case zhHans = "zh-Hans"
     case zhTW = "zh-TW"
     case zhHK = "zh-HK"
+    case ca = "ca"
 
     var id: String { rawValue }
 
@@ -69,6 +70,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         case .zhHK: return "繁體中文（香港）"
         case .zhTW: return "繁體中文（台灣）"
         case .uk: return "Українська"
+        case .ca: return "Català"
         }
     }
 
@@ -149,6 +151,7 @@ extension Strings {
         case .zhHK: load = { .zhHK }
         case .zhTW: load = { .zhTW }
         case .uk: load = { .uk }
+        case .ca: load = { .ca }
         }
         return load()
     }

@@ -36,6 +36,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .ca: return .ca
         }
     }
 }
@@ -294,5 +295,20 @@ extension FactoryResetStrings {
         anotherInstanceRunning: "Запущено іншу копію Vorssaint. Закрийте її та спробуйте ще раз.",
         restoreFailed: "Не вдалося відновити системне налаштування, яке змінив Vorssaint. Знову під’єднайте відповідні пристрої, відкрийте кришку, якщо вона закрита, і спробуйте ще раз.",
         configurationInsideResetData: "Перемістіть файл налаштувань запуску або файл, на який він посилається, за межі папок даних Vorssaint і спробуйте ще раз."
+    )
+
+    static let ca = FactoryResetStrings(
+        dangerZone: "Zona de perill",
+        title: "Restableix la configuració de fàbrica",
+        description: "Esborra la configuració i les dades locals de Vorssaint. L’app continuarà instal·lada i s’obrirà amb la configuració per omissió la pròxima vegada.",
+        confirmTitle: "Vols restablir la configuració de fàbrica de Vorssaint?",
+        confirmBody: "Totes dues opcions esborren la configuració i les dades locals de l’app, inclosos l’historial del porta-retalls i les notes del Bloc de notes. Després, Vorssaint es tanca. Si tries «Restabliment complet», també es revocaran els permisos de privacitat que has concedit a Vorssaint al macOS.",
+        configFileNotice: "L’arxiu de configuració XDG es desarà amb un altre nom com a còpia de seguretat.",
+        keepPermissions: "Conserva els permisos",
+        completeReset: "Restabliment complet",
+        failedTitle: "S’ha aturat el restabliment de la configuració de fàbrica",
+        anotherInstanceRunning: "Hi ha una altra còpia de Vorssaint en execució. Tanca-la i torna-ho a provar.",
+        restoreFailed: "Vorssaint no ha pogut restaurar un ajust del sistema que havia modificat. Torna a connectar els dispositius afectats, obre la tapa si és tancada i torna-ho a provar.",
+        configurationInsideResetData: "Mou l’arxiu de configuració d’inici o l’arxiu al qual apunta fora de les carpetes de dades de Vorssaint i torna-ho a provar."
     )
 }

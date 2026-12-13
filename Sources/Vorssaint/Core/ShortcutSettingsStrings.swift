@@ -18,6 +18,7 @@ extension FeatureStrings {
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
         case .cs: return .cs
         case .de: return .de
@@ -67,6 +68,12 @@ extension ShortcutSettingsStrings {
     static let es = ShortcutSettingsStrings(
         active: "Activo",
         inactive: "Inactivo",
+        superKeyAlternativeFormat: "o %@"
+    )
+
+    static let ca = ShortcutSettingsStrings(
+        active: "Actiu",
+        inactive: "Inactiu",
         superKeyAlternativeFormat: "o %@"
     )
 
