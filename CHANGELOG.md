@@ -68,6 +68,7 @@ All notable changes to this project are documented here. The format follows
 - Cleaner and Uninstaller return to the start screen the next time you open them after a successful cleanup. Thanks to @7Eshaan and @sringesh.
 - Clipboard History opens above floating windows. Thanks to @mesqueeb for reporting and fixing this.
 - When you double-click a file on the Shelf, a replacement at its old location can no longer open in its place. Thanks to @iva-zhu and @Bald-M.
+- The Czech and Dutch Zoom commands, the Czech Edit menu and the Catalan Go menu now match macOS. The Czech instructions for restoring the Finder toolbar button use the correct menu name. Thanks to @Ales1719, @createthisnl, @rgrvlsk and @alarno for the translations.
 
 ## [3.4.6] - 2026-12-05
 
