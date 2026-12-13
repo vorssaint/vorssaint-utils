@@ -21,6 +21,10 @@ struct OwnQuitHold {
         case wait
         /// Released before the deadline. The reminder stays a moment.
         case cancel
+        /// The app lost the keyboard before the deadline: focus moved to
+        /// another app, or a shortcut field started listening. The keys may
+        /// still be down, but they are no longer pressed at Vorssaint.
+        case abandon
         case quit
     }
 
@@ -32,9 +36,11 @@ struct OwnQuitHold {
 
     /// `confirmedElsewhere` is a press Quit Protection already had held and
     /// now replays; asking for a second hold would make it two.
-    mutating func keyDown(isCommandQ: Bool, isRepeat: Bool,
-                          confirmedElsewhere: Bool, at time: TimeInterval) -> KeyDown {
-        guard isCommandQ, !confirmedElsewhere else { return .pass }
+    /// `recorderListening` is a shortcut field recording the next press: the
+    /// press is the user's new binding, so it goes to the field untouched.
+    mutating func keyDown(isCommandQ: Bool, isRepeat: Bool, confirmedElsewhere: Bool,
+                          recorderListening: Bool, at time: TimeInterval) -> KeyDown {
+        guard isCommandQ, !confirmedElsewhere, !recorderListening else { return .pass }
         // A repeat that arrives with no hold running belongs to a press that
         // started before the setting was on, or one that was already let go.
         // Either way it must not reach the Quit menu item.
@@ -43,8 +49,14 @@ struct OwnQuitHold {
         return .begin
     }
 
-    mutating func tick(stillHeld: Bool, at time: TimeInterval) -> Tick {
+    /// `ownsKeyboard` is checked before the deadline, so a hold that loses the
+    /// keyboard in the same moment it would have finished never quits.
+    mutating func tick(stillHeld: Bool, ownsKeyboard: Bool, at time: TimeInterval) -> Tick {
         guard let startedAt else { return .wait }
+        guard ownsKeyboard else {
+            self.startedAt = nil
+            return .abandon
+        }
         guard stillHeld else {
             self.startedAt = nil
             return .cancel

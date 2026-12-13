@@ -59,9 +59,12 @@ final class OwnQuitGuard {
         let confirmedElsewhere = event.cgEvent?.getIntegerValueField(.eventSourceUserData)
             == OwnKeyEvent.quitProtectionMarker
 
+        // A shortcut field that is listening owns the press, as it does for
+        // every other key monitor: Command-Q may be the binding being typed.
         switch hold.keyDown(isCommandQ: isCommandQ,
                             isRepeat: event.isARepeat,
                             confirmedElsewhere: confirmedElsewhere,
+                            recorderListening: ShortcutCapture.isCapturing,
                             at: ProcessInfo.processInfo.systemUptime) {
         case .pass:
             return event
@@ -92,9 +95,20 @@ final class OwnQuitGuard {
         // another app if focus moves during the hold.
         let stillHeld = CGEventSource.keyState(.combinedSessionState, key: heldKeyCode)
             && CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand)
-        switch hold.tick(stillHeld: stillHeld, at: ProcessInfo.processInfo.systemUptime) {
+        // Those key states are global, so they stay true after focus moves to
+        // another app. Losing the key window is what moving focus away looks
+        // like from here, and it also covers a panel that took the keys
+        // without activating the app.
+        let ownsKeyboard = NSApp.keyWindow != nil && !ShortcutCapture.isCapturing
+        switch hold.tick(stillHeld: stillHeld, ownsKeyboard: ownsKeyboard,
+                         at: ProcessInfo.processInfo.systemUptime) {
         case .wait:
             return
+        case .abandon:
+            // The user is somewhere else now; a reminder about Vorssaint's
+            // Command-Q would only be in the way.
+            stopPolling()
+            hud.hide()
         case .cancel:
             stopPolling()
             // Like the browser it copies, the reminder stays long enough to
