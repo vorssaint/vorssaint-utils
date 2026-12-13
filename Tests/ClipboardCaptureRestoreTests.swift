@@ -50,13 +50,17 @@ enum ClipboardCaptureRestoreTests {
         var retentionTimer: Timer?
         static let pasteboardTimeout: TimeInterval = 5
         var capturedImageSizes: [CGSize] = []
+        var capturedImages: [(data: Data, fileExtension: String, size: CGSize)] = []
         var capturedFilePaths: [String] = []
         static func sha256Hex(_ data: Data) -> String { data.base64EncodedString() }
         func promoteFiles(_ paths: [String], source: String?, keepsSource: Bool) {
             capturedFilePaths = paths
         }
-        func promoteImage(_ image: (data: Data, width: Int, height: Int), source: String?, keepsSource: Bool) {
-            capturedImageSizes.append(CGSize(width: image.width, height: image.height))
+        func promoteImage(_ image: (data: Data, fileExtension: String, width: Int, height: Int),
+                          source: String?, keepsSource: Bool) {
+            let size = CGSize(width: image.width, height: image.height)
+            capturedImageSizes.append(size)
+            capturedImages.append((image.data, image.fileExtension, size))
         }
     }
 
@@ -326,5 +330,39 @@ enum ClipboardCaptureRestoreTests {
         suite.expect(linkID != nil && spreadsheet.latestPasteboardEntry?.id == linkID
                      && spreadsheet.latestPasteboardEntry?.text == link,
                      "republishing a URL cell as plain text keeps its literal spelling and identity")
+
+        let svgData = Data("""
+        <svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80">
+          <rect width="120" height="80" fill="#ff0000"/>
+        </svg>
+        """.utf8)
+        for typeName in ["public.svg-image", "image/svg+xml"] {
+            let svgOnly = start()
+            board.clearContents()
+            board.setData(svgData, forType: AppKit.NSPasteboard.PasteboardType(typeName))
+            svgOnly.captureIfChanged()
+            suite.expect(svgOnly.capturedImageSizes == [CGSize(width: 120, height: 80)]
+                         && svgOnly.capturedImages.first?.fileExtension == "svg"
+                         && svgOnly.capturedImages.first?.data == svgData,
+                         "a copied SVG (\(typeName)) without a bitmap preview preserves the vector payload")
+        }
+        let svgWithPreview = start()
+        board.clearContents()
+        board.setData(svgData, forType: AppKit.NSPasteboard.PasteboardType("public.svg-image"))
+        board.setData(tiff, forType: .tiff)
+        svgWithPreview.captureIfChanged()
+        suite.expect(svgWithPreview.capturedImageSizes == [CGSize(width: 120, height: 80)]
+                     && svgWithPreview.capturedImages.first?.fileExtension == "svg"
+                     && svgWithPreview.capturedImages.first?.data == svgData,
+                     "a copied SVG with a bitmap preview keeps the SVG instead of downgrading to the bitmap")
+
+        let corruptSVGWithPreview = start()
+        board.clearContents()
+        board.setData(Data("not an svg".utf8), forType: AppKit.NSPasteboard.PasteboardType("public.svg-image"))
+        board.setData(tiff, forType: .tiff)
+        corruptSVGWithPreview.captureIfChanged()
+        suite.expect(corruptSVGWithPreview.capturedImageSizes == [CGSize(width: 2, height: 2)]
+                     && corruptSVGWithPreview.capturedImages.first?.fileExtension == "png",
+                     "an unreadable SVG payload falls back to the accompanying bitmap preview")
     }
 }

@@ -883,7 +883,7 @@ def main():
           + "".join(capture_limits)
           + "".join(declaration(clipboard, prefix).replace("from pasteboard: NSPasteboard)",
                                                            "from pasteboard: AppKit.NSPasteboard)")
-                    for prefix in ["    private static func copiedFilePaths(", "    private static func copiedPNGImage(",
+                    for prefix in ["    private static func copiedFilePaths(", "    private static func copiedImage(",
                                    "    private static func webURLString(", "    private static func isWebURL("])
           + declaration(clipboard, "    @Published private(set) var entries:")
           + "".join(declaration(clipboard, prefix).replace("private ", "", 1) for prefix in [
@@ -902,12 +902,13 @@ def main():
                         "    private func observeClipboardSearch(", "    private func refreshClipboardSearch(",
                         "    private func stopClipboardSearch("])
           + "}\n}\n")
-    write("ClipboardPreview.swift", "import Foundation\nimport Combine\n"
+    write("ClipboardPreview.swift", "import AppKit\nimport Foundation\nimport Combine\n"
           + "extension ClipboardPreviewContract {\nfinal class Service: Fixture {\n"
           + declaration(clipboard, "    @Published private(set) var entries:")
           + declaration(clipboard, "    func updateText(")
           + declaration(clipboard, "    func setNote(")
           + "".join(declaration(clipboard, prefix).replace("private ", "", 1) for prefix in [
+              "    private static func plannedWrite(", "    private static func richBatchAttributedString(",
               "    private func keepEdit(",
               "    func togglePin(", "    func clearRecent(", "    var recentEntries:", "    var recentEntriesSnapshot:",
               "    func copy(_ entry:", "    func copy(_ selectedEntries:", "    private func copyRecordingChangeCount(",
@@ -921,7 +922,7 @@ def main():
               "    private func promoteImage(", "    private func promoteFiles(",
               "    private func insertPromoted("])
           + "static func sha256Hex(_ data: Data) -> String { data.base64EncodedString() }\n"
-          + "enum ClipboardImageStore { static func store(_ data: Data) -> String? { \"stored.png\" } }\n"
+          + "enum ClipboardImageStore { static var storedData: [String: Data] = [:]; static func store(_ data: Data, fileExtension: String = \"png\") -> String? { let name = \"stored.\" + fileExtension; storedData[name] = data; return name }; static func imageData(named name: String) -> Data? { storedData[name] } }\n"
           + "func setEntries(_ values: [ClipboardHistoryEntry]) { entries = values }\n"
           + "}\n}\n")
     bar = "Sources/Vorssaint/Services/CommandBar/CommandBarService.swift"
