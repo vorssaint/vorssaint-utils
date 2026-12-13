@@ -200,16 +200,14 @@ enum InstalledApps {
         }
     }
 
-    /// The folders `installedApplications` walks unless a caller replaces them
-    /// with its own. macOS keeps Keychain Access, Wireless Diagnostics and
-    /// Folder Actions Setup in CoreServices rather than /System/Applications,
-    /// so a search that includes system apps must walk that folder too
-    /// (issue #4828).
+    /// CoreServices keeps user-facing tools such as Keychain Access in its
+    /// Applications folder. Walking the parent would also expose system helpers.
     static func applicationRoots(includeSystemApplications: Bool,
                                  homeDirectory: String) -> [URL] {
         var roots = [
             URL(fileURLWithPath: "/Applications", isDirectory: true),
-            URL(fileURLWithPath: homeDirectory).appendingPathComponent("Applications", isDirectory: true),
+            URL(fileURLWithPath: homeDirectory, isDirectory: true)
+                .appendingPathComponent("Applications", isDirectory: true),
         ]
         if includeSystemApplications {
             roots.append(URL(fileURLWithPath: "/System/Applications", isDirectory: true))
@@ -221,8 +219,8 @@ enum InstalledApps {
 
     /// `includeBundledApplications` adds the tools apps ship for people, for
     /// a search that should find them. Pickers that act on whole apps, such as
-    /// the uninstaller's, leave them out. `roots` replaces the application
-    /// folders, so a test can walk a fixture instead of this Mac.
+    /// the uninstaller's, leave them out. Explicit roots replace both the
+    /// default folders and the separate Finder lookup.
     static func installedApplications(includeSystemApplications: Bool = false,
                                       includeBundledApplications: Bool = false,
                                       spotlightPaths: [String] = [],
@@ -259,7 +257,7 @@ enum InstalledApps {
             }
         }
 
-        if includeSystemApplications {
+        if includeSystemApplications, folders == nil {
             for bundleID in systemBundleIDsOutsideFolders {
                 guard let url = url(for: bundleID),
                       seen.insert(url.resolvingSymlinksInPath().standardizedFileURL.path).inserted else {
