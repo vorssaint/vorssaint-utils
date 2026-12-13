@@ -11,9 +11,8 @@ enum CountAgreement {
     /// Russian and Ukrainian: the number's last digits decide. 21 takes the
     /// first form and 22 the middle one, while 11 through 14 fall back to the last.
     case byLastDigits
-    /// Slovak: the whole number decides. Only one itself takes the first form
-    /// and only two through four the middle one, so 21 and 22 read
-    /// "21 súborov" and "22 súborov" the same way 25 does.
+    /// Slovak and Czech use the whole number. Only 1 takes the first form
+    /// and only 2 through 4 take the middle one. Both 21 and 22 take the last.
     case byWholeNumber
 }
 
@@ -27,6 +26,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     case ru = "ru"
     case es = "es"
     case sk = "sk"
+    case cs = "cs"
     case de = "de"
     case fr = "fr"
     case it = "it"
@@ -44,7 +44,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     var countAgreement: CountAgreement {
         switch self {
         case .ru, .uk: return .byLastDigits
-        case .sk: return .byWholeNumber
+        case .sk, .cs: return .byWholeNumber
         default: return .oneAndMany
         }
     }
@@ -59,6 +59,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         case .ru: return "Русский"
         case .es: return "Español"
         case .sk: return "Slovenčina"
+        case .cs: return "Čeština"
         case .de: return "Deutsch"
         case .fr: return "Français"
         case .it: return "Italiano"
@@ -135,6 +136,7 @@ extension Strings {
         case .ru: return .ru
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it

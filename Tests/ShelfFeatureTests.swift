@@ -897,11 +897,24 @@ enum ShelfFeatureTests {
             suite.expect(slovakStrings.form(for: count) == wanted,
                    "a language that reads the whole number asks for the right form at \(count)")
         }
-        suite.expect(AppLanguage.allCases.filter { $0.countAgreement != .oneAndMany } == [.ru, .sk, .uk]
+        suite.expect(AppLanguage.allCases.filter { $0.countAgreement != .oneAndMany } == [.ru, .sk, .cs, .uk]
                && AppLanguage.ru.countAgreement == .byLastDigits
                && AppLanguage.uk.countAgreement == .byLastDigits
-               && AppLanguage.sk.countAgreement == .byWholeNumber,
-               "Russian, Slovak and Ukrainian are the three languages of the fifteen that ask for the middle form, each by its own rule")
+               && AppLanguage.sk.countAgreement == .byWholeNumber
+               && AppLanguage.cs.countAgreement == .byWholeNumber,
+               "Russian and Ukrainian use the last digits for agreement, Slovak and Czech use the whole number")
+        let cs = Strings.localized(.cs)
+        let czech = ShelfTooltipStrings(
+            itemsFormat: cs.shelfTooltipItemsFormat, itemsFew: cs.shelfTooltipItemsFew,
+            imageSingular: cs.shelfTooltipImageSingular, imageFew: cs.shelfTooltipImageFew, imagePlural: cs.shelfTooltipImagePlural,
+            fileSingular: cs.shelfTooltipFileSingular, fileFew: cs.shelfTooltipFileFew, filePlural: cs.shelfTooltipFilePlural,
+            noteSingular: cs.shelfTooltipNoteSingular, noteFew: cs.shelfTooltipNoteFew, notePlural: cs.shelfTooltipNotePlural,
+            linkSingular: cs.shelfTooltipLinkSingular, linkFew: cs.shelfTooltipLinkFew, linkPlural: cs.shelfTooltipLinkPlural,
+            agreement: AppLanguage.cs.countAgreement)
+        expectEqual(ShelfTooltipSupport.text(forPile: .init(images: 1, files: 2), strings: czech),
+                    "3 položky: 1 obrázek, 2 soubory", "a small Czech pile uses singular and few forms")
+        expectEqual(ShelfTooltipSupport.text(forPile: .init(files: 21, notes: 4, links: 22), strings: czech),
+                    "47 položek: 21 souborů, 4 poznámky, 22 odkazů", "Czech counts whole numbers even above twenty")
 
         expectEqual(ShelfTooltipSupport.text(forFileNamed: "risaPOGCHAMP.gif", resolvedKind: "GIF Image"),
                     "risaPOGCHAMP.gif\nGIF Image",
