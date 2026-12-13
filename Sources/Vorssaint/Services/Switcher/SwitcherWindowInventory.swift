@@ -171,7 +171,7 @@ final class SwitcherWindowInventory {
             fallbackTimer?.invalidate()
             fallbackTimer = nil
         } else if fallbackTimer == nil {
-            fallbackTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.invalidate() }
+            fallbackTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.invalidate() }
         }
     }
 
