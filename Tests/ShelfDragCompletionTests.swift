@@ -33,6 +33,10 @@ enum ShelfDragCompletionContract {
     struct L10n {
         static let shared = L10n()
         var s: Self { self }
+        /// The tile grid reads the layout direction from the app language. The
+        /// fixture keeps the left-to-right one, so tile reuse is exercised as before.
+        struct Language { let isRightToLeft = false }
+        let language = Language()
         let shelfFileMissing = "Missing"
     }
 

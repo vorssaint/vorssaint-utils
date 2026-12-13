@@ -168,6 +168,12 @@ private struct NotchTrackText: View {
             : .systemFont(ofSize: 11, weight: .medium)
     }
 
+    /// Whether the first letter belongs to a right-to-left script.
+    private var readsRightToLeft: Bool {
+        guard let letter = text.unicodeScalars.first(where: { $0.properties.isAlphabetic })?.value else { return false }
+        return (0x0590...0x08FF).contains(letter) || (0xFB1D...0xFEFC).contains(letter)
+    }
+
     private func measured(_ value: String) -> CGFloat {
         (value as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
     }
@@ -187,6 +193,8 @@ private struct NotchTrackText: View {
                             .clipped()
                         if hasMore { Text("…").fixedSize() }
                     }
+                    // The scroll starts where the title itself begins.
+                    .environment(\.layoutDirection, readsRightToLeft ? .rightToLeft : .leftToRight)
                 }
             } else {
                 Text(text).lineLimit(1).truncationMode(.tail)

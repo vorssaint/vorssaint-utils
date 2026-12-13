@@ -57,6 +57,8 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .ar: return .ar
+        case .fa: return .fa
         }
     }
 }
@@ -555,4 +557,69 @@ extension KillProcessFeatureStrings {
         killFailedMessage: "Процес, можливо, вже завершився або потребує додаткових привілеїв.",
         adminPromptFormat: "Vorssaint потрібен адміністративний доступ для завершення «%@»."
     )
+
+    static let ar = KillProcessFeatureStrings(
+        pageTitle: "إنهاء العمليات",
+        browseSubtitle: "استعراض وإنهاء",
+        hubDescription: "ابحث في العمليات الجارية وأجبرها على الإنهاء أو أعِد تشغيلها أو أنهِ شجرة العمليات",
+        searchPlaceholder: "التصفية حسب الاسم",
+        columnProcess: "العملية",
+        columnCPU: "المعالج",
+        columnMemory: "الذاكرة",
+        columnPID: "المعرّف",
+        groupToggle: "تجميع العمليات المرتبطة",
+        groupCaption: "يجمع العمليات المساعِدة تحت التطبيق المسؤول عنها.",
+        commandBarToggle: "الإظهار في شريط الأوامر",
+        commandBarCaption: "يضيف العمليات الجارية إلى شريط الأوامر، لتتمكن من العثور عليها وإنهائها دون فتح الإعدادات.",
+        refreshTooltip: "تحديث",
+        pidLabelFormat: "المعرّف %d",
+        processCountFormat: "العمليات: %d",
+        killButton: "إنهاء",
+        forceKillButton: "إنهاء إجباري",
+        killAllFormat: "إنهاء كل “\u{2068}%@\u{2069}”",
+        killTreeButton: "إنهاء شجرة العمليات",
+        restartButton: "إعادة التشغيل",
+        copyPID: "نسخ المعرّف",
+        copyPath: "نسخ المسار",
+        emptyStateTitle: "لم يتم العثور على عمليات",
+        confirmKillFormat: "إنهاء \u{2068}%@\u{2069}؟",
+        confirmForceKillFormat: "إنهاء \u{2068}%@\u{2069} إجباريًا؟",
+        confirmKillAllFormat: "إنهاء كل عمليات “\u{2068}%@\u{2069}”؟",
+        confirmKillTreeFormat: "إنهاء \u{2068}%@\u{2069} وكل العمليات المتفرعة عنه؟",
+        killFailedTitle: "تعذّر إنهاء العملية",
+        killFailedMessage: "قد تكون العملية قد انتهت بالفعل أو تتطلب صلاحيات إضافية.",
+        adminPromptFormat: "يحتاج Vorssaint إلى صلاحيات المسؤول لإنهاء “\u{2068}%@\u{2069}”."
+    )
+
+    static let fa = KillProcessFeatureStrings(
+        pageTitle: "بستن فرایند",
+        browseSubtitle: "مرور و بستن",
+        hubDescription: "فرایندهای در حال اجرا را جست‌وجو کنید و به‌اجبار ببندید، دوباره راه‌اندازی کنید، یا درخت فرایند را ببندید",
+        searchPlaceholder: "فیلتر بر اساس نام",
+        columnProcess: "فرایند",
+        columnCPU: "CPU",
+        columnMemory: "حافظه",
+        columnPID: "PID",
+        groupToggle: "گروه‌بندی فرایندهای مرتبط",
+        groupCaption: "فرایندهای کمکی را زیر برنامهٔ مسئولشان گروه می‌کند.",
+        commandBarToggle: "نمایش در نوار فرمان",
+        commandBarCaption: "فرایندهای در حال اجرا را به نوار فرمان اضافه می‌کند تا بدون باز کردن تنظیمات پیدا و ببندیدشان.",
+        refreshTooltip: "تازه‌سازی",
+        pidLabelFormat: "PID %d",
+        processCountFormat: "فرایندها: %d",
+        killButton: "بستن",
+        forceKillButton: "بستن اجباری",
+        killAllFormat: "بستن همهٔ “\u{2068}%@\u{2069}”",
+        killTreeButton: "بستن درخت فرایند",
+        restartButton: "راه‌اندازی دوباره",
+        copyPID: "کپی PID",
+        copyPath: "کپی مسیر",
+        emptyStateTitle: "فرایندی پیدا نشد",
+        confirmKillFormat: "\u{2068}%@\u{2069} بسته شود؟",
+        confirmForceKillFormat: "\u{2068}%@\u{2069} به‌اجبار بسته شود؟",
+        confirmKillAllFormat: "همهٔ فرایندهای “\u{2068}%@\u{2069}” بسته شوند؟",
+        confirmKillTreeFormat: "\u{2068}%@\u{2069} و همهٔ فرایندهای فرزندش بسته شوند؟",
+        killFailedTitle: "فرایند بسته نشد",
+        killFailedMessage: "ممکن است فرایند از قبل خارج شده باشد یا به امتیازهای بیشتری نیاز داشته باشد.",
+        adminPromptFormat: "\u{200F}Vorssaint برای پایان دادن به “\u{2068}%@\u{2069}” به دسترسی مدیر نیاز دارد.")
 }
