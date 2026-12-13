@@ -58,6 +58,70 @@ enum BrightnessSupport {
         pending ?? probed
     }
 
+    /// Only backlight readings and successful hardware writes belong here.
+    /// Gamma and extended slider levels have a different scale. All state dies
+    /// with the brightness session, including the history of serial collisions.
+    struct BacklightMemory {
+        private(set) var online: [UInt32: String] = [:]
+        private var local: [UInt32: Double] = [:]
+        private static let limit = 16
+        private var saved: [(key: String, level: Double)] = []
+        private var ambiguous = Set<String>()
+
+        static func identifiable(_ fingerprint: String) -> Bool {
+            let parts = fingerprint.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count == 3 else { return false }
+            return parts.allSatisfy { part in
+                guard let number = UInt32(part), number > 0, number != .max,
+                      number != 0x756E6B6E else { return false }
+                return String(number) == part
+            }
+        }
+
+        /// Return the connections that can keep their ID-local state. Seeing
+        /// only one of a pair later does not make its shared serial unique.
+        mutating func discover(_ current: [UInt32: String]) -> Set<UInt32> {
+            let groups = Dictionary(grouping: current, by: \.value)
+            for (key, ids) in groups where ids.count > 1 {
+                guard Self.identifiable(key) else { continue }
+                // Never evict an ambiguity and silently trust that serial again.
+                if ambiguous.count < Self.limit { ambiguous.insert(key) }
+                saved.removeAll { $0.key == key }
+            }
+            let continuing = Set(current.compactMap { id, key -> UInt32? in
+                guard online[id] == key else { return nil }
+                if !canReconnect(key) {
+                    let previousIDs = Set(online.filter { $0.value == key }.keys)
+                    guard previousIDs == Set(groups[key, default: []].map(\.key)) else { return nil }
+                }
+                return id
+            })
+            local = local.filter { continuing.contains($0.key) }
+            online = current
+            return continuing
+        }
+
+        func canReconnect(_ key: String) -> Bool {
+            ambiguous.count < Self.limit && Self.identifiable(key) && !ambiguous.contains(key)
+        }
+
+        func level(for id: UInt32, fingerprint: String) -> Double? {
+            guard online[id] == fingerprint else { return nil }
+            if let level = local[id] { return level }
+            guard canReconnect(fingerprint) else { return nil }
+            return saved.first { $0.key == fingerprint }?.level
+        }
+
+        mutating func record(_ level: Double, for id: UInt32, fingerprint: String) {
+            guard online[id] == fingerprint else { return }
+            local[id] = level
+            guard canReconnect(fingerprint) else { return }
+            saved.removeAll { $0.key == fingerprint }
+            saved.append((fingerprint, level))
+            if saved.count > Self.limit { saved.removeFirst() }
+        }
+    }
+
     /// VCP code for luminance in the DDC/CI standard.
     static let luminanceCode: UInt8 = 0x10
     /// 7-bit I2C address DDC displays listen on.

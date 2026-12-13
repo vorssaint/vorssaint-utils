@@ -81,6 +81,8 @@ final class JunkCleaner: ObservableObject {
     /// Lets the running scan's background loop see a cancel; the token only
     /// guards what reaches the main thread.
     private var scanCancellation: CleanerSupport.ScanCancellation?
+    private var scanHost: UUID?
+    let presentations = CleanupPresentations()
 
     var selectedSize: Int64 { items.filter(\.include).reduce(0) { $0 + $1.size } }
     var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
@@ -95,6 +97,18 @@ final class JunkCleaner: ObservableObject {
         items[index].include = include
     }
 
+    /// A whole group in one pass and one published change. Going item by
+    /// item searches the list and republishes it for each one, which holds
+    /// the app for seconds on a group of thousands.
+    func setInclude(_ include: Bool, forItems ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        var updated = items
+        for index in updated.indices where ids.contains(updated[index].id) {
+            updated[index].include = include
+        }
+        items = updated
+    }
+
     func setInclude(_ include: Bool, forCategory category: CleanerSupport.Category) {
         for index in items.indices where items[index].category == category {
             items[index].include = include
@@ -105,17 +119,30 @@ final class JunkCleaner: ObservableObject {
         scanToken = UUID()
         scanCancellation?.cancel()
         scanCancellation = nil
+        scanHost = nil
         items = []
         scanningCategory = nil
         phase = .idle
+    }
+
+    /// Only the close button of the panel that started a scan cancels it.
+    func cancelHostedScan(from host: UUID) {
+        if phase == .scanning && scanHost == host { reset() }
+    }
+
+    /// The scheduler must get its own completion before it resets the model.
+    func endHostedSession() {
+        guard case .done(_, failed: 0) = phase, !CleanerScheduler.shared.isRunning else { return }
+        reset()
     }
 
     // MARK: - Scan
 
     /// `attended: false` is a pass nobody watches: it skips the screenshot
     /// search, which reads the user's own folders and can ask for access.
-    func scan(attended: Bool) {
+    func scan(attended: Bool, host: UUID? = nil) {
         guard phase != .scanning else { return }
+        scanHost = attended ? host : nil
         let token = UUID()
         scanToken = token
         scanCancellation?.cancel()
@@ -269,6 +296,10 @@ final class JunkCleaner: ObservableObject {
               UninstallerSupport.fileIdentity(at: url) == expectedIdentity,
               !UninstallerSupport.isSymbolicLink(url),
               url.resolvingSymlinksInPath().standardizedFileURL.path == path else { return false }
+        // Xcode may have opened since the scan. A folder offered unchecked
+        // was explicitly selected by the user and stays eligible.
+        if item.category == .developer, item.recommended,
+           path == home + CleanerPolicy.derivedDataPath, isXcodeRunning() { return false }
         let parent = url.deletingLastPathComponent()
         let isLeftoverCache = item.category == .leftovers && parent.lastPathComponent == "Caches"
         if item.category == .caches || isLeftoverCache {
@@ -628,9 +659,15 @@ final class JunkCleaner: ObservableObject {
         return sorted(found)
     }
 
+    private static func isXcodeRunning() -> Bool {
+        NSWorkspace.shared.runningApplications
+            .contains { $0.bundleIdentifier == "com.apple.dt.Xcode" }
+    }
+
     private static func scanDeveloperJunk() -> [Item] {
         let fm = FileManager.default
         var found: [Item] = []
+        let xcodeRunning = isXcodeRunning()
         for path in CleanerPolicy.developerJunkPaths {
             let url = URL(fileURLWithPath: NSHomeDirectory() + path)
             guard fm.fileExists(atPath: url.path) else { continue }
@@ -638,7 +675,7 @@ final class JunkCleaner: ObservableObject {
             guard size > 0 else { continue }
             found.append(Item(url: url, category: .developer, size: size,
                               detail: url.lastPathComponent,
-                              recommended: CleanerPolicy.precheckDeveloper))
+                              recommended: CleanerPolicy.precheckDeveloperPath(path, xcodeRunning: xcodeRunning)))
         }
         return sorted(found)
     }
