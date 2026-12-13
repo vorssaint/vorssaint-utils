@@ -2305,6 +2305,7 @@ struct NotchGeometry: Equatable {
     /// as the player's lyrics and queue toggles while a song plays.
     var pageTrailingControls = 0
     private var allowsActivityFooter = true
+    private var activityFooterHeight: CGFloat = 32
     private var minimumCompactWidth: CGFloat = 0
     /// Narrower wings than this are dropped rather than drawn cramped.
     private var minimumWing: CGFloat = 44
@@ -2590,6 +2591,10 @@ struct NotchGeometry: Equatable {
         compact.compactSideRoom = room.isFinite && room >= readable ? min(fitted, room) : 0
         compact.minimumCompactWidth = cameraWidth + fitted * 2
         compact.minimumWing = readable
+        // Only a companion or Join needs a full control-height row below the camera.
+        if !paired && !showsJoin {
+            compact.activityFooterHeight = NotchCalendarSupport.stripLineHeight + 2 * NotchLayout.compactEdgeGap
+        }
         return compact
     }
     /// A working agent keeps its mark and one reading beside the camera,
@@ -2629,7 +2634,7 @@ struct NotchGeometry: Equatable {
     /// Only a physical camera may need a footer. A simulated cutout and all
     /// of its compact activity stay within the real menu bar's height.
     var compactActivityUsesFooter: Bool { isNotched && allowsActivityFooter && musicWingWidth < 44 }
-    var compactActivityContentHeight: CGFloat { compactActivityUsesFooter ? 32 : stripHeight }
+    var compactActivityContentHeight: CGFloat { compactActivityUsesFooter ? activityFooterHeight : stripHeight }
     var compactActivityTopPadding: CGFloat { compactActivityUsesFooter ? stripHeight : 0 }
     var compactActivityHorizontalPadding: CGFloat { compactActivityUsesFooter ? 4 : 0 }
     var compactActivityCameraGap: CGFloat { compactActivityUsesFooter ? 0 : musicCameraGap }

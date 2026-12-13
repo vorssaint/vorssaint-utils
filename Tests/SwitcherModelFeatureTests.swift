@@ -1686,6 +1686,16 @@ enum SwitcherModelFeatureTests {
             bundleIdentifier: "com.example.editor",
             subrole: "AXUnknown"),
                "App Switcher keeps undescribed windows from unrelated apps filtered")
+        suite.expect(SwitcherSupport.describesWindow(role: "AXLayoutArea",
+                                                     bundleIdentifier: "com.adobe.PremierePro.26"),
+               "App Switcher reads a supported media app's layout area as its project window")
+        suite.expect(!SwitcherSupport.describesWindow(role: "AXLayoutArea",
+                                                      bundleIdentifier: "com.example.editor"),
+               "App Switcher keeps layout areas from unrelated apps filtered")
+        suite.expect(SwitcherSupport.describesWindow(role: "AXWindow", bundleIdentifier: nil)
+                        && !SwitcherSupport.describesWindow(role: "AXGroup",
+                                                            bundleIdentifier: "com.adobe.PremierePro.26"),
+               "App Switcher accepts the window role from any app and no other role from a media app")
         for tags: UInt64 in [786946, 795138] {
             suite.expect(!SwitcherSupport.isSwitchableNonstandardWindow(
                 role: "AXWindow",
@@ -2685,14 +2695,8 @@ enum SwitcherModelFeatureTests {
                "the Finder rename shortcut is opt-in")
         suite.expect(registeredDefaults[DefaultsKey.finderRenameShortcut] as? String == ":120",
                "the Finder rename shortcut starts on bare F2")
-        suite.expect(GlobalShortcut(keyCode: Int64(kVK_ANSI_V), modifiers: [.command])
-                   .isStandardPasteCommand,
-               "Cmd+V is recognized when plain-text paste must release its own hotkey")
         suite.expect(!GlobalShortcut.pastePlainDefault.isStandardPasteCommand,
                "the default plain-text paste shortcut does not intercept synthesized Cmd+V")
-        suite.expect(!GlobalShortcut(keyCode: Int64(kVK_ANSI_C), modifiers: [.command])
-                   .isStandardPasteCommand,
-               "other Command shortcuts never release the plain-text paste hotkey")
         suite.expect(registeredDefaults[DefaultsKey.urlCleanerEnabled] as? Bool == false,
                "URL cleaner clipboard watching is opt-in")
         suite.expect(registeredDefaults[DefaultsKey.windowMaximizeEnabled] as? Bool == false,

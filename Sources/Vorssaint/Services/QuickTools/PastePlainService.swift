@@ -68,16 +68,12 @@ final class PastePlainService: ObservableObject {
         // for every app without that command.
         if plain != nil, pressNativeMatchStyleItem() { return }
 
-        var releaseHotkey = false
+        var releasedHotkey = false
         let willPostShortcut = { [weak self] in
-            guard let self else { return }
-            let shortcut = GlobalShortcut.saved(for: DefaultsKey.pastePlainShortcut,
-                                                fallback: .pastePlainDefault)
-            releaseHotkey = shortcut.isStandardPasteCommand
-            if releaseHotkey { self.hotkey.unregister() }
+            releasedHotkey = self?.releaseForStandardPaste() ?? false
         }
         let didPostShortcut = { [weak self] in
-            if releaseHotkey { self?.syncWithPreferences() }
+            if releasedHotkey { self?.syncWithPreferences() }
         }
         if let plain {
             _ = TransientPaste.shared.paste(plain, willPostShortcut: willPostShortcut,
@@ -88,6 +84,18 @@ final class PastePlainService: ObservableObject {
             _ = TransientPaste.shared.pasteCurrentContents(willPostShortcut: willPostShortcut,
                                                           didPostShortcut: didPostShortcut)
         }
+    }
+
+    /// Lets a synthesized standard paste reach the app in front. When this
+    /// shortcut is that same command, its registration takes the paste for a
+    /// press of the shortcut. True when the hotkey was released, and the
+    /// caller then calls `syncWithPreferences` once the paste has gone out.
+    func releaseForStandardPaste() -> Bool {
+        let shortcut = GlobalShortcut.saved(for: DefaultsKey.pastePlainShortcut,
+                                            fallback: .pastePlainDefault)
+        guard shortcut.isStandardPasteCommand else { return false }
+        hotkey.unregister()
+        return true
     }
 
     /// Presses the frontmost app's own matching-style paste when its menus
