@@ -306,6 +306,7 @@ enum SwitcherHoverSelectionTests {
         var routeShortcut = GlobalShortcut.switcherDefault
         var routeWindowShortcut = GlobalShortcut.switcherWindowDefault
         var routeAllWindowsShortcut: GlobalShortcut?
+        var routeSecondShortcut: GlobalShortcut?
         var sessionShortcut: GlobalShortcut?
         var sessionScope: SwitcherSessionScope = .allApps
         var windows: [SwitcherItem] = []

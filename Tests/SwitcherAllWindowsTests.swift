@@ -172,6 +172,23 @@ enum SwitcherAllWindowsTests {
                                                       appsShortcut: custom, windowShortcut: custom,
                                                       liveEntries: native).isEmpty,
                      "disabling all windows releases the native combination it used")
+
+        let second = GlobalShortcut.switcherSecondDefault
+        let secondMatch = SwitcherSupport.shortcutMatch(event: event(second), appsShortcut: .switcherDefault,
+                                                        windowShortcut: .switcherWindowDefault, secondAppsShortcut: second)
+        suite.expect(secondMatch?.scope == .allApps && secondMatch?.shortcut == second
+                     && SwitcherSupport.shortcutMatch(event: event(second), appsShortcut: .switcherDefault,
+                                                      windowShortcut: .switcherWindowDefault) == nil,
+                     "the second apps shortcut opens the apps switcher only while enabled")
+        suite.expect(SwitcherSupport.nativeHotkeyIDs(takeOverSystemShortcuts: true, secureInputEnabled: false,
+                                                      appsShortcut: custom, windowShortcut: custom,
+                                                      secondAppsShortcut: .switcherDefault, liveEntries: native) == [1, 2],
+                     "a second apps shortcut on Command-Tab takes the native switcher over")
+        suite.expect(SwitcherSupport.secureInputHotKeyShortcuts(appsShortcut: .switcherDefault,
+                                                                 windowShortcut: .switcherWindowDefault,
+                                                                 secondAppsShortcut: second).suffix(2)
+                     == [second, GlobalShortcut(keyCode: second.keyCode, modifiers: second.modifiers.union(.shift))],
+                     "the second apps shortcut and its Shift variant get Carbon stand-ins under secure input")
     }
 
     private static func preferenceChecks(_ suite: TestSuite) {
@@ -188,6 +205,15 @@ enum SwitcherAllWindowsTests {
                      "uninstalling the switcher also removes the new shortcut")
         suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: [role.storageKey, DefaultsKey.switcherAllWindowsShortcutEnabled]),
                      "the shortcut and opt-in travel in settings backups")
+        let second = GlobalShortcutRole.switcherSecond
+        suite.expect(defaults[DefaultsKey.switcherSecondShortcutEnabled] as? Bool == false,
+                     "the second apps shortcut is opt-in")
+        suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: [second.storageKey,
+                                                                        DefaultsKey.switcherSecondShortcutEnabled]),
+                     "the second apps shortcut and its opt-in travel in settings backups")
+        let secondTitle = FeatureStrings.switcherSecondApps(.enUS)
+        suite.expect(AppLanguage.allCases.allSatisfy { $0 == .enUS || FeatureStrings.switcherSecondApps($0) != secondTitle },
+                     "the second apps shortcut is named in every language")
         let english = FeatureStrings.switcherShortcuts(.enUS)
         for language in AppLanguage.allCases {
             let text = FeatureStrings.switcherShortcuts(language)

@@ -788,7 +788,7 @@ MUTATIONS = [
      "Settings explains the macOS switcher under secure input only when no Carbon stand-in covers it"),
     ("the stand-ins omit the all-windows shortcut", "switcher-model",
      "Sources/Vorssaint/Services/Switcher/SwitcherSupport.swift",
-     "        for shortcut in [appsShortcut, windowShortcut] + [allWindowsShortcut].compactMap({ $0 }) {\n",
+     "        for shortcut in [appsShortcut, windowShortcut] + [allWindowsShortcut, secondAppsShortcut].compactMap({ $0 }) {\n",
      "        for shortcut in [appsShortcut, windowShortcut] {\n",
      "every suppressed native key has a Carbon replacement when all windows owns Command-Tab"),
     ("the stand-ins remain registered while recording", "switcher-model",

@@ -2597,6 +2597,7 @@ def main():
                                    "    private func refreshSessionPreviews(", "    private func enqueuePreviewUpdate(",
                                    "    private func cancelSessionPreviews(", "    func syncWithPreferences(",
                                    "    private static var allWindowsShortcut:",
+                                   "    private static var secondShortcut:",
                                    "    private func dismissForClickOutsidePanel(", "    private var iconRowItemCount:",
                                    "    private func iconRowIndex(", "    private func selectionIndex(forIconRowIndex",
                                    "    private func revealSelectedIconInVisibleRow(", "    private func beginIconRowEdgeHoverIfNeeded(",

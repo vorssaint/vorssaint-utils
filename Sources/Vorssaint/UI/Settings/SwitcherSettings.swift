@@ -14,6 +14,7 @@ struct SwitcherSettings: View {
     @AppStorage(DefaultsKey.switcherEnabled) private var switcherEnabled = true
     @AppStorage(DefaultsKey.switcherShortcut) private var switcherShortcutStorage = GlobalShortcut.switcherDefault.storageValue
     @AppStorage(DefaultsKey.switcherAllWindowsShortcutEnabled) private var allWindowsShortcutEnabled = false
+    @AppStorage(DefaultsKey.switcherSecondShortcutEnabled) private var secondShortcutEnabled = false
     @AppStorage(DefaultsKey.switcherTakeOverSystemShortcuts) private var switcherTakeOverSystemShortcuts = false
     @AppStorage(DefaultsKey.switcherIconRowMode) private var switcherIconRowMode = false
     @AppStorage(DefaultsKey.switcherSimpleMode) private var switcherSimpleMode = false
@@ -174,6 +175,21 @@ struct SwitcherSettings: View {
                 }
                 if allWindowsShortcutEnabled {
                     ShortcutPreferenceRow(role: .switcherAllWindows,
+                                          isEnabled: switcherEnabled) {
+                        AppSwitcher.shared.syncWithPreferences()
+                    }
+                }
+                SettingsRow(symbol: "app.dashed",
+                            title: FeatureStrings.switcherSecondApps(l10n.language)) {
+                    Toggle(FeatureStrings.switcherSecondApps(l10n.language),
+                           isOn: $secondShortcutEnabled)
+                        .labelsHidden()
+                        .onChange(of: secondShortcutEnabled) { _, _ in
+                            AppSwitcher.shared.syncWithPreferences()
+                        }
+                }
+                if secondShortcutEnabled {
+                    ShortcutPreferenceRow(role: .switcherSecond,
                                           isEnabled: switcherEnabled) {
                         AppSwitcher.shared.syncWithPreferences()
                     }

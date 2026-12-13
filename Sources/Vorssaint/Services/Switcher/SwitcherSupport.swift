@@ -1080,6 +1080,7 @@ enum SwitcherSupport {
     static func shortcutMatch(event: CGEvent,
                                appsShortcut: GlobalShortcut,
                                windowShortcut: GlobalShortcut,
+                               secondAppsShortcut: GlobalShortcut? = nil,
                                allWindowsShortcut: GlobalShortcut? = nil)
         -> (shortcut: GlobalShortcut, scope: SwitcherSessionScope, reversed: Bool)? {
         if appsShortcut.matches(event: event, allowingExtraShift: true) {
@@ -1097,6 +1098,10 @@ enum SwitcherSupport {
            allWindowsShortcut.matches(event: event, allowingExtraShift: true) {
             return (allWindowsShortcut, .allWindows,
                     allWindowsShortcut.shiftIsNavigationModifier && event.flags.contains(.maskShift))
+        }
+        if let secondAppsShortcut, secondAppsShortcut.matches(event: event, allowingExtraShift: true) {
+            return (secondAppsShortcut, .allApps,
+                    secondAppsShortcut.shiftIsNavigationModifier && event.flags.contains(.maskShift))
         }
         return nil
     }
@@ -2190,11 +2195,13 @@ enum SwitcherSupport {
     static func nativeHotkeysToSuppress(takeOverSystemShortcuts: Bool,
                                         appsShortcut: GlobalShortcut,
                                         windowShortcut: GlobalShortcut,
+                                        secondAppsShortcut: GlobalShortcut? = nil,
                                         allWindowsShortcut: GlobalShortcut? = nil,
                                         nativeShortcuts: [SwitcherNativeSymbolicHotKey: GlobalShortcut])
         -> Set<SwitcherNativeSymbolicHotKey> {
         guard takeOverSystemShortcuts else { return [] }
-        let ownedShortcuts = [appsShortcut, windowShortcut] + [allWindowsShortcut].compactMap { $0 }
+        let ownedShortcuts = [appsShortcut, windowShortcut]
+            + [allWindowsShortcut, secondAppsShortcut].compactMap { $0 }
         return Set(nativeShortcuts.compactMap { id, nativeShortcut in
             ownedShortcuts.contains { switcherShortcut($0, owns: nativeShortcut) } ? id : nil
         })
@@ -2219,6 +2226,7 @@ enum SwitcherSupport {
                                 exclusiveFullscreen: Bool = false,
                                 appsShortcut: GlobalShortcut,
                                 windowShortcut: GlobalShortcut,
+                                secondAppsShortcut: GlobalShortcut? = nil,
                                 allWindowsShortcut: GlobalShortcut? = nil,
                                 liveEntries: [LiveSystemShortcut]) -> Set<Int32> {
         guard !secureInputEnabled, !exclusiveFullscreen else { return [] }
@@ -2230,6 +2238,7 @@ enum SwitcherSupport {
         return Set(nativeHotkeysToSuppress(takeOverSystemShortcuts: takeOverSystemShortcuts,
                                            appsShortcut: appsShortcut,
                                            windowShortcut: windowShortcut,
+                                           secondAppsShortcut: secondAppsShortcut,
                                            allWindowsShortcut: allWindowsShortcut,
                                            nativeShortcuts: nativeShortcuts).map(\.rawValue))
     }
@@ -2262,9 +2271,10 @@ enum SwitcherSupport {
 
     static func secureInputHotKeyShortcuts(appsShortcut: GlobalShortcut,
                                            windowShortcut: GlobalShortcut,
+                                           secondAppsShortcut: GlobalShortcut? = nil,
                                            allWindowsShortcut: GlobalShortcut? = nil) -> [GlobalShortcut] {
         var shortcuts: [GlobalShortcut] = []
-        for shortcut in [appsShortcut, windowShortcut] + [allWindowsShortcut].compactMap({ $0 }) {
+        for shortcut in [appsShortcut, windowShortcut] + [allWindowsShortcut, secondAppsShortcut].compactMap({ $0 }) {
             var variants = [shortcut]
             if shortcut.shiftIsNavigationModifier {
                 variants.append(GlobalShortcut(keyCode: shortcut.keyCode,
