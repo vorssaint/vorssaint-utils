@@ -703,7 +703,10 @@ final class AppVolumeMixer: ObservableObject {
 
     /// A key reads the output before stepping. Keys wait for the previous
     /// write and its readback, so a USB device's rounded level becomes the
-    /// starting point for the next press. `level` receives zero while muted.
+    /// starting point for the next press. Like macOS, a muted output steps
+    /// from its stored level and unmutes; `level` receives zero only when
+    /// that stored level is itself silent. A monitor's speakers keep their
+    /// own rule: a raise there starts from zero while muted.
     func requestOutputStep(level: @escaping (Double) -> Double, raises: Bool = false,
                            completion: @escaping (OutputKeyResult) -> Void = { _ in }) {
         if let monitor = monitorOutput {
@@ -796,7 +799,7 @@ final class AppVolumeMixer: ObservableObject {
         guard !hasCurrentOutputAdjustment, !queuedOutputSteps.isEmpty else { return }
         let step = queuedOutputSteps.removeFirst()
         if let level = step.level, let volume = coreAudioOutputVolume {
-            let target = level(coreAudioOutputMuted == true ? 0 : volume)
+            let target = level(MixerRoutingSupport.outputKeyStart(volume: volume, muted: coreAudioOutputMuted))
             guard target.isFinite else {
                 step.completion(.fallback)
                 applyQueuedOutputSteps()
@@ -967,11 +970,6 @@ final class AppVolumeMixer: ObservableObject {
                 finishOutputAdjustment(adjustment, result: .fallback)
                 return
             }
-            // Down while muted must not turn the stored level into sound.
-            if muted == true, level(0) == 0 {
-                finishOutputAdjustment(adjustment, result: .applied, volume: volume, muted: muted)
-                return
-            }
             guard let target = Self.outputKeyVolumeTarget(for: device, from: volume, muted: muted, level: level) else {
                 finishOutputAdjustment(adjustment, result: .fallback)
                 return
@@ -1067,7 +1065,7 @@ final class AppVolumeMixer: ObservableObject {
                                               muted: Bool?, level: (Double) -> Double)
         -> (volume: Double, muted: Bool?, usesScalar: Bool)? {
         guard volume.isFinite, (0...1).contains(volume) else { return nil }
-        let from = muted == true ? 0 : volume
+        let from = MixerRoutingSupport.outputKeyStart(volume: volume, muted: muted)
         let requested = level(from)
         guard requested.isFinite else { return nil }
         let first = min(1, max(0, requested))
@@ -3630,9 +3628,10 @@ private final class TapGainEngine: GainEngine {
 
         func process(_ output: UnsafeMutableAudioBufferListPointer, release: Float) {
             var frames = Int.max
-            for buffer in output where buffer.mData != nil && buffer.mNumberChannels > 0 {
-                frames = min(frames, MixerRender.frames(bytes: buffer.mDataByteSize,
-                                                        channels: buffer.mNumberChannels))
+            for index in 0..<output.count
+            where output[index].mData != nil && output[index].mNumberChannels > 0 {
+                frames = min(frames, MixerRender.frames(bytes: output[index].mDataByteSize,
+                                                        channels: output[index].mNumberChannels))
             }
             guard frames > 0, frames < Int.max else { return }
             if !lookahead.process(output, frames: frames, release: release) {
