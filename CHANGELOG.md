@@ -75,6 +75,7 @@ All notable changes to this project are documented here. The format follows
 - Images dragged from a browser can now appear on the Shelf without waiting for a stalled transfer. Thanks to @tenbux and @topluci.
 - On macOS 27, the idle Dynamic Island can open on hover again when it fits the camera cutout. Thanks to @vibedemos-subasi and @GorangN.
 - Lyrics stay visible when a crossfade shortens the same track just after playback starts. Thanks to @imuhammadnadeem and @tuiiis.
+- The entire “More options” row in Displays settings now expands and collapses the controls. Thanks to @nailfaker.
 
 ## [3.4.6] - 2026-12-05
 
