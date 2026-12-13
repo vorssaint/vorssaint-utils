@@ -2588,14 +2588,155 @@ enum PointerInputFeatureTests {
         suite.expect(SuperKeySupport.hasMappingConflict(in: [capsMapping])
                 && !SuperKeySupport.hasMappingConflict(in: [capsMapping],
                                                        ownedSource: .capsLock)
+                && !SuperKeySupport.hasMappingConflict(
+                    in: [SuperKeyMapping(source: 0x70000003E,
+                                         destination: SuperKeySupport.triggerUsage)],
+                    ownedSource: .capsLock
+                )
+                && !SuperKeySupport.hasMappingConflict(
+                    in: [capsMapping],
+                    source: .rightCommand,
+                    ownedSource: .capsLock
+                )
                 && SuperKeySupport.mappings(enablingSuperKey: true,
                                             existing: [capsMapping]) == [capsMapping],
-               "an identical external Caps Lock mapping is not claimed without ownership proof")
+               "an identical external Caps Lock mapping is not claimed without ownership proof, another key mapped onto F18 is no conflict, and owned source transitions stay clear")
         suite.expect(SuperKeySupport.mappingArgument([capsMapping])
                 == "{\"UserKeyMapping\":[{\"HIDKeyboardModifierMappingSrc\":30064771129,\"HIDKeyboardModifierMappingDst\":30064771181}]}",
                "the mapping table goes out in the form the system takes")
         suite.expect(SuperKeySupport.mappingArgument([]) == "{\"UserKeyMapping\":[]}",
                "an empty table clears the mapping")
+        suite.expect(SuperKeySupport.parseMappings(property: nil) == []
+                && SuperKeySupport.parseMappings(property: SuperKeySupport.mappingProperty([foreignMapping]))
+                    == [foreignMapping]
+                && SuperKeySupport.parseMappings(property: ["invalid"]) == nil,
+               "per-device UserKeyMapping properties parse nil, arrays and reject malformed tables")
+        let perKeyboard = SuperKeySupport.planPerKeyboardMappings(
+            tables: [[], [foreignMapping]],
+            enabled: true,
+            source: .capsLock
+        )
+        suite.expect(perKeyboard == .apply([
+            SuperKeySupport.KeyboardMappingPlan(existing: [], wanted: [capsMapping]),
+            SuperKeySupport.KeyboardMappingPlan(existing: [foreignMapping], wanted: [capsMapping, foreignMapping]),
+        ]), "per-keyboard planning merges Super Key independently onto each keyboard without copying foreign rules")
+        let secondTrigger = SuperKeyMapping(source: 0x70000003E, destination: SuperKeySupport.triggerUsage)
+        suite.expect(SuperKeySupport.planPerKeyboardMappings(
+            tables: [[], [secondTrigger]],
+            enabled: true,
+            source: .capsLock
+        ) == .apply([
+            SuperKeySupport.KeyboardMappingPlan(existing: [], wanted: [capsMapping]),
+            SuperKeySupport.KeyboardMappingPlan(existing: [secondTrigger], wanted: [capsMapping, secondTrigger]),
+        ]) && SuperKeySupport.planPerKeyboardMappings(
+            tables: [[], [SuperKeyMapping(source: SuperKeySource.capsLock.usage, destination: 0x700000029)]],
+            enabled: true,
+            source: .capsLock
+        ) == .foreignMapping,
+        "another key mapped onto F18 keeps working, and the selected key mapped elsewhere on any keyboard refuses activation")
+        let clearingPlans = SuperKeySupport.planPerKeyboardMappings(
+            tables: [[capsMapping], [foreignMapping, capsMapping], [foreignMapping], []],
+            enabled: false,
+            source: .capsLock,
+            ownedSource: .capsLock
+        )
+        var clearingWrites: [Bool] = []
+        if case .apply(let plans) = clearingPlans { clearingWrites = plans.map(\.needsWrite) }
+        suite.expect(clearingPlans == .apply([
+            SuperKeySupport.KeyboardMappingPlan(existing: [capsMapping], wanted: []),
+            SuperKeySupport.KeyboardMappingPlan(existing: [foreignMapping, capsMapping], wanted: [foreignMapping]),
+            SuperKeySupport.KeyboardMappingPlan(existing: [foreignMapping], wanted: [foreignMapping]),
+            SuperKeySupport.KeyboardMappingPlan(existing: [], wanted: []),
+        ]) && clearingWrites == [true, true, false, false]
+                && SuperKeySupport.planPerKeyboardMappings(tables: [], enabled: false) == .noKeyboard,
+               "clearing takes only the owned entry out of each keyboard and writes no keyboard that never had it")
+        let twoPlanned: [UInt64: [SuperKeyMapping]] = [1: [capsMapping], 2: [capsMapping, foreignMapping]]
+        suite.expect(SuperKeySupport.perKeyboardReadback(
+            planned: twoPlanned, actual: [2: [foreignMapping, capsMapping], 1: [capsMapping]]) == .confirmed
+                && SuperKeySupport.perKeyboardReadback(
+                    planned: twoPlanned, actual: [1: [capsMapping], 3: []]) == .confirmed
+                && SuperKeySupport.perKeyboardReadback(planned: twoPlanned, actual: [3: []]) == .noKeyboard
+                && SuperKeySupport.perKeyboardReadback(planned: twoPlanned, actual: [:]) == .noKeyboard
+                && SuperKeySupport.perKeyboardReadback(
+                    planned: twoPlanned, actual: [1: [capsMapping], 2: [capsMapping]]) == .mismatch
+                && SuperKeySupport.perKeyboardReadback(
+                    planned: twoPlanned, actual: [1: [capsMapping, foreignMapping], 2: [capsMapping]]) == .mismatch
+                && SuperKeySupport.perKeyboardReadback(
+                    planned: twoPlanned, actual: [1: nil, 2: [capsMapping, foreignMapping]]) == .mismatch,
+               "the readback is matched by registry ID: a keyboard that left or arrived is no refusal, a wrong or unreadable table is")
+
+        // The crash guard clears keyboard by keyboard too. It runs here on
+        // simulated keyboards, through the same code the real services get.
+        final class GuardKeyboard {
+            var table: [SuperKeyMapping]
+            var readable = true
+            var keepsItsTable = false
+            var writes = 0
+            init(_ table: [SuperKeyMapping]) { self.table = table }
+        }
+        func guardAccess(_ list: @escaping () -> [GuardKeyboard]?)
+            -> SuperKeyMappingGuard.KeyboardAccess<GuardKeyboard> {
+            SuperKeyMappingGuard.KeyboardAccess(
+                keyboards: {
+                    list()?.map { keyboard in
+                        (keyboard: keyboard,
+                         id: UInt64(UInt(bitPattern: ObjectIdentifier(keyboard).hashValue)))
+                    }
+                },
+                table: { $0.readable ? $0.table : nil },
+                write: { keyboard, mappings in
+                    keyboard.writes += 1
+                    if !keyboard.keepsItsTable { keyboard.table = mappings }
+                }
+            )
+        }
+        let remoteOnly = SuperKeyMapping(source: 0x70000003E, destination: 0)
+        let guardBuiltIn = GuardKeyboard([capsMapping])
+        let guardRemote = GuardKeyboard([capsMapping, remoteOnly, foreignMapping])
+        let guardOtherSource = GuardKeyboard([rightCommandMapping, capsMapping])
+        let guardForeignOnly = GuardKeyboard([remoteOnly])
+        let guardEmpty = GuardKeyboard([])
+        let guardBoards = [guardBuiltIn, guardRemote, guardOtherSource, guardForeignOnly, guardEmpty]
+        suite.expect(SuperKeyMappingGuard.clearPerKeyboard(source: .capsLock,
+                                                           using: guardAccess { guardBoards }) == true
+                && guardBuiltIn.table.isEmpty
+                && SuperKeySupport.mappingsMatch(guardRemote.table, [remoteOnly, foreignMapping])
+                && guardOtherSource.table == [rightCommandMapping]
+                && guardForeignOnly.table == [remoteOnly] && guardForeignOnly.writes == 0
+                && guardEmpty.writes == 0
+                && guardBoards.map(\.writes) == [1, 1, 1, 0, 0],
+               "after a crash each keyboard loses only the entry for the guarded key, and a keyboard without it is not written")
+        suite.expect(SuperKeyMappingGuard.clearPerKeyboard(source: .capsLock,
+                                                           using: guardAccess { guardBoards }) == true
+                && guardBoards.map(\.writes) == [1, 1, 1, 0, 0],
+               "a second cleanup finds nothing to clear and writes nothing")
+        let guardStays = GuardKeyboard([capsMapping, remoteOnly])
+        let guardLeaves = GuardKeyboard([capsMapping])
+        let guardArrives = GuardKeyboard([capsMapping])
+        var guardListings = 0
+        let shifting = guardAccess {
+            guardListings += 1
+            return guardListings == 1 ? [guardLeaves, guardStays] : [guardArrives, guardStays]
+        }
+        suite.expect(SuperKeyMappingGuard.clearPerKeyboard(source: .capsLock, using: shifting) == true
+                && guardStays.table == [remoteOnly] && guardArrives.writes == 0,
+               "a keyboard that leaves or arrives during the cleanup does not fail it")
+        let guardStubborn = GuardKeyboard([capsMapping])
+        guardStubborn.keepsItsTable = true
+        let guardBesideStubborn = GuardKeyboard([capsMapping])
+        suite.expect(SuperKeyMappingGuard.clearPerKeyboard(
+            source: .capsLock, using: guardAccess { [guardStubborn, guardBesideStubborn] }) == false
+                && guardBesideStubborn.table.isEmpty,
+               "a keyboard that keeps the entry fails the cleanup, and the others are cleared all the same")
+        let guardUnreadable = GuardKeyboard([capsMapping])
+        guardUnreadable.readable = false
+        let guardBesideUnreadable = GuardKeyboard([capsMapping])
+        suite.expect(SuperKeyMappingGuard.clearPerKeyboard(
+            source: .capsLock, using: guardAccess { [guardBesideUnreadable, guardUnreadable] }) == false
+                && guardBesideUnreadable.writes == 0 && guardUnreadable.writes == 0
+                && SuperKeyMappingGuard.clearPerKeyboard(source: .capsLock, using: guardAccess { nil }) == nil
+                && SuperKeyMappingGuard.clearPerKeyboard(source: .capsLock, using: guardAccess { [] }) == true,
+               "a table that cannot be read stops the cleanup before any write, and an unreadable list leaves it to the shared table")
         suite.expect(SuperKeySupport.mappingsMatch([capsMapping, foreignMapping],
                                              [foreignMapping, capsMapping])
                 && !SuperKeySupport.mappingsMatch([capsMapping], [foreignMapping]),

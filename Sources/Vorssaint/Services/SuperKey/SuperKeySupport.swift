@@ -187,6 +187,99 @@ enum SuperKeySupport {
         lhs.count == rhs.count && lhs.allSatisfy(rhs.contains)
     }
 
+    struct KeyboardMappingPlan: Equatable {
+        let existing: [SuperKeyMapping]
+        let wanted: [SuperKeyMapping]
+
+        var needsWrite: Bool {
+            !SuperKeySupport.mappingsMatch(existing, wanted)
+        }
+    }
+
+    enum PerKeyboardMappingPlan: Equatable {
+        case noKeyboard
+        case foreignMapping
+        case apply([KeyboardMappingPlan])
+    }
+
+    /// Evaluates each keyboard's table on its own, so entries that belong to
+    /// one keyboard stay on it. Activation is refused when any keyboard maps
+    /// the selected key to something else.
+    static func planPerKeyboardMappings(tables: [[SuperKeyMapping]],
+                                        enabled: Bool,
+                                        source: SuperKeySource = .capsLock,
+                                        ownedSource: SuperKeySource? = nil) -> PerKeyboardMappingPlan {
+        guard !tables.isEmpty else { return .noKeyboard }
+        if enabled, tables.contains(where: {
+            hasMappingConflict(in: $0, source: source, ownedSource: ownedSource)
+        }) {
+            return .foreignMapping
+        }
+        return .apply(tables.map { table in
+            KeyboardMappingPlan(
+                existing: table,
+                wanted: mappings(
+                    enablingSuperKey: enabled,
+                    existing: table,
+                    source: source,
+                    ownedSource: ownedSource
+                )
+            )
+        })
+    }
+
+    /// What the readback after per-keyboard writes says.
+    enum PerKeyboardReadback: Equatable {
+        /// Every planned keyboard that is still connected holds its table.
+        case confirmed
+        /// None of the planned keyboards is connected any more.
+        case noKeyboard
+        /// A planned keyboard holds something else, or cannot be read.
+        case mismatch
+    }
+
+    /// Compares the readback with the plan by registry ID, never by position:
+    /// the service list can come back in another order, and a keyboard can
+    /// leave or arrive between the write and the readback. One that left took
+    /// its table with it. One that arrived was never planned, and the next
+    /// check picks it up.
+    static func perKeyboardReadback(planned: [UInt64: [SuperKeyMapping]],
+                                    actual: [UInt64: [SuperKeyMapping]?]) -> PerKeyboardReadback {
+        var confirmedAny = false
+        for (id, wanted) in planned {
+            guard let entry = actual[id] else { continue }
+            guard let table = entry, mappingsMatch(table, wanted) else { return .mismatch }
+            confirmedAny = true
+        }
+        return confirmedAny ? .confirmed : .noKeyboard
+    }
+
+    static func parseMappings(property: Any?) -> [SuperKeyMapping]? {
+        guard let property else { return [] }
+        guard let entries = property as? [[String: Any]] else { return nil }
+        var result: [SuperKeyMapping] = []
+        for entry in entries {
+            guard let source = entry["HIDKeyboardModifierMappingSrc"] as? NSNumber,
+                  let destination = entry["HIDKeyboardModifierMappingDst"] as? NSNumber
+            else { return nil }
+            let mapping = SuperKeyMapping(
+                source: source.uint64Value,
+                destination: destination.uint64Value
+            )
+            if !result.contains(mapping) { result.append(mapping) }
+        }
+        return result
+    }
+
+    static func mappingProperty(_ mappings: [SuperKeyMapping]) -> [[String: NSNumber]] {
+        mappings.map {
+            [
+                "HIDKeyboardModifierMappingSrc": NSNumber(value: $0.source),
+                "HIDKeyboardModifierMappingDst": NSNumber(value: $0.destination),
+            ]
+        }
+    }
+
     /// What a hidutil read of the key-mapping property means to the feature.
     enum MappingRead: Equatable {
         /// No keyboard is present yet: the report has no keyboard table at all.
