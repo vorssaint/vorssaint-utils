@@ -76,6 +76,10 @@ enum AgentCodexResetTests {
                         && AgentCodexServer.limits(json(#"{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":5,"windowDurationMins":300}}}}"#),
                                                    observed: now)?.credits == nil,
                      "an account without credits, or a Codex that does not report them, shows none")
+        let half = FeatureStrings.notchAgents(.enUS).credits(AgentCredits(unlimited: false, balance: 812.5),
+                                                             locale: Locale(identifier: "en_US"))
+        suite.expect(half.contains("813") && !half.contains("812"),
+                     "a half credit rounds up, as Codex shows the balance")
 
         let countOnly = AgentCodexServer.summary(json(#"{"rateLimitResetCredits":{"availableCount":2,"credits":null}}"#), now: now)
         let none = AgentCodexServer.summary(json(#"{"rateLimitResetCredits":null}"#), now: now)

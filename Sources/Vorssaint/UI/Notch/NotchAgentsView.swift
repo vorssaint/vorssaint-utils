@@ -293,7 +293,6 @@ private struct NotchAgentLimitsCard: View {
                     HStack(spacing: 4) {
                         if let account {
                             if let plan = account.plan { NotchAgentChip(text: plan, tint: provider.tint) }
-                            creditsChip
                             // A check waiting its turn shows as one under way.
                             if account.checking {
                                 ProgressView().controlSize(.mini).scaleEffect(0.65).frame(width: 12, height: 12)
@@ -325,7 +324,9 @@ private struct NotchAgentLimitsCard: View {
                     if !windows.isEmpty { meters(windows) }
                     // What went wrong since the reading shown, or how old it is.
                     if let note = notes.caption {
-                        Text(note)
+                        // The header keeps its room for the account's name, so
+                        // credits lead the line that says how old the reading is.
+                        Text(account.failure == nil ? creditsCaption(note) : note)
                             .font(.system(size: 8.5))
                             .foregroundStyle(account.failure == nil && !stale ? Color.secondary : Color.orange)
                             .lineLimit(1)
@@ -342,19 +343,37 @@ private struct NotchAgentLimitsCard: View {
     }
 
     /// Credits from the same reading, beside the plan: the rounded balance,
-    /// infinity when unlimited, or only the mark when the amount is unknown.
-    /// Like the meters, an old reading's credits show quieter.
+    /// infinity when unlimited, or only the mark when the amount is unknown
+    /// or the header has no room left for it. The balance changes only when
+    /// a reading arrives, so its words say how old that reading is once it
+    /// could have missed use elsewhere.
     @ViewBuilder private var creditsChip: some View {
-        if let credits = limits?.credits {
-            let words = text.credits(credits, locale: locale)
-            NotchAgentChip(text: credits.unlimited ? "∞" : credits.balance.map {
+        if let reading = limits, let credits = reading.credits {
+            let words = creditsDescription(credits, observed: reading.observedAt)
+            let amount = credits.unlimited ? "∞" : credits.balance.map {
                 Int($0.rounded()).formatted(.number.notation(.compactName).locale(locale))
-            } ?? "", symbol: "creditcard", tint: provider.tint)
-                .fixedSize()
-                .opacity(stale ? 0.6 : 1)
-                .help(words)
-                .accessibilityLabel(words)
+            } ?? ""
+            ViewThatFits(in: .horizontal) {
+                NotchAgentChip(text: amount, symbol: "creditcard", tint: provider.tint).fixedSize()
+                NotchAgentChip(text: "", symbol: "creditcard", tint: provider.tint).fixedSize()
+            }
+            .layoutPriority(-1)
+            .opacity(stale ? 0.6 : 1)
+            .help(words)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(words)
         }
+    }
+
+    private func creditsCaption(_ note: String) -> String {
+        guard let credits = limits?.credits else { return note }
+        return text.credits(credits, locale: locale) + " · " + note
+    }
+
+    private func creditsDescription(_ credits: AgentCredits, observed: Date) -> String {
+        let words = text.credits(credits, locale: locale)
+        guard now.timeIntervalSince(observed) > 600 else { return words }
+        return words + " · " + text.updated(observed.formatted(.relative(presentation: .named).locale(locale)))
     }
 
     private func meters(_ windows: [AgentLimitWindow]) -> some View {

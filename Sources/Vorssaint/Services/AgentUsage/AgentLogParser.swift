@@ -313,10 +313,9 @@ enum AgentLogParser {
 
     /// The names a log gives a window's figures; Codex's server spells the
     /// same ones in camel case.
-    typealias WindowKeys = (used: String, minutes: String, resets: String, individual: String, remaining: String,
-                            hasCredits: String)
+    typealias WindowKeys = (used: String, minutes: String, resets: String, individual: String, remaining: String)
     static let logWindowKeys: WindowKeys = ("used_percent", "window_minutes", "resets_at",
-                                            "individual_limit", "remaining_percent", "has_credits")
+                                            "individual_limit", "remaining_percent")
 
     /// Windows are told apart by their length, never by their slot: an
     /// account can report only its weekly window, and in either slot. A
@@ -349,10 +348,11 @@ enum AgentLogParser {
     /// Credits reported beside the windows. An account without any has
     /// none to show, and a balance that is missing or unreadable leaves the
     /// credits available without an amount, never at zero.
-    static func codexCredits(_ limits: [String: Any], keys: WindowKeys = logWindowKeys) -> AgentCredits? {
+    /// The server spells `has_credits` in camel case.
+    static func codexCredits(_ limits: [String: Any], hasCredits: String = "has_credits") -> AgentCredits? {
         guard let credits = limits["credits"] as? [String: Any] else { return nil }
         if (credits["unlimited"] as? NSNumber)?.boolValue == true { return AgentCredits(unlimited: true, balance: nil) }
-        guard (credits[keys.hasCredits] as? NSNumber)?.boolValue == true else { return nil }
+        guard (credits[hasCredits] as? NSNumber)?.boolValue == true else { return nil }
         let raw = credits["balance"]
         let balance = (raw as? String).flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
             ?? (raw as? NSNumber)?.doubleValue
