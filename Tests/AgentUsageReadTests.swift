@@ -219,6 +219,7 @@ enum AgentUsageReadTests {
         codexThreads(suite, folder: folder)
         cursorPolling(suite, folder: folder, now: now)
         museSubagentProject(suite, folder: folder.appending(path: "muse"), now: now)
+        museReminders(suite, folder: folder.appending(path: "muse-reminders"), now: now)
 
         let openFile = folder.appending(path: "copilot-open.jsonl")
         let openLines = [
@@ -504,6 +505,45 @@ enum AgentUsageReadTests {
         suite.expect(late.read(child.path, provider: .muse)
                         && late.store.records.first(where: { $0.session == "c" })?.project == "project",
                      "a Muse subagent read before its session still counts toward the session's project")
+    }
+
+    /// A reminder that keeps its own log is counted from it. One that keeps
+    /// none is counted from its session's log. Neither is counted twice.
+    private static func museReminders(_ suite: TestSuite, folder: URL, now: Date) {
+        let micros = Int(now.timeIntervalSince1970 * 1_000_000)
+        let main = folder.appending(path: "s/session.jsonl")
+        let child = folder.appending(path: "s/subagent/logged/session.jsonl")
+        func run(_ id: String, _ event: String) -> String {
+            #"{"id":"\#(id)","stream":{"kind":"session","id":"s"},"recorded_at":\#(micros),"payload":{"kind":"run","run_id":"r","event":\#(event)}}"#
+        }
+        func usage(_ id: String, owner: String, input: Int) -> String {
+            run(id, #"{"kind":"goal_usage_attribution","record":{"usage_id":"\#(id)","usage_family":"provider","quantity":{"reported":true,"input_tokens":\#(input),"output_tokens":1},"owner":{"owner_id":"\#(owner)","owner_type":"reminder_child"}}}"#)
+        }
+        let parent = [
+            #"{"id":"m","stream":{"kind":"session","id":"s"},"recorded_at":\#(micros),"payload":{"kind":"metadata","record":{"workspace_root":"/tmp/project","model_id":"muse-wonder-full-1.0"}}}"#,
+            run("start", #"{"kind":"started"}"#),
+            run("l1", #"{"kind":"memory_reminder_child_session_linked","child_session_id":"logged","child_session_log_path":"\#(child.path)"}"#),
+            run("l2", #"{"kind":"memory_reminder_child_session_linked","child_session_id":"quiet"}"#),
+            usage("usage-logged", owner: "logged", input: 4),
+            usage("usage-quiet", owner: "quiet", input: 7)
+        ]
+        let lines = [
+            (main, parent.joined(separator: "\n")),
+            (child, #"{"id":"cc","stream":{"kind":"session","id":"logged"},"recorded_at":\#(micros),"payload":{"kind":"run","run_id":"logged","event":{"kind":"model_completed","usage":{"input_tokens":4,"output_tokens":1},"model":"muse-spark-1.3"}}}"#)
+        ]
+        do {
+            for (file, text) in lines {
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data((text + "\n").utf8).write(to: file)
+            }
+        } catch { suite.expect(false, "the Muse reminder fixture writes its logs: \(error)"); return }
+        let host = Host()
+        _ = host.read(main.path, provider: .muse)
+        _ = host.read(child.path, provider: .muse)
+        let records = host.store.records.filter { $0.provider == .muse }
+        suite.expect(records.count == 2 && records.map(\.tokens.input).sorted() == [4, 7]
+                        && records.contains { $0.session == "logged" && $0.model == "muse-spark-1.3" },
+                     "a reminder with its own log counts once, from that log, and one without counts from its session's")
     }
 
     private static func startup(_ suite: TestSuite, folder: URL, cases: [(AgentProvider, [String])]) {

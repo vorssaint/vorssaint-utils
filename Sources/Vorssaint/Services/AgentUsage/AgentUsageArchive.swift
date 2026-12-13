@@ -24,7 +24,7 @@ enum AgentUsageArchive {
 
     private static let fileName = "agent-usage.bin"
     private static let magic: [UInt8] = Array("VAUA".utf8)
-    private static let format = 8
+    private static let format = 9
 
     /// The parser and the store change between versions; what one build
     /// read is not taken for what another would have.
@@ -301,6 +301,11 @@ enum AgentUsageArchive {
             }
         }
 
+        mutating func stringSet(_ values: Set<String>) {
+            count(values.count)
+            values.sorted().forEach { string($0) }
+        }
+
         mutating func provider(_ value: AgentProvider) { string(value.rawValue) }
 
         mutating func tokens(_ value: AgentTokens) {
@@ -368,7 +373,10 @@ enum AgentUsageArchive {
             dictionary(value.copilotReportedRequests) { $0.int($1) }
             optional(value.copilotTurnID) { $0.string($1) }
             bool(value.copilotFinalResponse)
-            if provider == .muse { optional(value.museRunID) { $0.string($1) } }
+            if provider == .muse {
+                optional(value.museRunID) { $0.string($1) }
+                stringSet(value.museUnloggedReminders)
+            }
             if provider == .cursor {
                 int(value.cursorPromptCount)
                 optional(value.cursorPromptTimestamp) { $0.date($1) }
@@ -483,6 +491,16 @@ enum AgentUsageArchive {
             return values
         }
 
+        /// Ids as the parser keeps them: present, short and each once.
+        mutating func stringSet(maxBytes: Int) throws -> Set<String> {
+            var values: Set<String> = []
+            for _ in 0..<(try count()) {
+                let value = try string()
+                guard !value.isEmpty, value.utf8.count <= maxBytes, values.insert(value).inserted else { throw Malformed() }
+            }
+            return values
+        }
+
         mutating func provider() throws -> AgentProvider {
             guard let provider = AgentProvider(rawValue: try string()) else { throw Malformed() }
             return provider
@@ -549,7 +567,10 @@ enum AgentUsageArchive {
             value.copilotReportedRequests = try dictionary { try $0.amount() }
             value.copilotTurnID = try optional { try $0.string() }
             value.copilotFinalResponse = try bool()
-            if provider == .muse { value.museRunID = try optional { try $0.string() } }
+            if provider == .muse {
+                value.museRunID = try optional { try $0.string() }
+                value.museUnloggedReminders = try stringSet(maxBytes: 128)
+            }
             if provider == .cursor {
                 value.cursorPromptCount = try amount()
                 // Each prompt consumed at least one JSON line before this offset.

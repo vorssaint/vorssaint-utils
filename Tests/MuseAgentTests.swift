@@ -11,6 +11,7 @@ enum MuseAgentTests {
         layout(suite)
         timestamps(suite)
         turns(suite)
+        reminders(suite)
         privacy(suite)
         discovery(suite)
     }
@@ -221,6 +222,76 @@ enum MuseAgentTests {
         suite.expect(reader.parse(run("b", "terminal", at: 32), state: &runs, now: now)
                         == [.turnEnded(Date(timeIntervalSince1970: 32), completed: true, duration: 1)] && !runs.turnOpen,
                      "the working Muse run's own end closes its turn")
+    }
+
+    /// A reminder runs as a child session. Many keep no log, and their tokens
+    /// appear only in the session's log, as a usage attribution.
+    private static func reminders(_ suite: TestSuite) {
+        let reader = AgentProvider.muse.reader
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var state = AgentLogState()
+        _ = reader.parse(metadata(at: 1_000_000), state: &state, now: now)
+        _ = reader.parse(started("start", at: 2_000_000), state: &state, now: now)
+        func link(_ child: String, log: String?, at micros: Int = 3_000_000) -> Data {
+            let path = log.map { $0 == "null" ? #","child_session_log_path":null"# : #","child_session_log_path":"\#($0)""# } ?? ""
+            return record("link-" + child, at: micros, #"{"kind":"run","run_id":"\#(run)","event":{"kind":"memory_reminder_child_session_linked","parent_session_id":"\#(session)","child_session_id":"\#(child)","reminder_agent_id":"skill-reminder"\#(path)}}"#)
+        }
+        func usage(_ id: String, owner: String, type: String = "reminder_child", family: String = "provider",
+                   reported: String = "true") -> Data {
+            record("attr-" + id, at: 4_000_000, #"{"kind":"run","run_id":"\#(run)","event":{"kind":"goal_usage_attribution","record":{"schema_version":1,"usage_id":"\#(id)","usage_family":"\#(family)","quantity":{"unit":"tokens","reported":\#(reported),"input_tokens":10064,"output_tokens":1244,"cached_tokens":64,"reasoning_tokens":1081,"main_llm_steps":0},"owner":{"requester_kind":"reminder","session_id":"\#(session)","run_id":"\#(run)","owner_id":"\#(owner)","owner_type":"\#(type)"},"goal_attribution":{"mode":"none"}}}}"#)
+        }
+        let logPath = "/Users/me/.local/share/muse/sessions/2026/10/15/s/subagent/logged/session.jsonl"
+        _ = reader.parse(link("quiet", log: nil), state: &state, now: now)
+        _ = reader.parse(link("logged", log: logPath), state: &state, now: now)
+        suite.expect(state.museUnloggedReminders == ["quiet"] && !String(describing: state).contains(logPath),
+                     "a reminder is remembered only when it keeps no log, and its log's path is never kept")
+        _ = reader.parse(link("null", log: "null"), state: &state, now: now)
+        _ = reader.parse(link("blank", log: ""), state: &state, now: now)
+        _ = reader.parse(link("ahead", log: nil, at: 1_900_000_000_000_000), state: &state, now: now)
+        suite.expect(state.museUnloggedReminders == ["quiet", "null", "blank", "ahead"],
+                     "a null or empty log path means no log, and a misdated link is still remembered")
+
+        let entries = reader.parse(usage("usage-1", owner: "quiet"), state: &state, now: now)
+        if case .usage(let key, let record, _)? = entries.first {
+            suite.expect(key == "muse:usage-1"
+                            && record.tokens == AgentTokens(input: 10_000, cacheWrite: 0, cacheRead: 64, output: 1_244, reasoning: 1_081)
+                            && record.model == "muse-wonder-full-1.0" && record.project == "app"
+                            && record.date == Date(timeIntervalSince1970: 4),
+                         "a reminder without a log counts its tokens under the session's model, once by its usage id")
+            suite.expect(entries.last == .turnActive(Date(timeIntervalSince1970: 4)),
+                         "a reminder's call keeps the working turn alive")
+        } else {
+            suite.expect(false, "a reminder without a log reports usage")
+        }
+        suite.expect(reader.parse(usage("usage-2", owner: "logged"), state: &state, now: now).isEmpty,
+                     "a reminder with its own log is counted there, not twice")
+        suite.expect(reader.parse(usage("usage-3", owner: "unknown"), state: &state, now: now).isEmpty,
+                     "a reminder Muse never linked is not counted, since it may keep a log")
+        suite.expect(reader.parse(usage("usage-4", owner: "quiet", type: "main_root"), state: &state, now: now).isEmpty,
+                     "the session's own calls are not counted again from their attribution")
+        suite.expect(reader.parse(usage("usage-5", owner: "quiet", family: "tool", reported: "false"), state: &state, now: now).isEmpty
+                        && reader.parse(usage("usage-6", owner: "quiet", reported: "false"), state: &state, now: now).isEmpty
+                        && reader.parse(usage("usage-7", owner: "quiet", reported: "1"), state: &state, now: now).isEmpty,
+                     "tool and unreported attributions are skipped")
+        func compaction(_ id: String, owner: String = "main_root", reported: String = "true") -> Data {
+            record("attr-" + id, at: 5_000_000, #"{"kind":"run","run_id":"\#(run)","event":{"kind":"goal_usage_attribution","record":{"usage_id":"\#(id)","usage_family":"compaction","quantity":{"reported":\#(reported),"input_tokens":196149,"output_tokens":900},"owner":{"owner_id":"\#(session)","owner_type":"\#(owner)"}}}}"#)
+        }
+        if case .usage(let key, let record, _)? = reader.parse(compaction("usage-c"), state: &state, now: now).first {
+            suite.expect(key == "muse:usage-c" && record.tokens.input == 196_149 && record.model == "muse-wonder-full-1.0",
+                         "a context compaction, reported nowhere else, counts under the session's model")
+        } else {
+            suite.expect(false, "a context compaction reports usage")
+        }
+        suite.expect(reader.parse(compaction("usage-c2", reported: "false"), state: &state, now: now).isEmpty
+                        && reader.parse(compaction("usage-c3", owner: "native_child"), state: &state, now: now).isEmpty,
+                     "an unreported compaction or one a child reports is skipped")
+
+        _ = reader.parse(terminal("end", at: 6_000_000, "completed", duration: 1), state: &state, now: now)
+        let idle = reader.parse(usage("usage-8", owner: "quiet"), state: &state, now: now)
+        suite.expect(idle.count == 1, "a reminder's call after its run ended adds usage but no working turn")
+        var next = state
+        _ = reader.parse(record("next", at: 7_000_000, #"{"kind":"run","run_id":"next","event":{"kind":"started"}}"#), state: &next, now: now)
+        suite.expect(next.museUnloggedReminders.isEmpty, "a new run starts its own list of reminders")
     }
 
     private static func privacy(_ suite: TestSuite) {

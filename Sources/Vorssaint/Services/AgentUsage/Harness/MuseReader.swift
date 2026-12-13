@@ -4,8 +4,8 @@
 import Foundation
 
 /// Reads Muse session logs, one event record per line. Session metadata,
-/// run boundaries and the token counts of each model call and automated
-/// approval review are kept; prompts, replies, reasoning and tool output
+/// run boundaries and the token counts of each model call, automated
+/// approval review, reminder and context compaction are kept; prompts, replies, reasoning and tool output
 /// are never read from the lines that hold them.
 struct MuseReader: AgentHarnessReader {
     var provider: AgentProvider { .muse }
@@ -39,7 +39,14 @@ struct MuseReader: AgentHarnessReader {
             state.model = AgentLogParser.native(model)
             return state.turnOpen ? [.turnContext(model: state.model, project: state.project)] : []
         case "run":
-            guard let date = recorded, let event = payload.object("event") else { return [] }
+            guard let event = payload.object("event") else { return [] }
+            // Which reminders keep no log is a session detail, read whatever
+            // its time, so a misdated link never loses a reminder's calls.
+            if event.string("kind", maxBytes: 64) == "memory_reminder_child_session_linked" {
+                link(event, state: &state)
+                return []
+            }
+            guard let date = recorded else { return [] }
             return runEvent(event, run: payload.string("run_id", maxBytes: 128), id: envelope.string("id"),
                             date: date, state: &state)
         case "approval":
@@ -69,6 +76,8 @@ struct MuseReader: AgentHarnessReader {
         switch event.string("kind") {
         case "started":
             let same = state.turnOpen && run != nil && run == state.museRunID
+            // A run's reminders report within it, so a new run starts a new list.
+            if !same { state.museUnloggedReminders.removeAll() }
             state.turnOpen = true
             state.museRunID = run
             return [same ? .turnActive(date) : .turnBegan(date), .turnContext(model: state.model, project: state.project)]
@@ -83,9 +92,31 @@ struct MuseReader: AgentHarnessReader {
             state.museRunID = nil
             let duration = (event.value("turn_duration_ms") as? NSNumber).map { $0.doubleValue / 1000 }
             return [.turnEnded(date, completed: event.string("terminal") == "completed", duration: duration)]
+        case "goal_usage_attribution":
+            // The session's log repeats its own calls here. Two kinds are
+            // reported nowhere else: a context compaction, and the call of a
+            // reminder that keeps no log. Neither names its model, so both go
+            // under the session's, which may not be the one that ran.
+            guard let record = event.object("record"), let owner = record.object("owner"),
+                  let usage = record.value("quantity") as? [String: Any], Self.isTrue(usage["reported"]) else { return [] }
+            let family = record.string("usage_family", maxBytes: 32), type = owner.string("owner_type", maxBytes: 32)
+            let compaction = family == "compaction" && type == "main_root"
+            let reminder = family == "provider" && type == "reminder_child"
+                && owner.string("owner_id", maxBytes: 128).map(state.museUnloggedReminders.contains) == true
+            guard compaction || reminder else { return [] }
+            return call(usage, model: state.model, id: record.string("usage_id", maxBytes: 128), date: date, state: state)
         default:
             return []
         }
+    }
+
+    /// A reminder runs as a child session. One that keeps its own log is
+    /// counted there, and Muse names that log here first. The rest are
+    /// counted from their session's log.
+    private func link(_ event: AgentLogObject, state: inout AgentLogState) {
+        let logged = event.stringPrefix("child_session_log_path", maxBytes: 1).map { !$0.isEmpty } ?? false
+        guard !logged, let child = event.string("child_session_id", maxBytes: 128), !child.isEmpty else { return }
+        state.museUnloggedReminders.insert(child)
     }
 
     private func call(_ usage: [String: Any], model: String, id: String?, date: Date,
@@ -113,6 +144,11 @@ struct MuseReader: AgentHarnessReader {
         return AgentTokens(input: input - read - written, cacheWrite: written, cacheRead: read,
                            output: AgentLogParser.int(usage["output_tokens"]),
                            reasoning: AgentLogParser.int(usage["reasoning_tokens"]))
+    }
+
+    private static func isTrue(_ value: Any?) -> Bool {
+        guard let flag = value as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else { return false }
+        return flag.boolValue
     }
 
     /// Muse stamps records in microseconds since 1970. Nil for anything else,
