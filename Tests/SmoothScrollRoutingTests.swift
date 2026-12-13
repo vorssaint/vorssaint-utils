@@ -105,6 +105,7 @@ enum SmoothScrollRoutingTests {
             LinearScrollTapTests.StandardDefaults.standard = previousRawDefaults
             Capture.activeSession = nil
             Exceptions.shared.scopes = []
+            Exceptions.shared.exceptedTargetProcessIDs = []
             HIDStage.shared.passes = true
             Inverter.shared.consumesZoom = false
             Inverter.shared.isRunning = true
@@ -242,9 +243,11 @@ enum SmoothScrollRoutingTests {
         ledger.reset()
         suite.expect(passed(sessionNanoseconds + 100_000), "a watch that was torn down counts every event as local again")
 
-        for event in [wheel(pid: 0), wheel(window: 0)] {
+        for event in [wheel(pid: 0), wheel(pid: -1), wheel(pid: Int64(Int32.max) + 1), wheel(window: 0)] {
             let unknown = Service()
-            suite.expect(tick(unknown, event) === event && !unknown.engine.isActive && !unknown.scheduled,
+            _ = tick(unknown, wheel())
+            suite.expect(tick(unknown, event) === event && !unknown.engine.isActive && !unknown.scheduled
+                    && unknown.targetEvent == nil && unknown.targetLatch.target == nil,
                          "an event without a usable receiver passes through without swallowing distance")
         }
         let ownWindow = Service()
@@ -277,9 +280,20 @@ enum SmoothScrollRoutingTests {
         Exceptions.shared.scopes = []
         Exceptions.shared.exceptedTargetProcessIDs = [43]
         let receiverOnly = Service()
-        let exactReceiver = wheel(b, pid: 43, window: 202)
-        suite.expect(tick(receiverOnly, exactReceiver) === exactReceiver && !receiverOnly.engine.isActive,
-                     "an annotated wheel whose receiving process is excepted stays raw even when the hardware event has no source process")
+        suite.expect(tick(receiverOnly, wheel(b)) == nil && receiverOnly.scheduled,
+                     "another app can glide at the same point as an excepted receiver")
+        let exactReceiver = wheel(b, pid: 43, window: 202, flags: .maskShift)
+        let beforeSwitch = posted.count
+        suite.expect(exactReceiver.getIntegerValueField(.eventSourceUnixProcessID) == 0
+                && tick(receiverOnly, exactReceiver) === exactReceiver && !receiverOnly.engine.isActive
+                && !receiverOnly.scheduled && receiverOnly.targetEvent == nil && receiverOnly.targetLatch.target == nil
+                && exactReceiver.flags == .maskShift && exactReceiver.getIntegerValueField(.scrollWheelEventDeltaAxis1) == 1,
+                     "a hardware wheel aimed at an excepted receiver stays raw and cancels the previous app's glide")
+        frame(receiverOnly)
+        suite.expect(posted.count == beforeSwitch,
+                     "a late frame after switching to an excepted receiver reaches neither app")
+        suite.expect(tick(receiverOnly, wheel(b)) == nil && receiverOnly.engine.remainingVertical == 40,
+                     "switching back starts a fresh glide without carrying the excepted notch")
         Exceptions.shared.exceptedTargetProcessIDs = []
         _ = tick(ignored, wheel())
         let zoom = wheel(flags: .maskControl)

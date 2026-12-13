@@ -3847,21 +3847,6 @@ enum PointerInputFeatureTests {
                 exceptions.setSourceTracking(true, for: .smoothScroll)
                 suite.expect(exceptions.runningScopes.contains(.smoothScroll),
                        "an app listed by the path of its file is found among the running apps")
-                let coveredPoint = CGPoint(x: 20, y: 20)
-                let targetedExceptions = MouseAppExceptions(
-                    uptime: PointerInputTestClock().read,
-                    onScreenWindows: {
-                        [MouseAppExceptionSupport.Window(frame: CGRect(x: 0, y: 0, width: 100, height: 100),
-                                                         layer: 0, processID: 5, number: 20)]
-                    },
-                    receivingWindow: { _ in nil },
-                    identitiesForProcess: { _ in ["com.example.other"] })
-                targetedExceptions.setSourceTracking(true, for: .smoothScroll)
-                suite.expect(!targetedExceptions.excludesPointerTarget(.smoothScroll, at: coveredPoint)
-                        && targetedExceptions.excludesPointerTarget(.smoothScroll, at: coveredPoint,
-                                                                     targetProcessID: Int64(front.processIdentifier)),
-                       "an exact wheel receiver listed by path is left alone although the window under the pointer belongs to another app")
-                targetedExceptions.setSourceTracking(false, for: .smoothScroll)
                 exceptions.setSourceTracking(false, for: .smoothScroll)
             }
         }
@@ -3954,6 +3939,60 @@ enum PointerInputFeatureTests {
                 RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
                 return verdicts
             }
+
+            // The test runner stands in for a listed app, with a different
+            // app's window under the pointer. No workspace observation or
+            // frontmost application is needed to change the running set.
+            let runner = NSRunningApplication.current
+            if let path = MouseAppExceptionSupport.executablePathIdentity(runner.executableURL?.path) {
+                let receiver = Int64(runner.processIdentifier)
+                let other = Int64(app.processID)
+                var running = [runner]
+                var windowReads = 0
+                setLists([path])
+                let targeted = MouseAppExceptions(
+                    uptime: PointerInputTestClock().read,
+                    onScreenWindows: { windowReads += 1; return [app] },
+                    receivingWindow: { _ in app.number },
+                    identitiesForProcess: { identities[$0].map { [$0] } ?? [] },
+                    runningApplications: { running })
+                targeted.setSourceTracking(true, for: .smoothScroll)
+                func excludes(_ pid: Int64, source: Int64 = 0) -> Bool {
+                    targeted.excludesPointerTarget(.smoothScroll, at: point,
+                                                   sourceProcessID: source, targetProcessID: pid)
+                }
+                suite.expect(excludes(receiver) && windowReads == 0,
+                       "an annotated receiver listed by path keeps its raw wheel without a window lookup")
+                suite.expect(!excludes(other) && windowReads == 1,
+                       "an unlisted receiver still checks the app under the pointer")
+                suite.expect(onPointerThread {
+                    [excludes(receiver), excludes(other), excludes(other, source: receiver)]
+                } == [true, false, true] && windowReads == 1,
+                       "the pointer thread checks the cached receiver and source while the main thread is held")
+                suite.expect(!targeted.excludesPointerTarget(.scrollDirection, at: point, targetProcessID: receiver),
+                       "an inactive scope does not borrow the running IDs tracked for smooth scrolling")
+                let invalid: [Int64] = [0, -1, Int64(Int32.max) + 1, (1 << 32) + receiver]
+                suite.expect(invalid.allSatisfy { !excludes($0) },
+                       "an invalid receiver cannot alias a listed process")
+                running = []
+                targeted.reload()
+                suite.expect(!excludes(receiver) && targeted.runningScopes.isEmpty,
+                       "a departed app no longer excepts its old process ID")
+                setLists(["com.example.modeler"])
+                targeted.reload()
+                suite.expect(invalid.allSatisfy { excludes($0) } && excludes(other),
+                       "a listed window under the pointer still takes precedence over a missing or unlisted receiver")
+                running = [runner]
+                setLists([path])
+                targeted.reload()
+                suite.expect(excludes(receiver), "a returning app is covered again")
+                targeted.setSourceTracking(false, for: .smoothScroll)
+                suite.expect(!excludes(receiver) && targeted.runningScopes.isEmpty,
+                       "stopping smooth scrolling clears its tracked receivers")
+            } else {
+                suite.expect(false, "the test runner must have an executable path")
+            }
+
             // The pointer thread never waits for the main one. With the covered
             // app listed, only the surface's own answer leaves the feature on:
             // the covered app or an unknown answer would both stand it down.
