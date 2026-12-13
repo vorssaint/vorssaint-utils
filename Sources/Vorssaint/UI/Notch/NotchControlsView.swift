@@ -319,7 +319,7 @@ private struct NotchBrightnessControls: View {
             NotchLevelSlider(value: Binding(get: { display.brightness }, set: {
                 // The slider shows the level it sets, so neither a reading in
                 // the row nor the system's indicator repeats it.
-                service.setBrightness($0, for: display.id, announces: false)
+                service.setBrightness($0, for: display.id, target: display.brightnessTarget, announces: false)
             }), label: FeatureStrings.notch(l10n.language).brightness, trackThickness: 8, easesChanges: true)
                 .frame(height: 24)
         } else {

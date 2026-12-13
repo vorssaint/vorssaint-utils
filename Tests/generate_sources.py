@@ -542,6 +542,28 @@ def main():
           + declaration(brightness, "    private func writeExtendedBrightness(").replace("private ", "", 1)
           + declaration(brightness, "    private static func writeSystemBrightness(").replace("private ", "", 1)
           + "}\n}\n")
+    write("BrightnessReconnect.swift", "import CoreGraphics\nimport Foundation\nimport os\n"
+          + "extension BrightnessReconnectTests {\n"
+          + declaration(brightness, "struct BrightnessDisplay:")
+          + "".join(declaration(brightness, prefix).replace("private ", "", 1) for prefix in [
+              "    private struct Route", "    private struct PendingWrite", "    private struct ExternalService",
+              "    private struct GammaTable", "    private enum DDCProbe", "    private struct AudioRoute"])
+          + "final class Service: Fixture {\n"
+          + "".join(declaration(brightness, prefix).replace("private ", "", 1) for prefix in [
+              "    private static func restorationDisplayFingerprint(",
+              "    private func recordDiscoveredTopology(", "    private func retryIncompleteScan(",
+              "    private func rebuild(",
+              "    private func displaysWillSleep(", "    private func step(", "    private func commitStep(",
+              "    func setBrightness(_ value: Double,", "    private func drainPendingLevels(",
+              "    private func writeExtendedBrightness(", "    private func writeDDCLuminance(",
+              "    private func applySoftwareDim(", "    private func captureGammaBaselineIfNeeded(",
+              "    private func readGammaTable("])
+          .replace("CGGetDisplayTransferByTable(", "readGamma(")
+          .replace("CGSetDisplayTransferByTable(", "writeGamma(")
+          .replace("CGGetOnlineDisplayList(", "readDock(")
+          .replace("CGDisplayIsBuiltin(", "isPanel(")
+          .replace("CGDisplayIsAsleep(", "isAsleep(")
+          + "}\n}\n")
     write("DisplaySpeakerService.swift", "import CoreAudio\nimport CoreGraphics\nimport Darwin\nimport Foundation\n"
           + "extension DisplaySpeakerVolumeTests {\n"
           + "".join(declaration(brightness, prefix).replace("private ", "", 1) for prefix in [
@@ -2992,13 +3014,15 @@ def main():
           + "final class Service {\nlet stateLock = NSLock()\nlet workQueue = Queue()\n"
           + "static let log = Log()\n"
           + "var routes: [CGDirectDisplayID: Route] = [:]\n"
+          + "var backlights: BrightnessSupport.BacklightMemory = {\n"
+          + "var memory = BrightnessSupport.BacklightMemory()\n_ = memory.discover([7: \"display-7\"])\nreturn memory }()\n"
           + "var lastApplied: [CGDirectDisplayID: Double] = [:]\n"
           + "var levelKnownAt: [CGDirectDisplayID: Foundation.Date] = [:]\n"
           + "var pendingLevels: [CGDirectDisplayID: Double] = [:]\n"
-          + "var ddcPendingSteps: [CGDirectDisplayID: (request: UUID, delta: Double)] = [:]\n"
+          + "var ddcPendingSteps: [CGDirectDisplayID: (request: UUID, target: UUID, delta: Double)] = [:]\n"
           + "var softwareDims: [(id: CGDirectDisplayID, value: Double)] = []\n"
           + "struct GammaTable { var red: [CGGammaValue] = [1]; var green: [CGGammaValue] = [1]; "
-          + "var blue: [CGGammaValue] = [1]; var count: UInt32 = 1; var fingerprint: String }\n"
+          + "var blue: [CGGammaValue] = [1]; var count: UInt32 = 1; var fingerprint: String; var needsVerification = false }\n"
           + "var gammaBaselines: [CGDirectDisplayID: GammaTable] = [:]\n"
           + "var dimmedDisplays = Set<CGDirectDisplayID>()\n"
           + "var softwareSucceeds = true\nvar ddcSucceeds = true\nvar events: [String] = []\n"
