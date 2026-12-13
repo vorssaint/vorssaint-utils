@@ -84,6 +84,7 @@ struct SwitcherView: View {
     @AppStorage(DefaultsKey.switcherMergeTabs) private var mergeWindowsByApp = false
     @AppStorage(DefaultsKey.switcherCurrentSpaceOnly) private var currentSpaceOnly = false
     @AppStorage(DefaultsKey.switcherShowShortcutHints) private var showsShortcutHints = true
+    @AppStorage(DefaultsKey.switcherVimKeysEnabled) private var vimKeys = false
     @AppStorage(DefaultsKey.switcherShortcut) private var switcherShortcutStorage = GlobalShortcut.switcherDefault.storageValue
     @AppStorage(DefaultsKey.switcherWindowShortcut) private var switcherWindowShortcutStorage = GlobalShortcut.switcherWindowDefault.storageValue
 
@@ -176,7 +177,10 @@ struct SwitcherView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 10, weight: .bold))
                 .fixedSize()
-            Text(switcher.searchQuery.isEmpty ? l10n.s.switcherSearchPin : switcher.searchQuery)
+            // With Vim keys F opens the search too, so the S hint would mislead.
+            Text(switcher.searchQuery.isEmpty
+                 ? (vimKeys ? l10n.s.actionSearch : l10n.s.switcherSearchPin)
+                 : switcher.searchQuery)
                 .font(.system(size: 11, weight: .semibold))
                 .lineLimit(1)
                 .truncationMode(.middle)

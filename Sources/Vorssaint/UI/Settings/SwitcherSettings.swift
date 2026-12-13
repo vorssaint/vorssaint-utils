@@ -26,6 +26,7 @@ struct SwitcherSettings: View {
     @AppStorage(DefaultsKey.switcherCurrentDisplayOnly) private var switcherCurrentDisplayOnly = false
     @AppStorage(DefaultsKey.switcherCurrentSpaceOnly) private var switcherCurrentSpaceOnly = false
     @AppStorage(DefaultsKey.switcherSearchPinEnabled) private var switcherSearchPinEnabled = false
+    @AppStorage(DefaultsKey.switcherVimKeysEnabled) private var switcherVimKeysEnabled = false
     @AppStorage(DefaultsKey.switcherShowShortcutHints) private var switcherShowShortcutHints = true
     @AppStorage(DefaultsKey.switcherAppearanceDelay) private var switcherAppearanceDelay = SwitcherSupport.defaultAppearanceDelayMilliseconds
     @AppStorage(DefaultsKey.switcherInstantSelection) private var switcherInstantSelection = false
@@ -246,6 +247,12 @@ struct SwitcherSettings: View {
             SettingsRow(symbol: "magnifyingglass", title: l10n.s.switcherSearchPin,
                         caption: l10n.s.switcherSearchPinCaption) {
                 Toggle(l10n.s.switcherSearchPin, isOn: $switcherSearchPinEnabled).labelsHidden()
+            }
+            SettingsRow(symbol: "arrow.up.and.down.and.arrow.left.and.right",
+                        title: FeatureStrings.switcherShortcuts(l10n.language).vimKeys,
+                        caption: FeatureStrings.switcherShortcuts(l10n.language).vimKeysCaption) {
+                Toggle(FeatureStrings.switcherShortcuts(l10n.language).vimKeys,
+                       isOn: $switcherVimKeysEnabled).labelsHidden()
             }
             if switcherSimpleMode || switcherIconRowMode {
                 SettingsRow(symbol: "keyboard", title: l10n.s.switcherShowShortcutHints,

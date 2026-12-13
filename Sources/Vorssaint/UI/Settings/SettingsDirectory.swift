@@ -451,6 +451,7 @@ enum SettingsDirectory {
                                                      FeatureStrings.switcherAppRules(language).hidden,
                                                      s.switcherTakeOverSystemShortcuts, s.keepAwakeOptions,
                                                      s.switcherAppearanceDelay, s.switcherSearchPin,
+                                                     FeatureStrings.switcherShortcuts(language).vimKeys,
                                                      s.switcherMergeTabs, s.switcherShowFullscreenWindows,
                                                      s.switcherMinimizedPlacementLabel,
                                                      s.switcherScreenPlacementLabel, s.switcherCurrentDisplayOnly,
