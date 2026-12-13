@@ -241,6 +241,9 @@ enum SettingsDirectory {
                          state: SettingsSearchState)
         -> [(title: String, items: [SettingsDirectoryItem])] {
         let categories = FeatureStrings.settingsCategories(language)
+        let battery: BatteryControlStrings = .forLanguage(language)
+        let batteryHeat: BatteryHeatStrings = .forLanguage(language)
+        let batteryDischarge: BatteryDischargeStrings = .forLanguage(language)
         let finderNewFile = FeatureStrings.finderNewFile(language)
         let quitProtection = FeatureStrings.quitProtection(language)
         let brightness = FeatureStrings.brightness(language)
@@ -371,7 +374,11 @@ enum SettingsDirectory {
                                         (.brightness, [brightness.pageTitle, brightness.enable]),
                                         (.extraBrightness, [s.extraBrightnessName]),
                                         (.bluetoothSleep, [bluetooth.pageTitle]),
+                                        (.batteryControl, [battery.title]),
                                        ], terms: [
+                                        .init([s.batteryCharge, battery.chargeLimit, batteryHeat.title,
+                                               batteryDischarge.start], feature: .batteryControl,
+                                              when: state.hardware.battery),
                                         .init([s.dimScreenOnLidCloseTitle], feature: .keepAwake,
                                               when: state.on(DefaultsKey.clamshellPreferred)),
                                         .init([s.keepAwakeMouseJiggleInterval], feature: .keepAwake,

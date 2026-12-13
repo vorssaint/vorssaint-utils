@@ -153,6 +153,7 @@ struct MetricDetailView: View {
     @AppStorage(DefaultsKey.monitorInterval) private var monitorInterval = 2
     @AppStorage(DefaultsKey.networkSpeedUnit) private var speedUnit = NetworkSpeedUnit.bytes
     let kind: MetricDetailKind
+    var showBatteryControls = false
     @State private var processRows: [ProcessUsage] = []
     @State private var processRowsLoading = false
     @State private var lastProcessRefresh = Date.distantPast
@@ -163,6 +164,9 @@ struct MetricDetailView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             summaryCard
+            if showBatteryControls, kind == .battery, PowerSampler.hasInternalBattery {
+                BatteryControlSection(collapsible: false)
+            }
             detailCard
             if kind == .network {
                 speedTestCard

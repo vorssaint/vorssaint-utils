@@ -366,9 +366,7 @@ struct FeatureHubSettings: View {
         }
     }
 
-    /// Three one-click starting points. Nobody arrives wanting 67 decisions;
-    /// a preset shapes the app in one move and everything else stays one
-    /// click away in the list below.
+    /// One-click starting points for the feature list.
     private var presetsCard: some View {
         SettingsCard {
             DisclosureGroup(hub.presetsTitle, isExpanded: $presetsExpanded) {
@@ -396,7 +394,6 @@ struct FeatureHubSettings: View {
         switch preset {
         case .essential: return hub.presetEssentialName
         case .windows: return hub.presetWindowsName
-        case .battery: return hub.presetBatteryName
         }
     }
 
@@ -404,7 +401,6 @@ struct FeatureHubSettings: View {
         switch preset {
         case .essential: return hub.presetEssentialDesc
         case .windows: return hub.presetWindowsDesc
-        case .battery: return hub.presetBatteryDesc
         }
     }
 
@@ -1274,6 +1270,7 @@ extension AppFeature {
         case .monitorNetwork: return s.monitorShowNetwork
         case .monitorDisk: return s.diskSection
         case .monitorPower: return s.powerSection
+        case .batteryControl: return BatteryControlStrings.forLanguage(language).title
         case .connectedDevices: return FeatureStrings.connectedDevices(language).title
         case .fanControl: return FeatureStrings.fanControl(language).title
         }
@@ -1368,6 +1365,7 @@ extension AppFeature {
         case .monitorNetwork: return hub.descMonitorNetwork
         case .monitorDisk: return hub.descMonitorDisk
         case .monitorPower: return hub.descMonitorPower
+        case .batteryControl: return BatteryControlStrings.forLanguage(L10n.shared.language).description
         case .connectedDevices: return FeatureStrings.connectedDevices(L10n.shared.language).hubDescription
         case .fanControl: return FeatureStrings.fanControl(L10n.shared.language).hubDescription
         }

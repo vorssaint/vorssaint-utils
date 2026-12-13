@@ -63,6 +63,10 @@ struct EnergySettings: View {
                     extraBrightnessCard
                         .settingsSectionAnchor(.extraBrightness, cornerRadius: 16)
                 }
+                if (focus == nil || focus == .batteryControl), AppFeature.batteryControl.isAvailable {
+                    BatteryControlCard()
+                        .settingsSectionAnchor(.batteryControl, cornerRadius: 16)
+                }
                 if (focus == nil || focus == .bluetoothSleep), AppFeature.bluetoothSleep.isAvailable {
                     bluetoothCard
                         .settingsSectionAnchor(.bluetoothSleep, cornerRadius: 16)
@@ -105,6 +109,7 @@ struct EnergySettings: View {
         case .brightness: return FeatureStrings.brightness(l10n.language).pageTitle
         case .extraBrightness: return l10n.s.extraBrightnessName
         case .bluetoothSleep: return FeatureStrings.bluetoothSleep(l10n.language).pageTitle
+        case .batteryControl: return BatteryControlStrings.forLanguage(l10n.language).title
         default: return l10n.s.tabEnergy
         }
     }
@@ -115,6 +120,7 @@ struct EnergySettings: View {
         case .brightness: return FeatureStrings.brightness(l10n.language).hubDescription
         case .extraBrightness: return FeatureStrings.hub(l10n.language).descExtraBrightness
         case .bluetoothSleep: return FeatureStrings.bluetoothSleep(l10n.language).hubDescription
+        case .batteryControl: return BatteryControlStrings.forLanguage(l10n.language).description
         default: return FeatureStrings.settingsPages(l10n.language).energyDescription
         }
     }

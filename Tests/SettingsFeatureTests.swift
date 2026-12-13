@@ -57,6 +57,32 @@ enum SettingsFeatureTests {
                 battery: battery, notchedDisplay: true, plainDisplay: false,
                 keyboardLight: keyboardLight, bluetoothSleep: true, brightnessOSD: true))
         }
+        let batteryWords: [String] = [Strings.enUS.batteryCharge,
+                                      BatteryControlStrings.forLanguage(.enUS).chargeLimit,
+                                      BatteryHeatStrings.forLanguage(.enUS).title,
+                                      BatteryDischargeStrings.forLanguage(.enUS).start]
+        for hasBattery in [true, false] {
+            let energy = SettingsDirectory.sections(Strings.enUS, language: .enUS,
+                                                     state: state(battery: hasBattery))
+                .flatMap(\.items).first { $0.page == .energy }!
+            let indexedBattery = energy.terms.filter { $0.feature == .batteryControl && $0.shown }
+                .flatMap(\.titles)
+            let expected = hasBattery ? Set(batteryWords) : []
+            suite.expect(Set(batteryWords.filter(indexedBattery.contains)) == expected,
+                         "battery search terms follow internal battery availability")
+        }
+
+        let batteryTitle = BatteryControlStrings.forLanguage(.enUS).title
+        let batteryItems = SettingsDirectory.searchItems(Strings.enUS, language: .enUS, state: state())
+        let batteryItem = batteryItems.first { $0.id == .feature(.batteryControl) }
+        suite.expect(batteryItem?.title == batteryTitle
+                && batteryItem?.destination == AppFeature.batteryControl.settingsDestination,
+                     "Battery Controls has a dedicated catalog search result")
+        let batterySidebar = SettingsSidebarSupport.items(page: .energy, title: Strings.enUS.tabEnergy,
+            icon: "bolt.fill", preferredFeatures: [], includePage: false,
+            isAvailable: { $0 == .batteryControl }, featureTitle: { $0.rawValue })
+        suite.expect(batterySidebar.map(\.id) == [.feature(.batteryControl)],
+                     "installed Battery Controls has its own Energy sidebar row")
         for (language, strings) in LocalizationTests.languages {
             let mouse = SettingsDirectory.sections(strings, language: language, state: state())
                 .flatMap(\.items).first { $0.page == .mouse }!

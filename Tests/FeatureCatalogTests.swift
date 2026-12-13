@@ -418,7 +418,7 @@ enum FeatureCatalogTests {
 
         // MARK: Features hub catalog
 
-        suite.expect(AppFeature.allCases.count == 81, "feature catalog has 81 features")
+        suite.expect(AppFeature.allCases.count == 82, "feature catalog has 82 features")
         suite.expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         suite.expect(AppFeature.allCases.map(\.rawValue) == [
@@ -428,7 +428,7 @@ enum FeatureCatalogTests {
             "clipboardHistory", "pastePlain", "finderCutPaste", "finderRename", "finderNewFile", "shelf", "urlCleaner",
             "diskImageInstaller",
             "mixer", "soundOutputSwitcher", "audioPriority", "micMute", "musicBlock",
-            "keepAwake", "brightness", "extraBrightness", "bluetoothSleep",
+            "keepAwake", "brightness", "extraBrightness", "bluetoothSleep", "batteryControl",
             "quickLauncher", "quickToggles", "quitApps", "colorPicker", "screenOCR", "cleaningMode", "mediaTools",
             "cleaner", "uninstaller", "homebrew", "appUpdates", "screenshot", "cameraPreview",
             "radialMenu", "scratchpad", "commandBar", "screenRecorder", "wallpaper", "killProcess", "portManager", "notch", "notchCalendar", "notchNotifications", "notchGestures", "notchTimer", "notchAccessories", "notchLyrics", "notchQueue", "notchLiveEqualizer", "notchDownloads", "notchAgents", "notchWatch", "notchMascot",
@@ -1611,6 +1611,25 @@ enum FeatureCatalogTests {
             suite.expect(false, "fan visibility migration suite can be created")
         }
 
+        let batteryMigrationSuite = "com.vorssaint.tests.battery-migration.\(UUID().uuidString)"
+        if let batteryMigration = UserDefaults(suiteName: batteryMigrationSuite) {
+            defer { batteryMigration.removePersistentDomain(forName: batteryMigrationSuite) }
+            let key = AppFeature.batteryControl.availabilityKey
+            Defaults.migrateBatteryControlAvailability(in: batteryMigration)
+            suite.expect(batteryMigration.object(forKey: key) == nil,
+                         "a new install leaves Battery Controls opt-in")
+            batteryMigration.set(true, forKey: DefaultsKey.batteryControlHelperRequested)
+            Defaults.migrateBatteryControlAvailability(in: batteryMigration)
+            suite.expect(batteryMigration.bool(forKey: key),
+                         "the earlier Developer helper opt-in keeps Battery Controls installed")
+            batteryMigration.set(false, forKey: key)
+            Defaults.migrateBatteryControlAvailability(in: batteryMigration)
+            suite.expect(!batteryMigration.bool(forKey: key),
+                         "an explicit uninstall wins over the earlier helper opt-in")
+        } else {
+            suite.expect(false, "battery migration suite can be created")
+        }
+
         func activeSet(_ permission: AppPermission,
                        available: Set<AppFeature> = Set(AppFeature.allCases),
                        on: Set<String> = [],
@@ -2181,8 +2200,8 @@ enum FeatureCatalogTests {
 
         // MARK: Hub presets and energy badges
 
-        suite.expect(FeaturePreset.allCases.count == 3,
-               "three starting points, not another wall of decisions")
+        suite.expect(FeaturePreset.allCases == [.essential, .windows],
+               "onboarding and Features offer Essentials and Windows presets")
         suite.expect(FeaturePreset.allCases.allSatisfy { !$0.features.isEmpty },
                "every preset installs something")
         suite.expect(FeaturePreset.essential.features.contains(.mixer)
@@ -2191,16 +2210,6 @@ enum FeatureCatalogTests {
                "the essential preset covers mixer, monitor and keep awake")
         suite.expect(FeaturePreset.windows.features.allSatisfy { $0.group == .windowsDock },
                "the windows preset stays inside the windows and Dock group")
-        suite.expect(FeaturePreset.battery.features.allSatisfy {
-                   $0.energyProfile != .mouse && $0.energyProfile != .pointer
-                       && $0.energyProfile != .keyboard
-                       && $0.energyProfile != .inputs
-               },
-               "battery and quiet installs nothing that listens to input")
-        suite.expect(FeaturePreset.battery.features.allSatisfy {
-                   !$0.permissions.contains(.accessibility)
-               },
-               "battery and quiet needs no accessibility permission at all")
         let firstRunSuiteName = "com.vorssaint.tests.first-run.\(UUID().uuidString)"
         if let firstRunDefaults = UserDefaults(suiteName: firstRunSuiteName) {
             firstRunDefaults.register(defaults: AppFeature.availabilityDefaults)
@@ -2382,8 +2391,15 @@ enum FeatureCatalogTests {
                "the mouse page hides only with all eight mouse features off")
         suite.expect(!pageVisible(.energy, available: allFeatures.subtracting([.keepAwake, .brightness,
                                                                          .extraBrightness,
-                                                                         .bluetoothSleep])),
-               "energy hides when all four of its features are off")
+                                                                         .bluetoothSleep,
+                                                                         .batteryControl])),
+               "energy hides when all its features are off")
+        suite.expect(pageVisible(.energy, available: [.batteryControl])
+                && AppFeature.batteryControl.settingsDestination
+                    == FeatureSettingsDestination(.energy, sectionAnchor: .batteryControl)
+                && !AppFeature.batteryControl.installedByDefault
+                && FeaturePreset.allCases.allSatisfy { !$0.features.contains(.batteryControl) },
+               "battery controls have their own optional settings route independent of Power and presets")
         suite.expect(pageVisible(.energy, available: [.extraBrightness]), "XDR alone keeps the energy page")
         suite.expect(pageVisible(.energy, available: [.brightness]),
                "brightness control alone keeps the energy page")

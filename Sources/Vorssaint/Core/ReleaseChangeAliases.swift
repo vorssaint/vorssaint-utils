@@ -178,6 +178,7 @@ enum ReleaseChangeAliases {
             "menu bar battery icon", "battery health", "battery section", "battery temperature",
             "battery temperatures"]
         case .connectedDevices: return ["connected devices", "usb devices"]
+        case .batteryControl: return ["battery controls", "charge limit", "heat protection", "battery discharge"]
         case .fanControl: return ["fan control", "fan curves", "fan curve", "fan speed", "fan speeds",
             "cooling curve"]
         }

@@ -10,7 +10,7 @@ protocol PanelOrderItem: RawRepresentable, CaseIterable, Hashable where RawValue
 /// stable identifiers persisted in the saved order and the collapsed set, so
 /// renaming a case would orphan a user's stored layout — keep them stable.
 enum PanelSectionID: String, CaseIterable, Identifiable, Hashable {
-    case keepAwake, brightness, mixer, system, network, disk, power, fanControl, utilities, controls,
+    case keepAwake, brightness, mixer, system, network, disk, power, batteryControl, fanControl, utilities, controls,
          toggles, wallpaper
 
     var id: String { rawValue }
@@ -25,6 +25,7 @@ enum PanelSectionID: String, CaseIterable, Identifiable, Hashable {
         case .network: return s.networkSection
         case .disk: return s.diskSection
         case .power: return s.powerSection
+        case .batteryControl: return BatteryControlStrings.forLanguage(L10n.shared.language).title
         case .fanControl: return FeatureStrings.fanControl(L10n.shared.language).title
         case .utilities: return s.utilitiesSection
         case .controls: return s.quickControlsSection
@@ -42,6 +43,7 @@ enum PanelSectionID: String, CaseIterable, Identifiable, Hashable {
         case .network: return "network"
         case .disk: return "internaldrive"
         case .power: return "bolt.fill"
+        case .batteryControl: return AppFeature.batteryControl.symbolName
         case .fanControl: return "fanblades.fill"
         case .utilities: return "wrench.and.screwdriver.fill"
         case .controls: return "switch.2"
@@ -62,6 +64,7 @@ enum PanelSectionID: String, CaseIterable, Identifiable, Hashable {
         case .network: return DefaultsKey.monitorShowNetwork
         case .disk: return DefaultsKey.monitorShowDisk
         case .power: return DefaultsKey.monitorShowPower
+        case .batteryControl: return DefaultsKey.panelShowBatteryControl
         case .fanControl: return DefaultsKey.panelShowFanControl
         case .utilities: return DefaultsKey.panelShowUtilities
         case .controls: return DefaultsKey.panelShowControls
@@ -86,6 +89,7 @@ enum PanelSectionID: String, CaseIterable, Identifiable, Hashable {
         case .network: return [.monitorNetwork]
         case .disk: return [.monitorDisk]
         case .power: return [.monitorPower]
+        case .batteryControl: return [.batteryControl]
         case .fanControl: return [.fanControl]
         case .utilities: return [.quickLauncher, .cleaner, .homebrew, .appUpdates, .mediaTools,
                                  .clipboardHistory,
@@ -122,7 +126,9 @@ enum PanelLayout {
         var result: [PanelSectionID] = []
         for id in saved where seen.insert(id).inserted { result.append(id) }
         for id in PanelSectionID.allCases where seen.insert(id).inserted {
-            if id == .disk, let networkIndex = result.firstIndex(of: .network) {
+            if id == .batteryControl, let powerIndex = result.firstIndex(of: .power) {
+                result.insert(id, at: powerIndex + 1)
+            } else if id == .disk, let networkIndex = result.firstIndex(of: .network) {
                 result.insert(id, at: networkIndex + 1)
             } else if id == .controls, let utilitiesIndex = result.firstIndex(of: .utilities) {
                 result.insert(id, at: utilitiesIndex + 1)
@@ -169,6 +175,7 @@ enum PanelLayout {
     /// live panel and its preview in Settings both read.
     static func isVisibleInPanel(_ id: PanelSectionID) -> Bool {
         guard id.isAvailable, isShown(id) else { return false }
+        if id == .batteryControl { return PowerSampler.hasInternalBattery }
         return id != .brightness || defaults.bool(forKey: DefaultsKey.brightnessControlEnabled)
     }
 

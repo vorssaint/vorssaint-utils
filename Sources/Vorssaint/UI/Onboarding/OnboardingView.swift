@@ -287,7 +287,6 @@ private struct PurposeStep: View {
         switch preset {
         case .essential: return hub.presetEssentialName
         case .windows: return hub.presetWindowsName
-        case .battery: return hub.presetBatteryName
         }
     }
 
@@ -295,7 +294,6 @@ private struct PurposeStep: View {
         switch preset {
         case .essential: return hub.presetEssentialDesc
         case .windows: return hub.presetWindowsDesc
-        case .battery: return hub.presetBatteryDesc
         }
     }
 
