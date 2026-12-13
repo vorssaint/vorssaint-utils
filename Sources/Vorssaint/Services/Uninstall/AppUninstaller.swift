@@ -73,6 +73,8 @@ final class AppUninstaller: ObservableObject {
     private var homebrewRemovedApplication = false
     private var homebrewRemovalObservation: AnyCancellable?
     private var scanCancellation: UninstallerSupport.ScanCancellation?
+    private var scanHost: UUID?
+    let presentations = CleanupPresentations()
 
     private struct ScanCandidate {
         let url: URL
@@ -145,7 +147,7 @@ final class AppUninstaller: ObservableObject {
 
     /// Reads an app bundle and starts scanning for its leftovers.
     @discardableResult
-    func select(appURL: URL, trashMove: UninstallerSupport.TrashMove? = nil) -> Bool {
+    func select(appURL: URL, trashMove: UninstallerSupport.TrashMove? = nil, host: UUID? = nil) -> Bool {
         guard !isRemoving else { return false }
         let selection: UninstallerSupport.Selection
         switch UninstallerSupport.evaluate(appURL) {
@@ -186,6 +188,7 @@ final class AppUninstaller: ObservableObject {
         scanCancellation?.cancel()
         let cancellation = UninstallerSupport.ScanCancellation()
         scanCancellation = cancellation
+        scanHost = host
         phase = .scanning
 
         // Homebrew takes about as long to answer as the scan, so both start
@@ -299,8 +302,12 @@ final class AppUninstaller: ObservableObject {
     }
 
     func retryHomebrewCheck() {
+        retryHomebrewCheck(host: nil)
+    }
+
+    func retryHomebrewCheck(host: UUID?) {
         guard phase == .results, homebrewCheckFailed, let target else { return }
-        select(appURL: target.url, trashMove: targetTrashMove)
+        _ = select(appURL: target.url, trashMove: targetTrashMove, host: host)
     }
 
     /// Drops the refusal note, for an uninstaller view that opens or closes.
@@ -313,6 +320,7 @@ final class AppUninstaller: ObservableObject {
         refusal = nil
         scanCancellation?.cancel()
         scanCancellation = nil
+        scanHost = nil
         target = nil
         targetSelection = nil
         targetTrashMove = nil
@@ -327,14 +335,15 @@ final class AppUninstaller: ObservableObject {
         phase = .empty
     }
 
-    /// Closing a hosted uninstaller ends what it would otherwise bring back
-    /// on the next open: a scan still running, or the summary of a finished
-    /// removal. Results under review and a removal in progress are left alone.
+    func cancelHostedScan(from host: UUID) {
+        if phase == .scanning && scanHost == host { reset() }
+    }
+
+    /// The command bar still needs the target to finish its own review.
     func endHostedSession() {
-        switch phase {
-        case .scanning, .done: reset()
-        case .empty, .results, .removing: break
-        }
+        guard case let .done(_, failed) = phase, failed.isEmpty,
+              !CommandBarService.shared.mode.isUninstallFlow else { return }
+        reset()
     }
 
     // MARK: - Removal
