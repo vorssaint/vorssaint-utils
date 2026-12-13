@@ -223,6 +223,7 @@ enum NotchDestinationContract {
         } else {
             suite.expect(false, "the default island offers more than one page to slide between")
         }
+        loopingPageSwipes(defaults: defaults, suite: suite)
         for resting in [NotchIdleContent.none, .music] {
             defaults.set(resting.rawValue, forKey: DefaultsKey.notchIdleContent)
             defaults.set(false, forKey: DefaultsKey.notchShowPlayingMusic)
@@ -531,6 +532,63 @@ enum NotchDestinationContract {
         service.acceptsUserInteraction = false
         suite.expect(!service.showScratchpad() && !service.expanded,
                      "an unavailable island hands Scratchpad opening back to its ordinary window")
+    }
+
+    private static func loopingPageSwipes(defaults: UserDefaults, suite: TestSuite) {
+        let keys = [DefaultsKey.notchGestureLoopsPages, DefaultsKey.notchModuleOrder,
+                    DefaultsKey.notchHiddenModules, DefaultsKey.notchTimerEnabled]
+        let previous = keys.map { defaults.object(forKey: $0) }
+        defer { for (key, value) in zip(keys, previous) { defaults.set(value, forKey: key) } }
+
+        defaults.set(true, forKey: DefaultsKey.notchGestureLoopsPages)
+        defaults.set("files,controls,timer,music", forKey: DefaultsKey.notchModuleOrder)
+        defaults.set("controls", forKey: DefaultsKey.notchHiddenModules)
+        defaults.set(false, forKey: DefaultsKey.notchTimerEnabled)
+        let ordered = NotchSupport.modules(in: defaults)
+        guard let first = ordered.first, let last = ordered.last, ordered.count > 1 else {
+            suite.expect(false, "looping uses an available, reordered module list")
+            return
+        }
+        suite.expect(ordered.starts(with: [.files, .music]) && !ordered.contains(.controls) && !ordered.contains(.timer),
+                     "custom ordering excludes hidden and disabled pages")
+        for takeFocus in [false, true] {
+            let swipe = Service()
+            swipe.open(last, takeFocus: takeFocus)
+            let focusRequests = swipe.panel?.keyRequests
+            swipe.stepPanel(backwards: false)
+            suite.expect(swipe.selected == first && swipe.transitions.last == .slideNext,
+                         "a next swipe wraps from the last available page with a forward slide")
+            swipe.stepPanel(backwards: true)
+            suite.expect(swipe.selected == last && swipe.transitions.last == .slidePrevious,
+                         "a previous swipe wraps from the first available page with a backward slide")
+            var seenForward: [NotchModule] = []
+            for _ in 0..<(2 * ordered.count) {
+                swipe.stepPanel(backwards: false)
+                seenForward.append(swipe.selected)
+            }
+            suite.expect(seenForward == ordered + ordered, "repeated next swipes keep looping in page order")
+
+            swipe.open(first, takeFocus: nil)
+            let reverse = Array(ordered.reversed())
+            var seenBackward: [NotchModule] = []
+            for _ in 0..<(2 * ordered.count) {
+                swipe.stepPanel(backwards: true)
+                seenBackward.append(swipe.selected)
+            }
+            suite.expect(seenBackward == reverse + reverse, "repeated previous swipes keep looping in reverse page order")
+            suite.expect(swipe.windowHost?.bumps.isEmpty == true && swipe.panel?.keyRequests == focusRequests
+                         && swipe.openedByHover == !takeFocus,
+                         "wrapping preserves keyboard ownership and the hover-close policy")
+        }
+        for modules: [NotchModule] in [[], [.files]] {
+            let swipe = Service()
+            swipe.modules = modules
+            swipe.selected = .files
+            swipe.stepPanel(backwards: false)
+            swipe.stepPanel(backwards: true)
+            suite.expect(swipe.selected == .files && swipe.transitions.isEmpty,
+                         "looping with fewer than two pages has nowhere to navigate")
+        }
     }
 
     private static func reopeningContracts(defaults: UserDefaults, suite: TestSuite) {

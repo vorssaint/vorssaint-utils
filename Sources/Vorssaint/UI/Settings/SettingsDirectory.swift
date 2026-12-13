@@ -318,6 +318,8 @@ enum SettingsDirectory {
                    notchEditor.openActivity, notch.display, notch.hideInFullscreen, notchEditor.destinations,
                    notch.panel, notch.tools, notch.files, notch.captures, notchEditor.privacy, notch.showInCaptures,
                    notchEditor.hideMenuBarIcon], notch: .behavior),
+            .init([FeatureStrings.notchGestures(language).loopPages], feature: .notchGestures, notch: .behavior,
+                  when: state.on(DefaultsKey.notchGesturesEnabled)),
             .init([notchEditor.hiddenShowsActivity], notch: .behavior, when: hover && state.on(DefaultsKey.notchHideUntilHover)),
             .init([notchEditor.activationTime], notch: .behavior, when: hoverDelay),
             .init([notchEditor.closeOnPointerExit], notch: .behavior, when: !hover),

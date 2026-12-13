@@ -227,9 +227,18 @@ enum NotchGestureTests {
         defaults.set(true, forKey: AppFeature.notchGestures.availabilityKey)
         defaults.set(false, forKey: DefaultsKey.notchEnabled)
         suite.expect(!NotchGestureSupport.isEnabled(in: defaults), "gestures cannot keep the master notch alive")
+        suite.expect(!defaults.bool(forKey: DefaultsKey.notchGestureLoopsPages), "page swipes stop at the ends by default")
         suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: [DefaultsKey.notchGesturesEnabled,
+                                                                 DefaultsKey.notchGestureLoopsPages,
                                                                  AppFeature.notchGestures.availabilityKey]),
                "gesture preferences travel in backup")
+        defaults.set(true, forKey: DefaultsKey.notchGestureLoopsPages)
+        let backup = SettingsBackupSupport.payload(appVersion: "test") { defaults.object(forKey: $0) }
+        let restored = SettingsBackupSupport.sanitizedSettings(from: backup)
+        suite.expect(restored?[DefaultsKey.notchGestureLoopsPages] as? Bool == true,
+                     "restoring a backup retains the enabled looping preference")
+        suite.expect(AppLanguage.allCases.allSatisfy { !FeatureStrings.notchGestures($0).loopPages.isEmpty },
+                     "each language names the looping preference")
         suite.expect(AppFeature.notchGestures.permissions.isEmpty, "window-local gestures need no global input permission")
     }
 
