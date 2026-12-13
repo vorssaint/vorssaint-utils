@@ -3412,6 +3412,7 @@ enum CommandBarTerminationContract {
     }
     class Fixture {
         typealias ScreenRecorderService = Recorder
+        typealias ScreenCaptureService = ScreenshotCountdownTests.ScreenCaptureService
         typealias NSApplication = Application
         typealias CommandBarService = Bar
         typealias FinderNewFileService = Finder
@@ -3470,9 +3471,14 @@ enum CommandBarTerminationContract {
                      && idleApp.replies.isEmpty,
                      "termination without a borrowed layout does not create an asynchronous reply")
         let (host, app) = reset(borrowed: true)
+        let capture = ScreenshotCountdownTests.ScreenCaptureService.shared
+        var captured = false
+        capture.performAfterDelay(3) { captured = true }
         suite.expect(host.applicationShouldTerminate(app) == .terminateLater
                      && CommandBarInputSourceContract.Sources.selected.isEmpty && app.replies.isEmpty,
                      "a quit request returns before restoring its input source or replying")
+        for _ in 0..<3 { ScreenshotCountdownTests.Clock.main.advance() }
+        suite.expect(!captured && capture.countdown == nil, "quitting cancels a screenshot before an asynchronous reply")
         suite.expect(host.applicationShouldTerminate(app) == .terminateLater,
                      "a repeated quit waits for the same pending restoration")
         awaitReply(app)

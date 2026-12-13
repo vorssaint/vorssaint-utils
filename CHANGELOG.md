@@ -11,6 +11,8 @@ All notable changes to this project are documented here. The format follows
 - Choose “Paste as plain text” in Clipboard History to paste an item without replacing your previous copy. Thanks to @iva-zhu and @jphughan1.
 - Vorssaint is now available in Czech. Thanks to @Ales1719.
 - Vorssaint is now available in Catalan. Thanks to @rgrvlsk and @alarno.
+- Click the countdown to cancel a screenshot or recording before it starts. Thanks to @ismailnakkar.
+- Scratchpad remembers the selection and scroll position of each note in the Dynamic Island until you quit. Thanks to @domverity.
 
 ### Changed
 - Clicking a reading in the combined menu bar item opens the panel again, so the panel stays within reach when the app icon is hidden. To open a reading's details instead, turn on “Click a metric to open its details” in Monitor settings. Thanks to @Memphizzz, @Valexander7 and @meng-zui.
@@ -20,6 +22,7 @@ All notable changes to this project are documented here. The format follows
 - The Music app blocker's switch is now named “Stop media keys from opening Music”, and its caption says that wireless headphones can still open the app, because macOS sends their commands without a key. Thanks to @Golubb, @messiosd-lang and @milchi03.
 - App Switcher skips unnecessary accessibility requests for background helpers while keeping their windows grouped with the right app. Thanks to @jJup0.
 - Menu bar metrics skip redundant updates when the displayed values and layout stay the same. Thanks to @Stooovie and @T-Tonic.
+- App Switcher checks windows less often when a title changes rapidly in the background. Thanks to @signingoff-dubey.
 
 ### Fixed
 - With “Hide content in full screen” on, Dynamic Island no longer hides in the middle of a file drag, so the place to drop the file stays put. App Switcher also keeps Command-Tab while you drag. Thanks to @Valexander7 and @yusrmuttaqien.

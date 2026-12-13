@@ -61,6 +61,9 @@ final class ScreenshotService: ObservableObject {
         if let number = QuickToolHUD.currentWindowNumber, number > 0 {
             ids.insert(CGWindowID(number))
         }
+        for number in QuickToolHUD.currentCountdownWindowNumbers where number > 0 {
+            ids.insert(CGWindowID(number))
+        }
         if let number = QuickToolHUD.currentScrollingWindowNumber, number > 0 {
             ids.insert(CGWindowID(number))
         }
