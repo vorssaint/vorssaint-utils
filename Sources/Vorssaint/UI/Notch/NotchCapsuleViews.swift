@@ -327,6 +327,74 @@ struct NotchCapsuleMusicStrip: View {
 
 /// A running timer: its mark, or the activity it shares the capsule with,
 /// and its reading.
+struct NotchCapsuleAlarmStrip: View {
+    @ObservedObject var service: NotchService
+    let size: CGSize
+    var displayGeometry: NotchGeometry? = nil
+    @ObservedObject private var alarm = NotchAlarmService.shared
+    @ObservedObject private var l10n = L10n.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var geometry: NotchGeometry { displayGeometry ?? service.geometry }
+
+    var body: some View {
+        NotchCapsuleRow(size: size, geometry: geometry) {
+            HStack(spacing: CapsuleLayout.spacing) {
+                if alarm.state.isRinging {
+                    NotchCapsuleSymbol(name: "alarm.waves.left.and.right.fill", tint: .orange)
+                        .symbolEffect(.pulse, isActive: !reduceMotion)
+                } else {
+                    NotchCapsuleSymbol(name: "alarm", tint: .orange)
+                }
+                if alarm.state.isSnoozed {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        reading(at: context.date)
+                    }
+                } else {
+                    reading(at: Date())
+                }
+                if alarm.state.isRinging {
+                    if alarm.state.snoozeEnabled {
+                        Button { alarm.snooze() } label: {
+                            Image(systemName: "zzz")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.orange)
+                                .frame(width: 18, height: 18)
+                        }
+                        .buttonStyle(.plain)
+                        .help(FeatureStrings.notchActivities(l10n.language).snooze)
+                    }
+                    Button { alarm.dismiss() } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .frame(width: 18, height: 18)
+                    }
+                    .buttonStyle(.plain)
+                    .help(FeatureStrings.notchActivities(l10n.language).dismiss)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(FeatureStrings.notchActivities(l10n.language).alarm)
+        .accessibilityValue(NotchAlarmSupport.compactText(for: alarm.state, at: Date(),
+                                                          locale: Locale(identifier: l10n.language.rawValue)))
+        .accessibilityHint(FeatureStrings.notch(l10n.language).open)
+    }
+
+    private func reading(at now: Date) -> some View {
+        let text = NotchAlarmSupport.compactText(for: alarm.state, at: now,
+                                                 locale: Locale(identifier: l10n.language.rawValue))
+        return Text(text)
+            .font(Font(CapsuleLayout.readingFont as CTFont))
+            .foregroundStyle(.orange)
+            .lineLimit(1).fixedSize()
+            .onChange(of: NotchAgentSupport.readingShape(text)) { _, _ in
+                DispatchQueue.main.async { service.refreshPresentation() }
+            }
+    }
+}
+
 struct NotchCapsuleTimerStrip: View {
     @ObservedObject var service: NotchService
     let size: CGSize
@@ -429,7 +497,7 @@ private struct NotchCapsuleCompanionMark: View {
                     NotchCapsuleCalendarStrip.clockMark(countdown, now: context.date)
                 }
             }
-        case .timer, .keepAwake, .watch:
+        case .alarm, .timer, .keepAwake, .watch:
             EmptyView()
         }
     }

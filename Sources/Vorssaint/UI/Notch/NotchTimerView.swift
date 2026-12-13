@@ -15,13 +15,18 @@ struct NotchTimerView: View {
     @AppStorage(DefaultsKey.notchPomodoroTotalSessions) private var totalSessions = 4
     @AppStorage(DefaultsKey.notchTimerMinutes) private var savedMinutes = 15
     @Namespace private var modeSelection
+    @State private var addingAlarm = false
+    @State private var editingAlarmID: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.notchBand) private var band
     private var text: NotchActivityStrings { FeatureStrings.notchActivities(l10n.language) }
+    private var showingActiveTimer: Bool { service.session.hasSession && mode != .alarm }
+    private var showingAlarmEditor: Bool { addingAlarm || editingAlarmID != nil }
 
     var body: some View {
         Group {
-            if service.session.hasSession { activeTimer }
+            if showingActiveTimer { activeTimer }
+            else if mode == .alarm { NotchAlarmView(size: size, adding: $addingAlarm, editingAlarmID: $editingAlarmID) }
             else { setup }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -29,10 +34,10 @@ struct NotchTimerView: View {
         // The island's top row holds what used to head the page: the modes
         // and Start while setting up, the phase and the way out once running.
         .notchBand {
-            if service.session.hasSession { phaseReading }
+            if showingActiveTimer { phaseReading }
             else if band.besideCamera { modeMenu }
             else {
-                // A full row keeps the three words where they fit beside Start,
+                // A full row keeps the mode words where they fit beside Start,
                 // and the menu's whole name otherwise: the island's marks
                 // after Start give way first.
                 ViewThatFits(in: .horizontal) {
@@ -41,10 +46,26 @@ struct NotchTimerView: View {
                 }
             }
         } trailing: {
-            if service.session.hasSession {
-                NotchIconButton(symbol: "xmark",
-                                title: service.session.completed ? l10n.s.supportIntroDoneButton : l10n.s.mediaCancel,
-                                action: service.cancel)
+            if showingActiveTimer {
+                HStack(spacing: 6) {
+                    NotchIconButton(symbol: "alarm", title: text.alarm) {
+                        NotchService.shared.selectTimerMode(.alarm)
+                    }
+                    NotchIconButton(symbol: "xmark",
+                                    title: service.session.completed ? l10n.s.supportIntroDoneButton : l10n.s.mediaCancel,
+                                    action: service.cancel)
+                }
+            } else if mode == .alarm {
+                NotchIconButton(symbol: showingAlarmEditor ? "xmark" : "plus",
+                                title: showingAlarmEditor ? l10n.s.mediaCancel : text.addAlarm) {
+                    if showingAlarmEditor {
+                        addingAlarm = false
+                        editingAlarmID = nil
+                    } else {
+                        editingAlarmID = nil
+                        addingAlarm = true
+                    }
+                }
             } else {
                 startButton
             }
@@ -66,7 +87,7 @@ struct NotchTimerView: View {
                 case .pomodoro:
                     NotchTimerRuler(minutes: binding(.focus), label: text.focus, locale: locale)
                         .frame(height: rulerHeight)
-                case .stopwatch:
+                case .stopwatch, .alarm:
                     Spacer(minLength: 0)
                 }
                 clock(setupClock, size: 26)
@@ -137,6 +158,7 @@ struct NotchTimerView: View {
         case .timer: return NotchTimerSupport.clockText(Double(timerMinutes.wrappedValue) * 60)
         case .pomodoro: return NotchTimerSupport.clockText(Double(binding(.focus).wrappedValue) * 60)
         case .stopwatch: return NotchTimerSupport.stopwatchText(0)
+        case .alarm: return ""
         }
     }
 
@@ -178,6 +200,7 @@ struct NotchTimerView: View {
         case .timer: return text.timer
         case .pomodoro: return text.pomodoro
         case .stopwatch: return text.stopwatch
+        case .alarm: return text.alarm
         }
     }
 
