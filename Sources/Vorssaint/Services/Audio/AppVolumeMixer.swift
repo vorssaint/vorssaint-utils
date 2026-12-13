@@ -82,8 +82,8 @@ final class AppVolumeMixer: ObservableObject {
         return false
     }
 
-    /// Volumes run 0...2: 1.0 is 100% (unity gain), up to 2.0 is a
-    /// 200% boost for sources that play too quietly.
+    /// Slider positions run from silence to 200%. The gain is unity at
+    /// 100% and reaches 4x before peak limiting at 200%.
     static let maxVolume: Double = 2.0
 
     @Published private(set) var apps: [MixerApp] = []
@@ -1185,7 +1185,7 @@ final class AppVolumeMixer: ObservableObject {
         return AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &value) == noErr
     }
 
-    /// A value the UI would round to 100% counts as unity.
+    /// The app row reserves 100% for this gain range.
     private func isUnity(_ volume: Double) -> Bool { MixerRoutingSupport.isUnity(volume) }
 
     func canResetVolume(for app: MixerApp) -> Bool {
@@ -2435,20 +2435,7 @@ final class AppVolumeMixer: ObservableObject {
 
     private func savedVolumes() -> [String: Double] {
         let raw = UserDefaults.standard.dictionary(forKey: DefaultsKey.appVolumes) ?? [:]
-        var sanitized: [String: Double] = [:]
-        for (id, value) in raw {
-            let number: Double?
-            if let value = value as? Double {
-                number = value
-            } else if let value = value as? NSNumber {
-                number = value.doubleValue
-            } else {
-                number = nil
-            }
-            guard let number, number.isFinite else { continue }
-            sanitized[id] = Defaults.sanitizedAppVolume(number)
-        }
-        return sanitized
+        return Defaults.appVolumePositions(raw, from: .position)
     }
 
     private func savedOutputDeviceUIDs() -> [String: String] {
@@ -3638,7 +3625,7 @@ private final class TapGainEngine: GainEngine {
     var hasCapturedSignal: Bool { capturedSignal.value != 0 }
     var gain: Float {
         get { gainBox.value }
-        set { gainBox.value = min(max(newValue, 0), Float(AppVolumeMixer.maxVolume)) }
+        set { gainBox.value = MixerRoutingSupport.engineGain(newValue) }
     }
 
     private final class AtomicCycleBox {
@@ -3691,7 +3678,7 @@ private final class TapGainEngine: GainEngine {
 
     init?(objects: [AudioObjectID], gain: Float, outputDeviceUID: String) {
         tappedObjects = objects
-        gainBox.value = min(max(gain, 0), Float(AppVolumeMixer.maxVolume))
+        gainBox.value = MixerRoutingSupport.engineGain(gain)
         self.outputDeviceUID = outputDeviceUID
 
         guard let capture = Self.createTap(objects: objects, outputDeviceUID: outputDeviceUID) else { return nil }
@@ -3997,7 +3984,7 @@ private final class AirPlayGainEngine: GainEngine {
 
     var gain: Float {
         get { gainBox.value }
-        set { gainBox.value = min(max(newValue, 0), Float(AppVolumeMixer.maxVolume)) }
+        set { gainBox.value = MixerRoutingSupport.engineGain(newValue) }
     }
 
     private var tapID: AudioObjectID = 0
@@ -4014,7 +4001,7 @@ private final class AirPlayGainEngine: GainEngine {
         self.tappedObjects = objects
         self.outputDeviceUID = AirPlayRouteManager.airPlaySentinelUID
         self.clockDeviceUID = clockDeviceUID
-        self.gainBox = AtomicFloatBox(gain)
+        self.gainBox = AtomicFloatBox(MixerRoutingSupport.engineGain(gain))
         self.compensationBox = AtomicFloatBox(1)
 
         guard let uuid = createPrivateAudioTap(.stereoMixdown, processes: objects as [NSNumber], deviceUID: nil,
@@ -4064,21 +4051,27 @@ private final class AirPlayGainEngine: GainEngine {
 
             guard let tapIndex = MixerRender.tapBufferIndex(in: inputBuffers, tapChannels: tapChannels),
                   let data = inputBuffers[tapIndex].mData?.assumingMemoryBound(to: Float.self) else {
+                ring.resetGain()
                 return
             }
 
             let channels = Int(inputBuffers[tapIndex].mNumberChannels)
             let frames = MixerRender.frames(bytes: inputBuffers[tapIndex].mDataByteSize,
                                             channels: inputBuffers[tapIndex].mNumberChannels)
-            guard frames > 0 else { return }
+            guard frames > 0 else {
+                ring.resetGain()
+                return
+            }
             cycles.increment()
 
             let currentGain = box.value * ramp.next(toward: compensation.value, hostTime: now.pointee.mHostTime)
-            if currentGain > 0.0001 {
-                // The buffer's own layout: the lone buffer the tap index
-                // falls back to may not have the tap's two channels.
-                ring.write(frames: data, frameCount: frames, channels: channels, gain: currentGain)
+            guard currentGain > 0.0001 else {
+                ring.resetGain()
+                return
             }
+            // The buffer's own layout: the lone buffer the tap index
+            // falls back to may not have the tap's two channels.
+            ring.write(frames: data, frameCount: frames, channels: channels, gain: currentGain)
         }) == noErr else {
             // Fully initialized from here, so deinit calls stop() again; one
             // stop() tears down once and leaves nothing for the second.
