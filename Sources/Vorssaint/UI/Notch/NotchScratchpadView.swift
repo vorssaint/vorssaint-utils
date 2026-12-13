@@ -42,7 +42,42 @@ struct NotchScratchpadView: View {
         let selection: NSRange
         let viewport: NSRect
         let topCharacter: Int
+        let bottomCharacter: Int
+        let topOffset: CGFloat?
         let fontSize: CGFloat?
+
+        // TextKit estimates the height of distant paragraphs. Measure just
+        // the line at this UTF-16 position, in the text view's coordinates.
+        static func line(at index: Int, in view: NSTextView, anchor: Bool = false) -> NSRect? {
+            guard let length = view.textStorage?.length, (0...length).contains(index),
+                  let layout = view.textLayoutManager,
+                  let location = layout.location(layout.documentRange.location, offsetBy: index) else { return nil }
+            if anchor {
+                // Resolve estimates around the saved passage before measuring it.
+                _ = layout.textViewportLayoutController.relocateViewport(to: location)
+                view.layoutSubtreeIfNeeded()
+            }
+            var line: NSRect?
+            layout.enumerateTextSegments(in: NSTextRange(location: location), type: .standard, options: []) {
+                _, rect, _, _ in
+                line = rect.offsetBy(dx: 0, dy: view.textContainerOrigin.y)
+                return false
+            }
+            return line
+        }
+
+        func origin(in view: NSTextView) -> NSPoint {
+            guard let topOffset, let first = Self.line(at: topCharacter, in: view, anchor: true) else {
+                return viewport.origin
+            }
+            // Keep the exact offset if both edges still show the saved lines.
+            if first.minY <= viewport.minY + 1, first.maxY > viewport.minY + 1,
+               let last = Self.line(at: bottomCharacter, in: view),
+               last.minY <= viewport.maxY - 1, last.maxY > viewport.maxY - 1 {
+                return viewport.origin
+            }
+            return NSPoint(x: viewport.minX, y: first.minY - topOffset)
+        }
 
         // A reload can keep the date or have none. Hash the exact bytes only
         // on departure and return. Swift String equality normalizes Unicode,
@@ -164,7 +199,20 @@ struct NotchScratchpadView: View {
             requestClose(selectedPad)
         }
         .onChange(of: service.scratchpadFindSerial) { _, _ in
-            pad.performFind(service.scratchpadFindAction, in: editor.view)
+            guard let view = editor.view else { return }
+            // AppKit can refuse focus while SwiftUI still hides the editor.
+            if pad.isPreviewing {
+                view.enclosingScrollView?.isHidden = false
+                view.layoutSubtreeIfNeeded()
+            }
+            let previous = view.selectedRange()
+            let action = service.scratchpadFindAction
+            pad.performFind(action, in: view)
+            // Only a new match supersedes the saved position. Focus can arrive later.
+            let match = view.selectedRange()
+            if action != .showFindInterface, match.length > 0, match != previous {
+                editor.padID = pad.selectedPadID
+            }
         }
         .task(id: copied) {
             guard copied else { return }
@@ -338,10 +386,16 @@ struct NotchScratchpadView: View {
         guard !pad.isPreviewing, let entry = selectedPad, entry.id == editor.padID,
               let view = editor.view, !view.hasMarkedText(), ReadingPosition.matches(view.string, entry.text),
               let viewport = view.enclosingScrollView?.documentVisibleRect, !viewport.isEmpty else { return }
-        let top = view.characterIndexForInsertion(at: NSPoint(x: 0, y: viewport.minY + 1))
+        // Probe inside the text. The inset can return the end of the note
+        // at the very top, or the start of a paragraph on a wrapped line.
+        let x = view.textContainerOrigin.x + PlainTextEditor.lineFragmentPadding + 1
+        let top = view.characterIndexForInsertion(at: NSPoint(x: x, y: max(viewport.minY, view.textContainerOrigin.y) + 1))
+        let bottom = view.characterIndexForInsertion(at: NSPoint(x: x, y: viewport.maxY - 1))
+        let offset = ReadingPosition.line(at: top, in: view).map { $0.minY - viewport.minY }
         Self.positions[entry.id] = ReadingPosition(modifiedAt: entry.modifiedAt, textHash: ReadingPosition.hash(entry.text),
                                                    selection: view.selectedRange(), viewport: viewport,
-                                                   topCharacter: top, fontSize: view.font?.pointSize)
+                                                   topCharacter: top, bottomCharacter: bottom,
+                                                   topOffset: offset, fontSize: view.font?.pointSize)
     }
 
     private func scheduleOpen(_ view: NSTextView, leavingPreview: Bool = false) {
@@ -357,11 +411,14 @@ struct NotchScratchpadView: View {
             let needsPosition = editor.padID != id
             editor.padID = id
             guard !view.hasMarkedText(), view.string == entry.text,
-                  !loaded || view.selectedRange() == selection,
-                  view.enclosingScrollView?.isFindBarVisible != true,
-                  (window.firstResponder as? NSTextView)?.isFieldEditor != true,
-                  !leavingPreview || window.firstResponder !== view else { return }
-            focusEditor()
+                  !loaded || view.selectedRange() == selection else { return }
+            if view.enclosingScrollView?.isFindBarVisible == true {
+                // Opening the bar from preview keeps the keyboard in the field.
+                guard leavingPreview else { return }
+            } else {
+                guard (window.firstResponder as? NSTextView)?.isFieldEditor != true else { return }
+                if window.firstResponder !== view { focusEditor() }
+            }
             if needsPosition { restorePosition(in: view, for: entry) }
         }
     }
@@ -373,13 +430,12 @@ struct NotchScratchpadView: View {
            ReadingPosition.matches(view.string, entry.text),
            Range(position.selection, in: view.string) != nil {
             view.setSelectedRange(position.selection)
-            // Lay out the old top line even when the caret is far from it.
-            // The exact offset only applies if the text wraps as before.
-            if position.topCharacter <= view.string.utf16.count {
+            guard (0...view.string.utf16.count).contains(position.topCharacter) else { return }
+            if view.visibleRect.width != position.viewport.width || view.font?.pointSize != position.fontSize {
                 view.scrollRangeToVisible(NSRange(location: position.topCharacter, length: 0))
-            }
-            if view.visibleRect.width == position.viewport.width, view.font?.pointSize == position.fontSize {
-                view.scroll(position.viewport.origin)
+            } else {
+                // Scrolling a range first can recenter it after an explicit scroll.
+                view.scroll(position.origin(in: view))
             }
         } else if view.window?.isKeyWindow == true {
             let end = NSRange(location: view.string.utf16.count, length: 0)
