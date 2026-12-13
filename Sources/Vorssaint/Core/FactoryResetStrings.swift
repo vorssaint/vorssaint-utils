@@ -20,6 +20,7 @@ extension FeatureStrings {
     static func factoryReset(_ language: AppLanguage) -> FactoryResetStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
@@ -52,6 +53,21 @@ extension FactoryResetStrings {
         anotherInstanceRunning: "Another copy of Vorssaint is running. Quit the other copy and try again.",
         restoreFailed: "Vorssaint couldn’t restore a system setting it changed. Reconnect any affected devices, open the lid if it’s closed, and try again.",
         configurationInsideResetData: "Move the launch settings file or the file it links to outside Vorssaint’s data folders, then try again."
+    )
+
+    static let nl = FactoryResetStrings(
+        dangerZone: "Gevarenzone",
+        title: "Herstel fabrieksinstellingen",
+        description: "Wis de instellingen en lokale gegevens van Vorssaint. De app blijft geïnstalleerd en gebruikt de volgende keer de standaardinstellingen.",
+        confirmTitle: "Vorssaint terugzetten naar de fabrieksinstellingen?",
+        confirmBody: "Beide opties wissen je instellingen en lokale appgegevens, waaronder je klembordgeschiedenis en je notities in Kladblok. Daarna stopt Vorssaint. Als je ‘Herstel volledig’ kiest, worden ook de privacytoestemmingen van Vorssaint in macOS ingetrokken.",
+        configFileNotice: "Je XDG-instellingenbestand krijgt een andere naam en blijft als reservekopie bewaard.",
+        keepPermissions: "Behoud toestemmingen",
+        completeReset: "Herstel volledig",
+        failedTitle: "Herstel van de fabrieksinstellingen gestopt",
+        anotherInstanceRunning: "Er is nog een exemplaar van Vorssaint actief. Sluit het andere exemplaar en probeer het opnieuw.",
+        restoreFailed: "Vorssaint kon een gewijzigde systeeminstelling niet herstellen. Sluit de betrokken apparaten weer aan, open het deksel als het dicht is en probeer het opnieuw.",
+        configurationInsideResetData: "Verplaats het opstartinstellingenbestand of het bestand waarnaar het verwijst naar een locatie buiten de gegevensmappen van Vorssaint. Probeer het daarna opnieuw."
     )
 
     static let ptBR = FactoryResetStrings(

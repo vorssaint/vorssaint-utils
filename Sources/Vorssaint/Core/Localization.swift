@@ -21,6 +21,7 @@ enum CountAgreement {
 /// language; the onboarding and Settings let the user override it at any time.
 enum AppLanguage: String, CaseIterable, Identifiable {
     case enUS = "en-US"
+    case nl = "nl"
     case ptBR = "pt-BR"
     case tr = "tr"
     case ru = "ru"
@@ -38,10 +39,8 @@ enum AppLanguage: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// How this language agrees a counted noun with the number in front of
-    /// it. Three of the fifteen put a distinct form between one and many, and
-    /// they disagree on which numbers take it, so the count itself is not
-    /// enough to pick a form without knowing the language's rule.
+    /// Some languages have an intermediate form between one and many.
+    /// Which numbers take that form depends on the language.
     var countAgreement: CountAgreement {
         switch self {
         case .ru, .uk: return .byLastDigits
@@ -54,6 +53,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .enUS: return "English (US)"
+        case .nl: return "Nederlands"
         case .ptBR: return "Português (Brasil)"
         case .tr: return "Türkçe"
         case .ru: return "Русский"
@@ -83,23 +83,22 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     }
 
     static var systemDefault: AppLanguage {
-        let preferred = Locale.preferredLanguages.first ?? "en"
-        let p = preferred.lowercased()
+        systemLanguage(for: Locale.preferredLanguages.first ?? "en")
+    }
 
-        if p.hasPrefix("zh-hk") || p.hasPrefix("zh-hant-hk") {
-            return .zhHK
+    static func systemLanguage(for preferred: String) -> AppLanguage {
+        let parts = preferred.lowercased().split(omittingEmptySubsequences: false) { $0 == "-" || $0 == "_" }
+        guard let code = parts.first else { return .enUS }
+        switch code {
+        case "pt": return .ptBR
+        case "zh":
+            let variant = parts.dropFirst()
+            if variant.first == "hk" || variant.starts(with: ["hant", "hk"]) { return .zhHK }
+            if variant.first == "tw" || variant.first == "hant" { return .zhTW }
+            return .zhHans
+        default:
+            return AppLanguage(rawValue: String(code)) ?? .enUS
         }
-
-        if p.hasPrefix("zh-tw") || p.hasPrefix("zh-hant-tw") || p.hasPrefix("zh-hant") {
-            return .zhTW
-        }
-
-        let matches: [(String, AppLanguage)] = [
-            ("pt", .ptBR), ("tr", .tr), ("ru", .ru), ("es", .es), ("sk", .sk), ("de", .de),
-            ("fr", .fr), ("it", .it), ("ja", .ja), ("ko", .ko), ("uk", .uk), ("zh", .zhHans),
-        ]
-        for (prefix, language) in matches where preferred.hasPrefix(prefix) { return language }
-        return .enUS
     }
 }
 
@@ -133,6 +132,7 @@ extension Strings {
         let load: () -> Strings
         switch language {
         case .enUS: load = { .enUS }
+        case .nl: load = { .nl }
         case .ptBR: load = { .ptBR }
         case .tr: load = { .tr }
         case .ru: load = { .ru }
@@ -153,7 +153,7 @@ extension Strings {
 }
 
 /// Flat, compiler-checked catalog of UI strings. Adding a field here forces
-/// both translations to be provided.
+/// every translation to be provided.
 struct Strings {
     // MARK: Menu bar & context menu
     let statusIdleTooltip: String
@@ -958,6 +958,8 @@ struct Strings {
     let monitorCombineTemperaturesCaption: String
     let monitorSeparateMenuBarMetrics: String
     let monitorSeparateMenuBarMetricsCaption: String
+    let monitorMenuBarReadingClicks: String
+    let monitorMenuBarReadingClicksCaption: String
     let monitorNetworkUploadFirst: String
     let monitorShowCPU: String
     let monitorShowMemory: String
@@ -2121,6 +2123,8 @@ extension Strings {
         monitorCombineTemperaturesCaption: "Quando uso e temperatura do mesmo item estiverem ativos, mostra tudo em um bloco só.",
         monitorSeparateMenuBarMetrics: "Separar métricas em itens próprios",
         monitorSeparateMenuBarMetricsCaption: "Separa os blocos ativos na barra de menus e mantém uso e temperatura juntos quando combinar estiver ativo.",
+        monitorMenuBarReadingClicks: "Clicar numa métrica abre os detalhes",
+        monitorMenuBarReadingClicksCaption: "Cada bloco na barra de menus abre os próprios detalhes, como os itens separados. O ícone continua abrindo o painel.",
         monitorNetworkUploadFirst: "Upload acima do download",
         monitorShowCPU: "CPU",
         monitorShowMemory: "Memória",
@@ -2341,8 +2345,8 @@ extension Strings {
         shelfShortcutToggle: "Atalho da área temporária",
         switcherUsageHintFormat: "Segure %@ para navegar; solte para ativar a janela. Shift ou ← volta; W fecha a janela; Q encerra o app; Esc cancela.",
         musicBlockSection: "Teclas de mídia",
-        musicBlockTitle: "Impedir que o Música abra sozinho",
-        musicBlockCaption: "Bloqueia a abertura do app de música após detectar uma tecla de mídia. Requer acesso à Acessibilidade. Comandos de fones sem uma tecla detectada são preservados.",
+        musicBlockTitle: "Impedir que teclas de mídia abram o Música",
+        musicBlockCaption: "Bloqueia a abertura do app de música após detectar uma tecla de mídia. Requer acesso à Acessibilidade. Fones sem fio enviam comandos sem tecla, então um toque neles ou colocá-los no ouvido ainda pode abrir o app.",
         musicBlockUnavailable: "Esta proteção está indisponível agora. Desligue e ligue a opção para tentar novamente.",
         musicBlockReplacementLabel: "Abrir no lugar",
         musicBlockReplacementNone: "Nenhum",
@@ -3270,6 +3274,8 @@ extension Strings {
         monitorCombineTemperaturesCaption: "When usage and temperature for the same item are enabled, show them in one block.",
         monitorSeparateMenuBarMetrics: "Separate metrics into their own items",
         monitorSeparateMenuBarMetricsCaption: "Separates active blocks in the menu bar and keeps usage and temperature together when combine is on.",
+        monitorMenuBarReadingClicks: "Click a metric to open its details",
+        monitorMenuBarReadingClicksCaption: "Each block in the menu bar opens its own details, as separate items do. The icon still opens the panel.",
         monitorNetworkUploadFirst: "Upload above download",
         monitorShowCPU: "CPU",
         monitorShowMemory: "Memory",
@@ -3490,8 +3496,8 @@ extension Strings {
         shelfShortcutToggle: "Shelf shortcut",
         switcherUsageHintFormat: "Hold %@ to navigate; release to activate the window. Shift or ← goes back; W closes the window; Q quits the app; Esc cancels.",
         musicBlockSection: "Media keys",
-        musicBlockTitle: "Stop Music from opening on its own",
-        musicBlockCaption: "Blocks the music app opening after a detected media key. Requires Accessibility access. Headphone commands without a detected key are left alone.",
+        musicBlockTitle: "Stop media keys from opening Music",
+        musicBlockCaption: "Blocks the music app opening after a detected media key. Requires Accessibility access. Wireless headphones send their commands without a key, so pressing them or putting them on can still open it.",
         musicBlockUnavailable: "This protection is unavailable right now. Turn it off and on to try again.",
         musicBlockReplacementLabel: "Open instead",
         musicBlockReplacementNone: "None",
