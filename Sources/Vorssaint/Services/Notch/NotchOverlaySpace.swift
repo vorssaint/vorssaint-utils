@@ -27,6 +27,7 @@ final class NotchOverlaySpace {
     private typealias WindowsFunction = @convention(c) (ConnectionID, CFArray, CFArray) -> Void
     private typealias DestroyFunction = @convention(c) (ConnectionID, UInt64) -> Void
     private typealias LevelFunction = @convention(c) (ConnectionID, UInt64, Int32) -> Int32
+    private typealias CopySpacesFunction = @convention(c) (ConnectionID, Int32, CFArray) -> Unmanaged<CFArray>?
 
     private struct Bridge {
         let connection: ConnectionID
@@ -37,6 +38,7 @@ final class NotchOverlaySpace {
         let remove: WindowsFunction
         let destroy: DestroyFunction
         let setLevel: LevelFunction?
+        let copySpaces: CopySpacesFunction?
     }
 
     private static let bridge: Bridge? = {
@@ -56,7 +58,8 @@ final class NotchOverlaySpace {
                       add: unsafeBitCast(add, to: WindowsFunction.self),
                       remove: unsafeBitCast(remove, to: WindowsFunction.self),
                       destroy: unsafeBitCast(destroy, to: DestroyFunction.self),
-                      setLevel: symbol("CGSSpaceSetAbsoluteLevel").map { unsafeBitCast($0, to: LevelFunction.self) })
+                      setLevel: symbol("CGSSpaceSetAbsoluteLevel").map { unsafeBitCast($0, to: LevelFunction.self) },
+                      copySpaces: symbol("CGSCopySpacesForWindows").map { unsafeBitCast($0, to: CopySpacesFunction.self) })
     }()
 
     private let bridge: Bridge
@@ -83,27 +86,44 @@ final class NotchOverlaySpace {
     deinit { close() }
 
     /// Joins a window before it is first ordered in: one already on screen
-    /// would stay on its desktop as well and still slide with it. Ordering
-    /// out and in again keeps the window here.
+    /// would stay on its desktop as well and still slide with it. Stripping
+    /// desktop Spaces keeps the window exclusively on this overlay Space.
     func add(_ window: NSWindow) {
-        guard !closed, window.windowNumber > 0, windows.insert(window.windowNumber).inserted else { return }
-        bridge.add(bridge.connection, [NSNumber(value: window.windowNumber)] as CFArray,
-                   [NSNumber(value: space)] as CFArray)
+        guard !closed, window.windowNumber > 0 else { return }
+        let number = window.windowNumber
+        if windows.insert(number).inserted || spaces(of: number, mask: 0xF)?.contains(space) == false {
+            bridge.add(bridge.connection, [NSNumber(value: number)] as CFArray,
+                       [NSNumber(value: space)] as CFArray)
+        }
+        stripDesktopSpaces(for: number)
+    }
+
+    func remove(_ window: NSWindow) {
+        guard !closed, window.windowNumber > 0 else { return }
+        let number = window.windowNumber
+        guard windows.remove(number) != nil else { return }
+        bridge.remove(bridge.connection, [NSNumber(value: number)] as CFArray,
+                      [NSNumber(value: space)] as CFArray)
+    }
+
+    private func spaces(of windowNumber: Int, mask: Int32) -> Set<UInt64>? {
+        guard let copySpaces = bridge.copySpaces else { return nil }
+        let raw = copySpaces(bridge.connection, mask, [NSNumber(value: windowNumber)] as CFArray)?
+            .takeRetainedValue() as? [NSNumber]
+        return Set(raw?.map(\.uint64Value) ?? [])
+    }
+
+    private func stripDesktopSpaces(for windowNumber: Int) {
+        guard let desktopSpaces = spaces(of: windowNumber, mask: 0x7), !desktopSpaces.isEmpty else { return }
+        bridge.remove(bridge.connection, [NSNumber(value: windowNumber)] as CFArray,
+                      desktopSpaces.map { NSNumber(value: $0) } as CFArray)
     }
 
 #if VORSSAINT_DEVELOPMENT
     /// The window server's own answer: the window belongs to this Space and
     /// to no desktop a swipe could move.
     func probeHolds(_ window: NSWindow) -> Bool {
-        typealias CopyFunction = @convention(c) (ConnectionID, Int32, CFArray) -> Unmanaged<CFArray>?
-        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGSCopySpacesForWindows") else { return false }
-        let copy = unsafeBitCast(symbol, to: CopyFunction.self)
-        // 0x7 lists the desktops; 0x8 adds Spaces like this one.
-        func spaces(_ mask: Int32) -> Set<UInt64> {
-            Set((copy(bridge.connection, mask, [NSNumber(value: window.windowNumber)] as CFArray)?
-                .takeRetainedValue() as? [NSNumber])?.map(\.uint64Value) ?? [])
-        }
-        return spaces(0xF) == [space] && spaces(0x7).isEmpty
+        spaces(of: window.windowNumber, mask: 0xF) == [space] && spaces(of: window.windowNumber, mask: 0x7)?.isEmpty == true
     }
 #endif
 
