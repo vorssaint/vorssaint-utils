@@ -30,7 +30,18 @@ struct NotchScratchpadView: View {
     /// the view belongs to the editor.
     private final class EditorHandle {
         weak var view: NSTextView?
+        var padID: UUID?
     }
+
+    /// The island discards its page on collapse. Keep only positions, never
+    /// the editor or a copy of its text, for the pads still in this session.
+    private struct ReadingPosition {
+        let modifiedAt: Date?
+        let selection: NSRange
+        let viewport: NSRect
+        let topCharacter: Int
+    }
+    private static var positions: [UUID: ReadingPosition] = [:]
 
     private var selectedPad: ScratchpadPad? { pad.pads.first { $0.id == pad.selectedPadID } }
 
@@ -61,7 +72,8 @@ struct NotchScratchpadView: View {
                                         isActive: !pad.isPreviewing) { view in
                             view.insertionPointColor = .white
                             editor.view = view
-                            DispatchQueue.main.async { focusEditor() }
+                            editor.padID = nil
+                            DispatchQueue.main.async { openEditor() }
                         }
                         .opacity(pad.isPreviewing ? 0 : 1)
                         .allowsHitTesting(!pad.isPreviewing)
@@ -93,9 +105,21 @@ struct NotchScratchpadView: View {
             if !loadFailed { noteActions }
         })
         .onAppear { loadFailed = !pad.loadForEmbedding() }
-        .onDisappear { pad.commitEdits() }
+        .onDisappear {
+            rememberPosition()
+            pad.commitEdits()
+        }
+        .onReceive(pad.$selectedPadID) { next in
+            // Published sends before the shared editor gets the next text.
+            if next != pad.selectedPadID { rememberPosition() }
+        }
+        .onReceive(pad.$isPreviewing) { previewing in
+            // A hidden editor can scroll when a different pad is loaded.
+            if previewing { rememberPosition() }
+        }
         .onChange(of: pad.selectedPadID) { _, _ in
-            DispatchQueue.main.async { focusEditor() }
+            editor.padID = nil
+            DispatchQueue.main.async { openEditor() }
         }
         .onChange(of: pad.isPreviewing) { _, previewing in
             guard let view = editor.view else { return }
@@ -112,7 +136,7 @@ struct NotchScratchpadView: View {
                     // of preview. Either keeps its focus and the match.
                     guard view.enclosingScrollView?.isFindBarVisible != true,
                           view.window?.firstResponder !== view else { return }
-                    focusEditor()
+                    openEditor()
                 }
             }
         }
@@ -291,14 +315,45 @@ struct NotchScratchpadView: View {
         .contentShape(Capsule())
     }
 
-    /// The caret lands at the end of the pad's text, as the floating pad
-    /// puts it after a tab change.
+    private func rememberPosition() {
+        guard !pad.isPreviewing, let entry = selectedPad, entry.id == editor.padID,
+              let view = editor.view, !view.hasMarkedText(), view.string == entry.text,
+              let viewport = view.enclosingScrollView?.documentVisibleRect, !viewport.isEmpty else { return }
+        let top = view.characterIndexForInsertion(at: NSPoint(x: 0, y: viewport.minY + 1))
+        Self.positions[entry.id] = ReadingPosition(modifiedAt: entry.modifiedAt, selection: view.selectedRange(),
+                                                   viewport: viewport, topCharacter: top)
+    }
+
+    private func openEditor() {
+        guard !pad.isPreviewing, let view = editor.view, view.window != nil,
+              !view.hasMarkedText(), view.string == pad.text else { return }
+        focusEditor()
+        // Leaving preview with the same editor keeps its live selection.
+        guard editor.padID != pad.selectedPadID else { return }
+        editor.padID = pad.selectedPadID
+        Self.positions = Self.positions.filter { id, _ in pad.pads.contains { $0.id == id } }
+        if let entry = selectedPad, let position = Self.positions[entry.id],
+           position.modifiedAt == entry.modifiedAt, !view.string.isEmpty,
+           Range(position.selection, in: view.string) != nil {
+            view.setSelectedRange(position.selection)
+            // Lay out the old top line even when the caret is far from it.
+            // The exact offset only applies if the text wraps as before.
+            if position.topCharacter <= view.string.utf16.count {
+                view.scrollRangeToVisible(NSRange(location: position.topCharacter, length: 0))
+            }
+            if view.visibleRect.width == position.viewport.width {
+                view.scroll(position.viewport.origin)
+            }
+        } else if view.window?.isKeyWindow == true {
+            let end = NSRange(location: view.string.utf16.count, length: 0)
+            view.setSelectedRange(end)
+            view.scrollRangeToVisible(end)
+        }
+    }
+
     private func focusEditor() {
         guard !pad.isPreviewing, let view = editor.view, let window = view.window, window.isKeyWindow else { return }
         window.makeFirstResponder(view)
-        let end = NSRange(location: (view.string as NSString).length, length: 0)
-        view.setSelectedRange(end)
-        view.scrollRangeToVisible(end)
     }
 
     private func presentRename(_ entry: ScratchpadPad) {
