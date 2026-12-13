@@ -9,7 +9,7 @@ enum ClaudeAccountProfileTests {
         let home = manager.temporaryDirectory.appending(path: "vorssaint-claude-profiles-\(UUID())")
         defer { try? manager.removeItem(at: home) }
         do {
-            try manager.createDirectory(at: home, withIntermediateDirectories: true)
+            try manager.createDirectory(at: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             let personal = ClaudeAccountProfile()
             let work = ClaudeAccountProfile(directory: home.appending(path: ".claude-work account").path)
             for (profile, name, used) in [(personal, "personal", 91), (work, "work", 12)] {
@@ -32,6 +32,7 @@ enum ClaudeAccountProfileTests {
             let discovered = ClaudeAccountProfile.discover(home: home)
             suite.expect(discovered == [work],
                          "profile discovery preserves the work folder: \(discovered.map(\.directory)); expected \(work.directory)")
+            try groupedProfiles(suite, home: home, work: work)
             let defaultRoots = AgentLogRoot.all(home: home)
             let workRoots = AgentLogRoot.all(home: home, claudeProfile: work)
             suite.expect(workRoots.filter { $0.provider == .claude }.map(\.url)
@@ -82,6 +83,99 @@ enum ClaudeAccountProfileTests {
         try JSONSerialization.data(withJSONObject: ["oauthAccount": ["accountUuid": name, "emailAddress": "\(name)@example.invalid",
             "organizationUuid": "same-organization", "organizationType": "claude_max"]]).write(to: url)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    private static func groupedProfiles(_ suite: TestSuite, home: URL, work: ClaudeAccountProfile) throws {
+        let manager = FileManager.default
+        let group = home.appending(path: ".claude-accounts", directoryHint: .isDirectory)
+        func folder(_ url: URL) throws {
+            try manager.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        }
+        @discardableResult func login(_ path: String) throws -> ClaudeAccountProfile {
+            let url = home.appending(path: path, directoryHint: .isDirectory)
+            try folder(url)
+            let profile = ClaudeAccountProfile(directory: url.path)
+            try saveAccount(url.lastPathComponent, to: profile.profileURL(home: home))
+            return profile
+        }
+        func discover() -> [ClaudeAccountProfile] { ClaudeAccountProfile.discover(home: home) }
+        try folder(group)
+        let account = try login(".claude-accounts/work team")
+        try login(".claude-accounts/.hidden")
+        try login(".claude-accounts/empty/too-deep")
+        try login(".claude/projects/other")
+        try login(".claude-work account/other")
+        try manager.createSymbolicLink(at: group.appending(path: "alias"), withDestinationURL: account.configurationURL(home: home))
+        suite.expect(discover() == [account, work] && account.read(home: home).identity?.account == "work team",
+                     "only visible logins one level below a group are discovered, preserving the configuration path")
+
+        let linkedHome = home.appending(path: "linked-home", directoryHint: .isDirectory)
+        try manager.createSymbolicLink(at: linkedHome, withDestinationURL: home)
+        let expected = linkedHome.appending(path: ".claude-accounts/work team", directoryHint: .isDirectory)
+        suite.expect(ClaudeAccountProfile.discover(home: linkedHome).first?.directory == expected.path,
+                     "a link in the trusted home path preserves the spelling used for sign-in")
+        try manager.removeItem(at: linkedHome)
+
+        try manager.setAttributes([.posixPermissions: 0o770], ofItemAtPath: home.path)
+        suite.expect(!discover().contains(account) && !account.isAvailable(home: home),
+                     "a writable home cannot supply a trusted group")
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: home.path)
+        try manager.setAttributes([.posixPermissions: 0o702], ofItemAtPath: account.directory)
+        suite.expect(discover() == [work], "a private group cannot make a writable child safe")
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: account.directory)
+        for mode in [0o660, 0o602] {
+            let path = account.profileURL(home: home).path
+            try manager.setAttributes([.posixPermissions: mode], ofItemAtPath: path)
+            suite.expect(discover() == [work] && !account.isAvailable(home: home)
+                            && account.read(home: home).identity == nil && account.logURLs(home: home).isEmpty,
+                         "group or world writable metadata cannot identify a login in a private folder")
+            try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        }
+        let linked = group.appending(path: "linked")
+        try folder(linked)
+        try manager.createSymbolicLink(at: linked.appending(path: ".claude.json"), withDestinationURL: work.profileURL(home: home))
+        suite.expect(discover() == [account, work], "a grouped login cannot borrow another account through a file link")
+
+        try manager.setAttributes([.posixPermissions: 0o770], ofItemAtPath: group.path)
+        suite.expect(discover() == [work], "a group writable by others is excluded even when its child is private")
+        suite.expect(!account.isAvailable(home: home) && account.read(home: home).identity == nil && account.logURLs(home: home).isEmpty,
+                     "a previously selected login loses access when its group becomes unsafe")
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: group.path)
+        let moved = home.appending(path: "moved", directoryHint: .isDirectory)
+        try manager.moveItem(at: group, to: moved)
+        try manager.createSymbolicLink(at: group, withDestinationURL: moved)
+        suite.expect(discover() == [work] && !account.isAvailable(home: home),
+                     "a link replacing a group cannot redirect discovery or a saved selection")
+        try manager.removeItem(at: group)
+        try manager.moveItem(at: moved, to: group)
+        let marker = group.appending(path: ".claude.json")
+        try manager.createSymbolicLink(at: marker, withDestinationURL: home.appending(path: "missing"))
+        suite.expect(discover() == [work], "invalid account metadata does not turn a rejected account into a group")
+        try manager.removeItem(at: marker)
+
+        let config = try login(".config/claude")
+        for index in 0..<40 { try folder(group.appending(path: "empty-\(index)")) }
+        suite.expect(discover() == [account, work, config],
+                     "empty siblings do not consume login slots or displace the usual folders")
+        let extra = try (0..<35).map { try login(String(format: ".claude-accounts/team-%02d", $0)) }
+        suite.expect(discover() == Array(extra.prefix(30)) + [work, config],
+                     "the 32 login limit reserves space for direct accounts before filling it in path order")
+        try manager.removeItem(at: group)
+
+        try folder(group)
+        let first = try login(".claude-accounts/aaa")
+        let last = try login(".claude-accounts/zzz")
+        for index in 0..<126 { try folder(group.appending(path: "empty-\(index)")) }
+        suite.expect(discover() == [first, last, work, config],
+                     "all 128 entries of a group are eligible regardless of filesystem order")
+        try Data().write(to: group.appending(path: ".extra"))
+        try folder(home.appending(path: ".claude-team"))
+        let other = try login(".claude-team/other")
+        suite.expect(discover() == [other, work, config] && last.read(home: home).identity?.account == "zzz",
+                     "an oversized group is skipped as a whole without affecting other groups or explicit choices")
+        try manager.removeItem(at: group)
+        try manager.removeItem(at: home.appending(path: ".claude-team"))
+        try manager.removeItem(at: home.appending(path: ".config"))
     }
 
     private static func environment(_ suite: TestSuite, home: URL, work: ClaudeAccountProfile) throws {
@@ -174,7 +268,15 @@ enum ClaudeAccountProfileTests {
         suite.expect(!work.isAvailable(home: home) && work.read(home: home).identity == nil && work.logURLs(home: home).isEmpty,
                      "an unsafe profile yields neither account metadata nor logs")
         try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: work.directory)
+        let personal = ClaudeAccountProfile()
+        try manager.setAttributes([.posixPermissions: 0o660], ofItemAtPath: personal.profileURL(home: home).path)
+        suite.expect(personal.read(home: home).identity == nil && personal.isAvailable(home: home),
+                     "unsafe default metadata is ignored without requiring a login for default logs")
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: personal.profileURL(home: home).path)
         let saved = work.profileURL(home: home)
+        try manager.setAttributes([.posixPermissions: 0o602], ofItemAtPath: saved.path)
+        suite.expect(!work.isAvailable(home: home) && work.read(home: home).identity == nil,
+                     "a direct profile also rejects account metadata writable by others")
         try manager.removeItem(at: saved)
         try manager.createSymbolicLink(at: saved, withDestinationURL: ClaudeAccountProfile().profileURL(home: home))
         suite.expect(!work.isAvailable(home: home), "a linked default profile cannot masquerade as an independent account")

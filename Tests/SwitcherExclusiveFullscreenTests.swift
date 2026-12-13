@@ -42,6 +42,11 @@ enum SwitcherExclusiveFullscreenTests {
             suite.expect(raises([window(1, pid: game, layer: NSWindow.Level.floating.rawValue, bounds: display)]) == false
                              && raises([window(1, pid: game, layer: panelLevel - 1, bounds: display)]) == false,
                          "a window below the panel keeps the switcher even when it covers the whole display")
+            suite.expect(raises([window(1, pid: game, layer: Int(CGWindowLevelForKey(.draggingWindow)),
+                                        bounds: display)]) == false,
+                         "a drag overlay at the dragging window level keeps the switcher")
+            suite.expect(raises([window(1, pid: game, layer: 25, bounds: display)]) == true,
+                         "a raised fullscreen game window at layer 25 hands ⌘Tab back")
             suite.expect(raises([window(1, pid: game, layer: shielding,
                                         bounds: CGRect(x: 800, y: 600, width: 400, height: 80))]) == false,
                          "a raised window covering part of a display, such as a tooltip, keeps the switcher")

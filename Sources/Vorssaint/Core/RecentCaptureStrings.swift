@@ -19,11 +19,14 @@ extension FeatureStrings {
     static func recentCaptures(_ language: AppLanguage) -> RecentCaptureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -48,6 +51,17 @@ extension RecentCaptureStrings {
         copy: "Copy",
         remove: "Remove from history",
         clear: "Clear history"
+    )
+
+    static let nl = RecentCaptureStrings(
+        title: "Recente opnamen",
+        empty: "Maak een schermafbeelding of bewaar een opname om deze hier te vinden.",
+        screenshot: "Schermafbeelding",
+        recording: "Opname",
+        restore: "Herstel",
+        open: "Open",
+        remove: "Verwijder uit geschiedenis",
+        clear: "Wis geschiedenis"
     )
 
     static let ptBR = RecentCaptureStrings(
@@ -98,6 +112,17 @@ extension RecentCaptureStrings {
         clear: "Borrar historial"
     )
 
+    static let ca = RecentCaptureStrings(
+        title: "Captures recents",
+        empty: "Fes una captura de pantalla o desa una gravació per trobar-la aquí.",
+        screenshot: "Captura de pantalla",
+        recording: "Gravació",
+        restore: "Restaura",
+        open: "Obre",
+        remove: "Elimina de l’historial",
+        clear: "Esborra l’historial"
+    )
+
     static let sk = RecentCaptureStrings(
         title: "Nedávne zábery",
         empty: "Vytvorte snímku obrazovky alebo uložte nahrávku a nájdete ju tu.",
@@ -108,6 +133,17 @@ extension RecentCaptureStrings {
         copy: "Kopírovať",
         remove: "Odstrániť z histórie",
         clear: "Vymazať históriu"
+    )
+
+    static let cs = RecentCaptureStrings(
+        title: "Nedávné záběry",
+        empty: "Pořiďte snímek obrazovky nebo uložte nahrávku a najdete ji zde.",
+        screenshot: "Snímek obrazovky",
+        recording: "Nahrávka",
+        restore: "Obnovit",
+        open: "Otevřít",
+        remove: "Odstranit z historie",
+        clear: "Smazat historii"
     )
 
     static let de = RecentCaptureStrings(
