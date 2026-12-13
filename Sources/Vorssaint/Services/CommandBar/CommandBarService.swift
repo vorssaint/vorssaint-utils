@@ -520,7 +520,8 @@ final class CommandBarService: ObservableObject {
     /// Decides where the bar shows and gives that window the keyboard,
     /// unseen until the bar is ready in it.
     private func claimKeyboard(with panel: NSPanel) {
-        CommandBarDroplet.shared.cancel()
+        // Only a previous drop can still be animating back to the island.
+        if dropSource != nil { CommandBarDroplet.shared.cancel() }
         dropSource = nil
         let style = NotchMascotSupport.commandBarStyle()
         if style == .island, let host = NotchService.shared.presentCommandBar() {
@@ -538,7 +539,7 @@ final class CommandBarService: ObservableObject {
         panel.animationBehavior = dropSource == nil ? .default : .none
         panel.hasShadow = dropSource == nil
         // Only a drop takes the companion out of the island.
-        if dropSource == nil { NotchService.shared.setMascotInBar(false) }
+        if dropSource == nil, NotchSupport.isEnabled() { NotchService.shared.setMascotInBar(false) }
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         panel.makeKey()
@@ -736,8 +737,7 @@ final class CommandBarService: ObservableObject {
     /// One-shot switch to the first enabled ASCII layout, read fresh on every
     /// open like every other preference on this path. TIS talks to the
     /// text-input server from the main thread, the way the Super key switch
-    /// already does. The layout itself belongs to InputSourceBorrow, so a
-    /// quit can give it back with this bar never built.
+    /// already does.
     private func adoptASCIIInputSource() {
         let apply = {
             guard UserDefaults.standard.bool(forKey: DefaultsKey.commandBarASCIILayoutEnabled) else {
@@ -767,7 +767,7 @@ final class CommandBarService: ObservableObject {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.presentationID == presentationID,
                   InputSourceBorrow.restoreTo == sourceID else { return }
-            InputSourceBorrow.restoreAll()
+            InputSourceBorrow.restore()
         }
     }
 
@@ -3085,7 +3085,7 @@ final class CommandBarService: ObservableObject {
         // Back in the island it hops for what was run, unless the command
         // gives it a reaction of its own, which takes this one's place: it
         // waits a moment for one, as Keep Awake's arrives just after.
-        NotchService.shared.reactMascot(.celebrate, after: 0.3)
+        if NotchSupport.isEnabled() { NotchService.shared.reactMascot(.celebrate, after: 0.3) }
         entry.run(value)
     }
 
@@ -3980,5 +3980,36 @@ final class CommandBarService: ObservableObject {
         case kVK_ANSI_9, kVK_ANSI_Keypad9: return 8
         default: return nil
         }
+    }
+}
+
+/// The main thread can return a borrowed layout on quit without creating
+/// the Command Bar or checking preferences that may have changed since open.
+enum InputSourceBorrow {
+    private(set) static var restoreTo: String?
+
+    static func borrow(restoreTo currentID: String?) {
+        guard let currentID,
+              let target = InputSourceSelection.asciiLayoutID(
+                currentID: currentID,
+                snapshots: InputSourceSelection.snapshots()),
+              InputSourceSelection.select(sourceID: target)
+        else { return }
+        restoreTo = currentID
+        reportSwitch(target)
+    }
+
+    /// A refused restoration stays pending for the next close or quit.
+    static func restore() {
+        guard let sourceID = restoreTo,
+              InputSourceSelection.select(sourceID: sourceID)
+        else { return }
+        restoreTo = nil
+        reportSwitch(sourceID)
+    }
+
+    private static func reportSwitch(_ sourceID: String) {
+        guard NotchSupport.routes(.inputSource) else { return }
+        NotchService.shared.noteOwnInputSourceSwitch(to: sourceID)
     }
 }

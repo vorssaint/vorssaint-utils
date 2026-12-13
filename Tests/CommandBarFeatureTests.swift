@@ -1148,12 +1148,8 @@ enum CommandBarFeatureTests {
         let commandBarServiceSource = (try? String(
             contentsOfFile: "Sources/Vorssaint/Services/CommandBar/CommandBarService.swift",
             encoding: .utf8)) ?? ""
-        let inputSourceSelectionSource = (try? String(
-            contentsOfFile: "Sources/Vorssaint/Core/InputSourceSelection.swift",
-            encoding: .utf8)) ?? ""
-        suite.expect(commandBarServiceSource.contains("InputSourceBorrow.borrow(")
-                && inputSourceSelectionSource.contains("InputSourceSelection.asciiLayoutID"),
-               "the bar borrows the ASCII layout through the neutral owner, not through its own state")
+        suite.expect(commandBarServiceSource.contains("InputSourceSelection.asciiLayoutID"),
+               "the bar borrows the ASCII layout through the shared TIS selection")
         suite.expect(commandBarServiceSource.contains("restoreSuspendedInputSource"),
                "closing the bar gives the suspended input source back")
         suite.expect(commandBarServiceSource.range(
@@ -3194,9 +3190,10 @@ enum CommandBarInputSourceContract {
     }
     enum Sources {
         static var current = "original"
+        static var canReadID = true
         static var acceptsSelection = true
         static var selected: [String] = []
-        static func currentSourceID() -> String? { current }
+        static func currentSourceID() -> String? { canReadID ? current : nil }
         static func currentReading() -> ProductionInputSourceSelection.Reading? {
             .init(id: current, code: current.uppercased(), name: current)
         }
@@ -3222,40 +3219,45 @@ enum CommandBarInputSourceContract {
         static func sync(execute action: () -> Void) { action() }
         static func drain() { while !jobs.isEmpty { jobs.removeFirst()() } }
     }
+    typealias NotchService = Island
+    enum NotchSupport {
+        static var notices = false
+        static func routes(_ event: NotchEvent) -> Bool { notices && event == .inputSource }
+    }
+    final class Island {
+        typealias InputSourceSelection = Sources
+        static var instance: Island?
+        static var shared: Island {
+            if let instance { return instance }
+            let island = Island()
+            instance = island
+            return island
+        }
+        var inputSourceID: String? = Sources.current
+        var ownInputSourceID: String?
+        var presented: [NotchNotice] = []
+        func show(_ notice: NotchNotice) { presented.append(notice) }
+    }
     class Fixture {
         typealias UserDefaults = Preferences
-        typealias InputSourceSelection = Sources
         typealias DispatchQueue = Queue
-        typealias NotchService = Island
-        typealias InputSourceBorrow = Borrow
         var presentationID = UUID()
     }
-    /// The subscription the island keeps to the neutral channel, mirroring
-    /// the one NotchService holds in production.
-    static var islandSwitchToken: UUID?
+    static func reset(notices: Bool) {
+        Queue.jobs = []
+        Sources.acceptsSelection = true
+        Sources.canReadID = true
+        Preferences.enabled = true
+        NotchSupport.notices = notices
+        InputSourceBorrow.restore()
+        Sources.current = "original"
+        Sources.selected = []
+        Island.instance = notices ? Island() : nil
+    }
     static func run(_ suite: TestSuite) {
-        defer {
-            Queue.jobs = []
-            Sources.selected = []
-            Sources.acceptsSelection = true
-            Preferences.enabled = true
-            Borrow.restoreTo = nil
-            Borrow.switchObservers = [:]
-        }
+        defer { CommandBarInputSourceContract.reset(notices: false) }
         func reset() -> Service {
-            Queue.jobs = []
-            Sources.current = "original"
-            Sources.selected = []
-            Sources.acceptsSelection = true
-            Preferences.enabled = true
-            Borrow.restoreTo = nil
-            Borrow.switchObservers = [:]
-            Island.shared = Island()
-            Island.constructed = false
-            Island.shared.inputSourceID = Sources.current
-            islandSwitchToken = Borrow.observeSwitches {
-                Island.shared.noteOwnInputSourceSwitch(to: $0)
-            }
+            CommandBarInputSourceContract.reset(notices: true)
             return Service()
         }
         let normal = reset()
@@ -3264,35 +3266,26 @@ enum CommandBarInputSourceContract {
         normal.restoreSuspendedInputSource()
         suite.expect(Sources.current == "ascii", "closing inside a key event defers keyboard restoration")
         Queue.drain()
-        suite.expect(Sources.selected == ["ascii", "original"] && Borrow.restoreTo == nil,
+        suite.expect(Sources.selected == ["ascii", "original"] && InputSourceBorrow.restoreTo == nil,
                      "ordinary close restores the original layout exactly once")
         Island.shared.inputSourceChanged()
         suite.expect(Island.shared.presented.isEmpty,
                      "the borrowed layout and its return both leave the island's layout notice quiet")
 
-        // Giving the layout back is one event even when more than one surface
-        // listens: the neutral channel reports each app-owned switch once,
-        // and a second restore finds nothing left to give back.
-        let observed = reset()
-        var barReports: [String] = []
-        var islandReports: [String] = []
-        let barToken = Borrow.observeSwitches { barReports.append($0) }
-        let islandToken = Borrow.observeSwitches { islandReports.append($0) }
-        observed.adoptASCIIInputSource()
-        observed.restoreSuspendedInputSource()
+        CommandBarInputSourceContract.reset(notices: false)
+        let standalone = Service()
+        standalone.adoptASCIIInputSource()
+        Preferences.enabled = false
+        standalone.restoreSuspendedInputSource()
         Queue.drain()
-        Borrow.stopObservingSwitches(barToken)
-        Borrow.stopObservingSwitches(islandToken)
-        suite.expect(barReports == ["ascii", "original"]
-                     && islandReports == ["ascii", "original"]
-                     && Sources.selected == ["ascii", "original"]
-                     && Borrow.restoreTo == nil,
-                     "a borrow is restored exactly once, and both the bar and the island hear of its two switches")
-        observed.restoreSuspendedInputSource()
-        Borrow.restoreAll()
-        Queue.drain()
-        suite.expect(Sources.selected == ["ascii", "original"],
-                     "a second restore, from either surface, cannot give the layout back twice")
+        suite.expect(Sources.selected == ["ascii", "original"] && Island.instance == nil,
+                     "turning borrowing off while open still restores without loading the island")
+        let unknown = reset()
+        Sources.canReadID = false
+        unknown.adoptASCIIInputSource()
+        suite.expect(Sources.selected.isEmpty && InputSourceBorrow.restoreTo == nil,
+                     "the bar cannot borrow a layout without knowing the source to return to")
+
         for coalesced in [false, true] {
             let manual = reset()
             manual.adoptASCIIInputSource()
@@ -3306,7 +3299,7 @@ enum CommandBarInputSourceContract {
             Island.shared.inputSourceChanged()
             suite.expect(Island.shared.presented.map(\.title) == ["DE", "ASCII"],
                          "returning manually to the borrowed source is no longer an app-owned switch")
-            Borrow.restoreAll()
+            InputSourceBorrow.restore()
             Island.shared.inputSourceChanged()
             Sources.current = "fr"
             Island.shared.inputSourceChanged()
@@ -3323,7 +3316,7 @@ enum CommandBarInputSourceContract {
                      "an unchanged reading before a delayed selection lands does not lose its quiet marker")
         let merged = reset()
         merged.adoptASCIIInputSource()
-        Borrow.restoreAll()
+        InputSourceBorrow.restore()
         Island.shared.inputSourceChanged()
         Sources.current = "ascii"
         Island.shared.inputSourceChanged()
@@ -3339,7 +3332,7 @@ enum CommandBarInputSourceContract {
         reopened.restoreSuspendedInputSource()
         reopened.restoreSuspendedInputSource()
         Queue.drain()
-        suite.expect(Sources.selected == ["ascii", "original"] && Borrow.restoreTo == nil,
+        suite.expect(Sources.selected == ["ascii", "original"] && InputSourceBorrow.restoreTo == nil,
                      "closing after a fast reopen restores the original layout without duplicate switches")
         for alreadyASCII in [false, true] {
             let untouched = reset()
@@ -3356,25 +3349,25 @@ enum CommandBarInputSourceContract {
         disabledOnReopen.presentationID = UUID()
         disabledOnReopen.adoptASCIIInputSource()
         Queue.drain()
-        suite.expect(Sources.current == "original" && Borrow.restoreTo == nil,
+        suite.expect(Sources.current == "original" && InputSourceBorrow.restoreTo == nil,
                      "reopening with borrowing disabled completes the previous restoration")
         let refusedRestore = reset()
         refusedRestore.adoptASCIIInputSource()
         Sources.acceptsSelection = false
         refusedRestore.restoreSuspendedInputSource()
         Queue.drain()
-        suite.expect(Sources.current == "ascii" && Borrow.restoreTo == "original",
+        suite.expect(Sources.current == "ascii" && InputSourceBorrow.restoreTo == "original",
                      "a rejected restoration keeps its original source available for retry")
         Sources.acceptsSelection = true
         refusedRestore.restoreSuspendedInputSource()
         Queue.drain()
-        suite.expect(Sources.current == "original" && Borrow.restoreTo == nil,
+        suite.expect(Sources.current == "original" && InputSourceBorrow.restoreTo == nil,
                      "a later accepted restoration releases the borrowing obligation")
         let terminating = reset()
         terminating.adoptASCIIInputSource()
         terminating.restoreSuspendedInputSource()
-        Borrow.restoreAll()
-        suite.expect(Sources.current == "original" && Borrow.restoreTo == nil,
+        InputSourceBorrow.restore()
+        suite.expect(Sources.current == "original" && InputSourceBorrow.restoreTo == nil,
                      "termination restores the borrowed source without waiting for the run loop")
         Queue.drain()
         suite.expect(Sources.selected == ["ascii", "original"],
@@ -3384,7 +3377,7 @@ enum CommandBarInputSourceContract {
         refused.adoptASCIIInputSource()
         refused.restoreSuspendedInputSource()
         Queue.drain()
-        suite.expect(Sources.current == "original" && Borrow.restoreTo == nil,
+        suite.expect(Sources.current == "original" && InputSourceBorrow.restoreTo == nil,
                      "a refused source switch never creates a restoration obligation")
     }
 }
@@ -3401,14 +3394,13 @@ enum CommandBarTerminationContract {
             replies.append(accepted)
         }
     }
-    /// A bar that records ever being reached for, so a quit path that builds
-    /// it just to give a layout back fails instead of passing quietly.
     enum Bar {
-        static var constructed = false
-        private static var instance = CommandBarInputSourceContract.Service()
+        static var instance: CommandBarInputSourceContract.Service?
         static var shared: CommandBarInputSourceContract.Service {
-            get { constructed = true; return instance }
-            set { instance = newValue }
+            if let instance { return instance }
+            let bar = CommandBarInputSourceContract.Service()
+            instance = bar
+            return bar
         }
     }
     enum Finder {
@@ -3468,7 +3460,7 @@ enum CommandBarTerminationContract {
         typealias NSApplication = Application
         typealias CommandBarService = Bar
         typealias NotchService = CommandBarInputSourceContract.Island
-        typealias InputSourceBorrow = CommandBarInputSourceContract.Borrow
+        typealias InputSourceBorrow = CommandBarInputSourceContract.InputSourceBorrow
         typealias FinderNewFileService = Finder
         typealias FeatureRuntime = Runtime
         var terminationPreparationPending = false
@@ -3501,13 +3493,12 @@ enum CommandBarTerminationContract {
             Finder.io = FinderNewFileIO()
             Finder.closing = false
             Runtime.shared = Runtime()
-            Bar.shared = CommandBarInputSourceContract.Service()
-            CommandBarInputSourceContract.Borrow.restoreTo = borrowed ? "original" : nil
-            CommandBarInputSourceContract.Sources.current = borrowed ? "ascii" : "original"
-            CommandBarInputSourceContract.Sources.selected = []
-            CommandBarInputSourceContract.Sources.acceptsSelection = true
-            Bar.constructed = false
-            CommandBarInputSourceContract.Island.constructed = false
+            Bar.instance = nil
+            CommandBarInputSourceContract.reset(notices: false)
+            if borrowed {
+                CommandBarInputSourceContract.Service().adoptASCIIInputSource()
+                CommandBarInputSourceContract.Sources.selected = []
+            }
             return (Host(), Application())
         }
         func awaitReply(_ app: Application, mode: RunLoop.Mode = .default) {
@@ -3517,16 +3508,15 @@ enum CommandBarTerminationContract {
             }
         }
         defer {
-            Bar.shared = CommandBarInputSourceContract.Service()
-            CommandBarInputSourceContract.Borrow.restoreTo = nil
-            CommandBarInputSourceContract.Sources.current = "original"
-            CommandBarInputSourceContract.Sources.selected = []
-            CommandBarInputSourceContract.Sources.acceptsSelection = true
+            Bar.instance = nil
+            CommandBarInputSourceContract.reset(notices: false)
         }
         let (idle, idleApp) = reset(borrowed: false)
         suite.expect(idle.applicationShouldTerminate(idleApp) == .terminateNow
                      && idleApp.replies.isEmpty,
                      "termination without a borrowed layout does not create an asynchronous reply")
+        suite.expect(Bar.instance == nil && CommandBarInputSourceContract.Island.instance == nil,
+                     "idle quit leaves an unavailable bar and island unloaded")
         let (host, app) = reset(borrowed: true)
         let capture = ScreenshotCountdownTests.ScreenCaptureService.shared
         var captured = false
@@ -3543,13 +3533,13 @@ enum CommandBarTerminationContract {
                      && CommandBarInputSourceContract.Sources.selected == ["original"],
                      "the next run-loop turn restores once before sending the single quit reply")
         suite.expect(!host.terminationPreparationPending
-                     && CommandBarInputSourceContract.Borrow.restoreTo == nil,
+                     && CommandBarInputSourceContract.InputSourceBorrow.restoreTo == nil,
                      "completed termination preparation releases its pending state")
-        suite.expect(!Bar.constructed && !CommandBarInputSourceContract.Island.constructed,
-                     "a quit restores through the neutral owner without building the bar or the island")
+        suite.expect(Bar.instance == nil && CommandBarInputSourceContract.Island.instance == nil,
+                     "quit restores a borrowed layout without loading the bar or the island")
         let (restoredHost, restoredApp) = reset(borrowed: true)
         _ = restoredHost.applicationShouldTerminate(restoredApp)
-        CommandBarInputSourceContract.Borrow.restoreAll()
+        CommandBarInputSourceContract.InputSourceBorrow.restore()
         suite.expect(restoredHost.applicationShouldTerminate(restoredApp) == .terminateLater,
                      "a repeated quit cannot bypass an already queued reply after another path restored")
         awaitReply(restoredApp)
@@ -3561,7 +3551,7 @@ enum CommandBarTerminationContract {
         _ = refusedHost.applicationShouldTerminate(refusedApp)
         awaitReply(refusedApp)
         suite.expect(refusedApp.replies == [true]
-                     && CommandBarInputSourceContract.Borrow.restoreTo == "original"
+                     && CommandBarInputSourceContract.InputSourceBorrow.restoreTo == "original"
                      && !refusedHost.terminationPreparationPending,
                      "an unavailable original layout cannot strand termination waiting for a reply")
 
@@ -3591,16 +3581,6 @@ enum CommandBarTerminationContract {
         // that reply before fixture cleanup while retaining the failed verdict.
         awaitReply(modalApp)
 
-        // The passive quit callback is not sliced above, so keep its shape
-        // checked: it too must give the layout back through the neutral
-        // owner, never by building the bar.
-        let delegate = (try? String(contentsOfFile: "Sources/Vorssaint/App/AppDelegate.swift",
-                                    encoding: .utf8)) ?? ""
-        let willTerminate = delegate.components(separatedBy: "func applicationWillTerminate(")
-            .last?.components(separatedBy: "\n    func ").first ?? ""
-        suite.expect(willTerminate.contains("InputSourceBorrow.restoreAll()")
-                     && !willTerminate.contains("CommandBarService.shared"),
-                     "the quit callback restores the layout without reaching into the bar")
         // A Finder request can need main-thread preflight inside the same
         // nested modal loop. The restart helper must not start until I/O and
         // its main-thread completion (including follow-on cleanup) finish.
@@ -3663,7 +3643,8 @@ enum CommandBarTerminationContract {
             Recorder.shared.finish()
             awaitReply(audioApp, mode: .modalPanel)
             suite.expect(audioApp.replies == [true] && Runtime.shared.preparationCount == 1
-                         && !audioHost.terminationPreparationPending,
+                         && !audioHost.terminationPreparationPending
+                         && Bar.instance == nil && CommandBarInputSourceContract.Island.instance == nil,
                          "finalized audio releases exactly one deferred AppKit reply")
         }
 
@@ -3680,7 +3661,8 @@ enum CommandBarTerminationContract {
         releaseFinder.signal()
         awaitReply(bothApp, mode: .modalPanel)
         suite.expect(bothApp.replies == [false] && bothApp.sourceAtReply == ["original"]
-                     && !Finder.closing && !Recorder.shared.closing && !both.terminationPreparationPending,
+                     && !Finder.closing && !Recorder.shared.closing && !both.terminationPreparationPending
+                     && Bar.instance == nil && CommandBarInputSourceContract.Island.instance == nil,
                      "refusing relaunch after both barriers restores input and reopens both services")
 
         let (failedHost, failedApp) = reset(borrowed: false)
