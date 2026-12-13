@@ -1202,7 +1202,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             if !reopening || panelActivationObservers.isEmpty {
                 beginPanelActivationTracking()
             }
-            NSApp.activate(ignoringOtherApps: true)
+            // On a full-screen Space, activating Vorssaint makes macOS travel to
+            // a desktop Space while the panel stays here. The panel is already
+            // key; a click inside it activates the app without leaving the Space.
+            if isOnFullScreenSpace(statusScreen(for: button)) {
+                Self.menuBarLog.log("panel opened on a full-screen Space; activation skipped")
+            } else {
+                NSApp.activate(ignoringOtherApps: true)
+            }
         }
         // Only arm the monitors and the anchor if the popover actually presented
         // — otherwise popoverDidClose never fires and both would leak, holding a
@@ -1675,6 +1682,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
     }
 
+    /// Whether the Space showing on this screen is a native full-screen one.
+    private func isOnFullScreenSpace(_ screen: NSScreen?) -> Bool {
+        guard let displayID = screen?.displayID ?? NSScreen.main?.displayID,
+              let topology = SpaceWindowBridge.topology() else { return false }
+        return topology.isFullscreen(on: displayID, separateSpaces: NSScreen.screensHaveSeparateSpaces)
+    }
+
     /// Reads the Spaces of the app's normal windows from the window server.
     /// Windows the app has ordered out (minimized, or kept after a close) do
     /// not make activation travel, so they are left out.
@@ -2004,6 +2018,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             window.isMouseButtonCaptureActive = { MouseButtonShortcutService.isCaptureActive }
             // .miniaturizable so the Window menu's Minimize (Cmd+M) actually works.
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.collectionBehavior = SettingsWindowSupport.collectionBehavior
             host.view.widthAnchor.constraint(greaterThanOrEqualToConstant: SettingsWindowSupport.minContentWidth).isActive = true
             host.view.heightAnchor.constraint(greaterThanOrEqualToConstant: SettingsWindowSupport.minContentHeight).isActive = true
             let minFrame = window.frameRect(forContentRect: NSRect(
@@ -2031,12 +2046,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if let window = settingsWindow {
             positionSettingsWindow(window, force: createdWindow, on: targetScreen)
         }
-        if !settingsKeepsAppRegular {
-            settingsKeepsAppRegular = true
-            WindowActivationPolicy.retain()
+        // Settings in its own full screen owns the full-screen Space it is on;
+        // it is not over another app there.
+        let settingsIsFullScreen = settingsWindow?.styleMask.contains(.fullScreen) == true
+        let overFullScreenApp = !settingsIsFullScreen && isOnFullScreenSpace(targetScreen)
+        if SettingsWindowSupport.keepsAppRegular(overFullScreenApp: overFullScreenApp) {
+            if !settingsKeepsAppRegular {
+                settingsKeepsAppRegular = true
+                WindowActivationPolicy.retain()
+            }
+        } else if settingsKeepsAppRegular {
+            // Reopened over a full-screen app after opening on a desktop.
+            settingsKeepsAppRegular = false
+            WindowActivationPolicy.release()
         }
-        NSApp.activate(ignoringOtherApps: true)
-        settingsWindow?.makeKeyAndOrderFront(nil)
+        if overFullScreenApp {
+            // Put the window on this Space first, so activating has a window
+            // here to go to instead of travelling to a desktop Space.
+            settingsWindow?.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            Self.menuBarLog.log("settings opened over a full-screen app")
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            settingsWindow?.makeKeyAndOrderFront(nil)
+        }
         // Reopening on the very page that was showing at close never runs
         // that page's own onAppear, since its view was never removed from
         // the hierarchy; the window itself is the only reliable signal here.
@@ -2841,6 +2874,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard sender === supportIntroWindow else { return true }
         return supportIntroCanClose || isTerminating
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        // Opened over a full-screen app, Settings leaves Vorssaint an accessory
+        // app. In its own full screen it is no longer over that app.
+        guard let window = notification.object as? NSWindow, window === settingsWindow,
+              !settingsKeepsAppRegular else { return }
+        settingsKeepsAppRegular = true
+        WindowActivationPolicy.retain()
     }
 
     func windowWillClose(_ notification: Notification) {
