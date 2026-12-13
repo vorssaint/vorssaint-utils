@@ -5,12 +5,17 @@ import Combine
 import CoreAudio
 import Darwin
 import Foundation
+import SwiftUI
 
 /// Production discovery, queue, transaction and mixer entry points against
 /// a controlled DDC transport, default output and main queue.
 enum DisplaySpeakerVolumeTests {
     typealias DispatchQueue = MixerOutputAdjustmentContract.DispatchQueue
     typealias Queue = MixerOutputAdjustmentContract.Queue
+    struct ProcessInfo {
+        static let processInfo = ProcessInfo()
+        var systemUptime: TimeInterval { Service.shared.now }
+    }
     struct BrightnessDisplay {
         typealias Audio = BrightnessSupport.MonitorSpeakerOutput
         let id: UInt32
@@ -98,6 +103,19 @@ enum DisplaySpeakerVolumeTests {
         var running = true
         var brightnessControlsEnabled = true
         var rebuildGeneration = 0
+        var rebuildingTopology: BrightnessSupport.DisplayTopology?
+        var rebuildDebounce: DispatchWorkItem?
+        var drainScheduled = false
+        var writeSequence: UInt64 = 0
+        var ddcPendingSteps: [UInt32: Int] = [:]
+        var pendingDisplayIDs = Set<UInt32>()
+        var editingSpeakerRows = Set<ObjectIdentifier>()
+        var endingSpeakerReads = false
+        var speakerReads: [UInt32: (ticket: UUID, owner: ObjectIdentifier)] = [:]
+        var lastSpeakerRead: [UInt32: TimeInterval] = [:]
+        var now: TimeInterval = 10
+        var reads: [UInt8] = []
+        var attemptsPerRead: [Int] = []
         var systemRouteRechecks = BrightnessSupport.SystemRouteRechecks()
         var retryDelay: TimeInterval?
         func scheduleDDCRetry(after delay: TimeInterval) { retryDelay = delay }
@@ -198,6 +216,8 @@ enum DisplaySpeakerVolumeTests {
         func ddcProbe(_ code: UInt8, for id: UInt32, service: CFTypeRef, chip: UInt32,
                       attempts: Int = BrightnessSupport.ddcProbeAttempts(), whileCurrent: () -> Bool = { true }) -> DDCProbe {
             guard whileCurrent() else { return .dead }
+            reads.append(code)
+            attemptsPerRead.append(attempts)
             chips.append(chip)
             onRead?(code)
             if code == BrightnessSupport.audioVolumeCode {
@@ -873,7 +893,217 @@ enum DisplaySpeakerVolumeTests {
                      "a zero read during a failed unmute cannot establish native mute at the next scan")
     }
 
+    /// Host the actual row without ordering the window on screen. Simulate
+    /// only its window visibility notification, keeping AppKit's clip rect.
+    @MainActor private static func checkRetainedRow(_ suite: TestSuite) {
+        func reader(_ view: NSView) -> WindowVisibilityView? {
+            if let found = view as? WindowVisibilityView { return found }
+            return view.subviews.lazy.compactMap { reader($0) }.first
+        }
+        let mixer = MixerOutputAdjustmentContract.Mixer()
+        for compact in [true, false] {
+            for clipped in [false, true] {
+                let service = connect(mixer, raw: 30)
+                let content = VStack(spacing: 0) {
+                    Color.clear.frame(height: clipped ? 220 : 8)
+                    MonitorSpeakerVolumeRow(displayName: "Monitor A", audio: service.displays[0].audio!,
+                                            strings: .enUS, compact: compact)
+                    Spacer(minLength: 0)
+                }.frame(width: 280, height: 360)
+                let frame = NSRect(x: 0, y: 0, width: 280, height: 100)
+                let window = NSPanel(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: true)
+                if compact {
+                    let scroll = NSScrollView(frame: frame)
+                    let host = NSHostingView(rootView: content)
+                    host.setFrameSize(NSSize(width: 280, height: 360))
+                    scroll.documentView = host
+                    scroll.contentView.scroll(to: .zero)
+                    window.contentView = scroll
+                } else {
+                    window.contentView = NSHostingView(rootView: ScrollView { content }.frame(width: 280, height: 100))
+                }
+                defer { window.contentView = nil }
+                let root = window.contentView!
+                root.layoutSubtreeIfNeeded()
+                let deadline = Date().addingTimeInterval(0.25)
+                while reader(root)?.bounds.isEmpty != false && Date() < deadline {
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                    root.layoutSubtreeIfNeeded()
+                }
+                guard let visibility = reader(root), let show = visibility.onChange else {
+                    suite.expect(false, "the monitor row installs its visibility callback")
+                    continue
+                }
+                service.reads = []
+                show(false)
+                service.raw = 70
+                service.finish()
+                suite.expect(!window.isVisible && service.reads.isEmpty, "a retained, hidden row never samples")
+                show(true)
+                service.finish()
+                suite.expect(service.displays[0].audio?.volume == (clipped ? 0.3 : 0.7)
+                             && service.reads.isEmpty == clipped && service.writes.isEmpty,
+                             "only a visible row refreshes on return (compact \(compact), clipped \(clipped))")
+            }
+        }
+    }
+
+    private static func checkSpeakerRefresh(_ suite: TestSuite) {
+        let mixer = MixerOutputAdjustmentContract.Mixer()
+        let row = SpeakerSliderFeedback { nil }
+        let other = SpeakerSliderFeedback { nil }
+        let volume = BrightnessSupport.audioVolumeCode, mute = BrightnessSupport.audioMuteCode
+        func connected(muted: Bool? = false, endpoint: UInt64? = 1) -> Service {
+            let service = connect(mixer, raw: 30, muted: muted, registryEntryID: endpoint)
+            service.raw = 70
+            service.reads = []
+            service.attemptsPerRead = []
+            return service
+        }
+        func enter(_ service: Service, from owner: SpeakerSliderFeedback? = nil) {
+            if let audio = service.displays.first?.audio {
+                service.refreshSpeakerVolume(audio, row: owner ?? row)
+            }
+        }
+        let service = connected()
+        var publications = 0
+        let publish = service.onDisplayChange
+        service.onDisplayChange = { publications += 1; publish?() }
+        enter(service)
+        enter(service, from: other)
+        suite.expect(service.reads.isEmpty && service.workQueue.jobs.count == 1,
+                     "a visible return and pointer entry share one asynchronous speaker sample")
+        service.finish()
+        suite.expect(service.displays.first?.audio?.volume == 0.7 && mixer.systemOutputVolume == 0.7
+                     && mixer.systemOutputMuted == false && publications == 1 && service.refreshes == 0
+                     && service.reads == [volume, mute, volume] && service.attemptsPerRead == [1, 1, 1]
+                     && service.writes.isEmpty && service.clicks == 0 && service.outputUIDReads == [31],
+                     "a physical change updates the row and mixer once without a write, rescan or feedback")
+        service.now += 0.9
+        enter(service)
+        suite.expect(service.workQueue.jobs.isEmpty, "pointer jitter does not start another transaction")
+        service.now += 3
+        service.finish()
+        suite.expect(service.reads.count == 3, "elapsed time alone never polls a speaker")
+        enter(service)
+        service.finish()
+        suite.expect(service.reads == [volume, mute, volume, volume] && publications == 1,
+                     "an unchanged level needs no confirmation or publication")
+
+        let volumeOnly = connected(muted: nil)
+        volumeOnly.maximum = 200
+        enter(volumeOnly)
+        volumeOnly.finish()
+        suite.expect(volumeOnly.reads == [volume, volume] && mixer.systemOutputVolume == 0.35
+                     && mixer.systemOutputMuted == nil && !mixer.canToggleOutputMute,
+                     "a readable volume-only control uses its own scale and never acquires mute")
+
+        enum Failure: CaseIterable {
+            case silent, empty, zero, impossible, late, fullScale, range, muted, unknownMute, pendingUnmute
+            case outputChanged, reusedDevice
+        }
+        for failure in Failure.allCases {
+            let s = connected()
+            s.confirmedZeroUnmutes["port-a"] = (12, 9)
+            s.silentPaths = ["another-port"]
+            switch failure {
+            case .silent: s.rejectVolumeRead = true
+            case .empty: s.raw = 0; s.maximum = 0
+            case .zero: s.raw = 0
+            case .impossible: s.raw = 101
+            case .muted: s.nativeMuted = true
+            case .unknownMute: s.nativeMuted = nil
+            case .outputChanged: s.actualDevice = 32
+            case .reusedDevice: s.outputUIDs[31] = "replacement"
+            case .pendingUnmute: s.pendingSpeakerUnmutes["port-a"] = s.audioLifetime
+            case .late, .fullScale, .range:
+                s.onRead = { [weak s] code in
+                    guard code == volume, let s, s.reads.count > 1 else { return }
+                    if failure == .range { s.maximum = 200 }
+                    else { s.raw = failure == .fullScale ? 100 : 35 }
+                }
+            }
+            let before = mixer.monitorOutput
+            enter(s)
+            s.finish()
+            suite.expect(s.displays.first?.audio?.volume == 0.3 && mixer.monitorOutput == before
+                         && s.refreshes == 0 && s.writes.isEmpty && s.clicks == 0
+                         && s.confirmedZeroUnmutes["port-a"]?.entryID == 12 && s.silentPaths == ["another-port"]
+                         && s.reads.count <= 3 && s.attemptsPerRead.allSatisfy { $0 == 1 },
+                         "an uncertain sample preserves the route, level and discovery records (\(failure))")
+        }
+        enum Block: CaseIterable {
+            case disabled, suspended, asleep, inactive, muted, disconnected, unidentified, switching, scan, brightness, drag
+        }
+        for block in Block.allCases {
+            let s = connected(muted: block == .muted, endpoint: block == .unidentified ? nil : 1)
+            switch block {
+            case .disabled: s.wantsMonitorVolume = false
+            case .suspended: s.displayPowerIsSuspended = true
+            case .asleep: s.displayIsAsleep = true
+            case .inactive: s.displays[0].isActive = false
+            case .disconnected: s.connectedSpeakerEndpointID = 2
+            case .switching: s.pendingDisplayIDs.insert(7)
+            case .scan: s.rebuildingTopology = .init(online: [7], active: [7])
+            case .brightness: s.drainScheduled = true
+            case .drag: s.speakerRowEditing(other, editing: true)
+            case .muted, .unidentified: break
+            }
+            enter(s)
+            s.finish()
+            suite.expect(s.reads.isEmpty && s.writes.isEmpty && s.clicks == 0,
+                         "no speaker I/O when the row is unavailable or busy (\(block))")
+        }
+        enum Change: CaseIterable {
+            case hidden, drag, shutdown, output, wake, endpoint, replacement, brightness, rebuild, slow, lateDelivery
+        }
+        for change in Change.allCases {
+            let s = connected()
+            enter(s)
+            if change == .endpoint || change == .replacement {
+                s.onRead = { [weak s] _ in
+                    if change == .endpoint { s?.connectedSpeakerEndpointID = 2 }
+                    else { s?.displayFingerprint = "replacement" }
+                }
+            }
+            if change == .slow { s.now += 2 }
+            s.workQueue.runOne()
+            switch change {
+            case .hidden: s.hideSpeakerRow(row)
+            case .drag: s.speakerRowEditing(other, editing: true)
+            case .shutdown: s.stop()
+            case .output: s.readSelectedAudioOutput()
+            case .wake: s.invalidateSpeakerRoutes()
+            case .brightness: s.writeSequence += 1
+            case .rebuild: s.rebuildGeneration += 1
+            case .lateDelivery: s.now += 2
+            case .slow, .replacement, .endpoint: break
+            }
+            s.finish()
+            suite.expect(s.speakerReads.isEmpty && s.displays.first?.audio?.volume != 0.7
+                         && s.writes.isEmpty && s.clicks == 0 && (change != .slow || s.reads.isEmpty),
+                         "a stale read cannot land or leave the queue occupied (\(change))")
+        }
+
+        for duringRead in [false, true] {
+            let s = connected()
+            let target = s.displays[0].audio!.target
+            func write() { s.requestSpeakers(.set(volume: 0.45, muted: nil), target: target) }
+            if duringRead {
+                enter(s)
+                s.onRead = { _ in s.onRead = nil; write() }
+            } else { write() }
+            enter(s)
+            suite.expect(s.workQueue.jobs.count == 1, "a refresh never queues behind a pending speaker write")
+            s.finish()
+            suite.expect(s.writes == [Write(volume, 45)] && mixer.systemOutputVolume == 0.45
+                         && s.clicks == 0 && s.refreshes == 0, "an overlapping slider write wins (\(duringRead))")
+        }
+    }
+
     static func run(_ suite: TestSuite) {
+        MainActor.assumeIsolated { checkRetainedRow(suite) }
+        checkSpeakerRefresh(suite)
         checkMuteDiscovery(suite)
         checkInterruptedDDCWrites(suite)
         checkSliderFeedback(suite)

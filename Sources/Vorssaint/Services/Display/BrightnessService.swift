@@ -256,6 +256,11 @@ final class BrightnessService: ObservableObject {
     /// Main-thread queue. One DDC transaction at a time shares workQueue with brightness.
     private var pendingAudio: [PendingAudio] = []
     private var audioWriteInFlight = false
+    private var editingSpeakerRows = Set<ObjectIdentifier>()
+    private var endingSpeakerReads = false
+    /// Under stateLock. A pending read belongs to one row on one connection.
+    private var speakerReads: [CGDirectDisplayID: (ticket: UUID, owner: ObjectIdentifier)] = [:]
+    private var lastSpeakerRead: [CGDirectDisplayID: TimeInterval] = [:]
     /// Whether the last completed scan asked the monitors about their
     /// speakers. The routes cannot answer this on their own: a desk where no
     /// monitor has speakers looks exactly like a scan that never asked, and
@@ -1254,6 +1259,8 @@ final class BrightnessService: ObservableObject {
     /// this from, which is where they have to run anyway (see
     /// `configureDisplay`).
     func restoreDisplaysBeforeTermination() {
+        endingSpeakerReads = true
+        stateLock.withLock { speakerReads.removeAll() }
         workQueue.sync { restoreAllGamma() }
         restoreManagedDisplays()
     }
@@ -3291,6 +3298,101 @@ final class BrightnessService: ObservableObject {
 
     var monitorVolumeKeySettings: MonitorVolumeKeySettings { MonitorVolumeKeySettings(in: .standard) }
 
+    /// A row can outlive its window. Only a visible return or a pointer entry
+    /// requests a sample. A drag in either surface takes precedence.
+    func speakerRowEditing(_ row: SpeakerSliderFeedback, editing: Bool) {
+        let owner = ObjectIdentifier(row)
+        if editing {
+            editingSpeakerRows.insert(owner)
+            stateLock.withLock { speakerReads.removeAll() }
+        } else {
+            editingSpeakerRows.remove(owner)
+        }
+    }
+
+    func hideSpeakerRow(_ row: SpeakerSliderFeedback) {
+        let owner = ObjectIdentifier(row)
+        editingSpeakerRows.remove(owner)
+        stateLock.withLock { speakerReads = speakerReads.filter { $0.value.owner != owner } }
+    }
+
+    func refreshSpeakerVolume(_ audio: BrightnessDisplay.Audio, row: SpeakerSliderFeedback) {
+        let target = audio.target
+        let id = target.displayID
+        guard !endingSpeakerReads, target.deviceID == nil, audio.muted != true, editingSpeakerRows.isEmpty,
+              !audioWriteInFlight, pendingAudio.isEmpty, !isDisplayPending(id),
+              rebuildDebounce == nil, ddcPendingSteps.isEmpty,
+              acceptsSpeakerTarget(target, requiresKeys: false) else { return }
+        let selected = monitorSpeakerOutput()?.target.displayID == id ? selectedAudioOutput : nil
+        let start = ProcessInfo.processInfo.systemUptime
+        let ticket = UUID()
+        guard let (route, generation, output, sequence) = stateLock.withLock({ () -> (AudioRoute, Int, Int, UInt64)? in
+            guard rebuildingTopology == nil, !drainScheduled, speakerReads[id] == nil,
+                  start - (lastSpeakerRead[id] ?? -.infinity) >= 1,
+                  let route = audioRoutes[id], route.path == target.path, !route.unmutesLeavingZero,
+                  (route.registryEntryID ?? 0) != 0 else { return nil }
+            speakerReads[id] = (ticket, ObjectIdentifier(row))
+            return (route, rebuildGeneration, audioOutputGeneration, writeSequence)
+        }) else { return }
+        func valid(finishing: Bool = false) -> Bool {
+            stateLock.withLock {
+                guard speakerReads[id]?.ticket == ticket else { return false }
+                if finishing { speakerReads[id] = nil }
+                guard rebuildGeneration == generation, audioOutputGeneration == output,
+                      audioLifetime == target.connectionGeneration, writeSequence == sequence,
+                      let live = audioRoutes[id], live.path == route.path, live.fingerprint == route.fingerprint,
+                      live.service === route.service, live.registryEntryID == route.registryEntryID,
+                      live.chipAddress == route.chipAddress else { return false }
+                if finishing { lastSpeakerRead[id] = start }
+                return true
+            }
+        }
+        workQueue.async {
+            func current() -> Bool {
+                valid() && self.wantsMonitorVolume
+                    && ProcessInfo.processInfo.systemUptime - start < 1
+                    && Self.speakerEndpointIsConnected(route.registryEntryID)
+                    && Self.restorationDisplayFingerprint(id) == route.fingerprint
+                    && CGDisplayIsActive(id) != 0 && CGDisplayIsAsleep(id) == 0
+            }
+            func read(_ code: UInt8) -> BrightnessSupport.VCPReading? {
+                guard current(), case let .replied(value, maximum) = self.ddcProbe(
+                    code, for: id, service: route.service, chip: route.chipAddress,
+                    attempts: 1, whileCurrent: current) else { return nil }
+                return (value, maximum)
+            }
+            // Discard ambiguous zeroes and late replies. Discovery alone learns
+            // capabilities or updates the silent-path and unmute records.
+            func changedLevel() -> Double? {
+                guard self.pendingSpeakerUnmutes[target.path] == nil,
+                      let first = BrightnessSupport.SpeakerLevel(read(BrightnessSupport.audioVolumeCode)),
+                      first.raw > 0, first.volume != audio.volume else { return nil }
+                if route.hasNativeMute {
+                    guard let mute = read(BrightnessSupport.audioMuteCode),
+                          BrightnessSupport.muteReply(current: mute.current, maximum: mute.maximum,
+                                                      mccsVersion: route.muteVersion) == false else { return nil }
+                }
+                guard BrightnessSupport.SpeakerLevel(read(BrightnessSupport.audioVolumeCode)) == first else { return nil }
+                // A default-output notification can lag behind a physical switch.
+                if let selected {
+                    guard let live = Self.defaultOutputDevice(), live.id == selected.id,
+                          live.monitorName == selected.monitorName else { return nil }
+                    if let uid = selected.uid, AppVolumeMixer.outputDeviceUID(for: live.id) != uid { return nil }
+                }
+                return current() ? first.volume : nil
+            }
+            let volume = changedLevel()
+            DispatchQueue.main.async {
+                guard valid(finishing: true), let volume, self.acceptsSpeakerTarget(target, requiresKeys: false),
+                      self.rebuildDebounce == nil, !self.isDisplayPending(id),
+                      ProcessInfo.processInfo.systemUptime - start < 1,
+                      let index = self.displays.firstIndex(where: { $0.id == id && $0.audio == audio }) else { return }
+                self.displays[index].audio = .init(target: target, volume: volume, muted: audio.muted,
+                                                   canToggleMute: audio.canToggleMute)
+            }
+        }
+    }
+
     func requestSpeakers(_ change: BrightnessSupport.SpeakerChange,
                          target: BrightnessSupport.SpeakerTarget, requiresKeys: Bool = false,
                          sliderFeedback: SpeakerSliderFeedback.Request? = nil,
@@ -3307,6 +3409,7 @@ final class BrightnessService: ObservableObject {
         // A newer absolute setting also cancels the unmute of an older write
         // that is already waiting for its readback.
         let revision: UInt64? = stateLock.withLock {
+            speakerReads.removeAll()
             if let sliderFeedback, let previous = speakerSliderIntents[target.path],
                sliderFeedback.previous === previous {
                 sliderFeedback.writes = previous.writes
@@ -3371,6 +3474,8 @@ final class BrightnessService: ObservableObject {
         if disablingControls && audioRoutes.isEmpty { return }
         disabledSpeakerLifetime = disablingControls ? audioLifetime : nil
         audioLifetime &+= 1
+        speakerReads.removeAll()
+        lastSpeakerRead.removeAll()
         audioRoutes.removeAll()
         speakerSliderIntents.removeAll()
     }

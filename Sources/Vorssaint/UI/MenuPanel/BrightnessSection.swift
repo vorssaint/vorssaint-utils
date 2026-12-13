@@ -193,6 +193,7 @@ struct MonitorSpeakerVolumeRow: View {
     let strings: BrightnessFeatureStrings
     let compact: Bool
     @State private var feedback = SpeakerSliderFeedback { BrightnessService.shared.sliderFeedbackOutput }
+    @State private var windowVisible: Bool?
 
     var body: some View {
         HStack(spacing: compact ? 6 : 12) {
@@ -219,7 +220,10 @@ struct MonitorSpeakerVolumeRow: View {
                 let request = feedback.request()
                 BrightnessService.shared.requestSpeakers(.set(volume: volume, muted: nil),
                                                          target: audio.target, sliderFeedback: request)
-            }), in: 0...1, onEditingChanged: feedback.editingChanged)
+            }), in: 0...1, onEditingChanged: { editing in
+                BrightnessService.shared.speakerRowEditing(feedback, editing: editing)
+                feedback.editingChanged(editing)
+            })
                 .controlSize(compact ? .small : .regular)
                 .accessibilityLabel("\(displayName) \(strings.volumeLabel)")
             Text("\(Int((audio.volume * 100).rounded()))%")
@@ -228,9 +232,45 @@ struct MonitorSpeakerVolumeRow: View {
                 .fixedSize()
                 .frame(minWidth: compact ? 30 : 52, alignment: .trailing)
         }
-        .onChange(of: audio.target) { _, _ in feedback.cancel() }
-        .onDisappear { feedback.cancel() }
+        // The section already scans on appearance. A retained window can
+        // return without that callback, with rows still outside the scroll view.
+        .background(SpeakerRowVisibility { visible, inViewport in
+            if visible, windowVisible == false, inViewport {
+                BrightnessService.shared.refreshSpeakerVolume(audio, row: feedback)
+            }
+            if !visible { BrightnessService.shared.hideSpeakerRow(feedback) }
+            windowVisible = visible
+        })
+        .onHover { inside in
+            if inside, windowVisible == true {
+                BrightnessService.shared.refreshSpeakerVolume(audio, row: feedback)
+            }
+        }
+        .onChange(of: audio.target) { _, _ in cancel() }
+        .onDisappear { cancel() }
     }
+
+    private func cancel() {
+        BrightnessService.shared.hideSpeakerRow(feedback)
+        feedback.cancel()
+    }
+}
+
+/// The menu uses an AppKit clip view, while Settings uses a SwiftUI scroll view.
+private struct SpeakerRowVisibility: NSViewRepresentable {
+    let changed: (Bool, Bool) -> Void
+
+    func makeNSView(context: Context) -> WindowVisibilityView { WindowVisibilityView() }
+
+    func updateNSView(_ view: WindowVisibilityView, context: Context) {
+        view.onChange = { [weak view] visible in
+            guard let view else { return }
+            changed(visible, view.bounds.intersects(view.visibleRect))
+        }
+        view.reportVisibility()
+    }
+
+    static func dismantleNSView(_ view: WindowVisibilityView, coordinator: ()) { view.stop() }
 }
 
 private struct ExtraBrightnessPanelToggle: View {
