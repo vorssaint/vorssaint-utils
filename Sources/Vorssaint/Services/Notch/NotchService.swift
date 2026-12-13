@@ -2915,12 +2915,32 @@ final class NotchService: ObservableObject {
         let access = NotchQuickAccessConfiguration.current()
         let size = surfaceSize
         let contentTransition = compactMusicTransition(transitionContent, animated: animated)
+        var checkCameraHover: (() -> Void)?
         if captureControls == nil {
+            let resting = restingMenuSpaceFrame
             // A simulated cutout yields to the menu bar when it reappears in full screen.
-            let rests = restingMenuSpaceFrame != nil
-            let level = hiddenInFullscreen && !geometry.isNotched && !NotchSupport.coversMenus()
-                ? NotchPanel.fullscreenLevel : (rests ? NotchPanel.idleLevel : NotchPanel.normalLevel)
-            panel?.setPresentationLevel(level)
+            if hiddenInFullscreen && !geometry.isNotched && !NotchSupport.coversMenus() {
+                panel?.setPresentationLevel(NotchPanel.fullscreenLevel)
+            } else if #available(macOS 27, *), let camera = geometry.physicalCamera,
+                      resting == camera, hoverOpeningEnabled, displayHasMenuBar,
+                      let displayID, let host = windowHost {
+                // A full-width menu bar host can take the camera's tracking events.
+                // A closing window still spans nearby items. Lower it before resizing
+                // and raise it only once the bare camera is all that remains.
+                if !host.panel.isVisible || !host.restsAtCamera(camera) {
+                    host.panel.setPresentationLevel(NotchPanel.restingLevel)
+                }
+                checkCameraHover = { [weak self, weak host] in
+                    guard let self, let host, self.windowHost === host,
+                          self.running, !self.suspended, self.displayID == displayID,
+                          self.hoverOpeningEnabled, !self.hiddenUntilHover, self.displayHasMenuBar,
+                          self.restingMenuSpaceFrame == camera, self.geometry.physicalCamera == camera,
+                          host.restsAtCamera(camera) else { return }
+                    host.panel.setPresentationLevel(NotchPanel.normalLevel)
+                }
+            } else {
+                panel?.setPresentationLevel(resting == nil ? NotchPanel.normalLevel : NotchPanel.restingLevel)
+            }
         }
         // Preferences can change computed dimensions without publishing a
         // service property. Update SwiftUI's layout along with the native host.
@@ -2951,6 +2971,10 @@ final class NotchService: ObservableObject {
                                     && UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover)),
                             usesGlass: !fullscreenCompact && usesGlassSurface,
                             steady: fitsInPlace)
+        if let checkCameraHover, let windowHost {
+            if windowHost.isAnimating { windowHost.whenSettled(checkCameraHover) }
+            else { checkCameraHover() }
+        }
         syncRestingMousePolicy()
         // The selector lives in a separate full-screen panel. A floating
         // capsule may sit below the display edge, so publish the island's
@@ -3492,7 +3516,7 @@ final class NotchService: ObservableObject {
             let (strip, size) = mirrorSurface(on: base, activity: activity)
             let mirror = mirrors[id] ?? makeMirror(geometry: base, size: size)
             mirrors[id] = mirror
-            mirror.host.panel.setPresentationLevel(activity == nil ? NotchPanel.idleLevel : NotchPanel.normalLevel)
+            mirror.host.panel.setPresentationLevel(activity == nil ? NotchPanel.restingLevel : NotchPanel.normalLevel)
             defer {
                 if activity == nil {
                     mirror.host.yieldToHostedStatusItems(overlaps: {
@@ -3528,7 +3552,7 @@ final class NotchService: ObservableObject {
             // Under the window that is about to leave, so that display keeps
             // an island when the window goes. In front, the copy would cover
             // it and the two would blink as they traded.
-            if mirror.host.panel.level != NotchPanel.restingLevel, mirrorHeldForArrival != nil,
+            if activity != nil, mirrorHeldForArrival != nil,
                let live = windowHost?.panel, live.isVisible, live.windowNumber > 0 {
                 mirror.host.panel.order(.below, relativeTo: live.windowNumber)
             } else {

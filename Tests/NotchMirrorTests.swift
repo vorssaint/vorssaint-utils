@@ -183,14 +183,6 @@ enum NotchMirrorContract {
 
     static func run(_ suite: TestSuite) {
         adjacentPressOrdering(suite)
-        if #available(macOS 27, *) {
-            suite.expect(NotchPanel.idleLevel.rawValue > NSWindow.Level.statusBar.rawValue,
-                         "on macOS 27 a resting island stays above the window that hosts every menu bar item, "
-                         + "which would otherwise take its hover and clicks")
-        } else {
-            suite.expect(NotchPanel.idleLevel == NotchPanel.restingLevel,
-                         "where each item has its own window, a resting island stays behind them")
-        }
         defer {
             NSScreen.screens = []
             NSScreen.screensHaveSeparateSpaces = true
@@ -224,7 +216,7 @@ enum NotchMirrorContract {
         hosted.syncMirrors()
         let copy = hosted.mirrors[2]!
         let target = copy.host.panel.frame
-        suite.expect(copy.host.panel.level == NotchPanel.idleLevel && !copy.host.panel.ignoresMouseEvents,
+        suite.expect(copy.host.panel.level == NotchPanel.restingLevel && !copy.host.panel.ignoresMouseEvents,
                      "a resting mirror leaves native status items above it and keeps accepting uncovered clicks")
         hosted.hostedStatusFrames = [2: [target]]
         hosted.syncMirrors()
@@ -268,7 +260,7 @@ enum NotchMirrorContract {
         let underneath = trading.mirrors[1]
         suite.expect(kept?.model.shown == true && kept?.host.hides == 0
                      && underneath?.model.shown == true && underneath?.host.panel.orderedBelow == 1
-                     && underneath?.host.panel.orderedBelowWindow == (NotchPanel.idleLevel == NotchPanel.restingLevel ? 0 : 1),
+                     && underneath?.host.panel.orderedBelowWindow == 0,
                      "while the island moves, the copy it is joining stays up and the one it leaves sits underneath")
         trading.mirrorHeldForArrival = nil
         trading.syncMirrors()
