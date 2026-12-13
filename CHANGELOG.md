@@ -62,6 +62,7 @@ All notable changes to this project are documented here. The format follows
 - Volume mixer gives quiet apps a stronger boost above 100%. Your saved levels keep the same loudness, so a slider above 100% may move down after the update. Thanks to @Mahmutakin99 and @humantolik.
 - The Mic Mute shortcut can turn the microphone back on without restarting the app after a temporary failure to find the audio input. Thanks to @godorowski.
 - Double-clicking a file on the Shelf opens it again. Thanks to @iva-zhu and @Bald-M.
+- Cleaner and Uninstaller return to the start screen the next time you open them after a successful cleanup. Thanks to @7Eshaan and @sringesh.
 
 ## [3.4.6] - 2026-12-05
 
