@@ -394,6 +394,7 @@ enum FeatureCatalogTests {
             .tr: ("Medya tuşlarının", "Kablosuz kulaklıklar"),
             .ru: ("медиаклавишам", "Беспроводные наушники"),
             .es: ("teclas multimedia", "auriculares inalámbricos"),
+            .ca: ("tecles multimèdia", "auriculars sense fil"),
             .sk: ("multimediálnymi klávesmi", "Bezdrôtové slúchadlá"),
             .cs: ("multimediální klávesy", "Bezdrátová sluchátka"),
             .de: ("Medientasten", "Kabellose Kopfhörer"),
@@ -2159,6 +2160,7 @@ enum FeatureCatalogTests {
                 case .zhHans: return .zhHans
                 case .zhTW: return .zhTW
                 case .zhHK: return .zhHK
+                case .ca: return .ca
                 }
             }()
             suite.expect(!strings.obPurposeTitle.isEmpty && !strings.obPurposeBody.isEmpty

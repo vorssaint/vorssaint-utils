@@ -13,6 +13,7 @@ struct WindowDirectionalStrings {
         case .tr: return .init(title: "Kestirme + işaretçi düzeni", caption: "Kestirmeyi basılı tutun, işaretçiyi bir kenara veya köşeye götürün ve etkin pencereyi yerleştirmek için bırakın.")
         case .ru: return .init(title: "Сочетание + указатель", caption: "Удерживайте сочетание, переместите указатель к краю или углу и отпустите, чтобы разместить активное окно.")
         case .es: return .init(title: "Atajo + puntero", caption: "Mantén el atajo, mueve el puntero hacia un borde o esquina y suéltalo para colocar la ventana activa.")
+        case .ca: return .init(title: "Disposició amb drecera + punter", caption: "Mantén premuda la drecera, mou el punter cap a una vora o un angle i deixa-la anar per col·locar la finestra activa.")
         case .sk: return .init(title: "Skratka + kurzor", caption: "Podržte skratku, presuňte kurzor k okraju alebo rohu a uvoľnením umiestnite aktívne okno.")
         case .cs: return .init(title: "Zkratka + kurzor", caption: "Podržte zkratku, přesuňte kurzor k okraji nebo rohu a uvolněním umístěte aktivní okno.")
         case .de: return .init(title: "Kürzel + Zeiger", caption: "Kürzel halten, Zeiger zu einem Rand oder einer Ecke bewegen und loslassen, um das aktive Fenster anzuordnen.")

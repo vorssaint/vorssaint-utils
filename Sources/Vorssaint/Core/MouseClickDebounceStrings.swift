@@ -20,6 +20,7 @@ extension FeatureStrings {
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
         case .cs: return .cs
         case .de: return .de
@@ -82,6 +83,14 @@ extension MouseClickDebounceStrings {
         moreOptions: "Más opciones",
         windowLabel: "Intervalo del filtro",
         windowCaption: "Un clic repetido dentro de este intervalo se considera una repetición accidental."
+    )
+
+    static let ca = MouseClickDebounceStrings(
+        title: "Filtre de clics",
+        caption: "Ignora els clics addicionals ràpids dels botons gastats sense alentir els clics normals.",
+        moreOptions: "Més opcions",
+        windowLabel: "Interval del filtre",
+        windowCaption: "Un clic repetit dins d’aquest interval es considera un duplicat accidental."
     )
 
     static let sk = MouseClickDebounceStrings(

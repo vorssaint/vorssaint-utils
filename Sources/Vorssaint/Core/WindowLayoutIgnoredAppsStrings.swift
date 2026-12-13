@@ -20,6 +20,7 @@ extension FeatureStrings {
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
         case .cs: return .cs
         case .de: return .de
@@ -43,6 +44,7 @@ extension WindowLayoutIgnoredAppsStrings {
     static let tr = WindowLayoutIgnoredAppsStrings(sectionTitle: "Yoksayılacak uygulamalar", listTitle: "Bu uygulamalarda duraklat", addButton: "Uygulama ekle…", removeButton: "Kaldır", caption: "Bu uygulamalardan biri odaktayken Pencere yerleşimi fare veya klavye girdisini kullanmaz.")
     static let ru = WindowLayoutIgnoredAppsStrings(sectionTitle: "Игнорируемые приложения", listTitle: "Приостанавливать в этих приложениях", addButton: "Добавить приложение…", removeButton: "Удалить", caption: "Раскладка окон не использует мышь или клавиатуру, пока одно из этих приложений в фокусе.")
     static let es = WindowLayoutIgnoredAppsStrings(sectionTitle: "Ignorar apps", listTitle: "Pausar en estas apps", addButton: "Añadir app…", removeButton: "Quitar", caption: "Diseño de ventanas no usa el ratón ni el teclado mientras una de estas apps tiene el foco.")
+    static let ca = WindowLayoutIgnoredAppsStrings(sectionTitle: "Apps ignorades", listTitle: "Pausa en aquestes apps", addButton: "Afegeix una app…", removeButton: "Elimina", caption: "La funció “Organitza finestres” no utilitza l’entrada del ratolí ni del teclat mentre una d’aquestes apps està activa.")
     static let sk = WindowLayoutIgnoredAppsStrings(sectionTitle: "Ignorované aplikácie", listTitle: "Pozastaviť v týchto aplikáciách", addButton: "Pridať aplikáciu…", removeButton: "Odstrániť", caption: "Rozloženie okien nepoužíva vstup z myši ani klávesnice, kým je jedna z týchto aplikácií v popredí.")
 
     static let cs = WindowLayoutIgnoredAppsStrings(sectionTitle: "Ignorované aplikace", listTitle: "Pozastavit v těchto aplikacích", addButton: "Přidat aplikaci…", removeButton: "Odstranit", caption: "Rozložení oken nepoužívá vstup z myši ani klávesnice, dokud je jedna z těchto aplikací v popředí.")
