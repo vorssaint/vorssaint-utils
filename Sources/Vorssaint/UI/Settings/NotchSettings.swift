@@ -14,6 +14,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchKeyboardLight) private var keyboardLight = true
     @AppStorage(DefaultsKey.notchNotificationsEnabled) private var notificationsEnabled = true
     @AppStorage(DefaultsKey.notchDismissNativeNotifications) private var dismissNativeNotifications = false
+    @AppStorage(DefaultsKey.notchNotificationsHideContent) private var hideNotificationContent = false
     @AppStorage(DefaultsKey.notchTimerEnabled) private var timerEnabled = true
     @AppStorage(DefaultsKey.notchTimerSoundEnabled) private var timerSoundEnabled = true
     @AppStorage(DefaultsKey.notchHideTimerCountdown) private var hideTimerCountdown = false
@@ -478,6 +479,8 @@ struct NotchSettings: View {
             let notifications = FeatureStrings.notchNotifications(l10n.language)
             switchRow("bell.slash", notifications.hideSystemBanner, caption: notifications.hideSystemBannerHint,
                       isOn: $dismissNativeNotifications)
+            switchRow("eye.slash", notifications.hideContent, caption: notifications.hideContentHint,
+                      isOn: $hideNotificationContent)
             if notificationsEnabled, !permissions.accessibility { PermissionRow(kind: .accessibility) }
         case .downloads:
             NotchDownloadsSettingsControls()

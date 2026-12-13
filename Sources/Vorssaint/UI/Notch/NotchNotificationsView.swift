@@ -81,6 +81,8 @@ private struct NotchNotificationRow: View {
     @ObservedObject var service: NotchNotificationService
     let text: NotchNotificationStrings
     @State private var feedback: String?
+    /// The message as the island may show it: hidden content leaves the app alone.
+    private var content: NotchNotificationContent { item.content.shown() }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -106,10 +108,12 @@ private struct NotchNotificationRow: View {
             }
             .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
             .frame(height: 22)
-            Text(item.content.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
-            if !item.content.subtitle.isEmpty { Text(item.content.subtitle).font(.system(size: 12)).lineLimit(1) }
-            if !item.content.body.isEmpty {
-                Text(item.content.body).font(.system(size: 12)).foregroundStyle(.white.opacity(0.8))
+            if !content.title.isEmpty {
+                Text(content.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
+            }
+            if !content.subtitle.isEmpty { Text(content.subtitle).font(.system(size: 12)).lineLimit(1) }
+            if !content.body.isEmpty {
+                Text(content.body).font(.system(size: 12)).foregroundStyle(.white.opacity(0.8))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
