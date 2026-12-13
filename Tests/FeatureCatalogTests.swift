@@ -389,6 +389,7 @@ enum FeatureCatalogTests {
         // reaches the system without a key.
         let musicBlockWording: [AppLanguage: (keys: String, wireless: String)] = [
             .enUS: ("media keys", "Wireless headphones"),
+            .nl: ("mediatoetsen", "draadloze koptelefoon"),
             .ptBR: ("teclas de mídia", "Fones sem fio"),
             .tr: ("Medya tuşlarının", "Kablosuz kulaklıklar"),
             .ru: ("медиаклавишам", "Беспроводные наушники"),
@@ -2141,6 +2142,7 @@ enum FeatureCatalogTests {
             let strings: Strings = {
                 switch language {
                 case .enUS: return .enUS
+                case .nl: return .nl
                 case .ptBR: return .ptBR
                 case .tr: return .tr
                 case .ru: return .ru
