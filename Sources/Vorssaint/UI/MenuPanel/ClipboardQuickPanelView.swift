@@ -1104,13 +1104,13 @@ private struct QuickEntryView: View, Equatable {
         Button(l10n.s.menuPaste) {
             history.copyQuickEntry(entry)
         }
+        Button(l10n.s.pastePlainName) {
+            history.pasteQuickEntryAsPlainText(entry, presentation: presentationID)
+        }
+        .disabled(!history.canPastePlainText(entry, presentation: presentationID))
         Button(text.copy) {
             history.copyOnlyQuickEntry(entry)
         }
-        Button(text.pasteAsPlainText) {
-            history.pasteQuickEntryAsPlainText(entry)
-        }
-        .disabled(entry.kind != .text)
         Button(text.previewLabel) {
             history.previewQuickEntry(entry)
         }

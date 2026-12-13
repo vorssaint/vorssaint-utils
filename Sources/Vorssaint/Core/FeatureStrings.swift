@@ -12,6 +12,7 @@ enum FeatureStrings {
     static func settingsCategories(_ language: AppLanguage) -> SettingsCategoryStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
@@ -32,6 +33,7 @@ enum FeatureStrings {
     static func clipboard(_ language: AppLanguage) -> ClipboardFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
@@ -52,6 +54,7 @@ enum FeatureStrings {
     static func windowLayout(_ language: AppLanguage) -> WindowLayoutFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
@@ -72,6 +75,7 @@ enum FeatureStrings {
     static func monitorAlerts(_ language: AppLanguage) -> MonitorAlertFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
@@ -92,6 +96,7 @@ enum FeatureStrings {
     static func mixer(_ language: AppLanguage) -> MixerFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
@@ -128,6 +133,8 @@ struct MixerFeatureStrings {
     let actions: String
 
     static let enUS = MixerFeatureStrings(hideInactiveApps: "Hide inactive apps", pin: "Pin to Top", unpin: "Unpin", moveUp: "Move Up", moveDown: "Move Down", pinFirst: "Pin to Front", moveLeft: "Move Left", moveRight: "Move Right", arrange: "Hold Command and drag to reorder", actions: "Actions")
+
+    static let nl = MixerFeatureStrings(hideInactiveApps: "Verberg inactieve apps", pin: "Maak bovenaan vast", unpin: "Maak los", moveUp: "Verplaats omhoog", moveDown: "Verplaats omlaag", pinFirst: "Maak vooraan vast", moveLeft: "Verplaats naar links", moveRight: "Verplaats naar rechts", arrange: "Houd Command ingedrukt en sleep om de volgorde te wijzigen", actions: "Acties")
     static let ptBR = MixerFeatureStrings(hideInactiveApps: "Ocultar apps inativos", pin: "Fixar no topo", unpin: "Desafixar", moveUp: "Mover para cima", moveDown: "Mover para baixo", pinFirst: "Fixar no início", moveLeft: "Mover para a esquerda", moveRight: "Mover para a direita", arrange: "Segure Command e arraste para reorganizar", actions: "Ações")
     static let tr = MixerFeatureStrings(hideInactiveApps: "Etkin olmayan uygulamaları gizle", pin: "En üste sabitle", unpin: "Sabitlemeyi kaldır", moveUp: "Yukarı taşı", moveDown: "Aşağı taşı", pinFirst: "Başa sabitle", moveLeft: "Sola taşı", moveRight: "Sağa taşı", arrange: "Sıralamak için Command tuşunu basılı tutup sürükleyin", actions: "Eylemler")
     static let ru = MixerFeatureStrings(hideInactiveApps: "Скрывать неактивные приложения", pin: "Закрепить сверху", unpin: "Открепить", moveUp: "Переместить вверх", moveDown: "Переместить вниз", pinFirst: "Закрепить в начале", moveLeft: "Переместить влево", moveRight: "Переместить вправо", arrange: "Удерживайте Command и перетащите для изменения порядка", actions: "Действия")
@@ -180,7 +187,6 @@ extension ClipboardFeatureStrings {
         disabled: "복사한 텍스트를 저장하려면 기록을 켜세요.",
         search: "복사한 텍스트 검색",
         copy: "복사",
-        pasteAsPlainText: "일반 텍스트로 붙여넣기",
         copied: "복사됨",
         delete: "항목 삭제",
         selectMultiple: "묶음에 추가",
@@ -380,6 +386,15 @@ struct SettingsCategoryStrings {
         appManagement: "App management"
     )
 
+    static let nl = SettingsCategoryStrings(
+        essentials: "Basisfuncties",
+        windowsControls: "Vensterbediening",
+        files: "Bestanden",
+        utilities: "Hulpprogramma’s",
+        app: "App",
+        appManagement: "Appbeheer"
+    )
+
     static let ptBR = SettingsCategoryStrings(
         essentials: "Essenciais",
         windowsControls: "Janelas e controles",
@@ -514,7 +529,6 @@ struct ClipboardFeatureStrings {
     let disabled: String
     let search: String
     let copy: String
-    let pasteAsPlainText: String
     let copied: String
     let delete: String
     let selectMultiple: String
@@ -588,7 +602,6 @@ struct ClipboardFeatureStrings {
         disabled: "Enable history to start saving copied text.",
         search: "Search copied text",
         copy: "Copy",
-        pasteAsPlainText: "Paste as plain text",
         copied: "Copied",
         delete: "Delete item",
         selectMultiple: "Add to pile",
@@ -638,6 +651,80 @@ struct ClipboardFeatureStrings {
         noteTitle: "Description"
     )
 
+    static let nl = ClipboardFeatureStrings(
+        title: "Klembord",
+        enable: "Bewaar klembordgeschiedenis",
+        caption: "Bewaart gekopieerde tekst voor later gebruik. Alles blijft lokaal en kan op elk moment worden gewist.",
+        localNote: "Alles blijft op deze Mac. Zeer grote onderdelen worden genegeerd.",
+        skipSensitive: "Sla mogelijk gevoelige tekst over",
+        skipSensitiveCaption: "Kan gewone tekst overslaan die op wachtwoorden of tokens lijkt. Inhoud die door de bronapp als vertrouwelijk is gemarkeerd, wordt altijd uitgesloten.",
+        limit: "Limiet",
+        limitUnlimited: "Onbeperkt",
+        showInPanel: "Toon in paneel",
+        shortcut: "Sneltoets voor geschiedenis",
+        shortcutCaption: "Opent een klein venster met zoeken, vastgemaakte onderdelen en sneltoetsen ⌘1 tot en met ⌘9 om in de vorige app te plakken.",
+        shortcutHint: "Klik op een rij om deze in de vorige app te plakken. Klik met ⌘ om meerdere te selecteren; ⌘C kopieert zonder te plakken.",
+        clickRowShortcut: "Klik op rij",
+        commandClickShortcut: "⌘-klik",
+        pinned: "Vastgemaakt",
+        recent: "Recent",
+        pin: "Maak vast",
+        unpin: "Maak los",
+        clearRecent: "Wis niet-vastgemaakte onderdelen",
+        clearRecentKeywords: "Wis recente onderdelen",
+        empty: "Geen bewaarde tekst",
+        disabled: "Schakel de geschiedenis in om gekopieerde tekst te bewaren.",
+        search: "Zoek in gekopieerde tekst",
+        copy: "Kopieer",
+        copied: "Gekopieerd",
+        delete: "Verwijder onderdeel",
+        selectMultiple: "Voeg toe aan stapel",
+        unselectMultiple: "Verwijder uit stapel",
+        selectShortcutAction: "Selecteer",
+        pasteSelectedFormat: "Plak %d",
+        copySelectedFormat: "Kopieer %d",
+        clearSelection: "Wis selectie",
+        moveUp: "Verplaats omhoog",
+        moveDown: "Verplaats omlaag",
+        noResults: "Geen resultaten",
+        active: "Nieuwe tekst bewaren",
+        includeImagesFiles: "Bewaar ook gekopieerde afbeeldingen en bestanden",
+        includeImagesFilesCaption: "Afbeeldingen worden aan de geschiedenis toegevoegd en bestanden worden als verwijzing naar hun locatie bewaard. Maak ze vast en plak ze zoals tekst.",
+        imageEntryLabel: "Afbeelding",
+        cardKindText: "Tekst",
+        cardKindLink: "Link",
+        cardKindColor: "Kleur",
+        cardKindFile: "Bestand",
+        cardCharacterCountFormat: "Tekens: %d",
+        fileCountFormat: "%d bestanden",
+        pasteImageAsFile: "Plak gekopieerde afbeeldingen als bestanden",
+        pasteImageAsFileCaption: "Als Finder actief is, bewaart ⌘V een gekopieerde afbeelding als PNG in de huidige map.",
+        previewLabel: "Voorvertoning",
+        edit: "Wijzig",
+        cancel: "Annuleer",
+        save: "Bewaar",
+        autoClearEnable: "Wis klembord automatisch na",
+        autoClearSecondsSuffix: "seconden",
+        autoClearOnSleep: "Wis klembord wanneer de computer sluimert",
+        autoClearOnDisplaySleep: "Wis klembord wanneer het beeldscherm sluimert",
+        autoClearOnScreenLock: "Wis klembord bij schermvergrendeling",
+        autoClearCaption: "Wist alleen het systeemklembord. Al bewaarde onderdelen blijven in de geschiedenis.",
+        deleteSelectedFormat: "Verwijder %d",
+        menuBarPreview: "Toon laatste kopie in de menubalk",
+        menuBarPreviewCaption: "Toont een verkorte voorvertoning van je laatste kopie naast het symbool. Klik erop om de geschiedenis te openen.",
+        menuBarPreviewLength: "Lengte voorvertoning",
+        menuBarPreviewLengthSuffix: "tekens",
+        clearRecentConfirmFormat: "Niet-vastgemaakte onderdelen wissen (%d)?",
+        clearRecentConfirmMessage: "Vastgemaakte onderdelen en alles wat je hierna kopieert, blijven behouden. Dit kan niet ongedaan worden gemaakt.",
+        historyLayout: "Indeling geschiedenis",
+        historyLayoutCards: "Kaarten",
+        historyLayoutList: "Lijst",
+        showSourceAppIconsInList: "Toon symbolen van bronapps in lijstweergave",
+        addNote: "Voeg beschrijving toe…",
+        editNote: "Wijzig beschrijving…",
+        noteTitle: "Beschrijving"
+    )
+
     static let ptBR = ClipboardFeatureStrings(
         title: "Clipboard",
         enable: "Guardar histórico de clipboard",
@@ -663,7 +750,6 @@ struct ClipboardFeatureStrings {
         disabled: "Ative o histórico para começar a guardar textos copiados.",
         search: "Buscar textos copiados",
         copy: "Copiar",
-        pasteAsPlainText: "Colar como texto puro",
         copied: "Copiado",
         delete: "Apagar item",
         selectMultiple: "Marcar para pilha",
@@ -738,7 +824,6 @@ struct ClipboardFeatureStrings {
         disabled: "Kopyalanan metinleri kaydetmeye başlamak için geçmişi etkinleştir.",
         search: "Kopyalanan metinlerde ara",
         copy: "Kopyala",
-        pasteAsPlainText: "Düz metin olarak yapıştır",
         copied: "Kopyalandı",
         delete: "Öğeyi sil",
         selectMultiple: "Yığına ekle",
@@ -813,7 +898,6 @@ struct ClipboardFeatureStrings {
         disabled: "Включите историю, чтобы начать сохранять скопированный текст.",
         search: "Поиск по скопированному тексту",
         copy: "Скопировать",
-        pasteAsPlainText: "Вставить как обычный текст",
         copied: "Скопировано",
         delete: "Удалить элемент",
         selectMultiple: "Добавить в стопку",
@@ -888,7 +972,6 @@ struct ClipboardFeatureStrings {
         disabled: "Activa el historial para empezar a guardar texto copiado.",
         search: "Buscar texto copiado",
         copy: "Copiar",
-        pasteAsPlainText: "Pegar como texto sin formato",
         copied: "Copiado",
         delete: "Eliminar elemento",
         selectMultiple: "Añadir a la pila",
@@ -963,7 +1046,6 @@ struct ClipboardFeatureStrings {
         disabled: "Históriu zapnite, aby sa začal ukladať skopírovaný text.",
         search: "Hľadať v skopírovanom texte",
         copy: "Kopírovať",
-        pasteAsPlainText: "Vložiť ako čistý text",
         copied: "Skopírované",
         delete: "Vymazať položku",
         selectMultiple: "Pridať do kôpky",
@@ -1038,7 +1120,6 @@ struct ClipboardFeatureStrings {
         disabled: "Aktiviere den Verlauf, um kopierten Text zu speichern.",
         search: "Kopierten Text suchen",
         copy: "Kopieren",
-        pasteAsPlainText: "Als reinen Text einsetzen",
         copied: "Kopiert",
         delete: "Eintrag löschen",
         selectMultiple: "Zum Stapel hinzufügen",
@@ -1113,7 +1194,6 @@ struct ClipboardFeatureStrings {
         disabled: "Activez l’historique pour commencer à enregistrer le texte copié.",
         search: "Rechercher le texte copié",
         copy: "Copier",
-        pasteAsPlainText: "Coller en texte brut",
         copied: "Copié",
         delete: "Supprimer l’élément",
         selectMultiple: "Ajouter à la pile",
@@ -1188,7 +1268,6 @@ struct ClipboardFeatureStrings {
         disabled: "Attiva la cronologia per iniziare a salvare il testo copiato.",
         search: "Cerca testo copiato",
         copy: "Copia",
-        pasteAsPlainText: "Incolla come testo semplice",
         copied: "Copiato",
         delete: "Elimina elemento",
         selectMultiple: "Aggiungi alla pila",
@@ -1263,7 +1342,6 @@ struct ClipboardFeatureStrings {
         disabled: "履歴を有効にすると、コピーしたテキストを保存できます。",
         search: "コピーしたテキストを検索",
         copy: "コピー",
-        pasteAsPlainText: "プレーンテキストとしてペースト",
         copied: "コピー済み",
         delete: "項目を削除",
         selectMultiple: "束に追加",
@@ -1338,7 +1416,6 @@ struct ClipboardFeatureStrings {
         disabled: "启用历史记录后即可开始保存拷贝的文本。",
         search: "搜索拷贝的文本",
         copy: "拷贝",
-        pasteAsPlainText: "粘贴为纯文本",
         copied: "已拷贝",
         delete: "删除项目",
         selectMultiple: "加入堆叠",
@@ -1413,7 +1490,6 @@ struct ClipboardFeatureStrings {
         disabled: "開啟紀錄後，即可開始儲存複製的文字。",
         search: "搜尋複製的文字",
         copy: "複製",
-        pasteAsPlainText: "貼上為純文字",
         copied: "已複製",
         delete: "刪除項目",
         selectMultiple: "加入堆疊",
@@ -1488,7 +1564,6 @@ struct ClipboardFeatureStrings {
         disabled: "開啟記錄後，即可開始儲存複製的文字。",
         search: "搜尋複製的文字",
         copy: "複製",
-        pasteAsPlainText: "貼上為純文字",
         copied: "已複製",
         delete: "刪除項目",
         selectMultiple: "加入堆疊",
@@ -1722,6 +1797,99 @@ struct WindowLayoutFeatureStrings {
         gapMedium: "Medium",
         gapLarge: "Large",
         gapExtraLarge: "Extra large"
+    )
+
+    static let nl = WindowLayoutFeatureStrings(
+        title: "Vensterindeling",
+        caption: "Verdeel vensters over schermgedeelten of verplaats en vergroot of verklein ze met een trackpad of muis.",
+        showInPanel: "Toon in paneel",
+        gestureSection: "Vensters slepen",
+        gestureEnable: "Verplaats en pas grootte aan door te slepen",
+        gestureCaption: "Houd de getoonde speciale toetsen ingedrukt en sleep met een trackpad of muis ergens in een venster.",
+        gestureModifiers: "Toetsen om te verplaatsen",
+        gestureMove: "Sleep om te verplaatsen",
+        gestureResize: "Houd ook Shift ingedrukt en sleep om de grootte aan te passen",
+        gestureResizeHint: "Het beginpunt bepaalt de dichtstbijzijnde rand of hoek. Met een muis kun je ook met de rechtermuisknop slepen om de grootte aan te passen.",
+        gestureRaiseWindow: "Breng het gesleepte venster naar voren",
+        shortcuts: "Sneltoetsen",
+        shortcutsCaption: "Gebruik algemene sneltoetsen om het actieve venster te ordenen zonder het paneel te openen.",
+        permissionCaption: "Gebruikt Toegankelijkheid alleen om vensters te verplaatsen en de grootte aan te passen.",
+        noWindow: "Geen actief venster gevonden.",
+        missingPermission: "Verleen toegang tot Toegankelijkheid om vensters te verplaatsen.",
+        failed: "Dit venster kon niet worden verplaatst.",
+        done: "Venster geordend.",
+        restored: "Venster hersteld.",
+        noRestore: "Geen vorige indeling om te herstellen.",
+        target: "Actief venster",
+        halves: "Helften",
+        thirds: "Derden",
+        quarterRows: "Kwartrijen",
+        quarterColumns: "Kwartkolommen",
+        sixths: "Zesden",
+        corners: "Hoeken",
+        other: "Acties",
+        leftHalf: "Links",
+        rightHalf: "Rechts",
+        topHalf: "Boven",
+        bottomHalf: "Onder",
+        centerHalf: "Middelste helft",
+        leftThird: "Linker 1/3",
+        centerThird: "Middelste 1/3",
+        rightThird: "Rechter 1/3",
+        leftTwoThirds: "Linker 2/3",
+        rightTwoThirds: "Rechter 2/3",
+        centerTwoThirds: "Middelste 2/3",
+        topThird: "Bovenste 1/3",
+        middleThird: "Middelste 1/3",
+        bottomThird: "Onderste 1/3",
+        topTwoThirds: "Bovenste 2/3",
+        bottomTwoThirds: "Onderste 2/3",
+        topQuarter: "Bovenste 1/4",
+        upperMiddleQuarter: "Bovenste middelste 1/4",
+        lowerMiddleQuarter: "Onderste middelste 1/4",
+        bottomQuarter: "Onderste 1/4",
+        leftQuarter: "Linker 1/4",
+        leftMiddleQuarter: "Linker middelste 1/4",
+        rightMiddleQuarter: "Rechter middelste 1/4",
+        rightQuarter: "Rechter 1/4",
+        topLeftSixth: "Linksboven 1/6",
+        topCenterSixth: "Middenboven 1/6",
+        topRightSixth: "Rechtsboven 1/6",
+        bottomLeftSixth: "Linksonder 1/6",
+        bottomCenterSixth: "Middenonder 1/6",
+        bottomRightSixth: "Rechtsonder 1/6",
+        topLeft: "Linksboven",
+        topRight: "Rechtsboven",
+        bottomLeft: "Linksonder",
+        bottomRight: "Rechtsonder",
+        maximize: "Maximaliseer",
+        center: "Centreer",
+        nextDisplay: "Volgend beeldscherm",
+        restore: "Herstel",
+        fullScreen: "Schermvullend",
+        previousDisplay: "Vorig beeldscherm",
+        edgeSnapEnable: "Lijn vensters uit langs schermranden",
+        edgeSnapCaption: "Schakel dit in en sleep een venstertitelbalk naar een gemarkeerd gebied hieronder. Een venster dat je met speciale toetsen verplaatst, wordt ook uitgelijnd. Klik op een gebied om de vensterpositie te kiezen.",
+        edgeSnapSystemConflict: "macOS gebruikt dezelfde schermranden. Schakel in ‘Bureaublad en Dock’ bij ‘Vensters’ de opties voor het plaatsen van vensters door slepen uit, zodat Vorssaint dit kan overnemen.",
+        edgeSnapOpenSystemSettings: "Open ‘Bureaublad en Dock’",
+        edgeSnapWaitingForSystem: "Ingeschakeld in Vorssaint. Werkt zodra het plaatsen van vensters door slepen in macOS is uitgeschakeld.",
+        edgeSnapUseCorner: "Gebruik deze hoek",
+        edgeSnapUseEdge: "Gebruik deze rand",
+        edgeSnapAreasOnEdge: "Gebieden op deze rand",
+        marginMaximize: "Maximaliseer met marge",
+        marginPerEdge: "Marge per rand",
+        gapsSection: "Tussenruimte",
+        gapsCaption: "Ruimte tussen uitgelijnde vensters en tussen vensters en de schermrand.",
+        windowGap: "Venstertussenruimte",
+        screenGap: "Schermtussenruimte",
+        sideRepeatCycle: "Herhaal links of rechts om formaten te doorlopen",
+        sideRepeatCycleCaption: "Eerst de helft, dan twee derde en dan een derde op hetzelfde beeldscherm. Als dit uitstaat en er meerdere beeldschermen zijn, verplaatst herhalen het venster naar het volgende beeldscherm aan die kant.",
+        gapNone: "Geen",
+        gapTiny: "Zeer klein",
+        gapSmall: "Klein",
+        gapMedium: "Normaal",
+        gapLarge: "Groot",
+        gapExtraLarge: "Extra groot"
     )
 
     static let ptBR = WindowLayoutFeatureStrings(
@@ -2910,6 +3078,41 @@ struct MonitorAlertFeatureStrings {
         batteryTemperatureBodyFormat: "Battery reached %@."
     )
 
+    static let nl = MonitorAlertFeatureStrings(
+        section: "Waarschuwingen",
+        caption: "Waarschuwingen verschijnen zodra de gekozen limieten worden bereikt. Waarschuwingen voor CPU-gebruik en -temperatuur negeren pieken korter dan ongeveer 12 seconden. Waarschuwingen voor hetzelfde schijfvolume worden na 6 uur herhaald, met één eerdere waarschuwing als de vrije ruimte onder de helft van de gekozen limiet komt. Voor elke andere waarschuwing geldt de herhaalinstelling afzonderlijk.",
+        notificationsDenied: "Meldingen voor Vorssaint zijn uitgeschakeld in Systeeminstellingen. Waarschuwingen kunnen daarom niet verschijnen.",
+        cpu: "Hoog CPU-gebruik",
+        cpuTemperature: "Hoge CPU-temperatuur",
+        memory: "Kritieke geheugendruk",
+        disk: "Weinig schijfruimte",
+        battery: "Batterij bijna leeg",
+        cpuThreshold: "CPU boven",
+        cpuTemperatureThreshold: "Temperatuur boven",
+        diskThreshold: "Vrije ruimte onder",
+        batteryThreshold: "Batterij onder",
+        cooldown: "Herhaal dezelfde waarschuwing na",
+        cooldown2: "2 minuten",
+        cooldown5: "5 minuten",
+        cooldown15: "15 minuten",
+        cooldown30: "30 minuten",
+        cooldown60: "1 uur",
+        cpuTitle: "Hoog CPU-gebruik",
+        cpuBodyFormat: "Het CPU-gebruik bleef enkele seconden boven %d%%.",
+        cpuTemperatureTitle: "Hete CPU",
+        cpuTemperatureBodyFormat: "De CPU bereikte %@.",
+        memoryTitle: "Kritiek geheugen",
+        memoryBody: "De geheugendruk heeft het kritieke niveau bereikt.",
+        diskTitle: "Weinig schijfruimte",
+        diskBodyFormat: "%@ heeft minder dan %@%% vrije ruimte.",
+        batteryTitle: "Batterij bijna leeg",
+        batteryBodyFormat: "De batterij is op %d%%.",
+        batteryTemperature: "Hoge batterijtemperatuur",
+        batteryTemperatureThreshold: "Temperatuur boven",
+        batteryTemperatureTitle: "Hete batterij",
+        batteryTemperatureBodyFormat: "De batterij bereikte %@."
+    )
+
     static let ptBR = MonitorAlertFeatureStrings(
         section: "Alertas",
         caption: "Os alertas disparam quando os limites escolhidos são atingidos. O uso da CPU e os alertas de temperatura ignoram picos com menos de 12 segundos. O alerta de espaço para o mesmo volume se repete após 6 horas, com um aviso antecipado se o espaço livre cair abaixo da metade do limite escolhido. A opção de repetição vale separadamente para cada outro alerta.",
@@ -3368,7 +3571,6 @@ extension ClipboardFeatureStrings {
         disabled: "Увімкніть історію, щоб почати зберігати скопійований текст.",
         search: "Шукати скопійований текст",
         copy: "Скопіювати",
-        pasteAsPlainText: "Вставити як звичайний текст",
         copied: "Скопійовано",
         delete: "Видалити елемент",
         selectMultiple: "Додати до стопки",

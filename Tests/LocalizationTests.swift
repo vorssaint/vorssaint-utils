@@ -5,7 +5,7 @@ import Foundation
 
 enum LocalizationTests {
     static let languages: [(AppLanguage, Strings)] = [
-        (.enUS, .enUS), (.ptBR, .ptBR), (.tr, .tr), (.ru, .ru), (.es, .es),
+        (.enUS, .enUS), (.nl, .nl), (.ptBR, .ptBR), (.tr, .tr), (.ru, .ru), (.es, .es),
         (.sk, .sk), (.de, .de), (.fr, .fr), (.it, .it), (.ja, .ja), (.ko, .ko), (.uk, .uk),
         (.zhHans, .zhHans), (.zhTW, .zhTW), (.zhHK, .zhHK),
     ]
@@ -26,12 +26,27 @@ enum LocalizationTests {
         suite.expect(empty.isEmpty, "\(name): missing text in \(empty.joined(separator: ", "))")
         let dashes = values.filter { $0.value.contains("\u{2014}") }.keys.sorted()
         suite.expect(dashes.isEmpty, "\(name): em-dash in \(dashes.joined(separator: ", "))")
+        if name.hasSuffix("/nl") {
+            suite.expect(values != base, "\(name): Dutch has its own translated catalog")
+            for (field, text) in values {
+                suite.expect(!text.contains("\"") && !text.contains("'")
+                             && !text.contains("«") && !text.contains("»") && !text.contains("„"),
+                             "\(name).\(field): Dutch uses curved quotation marks and apostrophes")
+                // -tz(...) is literal snippet syntax, not an ellipsis.
+                suite.expect(!text.replacingOccurrences(of: "-tz(...)", with: "").contains("..."),
+                             "\(name).\(field): Dutch uses the ellipsis character")
+            }
+        }
         for (field, original) in base {
             let expected = TestFormat.parse(original)
             guard field.lowercased().contains("format") || expected?.arguments.isEmpty == false else { continue }
             let actual = values[field].flatMap(TestFormat.parse)
             suite.expect(expected != nil && actual?.arguments == expected?.arguments,
                          "\(name).\(field): format arguments retain their positions and types")
+            if name.hasSuffix("/nl") {
+                suite.expect(expected != nil && actual?.tokens == expected?.tokens,
+                             "\(name).\(field): Dutch preserves exact format tokens in source order")
+            }
         }
     }
 
@@ -54,8 +69,94 @@ enum LocalizationTests {
                      "the first day of the week follows the region")
     }
 
+    static func dutchOutputChecks(_ suite: TestSuite) {
+        let strings = Strings.localized(.nl)
+        let uptime = "\(strings.systemUptime) \(MetricFormat.uptime(93_600))"
+        suite.expect(uptime == "Bedrijfstijd 1d 2h" && strings.systemUptime == strings.monitorItemUptime,
+                     "Dutch uptime labels an elapsed duration, got \(uptime)")
+        suite.expect(strings.musicBlockTitle.contains("mediatoetsen") && strings.musicBlockTitle.contains("Muziek")
+                     && strings.musicBlockCaption.contains("Toegankelijkheid")
+                     && strings.musicBlockCaption.contains("draadloze")
+                     && strings.musicBlockCaption.contains("knop") && strings.musicBlockCaption.contains("opzet"),
+                     "Dutch Music blocking describes the key, permission and wireless headphone exceptions")
+        let image = MediaImageConverterStrings.localized(.nl)
+        suite.expect(image.saveInSubfolder.contains("Converted"),
+                     "Dutch names the actual Converted folder, got \(image.saveInSubfolder)")
+        let saved = String(format: image.savedBytesFormat, "2 MB")
+        suite.expect(saved == "2 MB bespaard" && String(format: image.grewBytesFormat, "2 MB") == "2 MB groter",
+                     "Dutch distinguishes space saved from an increase, got \(saved)")
+        let devices = FeatureStrings.connectedDevices(.nl)
+        suite.expect([0, 1, 2, 21].map(devices.formattedCount) == [
+            "0 apparaten verbonden", "1 apparaat verbonden", "2 apparaten verbonden", "21 apparaten verbonden"
+        ], "Dutch uses a singular device name only for one")
+        let downloads = FeatureStrings.whatsAppDownloads(.nl)
+        let organizer = WhatsAppOrganizerStrings.localized(.nl)
+        suite.expect(String(format: downloads.daysFormat, 1) == "Dagen: 1"
+                     && String(format: organizer.minutesFormat, 1) == "1 min",
+                     "Dutch retention and delay pickers accept a single day or minute")
+        suite.expect(String(format: downloads.resultsFormat, 1, "3 MB") == "Bevestigde bestanden: 1 · 3 MB",
+                     "Dutch download counts keep the size alongside a single file")
+        let agents = FeatureStrings.notchAgents(.nl)
+        suite.expect(agents.tokens("1") == "Tokens: 1" && agents.tokens("21") == "Tokens: 21",
+                     "Dutch token counts work for single and multiple tokens")
+        suite.expect(String(format: strings.homebrewPopularityFormat, "1", "30") == "Installaties: 1 in 30 dagen",
+                     "Dutch Homebrew popularity can show a single install in the reporting period")
+        let finder = FeatureStrings.finderNewFile(.nl)
+        suite.expect(finder.title == "Nieuw bestand" && finder.text == "Tekstdocument"
+                     && FinderNewFileStrings.localized("nl").title == finder.title
+                     && FinderNewFileStrings.localized("unknown").title == FeatureStrings.finderNewFile(.enUS).title,
+                     "Finder accepts the host language and falls back to English for an unknown code")
+    }
+
+    static func systemLanguageChecks(_ suite: TestSuite) {
+        let examples: [(String, AppLanguage)] = [
+            ("nl", .nl), ("nl-NL", .nl), ("nl-BE", .nl), ("NL_be", .nl),
+            ("nla", .enUS), ("nla-NL", .enUS), ("en-NL", .enUS), ("", .enUS),
+            ("pt-BR", .ptBR), ("PT_pt", .ptBR), ("de-AT", .de), ("sk", .sk),
+            ("zh", .zhHans), ("zh-Hans-CN", .zhHans), ("zh-HK", .zhHK),
+            ("zh-Hant-HK", .zhHK), ("zh_Hant_HK", .zhHK), ("zh-TW", .zhTW), ("zh-Hant", .zhTW)
+        ]
+        for (tag, expected) in examples {
+            let actual = AppLanguage.systemLanguage(for: tag)
+            suite.expect(actual == expected, "\(tag) resolved to \(actual.rawValue), expected \(expected.rawValue)")
+        }
+        for language in AppLanguage.allCases {
+            suite.expect(AppLanguage.systemLanguage(for: language.rawValue) == language,
+                         "the system tag for \(language.rawValue) still selects that language")
+        }
+    }
+
+    static func dutchChecks(_ suite: TestSuite) {
+        dutchOutputChecks(suite)
+        suite.expect(AppLanguage.nl.rawValue == "nl" && AppLanguage.nl.displayName == "Nederlands",
+                     "Dutch is selectable by its native name and language tag")
+        suite.expect(AppLanguage.nl.countAgreement == .oneAndMany,
+                     "Dutch uses singular only for one")
+        var dutchMonthStyle = Date.FormatStyle.dateTime.month(.wide)
+            .locale(AppLanguage.nl.formattingLocale(system: Locale(identifier: "en_US")))
+        dutchMonthStyle.timeZone = TimeZone(identifier: "UTC")!
+        let dutchMonth = Date(timeIntervalSince1970: 0).formatted(dutchMonthStyle)
+        suite.expect(dutchMonth == "januari", "Dutch date names stay Dutch with a different system region")
+        let recorder = FeatureStrings.recorder(.nl)
+        let fast = RecorderSupport.sanitizedQuality("fast")
+        suite.expect(fast == .fast && recorder.qualityChoice(fast) == "Snel (sneller bewaren, \(RecorderSupport.fastFrameRate) fps)",
+                     "Dutch Fast shows the configured frame rate in the preset menu")
+        suite.expect(recorder.qualityChoice(.small) == "Klein bestand (halve afmetingen)"
+                     && recorder.qualityChoice(RecorderSupport.sanitizedQuality(nil)) == "Evenwichtig (goed beeld, snel bewaren)"
+                     && recorder.qualityChoice(.high) == "Hoog (beste beeld, bewaren duurt het langst)",
+                     "Dutch quality choices pair each preset with its own tradeoff and default to Balanced")
+        let strings = Strings.localized(.nl)
+        suite.expect(CommandBarSystemSettingsSupport.resourceFolder(for: .nl) == "nl"
+                     && SettingsSearchSupport.matches(query: "MEDIATOETSEN", title: strings.musicBlockTitle)
+                     && SettingsSearchSupport.matches(query: "meetwaarde", title: strings.monitorMenuBarReadingClicks)
+                     && !SettingsSearchSupport.matches(query: "meetwaarde", title: strings.musicBlockTitle),
+                     "Dutch search uses localized settings terms and distinguishes music from menu bar metrics")
+    }
+
     static func run(_ suite: TestSuite) {
         formattingChecks(suite)
+        systemLanguageChecks(suite)
+        dutchChecks(suite)
         suite.expect(Set(languages.map { $0.0 }) == Set(AppLanguage.allCases)
                      && languages.count == AppLanguage.allCases.count,
                      "the base strings cover each app language exactly once")
@@ -107,6 +208,7 @@ enum LocalizationTests {
 struct TestFormat {
     let arguments: [Int: String]
     let conversions: [String]
+    let tokens: [String]
     private static let token = try! NSRegularExpression(
         pattern: #"%(?:([1-9][0-9]*)\$)?[-+ #0']*[0-9]*(?:\.[0-9]+)?(hh|ll|[hljztLq])?([@diuoxXfFeEgGaAcCsSp])"#)
 
@@ -116,10 +218,12 @@ struct TestFormat {
         var nextArgument = 1
         var arguments: [Int: String] = [:]
         var conversions: [String] = []
+        var tokens: [String] = []
         var usesPositions: Bool?
         while cursor < string.length {
             guard string.character(at: cursor) == 37 else { cursor += 1; continue }
             if cursor + 1 < string.length, string.character(at: cursor + 1) == 37 {
+                tokens.append("%%")
                 cursor += 2
                 continue
             }
@@ -138,9 +242,10 @@ struct TestFormat {
             if let previous = arguments[index], previous != conversion { return nil }
             arguments[index] = conversion
             conversions.append(conversion)
+            tokens.append(string.substring(with: match.range))
             nextArgument += 1
             cursor = NSMaxRange(match.range)
         }
-        return TestFormat(arguments: arguments, conversions: conversions)
+        return TestFormat(arguments: arguments, conversions: conversions, tokens: tokens)
     }
 }
