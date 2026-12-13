@@ -425,11 +425,32 @@ def main():
               "ScreenshotSupport.copiedFilesDirectory()", "ScreenshotClipboardTests.copyDirectory")
               for prefix in [
               "    func copyToClipboard()", "    static func copyImage(", "    static func copyFile(",
-              "    struct PreparedCopy:", "    static func prepareCopy(", "    static func publishCopy(",
               "    struct ClipboardPayload:",
               "    static func clipboardPayload(from export: ScreenshotRenderer.Export) ->",
               "    static func clipboardPayload(from export: ScreenshotRenderer.Export,",
               "    static func copyClipboardPayload("])
+          + "}\n}\n")
+    write("RecentCaptureCopy.swift", "import AppKit\nimport CryptoKit\nimport ImageIO\nextension ScreenshotClipboardTests {\n"
+          + "enum ScreenshotSelectionController {\n"
+          + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotSelectionController.swift",
+                        "    struct Capture {")
+          + "}\nenum CaptureRenderer {\n"
+          + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotService.swift",
+                        "    static func flatten(")
+          + "}\nfinal class History: HistoryState {\n"
+          + "private var pendingCopy: CopyRequest?\nvar isCopying: Bool { pendingCopy != nil }\n"
+          + "var staged: URL? { pendingCopy?.output?.file }\n"
+          + "".join(declaration(recent_captures, prefix).replace(
+              "ScreenshotSupport.copiedFilesDirectory()", "ScreenshotClipboardTests.copyDirectory")
+              for prefix in [
+                  "    func prepareForCopy()", "    private final class CopyRequest {",
+                  "    private final class CopyOutput {", "    func copy(", "    private func publishCopy(",
+                  "    private func finishCopy(", "    private func loadScreenshot(",
+                  "    private static func isSafeName(", "    func recordScreenshot(",
+                  "    private static func thumbnail(", "    private func prepend(",
+                  "    private func publish()", "    private func cappedIDs(", "    func clear()",
+                  "    func remove(", "    func reload()", "    private func pruneMissingEntries()",
+                  "    private func entryExists("])
           + "}\n}\n")
     write("ScreenshotCanvasModel.swift",
           "import AppKit\nextension ScreenshotCanvasModelTests {\nfinal class Host: Fixture {\n"

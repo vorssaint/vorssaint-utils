@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
-import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct PanelRecentCapturesView: View {
     var onClose: () -> Void
@@ -23,6 +21,7 @@ struct RecentCapturesView: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var history = RecentCaptureService.shared
     @Environment(\.notchPresentation) private var inNotch
+    @Environment(\.notchSettingsPreview) private var settingsPreview
     @State private var confirmingClear = false
 
     var onClose: (() -> Void)?
@@ -50,6 +49,9 @@ struct RecentCapturesView: View {
             content
         }
         .onAppear { history.reload() }
+        .onChange(of: visibleEntries.contains { $0.kind == .screenshot }, initial: true) { _, hasImages in
+            if hasImages && !settingsPreview { history.prepareForCopy() }
+        }
         .confirmationDialog(text.clear,
                             isPresented: $confirmingClear,
                             titleVisibility: .visible) {
@@ -134,11 +136,7 @@ struct RecentCapturesView: View {
 
     private func row(_ entry: RecentCaptureEntry) -> some View {
         HStack(spacing: 10) {
-            RecentCaptureThumbnailButton(title: openTitle(entry), symbolName: openSymbol(entry)) {
-                history.open(entry)
-            } content: {
-                preview(entry)
-            }
+            preview(entry)
             VStack(alignment: .leading, spacing: 5) {
                 Text(entry.kind == .screenshot ? text.screenshot : text.recording)
                     .font(.system(size: 11.5, weight: .semibold))
@@ -153,17 +151,35 @@ struct RecentCapturesView: View {
                     .font(.system(size: 9.5))
                     .foregroundStyle(.tertiary)
                 HStack(spacing: 6) {
-                    openButton(entry)
+                    let title = entry.kind == .screenshot ? text.restore : text.open
                     Button {
-                        history.copy(entry)
+                        history.open(entry)
                     } label: {
-                        Image(systemName: "doc.on.doc")
-                            .font(.system(size: 10, weight: .semibold))
+                        if notchSize != nil && entry.kind == .screenshot {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 10, weight: .semibold))
+                        } else {
+                            Text(title)
+                        }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.borderedProminent)
                     .controlSize(.mini)
-                    .help(text.copy)
-                    .accessibilityLabel(text.copy)
+                    .help(title)
+                    .accessibilityLabel(title)
+                    if entry.kind == .screenshot {
+                        let copy = FeatureStrings.screenshot(l10n.language).copyButton
+                        Button {
+                            history.copy(entry)
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .help(copy)
+                        .accessibilityLabel(copy)
+                        .disabled(history.copyChangeCount == nil)
+                    }
                     Button {
                         history.remove(entry)
                     } label: {
@@ -179,39 +195,6 @@ struct RecentCapturesView: View {
             Spacer(minLength: 0)
         }
         .panelCard()
-    }
-
-    /// An island card is too narrow for the label next to the copy and remove
-    /// buttons, so there it becomes an icon with the label as its tooltip.
-    @ViewBuilder
-    private func openButton(_ entry: RecentCaptureEntry) -> some View {
-        let title = openTitle(entry)
-        if notchSize == nil {
-            Button(title) { history.open(entry) }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.mini)
-        } else {
-            Button {
-                history.open(entry)
-            } label: {
-                // Restoring reopens the capture in its full preview, so the
-                // icon says "expand" rather than undo or back.
-                Image(systemName: openSymbol(entry))
-                    .font(.system(size: 10, weight: .semibold))
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.mini)
-            .help(title)
-            .accessibilityLabel(title)
-        }
-    }
-
-    private func openTitle(_ entry: RecentCaptureEntry) -> String {
-        entry.kind == .screenshot ? text.restore : text.open
-    }
-
-    private func openSymbol(_ entry: RecentCaptureEntry) -> String {
-        entry.kind == .screenshot ? "arrow.up.left.and.arrow.down.right" : "arrow.up.forward.app"
     }
 
     @ViewBuilder
@@ -236,128 +219,6 @@ struct RecentCapturesView: View {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
         )
-    }
-}
-
-/// Clicking a thumbnail does what its Restore or Open button does: the
-/// image is the most natural thing to click to get a capture back. A light
-/// veil and the button's glyph show it is clickable while the pointer is over it.
-///
-/// The click is read by an AppKit view rather than a SwiftUI Button so the
-/// same surface can also start a file drag: a second view layered over the
-/// thumbnail to drag it out would take every mouse down and leave the click
-/// dead. To drag captures out, pass `dragWriter` here instead of adding one.
-private struct RecentCaptureThumbnailButton<Content: View>: View {
-    let title: String
-    let symbolName: String
-    var dragImage: NSImage? = nil
-    var dragWriter: (() -> NSPasteboardWriting?)? = nil
-    let action: () -> Void
-    @ViewBuilder let content: () -> Content
-    @State private var hovering = false
-
-    var body: some View {
-        content()
-            .overlay {
-                if hovering {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color.black.opacity(0.35))
-                        Image(systemName: symbolName)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(.white)
-                    }
-                    .allowsHitTesting(false)
-                }
-            }
-            .overlay {
-                RecentCaptureThumbnailSurface(title: title,
-                                              dragImage: dragImage,
-                                              dragWriter: dragWriter,
-                                              onClick: action,
-                                              onHover: { hovering = $0 })
-            }
-            .animation(.easeOut(duration: 0.12), value: hovering)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(title)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { action() }
-    }
-}
-
-/// One mouse surface for the thumbnail: a press released without moving is
-/// a click, a press moved past a few points starts a drag when a writer is
-/// given. Hover and the tooltip live here too, since this view sits on top.
-private struct RecentCaptureThumbnailSurface: NSViewRepresentable {
-    let title: String
-    let dragImage: NSImage?
-    let dragWriter: (() -> NSPasteboardWriting?)?
-    let onClick: () -> Void
-    let onHover: (Bool) -> Void
-
-    func makeNSView(context: Context) -> SurfaceView { SurfaceView() }
-
-    func updateNSView(_ view: SurfaceView, context: Context) {
-        view.toolTip = title
-        view.dragImage = dragImage
-        view.dragWriter = dragWriter
-        view.onClick = onClick
-        view.onHover = onHover
-    }
-
-    static func dismantleNSView(_ view: SurfaceView, coordinator: ()) {
-        view.onHover?(false)
-    }
-
-    final class SurfaceView: NSView, NSDraggingSource {
-        static let dragThreshold: CGFloat = 4
-
-        var dragImage: NSImage?
-        var dragWriter: (() -> NSPasteboardWriting?)?
-        var onClick: (() -> Void)?
-        var onHover: ((Bool) -> Void)?
-        private var pressLocation: NSPoint?
-
-        override var mouseDownCanMoveWindow: Bool { false }
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-        override func updateTrackingAreas() {
-            super.updateTrackingAreas()
-            trackingAreas.forEach(removeTrackingArea)
-            addTrackingArea(NSTrackingArea(rect: .zero,
-                                           options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-                                           owner: self))
-        }
-
-        override func mouseEntered(with event: NSEvent) { onHover?(true) }
-        override func mouseExited(with event: NSEvent) { onHover?(false) }
-
-        override func mouseDown(with event: NSEvent) { pressLocation = event.locationInWindow }
-
-        override func mouseUp(with event: NSEvent) {
-            defer { pressLocation = nil }
-            guard pressLocation != nil,
-                  bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
-            onClick?()
-        }
-
-        override func mouseDragged(with event: NSEvent) {
-            guard let start = pressLocation else { return }
-            let point = event.locationInWindow
-            guard hypot(point.x - start.x, point.y - start.y) >= Self.dragThreshold else { return }
-            // Past the threshold the press is no longer a click, drag or not.
-            pressLocation = nil
-            guard let writer = dragWriter?() else { return }
-            let item = NSDraggingItem(pasteboardWriter: writer)
-            let image = dragImage ?? NSWorkspace.shared.icon(for: .png)
-            item.setDraggingFrame(bounds, contents: image)
-            beginDraggingSession(with: [item], event: event, source: self)
-        }
-
-        func draggingSession(_ session: NSDraggingSession,
-                             sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-            .copy
-        }
     }
 }
 
