@@ -229,6 +229,11 @@ struct NotchLevelSlider: NSViewRepresentable {
                                                         .rightMouseDragged, .rightMouseUp,
                                                         .otherMouseDragged, .otherMouseUp]
 
+    /// Whether the monitors are installed, for the bars' contracts.
+    static var isWatching: Bool { !monitors.isEmpty }
+
+    static func watches(_ control: NotchLevelControl) -> Bool { controls.contains(control) }
+
     static func add(_ control: NotchLevelControl) {
         controls.add(control)
         guard monitors.isEmpty else { return }
@@ -243,7 +248,7 @@ struct NotchLevelSlider: NSViewRepresentable {
 
     static func remove(_ control: NotchLevelControl) {
         controls.remove(control)
-        guard controls.allObjects.isEmpty else { return }
+        guard controls.allObjects.isEmpty, !monitors.isEmpty else { return }
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
     }
@@ -257,8 +262,16 @@ struct NotchLevelSlider: NSViewRepresentable {
 }
 
 private final class NotchLevelControl: NSSlider, SliderScrollTarget {
-    var scrollable = true
+    var scrollable = true { didSet { if scrollable != oldValue { syncHoverWatch() } } }
     var acceptsSliderScroll: Bool { scrollable && isEnabled }
+    override var isEnabled: Bool {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            // A bar disabled mid-drag lets go of a pointer it holds.
+            if !isEnabled { (cell as? NotchLevelCell)?.releasePointer() }
+            syncHoverWatch()
+        }
+    }
     var trackingChanged: ((Bool) -> Void)?
     private(set) var trackingMouse = false
     var snapped: (() -> Void)?
@@ -405,12 +418,34 @@ private final class NotchLevelControl: NSSlider, SliderScrollTarget {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil {
-            NotchLevelHoverWatch.remove(self)
+            // A bar taken away mid-drag gets no end to its tracking, so it
+            // lets go of a pointer it holds here.
+            (cell as? NotchLevelCell)?.releasePointer()
             cancelScroll()
             hovering = false
             stopHoverFade()
-        } else {
+        }
+        syncHoverWatch()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        syncHoverWatch()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        syncHoverWatch()
+    }
+
+    /// Only a bar on screen that can show its hover, one taking scrolls,
+    /// joins the drags and releases that settle it. One that stops being
+    /// such a bar leaves, and the last to leave takes the monitors with it.
+    private func syncHoverWatch() {
+        if window != nil, !isHiddenOrHasHiddenAncestor, acceptsSliderScroll {
             NotchLevelHoverWatch.add(self)
+        } else {
+            NotchLevelHoverWatch.remove(self)
         }
     }
 
@@ -429,6 +464,8 @@ private final class NotchLevelControl: NSSlider, SliderScrollTarget {
         trackingMouse = true
         trackingChanged?(true)
         defer {
+            // However the tracking loop ended, the press is over.
+            (cell as? NotchLevelCell)?.releasePointer()
             trackingMouse = false
             trackingChanged?(false)
         }
@@ -530,6 +567,8 @@ private final class NotchLevelCell: NSSliderCell {
         let started = super.startTracking(at: startPoint, in: controlView)
         if started {
             isTracking = true
+            // A drag cut off without its end still holds the pointer.
+            releasePointer()
             pause.begin(at: place(of: startPoint, in: controlView))
             if (controlView as? NotchLevelControl)?.trackingMouse != true {
                 trackingChanged?(true)
@@ -549,12 +588,19 @@ private final class NotchLevelCell: NSSliderCell {
                                in controlView: NSView, mouseIsUp flag: Bool) {
         super.stopTracking(last: lastPoint, current: stopPoint, in: controlView, mouseIsUp: flag)
         isTracking = false
-        // Never leave the pointer stuck on the marker after a drag.
-        if pause.holding { NotchPointer.current.release(nil) }
-        pause = NotchSliderPause()
+        releasePointer()
         if (controlView as? NotchLevelControl)?.trackingMouse != true {
             trackingChanged?(false)
         }
+    }
+
+    /// Lets go of a pointer this bar holds on its marker, once, and forgets
+    /// the pause. Every way a drag can end comes through here, so the pointer
+    /// is never left stuck: its end, a new drag, the bar leaving its window
+    /// and the bar being disabled.
+    func releasePointer() {
+        if pause.holding { NotchPointer.current.release(nil) }
+        pause = NotchSliderPause()
     }
 
     /// Where a point lies along the bar, in points rising with the level.
