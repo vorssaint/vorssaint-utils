@@ -245,6 +245,8 @@ enum NotchCompactTests {
         calendarRows(suite)
         rail(suite)
         scratchpad(suite)
+        scratchpadUndo(suite)
+        previewUndo(suite)
         scratchpadPosition(suite)
         readingLayout(suite)
         readingLevels(suite)
@@ -501,6 +503,163 @@ enum NotchCompactTests {
     /// taking the keyboard from another application.
     private final class PadWindow: NSWindow {
         override var isKeyWindow: Bool { true }
+    }
+
+    private static func scratchpadUndo(_ suite: TestSuite) {
+        let pad = ScratchpadService.shared
+        let window = PadWindow(contentRect: NSRect(x: -10000, y: -10000, width: 424, height: 180),
+                               styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: NotchScratchpadView(service: NotchService()))
+        window.contentView = host
+        defer {
+            window.contentView = nil
+            pad.selectedPadID = nil
+            pad.pads = []
+            pad.text = ""
+        }
+        var unrelated = false
+        window.undoManager?.registerUndo(withTarget: host) { _ in unrelated = true }
+        for target in ["", "note!"] {
+            pad.pads = [ScratchpadPad(id: UUID(), name: "A", text: "note", modifiedAt: Date()),
+                        ScratchpadPad(id: UUID(), name: "B", text: target, modifiedAt: nil)]
+            pad.selectedPadID = pad.pads[0].id
+            pad.text = pad.pads[0].text
+            settle(host)
+            guard let editor = descendants(host).compactMap({ $0 as? NSTextView }).first(where: { $0.isEditable })
+            else { return suite.expect(false, "the scratchpad has a text editor") }
+            window.makeFirstResponder(editor)
+            if target.isEmpty {
+                pad.clear(through: editor)
+            } else {
+                editor.insertText("!", replacementRange: editor.selectedRange())
+            }
+            settle(host)
+            suite.expect(pad.text == target && editor.undoManager?.canUndo == true,
+                         "editing A to match B is undoable while A is selected")
+            pad.pads[0].text = pad.text
+            pad.selectedPadID = pad.pads[1].id
+            pad.text = pad.pads[1].text
+            settle(host)
+            _ = window.tryToPerform(Selector(("undo:")), with: nil)
+            suite.expect(editor.string == target && editor.undoManager?.canRedo != true && !unrelated,
+                         "undo in B cannot restore the previous contents of A")
+
+            // Return to A and type before the next SwiftUI update.
+            pad.selectedPadID = pad.pads[0].id
+            pad.text = pad.pads[0].text
+            editor.insertText("?", replacementRange: NSRange(location: editor.string.utf16.count, length: 0))
+            settle(host)
+            suite.expect(editor.string == target + "?" && editor.undoManager?.canUndo == true,
+                         "the first edit after a tab change keeps its own undo")
+            _ = window.tryToPerform(Selector(("undo:")), with: nil)
+            suite.expect(editor.string == target && editor.undoManager?.canUndo == false,
+                         "one undo stops at the tab change")
+            _ = window.tryToPerform(Selector(("redo:")), with: nil)
+            suite.expect(editor.string == target + "?", "redo restores only the new edit")
+        }
+        window.undoManager?.undo()
+        suite.expect(unrelated, "switching notes preserves other edits in the window")
+
+        guard let editor = window.firstResponder as? NSTextView, let scroll = editor.enclosingScrollView else {
+            return suite.expect(false, "the editor keeps focus")
+        }
+        // Reload and retention can replace the text without changing the ID.
+        pad.text = ""
+        _ = window.tryToPerform(Selector(("undo:")), with: nil)
+        settle(host)
+        suite.expect(editor.string.isEmpty && pad.text.isEmpty && editor.undoManager?.canRedo != true,
+                     "a late undo cannot overwrite a same-note reset before layout")
+        let long = String(repeating: "A long note 🍏\n", count: 150)
+        pad.pads[0].text = long
+        pad.text = long
+        settle(host)
+        let selection = (long as NSString).range(of: "🍏")
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            context.allowsImplicitAnimation = false
+            editor.setSelectedRange(selection)
+            if let layout = editor.textLayoutManager { layout.ensureLayout(for: layout.documentRange) }
+            host.layoutSubtreeIfNeeded()
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: 960))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            host.layoutSubtreeIfNeeded()
+        }
+        let viewport = editor.visibleRect
+        let top = editor.characterIndexForInsertion(at: NSPoint(x: 0, y: viewport.minY + 1))
+        suite.expect(viewport.minY > 600 && top > NSMaxRange(selection) && editor.selectedRange() == selection,
+                     "the selection is above the visible text before switching")
+        pad.selectedPadID = pad.pads[1].id
+        pad.text = pad.pads[1].text
+        suite.expect(editor.string == pad.text, "the new note is ready for input before layout")
+        pad.selectedPadID = pad.pads[0].id
+        pad.text = long
+        settle(host)
+        let restored = editor.visibleRect
+        suite.expect(editor.selectedRange() == selection && restored.size == viewport.size
+                     && abs(restored.minY - viewport.minY) < 1
+                     && editor.characterIndexForInsertion(at: NSPoint(x: 0, y: restored.minY + 1)) == top,
+                     "a round trip before layout preserves the selection and scroll position")
+    }
+
+    private static func previewUndo(_ suite: TestSuite) {
+        let pad = ScratchpadService.shared
+        let source = "- [ ] one", checked = "- [x] one"
+        pad.pads = [ScratchpadPad(id: UUID(), name: "A", text: source, modifiedAt: nil),
+                    ScratchpadPad(id: UUID(), name: "B", text: checked, modifiedAt: nil)]
+        pad.selectedPadID = pad.pads[0].id
+        pad.text = source
+        let window = PadWindow(contentRect: NSRect(x: -10000, y: -10000, width: 424, height: 180),
+                               styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: NotchScratchpadView(service: NotchService()))
+        window.contentView = host
+        defer {
+            window.contentView = nil
+            pad.isPreviewing = false
+            pad.selectedPadID = nil
+            pad.pads = []
+            pad.text = ""
+        }
+        settle(host)
+        guard let editor = window.firstResponder as? NSTextView else {
+            return suite.expect(false, "the editor has focus before preview")
+        }
+        let field = NSTextView(frame: NSRect(x: 0, y: 0, width: 60, height: 20))
+        field.allowsUndo = true
+        host.addSubview(field)
+        window.makeFirstResponder(field)
+        field.insertText("other", replacementRange: NSRange(location: 0, length: 0))
+        settle(host)
+        window.makeFirstResponder(editor)
+        pad.togglePreview()
+        settle(host)
+        guard let preview = descendants(host).compactMap({ $0 as? TaskPreviewTextView }).first else {
+            return suite.expect(false, "the task preview opens")
+        }
+        suite.expect(window.firstResponder === preview, "the reading accepts undo when the editor gives up focus")
+        // A preview that was opened in an inactive panel can still have
+        // the window itself as first responder when the first click arrives.
+        window.makeFirstResponder(nil)
+        preview.onToggleTask?(2)
+        settle(host)
+        suite.expect(pad.text == checked, "a task click updates its source")
+        _ = window.tryToPerform(Selector(("undo:")), with: nil)
+        settle(host)
+        suite.expect(pad.isPreviewing && editor.string == source && pad.text == source && field.string == "other",
+                     "undo in preview updates the task and leaves other fields alone")
+        _ = window.tryToPerform(Selector(("redo:")), with: nil)
+        settle(host)
+        suite.expect(editor.string == checked && pad.text == checked, "redo updates the task in preview")
+        pad.selectedPadID = pad.pads[1].id
+        pad.text = checked
+        settle(host)
+        _ = window.tryToPerform(Selector(("undo:")), with: nil)
+        suite.expect(editor.string == checked && pad.text == checked && field.string == "other",
+                     "an identical note in preview cannot undo another note or field")
+        window.makeFirstResponder(field)
+        _ = window.tryToPerform(Selector(("undo:")), with: nil)
+        suite.expect(field.string.isEmpty, "the field retains its own history")
     }
 
     private static func scratchpadPosition(_ suite: TestSuite) {

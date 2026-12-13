@@ -90,6 +90,7 @@ struct NotchScratchpadView: View {
                                         continuesLists: true,
                                         onCommandReturn: { pad.togglePreview() },
                                         isActive: !pad.isPreviewing) { view in
+                            PlainTextEditor.trackDocument(in: view, text: pad.$text) { [pad] in pad.selectedPadID }
                             view.insertionPointColor = .white
                             editor.view = view
                             editor.padID = nil
@@ -102,6 +103,7 @@ struct NotchScratchpadView: View {
                             MarkdownPreview(blocks: ScratchpadSupport.markdownPreview(pad.text),
                                             baseSize: textSize,
                                             taskStates: (done: text.taskDone, notDone: text.taskNotDone),
+                                            documentUndo: { [editor] in editor.view?.undoManager },
                                             onToggleTask: { pad.toggleTask(box: $0, through: editor.view) })
                         } else if pad.text.isEmpty {
                             Text(text.placeholder)
