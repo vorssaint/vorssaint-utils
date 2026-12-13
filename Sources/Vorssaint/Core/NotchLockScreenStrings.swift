@@ -24,6 +24,13 @@ extension FeatureStrings {
             sounds: "Lock and unlock sounds",
             soundsHint: "Play the macOS padlock sound when your Mac locks and unlocks.",
             working: "Working")
+        case .nl: return NotchLockScreenStrings(
+            title: "Toegangsscherm",
+            show: "Toon op het toegangsscherm",
+            showHint: "Muziek en Dynamic Island-activiteiten, zoals een timer, AI-agenten, downloads en je volgende afspraak, verschijnen boven het wachtwoordveld. Iedereen die je scherm kan zien, kan ze lezen.",
+            sounds: "Vergrendel- en ontgrendelgeluiden",
+            soundsHint: "Speel het macOS-hangslotgeluid af wanneer je Mac vergrendelt en ontgrendelt.",
+            working: "Bezig")
         case .ptBR: return NotchLockScreenStrings(
             title: "Tela Bloqueada",
             show: "Mostrar na Tela Bloqueada",
@@ -51,6 +58,13 @@ extension FeatureStrings {
             showHint: "Hudba a aktivity Dynamic Island, ako časovač, AI agenti, sťahovanie a vaše najbližšie stretnutie, sa zobrazia nad poľom na heslo. Prečíta si ich každý, kto vidí vašu obrazovku.",
             sounds: "Zvuky pri zamknutí a odomknutí",
             soundsHint: "Prehrá zvuk zámky z macOS, keď sa Mac zamkne a odomkne.",
+            working: "Pracuje")
+        case .cs: return NotchLockScreenStrings(
+            title: "Zamčená obrazovka",
+            show: "Zobrazit na zamčené obrazovce",
+            showHint: "Hudba a aktivity Dynamic Island, jako časovač, AI agenti, stahování a vaše nejbližší schůzka, se zobrazí nad polem pro heslo. Přečte si je každý, kdo vidí vaši obrazovku.",
+            sounds: "Zvuky při zamčení a odemčení",
+            soundsHint: "Přehraje zvuk zámku z macOS, když se Mac zamkne a odemkne.",
             working: "Pracuje")
         case .de: return NotchLockScreenStrings(
             title: "Sperrbildschirm",

@@ -13,12 +13,14 @@ extension FeatureStrings {
     static func batteryTime(_ language: AppLanguage) -> BatteryTimeFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -37,6 +39,12 @@ extension BatteryTimeFeatureStrings {
         title: "Battery time remaining",
         systemEstimate: "System estimate",
         calculating: "Calculating…"
+    )
+
+    static let nl = BatteryTimeFeatureStrings(
+        title: "Resterende batterijduur",
+        systemEstimate: "Systeemschatting",
+        calculating: "Berekenen…"
     )
 
     static let ptBR = BatteryTimeFeatureStrings(
@@ -74,6 +82,12 @@ extension BatteryTimeFeatureStrings {
         title: "Zostávajúci čas batérie",
         systemEstimate: "Odhad systému",
         calculating: "Počíta sa…"
+    )
+
+    static let cs = BatteryTimeFeatureStrings(
+        title: "Zbývající čas baterie",
+        systemEstimate: "Odhad systému",
+        calculating: "Počítá se…"
     )
 
     static let de = BatteryTimeFeatureStrings(

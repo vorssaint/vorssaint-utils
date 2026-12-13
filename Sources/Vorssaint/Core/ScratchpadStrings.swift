@@ -59,12 +59,14 @@ extension FeatureStrings {
     static func scratchpad(_ language: AppLanguage) -> ScratchpadFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -126,6 +128,55 @@ extension ScratchpadFeatureStrings {
         markLink: "Link",
         formatMarks: "Formatting",
         textSize: "Text size"
+    )
+
+    static let nl = ScratchpadFeatureStrings(
+        pageTitle: "Kladblok",
+        hubDescription: "Zwevende blokken voor tijdelijke notities",
+        panelCaption: "Snelle notities in aparte tabbladen",
+        openButton: "Open kladblok",
+        placeholder: "Typ wat je wilt. Het wordt vanzelf bewaard.",
+        copyAll: "Kopieer alles",
+        copied: "Gekopieerd",
+        exportAction: "Bewaar als bestand",
+        exportFailed: "Het bestand kon niet worden bewaard",
+        loadFailed: "Je notities konden niet worden geopend. Ze zijn ongewijzigd gebleven.",
+        saveFailed: "Je notities konden niet worden bewaard. Kopieer ze ergens anders naartoe voordat je stopt.",
+        clearAction: "Wis",
+        retentionTitle: "Wis automatisch",
+        retentionNever: "Nooit",
+        retentionDay: "Na een dag ongebruikt",
+        retentionWeek: "Na een week ongebruikt",
+        retentionMonth: "Na een maand ongebruikt",
+        retentionCaption: "Het kladblok wordt geleegd zodra de tekst zo lang niet is gewijzigd.",
+        closeOnClickOutside: "Sluit als ik erbuiten klik",
+        keepOpen: "Houd open",
+        backgroundOpacity: "Kladblokachtergrond",
+        backgroundTranslucent: "Doorschijnend",
+        backgroundOpaque: "Ondoorzichtig",
+        newPad: "Nieuw kladblok",
+        padActions: "Kladblokacties",
+        renamePad: "Wijzig kladbloknaam",
+        closePad: "Sluit kladblok",
+        saveName: "Bewaar",
+        cancel: "Annuleer",
+        deletePadMessageFormat: "‘%@’ en alle inhoud verwijderen?",
+        padLimitFormat: "Je kunt maximaal %d kladblokken bewaren",
+        previewFormatting: "Toon opmaak",
+        editText: "Wijzig tekst",
+        taskDone: "Gereed",
+        taskNotDone: "Niet gereed",
+        markBold: "Vet",
+        markItalic: "Cursief",
+        markStrikethrough: "Doorhalen",
+        markHeading: "Kop",
+        markBullet: "Opsomming",
+        markNumbered: "Genummerde lijst",
+        markQuote: "Citaat",
+        markCode: "Code",
+        markLink: "Link",
+        formatMarks: "Opmaak",
+        textSize: "Tekstgrootte"
     )
 
     static let ptBR = ScratchpadFeatureStrings(
@@ -421,6 +472,55 @@ extension ScratchpadFeatureStrings {
         markLink: "Odkaz",
         formatMarks: "Formátovanie",
         textSize: "Veľkosť textu"
+    )
+
+    static let cs = ScratchpadFeatureStrings(
+        pageTitle: "Poznámkový blok",
+        hubDescription: "Plovoucí bloky pro krátkodobé poznámky",
+        panelCaption: "Rychlé poznámky v samostatných kartách",
+        openButton: "Otevřít poznámkový blok",
+        placeholder: "Napište cokoli. Ukládá se samo.",
+        copyAll: "Kopírovat vše",
+        copied: "Zkopírováno",
+        exportAction: "Uložit jako soubor",
+        exportFailed: "Soubor se nepodařilo uložit",
+        loadFailed: "Poznámky se nepodařilo otevřít. Zůstaly beze změny.",
+        saveFailed: "Poznámky se nepodařilo uložit. Před ukončením je zkopírujte jinam.",
+        clearAction: "Smazat",
+        retentionTitle: "Smazat automaticky",
+        retentionNever: "Nikdy",
+        retentionDay: "Po dni bez použití",
+        retentionWeek: "Po týdnu bez použití",
+        retentionMonth: "Po měsíci bez použití",
+        retentionCaption: "Blok se sám vyprázdní, když text zůstane tak dlouho bez úprav.",
+        closeOnClickOutside: "Zavřít při kliknutí mimo",
+        keepOpen: "Nechat otevřené",
+        backgroundOpacity: "Pozadí bloku",
+        backgroundTranslucent: "Průsvitné",
+        backgroundOpaque: "Neprůhledné",
+        newPad: "Nový poznámkový blok",
+        padActions: "Akce poznámkového bloku",
+        renamePad: "Přejmenovat poznámkový blok",
+        closePad: "Zavřít poznámkový blok",
+        saveName: "Uložit",
+        cancel: "Zrušit",
+        deletePadMessageFormat: "Smazat „%@“ a celý jeho obsah?",
+        padLimitFormat: "Maximální počet poznámkových bloků: %d",
+        previewFormatting: "Zobrazit formátování",
+        editText: "Upravit text",
+        taskDone: "Dokončená",
+        taskNotDone: "Nedokončená",
+        markBold: "Tučné",
+        markItalic: "Kurzíva",
+        markStrikethrough: "Přeškrtnuté",
+        markHeading: "Nadpis",
+        markBullet: "Seznam s odrážkami",
+        markNumbered: "Číslovaný seznam",
+        markQuote: "Citace",
+        markCode: "Kód",
+        markLink: "Odkaz",
+        formatMarks: "Formátování",
+        textSize: "Velikost textu"
     )
 
     static let de = ScratchpadFeatureStrings(

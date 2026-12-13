@@ -49,12 +49,14 @@ extension FeatureStrings {
     static func quickToggles(_ language: AppLanguage) -> QuickToggleFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -106,6 +108,45 @@ extension QuickToggleFeatureStrings {
         screenSaverTitle: "Start the screen saver",
         screenSaverCaption: "Starts right away, on every display.",
         actionFailed: "Could not complete."
+    )
+
+    static let nl = QuickToggleFeatureStrings(
+        pageTitle: "Snelle schakelaars",
+        hubDescription: "Acties met één klik, zoals donkere modus en Prullenmand",
+        panelCaption: "Systeemacties met één klik in het menubalkpaneel en het snelpaneel.",
+        darkModeToDark: "Schakel naar donkere modus",
+        darkModeToLight: "Schakel naar lichte modus",
+        darkModeCaption: "Wijzigt de weergave van het hele systeem.",
+        emptyTrashTitle: "Leeg de prullenmand",
+        emptyTrashCaption: "Verwijdert alles uit de prullenmand.",
+        emptyTrashConfirmTitle: "De prullenmand legen?",
+        emptyTrashConfirmMessage: "Alle onderdelen in de prullenmand worden verwijderd. Dit kan niet ongedaan worden gemaakt.",
+        emptyTrashConfirmButton: "Leeg de prullenmand",
+        quitAllTitle: "Stop alle apps",
+        quitOthersTitle: "Stop alle apps behalve de voorste",
+        quitAppsHeader: "Geopende apps",
+        quitAppsQuitAll: "Stop alle",
+        quitAppsQuitAllExcept: "Stop alle behalve %@",
+        quitAppsQuitOne: "Stop %@",
+        quitAppsFrontBadge: "Voorste",
+        quitAppsKeptBadge: "Behouden",
+        quitAppsEmpty: "Er zijn geen andere apps geopend.",
+        exceptionsTitle: "Te behouden apps",
+        exceptionsCaption: "‘Stop alle’ laat deze apps actief. Finder, Vorssaint en Telefoon blijven altijd actief. Je kunt een behouden app wel via de eigen rij stoppen.",
+        ejectTitle: "Verwijder alle schijven",
+        ejectCaption: "Verwijdert elke externe schijf veilig.",
+        hiddenFilesShow: "Toon verborgen bestanden",
+        hiddenFilesHide: "Verberg verborgen bestanden",
+        desktopIconsHide: "Verberg bureaubladsymbolen",
+        desktopIconsShow: "Toon bureaubladsymbolen",
+        finderRestartCaption: "Finder wordt herstart om dit toe te passen.",
+        lockScreenTitle: "Vergrendel het scherm",
+        lockScreenCaption: "Vraagt om het wachtwoord om terug te keren.",
+        displayOffTitle: "Schakel het beeldscherm uit",
+        displayOffCaption: "De Mac blijft actief met uitgeschakeld beeldscherm.",
+        screenSaverTitle: "Start de schermbeveiliging",
+        screenSaverCaption: "Start direct op elk beeldscherm.",
+        actionFailed: "Uitvoeren mislukt."
     )
 
     static let ptBR = QuickToggleFeatureStrings(
@@ -340,6 +381,45 @@ extension QuickToggleFeatureStrings {
         screenSaverTitle: "Spustiť šetrič obrazovky",
         screenSaverCaption: "Spustí sa hneď, na všetkých displejoch.",
         actionFailed: "Nepodarilo sa dokončiť."
+    )
+
+    static let cs = QuickToggleFeatureStrings(
+        pageTitle: "Rychlé přepínače",
+        hubDescription: "Akce na jedno kliknutí, jako tmavý režim a Koš",
+        panelCaption: "Systémové akce na jedno kliknutí v panelu na liště a v rychlém panelu.",
+        darkModeToDark: "Přepnout na tmavý režim",
+        darkModeToLight: "Přepnout na světlý režim",
+        darkModeCaption: "Změní vzhled celého systému.",
+        emptyTrashTitle: "Vysypat Koš",
+        emptyTrashCaption: "Odstraní vše z Koše.",
+        emptyTrashConfirmTitle: "Vysypat Koš?",
+        emptyTrashConfirmMessage: "Všechny položky v Koši budou odstraněny. Tuto akci nelze vrátit zpět.",
+        emptyTrashConfirmButton: "Vysypat Koš",
+        quitAllTitle: "Ukončit všechny aplikace",
+        quitOthersTitle: "Ukončit všechny aplikace kromě té vepředu",
+        quitAppsHeader: "Otevřené aplikace",
+        quitAppsQuitAll: "Ukončit všechny",
+        quitAppsQuitAllExcept: "Ukončit všechny kromě %@",
+        quitAppsQuitOne: "Ukončit %@",
+        quitAppsFrontBadge: "Vepředu",
+        quitAppsKeptBadge: "Ponechaná",
+        quitAppsEmpty: "Nejsou otevřené žádné další aplikace.",
+        exceptionsTitle: "Ponechané aplikace",
+        exceptionsCaption: "Ukončit všechny nechá tyto aplikace otevřené. Finder, Vorssaint a Telefon jsou ponechány vždy. Ponechanou aplikaci můžete i tak ukončit v jejím vlastním řádku.",
+        ejectTitle: "Vysunout všechny disky",
+        ejectCaption: "Bezpečně vysune každý externí disk.",
+        hiddenFilesShow: "Zobrazit skryté soubory",
+        hiddenFilesHide: "Skrýt skryté soubory",
+        desktopIconsHide: "Skrýt ikony na ploše",
+        desktopIconsShow: "Zobrazit ikony na ploše",
+        finderRestartCaption: "Finder se restartuje, aby změnu použil.",
+        lockScreenTitle: "Zamknout obrazovku",
+        lockScreenCaption: "Při návratu požádá o heslo.",
+        displayOffTitle: "Vypnout displej",
+        displayOffCaption: "Mac běží dál i s vypnutou obrazovkou.",
+        screenSaverTitle: "Spustit spořič obrazovky",
+        screenSaverCaption: "Spustí se hned, na všech displejích.",
+        actionFailed: "Nepodařilo se dokončit."
     )
 
     static let de = QuickToggleFeatureStrings(

@@ -65,12 +65,14 @@ struct MediaImageConverterStrings {
     static func localized(_ language: AppLanguage) -> MediaImageConverterStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -142,6 +144,66 @@ extension MediaImageConverterStrings {
         batchSavedFormat: "%d images saved",
         batchPartialFormat: "%d saved, %d failed",
         batchSummaryHeaderFormat: "%d saved, %d failed",
+        batchSummaryItemFormat: "%@ -> %@"
+    )
+
+    static let nl = MediaImageConverterStrings(
+        filesSelectedFormat: "%d bestanden geselecteerd",
+        profile: "Profiel",
+        noProfile: "Geen profiel",
+        profileName: "Profielnaam",
+        saveAsNew: "Bewaar nieuw profiel",
+        updateProfile: "Werk bij",
+        deleteProfile: "Verwijder profiel",
+        profileModified: "Gewijzigd",
+        profileDefaultNameFormat: "Profiel %d",
+        presetWeb: "Web",
+        presetSocial: "Sociaal",
+        presetDocs: "Documenten",
+        resize: "Pas grootte aan",
+        resizeNone: "Geen wijziging",
+        resizeMax: "Langste zijde",
+        resizeWidth: "Breedte",
+        resizeHeight: "Hoogte",
+        resizeExact: "Aangepast",
+        exactStretch: "Rek uit",
+        exactFit: "Pas in",
+        exactFill: "Vul",
+        height: "Hoogte",
+        watermark: "Watermerk",
+        watermarkOff: "Uit",
+        watermarkText: "Tekst",
+        watermarkLogo: "Logo",
+        watermarkBoth: "Tekst en logo",
+        watermarkTextPlaceholder: "Watermerktekst",
+        noLogo: "Geen logo",
+        chooseLogo: "Kies logo",
+        position: "Positie",
+        topLeft: "Linksboven",
+        topRight: "Rechtsboven",
+        center: "Centreer",
+        bottomLeft: "Linksonder",
+        bottomRight: "Rechtsonder",
+        opacity: "Dekking",
+        margin: "Marge",
+        scale: "Schaal",
+        rename: "Wijzig naam",
+        preview: "Voorvertoning",
+        outputName: "Uitvoer",
+        background: "Achtergrond",
+        backgroundTransparent: "Transparant",
+        backgroundWhite: "Wit",
+        backgroundBlack: "Zwart",
+        preserveDate: "Behoud oorspronkelijke wijzigingsdatum",
+        saveInSubfolder: "Bewaar in submap ‘Converted’",
+        moreOptions: "Meer opties",
+        tooLarge: "Deze afmetingen zijn te groot om veilig te verwerken. Kies een kleiner formaat.",
+        copySummary: "Kopieer samenvatting",
+        savedBytesFormat: "%@ bespaard",
+        grewBytesFormat: "%@ groter",
+        batchSavedFormat: "%d afbeeldingen bewaard",
+        batchPartialFormat: "%d bewaard, %d mislukt",
+        batchSummaryHeaderFormat: "%d bewaard, %d mislukt",
         batchSummaryItemFormat: "%@ -> %@"
     )
 
@@ -502,6 +564,66 @@ extension MediaImageConverterStrings {
         batchSavedFormat: "Uložené obrázky: %d",
         batchPartialFormat: "Uložené: %d, neúspešné: %d",
         batchSummaryHeaderFormat: "Uložené: %d, neúspešné: %d",
+        batchSummaryItemFormat: "%@ -> %@"
+    )
+
+    static let cs = MediaImageConverterStrings(
+        filesSelectedFormat: "Vybrané soubory: %d",
+        profile: "Profil",
+        noProfile: "Žádný profil",
+        profileName: "Název profilu",
+        saveAsNew: "Uložit nový",
+        updateProfile: "Aktualizovat",
+        deleteProfile: "Smazat profil",
+        profileModified: "Upraveno",
+        profileDefaultNameFormat: "Profil %d",
+        presetWeb: "Web",
+        presetSocial: "Sociální sítě",
+        presetDocs: "Dokumenty",
+        resize: "Změnit velikost",
+        resizeNone: "Beze změny",
+        resizeMax: "Nejdelší strana",
+        resizeWidth: "Šířka",
+        resizeHeight: "Výška",
+        resizeExact: "Vlastní",
+        exactStretch: "Roztáhnout",
+        exactFit: "Přizpůsobit",
+        exactFill: "Vyplnit",
+        height: "Výška",
+        watermark: "Vodoznak",
+        watermarkOff: "Vypnutý",
+        watermarkText: "Text",
+        watermarkLogo: "Logo",
+        watermarkBoth: "Text a logo",
+        watermarkTextPlaceholder: "Text vodoznaku",
+        noLogo: "Žádné logo",
+        chooseLogo: "Vybrat logo",
+        position: "Poloha",
+        topLeft: "Vlevo nahoře",
+        topRight: "Vpravo nahoře",
+        center: "Uprostřed",
+        bottomLeft: "Vlevo dole",
+        bottomRight: "Vpravo dole",
+        opacity: "Krytí",
+        margin: "Okraj",
+        scale: "Měřítko",
+        rename: "Přejmenovat",
+        preview: "Náhled",
+        outputName: "Výstup",
+        background: "Pozadí",
+        backgroundTransparent: "Průhledné",
+        backgroundWhite: "Bílé",
+        backgroundBlack: "Černé",
+        preserveDate: "Zachovat původní datum úpravy",
+        saveInSubfolder: "Uložit do podsložky „Converted“",
+        moreOptions: "Další možnosti",
+        tooLarge: "Tyto rozměry jsou příliš velké pro bezpečné zpracování. Zvolte menší velikost.",
+        copySummary: "Kopírovat souhrn",
+        savedBytesFormat: "Ušetřeno %@",
+        grewBytesFormat: "O %@ větší",
+        batchSavedFormat: "Uložené obrázky: %d",
+        batchPartialFormat: "Uloženo: %d, neúspěšné: %d",
+        batchSummaryHeaderFormat: "Uloženo: %d, neúspěšné: %d",
         batchSummaryItemFormat: "%@ -> %@"
     )
 

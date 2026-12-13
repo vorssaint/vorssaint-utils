@@ -15,12 +15,14 @@ extension FeatureStrings {
     static func autoQuitDockApps(_ language: AppLanguage) -> AutoQuitDockAppsStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -41,6 +43,14 @@ extension AutoQuitDockAppsStrings {
         addButton: "Add an app…",
         removeButton: "Remove",
         emptyNote: "No menu bar apps available to add."
+    )
+
+    static let nl = AutoQuitDockAppsStrings(
+        listTitle: "Menubalkapps om te stoppen",
+        caption: "Menubalkapps blijven standaard geopend. Apps die je hier selecteert, kunnen stoppen zodra hun laatste venster sluit terwijl ze in het Dock staan. Uitzonderingen blijven geopend.",
+        addButton: "Voeg een app toe…",
+        removeButton: "Verwijder",
+        emptyNote: "Er zijn geen menubalkapps beschikbaar om toe te voegen."
     )
 
     static let ptBR = AutoQuitDockAppsStrings(
@@ -89,6 +99,14 @@ extension AutoQuitDockAppsStrings {
         addButton: "Pridať aplikáciu…",
         removeButton: "Odstrániť",
         emptyNote: "Nie sú k dispozícii žiadne aplikácie v lište s ponukami na pridanie."
+    )
+
+    static let cs = AutoQuitDockAppsStrings(
+        listTitle: "Ukončovat aplikace na řádku nabídek",
+        caption: "Aplikace na řádku nabídek ve výchozím stavu zůstávají otevřené. Vybrané aplikace se mohou ukončit po zavření posledního okna, pokud se zobrazují v Docku. Aplikace v seznamu výjimek zůstávají otevřené.",
+        addButton: "Přidat aplikaci…",
+        removeButton: "Odstranit",
+        emptyNote: "Nejsou k dispozici žádné aplikace na řádku nabídek k přidání."
     )
 
     static let de = AutoQuitDockAppsStrings(

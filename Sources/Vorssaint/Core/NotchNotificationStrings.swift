@@ -32,6 +32,18 @@ extension FeatureStrings {
             unavailable: "This notification can no longer accept this action.",
             hideSystemBanner: "Hide the system banner",
             hideSystemBannerHint: "Hide the original while the Dynamic Island shows it. To mirror an app’s notifications, keep its desktop alerts on in macOS.")
+        case .nl: return NotchNotificationStrings(
+            title: "Meldingen",
+            description: "Nieuwe systeemmeldingen in Dynamic Island.",
+            privacy: "Toon alleen nieuwe zichtbare stroken. Berichten blijven in het geheugen en worden gewist als je deze Mac vergrendelt of dit uitschakelt.",
+            empty: "Nieuwe meldingen verschijnen hier",
+            waiting: "Wachten op de systeemmeldingsdienst",
+            open: "Open",
+            dismiss: "Sluit",
+            clearAll: "Wis alles",
+            unavailable: "Deze melding kan deze actie niet meer verwerken.",
+            hideSystemBanner: "Verberg de systeemstrook",
+            hideSystemBannerHint: "Verberg het origineel zolang Dynamic Island de melding toont. Laat de bureaubladmeldingen van een app in macOS ingeschakeld om de meldingen hier weer te geven.")
         case .ptBR: return NotchNotificationStrings(
             title: "Notificações",
             description: "Novas notificações do sistema no Dynamic Island.",
@@ -80,6 +92,18 @@ extension FeatureStrings {
             unavailable: "Toto hlásenie už túto akciu neumožňuje.",
             hideSystemBanner: "Skryť systémové hlásenie",
             hideSystemBannerHint: "Skryje pôvodné hlásenie, kým ho zobrazuje Dynamic Island. Pre apky, ktorých hlásenia chcete zrkadliť, nechajte v macOS zapnuté hlásenia na ploche.")
+        case .cs: return NotchNotificationStrings(
+            title: "Oznámení",
+            description: "Nová systémová oznámení v Dynamic Island.",
+            privacy: "Zobrazuje pouze nová viditelná oznámení. Zprávy zůstávají v paměti a smažou se při zamčení tohoto Macu nebo při vypnutí této funkce.",
+            empty: "Nová oznámení se zobrazí zde",
+            waiting: "Čeká se na systémovou službu oznámení",
+            open: "Otevřít",
+            dismiss: "Zavřít",
+            clearAll: "Smazat vše",
+            unavailable: "Toto oznámení už tuto akci neumožňuje.",
+            hideSystemBanner: "Skrýt systémové oznámení",
+            hideSystemBannerHint: "Skryje původní oznámení, dokud ho zobrazuje Dynamic Island. U aplikací, jejichž oznámení chcete zrcadlit, nechte v macOS zapnutá oznámení na ploše.")
         case .de: return NotchNotificationStrings(
             title: "Mitteilungen",
             description: "Neue Systemmitteilungen im Dynamic Island.",

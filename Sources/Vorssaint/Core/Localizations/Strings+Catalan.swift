@@ -40,7 +40,7 @@ import Foundation
 // gender: "Arxiu: %@".
 //
 // Typography: apostrophe ’, ellipsis …, quotes “ ”. No em dashes. A non-breaking space
-// before %, "%d %%", and a space before units, "5 min". Capitalize only the first word,
+// before %, "%d\u{00A0}%%", and a space before units, "5 min". Capitalize only the first word,
 // plus proper nouns and macOS names. Keep every placeholder, `\( )` and `\n` intact.
 //
 // Space, measured in the app:
@@ -78,7 +78,7 @@ extension Strings {
         menuHide: "Oculta el Vorssaint",
         menuHideOthers: "Oculta la resta",
         menuShowAll: "Mostra-ho tot",
-        menuEdit: "Edició",
+        menuEdit: "Edita",
         menuUndo: "Desfés",
         menuRedo: "Refés",
         actionClear: "Esborra",
@@ -400,7 +400,7 @@ extension Strings {
         uninstallerScanning: "S’estan analitzant els arxius…",
         uninstallerRemoving: "S’està traslladant a la paperera…",
         uninstallerFoundTitle: "trobats",
-        uninstallerSelectedFormat: "%d de %d seleccionats",
+        uninstallerSelectedFormat: "Selecció: %d de %d",
         uninstallerSelectAll: "Selecciona-ho tot",
         uninstallerRemove: "Trasllada a la paperera",
         uninstallerCancel: "Cancel·la",
@@ -425,7 +425,7 @@ extension Strings {
         uninstallerWatchTrashToggle: "Ofereix la neteja en traslladar una app a la paperera",
         uninstallerWatchTrashCaption: "Obre el Desinstal·lador quan elimines una app al Finder. Cal el permís “Accés complet al disc”.",
         uninstallerConfirmTrashCleanup: "Si has traslladat aquesta app a la paperera per desinstal·lar-la, confirma-ho per traslladar-hi també les dades seleccionades. Si l’app s’està actualitzant, cancel·la per conservar-ne les dades.",
-        uninstallerTrashUnavailable: "Per netejar-ho, cal traslladar a la paperera l’última còpia instal·lada d’una carpeta Aplicacions. Les dades es conserven mentre l’app està instal·lada o s’està actualitzant.",
+        uninstallerTrashUnavailable: "Per netejar-ho, cal traslladar a la paperera l’última còpia instal·lada d’una carpeta Apps. Les dades es conserven mentre l’app està instal·lada o s’està actualitzant.",
         uninstallerCommandBarFinderTitle: "Desinstal·la l’app seleccionada al Finder",
         uninstallerSelectionUnavailable: "Selecciona al Finder una app que es pugui eliminar o tria’n una altra de la llista.",
         uninstallerRefusedNotApp: "Només es poden desinstal·lar apps.",
@@ -499,7 +499,7 @@ extension Strings {
         homebrewDescription: "Tipus",
         homebrewHomepage: "Obre el lloc web",
         homebrewPopularity: "Popularitat",
-        homebrewPopularityFormat: "%@ instal·lacions en %@ dies",
+        homebrewPopularityFormat: "Instal·lacions: %@ en %@ dies",
         homebrewInstalledBadge: "Instal·lat",
         homebrewNotInstalledBadge: "No instal·lat",
         homebrewUpdates: "Actualitzacions",
@@ -673,7 +673,7 @@ extension Strings {
         mixerUnavailable: "Disponible a partir del macOS 14.4",
         mixerPermissionBody: "Per ajustar el volum de cada app, permet “Gravació de la pantalla i de l’àudio del sistema” a l’app Configuració del Sistema. L’àudio no es grava mai.",
         // Non-breaking space before %, so it can’t wrap (Optimot 3580/4). The same goes for the other percentages.
-        mixerResetTooltip: "Restableix al 100 %",
+        mixerResetTooltip: "Restableix al 100\u{00A0}%",
         mixerOutputDefault: "Per omissió",
         mixerOutputCurrent: "actual",
         mixerOutputUnavailable: "Sortida no disponible",
@@ -1019,8 +1019,8 @@ extension Strings {
         shelfShortcutToggle: "Drecera del prestatge",
         switcherUsageHintFormat: "Mantén premut %@ per navegar; deixa’l anar per activar la finestra. Majúscules o ← torna enrere; W tanca la finestra; Q surt de l’app; Esc cancel·la.",
         musicBlockSection: "Tecles multimèdia",
-        musicBlockTitle: "Impedeix que l’app Música s’obri sola",
-        musicBlockCaption: "Bloqueja l’obertura de l’app de música després de detectar una tecla multimèdia. Requereix accés a Accessibilitat. Les ordres dels auriculars sense cap tecla detectada no es bloquegen.",
+        musicBlockTitle: "Impedeix que les tecles multimèdia obrin l’app Música",
+        musicBlockCaption: "Bloqueja l’obertura de l’app Música quan detecta una tecla multimèdia. Cal el permís d’Accessibilitat. Els auriculars sense fil envien ordres sense fer servir cap tecla, de manera que l’app Música encara es pot obrir si prems un botó dels auriculars o te’ls poses.",
         musicBlockUnavailable: "Aquesta protecció no està disponible ara mateix. Desactiva-la i reactiva-la per tornar-ho a provar.",
         musicBlockReplacementLabel: "Obre en lloc seu",
         musicBlockReplacementNone: "Cap",
@@ -1124,7 +1124,7 @@ extension Strings {
         urlCleanerRulesCountPluralFormat: "%d paràmetres",
         urlCleanerRulesAddSite: "Afegeix un lloc",
         urlCleanerRulesParameterPlaceholder: "Nom del paràmetre",
-        urlCleanerRulesMatchCaption: "Escriu el nom que hi ha a l’esquerra del signe = , com ara utm_source. Un nom que coincideix treu només aquest paràmetre de l’enllaç i deixa la resta com estava.",
+        urlCleanerRulesMatchCaption: "Escriu el nom que hi ha a l’esquerra del signe =, com ara utm_source. Un nom que coincideix treu només aquest paràmetre de l’enllaç i deixa la resta com estava.",
         urlCleanerRulesAddButton: "Afegeix",
         urlCleanerRulesRemoveButton: "Elimina el nom",
         urlCleanerRulesRemoveSiteButton: "Desactiva totes les regles d’aquest lloc",

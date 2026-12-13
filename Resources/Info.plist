@@ -21,9 +21,11 @@
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>en</string>
+		<string>nl</string>
 		<string>pt-BR</string>
 		<string>es</string>
 		<string>sk</string>
+		<string>cs</string>
 		<string>de</string>
 		<string>fr</string>
 		<string>it</string>

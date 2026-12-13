@@ -78,12 +78,14 @@ extension FeatureStrings {
     static func snippets(_ language: AppLanguage) -> SnippetFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -301,6 +303,74 @@ extension SnippetFeatureStrings {
         soundCaption: "A short system sound plays each time a typed trigger expands.",
         soundPickerLabel: "Sound",
         soundUnavailable: "Sound unavailable"
+    )
+
+    static let nl = SnippetFeatureStrings(
+        pageTitle: "Tekstfragmenten",
+        hubDescription: "Korte afkortingen worden volledige tekst",
+        enable: "Vervang afkortingen tijdens typen",
+        enableCaption: "Typ ergens een afkorting en deze wordt vervangen door de bijbehorende tekst. Alles blijft op deze Mac.",
+        addButton: "Voeg tekstfragment toe",
+        newTitle: "Nieuw tekstfragment",
+        editTitle: "Wijzig tekstfragment",
+        nameLabel: "Naam",
+        namePlaceholder: "Persoonlijk e-mailadres",
+        triggerLabel: "Afkorting",
+        triggerPlaceholder: ";email",
+        replacementLabel: "Tekst",
+        replacementPlaceholder: "mijnemail@example.com",
+        expansionLabel: "Vervang",
+        expansionImmediate: "Direct",
+        expansionDelimiter: "Na spatie, Tab of Return",
+        variablesHint: "Variabelen: {{date}}, {{time}}, {{datetime}}, {{clipboard}}",
+        variablesCaption: "Deze worden bij vervanging omgezet in de datum, tijd en gekopieerde tekst.",
+        emptyList: "Nog geen tekstfragmenten. Voeg het eerste toe.",
+        duplicateTrigger: "Een ander tekstfragment gebruikt deze afkorting al.",
+        triggerTooShort: "De afkorting moet minstens 2 tekens bevatten.",
+        deleteButton: "Verwijder",
+        saveButton: "Bewaar",
+        manageButton: "Beheer tekstfragmenten",
+        ignoreCaseLabel: "Negeer hoofdletters",
+        libraryTitle: "Snelmenu tekstfragmenten",
+        libraryToggle: "Open tekstfragmenten vanuit een menu",
+        libraryCaption: "De sneltoets opent een doorzoekbaar menu. Een tekstfragment kiezen typt het bij je huidige invoegpunt.",
+        librarySearchPlaceholder: "Zoek tekstfragmenten",
+        libraryNoResults: "Geen tekstfragment komt overeen met de zoekopdracht.",
+        libraryEmpty: "Nog niets om te tonen. Voeg tekstfragmenten toe of schakel ‘Toon in het snelmenu’ in voor de meest gebruikte.",
+        libraryFooterHint: "↩ voegt in · esc sluit",
+        folderLabel: "Map",
+        folderPlaceholder: "Werk",
+        showInLibraryLabel: "Toon in het snelmenu",
+        variablesFormatCaption: "Een notatie na een dubbele punt bepaalt de weergave, zoals {{date:yyyy-MM-dd}}. Een deel -tz(...) stelt de tijdzone in, zoals {{date-tz(America/New_York):yyyy-MM-dd}}.",
+        editorFormatCaption: "Een notatie na een dubbele punt bepaalt de weergave, zoals {{date:yyyy-MM-dd}}, of gebruik de datum/tijd-knop hierboven. Een deel -tz(...) stelt de tijdzone in, zoals {{date-tz(America/New_York):yyyy-MM-dd}}.",
+        dateTimeInsertButton: "Voeg datum/tijd in",
+        dateTimeEditButton: "Wijzig datum/tijd",
+        dateTimeTypeLabel: "Type",
+        dateTimeKindDate: "Datum",
+        dateTimeKindTime: "Tijd",
+        dateTimeKindDateTime: "Datum en tijd",
+        dateTimeStyleLabel: "Stijl",
+        dateTimeStyleShort: "Kort",
+        dateTimeStyleMedium: "Normaal",
+        dateTimeStyleLong: "Lang",
+        dateTimeStyleFull: "Volledig",
+        dateTimeStyleISO8601: "ISO 8601",
+        dateTimeStyleCustom: "Aangepast",
+        dateTimeStyleLocaleNote: "Een benoemde stijl bewaart de notatie die de regio van je Mac momenteel gebruikt.",
+        dateTimeTimezoneLabel: "Tijdzone",
+        dateTimeTimezoneDeviceDefault: "Apparaatstandaard",
+        dateTimeTimezoneValid: "Geldige tijdzone",
+        dateTimeTimezoneInvalid: "Onbekende tijdzone",
+        dateTimeTimezoneClear: "Wis tijdzone",
+        dateTimeTimezoneSearchPlaceholder: "Zoek tijdzones",
+        dateTimePatternLabel: "Patroon",
+        dateTimePreviewLabel: "Voorvertoning",
+        dateTimeConfirmInsert: "Voeg in",
+        dateTimeConfirmUpdate: "Werk bij",
+        soundToggle: "Speel een geluid af bij vervangen van een getypte afkorting",
+        soundCaption: "Bij elke vervanging van een getypte afkorting klinkt een kort systeemgeluid.",
+        soundPickerLabel: "Geluid",
+        soundUnavailable: "Geluid niet beschikbaar"
     )
 
     static let ptBR = SnippetFeatureStrings(
@@ -709,6 +779,74 @@ extension SnippetFeatureStrings {
         soundCaption: "Krátky systémový zvuk zaznie vždy, keď sa napísaný spúšťač rozbalí.",
         soundPickerLabel: "Zvuk",
         soundUnavailable: "Zvuk nie je k dispozícii"
+    )
+
+    static let cs = SnippetFeatureStrings(
+        pageTitle: "Textové fragmenty",
+        hubDescription: "Krátké spouštěče se rozbalí na celý text",
+        enable: "Rozbalovat fragmenty během psaní",
+        enableCaption: "Napište spouštěč kdekoli a změní se na svůj text. Vše zůstává na tomto Macu.",
+        addButton: "Přidat fragment",
+        newTitle: "Nový fragment",
+        editTitle: "Upravit fragment",
+        nameLabel: "Název",
+        namePlaceholder: "Osobní e-mail",
+        triggerLabel: "Spouštěč",
+        triggerPlaceholder: ";email",
+        replacementLabel: "Text",
+        replacementPlaceholder: "mujemail@example.com",
+        expansionLabel: "Rozbalit",
+        expansionImmediate: "Ihned",
+        expansionDelimiter: "Po mezeře, Tab nebo Return",
+        variablesHint: "Proměnné: {{date}}, {{time}}, {{datetime}}, {{clipboard}}",
+        variablesCaption: "V okamžiku rozbalení se změní na datum, čas a zkopírovaný text.",
+        emptyList: "Zatím žádné fragmenty. Přidejte první.",
+        duplicateTrigger: "Tento spouštěč už používá jiný fragment.",
+        triggerTooShort: "Spouštěč potřebuje alespoň 2 znaky.",
+        deleteButton: "Smazat",
+        saveButton: "Uložit",
+        manageButton: "Spravovat fragmenty",
+        ignoreCaseLabel: "Nerozlišovat velká a malá písmena",
+        libraryTitle: "Rychlá nabídka fragmentů",
+        libraryToggle: "Otevírat fragmenty z nabídky",
+        libraryCaption: "Zkratka otevře nabídku s vyhledáváním. Výběrem fragmentu ho vložíte přesně tam, kde je kurzor.",
+        librarySearchPlaceholder: "Hledat fragmenty",
+        libraryNoResults: "Vyhledávání neodpovídá žádný fragment.",
+        libraryEmpty: "Zatím není co zobrazit. Přidejte fragmenty nebo u těch, které používáte nejčastěji, zapněte „Zobrazit v rychlé nabídce“.",
+        libraryFooterHint: "↩ vloží · esc zavře",
+        folderLabel: "Složka",
+        folderPlaceholder: "Práce",
+        showInLibraryLabel: "Zobrazit v rychlé nabídce",
+        variablesFormatCaption: "Formát za dvojtečkou určí, jak budou vypadat, například {{date:yyyy-MM-dd}}. Časové pásmo nastavíte částí -tz(...), například {{date-tz(America/New_York):yyyy-MM-dd}}.",
+        editorFormatCaption: "Formát za dvojtečkou určí, jak budou vypadat, například {{date:yyyy-MM-dd}}, nebo použijte tlačítko data a času výše. Časové pásmo nastavíte částí -tz(...), například {{date-tz(America/New_York):yyyy-MM-dd}}.",
+        dateTimeInsertButton: "Vložit datum/čas",
+        dateTimeEditButton: "Upravit datum/čas",
+        dateTimeTypeLabel: "Typ",
+        dateTimeKindDate: "Datum",
+        dateTimeKindTime: "Čas",
+        dateTimeKindDateTime: "Datum a čas",
+        dateTimeStyleLabel: "Styl",
+        dateTimeStyleShort: "Krátký",
+        dateTimeStyleMedium: "Střední",
+        dateTimeStyleLong: "Dlouhý",
+        dateTimeStyleFull: "Úplný",
+        dateTimeStyleISO8601: "ISO 8601",
+        dateTimeStyleCustom: "Vlastní",
+        dateTimeStyleLocaleNote: "Pojmenovaný styl uloží formát, který region vašeho Macu používá právě teď.",
+        dateTimeTimezoneLabel: "Časové pásmo",
+        dateTimeTimezoneDeviceDefault: "Výchozí podle zařízení",
+        dateTimeTimezoneValid: "Platné časové pásmo",
+        dateTimeTimezoneInvalid: "Nerozpoznané časové pásmo",
+        dateTimeTimezoneClear: "Vymazat časové pásmo",
+        dateTimeTimezoneSearchPlaceholder: "Hledat časová pásma",
+        dateTimePatternLabel: "Vzor",
+        dateTimePreviewLabel: "Ukázka",
+        dateTimeConfirmInsert: "Vložit",
+        dateTimeConfirmUpdate: "Aktualizovat",
+        soundToggle: "Přehrát zvuk při rozbalení napsaného spouštěče",
+        soundCaption: "Krátký systémový zvuk zazní pokaždé, když se napsaný spouštěč rozbalí.",
+        soundPickerLabel: "Zvuk",
+        soundUnavailable: "Zvuk není k dispozici"
     )
 
     static let de = SnippetFeatureStrings(

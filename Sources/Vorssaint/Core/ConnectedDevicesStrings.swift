@@ -24,12 +24,14 @@ extension FeatureStrings {
     static func connectedDevices(_ language: AppLanguage) -> ConnectedDevicesFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -52,6 +54,16 @@ private extension ConnectedDevicesFeatureStrings {
         menuBarLabel: "USB",
         oneConnected: "1 device connected",
         devicesConnectedFormat: "%d devices connected"
+    )
+
+    static let nl = ConnectedDevicesFeatureStrings(
+        title: "Verbonden apparaten",
+        hubDescription: "Tel verbonden externe USB-randapparaten",
+        noDevices: "Geen externe apparaten verbonden",
+        unnamedDevice: "USB-apparaat",
+        menuBarLabel: "USB",
+        oneConnected: "1 apparaat verbonden",
+        devicesConnectedFormat: "%d apparaten verbonden"
     )
 
     static let ptBR = ConnectedDevicesFeatureStrings(
@@ -111,6 +123,16 @@ private extension ConnectedDevicesFeatureStrings {
         menuBarLabel: "USB",
         oneConnected: "1 pripojené zariadenie",
         devicesConnectedFormat: "Pripojené zariadenia: %d"
+    )
+
+    static let cs = ConnectedDevicesFeatureStrings(
+        title: "Připojená zařízení",
+        hubDescription: "Počítá připojená externí zařízení USB",
+        noDevices: "Nejsou připojena žádná externí zařízení",
+        unnamedDevice: "Zařízení USB",
+        menuBarLabel: "USB",
+        oneConnected: "1 připojené zařízení",
+        devicesConnectedFormat: "Připojená zařízení: %d"
     )
 
     static let de = ConnectedDevicesFeatureStrings(

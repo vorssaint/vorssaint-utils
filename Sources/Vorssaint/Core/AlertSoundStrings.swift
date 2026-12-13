@@ -66,6 +66,8 @@ enum AlertSoundStrings {
         switch language {
         case .enUS:
             return english
+        case .nl:
+            return dutch
 
         case .ptBR:
             return portugueseBrazil
@@ -84,6 +86,9 @@ enum AlertSoundStrings {
 
         case .sk:
             return slovak
+
+        case .cs:
+            return czech
 
         case .de:
             return german
@@ -121,6 +126,25 @@ enum AlertSoundStrings {
         "Sosumi": "Sonumi",
         "Submarine": "Submerge",
         "Tink": "Boop",
+    ]
+
+    // MARK: - Dutch
+
+    private static let dutch: [String: String] = [
+        "Basso": "Mezzo",
+        "Blow": "Bries",
+        "Bottle": "Kiezel",
+        "Frog": "Sprong",
+        "Funk": "Funky",
+        "Glass": "Kristal",
+        "Hero": "Heldin",
+        "Morse": "Pong",
+        "Ping": "Sonar",
+        "Pop": "Luchtbel",
+        "Purr": "Pluk",
+        "Sosumi": "Sonumi",
+        "Submarine": "Onderzeeër",
+        "Tink": "Tik",
     ]
 
     // MARK: - Portuguese (Brazil)
@@ -235,6 +259,25 @@ enum AlertSoundStrings {
         "Sosumi": "Sonumi",
         "Submarine": "Ponorenie",
         "Tink": "Pípnutie",
+    ]
+
+    // MARK: - Czech
+
+    private static let czech: [String: String] = [
+        "Basso": "Mezzo",
+        "Blow": "Vítr",
+        "Bottle": "Oblázky",
+        "Frog": "Skok",
+        "Funk": "Funky",
+        "Glass": "Krystal",
+        "Hero": "Hrdinka",
+        "Morse": "Pong",
+        "Ping": "Sonar",
+        "Pop": "Bublina",
+        "Purr": "Vyškubnutí",
+        "Sosumi": "Sonumi",
+        "Submarine": "Ponoření",
+        "Tink": "Pípnutí",
     ]
 
     // MARK: - German

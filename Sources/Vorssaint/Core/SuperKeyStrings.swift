@@ -41,12 +41,14 @@ extension FeatureStrings {
     static func superKey(_ language: AppLanguage) -> SuperKeyStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -88,6 +90,30 @@ extension SuperKeyStrings {
         mappingForeignMapping: "Another app’s key mapping uses the selected key. Remove it in that app: quitting it is not enough.",
         mappingSystemRefused: "macOS refused the key mapping. Reconnect the keyboard or restart the Mac, then switch this on again.",
         keyboardTapRefused: "macOS would not let Vorssaint watch the keyboard. Turn Vorssaint off and on in System Settings › Privacy & Security › Accessibility, then switch this on again."
+    )
+
+    static let nl = SuperKeyStrings(
+        pageTitle: "Supertoets",
+        hubDescription: "Zet één toets om in een zelfgekozen combinatie van speciale toetsen.",
+        enableToggle: "Gebruik deze toets als supertoets",
+        enableCaption: "Houd deze ingedrukt en druk op een andere toets. Kies hieronder een of meer speciale toetsen.",
+        modifierKeysNote: "Laat deze toets op de standaardactie staan in Systeeminstellingen › Toetsenbord › Speciale toetsen.",
+        sourceKey: "In te drukken toets",
+        capsLockKey: "Caps Lock",
+        rightKeyFormat: "Rechter %@",
+        holdHint: "Houd ingedrukt",
+        soloSection: "Een losse tik",
+        soloCaption: "Wat een korte tik doet als er geen andere toets wordt ingedrukt.",
+        soloNothing: "Niets",
+        soloCapsLock: "Schakel hoofdletters in en uit",
+        soloEscape: "Druk op Escape",
+        activeNow: "Nu actief",
+        panelCaptionFormat: "%1$@ houdt %2$@ ingedrukt.",
+        manageButton: "Configureer…",
+        soloInputSource: "Wissel invoerbron; houd ingedrukt voor Caps Lock",
+        mappingForeignMapping: "Een toetstoewijzing van een andere app gebruikt de gekozen toets. Verwijder deze in die app: de app stoppen is niet genoeg.",
+        mappingSystemRefused: "macOS heeft de toetstoewijzing geweigerd. Sluit het toetsenbord opnieuw aan of herstart de Mac en schakel dit daarna opnieuw in.",
+        keyboardTapRefused: "macOS liet Vorssaint het toetsenbord niet volgen. Schakel Vorssaint uit en in bij Systeeminstellingen › Privacy en beveiliging › Toegankelijkheid en schakel dit daarna opnieuw in."
     )
 
     static let ptBR = SuperKeyStrings(
@@ -232,6 +258,30 @@ extension SuperKeyStrings {
         mappingForeignMapping: "Mapovanie klávesov inej aplikácie používa vybraný kláves. Odstráňte ho v tejto aplikácii: samotné ukončenie nestačí.",
         mappingSystemRefused: "macOS odmietol mapovanie klávesov. Znova pripojte klávesnicu alebo reštartujte Mac a potom to znova zapnite.",
         keyboardTapRefused: "macOS nedovolil Vorssaintu sledovať klávesnicu. Vorssaint vypnite a zapnite v Systémových nastaveniach › Súkromie a bezpečnosť › Prístupnosť a potom túto voľbu znova zapnite."
+    )
+
+    static let cs = SuperKeyStrings(
+        pageTitle: "Super klávesa",
+        hubDescription: "Změní jednu klávesu na kombinaci modifikátorů, kterou si vyberete.",
+        enableToggle: "Použít tuto klávesu jako super klávesu",
+        enableCaption: "Podržte ji a stiskněte jakoukoli klávesu. Níže vyberte jeden nebo více modifikátorů.",
+        modifierKeysNote: "Ponechte této klávese výchozí akci v Nastavení systému › Klávesnice › Modifikační klávesy.",
+        sourceKey: "Klávesa k podržení",
+        capsLockKey: "Caps Lock",
+        rightKeyFormat: "Pravý %@",
+        holdHint: "Podržte",
+        soloSection: "Samostatné stisknutí",
+        soloCaption: "Co udělá rychlé stisknutí, když není stisknuta žádná jiná klávesa.",
+        soloNothing: "Nic",
+        soloCapsLock: "Zapne a vypne velká písmena",
+        soloEscape: "Stiskne Escape",
+        activeNow: "Momentálně aktivní",
+        panelCaptionFormat: "%1$@ podrží %2$@.",
+        manageButton: "Nastavit…",
+        soloInputSource: "Přepne zdroj vstupu; podržením aktivujete Caps Lock",
+        mappingForeignMapping: "Mapování kláves jiné aplikace používá vybranou klávesu. Odstraňte ho v té aplikaci: samotné ukončení nestačí.",
+        mappingSystemRefused: "macOS odmítl mapování kláves. Znovu připojte klávesnici nebo restartujte Mac a potom to znovu zapněte.",
+        keyboardTapRefused: "macOS nedovolil Vorssaintu sledovat klávesnici. Vorssaint vypněte a zapněte v Nastavení systému › Soukromí a zabezpečení › Zpřístupnění a potom tuto volbu znovu zapněte."
     )
 
     static let de = SuperKeyStrings(

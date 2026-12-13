@@ -23,12 +23,14 @@ extension FeatureStrings {
     static func clipboardRetention(_ language: AppLanguage) -> ClipboardRetentionStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -49,6 +51,14 @@ extension ClipboardRetentionStrings {
         oneDay: "1 day",
         daysFormat: "%d days",
         caption: "Older items are removed even below the limit. Pinned items are always kept."
+    )
+
+    static let nl = ClipboardRetentionStrings(
+        title: "Bewaar onderdelen gedurende",
+        forever: "Altijd",
+        oneDay: "1 dag",
+        daysFormat: "%d dagen",
+        caption: "Oudere onderdelen worden ook onder de limiet verwijderd. Vastgemaakte onderdelen blijven altijd bewaard."
     )
 
     static let ptBR = ClipboardRetentionStrings(
@@ -97,6 +107,14 @@ extension ClipboardRetentionStrings {
         oneDay: "1 deň",
         daysFormat: "%d dní",
         caption: "Staršie položky sa odstránia, aj keď limit nie je dosiahnutý. Pripnuté položky sa uchovajú vždy."
+    )
+
+    static let cs = ClipboardRetentionStrings(
+        title: "Uchovávat položky",
+        forever: "Navždy",
+        oneDay: "1 den",
+        daysFormat: "%d dní",
+        caption: "Starší položky se odstraní, i když limit není dosažen. Připnuté položky se uchovají vždy."
     )
 
     static let de = ClipboardRetentionStrings(

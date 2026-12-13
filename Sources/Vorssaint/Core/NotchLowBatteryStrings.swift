@@ -17,6 +17,11 @@ struct NotchLowBatteryStrings {
                          threshold: "Red level", early: "Turn amber first",
                          earlyCaption: "Shows the charge in amber at or below a higher level, as an early warning.",
                          earlyThreshold: "Amber level", menuBar: "Also in the menu bar")
+        case .nl:
+            return .init(title: "Kleur rood bij lage lading", caption: "Toont de lading rood op of onder dit niveau bij gebruik van de batterij.",
+                         threshold: "Rood niveau", early: "Kleur eerst oranje",
+                         earlyCaption: "Toont de lading oranje op of onder een hoger niveau als vroege waarschuwing.",
+                         earlyThreshold: "Oranje niveau", menuBar: "Ook in de menubalk")
         case .ptBR:
             return .init(title: "Ficar vermelho com pouca bateria", caption: "Mostra a carga em vermelho neste nível ou abaixo dele enquanto estiver na bateria.",
                          threshold: "Nível vermelho", early: "Ficar âmbar antes",
@@ -47,6 +52,11 @@ struct NotchLowBatteryStrings {
                          threshold: "Červená úroveň", early: "Najprv jantárová",
                          earlyCaption: "Ako včasné upozornenie zobrazí nabitie jantárovou na vyššej úrovni alebo pod ňou.",
                          earlyThreshold: "Jantárová úroveň", menuBar: "Aj na lište ponúk")
+        case .cs:
+            return .init(title: "Zčervenat při slabé baterii", caption: "Při napájení z baterie zobrazí nabití červeně na této úrovni nebo pod ní.",
+                         threshold: "Červená úroveň", early: "Nejprve jantarová",
+                         earlyCaption: "Jako včasné upozornění zobrazí nabití jantarově na vyšší úrovni nebo pod ní.",
+                         earlyThreshold: "Jantarová úroveň", menuBar: "I na řádku nabídek")
         case .de:
             return .init(title: "Bei niedrigem Akku rot färben", caption: "Zeigt die Ladung im Akkubetrieb ab dieser Stufe und darunter in Rot.",
                          threshold: "Rote Stufe", early: "Zuerst bernsteinfarben",

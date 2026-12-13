@@ -20,12 +20,14 @@ extension FeatureStrings {
     static func cameraPreview(_ language: AppLanguage) -> CameraPreviewFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -50,6 +52,18 @@ extension CameraPreviewFeatureStrings {
         noCameraMessage: "No camera detected",
         permName: "Camera",
         permExplain: "Shows your camera only in the preview window, so you can check how you look before a call. Nothing is recorded or leaves your Mac."
+    )
+
+    static let nl = CameraPreviewFeatureStrings(
+        pageTitle: "Cameravoorvertoning",
+        hubDescription: "Opent een zwevende spiegel met je camerabeeld",
+        panelCaption: "Bekijk hoe je eruitziet vóór een gesprek",
+        openButton: "Open voorvertoning",
+        cameraMenuLabel: "Camera",
+        deniedMessage: "Cameratoegang voor Vorssaint is uitgeschakeld in Systeeminstellingen.",
+        noCameraMessage: "Geen camera gevonden",
+        permName: "Camera",
+        permExplain: "Toont je camera alleen in het voorvertoningsvenster, zodat je vóór een gesprek kunt zien hoe je eruitziet. Er wordt niets opgenomen en niets verlaat je Mac."
     )
 
     static let ptBR = CameraPreviewFeatureStrings(
@@ -123,6 +137,18 @@ extension CameraPreviewFeatureStrings {
         noCameraMessage: "Kamera nebola zistená",
         permName: "Kamera",
         permExplain: "Zobrazuje vašu kameru iba v okne náhľadu, aby ste si pred hovorom mohli skontrolovať, ako vyzeráte. Nič sa nenahráva ani neopúšťa váš Mac."
+    )
+
+    static let cs = CameraPreviewFeatureStrings(
+        pageTitle: "Náhled kamery",
+        hubDescription: "Otevře plovoucí zrcadlo s vaší kamerou",
+        panelCaption: "Před hovorem si zkontrolujte, jak vypadáte",
+        openButton: "Otevřít náhled",
+        cameraMenuLabel: "Kamera",
+        deniedMessage: "Přístup ke kameře pro Vorssaint je v Nastavení systému vypnutý.",
+        noCameraMessage: "Kamera nebyla zjištěna",
+        permName: "Kamera",
+        permExplain: "Zobrazuje vaši kameru pouze v okně náhledu, abyste si před hovorem mohli zkontrolovat, jak vypadáte. Nic se nenahrává ani neopouští váš Mac."
     )
 
     static let de = CameraPreviewFeatureStrings(

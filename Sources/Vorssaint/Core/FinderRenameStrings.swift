@@ -16,12 +16,14 @@ extension FeatureStrings {
     static func finderRename(_ language: AppLanguage) -> FinderRenameFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -43,6 +45,15 @@ extension FinderRenameFeatureStrings {
         enableLabel: "Use a shortcut to rename",
         caption: "The shortcut only acts in Finder and leaves text fields alone. F2 works as a regular key; on keyboards where it controls brightness, use Fn-F2 or choose another shortcut.",
         shortcutLabel: "Rename"
+    )
+
+    static let nl = FinderRenameFeatureStrings(
+        pageTitle: "Finder-sneltoetsen",
+        hubTitle: "Sneltoets voor naam wijzigen",
+        hubDescription: "Wijzig de naam van het geselecteerde bestand of de geselecteerde map met een eigen sneltoets.",
+        enableLabel: "Gebruik een sneltoets om namen te wijzigen",
+        caption: "De sneltoets werkt alleen in Finder en laat tekstvelden ongemoeid. F2 werkt als gewone toets. Gebruik Fn-F2 of kies een andere sneltoets als F2 op je toetsenbord de helderheid regelt.",
+        shortcutLabel: "Wijzig naam"
     )
 
     static let ptBR = FinderRenameFeatureStrings(
@@ -97,6 +108,15 @@ extension FinderRenameFeatureStrings {
         enableLabel: "Použiť skratku na premenovanie",
         caption: "Skratka funguje iba vo Finderi a nezasahuje do textových polí. F2 funguje ako bežný kláves, na klávesniciach, kde ovláda jas, použite Fn-F2 alebo zvoľte inú skratku.",
         shortcutLabel: "Premenovať"
+    )
+
+    static let cs = FinderRenameFeatureStrings(
+        pageTitle: "Zkratky Finderu",
+        hubTitle: "Zkratka pro přejmenování",
+        hubDescription: "Přejmenujte vybraný soubor nebo složku zkratkou, kterou si zvolíte.",
+        enableLabel: "Použít zkratku pro přejmenování",
+        caption: "Zkratka funguje pouze ve Finderu a nezasahuje do textových polí. F2 funguje jako běžná klávesa, na klávesnicích, kde ovládá jas, použijte Fn-F2 nebo zvolte jinou zkratku.",
+        shortcutLabel: "Přejmenovat"
     )
 
     static let de = FinderRenameFeatureStrings(

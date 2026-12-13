@@ -4315,6 +4315,7 @@ enum NotchTests {
         suite.expect(calendarWings.compactActivityWingWidth == 120 && !calendarWings.compactActivityUsesFooter
                      && calendarFooter.compactActivityUsesFooter && calendarFooter.compactActivityCameraGap == 0,
                      "the event title uses the available wings or a full row below a crowded physical notch")
+        calendarFooterContracts(suite, screen: physical.screen, event: event("가나다라마바", 3529, 5400), now: now)
         suite.expect(physical.compactCalendarGeometry(wing: 90).compactActivityWingWidth == 90
                      && physical.compactCalendarGeometry(wing: 30).compactActivityWingWidth == 72
                      && physical.compactCalendarGeometry(wing: 500).compactActivityWingWidth == 120
@@ -4358,6 +4359,36 @@ enum NotchTests {
                                                            locale: british, calendar: calendar) == "Tue 09:00",
                      "the tile reads a start today as its time and adds the weekday for a later day, in the calendar's zone")
         calendarMonthContracts(suite)
+    }
+
+    private static func calendarFooterContracts(_ suite: TestSuite, screen: CGRect, event: NotchCalendarEvent, now: Date) {
+        let gap = NotchLayout.compactEdgeGap
+        let time = NotchCalendarSupport.countdownText(until: event.start, now: now)
+        let row = NSHostingView(rootView: HStack(spacing: 6) {
+            Circle().frame(width: NotchCalendarSupport.stripDotWidth, height: NotchCalendarSupport.stripDotWidth)
+            Text(event.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+            Text(time).font(.system(size: 13, weight: .medium)).monospacedDigit().lineLimit(1)
+        }.fixedSize()).fittingSize
+        for room: CGFloat? in [nil, 0, 30] {
+            let base = NotchGeometry(screen: screen, safeAreaTop: 38, cameraWidth: 210, compactSideRoom: room)
+            let solo = base.compactCalendarGeometry
+            let size = solo.compactActivitySize
+            suite.expect(solo.compactActivityUsesFooter && size.width == base.cameraWidth
+                         && solo.compactActivityTopPadding == base.cameraHeight
+                         && abs(size.height - base.cameraHeight - row.height - 2 * gap) <= 1,
+                         "a lone countdown below a crowded camera adds just one line and its edge gaps")
+            let inset = solo.compactActivityHorizontalPadding + solo.compactActivityEdgeInset(boxHeight: 9, radius: 0)
+            suite.expect(row.width + 2 * inset <= size.width,
+                         "a short event and its full countdown fit between the footer's corners")
+            suite.expect(solo.activationArea(in: size, hasHeader: false, compactActivity: true).maxY
+                         == base.cameraHeight, "the camera's button ends where the event's button begins")
+            let join = base.compactCalendarGeometry(wing: 120, showsJoin: true)
+            let paired = base.compactCalendarGeometry(wing: 80, paired: true)
+            suite.expect(join.compactActivityContentHeight >= NotchCalendarSupport.stripJoinWidth + 2 * gap
+                         && paired.compactActivityContentHeight == base.compactActivityContentHeight
+                         && base.compactDownloadGeometry().compactActivityContentHeight == 32,
+                         "Join, companion marks and downloads keep their taller footer")
+        }
     }
 
     /// Events chosen from their menu in the island, with the countdown for

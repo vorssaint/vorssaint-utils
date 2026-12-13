@@ -16,12 +16,14 @@ extension FeatureStrings {
     static func diskExclusions(_ language: AppLanguage) -> DiskExclusionStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -43,6 +45,15 @@ extension DiskExclusionStrings {
         removeButton: "Remove",
         customPlaceholder: "Drive or volume name",
         caption: "Drives in this list are never unmounted when using Eject all disks."
+    )
+
+    static let nl = DiskExclusionStrings(
+        listTitle: "Uitgesloten schijven",
+        addButton: "Voeg schijf toe…",
+        otherDrive: "Andere schijfnaam…",
+        removeButton: "Verwijder",
+        customPlaceholder: "Naam van schijf of volume",
+        caption: "Schijven in deze lijst worden nooit ontkoppeld met ‘Verwijder alle schijven’."
     )
 
     static let ptBR = DiskExclusionStrings(
@@ -97,6 +108,15 @@ extension DiskExclusionStrings {
         removeButton: "Odstrániť",
         customPlaceholder: "Názov disku alebo zväzku",
         caption: "Disky v tomto zozname sa nikdy neodpoja pri použití Vysunúť všetky disky."
+    )
+
+    static let cs = DiskExclusionStrings(
+        listTitle: "Vyloučené disky",
+        addButton: "Přidat disk…",
+        otherDrive: "Jiný název disku…",
+        removeButton: "Odstranit",
+        customPlaceholder: "Název disku nebo svazku",
+        caption: "Disky v tomto seznamu se nikdy neodpojí při použití Vysunout všechny disky."
     )
 
     static let de = DiskExclusionStrings(

@@ -251,9 +251,9 @@ final class StatusItemController {
 
         bindClipboardPreviewIfAvailable()
 
-        defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
-                                                                  object: nil,
-                                                                  queue: .main) { [weak self] _ in
+        // A preference written away from the main thread must not wait for
+        // it here (see `DefaultsChangeObserver`).
+        defaultsObserver = DefaultsChangeObserver.observe { [weak self] in
             // Showing a status item writes its own remembered position into
             // this same domain and announces it right there on the stack, so
             // reacting immediately would call back into the work that is

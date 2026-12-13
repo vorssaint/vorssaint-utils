@@ -15,12 +15,14 @@ extension FeatureStrings {
     static func windowPreviewExclusions(_ language: AppLanguage) -> WindowPreviewExclusionStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -41,6 +43,14 @@ extension WindowPreviewExclusionStrings {
         addButton: "Add an app…",
         removeButton: "Remove",
         caption: "Window thumbnails stop while one of these apps is in front."
+    )
+
+    static let nl = WindowPreviewExclusionStrings(
+        sectionTitle: "Vensterminiaturen",
+        listTitle: "Pauzeer in deze apps",
+        addButton: "Voeg een app toe…",
+        removeButton: "Verwijder",
+        caption: "Vensterminiaturen stoppen zolang een van deze apps vooraan staat."
     )
 
     static let ptBR = WindowPreviewExclusionStrings(
@@ -89,6 +99,14 @@ extension WindowPreviewExclusionStrings {
         addButton: "Pridať aplikáciu…",
         removeButton: "Odstrániť",
         caption: "Miniatúry okien sa zastavia, kým je jedna z týchto aplikácií v popredí."
+    )
+
+    static let cs = WindowPreviewExclusionStrings(
+        sectionTitle: "Miniatury oken",
+        listTitle: "Pozastavit v těchto aplikacích",
+        addButton: "Přidat aplikaci…",
+        removeButton: "Odstranit",
+        caption: "Miniatury oken se zastaví, dokud je jedna z těchto aplikací v popředí."
     )
 
     static let de = WindowPreviewExclusionStrings(
