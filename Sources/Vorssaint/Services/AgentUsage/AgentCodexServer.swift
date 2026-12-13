@@ -169,7 +169,7 @@ enum AgentCodexServer {
                                                                "individualLimit", "remainingPercent")),
               !windows.isEmpty else { return nil }
         return AgentLimits(provider: .codex, windows: windows, observedAt: observed, source: .account,
-                           credits: AgentLogParser.codexCredits(snapshot, hasCredits: "hasCredits"))
+                           creditBalance: AgentLogParser.codexCredits(snapshot, hasCredits: "hasCredits"))
     }
 
     static func outcome(_ result: [String: Any]) -> Outcome? {

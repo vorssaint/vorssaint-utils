@@ -70,7 +70,7 @@ struct CodexReader: AgentHarnessReader {
                 if AgentLogParser.isMainBucket(limits), let windows = AgentLogParser.codexWindows(limits, observed: date), !windows.isEmpty {
                     entries.append(.limits(AgentLimits(provider: .codex, windows: windows, observedAt: date,
                                                        source: .sessionLog,
-                                                       credits: AgentLogParser.codexCredits(limits))))
+                                                       creditBalance: AgentLogParser.codexCredits(limits))))
                 }
                 if let plan = limits["plan_type"] as? String, !plan.isEmpty {
                     entries.append(.plan(plan, observedAt: date))

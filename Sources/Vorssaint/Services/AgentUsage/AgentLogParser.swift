@@ -349,14 +349,17 @@ enum AgentLogParser {
     /// none to show, and a balance that is missing or unreadable leaves the
     /// credits available without an amount, never at zero.
     /// The server spells `has_credits` in camel case.
-    static func codexCredits(_ limits: [String: Any], hasCredits: String = "has_credits") -> AgentCredits? {
+    static func codexCredits(_ limits: [String: Any], hasCredits: String = "has_credits") -> AgentCreditBalance? {
         guard let credits = limits["credits"] as? [String: Any] else { return nil }
-        if (credits["unlimited"] as? NSNumber)?.boolValue == true { return AgentCredits(unlimited: true, balance: nil) }
+        if (credits["unlimited"] as? NSNumber)?.boolValue == true {
+            return AgentCreditBalance(unlimited: true, balance: nil)
+        }
         guard (credits[hasCredits] as? NSNumber)?.boolValue == true else { return nil }
         let raw = credits["balance"]
         let balance = (raw as? String).flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
             ?? (raw as? NSNumber)?.doubleValue
-        return AgentCredits(unlimited: false, balance: balance.flatMap { $0.isFinite && $0 > 0 ? min($0, 1e12) : nil })
+        return AgentCreditBalance(unlimited: false,
+                                  balance: balance.flatMap { $0.isFinite && $0 > 0 ? min($0, 1e12) : nil })
     }
 
     static func kind(minutes: Int?) -> AgentLimitWindow.Kind {

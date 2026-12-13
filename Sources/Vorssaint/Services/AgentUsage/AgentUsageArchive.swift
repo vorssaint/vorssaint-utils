@@ -337,7 +337,7 @@ enum AgentUsageArchive {
             case .claudeApp: count(1)
             case .account: count(2)
             }
-            optional(value.credits) { writer, credits in
+            optional(value.creditBalance) { writer, credits in
                 writer.bool(credits.unlimited)
                 writer.optional(credits.balance) { $0.double($1) }
             }
@@ -531,10 +531,10 @@ enum AgentUsageArchive {
             default: throw Malformed()
             }
             let credits = try optional { reader in
-                AgentCredits(unlimited: try reader.bool(), balance: try reader.optional { try $0.double() })
+                AgentCreditBalance(unlimited: try reader.bool(), balance: try reader.optional { try $0.double() })
             }
             return AgentLimits(provider: provider, windows: windows, observedAt: observed, source: source,
-                               credits: credits)
+                               creditBalance: credits)
         }
 
         mutating func session() throws -> AgentLiveSession {

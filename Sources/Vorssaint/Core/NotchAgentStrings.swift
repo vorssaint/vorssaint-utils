@@ -101,9 +101,9 @@ struct NotchAgentStrings {
     let resetsUpdate: String
     let resetsCheckFailed: String
     let resetsHelp: String
-    let creditsFormat: String
-    let creditsUnlimited: String
-    let creditsAvailable: String
+    let creditBalanceFormat: String
+    let creditBalanceUnlimited: String
+    let creditBalanceAvailable: String
 
     func tokens(_ count: String) -> String { String(format: tokensFormat, count) }
     func cached(_ share: String) -> String { String(format: cachedFormat, share) }
@@ -123,10 +123,10 @@ struct NotchAgentStrings {
     func resetsExpiry(_ when: String) -> String { String(format: resetsExpiryFormat, when) }
 
     /// The balance in whole credits, rounded half up as Codex shows it.
-    func credits(_ credits: AgentCredits, locale: Locale) -> String {
-        if credits.unlimited { return creditsUnlimited }
-        guard let balance = credits.balance else { return creditsAvailable }
-        return String(format: creditsFormat, Int(balance.rounded()).formatted(.number.locale(locale)))
+    func creditBalance(_ credits: AgentCreditBalance, locale: Locale) -> String {
+        if credits.unlimited { return creditBalanceUnlimited }
+        guard let balance = credits.balance else { return creditBalanceAvailable }
+        return String(format: creditBalanceFormat, Int(balance.rounded()).formatted(.number.locale(locale)))
     }
 
     /// Why Claude Code could not check the account's limits.
@@ -299,9 +299,9 @@ extension NotchAgentStrings {
         resetsUpdate: "Update Codex to use resets here",
         resetsCheckFailed: "Couldn’t check resets",
         resetsHelp: "A reset renews the Codex session and weekly limits at once. Codex checks your resets with its own sign-in, which Vorssaint never reads.",
-        creditsFormat: "Credits: %@",
-        creditsUnlimited: "Unlimited credits",
-        creditsAvailable: "Credits available")
+        creditBalanceFormat: "Credits: %@",
+        creditBalanceUnlimited: "Unlimited credits",
+        creditBalanceAvailable: "Credits available")
 
     static let uk = NotchAgentStrings(
         title: "ШІ-агенти",
@@ -401,9 +401,9 @@ extension NotchAgentStrings {
         resetsUpdate: "Оновіть Codex, щоб використовувати скидання тут",
         resetsCheckFailed: "Не вдалося перевірити скидання",
         resetsHelp: "Скидання одразу поновлює ліміти сеансу й тижня Codex. Codex перевіряє ваші скидання через власний вхід, який Vorssaint ніколи не читає.",
-        creditsFormat: "Кредити: %@",
-        creditsUnlimited: "Безлімітні кредити",
-        creditsAvailable: "Є кредити")
+        creditBalanceFormat: "Кредити: %@",
+        creditBalanceUnlimited: "Безлімітні кредити",
+        creditBalanceAvailable: "Є кредити")
 
     static let ptBR = NotchAgentStrings(
         title: "Agentes de IA",
@@ -503,9 +503,9 @@ extension NotchAgentStrings {
         resetsUpdate: "Atualize o Codex para usar as redefinições aqui",
         resetsCheckFailed: "Não foi possível verificar as redefinições",
         resetsHelp: "Uma redefinição renova de uma vez os limites da sessão e da semana do Codex. O Codex verifica suas redefinições com o próprio login, que o Vorssaint nunca lê.",
-        creditsFormat: "Créditos: %@",
-        creditsUnlimited: "Créditos ilimitados",
-        creditsAvailable: "Créditos disponíveis")
+        creditBalanceFormat: "Créditos: %@",
+        creditBalanceUnlimited: "Créditos ilimitados",
+        creditBalanceAvailable: "Créditos disponíveis")
 
     static let es = NotchAgentStrings(
         title: "Agentes de IA",
@@ -605,9 +605,9 @@ extension NotchAgentStrings {
         resetsUpdate: "Actualiza Codex para usar los reinicios aquí",
         resetsCheckFailed: "No se pudieron comprobar los reinicios",
         resetsHelp: "Un reinicio renueva a la vez los límites de la sesión y de la semana de Codex. Codex comprueba tus reinicios con su propio inicio de sesión, que Vorssaint nunca lee.",
-        creditsFormat: "Créditos: %@",
-        creditsUnlimited: "Créditos ilimitados",
-        creditsAvailable: "Créditos disponibles")
+        creditBalanceFormat: "Créditos: %@",
+        creditBalanceUnlimited: "Créditos ilimitados",
+        creditBalanceAvailable: "Créditos disponibles")
 
     static let sk = NotchAgentStrings(
         title: "AI agenti",
@@ -707,9 +707,9 @@ extension NotchAgentStrings {
         resetsUpdate: "Aktualizujte Codex, aby ste tu mohli používať obnovenia",
         resetsCheckFailed: "Obnovenia sa nepodarilo skontrolovať",
         resetsHelp: "Obnovenie naraz obnoví limity relácie aj týždňa v Codexe. Codex kontroluje vaše obnovenia vlastným prihlásením, ktoré Vorssaint nikdy nečíta.",
-        creditsFormat: "Kredity: %@",
-        creditsUnlimited: "Neobmedzené kredity",
-        creditsAvailable: "Kredity sú k dispozícii")
+        creditBalanceFormat: "Kredity: %@",
+        creditBalanceUnlimited: "Neobmedzené kredity",
+        creditBalanceAvailable: "Kredity sú k dispozícii")
 
     static let de = NotchAgentStrings(
         title: "KI-Agenten",
@@ -809,9 +809,9 @@ extension NotchAgentStrings {
         resetsUpdate: "Aktualisiere Codex, um Zurücksetzungen hier zu nutzen",
         resetsCheckFailed: "Zurücksetzungen konnten nicht geprüft werden",
         resetsHelp: "Eine Zurücksetzung erneuert das Sitzungs- und das Wochenlimit von Codex auf einmal. Codex prüft deine Zurücksetzungen mit seiner eigenen Anmeldung, die Vorssaint nie liest.",
-        creditsFormat: "Credits: %@",
-        creditsUnlimited: "Unbegrenzte Credits",
-        creditsAvailable: "Credits verfügbar")
+        creditBalanceFormat: "Credits: %@",
+        creditBalanceUnlimited: "Unbegrenzte Credits",
+        creditBalanceAvailable: "Credits verfügbar")
 
     static let fr = NotchAgentStrings(
         title: "Agents IA",
@@ -911,9 +911,9 @@ extension NotchAgentStrings {
         resetsUpdate: "Mettez à jour Codex pour utiliser les réinitialisations ici",
         resetsCheckFailed: "Impossible de vérifier les réinitialisations",
         resetsHelp: "Une réinitialisation renouvelle d’un coup les limites de la session et de la semaine de Codex. Codex vérifie vos réinitialisations avec sa propre connexion, que Vorssaint ne lit jamais.",
-        creditsFormat: "Crédits : %@",
-        creditsUnlimited: "Crédits illimités",
-        creditsAvailable: "Crédits disponibles")
+        creditBalanceFormat: "Crédits : %@",
+        creditBalanceUnlimited: "Crédits illimités",
+        creditBalanceAvailable: "Crédits disponibles")
 
     static let it = NotchAgentStrings(
         title: "Agenti IA",
@@ -1013,9 +1013,9 @@ extension NotchAgentStrings {
         resetsUpdate: "Aggiorna Codex per usare i ripristini qui",
         resetsCheckFailed: "Impossibile controllare i ripristini",
         resetsHelp: "Un ripristino rinnova insieme i limiti della sessione e della settimana di Codex. Codex controlla i tuoi ripristini con il proprio accesso, che Vorssaint non legge mai.",
-        creditsFormat: "Crediti: %@",
-        creditsUnlimited: "Crediti illimitati",
-        creditsAvailable: "Crediti disponibili")
+        creditBalanceFormat: "Crediti: %@",
+        creditBalanceUnlimited: "Crediti illimitati",
+        creditBalanceAvailable: "Crediti disponibili")
 
     static let ru = NotchAgentStrings(
         title: "ИИ-агенты",
@@ -1115,9 +1115,9 @@ extension NotchAgentStrings {
         resetsUpdate: "Обновите Codex, чтобы использовать сбросы здесь",
         resetsCheckFailed: "Не удалось проверить сбросы",
         resetsHelp: "Сброс сразу обновляет лимиты сессии и недели Codex. Codex проверяет ваши сбросы через собственный вход, который Vorssaint никогда не читает.",
-        creditsFormat: "Кредиты: %@",
-        creditsUnlimited: "Безлимитные кредиты",
-        creditsAvailable: "Есть кредиты")
+        creditBalanceFormat: "Кредиты: %@",
+        creditBalanceUnlimited: "Безлимитные кредиты",
+        creditBalanceAvailable: "Есть кредиты")
 
     static let tr = NotchAgentStrings(
         title: "YZ Ajanları",
@@ -1217,9 +1217,9 @@ extension NotchAgentStrings {
         resetsUpdate: "Sıfırlamaları burada kullanmak için Codex’i güncelleyin",
         resetsCheckFailed: "Sıfırlamalar denetlenemedi",
         resetsHelp: "Bir sıfırlama, Codex’in oturum ve haftalık sınırlarını tek seferde yeniler. Codex sıfırlamalarınızı kendi oturum açma bilgisiyle denetler. Vorssaint bunu hiçbir zaman okumaz.",
-        creditsFormat: "Kredi: %@",
-        creditsUnlimited: "Sınırsız kredi",
-        creditsAvailable: "Kredi mevcut")
+        creditBalanceFormat: "Kredi: %@",
+        creditBalanceUnlimited: "Sınırsız kredi",
+        creditBalanceAvailable: "Kredi mevcut")
 
     static let ja = NotchAgentStrings(
         title: "AIエージェント",
@@ -1319,9 +1319,9 @@ extension NotchAgentStrings {
         resetsUpdate: "ここでリセットを使うにはCodexをアップデートしてください",
         resetsCheckFailed: "リセットを確認できませんでした",
         resetsHelp: "リセットを使うと、Codexのセッションと週の上限が同時に回復します。Codexは独自のサインイン情報でリセットを確認し、Vorssaintがそれを読み取ることはありません。",
-        creditsFormat: "クレジット：%@",
-        creditsUnlimited: "クレジット無制限",
-        creditsAvailable: "クレジットあり")
+        creditBalanceFormat: "クレジット：%@",
+        creditBalanceUnlimited: "クレジット無制限",
+        creditBalanceAvailable: "クレジットあり")
 
     static let ko = NotchAgentStrings(
         title: "AI 에이전트",
@@ -1421,9 +1421,9 @@ extension NotchAgentStrings {
         resetsUpdate: "여기서 초기화를 사용하려면 Codex를 업데이트하세요",
         resetsCheckFailed: "초기화를 확인할 수 없습니다",
         resetsHelp: "초기화를 사용하면 Codex의 세션 및 주간 한도가 한 번에 갱신됩니다. Codex는 자체 로그인으로 초기화를 확인하며, Vorssaint는 이를 읽지 않습니다.",
-        creditsFormat: "크레딧: %@",
-        creditsUnlimited: "무제한 크레딧",
-        creditsAvailable: "크레딧 있음")
+        creditBalanceFormat: "크레딧: %@",
+        creditBalanceUnlimited: "무제한 크레딧",
+        creditBalanceAvailable: "크레딧 있음")
 
     static let zhHans = NotchAgentStrings(
         title: "AI 智能体",
@@ -1523,9 +1523,9 @@ extension NotchAgentStrings {
         resetsUpdate: "请更新 Codex 以在此使用重置",
         resetsCheckFailed: "无法检查重置",
         resetsHelp: "一次重置会同时恢复 Codex 的会话额度和每周额度。Codex 用自己的登录信息检查你的重置，Vorssaint 从不读取这些信息。",
-        creditsFormat: "积分：%@",
-        creditsUnlimited: "无限积分",
-        creditsAvailable: "有可用积分")
+        creditBalanceFormat: "积分：%@",
+        creditBalanceUnlimited: "无限积分",
+        creditBalanceAvailable: "有可用积分")
 
     static let zhTW = NotchAgentStrings(
         title: "AI 代理",
@@ -1625,9 +1625,9 @@ extension NotchAgentStrings {
         resetsUpdate: "請更新 Codex 以在此使用重設",
         resetsCheckFailed: "無法檢查重設",
         resetsHelp: "一次重設會同時恢復 Codex 的工作階段額度和每週額度。Codex 用自己的登入資訊檢查你的重設，Vorssaint 從不讀取這些資訊。",
-        creditsFormat: "積分：%@",
-        creditsUnlimited: "無限積分",
-        creditsAvailable: "有可用積分")
+        creditBalanceFormat: "積分：%@",
+        creditBalanceUnlimited: "無限積分",
+        creditBalanceAvailable: "有可用積分")
 
     static let zhHK = NotchAgentStrings(
         title: "AI 代理",
@@ -1727,7 +1727,7 @@ extension NotchAgentStrings {
         resetsUpdate: "請更新 Codex 以在此使用重設",
         resetsCheckFailed: "無法檢查重設",
         resetsHelp: "一次重設會同時恢復 Codex 的工作階段額度和每週額度。Codex 用自己的登入資料檢查你的重設，Vorssaint 從不讀取這些資料。",
-        creditsFormat: "積分：%@",
-        creditsUnlimited: "無限積分",
-        creditsAvailable: "有可用積分")
+        creditBalanceFormat: "積分：%@",
+        creditBalanceUnlimited: "無限積分",
+        creditBalanceAvailable: "有可用積分")
 }

@@ -66,12 +66,12 @@ enum AgentUsageArchiveTests {
         }
         suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(sourced, build: build), build: build) == sourced,
                      "limits keep their source and preserve the estimate separately from the expiry deadline")
-        suite.expect(decoded?.store.limits.first?.credits == AgentCredits(unlimited: false, balance: 812.25),
+        suite.expect(decoded?.store.limits.first?.creditBalance == AgentCreditBalance(unlimited: false, balance: 812.25),
                      "the credit balance a log reported is still known after relaunch")
         var credited = sourced
-        credited.store.limits = [AgentCredits(unlimited: true, balance: nil), AgentCredits(unlimited: false, balance: nil)].map {
+        credited.store.limits = [AgentCreditBalance(unlimited: true, balance: nil), AgentCreditBalance(unlimited: false, balance: nil)].map {
             AgentLimits(provider: .codex, windows: sourced.store.limits[0].windows, observedAt: now, source: .account,
-                        credits: $0)
+                        creditBalance: $0)
         }
         suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(credited, build: build), build: build) == credited,
                      "unlimited credits and credits without an amount read back as they were")
@@ -349,8 +349,8 @@ enum AgentUsageArchiveTests {
             ("AgentBillable", labels(sampleRecord.billable),
              ["tokens", "isAggregate", "longCacheWrite", "serviceTier", "hasEventTimestamp", "assumesStandardTier", "domestic", "webSearches"]),
             ("AgentTokens", labels(sampleRecord.record.tokens), ["input", "cacheWrite", "cacheRead", "output", "reasoning"]),
-            ("AgentLimits", labels(sampleLimits), ["provider", "windows", "observedAt", "source", "credits"]),
-            ("AgentCredits", labels(AgentCredits(unlimited: false, balance: 1)), ["unlimited", "balance"]),
+            ("AgentLimits", labels(sampleLimits), ["provider", "windows", "observedAt", "source", "creditBalance"]),
+            ("AgentCreditBalance", labels(AgentCreditBalance(unlimited: false, balance: 1)), ["unlimited", "balance"]),
             ("AgentLimitWindow", labels(sampleWindow), ["id", "kind", "minutes", "scope", "usedPercent", "resetsAt", "estimatedResetsAt"]),
             ("AgentLiveSession", labels(sampleTurn),
              ["id", "provider", "started", "lastActivity", "model", "project", "tokens", "cost"]),

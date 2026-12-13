@@ -61,23 +61,23 @@ enum AgentCodexResetTests {
                         && business?.windows.first?.resetsAt == Date(timeIntervalSince1970: 1793491201),
                      "a Business account's individual allowance is used when its legacy windows are empty")
 
-        func credits(_ value: String) -> AgentCredits? {
+        func credits(_ value: String) -> AgentCreditBalance? {
             AgentCodexServer.limits(json(#"{"rateLimitsByLimitId":{"codex":{"limitId":"codex","primary":{"usedPercent":100,"windowDurationMins":300},"credits":\#(value)}}}"#),
-                                    observed: now)?.credits
+                                    observed: now)?.creditBalance
         }
-        suite.expect(credits(#"{"hasCredits":true,"unlimited":false,"balance":"1234.6"}"#) == AgentCredits(unlimited: false, balance: 1234.6)
-                        && credits(#"{"hasCredits":false,"unlimited":true,"balance":null}"#) == AgentCredits(unlimited: true, balance: nil),
+        suite.expect(credits(#"{"hasCredits":true,"unlimited":false,"balance":"1234.6"}"#) == AgentCreditBalance(unlimited: false, balance: 1234.6)
+                        && credits(#"{"hasCredits":false,"unlimited":true,"balance":null}"#) == AgentCreditBalance(unlimited: true, balance: nil),
                      "the main allowance carries the account's credit balance, or that its credits are unlimited")
-        suite.expect(credits(#"{"hasCredits":true,"unlimited":false,"balance":null}"#) == AgentCredits(unlimited: false, balance: nil)
-                        && credits(#"{"hasCredits":true,"unlimited":false,"balance":"lots"}"#) == AgentCredits(unlimited: false, balance: nil)
-                        && credits(#"{"hasCredits":true,"unlimited":false,"balance":"-5"}"#) == AgentCredits(unlimited: false, balance: nil),
+        suite.expect(credits(#"{"hasCredits":true,"unlimited":false,"balance":null}"#) == AgentCreditBalance(unlimited: false, balance: nil)
+                        && credits(#"{"hasCredits":true,"unlimited":false,"balance":"lots"}"#) == AgentCreditBalance(unlimited: false, balance: nil)
+                        && credits(#"{"hasCredits":true,"unlimited":false,"balance":"-5"}"#) == AgentCreditBalance(unlimited: false, balance: nil),
                      "credits whose amount is missing or unreadable stay available, never zero")
         suite.expect(credits(#"{"hasCredits":false,"unlimited":false,"balance":"0"}"#) == nil && credits("null") == nil
                         && AgentCodexServer.limits(json(#"{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":5,"windowDurationMins":300}}}}"#),
-                                                   observed: now)?.credits == nil,
+                                                   observed: now)?.creditBalance == nil,
                      "an account without credits, or a Codex that does not report them, shows none")
-        let half = FeatureStrings.notchAgents(.enUS).credits(AgentCredits(unlimited: false, balance: 812.5),
-                                                             locale: Locale(identifier: "en_US"))
+        let half = FeatureStrings.notchAgents(.enUS).creditBalance(
+            AgentCreditBalance(unlimited: false, balance: 812.5), locale: Locale(identifier: "en_US"))
         suite.expect(half.contains("813") && !half.contains("812"),
                      "a half credit rounds up, as Codex shows the balance")
 

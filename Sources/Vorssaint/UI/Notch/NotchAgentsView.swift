@@ -348,7 +348,7 @@ private struct NotchAgentLimitsCard: View {
     /// a reading arrives, so its words say how old that reading is once it
     /// could have missed use elsewhere.
     @ViewBuilder private var creditsChip: some View {
-        if let reading = limits, let credits = reading.credits {
+        if let reading = limits, let credits = reading.creditBalance {
             let words = creditsDescription(credits, observed: reading.observedAt)
             let amount = credits.unlimited ? "∞" : credits.balance.map {
                 Int($0.rounded()).formatted(.number.notation(.compactName).locale(locale))
@@ -366,12 +366,12 @@ private struct NotchAgentLimitsCard: View {
     }
 
     private func creditsCaption(_ note: String) -> String {
-        guard let credits = limits?.credits else { return note }
-        return text.credits(credits, locale: locale) + " · " + note
+        guard let credits = limits?.creditBalance else { return note }
+        return text.creditBalance(credits, locale: locale) + " · " + note
     }
 
-    private func creditsDescription(_ credits: AgentCredits, observed: Date) -> String {
-        let words = text.credits(credits, locale: locale)
+    private func creditsDescription(_ credits: AgentCreditBalance, observed: Date) -> String {
+        let words = text.creditBalance(credits, locale: locale)
         guard now.timeIntervalSince(observed) > 600 else { return words }
         return words + " · " + text.updated(observed.formatted(.relative(presentation: .named).locale(locale)))
     }
