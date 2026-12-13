@@ -1689,7 +1689,7 @@ final class ShelfService: ObservableObject {
         let receivers = filePromiseReceivers(from: pasteboard)
         return receivers.isEmpty
             ? accept(pasteboard: pasteboard)
-            : receivePromisedDrop(receivers, from: pasteboard, mergeInto: nil)
+            : beginPromisedFileReceive(receivers, additions: nonPromisedItems(from: pasteboard), mergeInto: nil)
     }
 
     func accept(draggingInfo: NSDraggingInfo) -> Bool {
@@ -1705,7 +1705,7 @@ final class ShelfService: ObservableObject {
         let receivers = filePromiseReceivers(from: pasteboard)
         let accepted = receivers.isEmpty
             ? mergePasteboard(pasteboard, into: targetID)
-            : receivePromisedDrop(receivers, from: pasteboard, mergeInto: targetID)
+            : beginPromisedFileReceive(receivers, additions: nonPromisedItems(from: pasteboard), mergeInto: targetID)
         if accepted { noteAcceptedDrop(draggingInfo) }
         return accepted
     }
@@ -1719,73 +1719,20 @@ final class ShelfService: ObservableObject {
         noteInteraction()
     }
 
-    /// Receives a drop that carries file promises. A Chromium image is kept
-    /// from the bytes it already carries; every other promise is received.
-    private func receivePromisedDrop(_ receivers: [NSFilePromiseReceiver], from pasteboard: NSPasteboard,
-                                     mergeInto targetID: UUID?) -> Bool {
-        let drop = keepingChromiumInlineImages(receivers, companions: nonPromisedItems(from: pasteboard),
-                                               in: pasteboard)
-        guard drop.receivers.isEmpty else {
-            return beginPromisedFileReceive(drop.receivers, additions: drop.companions, mergeInto: targetID)
-        }
-        let ordered = ShelfPasteboardSupport.mergedItemIndices(
-            companionPositions: drop.companions.positions, receiverIndices: [], promisePositions: [])
-            .map { drop.companions.items[$0] }
-        if let targetID { return mergeExternalItems(ordered, into: targetID) }
-        guard !ordered.isEmpty else { return false }
-        return append(ordered.count == 1 ? ordered[0] : batchItem(children: ordered))
-    }
-
-    /// Moves each Chromium image whose bytes are already on the drag from the
-    /// promises to the ordinary items, at its own pasteboard position. Its
-    /// promise is never requested, so the drop does not wait out AppKit's
-    /// 60 second promise timeout.
-    private func keepingChromiumInlineImages(
-        _ receivers: [NSFilePromiseReceiver],
-        companions: (items: [Item], positions: [Int], promises: [Int]),
-        in pasteboard: NSPasteboard
-    ) -> (receivers: [NSFilePromiseReceiver], companions: (items: [Item], positions: [Int], promises: [Int])) {
-        let entries = pasteboard.pasteboardItems ?? []
-        // Receivers follow the promised items in order; without a one-to-one
-        // match there is no telling which item a receiver stands for.
-        guard receivers.count == companions.promises.count,
-              companions.promises.allSatisfy(entries.indices.contains) else { return (receivers, companions) }
-        var kept = companions
-        kept.promises = []
-        var remaining: [NSFilePromiseReceiver] = []
-        for (receiver, position) in zip(receivers, companions.promises) {
-            if let item = inlineImageItem(from: entries[position], promisedTypes: receiver.fileTypes) {
-                kept.items.append(item)
-                kept.positions.append(position)
-            } else {
-                remaining.append(receiver)
-                kept.promises.append(position)
-            }
-        }
-        return (remaining, kept)
-    }
-
-    private func inlineImageItem(from entry: NSPasteboardItem, promisedTypes: [String]) -> Item? {
-        guard let type = ShelfPasteboardSupport.chromiumInlineImageType(
-                  itemTypes: entry.types.map(\.rawValue), promisedTypes: promisedTypes),
-              let data = entry.data(forType: NSPasteboard.PasteboardType(type)), !data.isEmpty else { return nil }
-        let name = ShelfPasteboardSupport.inlineImageFileName(
-            sourceURL: entry.string(forType: .URL).flatMap(URL.init(string:)), type: type,
-            fallbackBase: L10n.shared.s.shelfItemImage)
-        let store = Self.storeDirectory ?? tempDir
-        guard let url = ShelfPersistenceSupport.writeGeneratedFile(data, named: name, in: store) else { return nil }
-        return fileItem(for: url, deferImageThumbnail: true)
-    }
-
     private func filePromiseReceivers(from pasteboard: NSPasteboard) -> [NSFilePromiseReceiver] {
         pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self], options: nil)
             as? [NSFilePromiseReceiver] ?? []
     }
 
+    private typealias DropCompanions = (items: [Item], positions: [Int],
+                                        promises: [(position: Int, item: NSPasteboardItem)])
+
     private func beginPromisedFileReceive(_ receivers: [NSFilePromiseReceiver],
-                                          additions companions: (items: [Item], positions: [Int], promises: [Int]),
+                                          additions companions: DropCompanions,
                                           mergeInto targetID: UUID?) -> Bool {
         let additions = companions.items
+        let positions = companions.positions
+        let promisePositions = companions.promises.map(\.position)
         // Each receiver promises at least one file. Some legacy receivers
         // promise more, so the actual count is checked again before adding.
         let available = ShelfPersistenceSupport.maxLeaves - itemCount - additions.reduce(0) { $0 + $1.leafCount }
@@ -1825,8 +1772,8 @@ final class ShelfService: ObservableObject {
             }
             let combined = additions + result.urls.map { self.fileItem(for: $0, deferImageThumbnail: true) }
             let receivedItems = ShelfPasteboardSupport.mergedItemIndices(
-                companionPositions: companions.positions, receiverIndices: result.receiverIndices,
-                promisePositions: companions.promises).map { combined[$0] }
+                companionPositions: positions, receiverIndices: result.receiverIndices,
+                promisePositions: promisePositions).map { combined[$0] }
             let added: Bool
             if receivedItems.isEmpty {
                 added = true
@@ -1849,7 +1796,8 @@ final class ShelfService: ObservableObject {
             return false
         }
         promiseTransfers[id] = (targetID, transfer, additions)
-        guard transfer.receive(receivers) else {
+        guard transfer.receive(receivers, promisedItems: companions.promises.map(\.item),
+                               imageName: L10n.shared.s.shelfItemImage) else {
             promiseTransfers.removeValue(forKey: id)
             discardOwnedPayloads(in: additions)
             return false
@@ -2131,11 +2079,11 @@ final class ShelfService: ObservableObject {
 
     /// Positions are pasteboard item indexes, so promised files can be put
     /// back between the plain items they were dropped with.
-    private func nonPromisedItems(from pasteboard: NSPasteboard) -> (items: [Item], positions: [Int], promises: [Int]) {
-        var result: (items: [Item], positions: [Int], promises: [Int]) = ([], [], [])
+    private func nonPromisedItems(from pasteboard: NSPasteboard) -> DropCompanions {
+        var result: DropCompanions = ([], [], [])
         for (index, entry) in (pasteboard.pasteboardItems ?? []).enumerated() {
             if entry.types.contains(where: { ShelfPasteboardSupport.isFilePromiseType($0.rawValue) }) {
-                result.promises.append(index)
+                result.promises.append((index, entry))
             } else {
                 let found = items(from: entry)
                 result.items += found

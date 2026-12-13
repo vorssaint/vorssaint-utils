@@ -274,6 +274,12 @@ enum ShelfFeatureTests {
             ("data:image/png;base64,AAAA", "public.png", "Image.png"),
             ("https://example.com/a%2Fb.png", "public.png", "Image.png"),
             ("https://example.com/a%00b.png", "public.png", "Image.png"),
+            ("https://example.com/a%3Ab.png", "public.png", "Image.png"),
+            ("https://example.com/a%5Cb.png", "public.png", "Image.png"),
+            ("https://example.com/a%252Fb.png", "public.png", "Image.png"),
+            ("https://example.com/a%E2%80%AEgnp.app", "public.png", "Image.png"),
+            ("https://example.com/a.png/", "public.png", "Image.png"),
+            ("file:///tmp/image.jpg", "public.jpeg", "Image.jpeg"),
             ("https://example.com/" + String(repeating: "x", count: 240) + ".png", "public.png", "Image.png"),
             (nil, "org.webmproject.webp", "Image.webp")
         ]
@@ -281,7 +287,7 @@ enum ShelfFeatureTests {
             let name = ShelfPasteboardSupport.inlineImageFileName(
                 sourceURL: source.flatMap(URL.init(string:)), type: type, fallbackBase: "Image")
             suite.expect(name == expected,
-                   "an inline image from \(source ?? "no URL") is named \(expected) (got \(name))")
+                   "an inline image from \(source ?? "no URL") is named \(expected) (got \(name ?? "nil"))")
         }
         suite.expect(!ShelfPasteboardSupport.isFilePromiseType("public.file-url"),
                "ordinary file URLs are not classified as file promises")
