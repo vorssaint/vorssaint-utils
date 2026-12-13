@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import ApplicationServices
 import CoreGraphics
 import Foundation
 
@@ -53,7 +54,12 @@ enum FocusFollowsMouseSupport {
                                focusedWindowID: CGWindowID?,
                                focusedWindowBlocksTarget: Bool,
                                focusedWindowSharesRoot: Bool,
-                               targetAppIsFrontmost: Bool) -> Bool {
+                               targetAppIsFrontmost: Bool,
+                               focusIsOnDesktop: Bool = false) -> Bool {
+        if focusIsOnDesktop {
+            return targetAppIsFrontmost && focusedWindowID == nil
+                && !focusedWindowBlocksTarget && !focusedWindowSharesRoot
+        }
         guard targetAppIsFrontmost else { return true }
         // Games may not expose focus through Accessibility. Reasserting it can
         // release their captured pointer, so require a known different window.
@@ -95,6 +101,30 @@ enum FocusFollowsMouseSupport {
             root = parent
         }
         return root
+    }
+
+    static func focusedWindowIsDesktop(_ result: AXError, role: String?) -> Bool {
+        result == .success && role == kAXScrollAreaRole as String
+    }
+
+    /// After a focus loss Finder can stop reporting a window. The desktop
+    /// group must still be the exact element focused before that loss.
+    static func desktopKeepsFocus(_ result: AXError, role: String?, sameGroup: Bool = false) -> Bool {
+        sameGroup && (result == .noValue || focusedWindowIsDesktop(result, role: role))
+    }
+
+    static func desktopWindow(in windows: [[String: Any]], at point: CGPoint, ownerPID: pid_t) -> CGWindowID? {
+        let level = Int(CGWindowLevelForKey(.desktopIconWindow))
+        for info in windows {
+            guard (info[kCGWindowOwnerPID as String] as? pid_t) == ownerPID,
+                  (info[kCGWindowLayer as String] as? Int) == level,
+                  (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1 > 0,
+                  WindowServerSupport.bounds(from: info)?.contains(point) == true,
+                  let id = info[kCGWindowNumber as String] as? CGWindowID, id != kCGNullWindowID
+            else { continue }
+            return id
+        }
+        return nil
     }
 
     /// A canceled focus handoff gives focus back to the window it took it

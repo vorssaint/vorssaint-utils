@@ -465,7 +465,7 @@ extension FeatureHubStrings {
         descSoundOutputSwitcher: "Wissel met een sneltoets tussen geluidsuitvoerapparaten",
          descAudioPriority: "Gebruik automatisch je favoriete audioapparaten",
         descMicMute: "Schakel de microfoon overal uit",
-        descMusicBlock: "Blokkeer het starten van muziek via herkende mediatoetsen",
+        descMusicBlock: "Voorkom dat herkende mediatoetsen Muziek openen",
         descKeepAwake: "Houd de Mac wakker wanneer je wilt",
         descExtraBrightness: "Extra helderheid op XDR-beeldschermen",
         descQuickLauncher: "Een zwevend paneel met je favoriete hulpmiddelen",

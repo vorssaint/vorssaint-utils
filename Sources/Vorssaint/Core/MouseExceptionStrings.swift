@@ -82,7 +82,7 @@ extension MouseExceptionStrings {
         captionScrollSpeed: "Het wiel behoudt in deze apps de normale snelheid terwijl de toets voor sneller scrollen is ingedrukt.",
         captionScrollDirection: "Het wiel behoudt de macOS-richting in deze apps.",
         captionNavigation: "De zijknoppen behouden de werking die deze apps er zelf aan geven.",
-        captionButtonShortcuts: "Je extra muisknoppen voeren in deze apps geen sneltoetsen uit. De toetsaanslag bereikt de app zelf.",
+        captionButtonShortcuts: "Je extra muisknoppen voeren in deze apps geen sneltoetsen uit. De muisklik gaat rechtstreeks naar de app.",
         captionMiddleClick: "Een klik met drie vingers blijft in deze apps een normale klik.",
         captionFocusFollowsMouse: "Aanwijzen verandert in deze apps de focus niet en brengt geen vensters naar voren.",
         captionSuperKey: "Zolang een van deze apps geopend is, ook op de achtergrond, pauzeert Supertoets en werkt de gekozen toets normaal.",

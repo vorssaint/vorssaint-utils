@@ -1232,6 +1232,9 @@ enum SwitcherSupport {
         }
     }
 
+    /// The title those clients give their click-through watermark overlay.
+    static let watermarkOverlayTitle = "WatermarkWidget"
+
     /// Picks the entries that survive the visible cap, by index into `appPIDs`
     /// (the owning app of each entry, in the order the switcher will show them).
     ///

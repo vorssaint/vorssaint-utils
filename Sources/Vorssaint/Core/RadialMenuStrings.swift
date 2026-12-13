@@ -267,7 +267,7 @@ extension RadialMenuFeatureStrings {
         urlPlaceholder: "example.com",
         urlInvalid: "Voer een geldige link in.",
         toolLabel: "Hulpmiddel",
-        mediaLabel: "Control",
+        mediaLabel: "Bediening",
         mediaPlayPause: "Speel af of pauzeer",
         mediaPrevious: "Vorig nummer",
         mediaNext: "Volgend nummer",

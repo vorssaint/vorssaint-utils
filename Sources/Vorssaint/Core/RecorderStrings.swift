@@ -21,8 +21,13 @@ struct RecorderFeatureStrings {
     let countdownSecondsFormat: String
     let qualityLabel: String
     let qualitySmall: String
+    let qualityFast: String
     let qualityBalanced: String
     let qualityHigh: String
+    let qualitySmallHint: String
+    let qualityFastHintFormat: String
+    let qualityBalancedHint: String
+    let qualityHighHint: String
     let qualityCaption: String
     let frameRateLabel: String
     let frameRateFormat: String
@@ -172,6 +177,30 @@ extension FeatureStrings {
 }
 
 extension RecorderFeatureStrings {
+    func qualityTitle(_ quality: RecorderSupport.Quality) -> String {
+        switch quality {
+        case .small: return qualitySmall
+        case .fast: return qualityFast
+        case .balanced: return qualityBalanced
+        case .high: return qualityHigh
+        }
+    }
+
+    /// What a preset gives up and what it gets for it, in a few words.
+    func qualityHint(_ quality: RecorderSupport.Quality) -> String {
+        switch quality {
+        case .small: return qualitySmallHint
+        case .fast: return String(format: qualityFastHintFormat, RecorderSupport.fastFrameRate)
+        case .balanced: return qualityBalancedHint
+        case .high: return qualityHighHint
+        }
+    }
+
+    /// A preset as a menu lists it, so the choice needs no guessing.
+    func qualityChoice(_ quality: RecorderSupport.Quality) -> String {
+        "\(qualityTitle(quality)) (\(qualityHint(quality)))"
+    }
+
     static let enUS = RecorderFeatureStrings(
         pageTitle: "Screen recording",
         hubDescription: "Records an area, window or screen and edits it afterwards",
@@ -189,8 +218,13 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d s",
         qualityLabel: "Quality",
         qualitySmall: "Small file",
+        qualityFast: "Fast",
         qualityBalanced: "Balanced",
         qualityHigh: "High",
+        qualitySmallHint: "half size",
+        qualityFastHintFormat: "quicker to save, %d fps",
+        qualityBalancedHint: "good picture, quick to save",
+        qualityHighHint: "best picture, slowest to save",
         qualityCaption: "Balanced fits most uses. High keeps every detail and makes bigger files.",
         frameRateLabel: "Frames per second",
         frameRateFormat: "%d fps",
@@ -333,9 +367,14 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d s",
         qualityLabel: "Kwaliteit",
         qualitySmall: "Klein bestand",
+        qualityFast: "Snel",
         qualityBalanced: "Evenwichtig",
         qualityHigh: "Hoog",
-        qualityCaption: "‘Evenwichtig’ past bij de meeste toepassingen. ‘Hoog’ behoudt elk detail en maakt grotere bestanden.",
+        qualitySmallHint: "halve afmetingen",
+        qualityFastHintFormat: "sneller bewaren, %d fps",
+        qualityBalancedHint: "goed beeld, snel bewaren",
+        qualityHighHint: "beste beeld, bewaren duurt het langst",
+        qualityCaption: "‘Evenwichtig’ is geschikt voor de meeste opnamen. Met ‘Hoog’ blijven alle details behouden en worden de bestanden groter.",
         frameRateLabel: "Beelden per seconde",
         frameRateFormat: "%d fps",
         systemAudioToggle: "Neem het geluid van de Mac op",
@@ -477,8 +516,13 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d s",
         qualityLabel: "Qualidade",
         qualitySmall: "Arquivo pequeno",
+        qualityFast: "Rápida",
         qualityBalanced: "Equilibrada",
         qualityHigh: "Alta",
+        qualitySmallHint: "metade do tamanho",
+        qualityFastHintFormat: "salva mais rápido, %d qps",
+        qualityBalancedHint: "boa imagem, salva rápido",
+        qualityHighHint: "melhor imagem, mais lenta",
         qualityCaption: "A equilibrada serve para quase tudo. A alta guarda cada detalhe e gera arquivos maiores.",
         frameRateLabel: "Quadros por segundo",
         frameRateFormat: "%d qps",
@@ -621,8 +665,13 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d sn",
         qualityLabel: "Kalite",
         qualitySmall: "Küçük dosya",
+        qualityFast: "Hızlı",
         qualityBalanced: "Dengeli",
         qualityHigh: "Yüksek",
+        qualitySmallHint: "yarı boyut",
+        qualityFastHintFormat: "daha hızlı kaydeder, %d fps",
+        qualityBalancedHint: "iyi görüntü, hızlı kayıt",
+        qualityHighHint: "en iyi görüntü, en yavaş",
         qualityCaption: "Dengeli, çoğu iş için yeterlidir. Yüksek her ayrıntıyı korur ve dosyaları büyütür.",
         frameRateLabel: "Kare hızı",
         frameRateFormat: "%d fps",
@@ -765,8 +814,13 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d с",
         qualityLabel: "Качество",
         qualitySmall: "Небольшой файл",
+        qualityFast: "Быстрое",
         qualityBalanced: "Сбалансированное",
         qualityHigh: "Высокое",
+        qualitySmallHint: "половина размера",
+        qualityFastHintFormat: "сохраняется быстрее, %d кадр/с",
+        qualityBalancedHint: "хорошая картинка, быстро",
+        qualityHighHint: "лучшая картинка, медленнее всего",
         qualityCaption: "Сбалансированное подходит почти для всего. Высокое сохраняет все детали, а файлы получаются больше.",
         frameRateLabel: "Кадров в секунду",
         frameRateFormat: "%d кадр/с",
@@ -909,8 +963,13 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d s",
         qualityLabel: "Calidad",
         qualitySmall: "Archivo pequeño",
+        qualityFast: "Rápida",
         qualityBalanced: "Equilibrada",
         qualityHigh: "Alta",
+        qualitySmallHint: "mitad de tamaño",
+        qualityFastHintFormat: "se guarda más rápido, %d fps",
+        qualityBalancedHint: "buena imagen, se guarda rápido",
+        qualityHighHint: "mejor imagen, más lenta",
         qualityCaption: "Equilibrada va bien para casi todo. Alta conserva cada detalle y crea archivos más grandes.",
         frameRateLabel: "Fotogramas por segundo",
         frameRateFormat: "%d fps",
@@ -1053,8 +1112,13 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d s",
         qualityLabel: "Kvalita",
         qualitySmall: "Malý súbor",
+        qualityFast: "Rýchla",
         qualityBalanced: "Vyvážená",
         qualityHigh: "Vysoká",
+        qualitySmallHint: "polovičná veľkosť",
+        qualityFastHintFormat: "rýchlejšie uloženie, %d fps",
+        qualityBalancedHint: "dobrý obraz, rýchle uloženie",
+        qualityHighHint: "najlepší obraz, najpomalšia",
         qualityCaption: "Vyvážená sa hodí na väčšinu použití. Vysoká zachová každý detail, súbory sú väčšie.",
         frameRateLabel: "Snímky za sekundu",
         frameRateFormat: "%d fps",
@@ -1197,8 +1261,13 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d s",
         qualityLabel: "Qualität",
         qualitySmall: "Kleine Datei",
+        qualityFast: "Schnell",
         qualityBalanced: "Ausgewogen",
         qualityHigh: "Hoch",
+        qualitySmallHint: "halbe Größe",
+        qualityFastHintFormat: "schneller gesichert, %d fps",
+        qualityBalancedHint: "gutes Bild, schnell gesichert",
+        qualityHighHint: "bestes Bild, am langsamsten",
         qualityCaption: "Ausgewogen reicht für die meisten Fälle. Hoch behält jedes Detail und erzeugt größere Dateien.",
         frameRateLabel: "Bilder pro Sekunde",
         frameRateFormat: "%d fps",
@@ -1341,8 +1410,13 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d s",
         qualityLabel: "Qualité",
         qualitySmall: "Fichier léger",
+        qualityFast: "Rapide",
         qualityBalanced: "Équilibrée",
         qualityHigh: "Élevée",
+        qualitySmallHint: "moitié de la taille",
+        qualityFastHintFormat: "enregistrement plus rapide, %d i/s",
+        qualityBalancedHint: "bonne image, vite enregistrée",
+        qualityHighHint: "meilleure image, la plus lente",
         qualityCaption: "Équilibrée convient à la plupart des usages. Élevée garde tous les détails et donne des fichiers plus lourds.",
         frameRateLabel: "Images par seconde",
         frameRateFormat: "%d i/s",
@@ -1485,8 +1559,13 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d s",
         qualityLabel: "Qualità",
         qualitySmall: "File piccolo",
+        qualityFast: "Veloce",
         qualityBalanced: "Bilanciata",
         qualityHigh: "Alta",
+        qualitySmallHint: "metà dimensione",
+        qualityFastHintFormat: "salva più in fretta, %d fps",
+        qualityBalancedHint: "buona immagine, salva in fretta",
+        qualityHighHint: "immagine migliore, la più lenta",
         qualityCaption: "Bilanciata va bene quasi sempre. Alta conserva ogni dettaglio e crea file più grandi.",
         frameRateLabel: "Fotogrammi al secondo",
         frameRateFormat: "%d fps",
@@ -1629,8 +1708,13 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d秒",
         qualityLabel: "品質",
         qualitySmall: "小さいファイル",
+        qualityFast: "高速",
         qualityBalanced: "バランス",
         qualityHigh: "高品質",
+        qualitySmallHint: "半分のサイズ",
+        qualityFastHintFormat: "保存が速い、%d fps",
+        qualityBalancedHint: "きれいで保存も速い",
+        qualityHighHint: "最高画質、保存は最も遅い",
         qualityCaption: "たいていの用途にはバランスで十分です。高品質は細部まで残りますが、ファイルは大きくなります。",
         frameRateLabel: "フレームレート",
         frameRateFormat: "%d fps",
@@ -1773,8 +1857,13 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d초",
         qualityLabel: "품질",
         qualitySmall: "작은 파일",
+        qualityFast: "빠름",
         qualityBalanced: "균형",
         qualityHigh: "높음",
+        qualitySmallHint: "절반 크기",
+        qualityFastHintFormat: "더 빨리 저장, %d fps",
+        qualityBalancedHint: "좋은 화질, 빠른 저장",
+        qualityHighHint: "최고 화질, 가장 느림",
         qualityCaption: "대부분의 경우 균형으로 충분합니다. 높음은 세세한 부분까지 남기지만 파일이 커집니다.",
         frameRateLabel: "초당 프레임 수",
         frameRateFormat: "%d fps",
@@ -1917,8 +2006,13 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d 秒",
         qualityLabel: "质量",
         qualitySmall: "小文件",
+        qualityFast: "快速",
         qualityBalanced: "均衡",
         qualityHigh: "高",
+        qualitySmallHint: "尺寸减半",
+        qualityFastHintFormat: "存储更快，%d fps",
+        qualityBalancedHint: "画质好，存储快",
+        qualityHighHint: "画质最佳，存储最慢",
         qualityCaption: "大多数情况用“均衡”就够了。“高”会保留每一处细节，文件也更大。",
         frameRateLabel: "帧速率",
         frameRateFormat: "%d fps",
@@ -2061,8 +2155,13 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d 秒",
         qualityLabel: "品質",
         qualitySmall: "小檔案",
+        qualityFast: "快速",
         qualityBalanced: "平衡",
         qualityHigh: "高",
+        qualitySmallHint: "尺寸減半",
+        qualityFastHintFormat: "儲存較快，%d fps",
+        qualityBalancedHint: "畫質好，儲存快",
+        qualityHighHint: "畫質最佳，儲存最慢",
         qualityCaption: "「平衡」適合大部分情況。「高」會保留所有細節，檔案也比較大。",
         frameRateLabel: "每秒影格數",
         frameRateFormat: "%d fps",
@@ -2205,8 +2304,13 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d 秒",
         qualityLabel: "品質",
         qualitySmall: "檔案較小",
+        qualityFast: "快速",
         qualityBalanced: "平衡",
         qualityHigh: "高",
+        qualitySmallHint: "尺寸減半",
+        qualityFastHintFormat: "儲存較快，%d fps",
+        qualityBalancedHint: "畫質好，儲存快",
+        qualityHighHint: "畫質最佳，儲存最慢",
         qualityCaption: "「平衡」適合大部分情況。「高」會保留所有細節，檔案亦會較大。",
         frameRateLabel: "每秒影格數",
         frameRateFormat: "%d fps",
@@ -2348,8 +2452,13 @@ extension RecorderFeatureStrings {
         countdownSecondsFormat: "%d с",
         qualityLabel: "Якість",
         qualitySmall: "Малий файл",
+        qualityFast: "Швидка",
         qualityBalanced: "Збалансована",
         qualityHigh: "Висока",
+        qualitySmallHint: "половина розміру",
+        qualityFastHintFormat: "зберігається швидше, %d к/с",
+        qualityBalancedHint: "добре зображення, швидко",
+        qualityHighHint: "найкраще зображення, найповільніше",
         qualityCaption: "«Збалансована» підходить для більшості випадків. «Висока» зберігає всі деталі та створює більші файли.",
         frameRateLabel: "Кадрів на секунду",
         frameRateFormat: "%d к/с",

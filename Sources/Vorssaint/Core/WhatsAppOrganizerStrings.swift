@@ -106,7 +106,7 @@ extension WhatsAppOrganizerStrings {
         byType: "Op bestandstype",
         byMonth: "Op jaar en maand",
         delay: "Wacht vóór verplaatsen",
-        minutesFormat: "%d minuten",
+        minutesFormat: "%d min",
         duplicateAction: "Als hetzelfde bestand opnieuw wordt gedownload",
         trashDuplicate: "Verplaats de nieuwe kopie naar de prullenmand",
         keepBoth: "Behoud beide kopieën",
@@ -116,11 +116,11 @@ extension WhatsAppOrganizerStrings {
         undo: "Maak laatste ordening ongedaan",
         waiting: "Downloads volgen",
         working: "WhatsApp-bestanden ordenen…",
-        resultFormat: "%1$d verplaatst · %2$d duplicaten · %3$d mislukt",
-        lastRunFormat: "Laatste ordening %@: %d verplaatst · %d duplicaten · %d mislukt",
+        resultFormat: "Verplaatst: %1$d · Duplicaten: %2$d · Mislukt: %3$d",
+        lastRunFormat: "Laatste ordening %@ · Verplaatst: %d · Duplicaten: %d · Mislukt: %d",
         neverRun: "Er is nog geen ordening uitgevoerd.",
         notificationTitle: "WhatsApp ordenen",
-        notificationFormat: "%1$d bestanden geordend. %2$d dubbele downloads afgehandeld. %3$d mislukt.",
+        notificationFormat: "Bestanden geordend: %1$d. Dubbele downloads afgehandeld: %2$d. Mislukt: %3$d.",
         privacyNote: "Om exacte duplicaten te herkennen, worden bestandsbytes alleen lokaal gelezen tijdens het berekenen van een cryptografische controlewaarde. Inhoud en chats worden nooit bewaard of geüpload."
     )
 

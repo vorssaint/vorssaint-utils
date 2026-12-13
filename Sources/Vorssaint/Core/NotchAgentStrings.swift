@@ -313,7 +313,7 @@ extension NotchAgentStrings {
         waitingForLimits: "Limieten verschijnen na het volgende antwoord",
         noSession: "Geen actieve sessie",
         apiValue: "API-waarde",
-        tokensFormat: "%@ tokens",
+        tokensFormat: "Tokens: %@",
         cachedFormat: "%@ uit cache",
         writtenFormat: "%@ geschreven",
         savedFormat: "%@ bespaard door de cache",
