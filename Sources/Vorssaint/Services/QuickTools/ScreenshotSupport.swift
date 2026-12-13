@@ -1341,11 +1341,26 @@ enum ScreenshotSupport {
     /// other while either drag is still in flight.
     static func temporaryDragFile(data: Data, name: String,
                                   directory: URL = FileManager.default.temporaryDirectory) throws -> URL {
+        try temporaryDragFile(name: name, directory: directory) { url in
+            try data.write(to: url, options: .atomic)
+        }
+    }
+
+    static func temporaryDragFile(name: String, directory: URL = FileManager.default.temporaryDirectory,
+                                  write: (URL) throws -> Void) throws -> URL {
         let folder = directory.appendingPathComponent("ScreenshotDrag-\(UUID().uuidString)",
                                                        isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent((name as NSString).lastPathComponent)
-        try data.write(to: url, options: .atomic)
+        do {
+            try write(url)
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60 * 60) {
+            try? FileManager.default.removeItem(at: folder)
+        }
         return url
     }
 
