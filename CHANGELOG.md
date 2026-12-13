@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format follows
 - Saving a screen recording as a video with the Balanced or Small file quality takes a little over half the time it did.
 - The quality menu shown when saving a screen recording says what each choice trades. The new Fast choice saves a 60 fps recording at 30 fps in half the time of Balanced, and High gives the best picture and takes the longest.
 - The Music app blocker's switch is now named “Stop media keys from opening Music”, and its caption says that wireless headphones can still open the app, because macOS sends their commands without a key. Thanks to @Golubb, @messiosd-lang and @milchi03.
+- App Switcher skips unnecessary accessibility requests for background helpers while keeping their windows grouped with the right app. Thanks to @jJup0.
+- Menu bar metrics skip redundant updates when the displayed values and layout stay the same. Thanks to @Stooovie and @T-Tonic.
+- App Switcher checks windows less often when a title changes rapidly in the background. Thanks to @signingoff-dubey.
 
 ### Fixed
 - With “Hide content in full screen” on, Dynamic Island no longer hides in the middle of a file drag, so the place to drop the file stays put. App Switcher also keeps Command-Tab while you drag. Thanks to @Valexander7 and @yusrmuttaqien.
@@ -74,6 +77,7 @@ All notable changes to this project are documented here. The format follows
 - Images dragged from a browser can now appear on the Shelf without waiting for a stalled transfer. Thanks to @tenbux and @topluci.
 - On macOS 27, the idle Dynamic Island can open on hover again when it fits the camera cutout. Thanks to @vibedemos-subasi and @GorangN.
 - Lyrics stay visible when a crossfade shortens the same track just after playback starts. Thanks to @imuhammadnadeem and @tuiiis.
+- The entire “More options” row in Displays settings now expands and collapses the controls. Thanks to @nailfaker.
 
 ## [3.4.6] - 2026-12-05
 
