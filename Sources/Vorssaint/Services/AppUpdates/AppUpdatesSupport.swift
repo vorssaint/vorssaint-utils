@@ -661,21 +661,35 @@ enum AppUpdatesSupport {
             && compare(build, catalogVersion) == .orderedSame
     }
 
-    /// The bundle's number in the catalog's form. Some catalog versions write
-    /// the build as one more dotted number ("2.19.0.2258" for a bundle that
-    /// shows 2.19.0 and builds 2258). A build with as many digits as that
-    /// number completes the bundle's version, so the same build is current and
-    /// an older one is a newer build of the same release. A build already
-    /// written in that form ("2.19.0.2201") is that number. Otherwise this is
-    /// the version the bundle shows.
-    static func installedNumber(_ app: InstalledApp, against release: String) -> String {
+    /// Complete the public version only when the release adds one numeric field
+    /// and the bundle has evidence for that field.
+    static func installedNumber(_ app: InstalledApp, against release: String,
+                                allowCatalogHeuristics: Bool = true) -> String {
         let shown = versionCore(app.version)
         let build = app.buildVersion.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let shownParts = numericParts(shown), let releaseParts = numericParts(release),
+        guard let shownParts = numericParts(shown), let buildParts = numericParts(build),
+              let releaseParts = numericParts(release, maxSplits: shownParts.count),
               releaseParts.count == shownParts.count + 1,
-              zip(shownParts, releaseParts).allSatisfy({ compareDigits($0, $1) == .orderedSame }),
-              let catalogBuild = releaseParts.last, stripLeadingZeros(catalogBuild).count >= 3,
-              let buildParts = numericParts(build) else { return app.version }
+              zip(shownParts, releaseParts).allSatisfy({ compareDigits($0, $1) == .orderedSame })
+        else { return app.version }
+
+        // A bundle can show 26.218.1108 and use 26218.1108.0006 as its build.
+        // Check both fields of the five-digit prefix and the remaining public
+        // component before comparing the installed build with the release.
+        if shownParts.count == 3, buildParts.count == 3 {
+            let prefix = stripLeadingZeros(buildParts[0])
+            if prefix.count == 5,
+               compareDigits(String(prefix.prefix(2)), shownParts[0]) == .orderedSame,
+               compareDigits(String(prefix.suffix(3)), shownParts[1]) == .orderedSame,
+               compareDigits(buildParts[1], shownParts[2]) == .orderedSame {
+                return "\(shown).\(buildParts[2])"
+            }
+        }
+
+        // Catalogs also append counters such as 2258 in 2.19.0.2258.
+        // A counter of the same length cannot identify a manifest release.
+        guard let catalogBuild = releaseParts.last, stripLeadingZeros(catalogBuild).count >= 3,
+              allowCatalogHeuristics else { return app.version }
         if buildParts.count == releaseParts.count,
            zip(shownParts, buildParts).allSatisfy({ compareDigits($0, $1) == .orderedSame }),
            let ownBuild = buildParts.last,
@@ -725,8 +739,8 @@ enum AppUpdatesSupport {
     }
 
     /// "2026.1.4" as its numbers, or nil when any part is not a plain number.
-    private static func numericParts(_ version: String) -> [String]? {
-        let parts = version.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+    private static func numericParts(_ version: String, maxSplits: Int = .max) -> [String]? {
+        let parts = version.split(separator: ".", maxSplits: maxSplits, omittingEmptySubsequences: false).map(String.init)
         return parts.allSatisfy { !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } } ? parts : nil
     }
 
