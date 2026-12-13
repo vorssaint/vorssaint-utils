@@ -336,26 +336,34 @@ enum ShelfFileResolution {
         func openingURL(in result: Result) -> NSURL? {
             let keys: Set<URLResourceKey> = [.fileIdentifierKey, .volumeUUIDStringKey, .creationDateKey]
             guard let file = result.file(for: id), let bookmark,
-                  let saved = URL.resourceValues(forKeys: keys.union([.pathKey]), fromBookmarkData: bookmark),
                   let reference = ShelfFileResolution.fileReference(to: file.url),
-                  let current = try? reference.resourceValues(forKeys: Array(keys)),
-                  let created = saved.creationDate, current[.creationDateKey] as? Date == created,
-                  let volume = saved.volumeUUIDString, current[.volumeUUIDStringKey] as? String == volume else { return nil }
-            if let identifier = saved.fileIdentifier {
-                guard identifier == (current[.fileIdentifierKey] as? NSNumber)?.uint64Value else { return nil }
-            } else {
+                  let current = try? reference.resourceValues(forKeys: Array(keys)) else { return nil }
+
+            func matches(_ data: Data) -> Bool {
+                guard let saved = URL.resourceValues(forKeys: keys.union([.pathKey]), fromBookmarkData: data),
+                      let created = saved.creationDate, current[.creationDateKey] as? Date == created,
+                      let volume = saved.volumeUUIDString, current[.volumeUUIDStringKey] as? String == volume else { return false }
+                if let identifier = saved.fileIdentifier {
+                    return identifier == (current[.fileIdentifierKey] as? NSNumber)?.uint64Value
+                }
                 // Older bookmarks lack an explicit file ID. Foundation can
                 // return the new occupant of the original path as stale.
                 var stale = false
-                guard let resolved = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
+                guard let resolved = try? URL(resolvingBookmarkData: data, options: [.withoutUI, .withoutMounting],
                                               relativeTo: nil, bookmarkDataIsStale: &stale),
-                      ShelfFileResolution.fileReference(to: resolved) == reference else { return nil }
+                      ShelfFileResolution.fileReference(to: resolved) == reference else { return false }
                 // Restore can already have followed a rename. A stale
                 // bookmark pointing to the same old path is ambiguous.
                 if stale {
-                    guard let originalPath = saved.path, originalPath != resolved.path else { return nil }
+                    guard let originalPath = saved.path, originalPath != resolved.path else { return false }
                 }
+                return true
             }
+
+            guard matches(bookmark) else { return nil }
+            // A temporary replacement may have occupied the new path when
+            // resolution made the bookmark that will be saved after opening.
+            if let refreshed = file.bookmark, refreshed != bookmark, !matches(refreshed) { return nil }
             return reference
         }
     }
@@ -363,10 +371,19 @@ enum ShelfFileResolution {
     /// A remote URL can have the same path as a local document. Mounted
     /// shares still use local file URLs.
     static func isLocalFile(_ url: URL) -> Bool {
-        url.isFileURL && [nil, "", "localhost"].contains(url.host)
-            && url.path.hasPrefix("/") && !url.path.contains("\0")
-            && url.query == nil && url.fragment == nil
-            && url.user == nil && url.password == nil && url.port == nil
+        guard url.isFileURL, url.path.hasPrefix("/"),
+              url.query(percentEncoded: true) == nil, url.fragment(percentEncoded: true) == nil else { return false }
+        // An invalid host, user or port can look absent after decoding.
+        // Only an empty authority or localhost may precede the local path.
+        let resource = url.absoluteString.dropFirst("file:".count)
+        if resource.hasPrefix("//") {
+            let authority = resource.dropFirst(2).prefix { $0 != "/" }
+            guard authority.isEmpty || authority == "localhost" else { return false }
+        }
+        // URL.path preserves encoded NUL and slash as literal filename text.
+        let encoded = url.path(percentEncoded: true)
+        guard let decoded = encoded.removingPercentEncoding else { return false }
+        return !decoded.utf8.contains(0) && !encoded.contains("%2F") && !encoded.contains("%2f")
     }
 
     /// Keep the native reference intact from the identity check to NSWorkspace.

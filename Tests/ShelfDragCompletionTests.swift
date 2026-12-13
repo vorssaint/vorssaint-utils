@@ -527,9 +527,75 @@ enum ShelfDragCompletionTests {
             finishClicks(suite)
             suite.expect(workspace.openedURLs.isEmpty, "a second click sequence rejects the replacement at the saved path")
             try restoredFileClicks(suite, in: root)
+            try fileIdentityChecks(suite, in: root)
         } catch {
             suite.expect(false, "shelf tile open fixture failed: \(error)")
         }
+    }
+
+    private static func fileIdentityChecks(_ suite: TestSuite, in root: URL) throws {
+        let fm = FileManager.default
+        let workspace = Context.NSWorkspace.shared
+        func doubleClick(_ url: URL) {
+            Context.reset()
+            let item = Context.Service.Item(payload: .file(url), title: url.lastPathComponent,
+                                            icon: NSImage(), isImage: false,
+                                            bookmark: ShelfFileResolution.bookmark(for: url))
+            Context.Service.shared.items = [item]
+            let tile = Context.Tile(item: item)
+            click(tile, 1)
+            click(tile, 2)
+            finishClicks(suite)
+        }
+
+        let path = root.path(percentEncoded: true)
+        for raw in ["file://%FF\(path)", "file://%FF@localhost\(path)", "file://%FF:%FF@localhost\(path)",
+                    "file://localhost:\(path)", "file://localhost:9999999999999999999999\(path)",
+                    "file://[]\(path)", "file://localhost\(path)?%FF", "file://localhost\(path)#%FF"] {
+            if let url = URL(string: raw) {
+                suite.expect(!ShelfFileResolution.isLocalFile(url), "a malformed authority, query or fragment cannot pass as absent")
+            }
+        }
+        for prefix in ["file:", "file://", "file://localhost"] {
+            suite.expect(URL(string: prefix + path).map(ShelfFileResolution.isLocalFile) == true,
+                         "a local path with the \(prefix) prefix is accepted")
+        }
+        for escape in ["%00", "%2F", "%2f", "%FF", "%C3%28"] {
+            let literal = root.appendingPathComponent("Café \(escape) #\(UUID()).txt")
+            try Data("literal".utf8).write(to: literal)
+            doubleClick(literal)
+            suite.expect(workspace.openedFile(literal), "a literal \(escape) in a filename opens normally")
+
+            let raw = literal.absoluteString.replacingOccurrences(of: "%25", with: "%")
+            if let malformed = URL(string: raw) {
+                doubleClick(malformed)
+                suite.expect(!ShelfFileResolution.isLocalFile(malformed) && workspace.openedURLs.isEmpty
+                             && Context.Service.shared.replacements.isEmpty,
+                             "an encoded \(escape) cannot stand in for its literal filename")
+            }
+        }
+
+        // A path can briefly contain a different file while resolution
+        // refreshes the bookmark, then name the original again at open time.
+        let original = root.appendingPathComponent("original.txt")
+        let moved = root.appendingPathComponent("moved.txt")
+        let parked = root.appendingPathComponent("parked.txt")
+        try Data("original".utf8).write(to: original)
+        let candidate = ShelfFileResolution.Candidate(id: UUID(), url: original,
+                                                       bookmark: ShelfFileResolution.bookmark(for: original))
+        try fm.moveItem(at: original, to: moved)
+        let found = candidate.bookmark.flatMap(ShelfPersistenceSupport.resolvedBookmarkPath)
+        try fm.moveItem(at: moved, to: parked)
+        try Data("replacement".utf8).write(to: moved)
+        let raced = ShelfFileResolution.resolve([candidate], resolveBookmark: { _ in found })
+        try fm.removeItem(at: moved)
+        try fm.moveItem(at: parked, to: moved)
+        suite.expect(raced.living.first?.healed == true && raced.living.first?.bookmark != nil
+                     && candidate.openingURL(in: raced) == nil,
+                     "opening must not commit a replacement's bookmark after the original returns")
+        let retry = ShelfFileResolution.resolve([candidate])
+        suite.expect(candidate.openingURL(in: retry)?.filePathURL?.resolvingSymlinksInPath() == moved.resolvingSymlinksInPath(),
+                     "a fresh resolution still opens the renamed original")
     }
 
     private static func restoredFileClicks(_ suite: TestSuite, in root: URL) throws {
