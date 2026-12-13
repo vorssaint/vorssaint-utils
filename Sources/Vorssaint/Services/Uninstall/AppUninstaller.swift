@@ -57,7 +57,16 @@ final class AppUninstaller: ObservableObject {
         }
     }
 
-    @Published private(set) var phase: Phase = .empty
+    @Published private(set) var phase: Phase = .empty {
+        didSet {
+            // Remember an app this uninstaller moved to the Trash itself, so
+            // Finder's rename event for that move, which can arrive after the
+            // removal finishes, does not come back as a new offer for it.
+            guard case .done = phase, oldValue != phase,
+                  targetTrashMove == nil, let identity = targetSelection?.identity else { return }
+            ownTrashMove = (identity, Date().addingTimeInterval(Self.ownTrashMoveWindow))
+        }
+    }
     @Published private(set) var target: Target?
     @Published private(set) var homebrewPackage: HomebrewPackage?
     @Published private(set) var homebrewCheckFailed = false
@@ -100,14 +109,32 @@ final class AppUninstaller: ObservableObject {
             && status.isActive
     }
 
+    /// The app bundle this uninstaller last moved to the Trash itself, and
+    /// until when a Trash event for that same bundle is taken as the echo of
+    /// that move. Survives `reset()`, which can run before the event arrives.
+    private var ownTrashMove: (identity: UninstallerSupport.FileIdentity, until: Date)?
+    private static let ownTrashMoveWindow: TimeInterval = 10
+
     /// An unsolicited offer must not replace a checklist the person is using.
+    /// A finished result is not in use: a new move replaces it, including a
+    /// second move of the same app after Put Back.
     func canOfferTrashCleanup(of move: UninstallerSupport.TrashMove) -> Bool {
         switch phase {
         case .empty, .done:
-            return targetSelection?.identity != move.selection.identity && Self.trashMoveIsCurrent(move)
+            if let own = ownTrashMove, own.identity == move.selection.identity, Date() < own.until {
+                return false
+            }
+            return Self.trashMoveIsCurrent(move)
         case .scanning, .results, .removing:
             return false
         }
+    }
+
+    /// Clears a finished result once no uninstaller view shows it, so the
+    /// next visit starts on the drop zone instead of the old "Done".
+    func dismissFinishedResult() {
+        guard case .done = phase else { return }
+        reset()
     }
 
     private static func trashMoveIsCurrent(_ move: UninstallerSupport.TrashMove) -> Bool {

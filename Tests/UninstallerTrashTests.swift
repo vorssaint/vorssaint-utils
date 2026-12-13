@@ -207,6 +207,10 @@ enum UninstallerTrashTests {
             }
             for url in [prefs, extPrefs] { try Data("fixture".utf8).write(to: url) }
             func exists(_ url: URL) -> Bool { fm.fileExists(atPath: url.path) }
+            func isDone(_ phase: AppUninstaller.Phase) -> Bool {
+                if case .done = phase { return true }
+                return false
+            }
             func openReview() {
                 model.reset()
                 Watcher.offer(move)
@@ -304,6 +308,17 @@ enum UninstallerTrashTests {
                          && exists(trash.appendingPathComponent(prefs.lastPathComponent))
                          && exists(trash.appendingPathComponent(named.lastPathComponent)),
                          "confirmation rereads nested owners and groups, and moves only exclusive data to the fixture Trash")
+            // Put Back, then move the same bundle to the Trash again while the
+            // finished result is still on screen: it is a new move, not an echo.
+            let finishedPhase = model.phase
+            try fm.moveItem(at: discarded, to: original)
+            try fm.moveItem(at: original, to: discarded)
+            let openingsBeforeRepeat = delegate.openings
+            Watcher.offer(move)
+            suite.expect(isDone(finishedPhase) && delegate.openings == openingsBeforeRepeat + 1 && model.phase == .scanning,
+                         "a finished result does not hold back a later move of the same app to the Trash")
+            DispatchQueue.drain()
+            brew.callback?(.success(nil))
 
             model.reset()
             try fm.moveItem(at: discarded, to: original)
@@ -344,6 +359,17 @@ enum UninstallerTrashTests {
                     try fm.moveItem(at: discarded, to: trash.appendingPathComponent("Previous Editor.app"))
                 }
             }
+            // The last pass moved the app to the Trash itself. Finder reports
+            // that rename after the removal has finished; it is not a new offer.
+            let openingsBeforeEcho = delegate.openings
+            let echoedPhase = model.phase
+            Watcher.offer(move)
+            suite.expect(isDone(echoedPhase) && exists(discarded) && delegate.openings == openingsBeforeEcho
+                         && model.phase == echoedPhase,
+                         "the uninstaller's own move of an app to the Trash does not reopen it")
+            model.dismissFinishedResult()
+            suite.expect(model.phase == .empty && model.target == nil,
+                         "leaving a finished result returns the uninstaller to its drop zone")
         } catch {
             suite.expect(false, "Trash review fixture failed: \(error)")
         }
