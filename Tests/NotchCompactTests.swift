@@ -89,7 +89,16 @@ enum NotchCompactTests {
         func apply(_ mark: ScratchpadMark, through editor: NSTextView? = nil) {}
         @Published var marksExpanded = false
         func toggleMarks() { marksExpanded.toggle() }
-        func performFind(_ action: NSTextFinder.Action, in editor: NSTextView? = nil) {}
+        func performFind(_ action: NSTextFinder.Action, in editor: NSTextView? = nil) {
+            // Model a match without querying the system find pasteboard.
+            guard action == .nextMatch, let editor else { return }
+            let match = (editor.string as NSString).range(of: "Row 90")
+            guard match.location != NSNotFound else { return }
+            isPreviewing = false
+            editor.window?.makeFirstResponder(editor)
+            editor.setSelectedRange(match)
+            editor.scrollRangeToVisible(match)
+        }
         func hideFindBar(in editor: NSTextView) {}
         func togglePreview() { isPreviewing.toggle() }
         func show(allowsIsland: Bool = true) {}
@@ -236,6 +245,7 @@ enum NotchCompactTests {
         calendarRows(suite)
         rail(suite)
         scratchpad(suite)
+        scratchpadPosition(suite)
         readingLayout(suite)
         readingLevels(suite)
         focus(suite)
@@ -487,6 +497,120 @@ enum NotchCompactTests {
         settle(host)
         window.contentView = nil
     }
+    /// Exercise the key-window path without ordering a window on screen or
+    /// taking the keyboard from another application.
+    private final class PadWindow: NSWindow {
+        override var isKeyWindow: Bool { true }
+    }
+
+    private static func scratchpadPosition(_ suite: TestSuite) {
+        let pad = ScratchpadService.shared
+        let text = (0..<150).map { "Row \($0) 🍏 Café 👩🏽‍💻" }.joined(separator: "\n")
+        let selection = (text as NSString).range(of: "👩🏽‍💻")
+        let end = NSRange(location: text.utf16.count, length: 0)
+        pad.pads = ["A", "B"].map { ScratchpadPad(id: UUID(), name: $0, text: text, modifiedAt: Date()) }
+        let window = PadWindow(contentRect: NSRect(x: -10000, y: -10000, width: 424, height: 180),
+                               styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let service = NotchService()
+        let host = NSHostingView(rootView: AnyView(EmptyView()))
+        window.contentView = host
+        defer {
+            window.contentView = nil
+            pad.isPreviewing = false
+            pad.selectedPadID = nil
+            pad.pads = []
+            pad.text = ""
+        }
+        func select(_ index: Int) {
+            let document = ScratchpadDocument(pads: pad.pads, selectedID: pad.pads[index].id)
+            pad.pads = document.pads
+            pad.selectedPadID = document.selectedID
+            pad.text = document.pads[index].text
+            settle(host)
+        }
+        func show(_ visible: Bool) {
+            host.rootView = visible ? AnyView(NotchScratchpadView(service: service)) : AnyView(EmptyView())
+            settle(host)
+        }
+        func editor() -> NSTextView? {
+            descendants(host).compactMap { $0 as? NSTextView }.first { $0.isEditable }
+        }
+        select(0)
+        show(true)
+        guard let first = editor() else { return suite.expect(false, "the island loads a pad") }
+        suite.expect(first.selectedRange() == end && first.visibleRect.minY > 640,
+                     "an unvisited pad still opens at the end")
+        first.setSelectedRange(selection)
+        first.scroll(NSPoint(x: 0, y: 640))
+        settle(host)
+        let firstOffset = first.visibleRect.minY
+        show(false)
+        show(true)
+        guard let reopened = editor() else { return suite.expect(false, "the island reopens a pad") }
+        suite.expect(reopened !== first && reopened.selectedRange() == selection
+                     && firstOffset > 600 && abs(reopened.visibleRect.minY - firstOffset) < 1,
+                     "a reopened pad restores a UTF-16 selection independently of its viewport")
+        select(1)
+        suite.expect(reopened.selectedRange() == end, "identical notes have separate positions")
+        reopened.scroll(NSPoint(x: 0, y: 420))
+        settle(host)
+        let secondOffset = reopened.visibleRect.minY
+        select(0)
+        suite.expect(reopened.selectedRange() == selection && abs(reopened.visibleRect.minY - firstOffset) < 1,
+                     "switching back restores the first note")
+        select(1)
+        suite.expect(reopened.selectedRange() == end && secondOffset < firstOffset
+                     && abs(reopened.visibleRect.minY - secondOffset) < 1,
+                     "scrolling a second note without moving its caret survives a tab change")
+        pad.isPreviewing = true
+        settle(host)
+        select(0)
+        select(1)
+        service.scratchpadFindAction = .nextMatch
+        service.scratchpadFindSerial += 1
+        settle(host)
+        let match = (text as NSString).range(of: "Row 90")
+        let matchOffset = reopened.visibleRect.minY
+        suite.expect(reopened.selectedRange() == match && window.firstResponder === reopened,
+                     "a find after switching tabs in preview keeps the active match")
+        show(false)
+        show(true)
+        suite.expect(editor()?.selectedRange() == match && abs((editor()?.visibleRect.minY ?? 0) - matchOffset) < 1,
+                     "a find after switching tabs in preview becomes the next reading position")
+        show(false)
+        pad.pads[0].modifiedAt = Date().addingTimeInterval(60)
+        pad.pads[0].text = text.replacingOccurrences(of: "Row", with: "New")
+        select(0)
+        show(true)
+        suite.expect(editor()?.selectedRange() == end && (editor()?.visibleRect.minY ?? 0) > 640,
+                     "a same-length edit from the other window invalidates the old position")
+        show(false)
+        pad.pads[0].modifiedAt = nil
+        pad.pads[0].text = text
+        select(0)
+        show(true)
+        editor()?.setSelectedRange(selection)
+        show(false)
+        show(true)
+        suite.expect(editor()?.selectedRange() == selection, "an unchanged note without a date keeps its position")
+        show(false)
+        host.rootView = AnyView(NotchScratchpadView(service: service))
+        host.layoutSubtreeIfNeeded()
+        guard let pending = editor() else { return suite.expect(false, "a new editor enters the window") }
+        window.makeFirstResponder(pending)
+        let clicked = NSRange(location: 1, length: 0)
+        pending.setSelectedRange(clicked)
+        settle(host)
+        suite.expect(pending.selectedRange() == clicked, "a new selection takes precedence over a queued restoration")
+        show(false)
+        pad.pads[0].text = text.replacingOccurrences(of: "Row", with: "New")
+        select(0)
+        show(true)
+        suite.expect(editor()?.selectedRange() == end, "an undated replacement invalidates the previous selection")
+        show(false)
+    }
+
     /// The formatted reading draws each task with the system checklist
     /// circle, which VoiceOver meets as a checkbox, and keeps done tasks
     /// where they are. A click on a box is one edit of the editor's own: one
