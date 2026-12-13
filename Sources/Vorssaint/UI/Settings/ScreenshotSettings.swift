@@ -53,6 +53,7 @@ struct ScreenshotCaptureSettings: View {
     @AppStorage(DefaultsKey.screenshotUploadDuration) private var uploadDuration = ScreenshotShareDuration.oneHour.rawValue
     @State private var showingSharedLinks = false
     @State private var showingSharePrivacy = false
+    @State private var showsMoreOptions = false
 
     private var strings: ScreenshotFeatureStrings {
         FeatureStrings.screenshot(l10n.language)
@@ -156,7 +157,14 @@ struct ScreenshotCaptureSettings: View {
                 Text(strings.highlightWindowsCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                DisclosureGroup {
+                // A plain DisclosureGroup in this grouped Form ignored clicks
+                // on some macOS versions (#5012); the shared header row
+                // toggles from the whole label like the other capture tools.
+                DisclosureHeaderRow(isExpanded: $showsMoreOptions) {
+                    Text(FeatureStrings.recorder(l10n.language).moreOptions)
+                    Spacer()
+                }
+                if showsMoreOptions {
                     Toggle(strings.loupeStartsOnToggle, isOn: $loupeStartsOn)
                     Toggle(strings.loupeRememberZoomToggle, isOn: $rememberLoupeZoom)
                     if !rememberLoupeZoom {
@@ -180,8 +188,6 @@ struct ScreenshotCaptureSettings: View {
                     previewPositionRow
                     previewFocusRow
                     defaultActionRow
-                } label: {
-                    Text(FeatureStrings.recorder(l10n.language).moreOptions)
                 }
             }
 

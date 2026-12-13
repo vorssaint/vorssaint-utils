@@ -1185,6 +1185,14 @@ enum ScreenshotFeatureTests {
                 && captureSettingsSource.contains("ToolShortcutRows(tool: currentTool")
                 && captureSettingsSource.contains("RecentCapturesShortcutRows()"),
                "the capture page keeps tool and shared-history shortcuts in the top section")
+        let screenshotSettingsSource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/UI/Settings/ScreenshotSettings.swift",
+            encoding: .utf8)) ?? ""
+        suite.expect(screenshotSettingsSource.contains(
+                    "DisclosureHeaderRow(isExpanded: $showsMoreOptions)")
+                && screenshotSettingsSource.contains("if showsMoreOptions {")
+                && !screenshotSettingsSource.contains("DisclosureGroup {"),
+               "screenshot More options expands from a clickable header row")
         let recentCaptureServiceSource = (try? String(
             contentsOfFile: "Sources/Vorssaint/Services/QuickTools/RecentCaptureService.swift",
             encoding: .utf8)) ?? ""
