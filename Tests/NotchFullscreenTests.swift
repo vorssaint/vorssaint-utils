@@ -290,6 +290,19 @@ enum NotchFullscreenTests {
         suite.expect(covered([window(CGRect(x: 200, y: 100, width: 1000, height: 700), layer: 0),
                               window(built, layer: -1, number: 2)], menuBarHidden: true).isEmpty,
                      "a window below the normal level never counts as an app's full screen")
+        func level(_ windows: [Real.WindowInfo]) -> Int {
+            Real.levelOverBars(windows: windows, ownPID: 7, display: external, span: 2380...2565, barHeight: 32, base: 26)
+        }
+        let bar = CGRect(x: 1512, y: 0, width: 1920, height: 32)
+        suite.expect(level([window(bar, layer: 101)]) == 102, "the island rises over another app's bar on its menu bar")
+        suite.expect(level([window(bar, layer: 25)]) == 26, "the system menu bar below the island leaves its level")
+        suite.expect(level([window(bar, pid: 7, layer: 101)]) == 26, "the island's own windows never raise it")
+        suite.expect(level([window(bar, layer: 101, alpha: 0)]) == 26, "a hidden bar does not raise the island")
+        suite.expect(level([window(external, layer: 101)]) == 26, "a menu or overlay taller than a bar stays above the island")
+        suite.expect(level([window(CGRect(x: 1512, y: 0, width: 800, height: 32), layer: 101)]) == 26,
+                     "a bar that stops short of the island leaves its level")
+        suite.expect(level([window(CGRect(x: 0, y: 0, width: 1512, height: 32), layer: 101)]) == 26,
+                     "a bar on another display leaves the island's level")
         // VLC 3 own full screen on a 3440x1440 display: video window at level 0
         // over the whole display, menu bar hidden by the app.
         let ultrawide = CGRect(x: 0, y: 0, width: 3440, height: 1440)
