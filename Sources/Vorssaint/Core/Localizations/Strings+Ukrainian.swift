@@ -761,6 +761,7 @@ extension Strings {
         networkSection: "Мережа",
         networkIPAddresses: "IP-адреси",
         networkLocalIP: "Локальна IPv4-адреса",
+        networkSessionLeft: "Залишилось часу сеансу",
         networkDownload: "Завантаження",
         networkUpload: "Віддача",
         networkThisSession: "Цей сеанс",

@@ -987,6 +987,7 @@ struct Strings {
     let networkSection: String
     let networkIPAddresses: String
     let networkLocalIP: String
+    let networkSessionLeft: String
     let networkDownload: String
     let networkUpload: String
     let networkThisSession: String
@@ -2151,6 +2152,7 @@ extension Strings {
         networkSection: "Rede",
         networkIPAddresses: "Endereços IP",
         networkLocalIP: "IPv4 local",
+        networkSessionLeft: "Tempo restante da sessão",
         networkDownload: "Download",
         networkUpload: "Upload",
         networkThisSession: "Nesta sessão",
@@ -3302,6 +3304,7 @@ extension Strings {
         networkSection: "Network",
         networkIPAddresses: "IP addresses",
         networkLocalIP: "Local IPv4",
+        networkSessionLeft: "Session time left",
         networkDownload: "Download",
         networkUpload: "Upload",
         networkThisSession: "This session",

@@ -785,6 +785,7 @@ extension Strings {
         networkSection: "Rete",
         networkIPAddresses: "Indirizzi IP",
         networkLocalIP: "IPv4 locale",
+        networkSessionLeft: "Tempo di sessione rimanente",
         networkDownload: "Download",
         networkUpload: "Upload",
         networkThisSession: "In questa sessione",

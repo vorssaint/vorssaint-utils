@@ -785,6 +785,7 @@ extension Strings {
         networkSection: "ネットワーク",
         networkIPAddresses: "IP アドレス",
         networkLocalIP: "ローカル IPv4",
+        networkSessionLeft: "セッションの残り時間",
         networkDownload: "ダウンロード",
         networkUpload: "アップロード",
         networkThisSession: "このセッション",
