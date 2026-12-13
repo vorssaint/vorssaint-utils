@@ -20,6 +20,7 @@ final class CleanerScheduler: ObservableObject {
     private var wakeObserver: NSObjectProtocol?
     private var clockObservers: [NSObjectProtocol] = []
     private var runObserver: AnyCancellable?
+    var isRunning: Bool { runObserver != nil }
 
     private init() {}
 

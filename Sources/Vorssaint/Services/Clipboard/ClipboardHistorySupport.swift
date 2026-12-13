@@ -157,6 +157,51 @@ enum ClipboardHistoryPasteTarget {
     }
 }
 
+/// A trip to a different app or login session cancels a pick even if the
+/// same app is back in front by the time a promised clipboard item renders.
+/// Only the cancellation flag crosses onto the pasteboard queue.
+final class ClipboardHistoryPasteRequest {
+    private let lock = NSLock()
+    private var cancelled = false
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private let deadline = ContinuousClock.now + .seconds(5)
+    var onCancel: (() -> Void)?
+
+    init(workspace: NotificationCenter = NSWorkspace.shared.notificationCenter,
+         local: NotificationCenter = .default,
+         distributed: NotificationCenter = DistributedNotificationCenter.default()) {
+        for name in [NSWorkspace.didDeactivateApplicationNotification,
+                     NSWorkspace.sessionDidResignActiveNotification,
+                     NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
+            observe(name, in: workspace)
+        }
+        observe(Notification.Name("com.apple.screenIsLocked"), in: distributed)
+        observe(NSWindow.didBecomeKeyNotification, in: local)
+        observe(NSMenu.didBeginTrackingNotification, in: local)
+        observe(NSApplication.willTerminateNotification, in: local)
+    }
+
+    private func observe(_ name: Notification.Name, in center: NotificationCenter) {
+        let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            self?.cancel()
+        }
+        observers.append((center, token))
+    }
+
+    deinit {
+        for (center, token) in observers { center.removeObserver(token) }
+    }
+
+    var isValid: Bool { lock.withLock { !cancelled } && ContinuousClock.now < deadline }
+
+    func cancel() {
+        lock.withLock { cancelled = true }
+        let restore = onCancel
+        onCancel = nil
+        restore?()
+    }
+}
+
 /// Decides whether a polled pasteboard change count is a new copy.
 ///
 /// The count normally only grows, but it lives in the pasteboard server
