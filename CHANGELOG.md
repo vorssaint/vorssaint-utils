@@ -41,6 +41,7 @@ All notable changes to this project are documented here. The format follows
 - With Paste as plain text set to Command-V, a snippet with line breaks is inserted instead of only erasing its trigger. Thanks to @gmakstutis and @Xander-AJ.
 - Super key turns on when a keyboard has its own key mappings from another app, and leaves those mappings in place. Thanks to @Helloworld862 and @azharpratama.
 - Super key is ready on a keyboard that reconnects, or after the Mac wakes, before the first press. Thanks to @Polovinkin, @andreasmartin and @LechTheMitch.
+- A screen recording that ended on a still screen is saved with its full length. The video used to stop at the last change while the sound kept playing.
 
 ## [3.4.6] - 2026-12-05
 
