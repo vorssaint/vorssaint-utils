@@ -2695,14 +2695,8 @@ enum SwitcherModelFeatureTests {
                "the Finder rename shortcut is opt-in")
         suite.expect(registeredDefaults[DefaultsKey.finderRenameShortcut] as? String == ":120",
                "the Finder rename shortcut starts on bare F2")
-        suite.expect(GlobalShortcut(keyCode: Int64(kVK_ANSI_V), modifiers: [.command])
-                   .isStandardPasteCommand,
-               "Cmd+V is recognized when plain-text paste must release its own hotkey")
         suite.expect(!GlobalShortcut.pastePlainDefault.isStandardPasteCommand,
                "the default plain-text paste shortcut does not intercept synthesized Cmd+V")
-        suite.expect(!GlobalShortcut(keyCode: Int64(kVK_ANSI_C), modifiers: [.command])
-                   .isStandardPasteCommand,
-               "other Command shortcuts never release the plain-text paste hotkey")
         suite.expect(registeredDefaults[DefaultsKey.urlCleanerEnabled] as? Bool == false,
                "URL cleaner clipboard watching is opt-in")
         suite.expect(registeredDefaults[DefaultsKey.windowMaximizeEnabled] as? Bool == false,

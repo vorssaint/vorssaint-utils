@@ -1817,6 +1817,74 @@ enum PointerInputFeatureTests {
         suite.expect(!CutPastePrivilegeSupport.needsPrivileges(
             NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotWriteToFile)),
                "an unrelated error domain stays a plain failure")
+
+        // Finder Cut & Paste follows the keyboard layout (issue #4683).
+        typealias CutPasteKeys = FinderCutPasteKeySupport
+        if let dvorak = testLayoutData(for: "com.apple.keylayout.Dvorak"),
+           let dvorakCommand = testLayoutData(for: "com.apple.keylayout.DVORAK-QWERTYCMD"),
+           let us = testLayoutData(for: "com.apple.keylayout.US"),
+           let russian = testLayoutData(for: "com.apple.keylayout.Russian") {
+            defer { GlobalShortcut.refreshLayoutLabels() }
+            func commands(_ layout: Data) -> [CutPasteKeys.Command?] {
+                GlobalShortcut.refreshLayoutLabels(layoutData: layout)
+                return [kVK_ANSI_X, kVK_ANSI_C, kVK_ANSI_V].map { CutPasteKeys.command(forKeyCode: Int64($0)) }
+            }
+
+            GlobalShortcut.refreshLayoutLabels(layoutData: dvorak)
+            suite.expect(CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_B)) == .cut
+                         && CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_I)) == .copy
+                         && CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_Period)) == .paste,
+                         "on Dvorak, the keys that type X, C and V are cut, copy and paste")
+            suite.expect(commands(dvorak) == [nil, nil, nil],
+                         "on Dvorak, the QWERTY X, C and V keys (⌘Q, ⌘J, ⌘K) are left to Finder")
+            GlobalShortcut.refreshLayoutLabels(layoutData: dvorak)
+            suite.expect(CutPasteKeys.keyCode(for: .paste) == Int64(kVK_ANSI_Period),
+                         "the synthetic paste on Dvorak presses the key Finder reads as ⌘V")
+
+            suite.expect(commands(dvorakCommand) == [.cut, .copy, .paste]
+                         && CutPasteKeys.keyCode(for: .paste) == Int64(kVK_ANSI_V),
+                         "Dvorak – QWERTY ⌘ keeps the QWERTY keys under Command")
+            suite.expect(commands(us) == [.cut, .copy, .paste]
+                         && CutPasteKeys.keyCode(for: .paste) == Int64(kVK_ANSI_V),
+                         "US keeps the QWERTY keys")
+            suite.expect(commands(russian) == [.cut, .copy, .paste]
+                         && CutPasteKeys.keyCode(for: .paste) == Int64(kVK_ANSI_V),
+                         "Russian answers ⌘X, ⌘C and ⌘V on the Latin keys, like its menus")
+        } else {
+            suite.expect(false, "keyboard layout fixtures for Finder Cut & Paste are unavailable")
+        }
+        suite.expect(CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_V), label: { _ in nil }) == .paste
+                     && CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_B), label: { _ in nil }) == nil
+                     && CutPasteKeys.keyCode(for: .paste, label: { _ in nil }) == Int64(kVK_ANSI_V),
+                     "before the layout is known, the QWERTY keys stand in")
+        suite.expect(CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_X), label: { _ in "Ж" }) == .cut,
+                     "a key with no Latin letter under Command keeps its QWERTY meaning")
+        // The QWERTY position stands in only on a layout with no key for the
+        // letter. Where another key types it, the QWERTY key is whatever it
+        // types there, a letter or not.
+        if let dvorakRight = testLayoutData(for: "com.apple.keylayout.Dvorak-Right"),
+           let turkish = testLayoutData(for: "com.apple.keylayout.Turkish") {
+            defer { GlobalShortcut.refreshLayoutLabels() }
+            GlobalShortcut.refreshLayoutLabels(layoutData: dvorakRight)
+            suite.expect(CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_X)) == nil
+                         && CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_V)) == nil,
+                         "on right-handed Dvorak, the QWERTY X and V keys (⌘0 and ⌘,) are left to Finder")
+            suite.expect(CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_C)) == .cut
+                         && CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_L)) == .copy
+                         && CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_Comma)) == .paste
+                         && CutPasteKeys.keyCode(for: .paste) == Int64(kVK_ANSI_Comma),
+                         "on right-handed Dvorak, the keys that type X, C and V are cut, copy and paste")
+            GlobalShortcut.refreshLayoutLabels(layoutData: turkish)
+            suite.expect(CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_X)) == nil,
+                         "on Turkish F, the QWERTY X key (⌘Ö) is left to Finder")
+            suite.expect(CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_Minus)) == .cut
+                         && CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_V)) == .copy
+                         && CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_C)) == .paste
+                         && CutPasteKeys.keyCode(for: .paste) == Int64(kVK_ANSI_C),
+                         "on Turkish F, the keys that type X, C and V are cut, copy and paste")
+        } else {
+            suite.expect(false, "right-handed Dvorak and Turkish F layout fixtures are unavailable")
+        }
         do {
             let fm = FileManager.default
             let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -2588,14 +2656,155 @@ enum PointerInputFeatureTests {
         suite.expect(SuperKeySupport.hasMappingConflict(in: [capsMapping])
                 && !SuperKeySupport.hasMappingConflict(in: [capsMapping],
                                                        ownedSource: .capsLock)
+                && !SuperKeySupport.hasMappingConflict(
+                    in: [SuperKeyMapping(source: 0x70000003E,
+                                         destination: SuperKeySupport.triggerUsage)],
+                    ownedSource: .capsLock
+                )
+                && !SuperKeySupport.hasMappingConflict(
+                    in: [capsMapping],
+                    source: .rightCommand,
+                    ownedSource: .capsLock
+                )
                 && SuperKeySupport.mappings(enablingSuperKey: true,
                                             existing: [capsMapping]) == [capsMapping],
-               "an identical external Caps Lock mapping is not claimed without ownership proof")
+               "an identical external Caps Lock mapping is not claimed without ownership proof, another key mapped onto F18 is no conflict, and owned source transitions stay clear")
         suite.expect(SuperKeySupport.mappingArgument([capsMapping])
                 == "{\"UserKeyMapping\":[{\"HIDKeyboardModifierMappingSrc\":30064771129,\"HIDKeyboardModifierMappingDst\":30064771181}]}",
                "the mapping table goes out in the form the system takes")
         suite.expect(SuperKeySupport.mappingArgument([]) == "{\"UserKeyMapping\":[]}",
                "an empty table clears the mapping")
+        suite.expect(SuperKeySupport.parseMappings(property: nil) == []
+                && SuperKeySupport.parseMappings(property: SuperKeySupport.mappingProperty([foreignMapping]))
+                    == [foreignMapping]
+                && SuperKeySupport.parseMappings(property: ["invalid"]) == nil,
+               "per-device UserKeyMapping properties parse nil, arrays and reject malformed tables")
+        let perKeyboard = SuperKeySupport.planPerKeyboardMappings(
+            tables: [[], [foreignMapping]],
+            enabled: true,
+            source: .capsLock
+        )
+        suite.expect(perKeyboard == .apply([
+            SuperKeySupport.KeyboardMappingPlan(existing: [], wanted: [capsMapping]),
+            SuperKeySupport.KeyboardMappingPlan(existing: [foreignMapping], wanted: [capsMapping, foreignMapping]),
+        ]), "per-keyboard planning merges Super Key independently onto each keyboard without copying foreign rules")
+        let secondTrigger = SuperKeyMapping(source: 0x70000003E, destination: SuperKeySupport.triggerUsage)
+        suite.expect(SuperKeySupport.planPerKeyboardMappings(
+            tables: [[], [secondTrigger]],
+            enabled: true,
+            source: .capsLock
+        ) == .apply([
+            SuperKeySupport.KeyboardMappingPlan(existing: [], wanted: [capsMapping]),
+            SuperKeySupport.KeyboardMappingPlan(existing: [secondTrigger], wanted: [capsMapping, secondTrigger]),
+        ]) && SuperKeySupport.planPerKeyboardMappings(
+            tables: [[], [SuperKeyMapping(source: SuperKeySource.capsLock.usage, destination: 0x700000029)]],
+            enabled: true,
+            source: .capsLock
+        ) == .foreignMapping,
+        "another key mapped onto F18 keeps working, and the selected key mapped elsewhere on any keyboard refuses activation")
+        let clearingPlans = SuperKeySupport.planPerKeyboardMappings(
+            tables: [[capsMapping], [foreignMapping, capsMapping], [foreignMapping], []],
+            enabled: false,
+            source: .capsLock,
+            ownedSource: .capsLock
+        )
+        var clearingWrites: [Bool] = []
+        if case .apply(let plans) = clearingPlans { clearingWrites = plans.map(\.needsWrite) }
+        suite.expect(clearingPlans == .apply([
+            SuperKeySupport.KeyboardMappingPlan(existing: [capsMapping], wanted: []),
+            SuperKeySupport.KeyboardMappingPlan(existing: [foreignMapping, capsMapping], wanted: [foreignMapping]),
+            SuperKeySupport.KeyboardMappingPlan(existing: [foreignMapping], wanted: [foreignMapping]),
+            SuperKeySupport.KeyboardMappingPlan(existing: [], wanted: []),
+        ]) && clearingWrites == [true, true, false, false]
+                && SuperKeySupport.planPerKeyboardMappings(tables: [], enabled: false) == .noKeyboard,
+               "clearing takes only the owned entry out of each keyboard and writes no keyboard that never had it")
+        let twoPlanned: [UInt64: [SuperKeyMapping]] = [1: [capsMapping], 2: [capsMapping, foreignMapping]]
+        suite.expect(SuperKeySupport.perKeyboardReadback(
+            planned: twoPlanned, actual: [2: [foreignMapping, capsMapping], 1: [capsMapping]]) == .confirmed
+                && SuperKeySupport.perKeyboardReadback(
+                    planned: twoPlanned, actual: [1: [capsMapping], 3: []]) == .confirmed
+                && SuperKeySupport.perKeyboardReadback(planned: twoPlanned, actual: [3: []]) == .noKeyboard
+                && SuperKeySupport.perKeyboardReadback(planned: twoPlanned, actual: [:]) == .noKeyboard
+                && SuperKeySupport.perKeyboardReadback(
+                    planned: twoPlanned, actual: [1: [capsMapping], 2: [capsMapping]]) == .mismatch
+                && SuperKeySupport.perKeyboardReadback(
+                    planned: twoPlanned, actual: [1: [capsMapping, foreignMapping], 2: [capsMapping]]) == .mismatch
+                && SuperKeySupport.perKeyboardReadback(
+                    planned: twoPlanned, actual: [1: nil, 2: [capsMapping, foreignMapping]]) == .mismatch,
+               "the readback is matched by registry ID: a keyboard that left or arrived is no refusal, a wrong or unreadable table is")
+
+        // The crash guard clears keyboard by keyboard too. It runs here on
+        // simulated keyboards, through the same code the real services get.
+        final class GuardKeyboard {
+            var table: [SuperKeyMapping]
+            var readable = true
+            var keepsItsTable = false
+            var writes = 0
+            init(_ table: [SuperKeyMapping]) { self.table = table }
+        }
+        func guardAccess(_ list: @escaping () -> [GuardKeyboard]?)
+            -> SuperKeyMappingGuard.KeyboardAccess<GuardKeyboard> {
+            SuperKeyMappingGuard.KeyboardAccess(
+                keyboards: {
+                    list()?.map { keyboard in
+                        (keyboard: keyboard,
+                         id: UInt64(UInt(bitPattern: ObjectIdentifier(keyboard).hashValue)))
+                    }
+                },
+                table: { $0.readable ? $0.table : nil },
+                write: { keyboard, mappings in
+                    keyboard.writes += 1
+                    if !keyboard.keepsItsTable { keyboard.table = mappings }
+                }
+            )
+        }
+        let remoteOnly = SuperKeyMapping(source: 0x70000003E, destination: 0)
+        let guardBuiltIn = GuardKeyboard([capsMapping])
+        let guardRemote = GuardKeyboard([capsMapping, remoteOnly, foreignMapping])
+        let guardOtherSource = GuardKeyboard([rightCommandMapping, capsMapping])
+        let guardForeignOnly = GuardKeyboard([remoteOnly])
+        let guardEmpty = GuardKeyboard([])
+        let guardBoards = [guardBuiltIn, guardRemote, guardOtherSource, guardForeignOnly, guardEmpty]
+        suite.expect(SuperKeyMappingGuard.clearPerKeyboard(source: .capsLock,
+                                                           using: guardAccess { guardBoards }) == true
+                && guardBuiltIn.table.isEmpty
+                && SuperKeySupport.mappingsMatch(guardRemote.table, [remoteOnly, foreignMapping])
+                && guardOtherSource.table == [rightCommandMapping]
+                && guardForeignOnly.table == [remoteOnly] && guardForeignOnly.writes == 0
+                && guardEmpty.writes == 0
+                && guardBoards.map(\.writes) == [1, 1, 1, 0, 0],
+               "after a crash each keyboard loses only the entry for the guarded key, and a keyboard without it is not written")
+        suite.expect(SuperKeyMappingGuard.clearPerKeyboard(source: .capsLock,
+                                                           using: guardAccess { guardBoards }) == true
+                && guardBoards.map(\.writes) == [1, 1, 1, 0, 0],
+               "a second cleanup finds nothing to clear and writes nothing")
+        let guardStays = GuardKeyboard([capsMapping, remoteOnly])
+        let guardLeaves = GuardKeyboard([capsMapping])
+        let guardArrives = GuardKeyboard([capsMapping])
+        var guardListings = 0
+        let shifting = guardAccess {
+            guardListings += 1
+            return guardListings == 1 ? [guardLeaves, guardStays] : [guardArrives, guardStays]
+        }
+        suite.expect(SuperKeyMappingGuard.clearPerKeyboard(source: .capsLock, using: shifting) == true
+                && guardStays.table == [remoteOnly] && guardArrives.writes == 0,
+               "a keyboard that leaves or arrives during the cleanup does not fail it")
+        let guardStubborn = GuardKeyboard([capsMapping])
+        guardStubborn.keepsItsTable = true
+        let guardBesideStubborn = GuardKeyboard([capsMapping])
+        suite.expect(SuperKeyMappingGuard.clearPerKeyboard(
+            source: .capsLock, using: guardAccess { [guardStubborn, guardBesideStubborn] }) == false
+                && guardBesideStubborn.table.isEmpty,
+               "a keyboard that keeps the entry fails the cleanup, and the others are cleared all the same")
+        let guardUnreadable = GuardKeyboard([capsMapping])
+        guardUnreadable.readable = false
+        let guardBesideUnreadable = GuardKeyboard([capsMapping])
+        suite.expect(SuperKeyMappingGuard.clearPerKeyboard(
+            source: .capsLock, using: guardAccess { [guardBesideUnreadable, guardUnreadable] }) == false
+                && guardBesideUnreadable.writes == 0 && guardUnreadable.writes == 0
+                && SuperKeyMappingGuard.clearPerKeyboard(source: .capsLock, using: guardAccess { nil }) == nil
+                && SuperKeyMappingGuard.clearPerKeyboard(source: .capsLock, using: guardAccess { [] }) == true,
+               "a table that cannot be read stops the cleanup before any write, and an unreadable list leaves it to the shared table")
         suite.expect(SuperKeySupport.mappingsMatch([capsMapping, foreignMapping],
                                              [foreignMapping, capsMapping])
                 && !SuperKeySupport.mappingsMatch([capsMapping], [foreignMapping]),
@@ -2825,6 +3034,18 @@ enum PointerInputFeatureTests {
                && superKeyServiceCode.contains("mouseDownTypes.contains(type) { return .otherKey }")
                && superKeyServiceCode.range(of: "tap: .cghidEventTap") != nil,
                "every mouse press while the super key is held carries the modifiers, stamped at the HID stage")
+        // A connecting keyboard is announced by a manager that is never
+        // opened. The notice needs no access to the keyboard, and opening one
+        // is what macOS puts behind Input Monitoring.
+        suite.expect(superKeyServiceCode.contains(
+            "IOHIDManagerRegisterDeviceMatchingCallback(manager, Self.keyboardConnected, context)")
+               && !superKeyServiceCode.contains("IOHIDManagerOpen"),
+               "the super key hears about a new keyboard without opening any keyboard")
+        // The tap is woken by its own port and its thread is already
+        // user-interactive, so nothing here asks macOS to keep the whole app
+        // out of App Nap for as long as the key is on.
+        suite.expect(!superKeyServiceCode.contains("beginActivity"),
+               "the super key holds no process-wide activity while it is on")
         // A mouse event carries no keycode of its own: the field reads back as
         // 0 on one, which is the keycode for A. The read lives inside classify,
         // below the line that answers the mouse types, so no caller holds a
@@ -2932,6 +3153,53 @@ enum PointerInputFeatureTests {
         suite.expect(waitingState.shouldCapture(f18Down, enabled: true)
                 && waitingState.shouldCapture(f18Up, enabled: true),
                "a lost native F18 release cannot prevent capture of a fresh press")
+
+        // Proactive mapping checks skip redundant hidutil writes when every
+        // keyboard already carries the expected mapping and the crash guard
+        // matches the active source.
+        suite.expect(SuperKeySupport.canSkipMappingWrite(
+            enabled: true,
+            existingReport: mappingReport,
+            expected: [capsMapping],
+            guardMatchesSource: true
+        )
+                && !SuperKeySupport.canSkipMappingWrite(
+                    enabled: true,
+                    existingReport: mappingReport,
+                    expected: [capsMapping],
+                    guardMatchesSource: false
+                )
+                && !SuperKeySupport.canSkipMappingWrite(
+                    enabled: true,
+                    existingReport: partiallyMappedReport,
+                    expected: [capsMapping],
+                    guardMatchesSource: true
+                )
+                && !SuperKeySupport.canSkipMappingWrite(
+                    enabled: false,
+                    existingReport: mappingReport,
+                    expected: [capsMapping],
+                    guardMatchesSource: true
+                ),
+               "mapping write is skipped only when enabled, guarded for this source, and confirmed on every keyboard")
+
+        var reapplySchedule = SuperKeySupport.MappingReapplySchedule()
+        let firstToken = reapplySchedule.restart(delays: [0, 0.5, 1.5])
+        suite.expect(reapplySchedule.nextDelay(for: firstToken) == 0
+                && reapplySchedule.nextDelay(for: firstToken) == 0.5,
+               "settling schedule delivers each configured delay in order")
+        let secondToken = reapplySchedule.restart(delays: [0.25, 1.0])
+        suite.expect(!reapplySchedule.isCurrent(firstToken)
+                && reapplySchedule.nextDelay(for: firstToken) == nil
+                && reapplySchedule.nextDelay(for: secondToken) == 0.25
+                && reapplySchedule.nextDelay(for: secondToken) == 1.0
+                && reapplySchedule.nextDelay(for: secondToken) == nil,
+               "restarting the settling schedule invalidates earlier tokens and terminates cleanly")
+        let cancelledToken = reapplySchedule.restart(delays: [0.5])
+        reapplySchedule.cancel()
+        suite.expect(!reapplySchedule.isCurrent(cancelledToken)
+                && reapplySchedule.nextDelay(for: cancelledToken) == nil,
+               "cancelling the settling schedule stops pending checks")
 
         // MARK: Mouse app exceptions (issue #358)
 
