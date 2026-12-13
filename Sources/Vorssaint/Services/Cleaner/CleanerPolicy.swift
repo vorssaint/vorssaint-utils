@@ -24,6 +24,11 @@ enum CleanerPolicy {
     /// Build products and simulator caches regenerate on the next build.
     static let precheckDeveloper = true
 
+    /// Debug symbols copied from a physical device. Xcode rebuilds them only
+    /// while that device is connected, and the copy takes minutes, so they
+    /// are offered but never pre-checked.
+    static let precheckDeviceSupport = false
+
     /// Relative to the home folder. Only ever offered when they exist. The
     /// DeviceSupport folders are debug symbol caches Xcode rebuilds on the
     /// next device connection; they quietly grow to tens of gigabytes and
@@ -36,6 +41,19 @@ enum CleanerPolicy {
         "/Library/Developer/Xcode/watchOS DeviceSupport",
         "/Library/Developer/Xcode/tvOS DeviceSupport",
     ]
+
+    static func isDeviceSupport(_ path: String) -> Bool {
+        path.hasSuffix(" DeviceSupport")
+    }
+
+    /// Whether a developer find starts checked. DeviceSupport never does, and
+    /// DerivedData waits while Xcode is open, because deleting it under a
+    /// running Xcode breaks the build and the index in progress.
+    static func precheckDeveloperPath(_ path: String, xcodeRunning: Bool) -> Bool {
+        if isDeviceSupport(path) { return precheckDeviceSupport }
+        if xcodeRunning && path.hasSuffix("/DerivedData") { return false }
+        return precheckDeveloper
+    }
 
     /// Device backups are the user's safety net: enormous, ancient, and the
     /// other classic tenant of "Other" storage, but never a machine's call
