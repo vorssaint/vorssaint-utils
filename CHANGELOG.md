@@ -50,6 +50,7 @@ All notable changes to this project are documented here. The format follows
 - In AI Agents, the account picker now finds logins grouped one folder deep. Thanks to @signingoff-dubey.
 - In Dynamic Island, the highlight under the pointer is centered on each control’s icon and label. Thanks to @nimakarimi97 and @Walruspingpong.
 - After clicking the desktop, you can use Focus follows mouse to type in a Finder window again. Thanks to @Mujtaba1i.
+- App Updates no longer offers an update you already have when the published version includes a build number that the app lists separately. Thanks to @priyanshuwalia and @U-EMP02.
 
 ## [3.4.6] - 2026-12-05
 
