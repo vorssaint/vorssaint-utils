@@ -370,6 +370,13 @@ enum MixerRoutingSupport {
         volume < 0.005
     }
 
+    /// The level a volume key steps from. Mute keeps the stored level, so a
+    /// key continues from it and unmutes, as macOS does. Only a stored level
+    /// that is already silent starts from zero.
+    static func outputKeyStart(volume: Double, muted: Bool?) -> Double {
+        muted == true && mutesOutput(atVolume: volume) ? 0 : volume
+    }
+
     /// Inactive apps with a custom volume or output remain visible so hiding
     /// idle rows can never conceal a setting the user may want to undo.
     static func shouldShowApp(isPlaying: Bool,
@@ -555,6 +562,19 @@ enum MixerRoutingSupport {
         }
         return universalOutputRouteUID == targetOutputDeviceUID
             && targetOutputDeviceUID == defaultOutputDeviceUID
+    }
+
+    /// Whether a tap already playing an app stays up when its slider lands on
+    /// 100% and nothing else needs it.
+    ///
+    /// The tapped copy runs about 28 ms behind the app's own output, and the
+    /// system switches between the two without a ramp, so dropping the tap
+    /// while the app plays cuts the sound for a moment every time a slider
+    /// passes through 100% (issue #3536). While retained at unity, the tap
+    /// still adds its latency and peak limiting. An explicit reset releases it,
+    /// as does the next reconcile pass after the app goes quiet.
+    static func keepsTapAtUnity(volume: Double, isPlaying: Bool, engineMatchesRoute: Bool) -> Bool {
+        isUnity(volume) && isPlaying && engineMatchesRoute
     }
 
     /// The last gate before a tap is built: a row is tapped only when the user

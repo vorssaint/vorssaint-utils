@@ -93,7 +93,11 @@ enum MixerUniversalRoutingContract {
             if let key = app.persistenceID { savedRoutes[key] = uid }
             else { sessionRoutes[app.id] = uid }
         }
-        func applyRouting(for app: MixerApp) { applied.append(app) }
+        var keepsUnityTap = false
+        func applyRouting(for app: MixerApp, keepingUnityTap: Bool = true) {
+            applied.append(app)
+            keepsUnityTap = keepingUnityTap
+        }
         func chooseAirPlaySpeaker(for app: MixerApp) {}
         func clearPermissionIfNoActiveAdjustments() {}
     }
@@ -468,6 +472,13 @@ enum MixerUniversalRoutingContract {
 
         mixer.volumes = [:]
         mixer.apps = [wine]
+        mixer.setVolume(0.6, for: wine)
+        mixer.setVolume(1, for: mixer.apps[0])
+        suite.expect(mixer.keepsUnityTap && mixer.volumes.isEmpty,
+                     "crossing unity retains the playing tap without persisting an adjustment")
+        mixer.resetVolume(for: mixer.apps[0])
+        suite.expect(!mixer.keepsUnityTap && !mixer.appNeedsEngine(mixer.apps[0]),
+                     "an explicit reset at unity restores passthrough")
         mixer.setOutputDeviceUID("airpods", for: wine)
         suite.expect(mixer.savedRoutes == ["Wine Game": "airpods"]
                      && mixer.apps[0].selectedOutputDeviceUID == "airpods"
@@ -476,7 +487,12 @@ enum MixerUniversalRoutingContract {
                      "a named bare process applies its route by persistence identity, not its PID row key")
         suite.expect(mixer.appNeedsEngine(mixer.apps[0]) && mixer.rowMayBeTapped(mixer.apps[0]),
                      "an explicit AirPods choice is enforced at 100 percent even while AirPods are the default")
+        mixer.resetVolume(for: mixer.apps[0])
+        suite.expect(!mixer.keepsUnityTap && mixer.appNeedsEngine(mixer.apps[0]),
+                     "resetting gain preserves an explicitly chosen device")
         mixer.setOutputDeviceUID(nil, for: mixer.apps[0])
+        suite.expect(!mixer.keepsUnityTap && !mixer.appNeedsEngine(mixer.apps[0]),
+                     "returning to the default device at unity releases an unnecessary tap")
         suite.expect(mixer.savedRoutes.isEmpty && mixer.apps[0].selectedOutputDeviceUID == nil,
                      "clearing a named process's explicit route removes the stored choice immediately")
         let unnamed = row("process:88", persistenceID: nil)

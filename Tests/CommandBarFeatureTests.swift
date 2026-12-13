@@ -3359,6 +3359,34 @@ enum CommandBarTerminationContract {
         }
         static func cancelTermination() { closing = false }
     }
+    final class Recorder {
+        static var shared = Recorder()
+        enum Phase { case idle, recording, finishing }
+        var phase: Phase = .idle
+        var closing = false
+        var stopRequests = 0
+        var onFinish: (() -> Void)?
+
+        func beginTermination() -> Bool {
+            closing = true
+            if phase == .recording {
+                stopRequests += 1
+                phase = .finishing
+            }
+            return phase == .finishing
+        }
+        func finishAudioBeforeTermination(_ completion: @escaping () -> Void) {
+            if phase == .finishing { onFinish = completion }
+            else { completion() }
+        }
+        func cancelTermination() { closing = false }
+        func finish() {
+            phase = .idle
+            let completion = onFinish
+            onFinish = nil
+            completion?()
+        }
+    }
     final class Runtime {
         static var shared = Runtime()
         var relaunchAllowed = true
@@ -3371,6 +3399,7 @@ enum CommandBarTerminationContract {
         }
     }
     class Fixture {
+        typealias ScreenRecorderService = Recorder
         typealias NSApplication = Application
         typealias CommandBarService = Bar
         typealias FinderNewFileService = Finder
@@ -3401,6 +3430,7 @@ enum CommandBarTerminationContract {
     }
     static func run(_ suite: TestSuite) {
         func reset(borrowed: Bool) -> (Host, Application) {
+            Recorder.shared = Recorder()
             Finder.io = FinderNewFileIO()
             Finder.closing = false
             Runtime.shared = Runtime()
@@ -3531,16 +3561,49 @@ enum CommandBarTerminationContract {
                      "the relaunch helper is prepared once after Finder I/O and input source restoration")
         awaitReply(finderApp)
 
+        for phase in [Recorder.Phase.recording, .finishing] {
+            let (audioHost, audioApp) = reset(borrowed: false)
+            Recorder.shared.phase = phase
+            suite.expect(audioHost.applicationShouldTerminate(audioApp) == .terminateLater
+                         && audioHost.applicationShouldTerminate(audioApp) == .terminateLater,
+                         "ordinary quit waits for active and already-finishing audio")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+            suite.expect(audioApp.replies.isEmpty && Runtime.shared.preparationCount == 0 && Recorder.shared.closing
+                         && Recorder.shared.stopRequests == (phase == .recording ? 1 : 0),
+                         "the relaunch and quit reply wait for finalization without a second Stop")
+            Recorder.shared.finish()
+            awaitReply(audioApp, mode: .modalPanel)
+            suite.expect(audioApp.replies == [true] && Runtime.shared.preparationCount == 1
+                         && !audioHost.terminationPreparationPending,
+                         "finalized audio releases exactly one deferred AppKit reply")
+        }
+
+        let (both, bothApp) = reset(borrowed: true)
+        let releaseFinder = DispatchSemaphore(value: 0)
+        Finder.io.enqueue { _ = releaseFinder.wait(timeout: .now() + 4) }
+        Recorder.shared.phase = .finishing
+        Runtime.shared.relaunchAllowed = false
+        suite.expect(both.applicationShouldTerminate(bothApp) == .terminateLater, "quit waits for both active services")
+        Recorder.shared.finish()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        suite.expect(bothApp.replies.isEmpty && Runtime.shared.preparationCount == 0,
+                     "finished audio cannot release a quit while Finder still has pending I/O")
+        releaseFinder.signal()
+        awaitReply(bothApp, mode: .modalPanel)
+        suite.expect(bothApp.replies == [false] && bothApp.sourceAtReply == ["original"]
+                     && !Finder.closing && !Recorder.shared.closing && !both.terminationPreparationPending,
+                     "refusing relaunch after both barriers restores input and reopens both services")
+
         let (failedHost, failedApp) = reset(borrowed: false)
         Runtime.shared.relaunchAllowed = false
         suite.expect(failedHost.applicationShouldTerminate(failedApp) == .terminateCancel
-                     && !Finder.closing && failedApp.replies.isEmpty,
+                     && !Finder.closing && !Recorder.shared.closing && failedApp.replies.isEmpty,
                      "a failed restart helper cancels an idle quit and reopens Finder admission")
         let (failedAsyncHost, failedAsyncApp) = reset(borrowed: true)
         Runtime.shared.relaunchAllowed = false
         _ = failedAsyncHost.applicationShouldTerminate(failedAsyncApp)
         awaitReply(failedAsyncApp)
-        suite.expect(failedAsyncApp.replies == [false] && !Finder.closing
+        suite.expect(failedAsyncApp.replies == [false] && !Finder.closing && !Recorder.shared.closing
                      && !failedAsyncHost.terminationPreparationPending,
                      "a failed restart helper also cancels deferred quit and reopens admission")
 

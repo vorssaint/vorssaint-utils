@@ -11,15 +11,45 @@ import Combine
 enum NotchPresentationRefreshContract {
     typealias DispatchQueue = NotchScreenRefreshContract.DispatchQueue
     enum NSEvent {
+        case moved
         static var mouseLocation = CGPoint.zero
+        static var pressedMouseButtons = 0
         static var monitorRemovals = 0
-        static func removeMonitor(_ token: Any) { monitorRemovals += 1 }
+        static func removeMonitor(_ token: Any) {
+            monitorRemovals += 1
+            monitors.removeAll { $0 === token as AnyObject }
+        }
+        struct EventTypeMask: OptionSet {
+            let rawValue: Int
+            static let mouseMoved = EventTypeMask(rawValue: 1), leftMouseDragged = EventTypeMask(rawValue: 2)
+        }
+        final class Monitor {
+            let hear: () -> Void
+            init(_ hear: @escaping () -> Void) { self.hear = hear }
+        }
+        /// The moves being followed, wherever on screen they happen.
+        static var monitors: [Monitor] = []
+        static func addGlobalMonitorForEvents(matching mask: EventTypeMask, handler: @escaping (NSEvent) -> Void) -> Any? {
+            let monitor = Monitor { handler(.moved) }
+            monitors.append(monitor)
+            return monitor
+        }
+        static func addLocalMonitorForEvents(matching mask: EventTypeMask, handler: @escaping (NSEvent) -> NSEvent?) -> Any? {
+            let monitor = Monitor { _ = handler(.moved) }
+            monitors.append(monitor)
+            return monitor
+        }
+        /// One move reaches one monitor: this app's own, or another app's.
+        static func move(to point: CGPoint) {
+            mouseLocation = point
+            monitors.first?.hear()
+        }
     }
     enum NSWorkspace {
         static var shared = Accessibility()
         struct Accessibility { var accessibilityDisplayShouldReduceMotion = false }
     }
-    enum NotchPanel { static let normalLevel = 1, fullscreenLevel = 0 }
+    enum NotchPanel { static let normalLevel = 1, fullscreenLevel = 0, restingLevel = 3 }
     enum NotificationCenter {
         enum Name { case notchMascotRestYields }
         static var `default` = Center()
@@ -90,7 +120,9 @@ enum NotchPresentationRefreshContract {
         var alphaValue: CGFloat = 1
         var ignoresMouseEvents = false, acceptsKeyFocus = true, acceptsMouseMovedEvents = false
         var attachedSheet: Bool?
+        var frame = CGRect.zero
         var level = 1, keyRequests = 0
+        func setPresentationLevel(_ level: Int) { self.level = level }
         func makeKey() { keyRequests += 1 }
         func resignKey() {}
         func orderOut(_ sender: Any?) { isVisible = false }
@@ -121,7 +153,17 @@ enum NotchPresentationRefreshContract {
             panel.orderOut(nil)
         }
         var targetSize: CGSize = .zero
-        var frame: CGRect = .zero
+        // In flight, the window spans the bounds it started from as well.
+        var frame: CGRect = .zero { didSet { panel.frame = animatingFrame.map { $0.union(frame) } ?? frame } }
+        var isAnimating: Bool { animatingFrame != nil }
+        var settledActions: [() -> Void] = []
+        func settle() {
+            animatingFrame = nil; panel.frame = frame
+            let actions = settledActions; settledActions.removeAll(); actions.forEach { $0() }
+        }
+        func whenSettled(_ action: @escaping () -> Void) {
+            if isAnimating { settledActions.append(action) } else { action() }
+        }
         var animatingFrame: CGRect?
         var activationRect = CGRect.zero
         var willPress: (() -> Void)?
@@ -139,6 +181,8 @@ enum NotchPresentationRefreshContract {
             outlineEnabled = enabled
             outlineColor = color
         }
+        func setRestingGlass(_ enabled: Bool) {}
+        func setPointerOver(_ over: Bool) {}
         func present(size: CGSize, geometry: NotchGeometry, animated: Bool,
                      transitionContent: NotchContentTransition, quickAccess: NotchQuickAccessConfiguration?,
                      revealFromHidden: Bool, usesGlass: Bool, steady: Bool) {
@@ -260,6 +304,8 @@ enum NotchPresentationRefreshContract {
         var surfaceShift: CGFloat = 0
         var musicStripFitsInPlace = false
         var musicStripShowsControl = false
+        var calendarJoinHovered = false
+        var calendarStripJoinsOnActivate = false
         var namedMusicWings: NotchNoticeWings?
         var musicStripNamesSong = false
         var musicStripStandIn: NotchCompactMusicSnapshot?
@@ -270,6 +316,23 @@ enum NotchPresentationRefreshContract {
         var musicNamingWork: DispatchWorkItem?
         var menuSpaceSyncs = 0
         func syncMenuSpaceMonitoring() { menuSpaceSyncs += 1 }
+        func syncHostedStatusMonitoring() {}
+        var menuSpaceRoom: CGFloat?
+        var statusItemOverlap = false
+        var displayID: CGDirectDisplayID? = 1
+        var hostedStatusFrames: [CGDirectDisplayID: [CGRect]] = [:]
+        var statusItemOverlapHold: CGRect?
+        var statusItemOverlapScreen: CGRect?
+        var statusItemOverlapTimer: Timer?
+        var checkedStatusItemFrame: CGRect?
+        var cgStatusItems: [CGRect] = []
+        var statusItemPointerMonitors: [Any] = []
+        var displayHasMenuBar = true
+        var watchesHiddenHover = false
+        var menuSpaceReadings = 0
+        func readMenuSpace() { menuSpaceReadings += 1 }
+        /// Each report of the pointer reaching or leaving the island.
+        var hovers: [Bool] = []
         /// The strip's pointer state, which the strip ends on its own, as
         /// leaving the island does: a name, a held song, a part under the pointer.
         var musicStripHover = false, musicStripHoverEnds = 0
@@ -293,10 +356,149 @@ enum NotchPresentationRefreshContract {
         func toggle() { expanded.toggle() }
         var countdownOpenings = 0
         func openCountdownEvent() { countdownOpenings += 1; expanded = true }
+        var meetingJoins = 0
+        func joinCountdownMeeting() { meetingJoins += 1 }
         func collapse() { expanded = false }
         var edgeClicksEnabled = false
-        func syncScreenEdgeClicks() { edgeClicksEnabled = true }
+        /// As in the island, a panel that passes its clicks on takes none at the edge.
+        func syncScreenEdgeClicks() { edgeClicksEnabled = panel?.ignoresMouseEvents == false }
         func removeScreenEdgeClickMonitors() { edgeClicksEnabled = false }
+    }
+
+    /// Issues #4796 and #4803: a status item under the resting island kept it
+    /// away, and its hover refused, for as long as the item stayed. The island
+    /// steps aside only while the pointer is on that item.
+    private static func statusItemYieldChecks(_ suite: TestSuite) {
+        defer {
+            NSEvent.mouseLocation = .zero
+            NSEvent.pressedMouseButtons = 0
+            NSEvent.monitors.removeAll()
+        }
+        NSEvent.monitors.removeAll()
+        NSEvent.mouseLocation = .zero
+        // What a new reading of the host's slots does.
+        func slots(_ frames: [CGRect], on service: Service) {
+            service.hostedStatusFrames = frames.isEmpty ? [:] : [1: frames]
+            service.updateStatusItemOverlap()
+            service.syncRestingMousePolicy()
+        }
+        let notched = Service()
+        notched.geometry.compactSideRoom = 64
+        notched.menuSpaceRoom = 64
+        notched.expanded = false
+        notched.refreshPresentation(animated: false)
+        let whole = notched.geometry.frame(for: notched.surfaceSize)
+        let bare = notched.geometry.cameraWidth
+        // Half under the right wing, half beside the island.
+        let item = CGRect(x: whole.maxX - 30, y: whole.minY, width: 50, height: whole.height)
+        let onItem = CGPoint(x: whole.maxX - 10, y: whole.midY)
+        let onCamera = CGPoint(x: whole.midX, y: whole.midY)
+        let onWing = CGPoint(x: whole.maxX - 40, y: whole.midY)
+        slots([item], on: notched)
+        suite.expect(whole.width > bare && !notched.statusItemOverlap && notched.geometry.compactSideRoom == 64
+                     && notched.windowHost?.frame == whole && notched.panel?.ignoresMouseEvents == false
+                     && NSEvent.monitors.isEmpty,
+                     "an item under a wing leaves the island whole, and no move is followed, while the pointer is elsewhere")
+        NSEvent.mouseLocation = onCamera
+        notched.hover(true)
+        suite.expect(notched.inside && !notched.statusItemOverlap && notched.windowHost?.frame == whole
+                     && !NSEvent.monitors.isEmpty,
+                     "the pointer on the island clear of the item keeps the wings, and its moves are followed from there")
+        NSEvent.move(to: onItem)
+        suite.expect(notched.statusItemOverlap && notched.geometry.compactSideRoom == nil
+                     && notched.windowHost?.frame.width == bare && notched.statusItemOverlapHold == whole,
+                     "the pointer reaching the covered item moves the wings aside at once")
+        NSEvent.move(to: CGPoint(x: item.maxX - 2, y: item.midY))
+        NSEvent.move(to: CGPoint(x: item.minX - 3, y: item.midY))
+        suite.expect(notched.statusItemOverlap && notched.windowHost?.frame.width == bare,
+                     "the wings stay aside across the item and on its edge")
+        NSEvent.pressedMouseButtons = 1
+        NSEvent.move(to: CGPoint(x: whole.midX, y: whole.minY - 200))
+        suite.expect(notched.statusItemOverlap && notched.windowHost?.frame.width == bare,
+                     "a press held from the item keeps the wings aside while its menu is tracked or it is dragged")
+        NSEvent.pressedMouseButtons = 0
+        var heard = notched.hovers.count
+        var readings = notched.menuSpaceReadings
+        NSEvent.move(to: onWing)
+        suite.expect(!notched.statusItemOverlap && notched.geometry.compactSideRoom == 64
+                     && notched.windowHost?.frame == whole && notched.statusItemOverlapHold == nil
+                     && notched.panel?.ignoresMouseEvents == false && notched.menuSpaceReadings == readings + 1,
+                     "the wings return once the pointer leaves the item, though the item stays")
+        suite.expect(notched.inside && Array(notched.hovers[heard...]) == [true] && !NSEvent.monitors.isEmpty,
+                     "the island that returns under the pointer hears it arrive, so hover opens it again")
+        NSEvent.move(to: onItem)
+        heard = notched.hovers.count
+        NSEvent.move(to: CGPoint(x: item.maxX + 40, y: item.midY))
+        suite.expect(!notched.statusItemOverlap && notched.windowHost?.frame == whole && !notched.inside
+                     && Array(notched.hovers[heard...]) == [false] && NSEvent.monitors.isEmpty,
+                     "leaving the item away from the island returns it, tells it the pointer left and stops following moves")
+        // On a display stacked above this one, over the item's column.
+        NSEvent.mouseLocation = CGPoint(x: onItem.x, y: notched.geometry.screen.maxY + 10)
+        slots([item.offsetBy(dx: 2, dy: 0)], on: notched)
+        suite.expect(!notched.statusItemOverlap && notched.windowHost?.frame == whole && NSEvent.monitors.isEmpty,
+                     "a pointer on the display above leaves the island whole, whatever lies under it")
+        // A slot read while the pointer already rests on the item, as a drag
+        // across the bar: no arrival is reported, and the reading decides.
+        NSEvent.mouseLocation = onItem
+        slots([item.offsetBy(dx: 1, dy: 0)], on: notched)
+        suite.expect(notched.statusItemOverlap && notched.windowHost?.frame.width == bare && !NSEvent.monitors.isEmpty,
+                     "a reading that finds the pointer on a covered item moves the wings aside without an arrival")
+        readings = notched.menuSpaceReadings
+        slots([], on: notched)
+        suite.expect(!notched.statusItemOverlap && notched.windowHost?.frame == whole && NSEvent.monitors.isEmpty
+                     && notched.menuSpaceReadings == readings + 1,
+                     "the wings return as well when the item goes from under a pointer that stays")
+        slots([item], on: notched)
+        suite.expect(notched.statusItemOverlap, "an item arriving under the pointer takes the wings again")
+        notched.expanded = true
+        notched.updateStatusItemOverlap()
+        suite.expect(!notched.statusItemOverlap && notched.statusItemOverlapHold == nil
+                     && notched.geometry.compactSideRoom == 64 && NSEvent.monitors.isEmpty,
+                     "opening the island ends the yield, its room and the following of moves")
+        notched.expanded = false
+        notched.refreshPresentation(animated: false)
+        NSEvent.mouseLocation = onItem
+        notched.hover(true)
+        suite.expect(notched.statusItemOverlap && !NSEvent.monitors.isEmpty, "a closed island yields again")
+        notched.suspended = true
+        notched.stopStatusItemOverlapMonitoring()
+        suite.expect(!notched.statusItemOverlap && NSEvent.monitors.isEmpty,
+                     "a suspended island follows no moves and keeps no yield to clear later")
+        NSEvent.mouseLocation = .zero
+
+        // A simulated island has no cutout to leave behind: aside, it is out of view.
+        let simulated = Service()
+        simulated.geometry = NotchGeometry(screen: simulated.geometry.screen, safeAreaTop: 0, cameraWidth: 0,
+                                           compactSideRoom: 64)
+        simulated.menuSpaceRoom = 64
+        simulated.expanded = false
+        var presents = 0
+        simulated.windowHost?.onPresent = { _ in presents += 1 }
+        simulated.refreshPresentation(animated: false)
+        let pill = simulated.geometry.frame(for: simulated.surfaceSize)
+        // A full menu bar: slots all the way under the island and past it.
+        let full = stride(from: pill.minX - 60, to: pill.maxX + 60, by: 30).map {
+            CGRect(x: $0, y: pill.minY, width: 30, height: pill.height)
+        }
+        slots(full, on: simulated)
+        suite.expect(!simulated.geometry.isNotched && pill.width > 0 && presents == 1
+                     && simulated.windowHost?.hideAnimations.isEmpty == true
+                     && !simulated.statusItemOverlap && simulated.panel?.ignoresMouseEvents == false
+                     && NSEvent.monitors.isEmpty,
+                     "a simulated island over a full menu bar stays in view with its hover and clicks (issue #4796)")
+        NSEvent.mouseLocation = CGPoint(x: pill.midX, y: pill.midY)
+        simulated.hover(true)
+        suite.expect(simulated.statusItemOverlap && simulated.panel?.isVisible == false
+                     && simulated.windowHost?.hideAnimations.count == 1 && !NSEvent.monitors.isEmpty,
+                     "it leaves the view for the item the pointer reaches, and keeps following the pointer")
+        NSEvent.move(to: CGPoint(x: pill.minX + 4, y: pill.midY))
+        NSEvent.move(to: CGPoint(x: pill.maxX + 2, y: pill.midY))
+        suite.expect(simulated.statusItemOverlap && simulated.windowHost?.hideAnimations.count == 1 && presents == 1,
+                     "it stays out of view along the items it covered, without blinking between them")
+        NSEvent.move(to: CGPoint(x: pill.midX, y: pill.minY - 40))
+        suite.expect(!simulated.statusItemOverlap && presents == 2 && simulated.windowHost?.frame == pill
+                     && simulated.geometry.compactSideRoom == 64 && !simulated.inside && NSEvent.monitors.isEmpty,
+                     "it returns to view once the pointer leaves the menu bar, and follows no more moves")
     }
 
     /// The music strip naming its song eases to its width in place and keeps
@@ -364,6 +566,28 @@ enum NotchPresentationRefreshContract {
         pressing.windowHost?.willPress?()
         suite.expect(pressing.hoverState.suppressed, "a press that opens the island still holds hover back")
 
+        // A capsule's Join icon sits under the same activation overlay: a rest
+        // on it joins the meeting instead of opening Calendar.
+        let joining = Service()
+        joining.expanded = false
+        joining.geometry = capsule.geometry
+        joining.compactActivityIsVisible = true
+        joining.compactActivity = .calendar
+        joining.calendarStripJoinsOnActivate = true
+        joining.refreshPresentation(animated: false)
+        joining.windowHost?.activate?()
+        suite.expect(joining.meetingJoins == 1 && joining.countdownOpenings == 0 && !joining.expanded,
+                     "a click on a capsule's Join icon opens the meeting in place")
+        joining.calendarStripJoinsOnActivate = false
+        joining.windowHost?.activate?()
+        suite.expect(joining.meetingJoins == 1 && joining.countdownOpenings == 1 && joining.expanded,
+                     "anywhere else the calendar capsule opens the event as before")
+        joining.expanded = false
+        joining.calendarStripJoinsOnActivate = true
+        joining.refreshPresentation(animated: false)
+        joining.windowHost?.willPress?()
+        suite.expect(!joining.hoverState.suppressed, "pressing Join leaves hover as it was")
+
         // Whatever takes the strip's place ends the part under the pointer, and
         // with the pointer off the island, the strip's name and held song.
         for hide: (Service) -> Void in [{ $0.expanded = true; $0.compactActivityIsVisible = false },
@@ -420,9 +644,63 @@ enum NotchPresentationRefreshContract {
                      "a held song standing in for a reading without a name leaves as the strip showed it, named")
     }
 
+    /// Level readings below the page: off until chosen, and while one shows
+    /// there the island grows by its row and the page keeps its height.
+    private static func levelBelowChecks(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.notch-level-below"
+        let defaults = Foundation.UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchLevelBelow] as? Bool == false
+                     && !NotchSupport.levelReadingBelow(in: defaults),
+                     "level readings keep the top row until the user moves them below")
+        defaults.set(true, forKey: DefaultsKey.notchLevelBelow)
+        suite.expect(NotchSupport.levelReadingBelow(in: defaults), "the switch moves level readings below the page")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchLevelBelow),
+                     "the level placement travels in backup")
+        let row = NotchLayout.levelBelowRowHeight
+        suite.expect(row == 28 + NotchLayout.spacing, "the row below holds the reading's capsule and the gap above it")
+        func grows(shown: Bool = true, event: NotchEvent? = .volume, level: Bool = true,
+                   page: CGFloat = 300, limit: CGFloat = 600) -> CGFloat {
+            NotchLayout.levelRowHeight(shown: shown, event: event, hasLevel: level, pageHeight: page, limit: limit)
+        }
+        suite.expect(grows() == row && grows(event: .brightness) == row && grows(event: .keyboardLight) == row,
+                     "a volume, brightness or keyboard light reading below grows the island by its row")
+        suite.expect(grows(shown: false) == 0, "without a reading below, the island keeps its size")
+        suite.expect(grows(event: nil) == 0 && grows(level: false) == 0 && grows(event: .accessory) == 0,
+                     "a reading that ended or a notice of another kind leaves no row")
+        suite.expect(grows(page: 600 - row) == row && grows(page: 600 - row + 1) == 0,
+                     "the row fits up to the limit and never pushes the island past it")
+        suite.expect(NotchLayout.levelRowFits(pageHeight: 560, limit: 600) && !NotchLayout.levelRowFits(pageHeight: 561, limit: 600),
+                     "where the row does not fit, the reading keeps the top row")
+        // The service is a singleton driven by live key events, so its
+        // wiring is checked in the source.
+        let service = ((try? String(contentsOfFile: "Sources/Vorssaint/Services/Notch/NotchService.swift",
+                                    encoding: .utf8)) ?? "").filter { !$0.isWhitespace }
+        suite.expect(service.contains("varexpandedSize:CGSize{expandedSize(for:pageExpandedSize)}")
+                     && service.contains("varcontentSize:CGSize{expandedGeometry.contentSize(for:pageExpandedSize)}")
+                     && service.contains("pageHeight:page.height,limit:levelRowLimit)"),
+                     "the service reuses the measured page for the extra row and keeps the content at its own size")
+        suite.expect(service.contains("returngeometry.layout==.custom?min(limit,geometry.customHeight):limit"),
+                     "a custom height bounds the row as it bounds the page")
+        suite.expect(service.contains("musicDetailVisible=falselevelRowVisible=false"),
+                     "stopping the island forgets the row")
+        let view = ((try? String(contentsOfFile: "Sources/Vorssaint/UI/Notch/NotchView.swift",
+                                 encoding: .utf8)) ?? "").filter { !$0.isWhitespace }
+        suite.expect(view.contains("letreadsBelow=feedback!=nil&&levelBelow&&!service.choosingFileDropDestination&&service.levelRowFits(pageHeight:pageSize.height)")
+                     && view.contains("lettopFeedback=readsBelow?nil:feedback")
+                     && view.contains("letbottomFeedback=readsBelow?feedback:nil")
+                     && view.contains("bandRow(items,band:band,wraps:wraps,feedback:topFeedback)"),
+                     "a visible reading goes into one row and its fit uses the already measured page")
+        suite.expect(view.contains(".onChange(of:bottomFeedback!=nil,initial:true){_,showsinservice.setLevelRowVisible(shows)}"),
+                     "the island grows exactly while the reading shows below")
+    }
+
     static func run(_ suite: TestSuite) {
+        statusItemYieldChecks(suite)
         compactMusicDepartureChecks(suite)
         mascotYieldChecks(suite)
+        levelBelowChecks(suite)
         UserDefaults.standard.hides = false
         UserDefaults.standard.outline = false
         defer {
@@ -593,6 +871,69 @@ enum NotchPresentationRefreshContract {
         fullscreenSimulated.refreshPresentation(animated: false)
         suite.expect(fullscreenSimulated.panel?.level == NotchPanel.normalLevel,
                      "the explicit cover-menus preference keeps the usual panel level")
+        let resting = Service()
+        resting.geometry.compactSideRoom = 64
+        resting.expanded = false
+        resting.refreshPresentation(animated: false)
+        suite.expect(resting.panel?.level == NotchPanel.restingLevel && resting.panel?.ignoresMouseEvents == false,
+                     "a persistent resting panel accepts native clicks in uncovered space at the status level")
+        let coveredFrame = resting.geometry.frame(for: resting.surfaceSize)
+        resting.hostedStatusFrames = [2: [coveredFrame]]
+        resting.refreshPresentation(animated: false)
+        suite.expect(resting.panel?.ignoresMouseEvents == false,
+                     "a hosted status item on the mirrored display does not consume clicks on the primary panel")
+        resting.hostedStatusFrames = [1: [coveredFrame]]
+        resting.refreshPresentation(animated: false)
+        suite.expect(resting.panel?.isVisible == true && resting.panel?.ignoresMouseEvents == false,
+                     "a hosted status item under the resting island leaves it its hover and clicks while the pointer "
+                     + "is elsewhere, so a full menu bar cannot switch the island off (issue #4803)")
+        resting.statusItemOverlap = true
+        resting.refreshPresentation(animated: false)
+        suite.expect(resting.panel?.isVisible == true && resting.panel?.ignoresMouseEvents == true,
+                     "a physical cutout that stays visible gives the hosted status item under the pointer its original mouse gestures")
+        resting.statusItemOverlap = false
+        resting.expanded = true
+        resting.refreshPresentation(animated: false)
+        suite.expect(resting.panel?.level == NotchPanel.normalLevel && resting.panel?.ignoresMouseEvents == false,
+                     "the expanded panel regains normal interaction over a hosted status item")
+        // Closing, the window still spans the open island across the items
+        // beside the camera. The motion runs on; the items take their clicks.
+        let openFrame = resting.windowHost?.frame ?? .zero
+        resting.hostedStatusFrames = [1: [CGRect(x: openFrame.maxX - 20, y: openFrame.maxY - 10, width: 16, height: 10)]]
+        resting.windowHost?.animatingFrame = openFrame
+        resting.expanded = false
+        resting.refreshPresentation(animated: true)
+        suite.expect(resting.windowHost?.isAnimating == true && resting.panel?.ignoresMouseEvents == true,
+                     "closing over a hosted status item keeps its animation and passes the item its clicks")
+        suite.expect(!resting.edgeClicksEnabled,
+                     "the closing window that passes its clicks on takes none at the screen edge")
+        resting.windowHost?.settle()
+        suite.expect(resting.windowHost?.isAnimating == false && resting.panel?.ignoresMouseEvents == false,
+                     "the settled resting island decides again and takes clicks clear of the item")
+        suite.expect(resting.edgeClicksEnabled,
+                     "the settled resting island takes clicks at the screen edge again")
+        // An outlined island reaches two points past the camera on each side. A slot
+        // starting at the camera's edge met that margin and switched the whole panel's
+        // mouse off, though a bare cutout has nowhere to withdraw to.
+        let outlinedCutout = Service()
+        outlinedCutout.geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), safeAreaTop: 32,
+                                          cameraWidth: 185, physicalCameraX: 663.5, menuBarHeight: 33, outline: true)
+        outlinedCutout.expanded = false
+        let cameraEdgeSlot = CGRect(x: 848.5, y: 949, width: 38, height: 33)
+        outlinedCutout.hostedStatusFrames = [1: [cameraEdgeSlot, CGRect(x: 779.5, y: 949, width: 201, height: 33)]]
+        outlinedCutout.refreshPresentation(animated: false)
+        suite.expect(outlinedCutout.panel?.isVisible == true && outlinedCutout.panel?.frame.width == 189
+                     && outlinedCutout.panel?.ignoresMouseEvents == false,
+                     "an outlined cutout keeps its clicks beside hosted slots that only meet its own margin")
+        outlinedCutout.geometry.compactSideRoom = 64
+        outlinedCutout.refreshPresentation(animated: false)
+        suite.expect(outlinedCutout.panel?.frame.width == 277 && outlinedCutout.panel?.ignoresMouseEvents == false,
+                     "the same slots under a wing of the outlined island leave it its clicks while the pointer is elsewhere")
+        outlinedCutout.statusItemOverlap = true
+        outlinedCutout.refreshPresentation(animated: false)
+        suite.expect(outlinedCutout.panel?.frame.width == 277 && outlinedCutout.panel?.ignoresMouseEvents == true,
+                     "the same slots under a wing take their native clicks back from the pointer that reaches them")
+
         let missionControl = Service()
         missionControl.windowHost?.concealedForMissionControl = true
         suite.expect(!missionControl.acceptsSystemFeedback && !missionControl.acceptsUserInteraction
