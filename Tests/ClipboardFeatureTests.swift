@@ -22,8 +22,12 @@ enum ClipboardFeatureTests {
             static var screens = [Screen(visibleFrame: pointerVisibleFrame)]
             let visibleFrame: CGRect
         }
-        final class Panel: NSPanel {
+        final class Panel: ClipboardShelfPanel {
             var shown = false
+            var keyRequests = 0
+            override func orderFrontRegardless() { shown = true }
+            override func makeKey() { keyRequests += 1 }
+            override func orderOut(_ sender: Any?) { shown = false }
             override var isVisible: Bool { shown }
             override var screen: AppKit.NSScreen? { nil }
             override func constrainFrameRect(_ frameRect: NSRect, to screen: AppKit.NSScreen?) -> NSRect {
@@ -41,6 +45,32 @@ enum ClipboardFeatureTests {
         var panelResizeObserver: NSObjectProtocol?
         var panelMoveObserver: NSObjectProtocol?
 
+        // Exercise the real slide and open paths without showing a window,
+        // watching input, looking up other apps or reading the pasteboard.
+        enum NotchSupport { static func routesClipboardWindow() -> Bool { false } }
+        final class NotchService {
+            static let shared = NotchService()
+            func showClipboard() -> Bool { false }
+        }
+        final class NSWorkspace {
+            static let shared = NSWorkspace()
+            var accessibilityDisplayShouldReduceMotion = false
+        }
+        lazy var openingPanel = Panel(contentRect: .zero,
+            styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel],
+            backing: .buffered, defer: false)
+        var quickQuery = ""
+        var shelfSlideGeneration = 0
+        var shelfIsSlidingOut = false
+        var shelfDepartureWork: [() -> Void] = []
+        func ensurePanel() -> NSPanel { openingPanel }
+        func rememberPasteTarget() {}
+        func clearQuickBatchSelection() {}
+        func resetQuickSelection() {}
+        func installKeyMonitor(for panel: NSPanel) {}
+        func installDismissMonitors(for panel: NSPanel) {}
+        func captureIfChanged() {}
+
         deinit {
             if let panelResizeObserver { NotificationCenter.default.removeObserver(panelResizeObserver) }
             if let panelMoveObserver { NotificationCenter.default.removeObserver(panelMoveObserver) }
@@ -50,8 +80,8 @@ enum ClipboardFeatureTests {
     /// Runs the production `pasteIntoPreviousApp` with a target app, the
     /// Accessibility grant, the beep and the paste all recorded as events.
     final class QuickPasteHost {
-        final class App {
-            let isTerminated: Bool
+        final class App: NSObject {
+            var isTerminated: Bool
             let bundleIdentifier: String?
             let processIdentifier: Int32
             init(isTerminated: Bool, bundleIdentifier: String? = "com.example.writer",
@@ -72,6 +102,7 @@ enum ClipboardFeatureTests {
         }
         typealias NSWorkspace = Workspace
         final class Panel {
+            var attachedSheet: Panel?
             var isVisible = false
             var isKeyWindow = false
         }
@@ -104,7 +135,57 @@ enum ClipboardFeatureTests {
         var quickSelectionIsVisible = false
         var pasteTargetApp: App?
         var copiedCardIDs: [UUID] = []
-        func hideHistoryWindow() { shelfIsSlidingOut = true }
+        var isRunning = true
+        struct SessionActivity {
+            static var shared: SessionActivity { SessionActivity() }
+            var isActive: Bool { host?.activeSession == true }
+        }
+        enum ShortcutCapture { static var isCapturing: Bool { host?.recording == true } }
+        struct CleaningModeManager {
+            static var shared: CleaningModeManager { CleaningModeManager() }
+            var isActive: Bool { host?.cleaning == true }
+        }
+        struct UserDefaults {
+            static let standard = UserDefaults()
+            func bool(forKey key: String) -> Bool { host?.filterSecrets == true }
+        }
+        var modalWindow: Panel?
+        var activeSession = true
+        var recording = false
+        var cleaning = false
+        var filterSecrets = false
+        var session: [String: Any]? = [kCGSessionOnConsoleKey as String: true]
+        func CGSessionCopyCurrentDictionary() -> CFDictionary? { session as CFDictionary? }
+        var plainPasteTargetPID: pid_t?
+        var copyInFlight = false
+        var captureState = ClipboardHistoryCaptureState()
+        var lastChangeCount = 12
+        var entries: [ClipboardHistoryEntry] = []
+        weak var pendingPlainPaste: ClipboardHistoryPasteRequest?
+        final class ClipboardHistoryPasteRequest {
+            var isValid = true
+            func cancel() { isValid = false }
+        }
+        final class TransientPaste {
+            static let shared = TransientPaste()
+            func pasteHistoryText(_ text: String, targetPID: pid_t, expectedChangeCount: Int,
+                                  request: ClipboardHistoryPasteRequest,
+                                  isCurrent: @escaping () -> Bool, didFail: @escaping () -> Void) {
+                host?.events.append("plain")
+                host?.finishPlainPaste = {
+                    if isCurrent() && host?.clipboardCount == expectedChangeCount {
+                        host?.pastedText = text
+                        host?.pasteTargetPIDs.append(targetPID)
+                    } else { didFail() }
+                }
+            }
+        }
+        var finishPlainPaste: (() -> Void)?
+        var pastedText: String?
+        func hideHistoryWindow(forPlainPaste: Bool = false) {
+            if forPlainPaste { events.append("hide") }
+            shelfIsSlidingOut = true
+        }
         func copyRecordingChangeCount(_ entries: [ClipboardHistoryEntry], completion: @escaping (Int?) -> Void) {
             copiedCardIDs.append(contentsOf: entries.map(\.id))
             clipboardCount += 1
@@ -207,9 +288,11 @@ enum ClipboardFeatureTests {
         finishResize(to: NSRect(x: 300, y: 300, width: 700, height: 500))
         panel.setFrameOrigin(NSPoint(x: 350, y: 300))
         notify(NSWindow.didMoveNotification)
+        panel.level = .normal
         reopen()
-        suite.expect(panel.frame == NSRect(x: 350, y: 300, width: 700, height: 500),
-                     "a user move is saved by the production observer and restored on reopening")
+        suite.expect(panel.frame == NSRect(x: 350, y: 300, width: 700, height: 500)
+                     && panel.level.rawValue == NSWindow.Level.statusBar.rawValue + 1,
+                     "a dragged list reopens at the saved origin and above floating windows")
         for (edge, frame) in [
             ("left", NSRect(x: 300, y: 300, width: 750, height: 500)),
             ("bottom", NSRect(x: 300, y: 250, width: 750, height: 550)),
@@ -297,6 +380,51 @@ enum ClipboardFeatureTests {
         suite.expect(panel.frame == fallback, "a partially saved origin uses the default placement")
     }
 
+    private static func reopenDuringSlide(_ suite: TestSuite) {
+        let host = PanelPlacementHost()
+        let defaults = PanelPlacementHost.UserDefaults.standard
+        let workspace = PanelPlacementHost.NSWorkspace.shared
+        let panel = host.openingPanel
+        panel.isReleasedWhenClosed = false
+        host.observePanelGeometry(panel)
+        defer {
+            panel.shown = false
+            panel.close()
+            workspace.accessibilityDisplayShouldReduceMotion = false
+            defaults.removePersistentDomain(forName: PanelPlacementHost.UserDefaults.name)
+        }
+        defaults.removePersistentDomain(forName: PanelPlacementHost.UserDefaults.name)
+        host.showHistoryWindow()
+        panel.setFrameOrigin(NSPoint(x: 130, y: 210))
+        NotificationCenter.default.post(name: NSWindow.didMoveNotification, object: panel)
+        let dragged = panel.frame
+        for layout in [ClipboardHistoryLayout.list, .cards] {
+            defaults.set(ClipboardHistoryLayout.cards.rawValue, forKey: DefaultsKey.clipboardHistoryLayout)
+            workspace.accessibilityDisplayShouldReduceMotion = false
+            host.showHistoryWindow()
+            let shelf = NSRect(x: 8, y: 8, width: PanelPlacementHost.Screen.pointerFrame.width - 16,
+                               height: ClipboardHistoryWindowSizing.shelfHeight)
+            host.slideShelf(panel, in: false)
+            var delivered = false
+            host.shelfDepartureWork = [{ delivered = true }]
+            suite.expect(panel.allowsFrameBelowScreen && host.shelfIsSlidingOut,
+                         "only a sliding shelf can move below the screen")
+            defaults.set(layout.rawValue, forKey: DefaultsKey.clipboardHistoryLayout)
+            workspace.accessibilityDisplayShouldReduceMotion = layout == .cards
+            let keyRequests = panel.keyRequests
+            panel.level = .normal
+            host.showHistoryWindow()
+            suite.expect(!panel.allowsFrameBelowScreen && !host.shelfIsSlidingOut,
+                         "reopening without a slide immediately restores the screen constraint")
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.4))
+            suite.expect(panel.shown && panel.keyRequests == keyRequests + 1
+                         && !delivered && host.shelfDepartureWork.isEmpty
+                         && panel.level.rawValue == NSWindow.Level.statusBar.rawValue + 1
+                         && panel.frame == (layout == .list ? dragged : shelf),
+                         "an old slide cannot move, hide or paste into the reopened \(layout)")
+        }
+    }
+
     private static func cardClicks(_ suite: TestSuite) {
         let host = QuickPasteHost()
         let target = QuickPasteHost.App(isTerminated: false)
@@ -329,6 +457,7 @@ enum ClipboardFeatureTests {
     static func run(_ suite: TestSuite) {
         ClipboardSensitiveTextPreferenceTests.run(suite)
         cardClicks(suite)
+        ClipboardPlainPasteTests.run(suite)
         ClipboardPreviewContract.run(suite)
         ClipboardCaptureRestoreTests.run(suite)
         let source = SourceHost()
@@ -1119,17 +1248,38 @@ enum ClipboardFeatureTests {
                                      styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel],
                                      backing: .buffered, defer: true)
         let placementScreen = PanelPlacementHost.Screen.pointerVisibleFrame
+        final class Confirmation: NSPanel {
+            weak var owner: NSPanel?
+            override var sheetParent: NSWindow? { owner }
+        }
+        let confirmation = Confirmation()
+        confirmation.owner = placementPanel
+        suite.expect(PanelPlacementHost.window(confirmation, belongsTo: placementPanel),
+                     "clicking an attached confirmation outside the panel frame keeps history open")
+        confirmation.owner = nil
+        suite.expect(!PanelPlacementHost.window(confirmation, belongsTo: placementPanel),
+                     "a detached confirmation no longer belongs to history")
+
+        func checkLevel(_ layout: String) {
+            let level = placementPanel.level
+            suite.expect(level.rawValue == NSWindow.Level.statusBar.rawValue + 1
+                         && level < .popUpMenu && level < .screenSaver
+                         && level.rawValue < Int(CGShieldingWindowLevel()),
+                         "\(layout) level should be just above status windows and below menus and shields, got \(level.rawValue)")
+        }
         placement.position(placementPanel)
+        checkLevel("Cards")
         let placementFullScreen = PanelPlacementHost.Screen.pointerFrame
         suite.expect(!placementPanel.styleMask.contains(.resizable)
                      && placementPanel.frame == NSRect(x: placementFullScreen.minX + 8,
                                                        y: placementFullScreen.minY + 8,
                                                        width: placementFullScreen.width - 16,
-                                                       height: ClipboardHistoryWindowSizing.shelfHeight)
-                     && placementPanel.level == .mainMenu,
+                                                       height: ClipboardHistoryWindowSizing.shelfHeight),
                "the cards make a shelf along the screen's bottom edge, over the Dock, that does not resize")
         placement.quickLayout = .list
+        placementPanel.level = .normal
         placement.position(placementPanel)
+        checkLevel("List")
         suite.expect(placementPanel.styleMask.contains(.resizable)
                      && placementPanel.frame.size == NSSize(width: 560, height: 420)
                      && abs(placementPanel.frame.midX - placementScreen.midX) < 1,
@@ -1227,6 +1377,7 @@ enum ClipboardFeatureTests {
         suite.expect(placement.quickLayout == .cards, "an opening after choosing the cards shows the cards")
         placementDefaults.removePersistentDomain(forName: PanelPlacementHost.UserDefaults.name)
         panelGeometryPersistence(suite)
+        reopenDuringSlide(suite)
 
         // MARK: Clipboard history arrow keys
 
@@ -1334,6 +1485,7 @@ enum ClipboardFeatureTests {
 
         let featureTitles: [(AppLanguage, String, String, String, String)] = [
             (.enUS, "Clipboard", "Window layout", "Utilities", "Alerts"),
+            (.nl, "Klembord", "Vensterindeling", "Hulpprogramma’s", "Waarschuwingen"),
             (.ptBR, "Clipboard", "Layout de janelas", "Utilitários", "Alertas"),
             (.tr, "Pano", "Pencere yerleşimi", "Araçlar", "Uyarılar"),
             (.es, "Portapapeles", "Diseño de ventanas", "Utilidades", "Alertas"),
@@ -1560,6 +1712,12 @@ enum ClipboardFeatureTests {
                                                             byteLimit: encodedHistoryLimit)
                 && ClipboardHistoryEditing.pinnedEntriesFit(escapingHistory, byteLimit: encodedHistoryLimit),
                "pinned entries are measured as escaped JSON against the saved file, unpinned ones do not count")
+        let recentFits = { (index: Int) in
+            ClipboardHistoryEditing.recentEntryFits(escapingHistory[index].id, in: escapingHistory,
+                                                    byteLimit: encodedHistoryLimit)
+        }
+        suite.expect(recentFits(0) && recentFits(1) && !recentFits(7),
+               "an edit to a recent entry the saved file would drop is detected")
         let largeClipboardPreview = ClipboardHistoryEntry(text: largeClipboardText).preview
         suite.expect(largeClipboardPreview.hasSuffix("…")
                 && largeClipboardPreview.count <= ClipboardHistoryEditing.previewCharacters + 1,
@@ -1712,11 +1870,28 @@ enum ClipboardFeatureTests {
         """.utf8)
         if let legacy = try? JSONDecoder().decode([ClipboardHistoryEntry].self, from: legacyClipboardJSON) {
             suite.expect(legacy.count == 1 && legacy[0].kind == .text && legacy[0].text == "hello"
-                   && legacy[0].sourceBundleID == nil,
+                   && legacy[0].sourceBundleID == nil && legacy[0].note == nil,
                    "clipboard histories saved before images, files and source apps decode as text")
         } else {
             suite.expect(false, "clipboard legacy history decodes")
         }
+        suite.expect(ClipboardHistoryEditing.normalizedNote("  Prod Stripe key \n") == "Prod Stripe key",
+                     "a note is trimmed")
+        suite.expect(ClipboardHistoryEditing.normalizedNote("line one\n\nline two") == "line one line two",
+                     "newlines in a note collapse to one space")
+        suite.expect(ClipboardHistoryEditing.normalizedNote(String(repeating: "a", count: 80))?.count == 60,
+                     "a note is capped at 60 characters")
+        suite.expect(ClipboardHistoryEditing.normalizedNote(" \n ") == nil, "an empty note clears it")
+        var noted = ClipboardHistoryEntry(text: "sk_live_123", note: "Prod Stripe key")
+        if let data = try? JSONEncoder().encode([noted]),
+           let back = try? JSONDecoder().decode([ClipboardHistoryEntry].self, from: data) {
+            suite.expect(back.first?.note == "Prod Stripe key", "a note survives save and load")
+        } else { suite.expect(false, "a noted entry round-trips") }
+        suite.expect(noted.searchableText(imageLabel: "Image").contains("Stripe"),
+                     "search text includes the note")
+        noted.note = nil
+        suite.expect(noted.searchableText(imageLabel: "Image") == "sk_live_123",
+                     "an entry without a note searches its content only")
         // The search index is derived at runtime: an entry saves no index of
         // its own, so an older build reads the file exactly as it wrote it.
         let longSavedText = String(repeating: "строка документации\n", count: 400)
@@ -2055,7 +2230,7 @@ enum ClipboardFeatureTests {
         let historySource = (try? String(
             contentsOfFile: "Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift",
             encoding: .utf8)) ?? ""
-        let hideBody = historySource.components(separatedBy: "    func hideHistoryWindow() {").dropFirst().first?
+        let hideBody = historySource.components(separatedBy: "    func hideHistoryWindow(forPlainPaste: Bool = false) {").dropFirst().first?
             .components(separatedBy: "\n    }\n").first ?? ""
         suite.expect(hideBody.contains("panel.endSheet(sheet)")
                      && (hideBody.range(of: "endSheet")?.lowerBound ?? hideBody.endIndex)
@@ -2362,9 +2537,65 @@ enum ClipboardPreviewContract {
                      "an edit that makes the pinned items too large for the saved file is refused")
         suite.expect(service.updateText(heavy[2], to: String(repeating: "\\", count: 1_500)),
                      "an unpinned item can still grow, since saving trims it instead")
+        let beforeNote = service.entries
+        suite.expect(!service.setNote(heavy[2], to: "Kept") && service.entries == beforeNote,
+                     "a note on an unpinned item the saved file would drop is refused")
         service.togglePin(heavy[0])
         suite.expect(service.entries.first { $0.id == heavy[0].id }?.isPinned == false,
                      "unpinning is never refused by the size of the saved file")
+
+        let skipped = ClipboardHistoryEntry(text: String(repeating: "x", count: 4_000))
+        let small = ClipboardHistoryEntry(text: "identifier")
+        service.encodedHistoryByteLimit = 1_200
+        service.setEntries([skipped, small])
+        suite.expect(service.setNote(small, to: "staging"),
+                     "a description can still fit after a larger recent entry is skipped")
+        let saved = ClipboardHistoryEditing.encodedHistory(service.entries, byteLimit: 1_200)
+        suite.expect(saved?.entries.map(\.id) == [small.id] && saved?.entries.first?.note == "staging",
+                     "the saved entry and its description match the edit accepted by the history")
+
+        let noted = ClipboardHistoryEntry(text: "Connection string")
+        var notedPin = ClipboardHistoryEntry(text: "Pinned key")
+        notedPin.pinnedAt = Date()
+        service.encodedHistoryByteLimit = 1_000_000
+        service.setEntries([notedPin, noted])
+        suite.expect(service.setNote(noted, to: "  Staging DB  ")
+                     && service.entries.first { $0.id == noted.id }?.note == "Staging DB",
+                     "a note is stored normalized")
+        suite.expect(service.setNote(noted, to: "Staging DB"), "an unchanged note is accepted")
+        service.promote(noted.text, source: nil, keepsSource: true)
+        suite.expect(service.entries.first { $0.text == noted.text }?.note == "Staging DB",
+                     "copying the same text again keeps its note")
+        let notedImage = ClipboardHistoryEntry(text: "", kind: .image, imageFile: "a.png", imageHash: "AQID",
+                                               imageWidth: 1, imageHeight: 1, note: "Receipt")
+        let notedFiles = ClipboardHistoryEntry(text: "", kind: .files, filePaths: ["/tmp/a.txt"], note: "Spec")
+        service.setEntries([notedImage, notedFiles])
+        service.promoteImage((data: Data([1, 2, 3]), width: 1, height: 1), source: nil, keepsSource: true)
+        service.promoteFiles(["/tmp/a.txt"], source: nil, keepsSource: true)
+        suite.expect(service.entries.first { $0.id == notedImage.id }?.note == "Receipt",
+                     "copying the same image again keeps its note")
+        suite.expect(service.entries.first { $0.id == notedFiles.id }?.note == "Spec",
+                     "copying the same files again keeps their note")
+        suite.expect(notedImage.searchableText(imageLabel: "Image").contains("Receipt")
+                     && !notedImage.contentSearchText(imageLabel: "Image").contains("Receipt"),
+                     "content-only search text leaves the note out")
+        service.setEntries([notedPin, noted])
+        suite.expect(service.setNote(noted, to: "") && service.entries.first { $0.id == noted.id }?.note == nil,
+                     "an empty draft removes the note")
+        suite.expect(!service.setNote(ClipboardHistoryEntry(text: "gone"), to: "x"),
+                     "a note on a missing entry is refused")
+        _ = service.setNote(notedPin, to: "Pinned key note")
+        service.togglePin(notedPin)
+        suite.expect(service.entries.first { $0.id == notedPin.id }.map { !$0.isPinned && $0.note == "Pinned key note" } == true,
+                     "unpinning keeps the note")
+
+        service.setEntries(heavy)
+        service.encodedHistoryByteLimit = 5_000
+        let before = service.entries
+        let accepted = service.setNote(heavy[0], to: String(repeating: "\\", count: 60))
+        suite.expect(before.filter(\.isPinned).allSatisfy { p in service.entries.contains { $0.id == p.id } }
+                     && (accepted || service.entries == before),
+                     "a note never drops a pinned entry")
 
         let counted = ClipboardHistoryEntry(text: "Counted by the confirmation")
         let copiedLater = ClipboardHistoryEntry(text: "Copied while the confirmation was open")

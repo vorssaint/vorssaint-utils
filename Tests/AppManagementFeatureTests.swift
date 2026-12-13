@@ -256,6 +256,18 @@ enum AppManagementFeatureTests {
                "missed WhatsApp checks recover after nine without a first-enable surprise")
         let panel500 = ExtraBrightnessSupport.panelReference(model: "MacBookPro18,1")
         let panel600 = ExtraBrightnessSupport.panelReference(model: "Mac16,7")
+        func captureWindow(_ owner: String, _ layer: Int) -> Bool {
+            ExtraBrightnessSupport.isNativeCaptureWindow(owner, layer)
+        }
+        suite.expect(captureWindow("screencapture", 1498)
+                && captureWindow("screencaptureui", 1498)
+                && !captureWindow("Screenshot", 1498)
+                && !captureWindow("Vorssaint", 1498),
+               "capture window candidates belong to a native capture process")
+        suite.expect(!captureWindow("screencapture", 0)
+                && !captureWindow("screencaptureui", 25)
+                && !captureWindow("Screenshot", 1499),
+               "ordinary capture windows are outside the picker layer")
         suite.expect(panel500.referenceEDR == 3.2 && panel500.bonus == 0.58,
                "the 2021/2023 500 nit panels take the stronger curve")
         suite.expect(panel600.referenceEDR == 2.66 && panel600.bonus == 0.48,
@@ -661,7 +673,12 @@ enum AppManagementFeatureTests {
         try? FileManager.default.moveItem(at: mimoApp, to: listedRoot.appendingPathComponent("Mimo.app"))
         suite.expect(InstalledApps.installedApplications(roots: [listedRoot]).map(\.name) == ["Mimo"],
                "the application walk lists a wrapper once, not the bundle inside it")
+        let injectedApps = InstalledApps.installedApplications(includeSystemApplications: true,
+                                                               roots: [listedRoot, listedRoot])
+        suite.expect(injectedApps.map(\.identity) == ["com.vendor.mimo"],
+               "explicit roots list each app once without adding Finder or the default folders")
         try? FileManager.default.removeItem(at: selectionFixture)
+        checkCoreServicesDiscovery(suite)
         // While the Finder shows every extension, the file manager spells an
         // app's name with its ".app" ("Google Chrome.app"). The lists read it
         // without, as the application walk above already does.
@@ -684,7 +701,8 @@ enum AppManagementFeatureTests {
             let pickerSource = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
             suite.expect(pickerSource.contains("UninstallerSupport.offeredApplications()"),
                    "\(path) offers only the apps the shared selection checks accept")
-            suite.expect(pickerSource.contains("return uninstaller.select(appURL: app)"),
+            let host = path.hasSuffix("/PanelUninstallerView.swift") ? ", host: scanHost" : ""
+            suite.expect(pickerSource.contains("return uninstaller.select(appURL: app\(host))"),
                    "\(path) springs a refused drop back instead of accepting it")
             suite.expect(pickerSource.contains("UninstallRefusalNote(refusal: refusal")
                    && pickerSource.contains("emptyNote: l10n.s.uninstallerPickerHiddenNote"),
@@ -1231,11 +1249,19 @@ enum AppManagementFeatureTests {
                && cleanerViewCode.contains("cleanSelected(escalate:true)"),
                "cleanSelected has no default escalation and the manual clean still asks")
         suite.expect(schedulerCode.contains("cleaner.scan(attended:false)")
-               && cleanerViewCode.contains("cleaner.scan(attended:true)"),
+               && cleanerViewCode.contains("cleaner.scan(attended:true,host:scanHost)"),
                "only a scan someone started reads the screenshot folders")
         suite.expect(CleanerPolicy.developerJunkPaths.contains("/Library/Developer/Xcode/iOS DeviceSupport")
                && CleanerPolicy.developerJunkPaths.contains("/Library/Developer/Xcode/watchOS DeviceSupport"),
                "stale DeviceSupport symbol caches count as developer junk")
+        let xcode = "/Library/Developer/Xcode/"
+        suite.expect(!CleanerPolicy.precheckDeveloperPath(xcode + "DerivedData", xcodeRunning: true)
+               && CleanerPolicy.precheckDeveloperPath(xcode + "DerivedData", xcodeRunning: false)
+               && !CleanerPolicy.precheckDeveloperPath(xcode + "iOS DeviceSupport", xcodeRunning: false)
+               && CleanerPolicy.precheckDeveloperPath(xcode + "Other DeviceSupport", xcodeRunning: true)
+               && CleanerPolicy.precheckDeveloperPath("/Library/Other/iOS DeviceSupport", xcodeRunning: true)
+               && CleanerPolicy.precheckDeveloperPath("/Library/Other/DerivedData", xcodeRunning: true),
+               "only the exact Xcode paths change the default developer selection")
         suite.expect(CleanerSupport.looksLikeBundleID("com.vendor.editor")
                && CleanerSupport.looksLikeBundleID("com.foo.Bar-Helper_2")
                && CleanerSupport.looksLikeBundleID("test.editor")
@@ -1724,7 +1750,8 @@ enum AppManagementFeatureTests {
             .components(separatedBy: "\n    }\n").first?
             .components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
         suite.expect(minimizedBody == [
-            "guard #available(macOS 26.0, *), let windows = windowTags(of: [windowID]) else { return nil }",
+            "guard #available(macOS 26.0, *) else { return false }",
+            "guard let windows = windowTags(of: [windowID]) else { return nil }",
             "guard let tags = windows[windowID] else { return false }",
             "guard tags != 0 else { return nil }",
             "return SpaceHopSupport.isMinimized(windowTags: tags)"],
@@ -2153,6 +2180,53 @@ enum AppManagementFeatureTests {
         runNonModalAlertChecks(suite)
     }
 
+    private static func checkCoreServicesDiscovery(_ suite: TestSuite) {
+        let folder = URL(fileURLWithPath: "/System/Library/CoreServices/Applications", isDirectory: true)
+        let ordinaryRoots = InstalledApps.applicationRoots(includeSystemApplications: false,
+                                                           homeDirectory: "/Users/tester")
+        let systemRoots = InstalledApps.applicationRoots(includeSystemApplications: true,
+                                                         homeDirectory: "/Users/tester")
+        suite.expect(ordinaryRoots.map(\.path) == ["/Applications", "/Users/tester/Applications"],
+               "ordinary discovery walks only the two Applications folders")
+        suite.expect(systemRoots.map(\.path) == ordinaryRoots.map(\.path) + ["/System/Applications", folder.path],
+               "system discovery adds only the two system Applications folders in order")
+
+        // A link in Applications may be found first. Count the target once,
+        // then check the original bundle independently of the link's name.
+        let apps = InstalledApps.installedApplications(includeSystemApplications: true,
+                                                        includeBundledApplications: true)
+        if InstalledApps.url(for: "com.apple.finder") != nil {
+            suite.expect(apps.contains { $0.identity == "com.apple.finder" },
+                   "default system discovery still includes Finder outside the application folders")
+        }
+        let keychain = folder.appendingPathComponent("Keychain Access.app", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: keychain.path) else { return }
+        let matches = apps.filter { $0.url.resolvingSymlinksInPath().path == keychain.path }
+        suite.expect(matches.count == 1, "system app search finds Keychain Access in CoreServices exactly once")
+        let tools = InstalledApps.installedApplications(includeSystemApplications: true, roots: [folder])
+        guard let app = tools.first(where: { $0.url.path == keychain.path }) else {
+            suite.expect(false, "whole-app pickers discover Keychain Access without searching inside bundles")
+            return
+        }
+        suite.expect(app.isSystem && app.identity == "com.apple.keychainaccess"
+                && app.id == app.url.standardizedFileURL.path,
+               "Keychain Access keeps its system classification, bundle identity and row path")
+        let keywords = CommandBarSearch.applicationKeywords(title: app.name,
+                                                           diskName: app.url.deletingPathExtension().lastPathComponent,
+                                                           alternateNames: app.alternateNames)
+        suite.expect(CommandBarSearch.matches(title: app.name, keywords: keywords, query: "Keychain Access"),
+               "Keychain Access is searchable by its on-disk name even when its title is localized")
+        suite.expect(InstalledApps.deduplicatedAndFiltered([app], excluding: ["com.apple.keychainaccess"]).isEmpty,
+               "bundle pickers honor exclusions for CoreServices apps")
+        suite.expect(UninstallerSupport.acceptedApplicationIDs(tools).isEmpty
+                && UninstallerSupport.selection(for: app.url) == nil,
+               "a discoverable CoreServices app cannot be uninstalled")
+        suite.expect(InstalledApps.installedApplications(roots: [folder]).isEmpty
+                && InstalledApps.applicationScanPaths(folderPaths: [keychain.path], spotlightPaths: [],
+                                                      homeDirectory: "/Users/tester").isEmpty,
+               "ordinary discovery and app updates both exclude system tools")
+    }
+
     /// The disk image installer's alerts used to run modal inside a main-queue
     /// block (the hop after the mount check and the one after the install).
     /// A modal loop started there holds back later main-queue work, such as a
@@ -2189,6 +2263,8 @@ enum AppManagementFeatureTests {
                "the alert shows its own window at the level a modal alert would use")
         suite.expect(!alert.window.hidesOnDeactivate,
                "the alert stays on screen when another app becomes active")
+        suite.expect(alert.window.collectionBehavior == [.canJoinAllSpaces, .fullScreenAuxiliary],
+               "the alert can activate and accept clicks over full-screen Spaces")
         suite.expect(alert.buttons.map(\.keyEquivalent) == ["\r", "\u{1b}"],
                "Return and Escape still answer the alert")
 
