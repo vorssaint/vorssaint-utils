@@ -656,7 +656,7 @@ final class MicMuteService: ObservableObject {
         let captured = Self.devicesCapturedByOtherProcesses()
         // IDs can be reused while the audio server answers. Both the decision
         // and the subsequent writes must address the devices that are here now.
-        inventory = Self.inputInventory()
+        inventory = identifiedInventory()
         var confirmed: ControlNotices = [:]
         // Revalidate the same controls that opened before the process query.
         // New deliveries during that query get their own read.
@@ -674,7 +674,9 @@ final class MicMuteService: ObservableObject {
     /// observed during that mute, before retiring its control listeners.
     private struct ReleaseDiscovery {
         let inputs: Set<InputDevice>
+        let audioGeneration: UInt64
         let attempt: Int
+        var unconfirmed: Set<String> = []
 
         func retry(in inventory: InputInventory?, claims: [String], controls: [String: [String: Double]]?) -> Self? {
             // A failed list, stream or UID query can recover without a
@@ -690,7 +692,7 @@ final class MicMuteService: ObservableObject {
                 // remaining identities can rule out another copy of its UID.
                 return inventory.unresolvedIDs.contains(input.id) || (attempt > 0 && inventory.devices.contains(input))
             }
-            return missing.isEmpty ? nil : Self(inputs: missing, attempt: attempt + 1)
+            return missing.isEmpty ? nil : Self(inputs: missing, audioGeneration: audioGeneration, attempt: attempt + 1)
         }
     }
 
@@ -721,12 +723,24 @@ final class MicMuteService: ObservableObject {
         halQueue.async { [weak self] in
             guard let self else { return }
             let connection = self.currentAudioGeneration
+            if let discovery, discovery.audioGeneration != connection {
+                // The server restarted between the main timer and this queue.
+                // Let the new connection rediscover claims without the old IDs.
+                DispatchQueue.main.async {
+                    guard self.applyGeneration == generation else { return }
+                    self.apply(muted: self.wantsMute, announce: false)
+                }
+                return
+            }
             let enforceMute = muted && !Self.releasePending
             if enforceMute && newMuteRequest && self.inputVolumeLock.withLock({ self.sweepRequest == request }) {
                 Self.recoverControlRecords()
             }
             if enforceMute || announce { self.attemptedRestores.removeAll() }
-            let check = manualRelease ? ReleaseDiscovery(inputs: self.claimedInputs, attempt: 0) : discovery
+            // Retiring the mute listeners also retires evidence of ignored writes.
+            let check = manualRelease
+                ? ReleaseDiscovery(inputs: self.claimedInputs, audioGeneration: connection, attempt: 0,
+                                   unconfirmed: Set(self.unverifiedWrites.values.map(\.uid))) : discovery
             // Subscribe before checking an existing restore record. That
             // check covers installation without another Set on a refusing driver.
             if !enforceMute { self.syncDeviceListeners(.restoring) }
@@ -807,23 +821,20 @@ final class MicMuteService: ObservableObject {
             return (topologyRevision, notices)
         }
         // A change delivered during enumeration invalidates its IDs too.
-        var inventory = Self.inputInventory()
+        // An explicit release can target a known UID after launch. A deferred
+        // release has no fresh authorization to move it during partial discovery.
+        let deferred = !requestedMute && discovery?.attempt != 0
+        var inventory = identifiedInventory(deferredClaims: deferred ? owners ?? [] : [])
         let renewingListeners = requestedMute && observeTopology(revision: revision, objects: notices.topology)
-        // A release cannot choose between inputs reporting the same UID.
-        // Keep the full inventory for listener and write-budget bookkeeping.
-        let releaseInputs: [InputDevice]? = requestedMute ? nil : inventory.map { current in
-            let byUID = Dictionary(grouping: current.devices, by: \.uid)
-            // A list callback can arrive before a timed check. An unreadable
-            // original still reserves its UID on both paths.
-            let unresolved = Set(claimedInputs.filter { current.unresolvedIDs.contains($0.id) }.map(\.uid))
-            return current.devices.filter { device in
-                guard byUID[device.uid]?.count == 1, !unresolved.contains(device.uid) else { return false }
-                guard let discovery, discovery.attempt > 0 else { return true }
-                return current.unresolvedIDs.isEmpty && discovery.inputs.contains(device)
+        var devices: [InputDevice] {
+            guard let inventory else { return [] }
+            guard let discovery, discovery.attempt > 0 else { return inventory.devices }
+            guard inventory.unresolvedIDs.isEmpty else { return [] }
+            return inventory.devices.filter { device in
+                discovery.inputs.contains(device)
                     && owners?.contains(device.uid) == true && savedControls?[device.uid]?.isEmpty == false
             }
         }
-        var devices: [InputDevice] { releaseInputs ?? inventory?.devices ?? [] }
         let trackControls = requestedMute && defaults.bool(forKey: DefaultsKey.micMuteFollowCallApps)
             && canFollowCallApps(in: audioGeneration)
         var initialClaims = mutedDevices ?? []
@@ -1195,6 +1206,12 @@ final class MicMuteService: ObservableObject {
             if muted { outcome.applied = true }
         }
         if muted {
+            // A peer refusing mute cannot authorize an older release when
+            // an input we still owe returns.
+            if !outcome.applied && !outcome.mutedDevices.isEmpty {
+                outcome.applied = true
+                outcome.failed = true
+            }
             if !outcome.failed, let inventory, !Self.coversInventory(inventory, confirmed: outcome.confirmedInputs) {
                 outcome.failed = true
             }
@@ -1314,6 +1331,15 @@ final class MicMuteService: ObservableObject {
         if releaseInterrupted {
             outcome.followedCallApp = false
             return outcome
+        }
+        // A missing input may come back by notification alone. The user may
+        // have closed a control the driver ignored, so retire the whole claim
+        // before a later sweep can reopen that control or a linked one.
+        if let discovery, !discovery.unconfirmed.isEmpty {
+            let absent = discovery.unconfirmed.intersection(outcome.mutedDevices).subtracting(devices.map(\.uid))
+            for uid in absent { Self.requireManualRestore(for: uid) }
+            outcome.mutedDevices.removeAll { absent.contains($0) }
+            claimedInputs = claimedInputs.filter { !absent.contains($0.uid) }
         }
         // This check only visited inputs missing from the original release.
         // A different input can still be waiting on the existing control timer.
@@ -1922,6 +1948,28 @@ final class MicMuteService: ObservableObject {
         var devices: [InputDevice] = []
         var unresolvedIDs: Set<AudioDeviceID> = []
         var inactiveIDs: Set<AudioDeviceID> = []
+    }
+
+    /// Mute, manual release and both reads around call detection must agree
+    /// on identity. A partial list cannot transfer a claim to a new object.
+    private func identifiedInventory(deferredClaims: Set<String> = []) -> InputInventory? {
+        guard var inventory = Self.inputInventory() else { return nil }
+        let byUID = Dictionary(grouping: inventory.devices, by: \.uid)
+        let partial = !inventory.unresolvedIDs.isEmpty
+        let reserved = Set(claimedInputs.filter {
+            inventory.unresolvedIDs.contains($0.id) || inventory.inactiveIDs.contains($0.id)
+        }.map(\.uid))
+        var identified: [InputDevice] = []
+        for device in inventory.devices {
+            if byUID[device.uid]?.count != 1 || reserved.contains(device.uid)
+                || (partial && deferredClaims.contains(device.uid) && !claimedInputs.contains(device)) {
+                inventory.unresolvedIDs.insert(device.id)
+            } else {
+                identified.append(device)
+            }
+        }
+        inventory.devices = identified
+        return inventory
     }
 
     private static func audioDeviceIDs() -> [AudioDeviceID]? {
@@ -2977,6 +3025,8 @@ final class MicMuteService: ObservableObject {
             for (listener, write) in unverifiedWrites {
                 let device = InputDevice(id: listener.device, uid: write.uid)
                 if inventory.unresolvedIDs.contains(device.id) || inventory.inactiveIDs.contains(device.id) { continue }
+                // A disconnect can be delivered before the user asks to release.
+                if muted && !inventory.devices.contains(where: { $0.id == device.id }) { continue }
                 let observers = currentClients[device] ?? []
                 if wanted[listener] == device.uid {
                     // The first mute may have preceded listener installation.
