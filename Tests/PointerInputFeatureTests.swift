@@ -1064,6 +1064,67 @@ enum PointerInputFeatureTests {
             targetWindowID: 42, focusedWindowID: nil, focusedWindowBlocksTarget: false,
             focusedWindowSharesRoot: false, targetAppIsFrontmost: true),
                "hover leaves the active app alone when its focused window cannot be read")
+        suite.expect(FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: nil, focusedWindowBlocksTarget: false,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: true, focusIsOnDesktop: true),
+               "hover leaves the desktop for a Finder window")
+        suite.expect(!FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: nil, focusedWindowBlocksTarget: false,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: false, focusIsOnDesktop: true),
+               "a stale desktop reading cannot bring Finder back to the front")
+        suite.expect(!FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: 43, focusedWindowBlocksTarget: false,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: true, focusIsOnDesktop: true),
+               "a different focused window invalidates the desktop reading")
+        suite.expect(!FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: 42, focusedWindowBlocksTarget: false,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: true, focusIsOnDesktop: true),
+               "hover does not reactivate Finder's focused window")
+        suite.expect(!FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: 43, focusedWindowBlocksTarget: true,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: true, focusIsOnDesktop: true),
+               "desktop focus never overrides a dialog that blocks the hovered window")
+        suite.expect(FocusFollowsMouseSupport.focusedWindowIsDesktop(.success, role: "AXScrollArea"),
+               "Finder reports its desktop as a focused scroll area")
+        for role in ["AXSheet", "AXWindow", "AXUnknown"] {
+            suite.expect(!FocusFollowsMouseSupport.focusedWindowIsDesktop(.success, role: role),
+                   "a focused \(role) without a window id is not desktop focus")
+        }
+        suite.expect(!FocusFollowsMouseSupport.focusedWindowIsDesktop(.success, role: nil),
+               "a focused element whose role cannot be read is not desktop focus")
+        for failure: AXError in [.noValue, .failure, .cannotComplete, .apiDisabled, .attributeUnsupported,
+                                 .invalidUIElement, .notImplemented] {
+            suite.expect(!FocusFollowsMouseSupport.focusedWindowIsDesktop(failure, role: nil)
+                         && !FocusFollowsMouseSupport.focusedWindowIsDesktop(failure, role: "AXScrollArea"),
+                   "a failed or empty focused-window read is not desktop focus: \(failure.rawValue)")
+        }
+        suite.expect(!FocusFollowsMouseSupport.desktopKeepsFocus(.noValue, role: nil),
+               "a missing focused window alone cannot prove that the desktop kept focus")
+        suite.expect(FocusFollowsMouseSupport.desktopKeepsFocus(.noValue, role: nil, sameGroup: true)
+                     && FocusFollowsMouseSupport.desktopKeepsFocus(.success, role: "AXScrollArea", sameGroup: true)
+                     && !FocusFollowsMouseSupport.desktopKeepsFocus(.success, role: "AXScrollArea", sameGroup: false),
+               "Finder may release its window only while the original desktop group remains focused")
+        for role in ["AXWindow", "AXSheet"] {
+            suite.expect(!FocusFollowsMouseSupport.desktopKeepsFocus(.success, role: role, sameGroup: true),
+                   "a canceled desktop handoff leaves focus on a \(role) the user focused")
+        }
+        for failure: AXError in [.failure, .cannotComplete, .apiDisabled, .invalidUIElement] {
+            suite.expect(!FocusFollowsMouseSupport.desktopKeepsFocus(failure, role: nil, sameGroup: true),
+                   "a canceled desktop handoff restores nothing when focus cannot be read: \(failure.rawValue)")
+        }
+        func desktopSurface(_ id: CGWindowID, pid: pid_t = 20, x: Int = 0,
+                            layer: Int = Int(CGWindowLevelForKey(.desktopIconWindow)), alpha: Double = 1) -> [String: Any] {
+            [kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid,
+             kCGWindowLayer as String: layer, kCGWindowAlpha as String: alpha,
+             kCGWindowBounds as String: ["X": x, "Y": 0, "Width": 100, "Height": 100]]
+        }
+        let invalidDesktops = [desktopSurface(8, pid: 30), desktopSurface(9, layer: 0),
+                               desktopSurface(10, alpha: 0), desktopSurface(0), desktopSurface(11, x: -100)]
+        let desktopPoint = CGPoint(x: 20, y: 30)
+        suite.expect(FocusFollowsMouseSupport.desktopWindow(in: invalidDesktops, at: desktopPoint, ownerPID: 20) == nil
+                     && FocusFollowsMouseSupport.desktopWindow(in: invalidDesktops + [desktopSurface(58)],
+                                                               at: desktopPoint, ownerPID: 20) == 58,
+               "only Finder's visible desktop surface on the pointer display can receive the loss record")
         suite.expect(!FocusFollowsMouseSupport.shouldActivate(
             targetWindowID: 42, focusedWindowID: 42, focusedWindowBlocksTarget: false,
             focusedWindowSharesRoot: false, targetAppIsFrontmost: true),
