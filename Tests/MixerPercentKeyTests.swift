@@ -41,8 +41,8 @@ enum MixerPercentKeyTests {
 
     class EditorFixture {
         var inputVolume: Double? = Double(Float(0.0025))
-        let currentPercent = 0
-        let maximumPercent = 100
+        var currentPercent = 0
+        var maximumPercent = 100
         let editorID = "microphone-input"
         var editingID: String?
         var draft = ""
@@ -77,6 +77,25 @@ enum MixerPercentKeyTests {
         editor.composing = false
         suite.expect(NSEvent.handler?(NSEvent(keyCode: 53, window: panel)) == nil && cancels == 1,
                      "Esc cancels the level being typed once composition ends")
+
+        for (volume, expected) in [(0.996, 99), (0.999, 100), (1, 100), (1.001, 100), (sqrt(1.006), 101)] {
+            let percent = MixerRoutingSupport.displayPercent(forAppVolume: volume)
+            let needsTap = MixerRoutingSupport.requiresEngine(volume: volume, selectedOutputDeviceUID: nil,
+                                                               targetOutputDeviceUID: "out", defaultOutputDeviceUID: "out")
+            suite.expect(percent == expected && needsTap == (percent != 100),
+                         "app label \(percent)% agrees with the actual adjustment at \(volume)")
+            suite.expect(MixerRoutingSupport.displayPercent(forVolume: volume) == 100
+                         && MixerRoutingSupport.inputPercentText(forVolume: volume) == "100%",
+                         "master and input still round independently of app gain")
+            let editor = Editor()
+            editor.inputVolume = volume
+            editor.currentPercent = percent
+            editor.maximumPercent = 200
+            var writes: [Double] = []
+            editor.onCommit = { writes.append($0) }
+            editor.beginEditing()
+            suite.expect(editor.commit() && writes.isEmpty, "leaving a migrated app level untouched preserves its exact gain")
+        }
 
         for returnPressed in [false, true] {
             for replacement in [nil, "0", "0.75"] as [String?] {
