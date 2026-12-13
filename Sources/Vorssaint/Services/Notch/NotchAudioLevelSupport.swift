@@ -278,6 +278,13 @@ enum NotchAudioLevelSupport {
         /// Where the loudest starts before the music has said otherwise: 20 dB
         /// under full scale, where the phone's scale stood for this recording.
         static let startingPeak = 0.75
+        /// How far under the starting top the music can sit and still count
+        /// as playing at its usual loudness: 6 dB. A player turned down
+        /// further eases the top down to it.
+        static let usualRange = 6 / floorDecibels
+        /// How many times faster the top eases back to where it started after
+        /// a hit above it: 4 dB a second.
+        static let fastEase = 8.0
         /// How far to either side of the scale's bottom its floor bends, as a
         /// share of the scale: about 26 dB. Above that a bar stands as the scale says.
         static let softFloor = 0.6
@@ -302,7 +309,19 @@ enum NotchAudioLevelSupport {
 
         /// Where each band stands on the scale, from 0 to 1. Moves the scale.
         mutating func scaled(_ raw: [Double]) -> [Double] {
-            peak = max(raw.max() ?? 0, peak - Self.ease)
+            // Silence says nothing about how loud the music is, so it leaves
+            // the top alone. A beat near the starting top is the music at its
+            // usual loudness, which a full song sits a few decibels under, so
+            // it puts the top back there rather than letting a quiet verse
+            // pull it down for the next chorus. A single hit above it lifts
+            // the top at once but lets go of it quickly, instead of squashing
+            // every bar for the dozen seconds the usual ease would take.
+            if let loudest = raw.max(), loudest > 0 {
+                let step = peak > Self.startingPeak ? Self.ease * Self.fastEase : Self.ease
+                let ceiling = loudest >= Self.startingPeak - Self.usualRange
+                    ? max(Self.startingPeak, loudest) : loudest
+                peak = max(ceiling, peak - step)
+            }
             let bottom = peak + Self.headroom - Self.span
             // Silence stays flat however far the scale has eased down: a level
             // of nothing would otherwise rise with it, every band alike.

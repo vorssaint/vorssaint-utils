@@ -124,6 +124,7 @@ enum NotchAudioLevelTests {
         expect(louder.next([0.95, 0.8, 0.95, 0.95, 0.95, 0.95])[2] < 1.0001
                && louder.next([0.6, 0.6, 0.6, 0.6, 0.6, 0.6])[2] < 0.95,
                "a loud song lifts the top of the scale at once, so the bars do not stand flat at the top")
+        scaleDriftContracts(expect: expect)
         expect(NotchAudioLevelSupport.gain(band: 5) > NotchAudioLevelSupport.gain(band: 0)
                && NotchAudioLevelSupport.gain(band: 1) < NotchAudioLevelSupport.gain(band: 0)
                && NotchAudioLevelSupport.gain(band: 9) == 0,
@@ -201,6 +202,46 @@ enum NotchAudioLevelTests {
         tapChangeContracts(expect: expect)
         NotchAudioLevelLifecycleContract.run(expect: expect)
         NotchAudioRingContract.run(expect: expect)
+    }
+
+    /// The top of the scale stays where the phone's does through a song: a
+    /// full song sits a few decibels under it, and neither a quiet verse, a
+    /// single loud hit nor the silence before the song may move it for long.
+    private static func scaleDriftContracts(expect: (Bool, String) -> Void) {
+        typealias Smoother = NotchAudioLevelSupport.Smoother
+        let beat = [0.72, 0.6, 0.72, 0.7, 0.68, 0.66]
+        func settle(_ smoother: inout Smoother, on row: [Double], readings: Int = 60) -> [Double] {
+            var heights: [Double] = []
+            for _ in 0..<readings { heights = smoother.next(row) }
+            return heights
+        }
+        // Where the scale puts the song's bands, before the slack and the spring.
+        var fresh = Smoother()
+        _ = settle(&fresh, on: beat)
+        let usual = fresh.scaled(beat)
+        func near(_ smoother: inout Smoother) -> Bool {
+            zip(smoother.scaled(beat), usual).allSatisfy { abs($0 - $1) < 0.005 }
+        }
+        var hit = Smoother()
+        _ = settle(&hit, on: beat)
+        _ = hit.next([0.83, 0.7, 0.83, 0.8, 0.8, 0.8])
+        _ = settle(&hit, on: beat, readings: 90)
+        expect(near(&hit), "a single loud hit lets go of the scale within seconds instead of squashing every bar")
+        var verse = Smoother()
+        _ = settle(&verse, on: beat)
+        _ = settle(&verse, on: beat.map { $0 - 0.12 }, readings: 30 * 20)
+        _ = verse.next(beat)
+        expect(near(&verse), "a quiet verse does not leave the chorus taller than the song before it")
+        var lead = Smoother()
+        _ = settle(&lead, on: [0, 0, 0, 0, 0, 0], readings: 30 * 10)
+        _ = lead.next(beat)
+        expect(near(&lead), "silence before a song does not move the scale")
+        var turnedDown = Smoother()
+        _ = settle(&turnedDown, on: beat)
+        let quieter = beat.map { $0 - 0.25 }
+        let first = settle(&turnedDown, on: quieter, readings: 15)[2]
+        let later = settle(&turnedDown, on: quieter, readings: 30 * 40)[2]
+        expect(later > first + 0.3, "a player turned down well under the song still fills the bars again")
     }
 
     /// What the player's audio processes moving asks of the tap. A browser
