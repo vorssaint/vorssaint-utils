@@ -1045,6 +1045,14 @@ final class NotchPanel: NSPanel, NotchWaveHold, ShelfPresentationWindow {
     // the menu bar background. Open surfaces and notices sit above the items.
     static let restingLevel = NSWindow.Level.statusBar
     static let normalLevel = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+    /// Where the closed island rests. On macOS 27 one window as wide as the
+    /// bar hosts every status item, and at its level the island would lie
+    /// behind all of it and hear neither hover nor clicks. It rests above
+    /// that window there, and hands an item it covers its clicks instead.
+    static var idleLevel: NSWindow.Level {
+        if #available(macOS 27, *) { return normalLevel }
+        return restingLevel
+    }
     static let fullscreenLevel = NSWindow.Level.floating
     private(set) var shelfPresentationID = UUID()
     var acceptsKeyFocus = false {

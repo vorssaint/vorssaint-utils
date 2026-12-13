@@ -49,7 +49,7 @@ enum NotchPresentationRefreshContract {
         static var shared = Accessibility()
         struct Accessibility { var accessibilityDisplayShouldReduceMotion = false }
     }
-    enum NotchPanel { static let normalLevel = 1, fullscreenLevel = 0, restingLevel = 3 }
+    enum NotchPanel { static let normalLevel = 1, fullscreenLevel = 0, idleLevel = 3 }
     enum NotificationCenter {
         enum Name { case notchMascotRestYields }
         static var `default` = Center()
@@ -875,7 +875,7 @@ enum NotchPresentationRefreshContract {
         resting.geometry.compactSideRoom = 64
         resting.expanded = false
         resting.refreshPresentation(animated: false)
-        suite.expect(resting.panel?.level == NotchPanel.restingLevel && resting.panel?.ignoresMouseEvents == false,
+        suite.expect(resting.panel?.level == NotchPanel.idleLevel && resting.panel?.ignoresMouseEvents == false,
                      "a persistent resting panel accepts native clicks in uncovered space at the status level")
         let coveredFrame = resting.geometry.frame(for: resting.surfaceSize)
         resting.hostedStatusFrames = [2: [coveredFrame]]

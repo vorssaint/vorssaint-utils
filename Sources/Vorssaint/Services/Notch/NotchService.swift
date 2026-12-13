@@ -2919,7 +2919,7 @@ final class NotchService: ObservableObject {
             // A simulated cutout yields to the menu bar when it reappears in full screen.
             let rests = restingMenuSpaceFrame != nil
             let level = hiddenInFullscreen && !geometry.isNotched && !NotchSupport.coversMenus()
-                ? NotchPanel.fullscreenLevel : (rests ? NotchPanel.restingLevel : NotchPanel.normalLevel)
+                ? NotchPanel.fullscreenLevel : (rests ? NotchPanel.idleLevel : NotchPanel.normalLevel)
             panel?.setPresentationLevel(level)
         }
         // Preferences can change computed dimensions without publishing a
@@ -3492,7 +3492,7 @@ final class NotchService: ObservableObject {
             let (strip, size) = mirrorSurface(on: base, activity: activity)
             let mirror = mirrors[id] ?? makeMirror(geometry: base, size: size)
             mirrors[id] = mirror
-            mirror.host.panel.setPresentationLevel(activity == nil ? NotchPanel.restingLevel : NotchPanel.normalLevel)
+            mirror.host.panel.setPresentationLevel(activity == nil ? NotchPanel.idleLevel : NotchPanel.normalLevel)
             defer {
                 if activity == nil {
                     mirror.host.yieldToHostedStatusItems(overlaps: {
@@ -3528,7 +3528,7 @@ final class NotchService: ObservableObject {
             // Under the window that is about to leave, so that display keeps
             // an island when the window goes. In front, the copy would cover
             // it and the two would blink as they traded.
-            if activity != nil, mirrorHeldForArrival != nil,
+            if mirror.host.panel.level != NotchPanel.restingLevel, mirrorHeldForArrival != nil,
                let live = windowHost?.panel, live.isVisible, live.windowNumber > 0 {
                 mirror.host.panel.order(.below, relativeTo: live.windowNumber)
             } else {
