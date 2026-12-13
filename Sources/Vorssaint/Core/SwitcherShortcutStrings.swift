@@ -18,6 +18,12 @@ extension FeatureStrings {
                          reverseShortcut: "Go back shortcut",
                          reverseShortcutCaption: "Use a dedicated shortcut to step backward while the app or all-windows switcher is open. When it matches Switch windows, it steps backward there without changing standalone window switching.",
                          reverseShortcutLabel: "Go back")
+        case .nl:
+            return .init(allWindows: "Alle vensters",
+                         allWindowsCaption: "Gebruik een aparte sneltoets om vensters van alle apps in elke indeling te doorlopen. Je vensterfilters blijven gelden.",
+                         reverseShortcut: "Sneltoets voor teruggaan",
+                         reverseShortcutCaption: "Gebruik een eigen sneltoets om één stap terug te gaan terwijl de app- of alle-vensters-wisselaar open is. Als deze overeenkomt met Vensters wisselen, gaat hij daar terug zonder het losse vensterwisselen te wijzigen.",
+                         reverseShortcutLabel: "Terug")
         case .ptBR:
             return .init(allWindows: "Todas as janelas",
                          allWindowsCaption: "Use um atalho separado para percorrer janelas de todos os apps em qualquer layout. Os filtros de janelas continuam valendo.",
@@ -42,12 +48,24 @@ extension FeatureStrings {
                          reverseShortcut: "Atajo para retroceder",
                          reverseShortcutCaption: "Usa un atajo específico para retroceder mientras el selector de apps o de todas las ventanas esté abierto. Si coincide con Cambiar ventanas, retrocede ahí sin cambiar el atajo independiente.",
                          reverseShortcutLabel: "Retroceder")
+        case .ca:
+            return .init(allWindows: "Totes les finestres",
+                         allWindowsCaption: "Utilitza una drecera a part per recórrer les finestres de totes les apps amb qualsevol disposició. Els filtres de finestres continuen actius.",
+                         reverseShortcut: "Drecera per anar enrere",
+                         reverseShortcutCaption: "Utilitza una drecera dedicada per retrocedir mentre el selector d’apps o de totes les finestres està obert. Si coincideix amb Canvia de finestra, hi retrocedeix sense alterar el canvi de finestres directe.",
+                         reverseShortcutLabel: "Enrere")
         case .sk:
             return .init(allWindows: "Všetky okná",
                          allWindowsCaption: "Samostatnou skratkou prepínajte medzi oknami všetkých aplikácií v ľubovoľnom rozložení. Filtre okien platia naďalej.",
                          reverseShortcut: "Skratka pre krok späť",
                          reverseShortcutCaption: "Použite vlastnú skratku na posun späť, kým je otvorený prepínač aplikácií alebo všetkých okien. Ak sa zhoduje s Prepínať okná, posúva späť tam bez zmeny samostatného prepínania okien.",
                          reverseShortcutLabel: "Späť")
+        case .cs:
+            return .init(allWindows: "Všechna okna",
+                         allWindowsCaption: "Samostatnou zkratkou přepínejte mezi okny všech aplikací v libovolném rozložení. Filtry oken platí nadále.",
+                         reverseShortcut: "Zkratka pro krok zpět",
+                         reverseShortcutCaption: "Použijte vlastní zkratku pro krok zpět, když je otevřený přepínač aplikací nebo všech oken. Pokud se shoduje s Přepnout okna, posune se zpět tam beze změny samostatného přepínání oken.",
+                         reverseShortcutLabel: "Zpět")
         case .de:
             return .init(allWindows: "Alle Fenster",
                          allWindowsCaption: "Mit einem eigenen Tastenkürzel durch die Fenster aller Apps wechseln, in jedem Layout. Deine Fensterfilter gelten weiterhin.",
