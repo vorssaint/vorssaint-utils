@@ -626,22 +626,46 @@ enum SuperKeyTapContract {
                      && mappingPairs(remoteKeyboard.mapping) == remotePairs,
                      "disabling removes only the owned mapping from each keyboard and preserves per-device rules")
 
-        let f18ConflictService = SuperKeyService()
-        State.shared = f18ConflictService
-        f18ConflictService.tap = port
+        // A second key that someone else mapped onto F18 stays a working
+        // trigger, as it always was with one shared table.
+        let secondTriggerService = SuperKeyService()
+        State.shared = secondTriggerService
+        secondTriggerService.tap = port
+        secondTriggerService.isRunning = false
         let cleanBoard = Keyboard(mapped: false)
-        let triggerConflictBoard = Keyboard(mapped: false)
-        triggerConflictBoard.mapping = [[
+        let secondTriggerBoard = Keyboard(mapped: false)
+        secondTriggerBoard.mapping = [[
             "HIDKeyboardModifierMappingSrc": NSNumber(value: UInt64(0x70000003E)),
             "HIDKeyboardModifierMappingDst": NSNumber(value: SuperKeySupport.triggerUsage),
         ]]
-        f18ConflictService.keyboards = [cleanBoard, triggerConflictBoard]
-        f18ConflictService.confirmMapping(for: port, generation: 0, publishingRunState: true)
-        f18ConflictService.mappingQueue.drain()
+        let secondTriggerPair = "\(0x70000003E)->\(SuperKeySupport.triggerUsage)"
+        secondTriggerService.keyboards = [cleanBoard, secondTriggerBoard]
+        secondTriggerService.confirmMapping(for: port, generation: 0, publishingRunState: true)
+        secondTriggerService.mappingQueue.drain()
         Queue.main.drain()
-        suite.expect(!f18ConflictService.isRunning && f18ConflictService.mappingFailure == .foreignMapping
-                     && mappingPairs(cleanBoard.mapping).isEmpty,
-                     "another device mapping a key onto F18 still refuses activation without modifying other keyboards")
+        suite.expect(secondTriggerService.isRunning && secondTriggerService.mappingFailure == nil
+                     && mappingPairs(cleanBoard.mapping) == [ownedPair]
+                     && mappingPairs(secondTriggerBoard.mapping) == [ownedPair, secondTriggerPair],
+                     "another key mapped onto F18 on one keyboard neither blocks activation nor loses its mapping")
+
+        let sourceConflictService = SuperKeyService()
+        State.shared = sourceConflictService
+        sourceConflictService.tap = port
+        let untouchedBoard = Keyboard(mapped: false)
+        let sourceConflictBoard = Keyboard(mapped: false)
+        sourceConflictBoard.mapping = [[
+            "HIDKeyboardModifierMappingSrc": NSNumber(value: SuperKeySource.capsLock.usage),
+            "HIDKeyboardModifierMappingDst": NSNumber(value: UInt64(0x700000029)),
+        ]]
+        sourceConflictService.keyboards = [untouchedBoard, sourceConflictBoard]
+        sourceConflictService.confirmMapping(for: port, generation: 0, publishingRunState: true)
+        sourceConflictService.mappingQueue.drain()
+        Queue.main.drain()
+        suite.expect(!sourceConflictService.isRunning && sourceConflictService.mappingFailure == .foreignMapping
+                     && mappingPairs(untouchedBoard.mapping).isEmpty
+                     && mappingPairs(sourceConflictBoard.mapping)
+                        == ["\(SuperKeySource.capsLock.usage)->\(0x700000029)"],
+                     "the selected key mapped elsewhere on one keyboard still refuses activation and no keyboard is written")
     }
 
     private static func checkCapsLock(_ suite: TestSuite, request: Request) {

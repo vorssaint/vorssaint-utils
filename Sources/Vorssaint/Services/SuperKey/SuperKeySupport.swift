@@ -178,8 +178,8 @@ enum SuperKeySupport {
                                    source: SuperKeySource = .capsLock,
                                    ownedSource: SuperKeySource? = nil) -> Bool {
         mappings.contains {
-            !isOwnedMapping($0, source: ownedSource)
-                && ($0.source == source.usage || $0.destination == triggerUsage)
+            $0.source == source.usage
+                && ($0.destination != triggerUsage || source != ownedSource)
         }
     }
 
@@ -202,9 +202,9 @@ enum SuperKeySupport {
         case apply([KeyboardMappingPlan])
     }
 
-    /// Evaluates each keyboard's table independently so unrelated per-device
-    /// entries on one keyboard stay preserved while checking every keyboard
-    /// for conflicts against `source` and `triggerUsage`.
+    /// Evaluates each keyboard's table on its own, so entries that belong to
+    /// one keyboard stay on it. Activation is refused when any keyboard maps
+    /// the selected key to something else.
     static func planPerKeyboardMappings(tables: [[SuperKeyMapping]],
                                         enabled: Bool,
                                         source: SuperKeySource = .capsLock,
