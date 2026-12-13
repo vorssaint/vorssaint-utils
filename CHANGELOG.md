@@ -49,6 +49,7 @@ All notable changes to this project are documented here. The format follows
 - Apps on the Leave Alone list now receive the original scroll wheel movement even when macOS can’t identify the window under the pointer. Thanks to @Valexander7 and @moedwyn.
 - In AI Agents, the account picker now finds logins grouped one folder deep. Thanks to @signingoff-dubey.
 - In Dynamic Island, the highlight under the pointer is centered on each control’s icon and label. Thanks to @nimakarimi97 and @Walruspingpong.
+- After clicking the desktop, you can use Focus follows mouse to type in a Finder window again. Thanks to @Mujtaba1i.
 
 ## [3.4.6] - 2026-12-05
 
