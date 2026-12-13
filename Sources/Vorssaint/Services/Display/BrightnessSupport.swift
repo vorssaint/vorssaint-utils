@@ -64,7 +64,8 @@ enum BrightnessSupport {
     struct BacklightMemory {
         private(set) var online: [UInt32: String] = [:]
         private var local: [UInt32: Double] = [:]
-        private var saved: [String: Double] = [:]
+        private static let limit = 16
+        private var saved: [(key: String, level: Double)] = []
         private var ambiguous = Set<String>()
 
         static func identifiable(_ fingerprint: String) -> Bool {
@@ -82,12 +83,14 @@ enum BrightnessSupport {
         mutating func discover(_ current: [UInt32: String]) -> Set<UInt32> {
             let groups = Dictionary(grouping: current, by: \.value)
             for (key, ids) in groups where ids.count > 1 {
-                ambiguous.insert(key)
-                saved[key] = nil
+                guard Self.identifiable(key) else { continue }
+                // Never evict an ambiguity and silently trust that serial again.
+                if ambiguous.count < Self.limit { ambiguous.insert(key) }
+                saved.removeAll { $0.key == key }
             }
             let continuing = Set(current.compactMap { id, key -> UInt32? in
                 guard online[id] == key else { return nil }
-                if ambiguous.contains(key) {
+                if !canReconnect(key) {
                     let previousIDs = Set(online.filter { $0.value == key }.keys)
                     guard previousIDs == Set(groups[key, default: []].map(\.key)) else { return nil }
                 }
@@ -99,18 +102,23 @@ enum BrightnessSupport {
         }
 
         func canReconnect(_ key: String) -> Bool {
-            Self.identifiable(key) && !ambiguous.contains(key)
+            ambiguous.count < Self.limit && Self.identifiable(key) && !ambiguous.contains(key)
         }
 
         func level(for id: UInt32, fingerprint: String) -> Double? {
             guard online[id] == fingerprint else { return nil }
-            return local[id] ?? saved[fingerprint]
+            if let level = local[id] { return level }
+            guard canReconnect(fingerprint) else { return nil }
+            return saved.first { $0.key == fingerprint }?.level
         }
 
         mutating func record(_ level: Double, for id: UInt32, fingerprint: String) {
             guard online[id] == fingerprint else { return }
             local[id] = level
-            if canReconnect(fingerprint) { saved[fingerprint] = level }
+            guard canReconnect(fingerprint) else { return }
+            saved.removeAll { $0.key == fingerprint }
+            saved.append((fingerprint, level))
+            if saved.count > Self.limit { saved.removeFirst() }
         }
     }
 

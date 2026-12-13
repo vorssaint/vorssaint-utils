@@ -33,13 +33,17 @@ enum BrightnessReconnectTests {
     enum DisplayConfigurationBridge { static let configureEnabled: Bool? = true }
     enum UserDefaults {
         static let standard = UserDefaults.self
-        static func bool(forKey key: String) -> Bool { false }
+        static func bool(forKey key: String) -> Bool { true }
     }
     struct NotchService {
         static let shared = Self()
-        func showBrightness(_ value: Double) -> Bool { false }
+        static var levels: [Double] = []
+        func showBrightness(_ value: Double) -> Bool { Self.levels.append(value); return false }
     }
-    enum BrightnessOSD { static func show(displayID: UInt32, level: Double) {} }
+    enum BrightnessOSD {
+        static var levels: [Double] = []
+        static func show(displayID: UInt32, level: Double) { levels.append(level) }
+    }
     struct AppVolumeMixer {
         static let shared = Self()
         func refreshMonitorOutput() {}
@@ -50,6 +54,20 @@ enum BrightnessReconnectTests {
         let stateLock = NSLock()
         let workQueue = Queue()
         var running = true
+        var wakeRebuild: DispatchWorkItem?
+        var rebuildDebounce: DispatchWorkItem?
+        var ddcPendingSteps: [UInt32: (request: UUID, target: UUID, delta: Double)] = [:]
+        static let levelTrustWindow: TimeInterval = 3
+        func focusKeyDisplay(_ id: UInt32) {}
+        func currentSystemBrightness(for id: UInt32, fallback: Double?) -> Double? { fallback }
+        func suspendSpeakerRoutes() {}
+        var gamma: [UInt32: Float] = [:]
+        var failGammaRead = false
+        var retries: [TimeInterval] = []
+        var refreshes = 0
+        var incompleteScans = 0
+        func scheduleDDCRetry(after delay: TimeInterval) { retries.append(delay) }
+        var pathChanges: [String] = []
         var rebuildGeneration = 0
         var rebuildingTopology: BrightnessSupport.DisplayTopology?
         var knownTopology = Set<UInt32>()
@@ -103,7 +121,8 @@ enum BrightnessReconnectTests {
             }
         }
         func ddcProbe(_ code: UInt8, for id: UInt32, service: CFTypeRef, chip: UInt32,
-                      classifyingChannel: Bool) -> DDCProbe {
+                      classifyingChannel: Bool = false, whileCurrent: () -> Bool = { true }) -> DDCProbe {
+            guard whileCurrent() else { return .dead }
             duringProbe?()
             return probes[id] ?? .writeOnly
         }
@@ -121,21 +140,23 @@ enum BrightnessReconnectTests {
         func readGamma(_ id: UInt32, _ capacity: UInt32, _ red: inout [Float],
                                          _ green: inout [Float], _ blue: inout [Float],
                                          _ count: inout UInt32) -> CGError {
+            if failGammaRead { failGammaRead = false; return .failure }
             count = 1
-            red[0] = 1
+            red[0] = gamma[id] ?? 1
             return .success
         }
         func writeGamma(_ id: UInt32, _ count: UInt32,
                                          _ red: [Float], _ green: [Float], _ blue: [Float]) -> CGError {
+            gamma[id] = red[0]
             writes.append("gamma:\(id):\(red[0])")
             return .success
         }
         func forcedSoftwarePaths() -> Set<String> { [] }
         func extendedDimmingPaths() -> Set<String> { extended }
         func writeOnlyDDCPaths() -> Set<String> { [] }
-        func rememberWriteOnlyDDCPath(_ path: String?) {}
-        func forgetWriteOnlyDDCPath(_ path: String?) {}
-        func refresh(force: Bool = false) {}
+        func rememberWriteOnlyDDCPath(_ path: String?) { if let path { pathChanges.append("save " + path) } }
+        func forgetWriteOnlyDDCPath(_ path: String?) { if let path { pathChanges.append("drop " + path) } }
+        func refresh(force: Bool = false) { refreshes += 1 }
         func discardReplacedDisplay(_ id: UInt32) -> Bool { false }
         func syncKeyTap() {}
         func refreshKeyboardLight() {}
@@ -180,7 +201,7 @@ enum BrightnessReconnectTests {
             service.workQueue.drain()
             DispatchQueue.main.drain()
         }
-        defer { online = [:]; system = [:]; asleep = [] }
+        defer { online = [:]; system = [:]; asleep = []; NotchService.levels = [] }
 
         let dock = Service()
         scan(dock, [2: a, 3: b])
@@ -355,13 +376,66 @@ enum BrightnessReconnectTests {
         suite.expect(floor.level(2) == 0.25 && floor.writes.last == "gamma:2:0.25",
                      "a positively identified returning display keeps the visible recovery floor")
 
-        let forgotten = Service()
-        scan(forgotten, [2: "1:2:0"], [2: .dead])
-        move(forgotten, 2, 0.05)
-        scan(forgotten, [:])
-        scan(forgotten, [2: "1:2:0"], [2: .dead])
-        suite.expect(forgotten.level(2) == 1 && forgotten.writes == ["gamma:2:0.05"],
-                     "a replacement without a serial never receives the prior display's gamma table")
+        for value in [0.05, 0.0] {
+            let forgotten = Service()
+            scan(forgotten, [2: "1:2:0"], [2: .dead])
+            move(forgotten, 2, value)
+            scan(forgotten, [:])
+            forgotten.failGammaRead = true
+            scan(forgotten, [2: "1:2:0"], [2: .dead])
+            suite.expect(forgotten.writes.count == 1 && forgotten.gammaBaselines[2]?.red == [1],
+                         "a failed verification does not replace the clean curve or touch the screen")
+            scan(forgotten, [2: "1:2:0"], [2: .dead])
+            suite.expect(forgotten.gamma[2] == 0.25, "a returning scaled curve recovers to a visible level")
+            move(forgotten, 2, 1)
+            suite.expect(forgotten.gamma[2] == 1, "full brightness restores the original physical output")
+            move(forgotten, 2, value)
+            scan(forgotten, [:])
+            forgotten.gamma[2] = 0.8
+            forgotten.writes = []
+            scan(forgotten, [2: "1:2:0"], [2: .dead])
+            suite.expect(forgotten.level(2) == 1 && forgotten.writes.isEmpty,
+                         "a replacement with a different curve cannot inherit a dim")
+            move(forgotten, 2, 1)
+            suite.expect(forgotten.gamma[2] == 0.8, "the replacement retains its own original output")
+        }
+
+        let notice = Service()
+        scan(notice, [2: a])
+        NotchService.levels = []
+        online[2] = b
+        move(notice, 2, 0.2)
+        online[2] = a
+        let target = notice.routes[2]?.target
+        notice.routes[2]?.target = UUID()
+        move(notice, 2, 0.3)
+        suite.expect(NotchService.levels.isEmpty && notice.writes.isEmpty,
+                     "a stale row cannot trigger a notch notice before its write is rejected")
+        if let target { notice.routes[2]?.target = target }
+        move(notice, 2, 0.7)
+        suite.expect(NotchService.levels == [0.7], "the matching route still announces a live adjustment")
+
+        let unstable = Service()
+        unstable.duringProbe = { online[3] = b }
+        for _ in 0..<6 { scan(unstable, [2: a]) }
+        suite.expect(unstable.refreshes == 0 && !unstable.retries.isEmpty && unstable.retries.count <= 3,
+                     "an unsettled topology can schedule only bounded, delayed retries")
+
+        let swapped = Service()
+        let replies: [UInt32: DDCProbe] = [2: .replied(current: 60, maximum: 100),
+                                          3: .replied(current: 80, maximum: 100)]
+        scan(swapped, [2: a, 3: b], replies)
+        swapped.levelKnownAt = [:]
+        swapped.step(2, method: .ddc, delta: 0.1, showOSD: false)
+        scan(swapped, [2: b, 3: a], replies)
+        swapped.levelKnownAt = [:]
+        swapped.pathChanges = []
+        swapped.step(2, method: .ddc, delta: -0.1, showOSD: false)
+        swapped.workQueue.drain()
+        DispatchQueue.main.drain()
+        swapped.workQueue.drain()
+        suite.expect(swapped.writes == ["ddc:2:50"] && swapped.pathChanges == ["drop " + b + "|port2"],
+                     "a key on the new connection does not join a pending step for the old monitor")
 
         let unplugged = Service()
         scan(unplugged, [2: a])
@@ -380,5 +454,115 @@ enum BrightnessReconnectTests {
         superseded.duringProbe = nil
         scan(superseded, [5: a])
         suite.expect(superseded.level(5) == 0.6, "a superseded scan cannot replace confirmed hardware memory")
+
+        for monitors: [UInt32: String] in [[2: "1:2:0"], [2: a, 3: a]] {
+            let sleeping = Service()
+            scan(sleeping, monitors, [2: .dead, 3: .dead])
+            move(sleeping, 2, 0.4)
+            sleeping.displaysWillSleep()
+            sleeping.displayPowerIsSuspended = false
+            scan(sleeping, monitors, [2: .dead, 3: .dead])
+            suite.expect(sleeping.gammaBaselines[2]?.red == [1] && sleeping.gamma[2] == 0.4,
+                         "sleep cannot turn the scaled curve into a new baseline")
+            move(sleeping, 2, 1)
+            suite.expect(sleeping.gamma[2] == 1 && sleeping.gamma[3] == nil,
+                         "a display with no unique serial can still return to full brightness after sleep")
+            move(sleeping, 2, 0.3)
+            sleeping.displaysWillSleep()
+            sleeping.displayPowerIsSuspended = false
+            sleeping.gamma[2] = 0.85
+            sleeping.writes = []
+            scan(sleeping, monitors, [2: .dead, 3: .dead])
+            suite.expect(sleeping.level(2) == 1 && sleeping.gamma[2] == 0.85 && sleeping.writes.isEmpty,
+                         "a different curve after sleep is left alone on an uncertain connection")
+        }
+
+        let failed = Service()
+        scan(failed, [2: a])
+        failed.pathChanges = []
+        failed.beforeWrite = { online[2] = b }
+        move(failed, 2, 0.7)
+        suite.expect(failed.pathChanges.isEmpty, "a canceled send cannot forget a write-only path")
+
+        let osd = Service()
+        scan(osd, [2: a])
+        osd.setBrightness(0.6, for: 2, showOSD: true)
+        osd.workQueue.drain()
+        online[2] = b
+        DispatchQueue.main.drain()
+        suite.expect(BrightnessOSD.levels.isEmpty, "a delayed overlay cannot land on a replacement")
+        scan(osd, [2: b])
+        osd.setBrightness(0.8, for: 2, showOSD: true)
+        osd.workQueue.drain()
+        DispatchQueue.main.drain()
+        suite.expect(BrightnessOSD.levels == [0.8], "the live connection still announces a successful write")
+        BrightnessOSD.levels = []
+
+        for reply: DDCProbe in [.writeOnly, .replied(current: 90, maximum: 100)] {
+            let late = Service()
+            scan(late, [2: a], [2: .replied(current: 60, maximum: 100)])
+            late.levelKnownAt = [:]
+            late.pathChanges = []
+            late.probes = [2: reply]
+            late.step(2, method: .ddc, delta: -0.1, showOSD: false)
+            late.duringProbe = { online[2] = b }
+            late.workQueue.drain()
+            DispatchQueue.main.drain()
+            suite.expect(late.pathChanges.isEmpty && late.pendingLevels.isEmpty && late.ddcPendingSteps.isEmpty,
+                         "a late key reply cannot reclassify or step a replacement")
+        }
+
+        let race = Service()
+        scan(race, [2: a], [2: .replied(current: 60, maximum: 100)])
+        race.levelKnownAt = [:]
+        race.step(2, method: .ddc, delta: 0.1, showOSD: false)
+        race.workQueue.drain()
+        race.ddcPendingSteps = [:]
+        race.pathChanges = []
+        race.step(2, method: .ddc, delta: -0.1, showOSD: false)
+        DispatchQueue.main.drain()
+        suite.expect(race.pathChanges.isEmpty && race.ddcPendingSteps[2] != nil,
+                     "canceling a completed probe leaves the next request alone")
+        race.workQueue.drain()
+        DispatchQueue.main.drain()
+        race.workQueue.drain()
+        suite.expect(race.writes == ["ddc:2:50"], "only the replacement step reaches hardware")
+
+        let stale = Service()
+        scan(stale, [2: a, 3: b])
+        stale.pathChanges = []
+        stale.duringProbe = { online[3] = a }
+        scan(stale, [2: a, 3: b], [2: .replied(current: 20, maximum: 100)])
+        suite.expect(stale.pathChanges.isEmpty, "an incomplete scan cannot commit partial DDC classifications")
+
+        let many = Service()
+        for id in UInt32(1)...20 {
+            scan(many, [id: "1:2:\(id)"], [id: .dead])
+            move(many, id, 0.3)
+        }
+        suite.expect(many.gammaBaselines.count <= 16 && many.dimmedDisplays == Set(many.gammaBaselines.keys)
+                     && Set(many.lastApplied.keys) == many.dimmedDisplays,
+                     "evict gamma tables and their ownership together")
+        scan(many, [1: a], [1: .dead])
+        suite.expect(many.level(1) == 1, "an evicted curve cannot leave a dim for a reused ID")
+
+        var memory = BrightnessSupport.BacklightMemory()
+        for id in UInt32(1)...20 {
+            let key = "1:2:\(id)"
+            _ = memory.discover([id: key])
+            memory.record(0.6, for: id, fingerprint: key)
+        }
+        _ = memory.discover([1: "1:2:1", 2: "1:2:20"])
+        suite.expect(memory.level(for: 1, fingerprint: "1:2:1") == nil
+                     && memory.level(for: 2, fingerprint: "1:2:20") == 0.6,
+                     "only recent hardware levels follow a display across a gap")
+        for id in UInt32(1)...20 {
+            _ = memory.discover([1: "1:2:\(id)", 2: "1:2:\(id)"])
+        }
+        _ = memory.discover([3: "1:2:1"])
+        memory.record(0.4, for: 3, fingerprint: "1:2:1")
+        _ = memory.discover([4: "1:2:1"])
+        suite.expect(memory.level(for: 4, fingerprint: "1:2:1") == nil,
+                     "collision history cannot age a shared serial back into a trustworthy one")
     }
 }

@@ -551,10 +551,13 @@ def main():
           + "final class Service: Fixture {\n"
           + "".join(declaration(brightness, prefix).replace("private ", "", 1) for prefix in [
               "    private static func restorationDisplayFingerprint(",
-              "    private func recordDiscoveredTopology(", "    private func rebuild(",
+              "    private func recordDiscoveredTopology(", "    private func retryIncompleteScan(",
+              "    private func rebuild(",
+              "    private func displaysWillSleep(", "    private func step(", "    private func commitStep(",
               "    func setBrightness(_ value: Double,", "    private func drainPendingLevels(",
               "    private func writeExtendedBrightness(", "    private func writeDDCLuminance(",
-              "    private func applySoftwareDim(", "    private func captureGammaBaselineIfNeeded("])
+              "    private func applySoftwareDim(", "    private func captureGammaBaselineIfNeeded(",
+              "    private func readGammaTable("])
           .replace("CGGetDisplayTransferByTable(", "readGamma(")
           .replace("CGSetDisplayTransferByTable(", "writeGamma(")
           .replace("CGGetOnlineDisplayList(", "readDock(")
@@ -3011,10 +3014,12 @@ def main():
           + "final class Service {\nlet stateLock = NSLock()\nlet workQueue = Queue()\n"
           + "static let log = Log()\n"
           + "var routes: [CGDirectDisplayID: Route] = [:]\n"
+          + "var backlights: BrightnessSupport.BacklightMemory = {\n"
+          + "var memory = BrightnessSupport.BacklightMemory()\n_ = memory.discover([7: \"display-7\"])\nreturn memory }()\n"
           + "var lastApplied: [CGDirectDisplayID: Double] = [:]\n"
           + "var levelKnownAt: [CGDirectDisplayID: Foundation.Date] = [:]\n"
           + "var pendingLevels: [CGDirectDisplayID: Double] = [:]\n"
-          + "var ddcPendingSteps: [CGDirectDisplayID: (request: UUID, delta: Double)] = [:]\n"
+          + "var ddcPendingSteps: [CGDirectDisplayID: (request: UUID, target: UUID, delta: Double)] = [:]\n"
           + "var softwareDims: [(id: CGDirectDisplayID, value: Double)] = []\n"
           + "struct GammaTable { var red: [CGGammaValue] = [1]; var green: [CGGammaValue] = [1]; "
           + "var blue: [CGGammaValue] = [1]; var count: UInt32 = 1; var fingerprint: String }\n"

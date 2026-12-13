@@ -53,6 +53,7 @@ enum BrightnessStepTests {
         let id: UInt32
         var brightness: Double
         var method: Method = .ddc
+        var brightnessTarget: UUID?
     }
 
     class Fixture {
@@ -62,8 +63,14 @@ enum BrightnessStepTests {
         let stateLock = NSLock()
         let workQueue = Queue()
         var displays: [BrightnessDisplay] = []
+        var rebuildGeneration = 0
+        var backlights: BrightnessSupport.BacklightMemory = {
+            var memory = BrightnessSupport.BacklightMemory()
+            _ = memory.discover([2: "1:2:3", 3: "1:2:3"])
+            return memory
+        }()
         var levelKnownAt: [UInt32: Date] = [:]
-        var ddcPendingSteps: [UInt32: (request: UUID, delta: Double)] = [:]
+        var ddcPendingSteps: [UInt32: (request: UUID, target: UUID, delta: Double)] = [:]
         var pendingLevels: [UInt32: Double] = [:]
         var lastApplied: [UInt32: Double] = [:]
         var focusedDisplayID: UInt32?
@@ -93,7 +100,8 @@ enum BrightnessStepTests {
             pendingLevels[displayID] = value
         }
         func ddcProbe(_ code: UInt8, for id: UInt32, service: CFTypeRef, chip: UInt32,
-                      classifyingChannel: Bool = false) -> DDCProbe {
+                      classifyingChannel: Bool = false, whileCurrent: () -> Bool = { true }) -> DDCProbe {
+            guard whileCurrent() else { return .dead }
             ddcChips.append(chip)
             return .replied(current: reply.current, maximum: reply.maximum)
         }
