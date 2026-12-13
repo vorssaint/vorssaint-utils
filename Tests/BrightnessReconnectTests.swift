@@ -63,6 +63,7 @@ enum BrightnessReconnectTests {
         func suspendSpeakerRoutes() {}
         var gamma: [UInt32: Float] = [:]
         var failGammaRead = false
+        var unreadableGamma = Set<UInt32>()
         var retries: [TimeInterval] = []
         var refreshes = 0
         var incompleteScans = 0
@@ -140,6 +141,7 @@ enum BrightnessReconnectTests {
         func readGamma(_ id: UInt32, _ capacity: UInt32, _ red: inout [Float],
                                          _ green: inout [Float], _ blue: inout [Float],
                                          _ count: inout UInt32) -> CGError {
+            if unreadableGamma.contains(id) { return .failure }
             if failGammaRead { failGammaRead = false; return .failure }
             count = 1
             red[0] = gamma[id] ?? 1
@@ -399,6 +401,31 @@ enum BrightnessReconnectTests {
             move(forgotten, 2, 1)
             suite.expect(forgotten.gamma[2] == 0.8, "the replacement retains its own original output")
         }
+
+        let isolated = Service()
+        let pair: [UInt32: String] = [2: "1:2:0", 3: b]
+        scan(isolated, pair, [2: .dead])
+        move(isolated, 2, 0.1)
+        move(isolated, 3, 0.8)
+        isolated.displaysWillSleep()
+        isolated.displayPowerIsSuspended = false
+        isolated.unreadableGamma = [2]
+        isolated.writes = []
+        for _ in 0..<5 { scan(isolated, pair, [2: .dead]) }
+        suite.expect(isolated.routes[2] == nil && isolated.gammaBaselines[2]?.red == [1]
+                     && isolated.gamma[2] == 0.1 && isolated.retries.count == 3,
+                     "an unreadable gamma curve stays untouched after bounded retries")
+        suite.expect(isolated.level(3) == 0.8 && isolated.backlights.online[3] == b,
+                     "the healthy monitor finishes discovery even when a neighbor cannot verify gamma")
+        move(isolated, 2, 1)
+        move(isolated, 3, 0.65)
+        suite.expect(isolated.writes == ["ddc:3:65"], "only the verified monitor accepts adjustments")
+        isolated.unreadableGamma = []
+        scan(isolated, pair, [2: .dead])
+        suite.expect(isolated.gamma[2] == 0.25 && isolated.level(3) == 0.65,
+                     "the first good verification still uses the recovery floor")
+        move(isolated, 2, 1)
+        suite.expect(isolated.gamma[2] == 1, "a delayed verification preserves the original full output")
 
         let notice = Service()
         scan(notice, [2: a])

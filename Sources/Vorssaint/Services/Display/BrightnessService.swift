@@ -334,6 +334,7 @@ final class BrightnessService: ObservableObject {
         /// out again after a reconnection, so this is what stops one
         /// monitor's curve from ever being written to another.
         var fingerprint: String
+        var needsVerification = false
 
         func matches(_ original: GammaTable, scaledBy factor: Float) -> Bool {
             // Allow one quantization step on a 10-bit transfer table.
@@ -919,7 +920,7 @@ final class BrightnessService: ObservableObject {
                 // A software-dimmed screen should return with its clean gamma
                 // before the saved dim level is reapplied by the rebuild. The
                 // number may already belong to another monitor (see `GammaTable`).
-                if let baseline = self.gammaBaselines[display.id],
+                if let baseline = self.gammaBaselines[display.id], !baseline.needsVerification,
                    baseline.fingerprint == Self.displayFingerprint(display.id) {
                     CGSetDisplayTransferByTable(display.id, baseline.count, baseline.red,
                                                 baseline.green, baseline.blue)
@@ -1278,7 +1279,7 @@ final class BrightnessService: ObservableObject {
     /// now belongs to a different monitor. Runs on the work queue.
     private func restoreAllGamma() {
         for id in dimmedDisplays {
-            guard let baseline = gammaBaselines[id],
+            guard let baseline = gammaBaselines[id], !baseline.needsVerification,
                   Self.displayFingerprint(id) == baseline.fingerprint else { continue }
             CGSetDisplayTransferByTable(id, baseline.count, baseline.red,
                                         baseline.green, baseline.blue)
@@ -2318,7 +2319,9 @@ final class BrightnessService: ObservableObject {
         // Discovery can precede the DDC answers by seconds. Only commit this
         // snapshot and the values it observed if both are still current.
         var memory = stateLock.withLock { backlights }
-        let continuing = memory.discover(identities)
+        let continuing = memory.discover(identities).subtracting(
+            gammaBaselines.filter { $0.value.needsVerification }.keys)
+        var needsGammaRetry = false
         var readings: [UInt32: Double] = [:]
         var pathChanges: [UInt32: (path: String, writeOnly: Bool)] = [:]
         let fingerprints = Dictionary(uniqueKeysWithValues: onlineIDs.compactMap { id in
@@ -2442,10 +2445,18 @@ final class BrightnessService: ObservableObject {
                 if memory.canReconnect(current) { continue }
                 if dimmedDisplays.contains(id), let factor = stateLock.withLock({ lastApplied[id] }) {
                     guard let live = readGammaTable(id) else {
-                        retryIncompleteScan(generation)
-                        return
+                        // Withhold only this slider. Keep the display in the
+                        // DDC assignment so its endpoint stays reserved.
+                        gammaBaselines[id]?.needsVerification = true
+                        newRoutes[id] = nil
+                        ddcCandidates.removeAll { built[$0.index].id == id }
+                        needsGammaRetry = true
+                        continue
                     }
-                    if live.matches(baseline, scaledBy: Float(factor)) { continue }
+                    if live.matches(baseline, scaledBy: Float(factor)) {
+                        gammaBaselines[id]?.needsVerification = false
+                        continue
+                    }
                 }
             }
             gammaBaselines[id] = nil
@@ -2810,7 +2821,8 @@ final class BrightnessService: ObservableObject {
             guard let self, self.acceptRebuildForPublication(
                 generation: generation, online: seenTopology, fingerprints: fingerprints,
                 systemResponses: systemResponses, ddcRetryDelay: retryDelay) else { return }
-            self.incompleteScans = 0
+            if needsGammaRetry { self.retryIncompleteScan(generation) }
+            else { self.incompleteScans = 0 }
             for (id, change) in pathChanges where identities[id] == Self.displayFingerprint(id) {
                 if change.writeOnly { self.rememberWriteOnlyDDCPath(change.path) }
                 else { self.forgetWriteOnlyDDCPath(change.path) }
@@ -3019,7 +3031,7 @@ final class BrightnessService: ObservableObject {
 
     @discardableResult
     private func applySoftwareDim(_ id: CGDirectDisplayID, value: Double) -> Bool {
-        guard let baseline = gammaBaselines[id],
+        guard let baseline = gammaBaselines[id], !baseline.needsVerification,
               baseline.fingerprint == Self.displayFingerprint(id) else { return false }
         if value >= 0.999 {
             let restored = CGSetDisplayTransferByTable(id, baseline.count, baseline.red,
