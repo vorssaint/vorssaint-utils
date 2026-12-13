@@ -1370,6 +1370,18 @@ final class ClipboardHistoryService: ObservableObject {
     func showHistoryWindow(preferNotch: Bool = true) {
         if preferNotch, NotchSupport.routesClipboardWindow(), NotchService.shared.showClipboard() { return }
         let panel = ensurePanel()
+        // Invalidate the old completion before replacing its frame animation.
+        // A plain setFrame would let the slide move the reopened window again.
+        shelfSlideGeneration += 1
+        shelfIsSlidingOut = false
+        shelfDepartureWork = []
+        if let shelf = panel as? ClipboardShelfPanel, shelf.allowsFrameBelowScreen {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                shelf.animator().setFrame(shelf.frame, display: false)
+            }
+            shelf.allowsFrameBelowScreen = false
+        }
         rememberPasteTarget()
         refreshQuickLayout()
         quickQuery = ""
@@ -1386,9 +1398,6 @@ final class ClipboardHistoryService: ObservableObject {
             slideShelf(panel, in: true)
             return
         }
-        shelfSlideGeneration += 1
-        shelfIsSlidingOut = false
-        shelfDepartureWork = []
         panel.orderFrontRegardless()
         panel.makeKey()
     }
@@ -1421,16 +1430,13 @@ final class ClipboardHistoryService: ObservableObject {
     /// there. The window is placed fully off screen at the far end, so the
     /// whole height travels.
     private func slideShelf(_ panel: NSPanel, in comingIn: Bool) {
-        shelfSlideGeneration += 1
+        if !comingIn { shelfSlideGeneration += 1 }
         let generation = shelfSlideGeneration
         shelfIsSlidingOut = !comingIn
         let shown = panel.frame
         let hidden = shown.offsetBy(dx: 0, dy: -(shown.height + 8))
         (panel as? ClipboardShelfPanel)?.allowsFrameBelowScreen = true
         if comingIn {
-            // A shelf coming back takes the keyboard again, so nothing that
-            // waited for it to leave may run any more.
-            shelfDepartureWork = []
             panel.setFrame(hidden, display: false)
             panel.orderFrontRegardless()
             panel.makeKey()
@@ -1580,7 +1586,7 @@ final class ClipboardHistoryService: ObservableObject {
         // rows. The title bar strip still drags the window.
         panel.isMovableByWindowBackground = false
         panel.hidesOnDeactivate = false
-        panel.level = .floating
+        panel.level = ClipboardShelfPanel.historyLevel
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         let sizeLimit = ClipboardPanelSizeLimit(minimumContentSize: { [weak self] in self?.panelMinimumContentSize() },
                                                visibleFrame: { $0.screen?.visibleFrame ?? NSScreen.pointerVisibleFrame })
@@ -1658,12 +1664,11 @@ final class ClipboardHistoryService: ObservableObject {
     private func position(_ panel: NSPanel) {
         adjustingPanelFrame = true
         defer { adjustingPanelFrame = false }
+        panel.level = ClipboardShelfPanel.historyLevel
         let screen = NSScreen.pointerVisibleFrame
         switch quickLayout {
         case .cards:
             panel.styleMask.remove(.resizable)
-            // The Dock's level is below the main menu's.
-            panel.level = .mainMenu
             // The shelf draws its own rounded glass or material; the window
             // behind it stays clear so the desktop shows through the glass.
             panel.isOpaque = false
@@ -1675,7 +1680,6 @@ final class ClipboardHistoryService: ObservableObject {
                            display: true,
                            animate: false)
         case .list:
-            panel.level = .floating
             panel.isOpaque = true
             panel.backgroundColor = .windowBackgroundColor
             panel.styleMask.insert(.resizable)
@@ -1859,7 +1863,7 @@ final class ClipboardHistoryService: ObservableObject {
     private static func window(_ window: NSWindow?, belongsTo panel: NSPanel) -> Bool {
         var current = window
         while let candidate = current {
-            if candidate === panel { return true }
+            if candidate === panel || candidate.sheetParent === panel { return true }
             current = candidate.parent
         }
         return false
@@ -2162,6 +2166,10 @@ private final class ClipboardPanelSizeLimit: NSObject, NSWindowDelegate {
 /// shelf's slide short at the bottom edge. The constraint is lifted only
 /// while the shelf slides.
 private final class ClipboardShelfPanel: OverlayPanel {
+    // A focused floating window can reach status bar level in full screen.
+    // Stay one step above it, below pop-up menus and screen shields.
+    static let historyLevel = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+
     var allowsFrameBelowScreen = false
 
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {

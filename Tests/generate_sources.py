@@ -1004,8 +1004,12 @@ def main():
                                    "    private func pasteStillLands("])
           + "}\n")
     write("ClipboardPanelPlacement.swift", "import AppKit\n"
+          + declaration(clipboard, "private final class ClipboardShelfPanel:").replace(
+              "private final class", "class", 1)
           + "extension ClipboardFeatureTests.PanelPlacementHost {\n"
+          + declaration(clipboard, "    private static func window(").replace("private static", "static", 1)
           + "".join(declaration(clipboard, prefix).replace("private func", "func", 1) for prefix in [
+              "    func showHistoryWindow(", "    private func slideShelf(", "    private func shelfDidLeave(",
               "    private func observePanelGeometry(", "    private func savePanelPosition(",
               "    private func refreshQuickLayout(", "    private func panelMinimumContentSize(",
               "    private func preferredPanelSize(", "    private func savePanelSize(",
