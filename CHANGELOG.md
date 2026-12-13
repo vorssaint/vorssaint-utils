@@ -44,6 +44,7 @@ All notable changes to this project are documented here. The format follows
 - A screen recording that ended on a still screen is saved with its full length. The video used to stop at the last change while the sound kept playing.
 - Restart and Shut Down in Command Bar now respect the macOS setting for reopening windows when you log back in. Thanks to @pauloo27.
 - Command Bar can now find system utilities such as Keychain Access. Thanks to @iva-zhu and @khaled-0.
+- On macOS 27, Focus follows mouse gives the window under the pointer keyboard focus again when “Bring the window to the front” is off. Thanks to @Mujtaba1i, @jgallinari and @mujtaba1i1.
 
 ## [3.4.6] - 2026-12-05
 
