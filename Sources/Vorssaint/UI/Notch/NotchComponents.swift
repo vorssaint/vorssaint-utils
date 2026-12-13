@@ -12,18 +12,21 @@ struct NotchButtonStyle: ButtonStyle {
     var lifts = true
     /// A light wash under the pointer.
     var highlights = true
+    /// A shortcut keeps the full row clickable even when its label is short.
+    var hitHeight: CGFloat?
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         let active = enabled && hovered
-        configuration.label
+        let highlighted = configuration.label
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(.white.opacity(active && highlights ? 0.09 : 0))
                     .allowsHitTesting(false)
             }
+        hitArea(highlighted)
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
             .scaleEffect(reduceMotion || !lifts ? 1
                          : configuration.isPressed ? 0.965 : (active ? 1.022 : 1))
@@ -31,6 +34,15 @@ struct NotchButtonStyle: ButtonStyle {
                        value: configuration.isPressed)
             .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.75), value: hovered)
             .onHover { hovered = $0 }
+    }
+
+    @ViewBuilder private func hitArea<Content: View>(_ content: Content) -> some View {
+        if let hitHeight {
+            content.frame(height: hitHeight, alignment: .top)
+                .contentShape(RoundedRectangle(cornerRadius: cornerRadius))
+        } else {
+            content
+        }
     }
 }
 
@@ -525,6 +537,10 @@ struct NotchBandRow<Leading: View, Trailing: View>: View {
 final class NotchBackdropPresentation: ObservableObject {
     @Published var contour = Path()
     @Published var usesGlass = false
+    /// The pointer is on the island, which darkens resting glass.
+    @Published var pointerOver = false
+    /// Resting glass is drawn now; the Command Bar keeps the island black.
+    @Published var restingGlass = false
     /// The camera strip's height in points, which the translucent background
     /// keeps black at every island height.
     @Published var stripHeight: CGFloat = 0
@@ -582,6 +598,7 @@ struct NotchSurfaceBackground: View {
     let glass: Bool
     var translucent = false
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var offersGlass: Bool {
@@ -591,7 +608,13 @@ struct NotchSurfaceBackground: View {
         return false
     }
 
+    @AppStorage(DefaultsKey.notchRestingGlass) private var restingGlass = false
+    @AppStorage(DefaultsKey.notchRestingGlassTint) private var restingTint = NotchRestingGlass.defaultTint
+    @AppStorage(DefaultsKey.notchRestingGlassFrost) private var restingFrost = NotchRestingGlass.defaultFrost
+
     private var showsGlass: Bool { offersGlass && presentation.usesGlass }
+    /// The host turns resting glass off while the Command Bar is open.
+    private var drawsRestingGlass: Bool { restingGlass && presentation.restingGlass && !reduceTransparency }
     private var showsTranslucent: Bool {
         translucent && !offersGlass && presentation.usesGlass && !reduceTransparency
     }
@@ -602,7 +625,18 @@ struct NotchSurfaceBackground: View {
             // the glass has opened, and the glass exists only while that
             // black lets it show, so the window's resizes at either end of a
             // transition happen in plain black.
-            Color.black.opacity(showsGlass || showsTranslucent ? presentation.restingBlack : 1)
+            restingSurface.opacity(showsGlass || showsTranslucent ? presentation.restingBlack : 1)
+            // Without either, an opening island covers resting glass with
+            // the black an open panel stands on, rising as it opens.
+            let openBlack = NotchRestingGlass.openBlack(restingGlass: drawsRestingGlass,
+                                                        opening: presentation.usesGlass,
+                                                        openSurfaceDrawn: showsGlass || showsTranslucent,
+                                                        openness: presentation.openness)
+            if openBlack > 0 {
+                Color.black
+                    .opacity(openBlack)
+                    .mask(NotchBackdropShape(contour: presentation.contour))
+            }
 #if compiler(>=6.2)
             if #available(macOS 26, *), showsGlass, presentation.restingBlack < 1 {
                 let shape = NotchBackdropShape(contour: presentation.contour)
@@ -642,6 +676,30 @@ struct NotchSurfaceBackground: View {
 }
 
 extension NotchSurfaceBackground {
+    /// What the island rests in: black, or with resting glass on, the
+    /// system's behind-window blur under a black tint, both adjustable.
+    @ViewBuilder var restingSurface: some View {
+        let box = presentation.contour.boundingRect.integral
+        if drawsRestingGlass, !box.isNull, box.width > 0, box.height > 0 {
+            let surface = NotchRestingGlass.surface(tint: restingTint, frost: restingFrost,
+                                                    pointerOver: presentation.pointerOver)
+            ZStack(alignment: .topLeading) {
+                // Kept in place at zero frost, so hovering fades it in.
+                NotchTranslucentMaterial(contour: presentation.contour.offsetBy(dx: -box.minX, dy: -box.minY).cgPath)
+                    .frame(width: box.width, height: box.height)
+                    .padding(EdgeInsets(top: box.minY, leading: box.minX, bottom: 0, trailing: 0))
+                    .opacity(surface.frost)
+                Color.black
+                    .opacity(surface.tint)
+                    .mask(NotchBackdropShape(contour: presentation.contour))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: presentation.pointerOver)
+        } else {
+            Color.black
+        }
+    }
+
     /// The system's behind-window blur while the island is open, black over
     /// the camera strip so every open state meets the housing as the resting
     /// island does. Reduce Transparency keeps it black.

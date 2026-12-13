@@ -819,6 +819,12 @@ final class AudioRingBuffer: @unchecked Sendable {
     private var head: UnsafeMutablePointer<Int64> { positions }
     private var tail: UnsafeMutablePointer<Int64> { positions + 1 }
 
+    /// Producer only. Start at the requested level, then slide changes across
+    /// the next block just as the device callback does.
+    private var previousGain: Float?
+
+    func resetGain() { previousGain = nil }
+
     /// Producer: Called from Core Audio realtime IO thread. Zero allocations, no locks.
     /// `frames` holds `channels` interleaved samples per frame: a mono source
     /// plays on both sides, and only the first two of more channels are kept.
@@ -832,11 +838,15 @@ final class AudioRingBuffer: @unchecked Sendable {
 
         let mask = Int64(capacityFrames - 1)
         let right = min(1, channels - 1)
+        let start = previousGain ?? gain
+        previousGain = gain
+        let step = (gain - start) / Float(count)
         for i in 0..<count {
+            let level = start + Float(i) * step
             let slot = Int((t + Int64(i)) & mask) * 2
             let frame = i * channels
-            storage[slot] = frames[frame] * gain
-            storage[slot + 1] = frames[frame + right] * gain
+            storage[slot] = frames[frame] * level
+            storage[slot + 1] = frames[frame + right] * level
         }
         _ = OSAtomicAdd64Barrier(Int64(count), tail)
     }

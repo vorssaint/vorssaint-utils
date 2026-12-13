@@ -1545,12 +1545,14 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     private static func postPasteShortcut(to targetPID: pid_t) {
+        // The key that is ⌘V on the current keyboard, not its QWERTY spot.
+        let paste = GlobalShortcut.pasteKeyCode
         guard let source = CGEventSource(stateID: .hidSystemState),
               let keyDown = CGEvent(keyboardEventSource: source,
-                                    virtualKey: CGKeyCode(kVK_ANSI_V),
+                                    virtualKey: paste,
                                     keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source,
-                                  virtualKey: CGKeyCode(kVK_ANSI_V),
+                                  virtualKey: paste,
                                   keyDown: false)
         else { return }
         keyDown.flags = .maskCommand

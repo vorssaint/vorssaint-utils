@@ -30,11 +30,15 @@ struct SettingsSearchState: Equatable {
             DefaultsKey.switcherIconRowMode, DefaultsKey.notchLyricsEnabled, DefaultsKey.notchShelf,
             DefaultsKey.notchClipboardWindow, DefaultsKey.notchLowBatteryTint, DefaultsKey.notchLowBatteryEarly,
             DefaultsKey.notchHideInFullscreen, DefaultsKey.notchHoverInFullscreen, DefaultsKey.notchOpenOnHover,
+            DefaultsKey.notchCloseOnPointerExit,
             DefaultsKey.notchHideUntilHover, DefaultsKey.notchHoverExpands, DefaultsKey.notchAgentsClaude,
+            DefaultsKey.notchRestingGlass,
             DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsLimitAlert,
             DefaultsKey.notchCommandBar, DefaultsKey.notchMascotVisits, DefaultsKey.monitorAlertCPU,
             DefaultsKey.monitorAlertCPUTemperature, DefaultsKey.monitorAlertDisk,
             DefaultsKey.monitorAlertBattery, DefaultsKey.monitorAlertBatteryTemperature,
+            DefaultsKey.notchVolume, DefaultsKey.notchBrightness, DefaultsKey.notchKeyboardLight,
+            DefaultsKey.menuBarSeparateMetrics,
         ].filter { defaults.bool(forKey: $0) })
     }
 
@@ -266,6 +270,9 @@ enum SettingsDirectory {
         let tintedBattery = batteryRest && state.on(DefaultsKey.notchLowBatteryTint)
         let islandTerms: [SettingsSearchTerms] = [
             .init([notchEditor.layout, notch.size, notch.translucentBackground, notch.showOutline], notch: .layout),
+            .init([notch.restingGlass], notch: .layout),
+            .init([notch.restingGlassTransparency, notch.restingGlassFrost], notch: .layout,
+                  when: state.on(DefaultsKey.notchRestingGlass)),
             .init([notch.width, notch.maximumHeight], notch: .layout, when: state.customSize),
             .init([notch.cameraFit, notch.hideMenuBarGap, notch.width, notch.height],
                   notch: .layout, when: state.hardware.notchedDisplay),
@@ -297,6 +304,10 @@ enum SettingsDirectory {
                   notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsClaude)),
             .init([notchEditor.activity, notchEditor.resting, notch.coverMenus, notchEditor.feedback, notch.inputSource,
                    notch.newTrack, lockScreen.title, lockScreen.sounds, lockScreen.show], notch: .activity),
+            .init([notch.levelBelow], feature: .mixer, notch: .activity, when: state.on(DefaultsKey.notchVolume)),
+            .init([notch.levelBelow], feature: .brightness, notch: .activity,
+                  when: (state.on(DefaultsKey.notchBrightness) && state.on(DefaultsKey.brightnessControlEnabled))
+                      || (state.on(DefaultsKey.notchKeyboardLight) && state.hardware.keyboardLight)),
             .init([notchLowBattery.title], feature: .monitorPower, notch: .activity, when: batteryRest),
             .init([notchLowBattery.threshold, notchLowBattery.early, notchLowBattery.menuBar],
                   feature: .monitorPower, notch: .activity, when: tintedBattery),
@@ -309,7 +320,10 @@ enum SettingsDirectory {
                    notchEditor.hideMenuBarIcon], notch: .behavior),
             .init([notchEditor.hiddenShowsActivity], notch: .behavior, when: hover && state.on(DefaultsKey.notchHideUntilHover)),
             .init([notchEditor.activationTime], notch: .behavior, when: hoverDelay),
-            .init([notchEditor.closeTime], notch: .behavior, when: hoverDelay && state.on(DefaultsKey.notchHoverExpands)),
+            .init([notchEditor.closeOnPointerExit], notch: .behavior, when: !hover),
+            .init([notchEditor.closeTime], notch: .behavior,
+                  when: (hoverDelay && state.on(DefaultsKey.notchHoverExpands))
+                      || (!hover && state.on(DefaultsKey.notchCloseOnPointerExit))),
             .init([notch.hoverInFullscreen], notch: .behavior, when: hideFullscreen),
         ] + [AppFeature.screenshot, .screenRecorder, .screenOCR, .colorPicker].map {
             SettingsSearchTerms([notch.captureActivity], feature: $0, notch: .module(.captures))
@@ -387,6 +401,7 @@ enum SettingsDirectory {
                                         (.fanControl, [FeatureStrings.fanControl(language).menuBarTitle]),
                                        ], terms: [
                                         .init([s.monitorCombineTemperatures], when: !state.bars),
+                                        .init([s.monitorMenuBarReadingClicks], when: !state.on(DefaultsKey.menuBarSeparateMetrics)),
                                         .init([barStyle.customize, barStyle.normalColor, barStyle.mediumColor, barStyle.highColor,
                                                barStyle.mediumFrom, barStyle.highFrom], when: state.bars),
                                        ]),
@@ -516,8 +531,8 @@ enum SettingsDirectory {
                                         (.finderRename,
                                          [FeatureStrings.finderRename(language).enableLabel]),
                                          (.finderNewFile,
-                                          [finderNewFile.title, finderNewFile.enable, finderNewFile.manage,
-                                            finderNewFile.extensionName, finderNewFile.customTitle, finderNewFile.addItem,
+                                          [finderNewFile.title, finderNewFile.enable, finderNewFile.extensionWarning,
+                                            finderNewFile.restoreToolbar, finderNewFile.customTitle, finderNewFile.addItem,
                                             finderNewFile.menuName, finderNewFile.fileName, finderNewFile.suffixLabel,
                                             finderNewFile.templateLabel]
                                             + FinderNewFileKind.allCases.map { $0.title(finderNewFile) }),
