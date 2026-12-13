@@ -54,7 +54,10 @@ struct MetricsTests {
             }),
             ("scroll-speed", { ScrollSpeedTests.run(suite) }),
             ("linear-scroll", { LinearScrollTapTests.run(suite) }),
-            ("preferences", { PreferencesFeatureTests.run(suite) }),
+            ("preferences", {
+                PreferencesFeatureTests.run(suite)
+                DefaultsChangeObserverTests.run(suite)
+            }),
             ("app-management", {
                 AppManagementFeatureTests.run(suite)
                 DiskImageHomebrewTests.run(suite)
@@ -86,6 +89,7 @@ struct MetricsTests {
                 AirPlayIdleContract.run(suite)
                 MixerInputVolumeContract.run(suite)
                 MixerPercentKeyTests.run(suite)
+                MixerLimiterIdleTests.run(suite)
                 MixerFeatureTests.run(suite)
             }),
             ("audio-priority", { AudioPriorityTests.run(suite) }),
@@ -128,6 +132,10 @@ struct MetricsTests {
                 RecorderFeatureTests.run(suite)
                 RecorderZoomAimingTests.run(suite)
                 RecorderExportSpeedTests.run(suite)
+                RecorderExportEncoderTests.run(suite)
+                RecorderExportPresetTests.run(suite)
+                RecorderCaptureRateTests.run(suite)
+                RecorderExportEndingTests.run(suite)
                 RecorderExportControlsTests.run(suite)
                 RecorderExportRenderingTests.run(suite)
                 RecorderFastGIFExportTests.run(suite)
@@ -230,6 +238,7 @@ struct MetricsTests {
                 CleanerLastRunContract.run(suite)
                 CleanerScanFlowTests.run(suite)
                 CleanerLayoutTests.run(suite)
+                CleanerRowPagingTests.run(suite)
             }),
             ("homebrew-filter", { PanelHomebrewFilterPickerTests.run(suite) }),
             ("uninstaller", {

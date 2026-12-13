@@ -13,7 +13,8 @@ enum ShelfFilePromiseTests {
         private var reader: ((URL, Error?) -> Void)?
         private var queue: OperationQueue?
         var finishDuringReceive = false
-        override var fileTypes: [String] { ["public.data"] }
+        var types = ["public.data"]
+        override var fileTypes: [String] { types }
         override var fileNames: [String] { destination == nil ? [] : names }
         init(_ names: [String]) { self.names = names; super.init() }
         required init?(pasteboardPropertyList: Any, ofType: NSPasteboard.PasteboardType) { return nil }
@@ -34,6 +35,21 @@ enum ShelfFilePromiseTests {
             }
         }
         func drain() { queue?.waitUntilAllOperationsAreFinished() }
+    }
+
+    private final class SlowImage: NSPasteboardItem {
+        let started = DispatchSemaphore(value: 0)
+        let resumeRead = DispatchSemaphore(value: 0)
+        let finished = DispatchSemaphore(value: 0)
+        var readOnMain = false
+        override func data(forType type: NSPasteboard.PasteboardType) -> Data? {
+            guard type == .png else { return super.data(forType: type) }
+            readOnMain = Thread.isMainThread
+            started.signal()
+            _ = resumeRead.wait(timeout: .now() + 8)
+            defer { finished.signal() }
+            return super.data(forType: type)
+        }
     }
 
     static func run(_ suite: TestSuite) {
@@ -229,6 +245,162 @@ enum ShelfFilePromiseTests {
         suite.expect(earlyResult!.urls.count == 1 && !earlyResult!.failed,
                "a reader that finishes before receive returns cannot outrun initialization")
         earlyReceiver.drain()
+
+        // Use the production receiver loop, with private drag items and
+        // synthetic callbacks in place of a live dragging session.
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2,
+                                      bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false,
+                                      colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let png = bitmap.representation(using: .png, properties: [:])!
+        let webp = Data(base64Encoded: "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA")!
+        for (format, type) in [(NSBitmapImageRep.FileType.jpeg, "public.jpeg"), (.gif, "com.compuserve.gif")] {
+            let data = bitmap.representation(using: format, properties: [:])!
+            suite.expect(ShelfPasteboardSupport.matchesInlineImage(data, type: type)
+                         && !ShelfPasteboardSupport.matchesInlineImage(data.dropLast(), type: type),
+                         "only a complete \(type) container is eligible")
+        }
+        func imageItem(_ type: String, _ data: Data, chromium: Bool = true,
+                       item: NSPasteboardItem = NSPasteboardItem()) -> NSPasteboardItem {
+            if chromium { item.setString("1", forType: .init("org.chromium.chromium-initiated-drag")) }
+            item.setString(type, forType: .init("com.apple.pasteboard.promised-file-content-type"))
+            item.setString("", forType: .init("com.apple.pasteboard.promised-file-url"))
+            item.setString("https://example.invalid/my%20image.jpg?size=1", forType: .URL)
+            item.setData(data, forType: .init(type))
+            return item
+        }
+        func imageReceiver(_ type: String = "public.png") -> Receiver {
+            let receiver = Receiver(["original"])
+            receiver.types = [type]
+            return receiver
+        }
+        do {
+            let (incoming, store) = fixture("inline-mixed")
+            var result: ShelfFilePromiseTransfer.Result?
+            let transfer = ShelfFilePromiseTransfer(temporaryDirectory: incoming, storeDirectory: store) { result = $0 }!
+            let first = imageReceiver("org.webmproject.webp"), last = imageReceiver("org.webmproject.webp")
+            let native = Receiver(["attachment.txt", "error.txt"])
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            let image = imageItem("org.webmproject.webp", webp)
+            image.setData(png, forType: .png)
+            let other = imageItem("org.webmproject.webp", webp)
+            other.setPropertyList("org.webmproject.webp", forType: .init("com.apple.pasteboard.promised-file-content-type"))
+            suite.expect(board.writeObjects([image, imageItem("public.data", Data(), chromium: false),
+                                              other]), "private drag is available")
+            let advertised = board.readObjects(forClasses: [NSFilePromiseReceiver.self], options: nil)
+                as? [NSFilePromiseReceiver]
+            suite.expect(advertised?.map(\.fileTypes) == [first.types, native.types, last.types],
+                         "AppKit identifies both string and property list types in drag order")
+            // Leave room for a cold ImageIO launch on a loaded test host.
+            suite.expect(transfer.receive([first, native, last], promisedItems: board.pasteboardItems ?? [],
+                                          inlineBudget: .seconds(3)),
+                         "a mixed drag is accepted")
+            suite.expect(first.destination == nil && last.destination == nil && native.destination != nil,
+                         "only the ordinary attachment requests its promise")
+            if first.destination != nil { first.send(0, error: URLError(.timedOut)) }
+            if last.destination != nil { last.send(0, error: URLError(.timedOut)) }
+            native.send(1, error: URLError(.timedOut))
+            native.send(0)
+            settle { result != nil }
+            let urls = result?.urls ?? []
+            suite.expect(result?.failed == true && result?.receiverIndices == [0, 1, 2]
+                         && urls.map(\.lastPathComponent) == ["my image.webp", "attachment.txt", "my image.webp"],
+                         "a failed sibling leaves both original WebPs and the ordinary attachment in order")
+            if urls.count == 3 {
+                suite.expect(try urls[0] != urls[2] && Data(contentsOf: urls[0]) == webp
+                             && Data(contentsOf: urls[2]) == webp, "same names keep separate byte-exact files")
+                let mode = try fm.attributesOfItem(atPath: urls[0].path)[.posixPermissions] as? NSNumber
+                suite.expect(mode?.intValue == 0o600, "the inline file is private and never executable")
+            }
+            native.drain()
+            suite.expect(entries(incoming).isEmpty, "mixed delivery clears its incoming folder")
+        } catch { suite.expect(false, "mixed image delivery failed: \(error)") }
+
+        do {
+            let (incoming, store) = fixture("inline-fallback")
+            var result: ShelfFilePromiseTransfer.Result?
+            let transfer = ShelfFilePromiseTransfer(temporaryDirectory: incoming, storeDirectory: store) { result = $0 }!
+            let fallback = [imageItem("public.png", png, chromium: false), imageItem("public.png", webp),
+                            imageItem("public.png", Data()), imageItem("public.png", png.dropLast(8)),
+                            imageItem("public.svg-image", Data("<svg/>".utf8)), imageItem("public.png", png)]
+            let receivers = fallback.indices.map { index -> Receiver in
+                let receiver = Receiver(["original-\(index).txt"])
+                receiver.types = index == 4 ? ["public.svg-image"] : ["public.png"]
+                return receiver
+            }
+            receivers.last?.types = ["public.png", "public.png"]
+            transfer.receive(receivers, promisedItems: fallback, inlineBudget: .seconds(3))
+            suite.expect(receivers.allSatisfy { $0.destination != nil },
+                         "other apps, mismatched, empty, truncated, vector and multiple promises stay native")
+            for receiver in receivers where receiver.destination != nil { receiver.send(0, text: "original") }
+            settle { result != nil }
+            suite.expect(result?.failed == false && result?.urls.map(\.lastPathComponent) == receivers.flatMap(\.names),
+                         "the ordinary promised files retain their names")
+            if let result {
+                let contents = try result.urls.map { try Data(contentsOf: $0) }
+                suite.expect(contents.allSatisfy { $0 == Data("original".utf8) }, "only promised bytes are saved")
+            }
+        } catch { suite.expect(false, "native fallback failed: \(error)") }
+
+        do {
+            let (incoming, store) = fixture("inline-unmatched")
+            var result: ShelfFilePromiseTransfer.Result?
+            let transfer = ShelfFilePromiseTransfer(temporaryDirectory: incoming, storeDirectory: store) { result = $0 }!
+            let receiver = imageReceiver()
+            transfer.receive([receiver], promisedItems: [imageItem("public.png", png), imageItem("public.png", png)])
+            suite.expect(receiver.destination != nil, "unequal receiver and promise counts never guess an image")
+            if receiver.destination != nil { receiver.send(0) }
+            settle { result != nil }
+            suite.expect(result?.urls.map(\.lastPathComponent) == ["original"],
+                         "an unmatched promise still delivers its original file")
+        }
+
+        do {
+            let (incoming, store) = fixture("inline-cancel")
+            var completed = false
+            let transfer = ShelfFilePromiseTransfer(temporaryDirectory: incoming, storeDirectory: store) { _ in completed = true }!
+            let inline = imageReceiver(), native = Receiver(["ordinary.txt"])
+            transfer.receive([inline, native], promisedItems: [imageItem("public.png", png), NSPasteboardItem()],
+                             inlineBudget: .seconds(3))
+            native.drain()
+            suite.expect(inline.destination == nil && entries(store).count == 1,
+                         "the inline copy waits for its sibling before delivery")
+            transfer.cancel()
+            if inline.destination != nil { inline.send(0, error: URLError(.timedOut)) }
+            native.send(0)
+            native.drain(); pump()
+            suite.expect(!completed && entries(store).isEmpty && entries(incoming).isEmpty,
+                         "cancellation removes the inline folder and late promised file")
+        }
+
+        do {
+            let (incoming, store) = fixture("inline-delay")
+            let slow = SlowImage()
+            let receiver = imageReceiver()
+            var result: ShelfFilePromiseTransfer.Result?
+            let transfer = ShelfFilePromiseTransfer(temporaryDirectory: incoming, storeDirectory: store) { result = $0 }!
+            transfer.receive([receiver], promisedItems: [imageItem("public.png", png, item: slow)],
+                             inlineBudget: .milliseconds(500))
+            suite.expect(slow.started.wait(timeout: .now()) == .success && !slow.readOnMain
+                         && slow.finished.wait(timeout: .now()) == .timedOut,
+                         "a stalled image provider runs off main and cannot hold the drop open")
+            suite.expect(receiver.destination != nil, "the fallback is requested inside the original drop")
+            transfer.cancel()
+            if receiver.destination != nil { receiver.send(0) }
+            receiver.drain()
+            let next = imageReceiver()
+            var delivered: ShelfFilePromiseTransfer.Result?
+            let second = ShelfFilePromiseTransfer(temporaryDirectory: incoming, storeDirectory: store) { delivered = $0 }!
+            second.receive([next], promisedItems: [imageItem("public.png", png)], inlineBudget: .seconds(3))
+            suite.expect(next.destination == nil && slow.finished.wait(timeout: .now()) == .timedOut,
+                         "a cancelled provider does not hold the next image behind it")
+            if next.destination != nil { next.send(0) }
+            slow.resumeRead.signal()
+            suite.expect(slow.finished.wait(timeout: .now() + 3) == .success, "the late read returns")
+            settle { delivered != nil }
+            suite.expect(result == nil && delivered?.urls.map(\.lastPathComponent) == ["my image.png"]
+                         && entries(store).count == 1, "only the second drop survives cancellation and late delivery")
+        }
 
         for language in AppLanguage.allCases {
             let strings = Mirror(reflecting: ShelfPromiseDeliveryStrings.localized(language)).children
