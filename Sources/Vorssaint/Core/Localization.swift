@@ -127,6 +127,11 @@ final class L10n: ObservableObject {
 }
 
 extension Strings {
+    /// Czech uses a noun for the menu and keeps the verb on edit controls.
+    static func editMenuTitle(_ language: AppLanguage) -> String {
+        language == .cs ? "Úpravy" : localized(language).menuEdit
+    }
+
     /// The catalog for a language other than the current one, as the
     /// feature string tables offer theirs.
     static func localized(_ language: AppLanguage) -> Strings {

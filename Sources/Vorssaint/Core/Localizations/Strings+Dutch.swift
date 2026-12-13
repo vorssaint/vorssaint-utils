@@ -32,7 +32,7 @@ extension Strings {
         menuSelectAll: "Selecteer alles",
         menuWindow: "Venster",
         menuMinimize: "Minimaliseer",
-        menuZoom: "Zoom",
+        menuZoom: "Vergroot/verklein",
         menuClose: "Sluit",
 
         minutes15: "15 minuten",

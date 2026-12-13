@@ -34,7 +34,7 @@ extension Strings {
         menuSelectAll: "Vybrat vše",
         menuWindow: "Okno",
         menuMinimize: "Minimalizovat",
-        menuZoom: "Zvětšit",
+        menuZoom: "Přepnout velikost",
         menuClose: "Zavřít",
 
         minutes15: "15 minut",
