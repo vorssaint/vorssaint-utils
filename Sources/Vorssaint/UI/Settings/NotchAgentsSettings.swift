@@ -8,6 +8,7 @@ import SwiftUI
 struct NotchAgentsSettingsControls: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var usage = AgentUsageService.shared
+    @ObservedObject private var budget = OpenRouterBudgetService.shared
     @AppStorage(DefaultsKey.notchAgentsClaude) private var claude = true
     @AppStorage(DefaultsKey.notchAgentsClaudeProfile) private var claudeProfile = ""
     @AppStorage(DefaultsKey.notchAgentsCodex) private var codex = true
@@ -54,6 +55,9 @@ struct NotchAgentsSettingsControls: View {
             providerRow(.cursor, isOn: $cursor)
             if claude { ClaudeAccountSettings() }
             if codex { CodexAccountsSettings() }
+
+            Divider()
+            OpenRouterBudgetSettings()
 
             Divider()
             Text(text.cardsTitle).font(.subheadline.weight(.medium))
@@ -261,9 +265,10 @@ struct NotchAgentsSettingsControls: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 12)
-            // One agent stays on; turning the section off stops all.
+            // A connected budget can stand alone without local agent readers.
             Toggle(provider.displayName, isOn: isOn).labelsHidden().toggleStyle(.switch)
-                .disabled(isOn.wrappedValue && [claude, codex, opencode, copilot, cursor].filter { $0 }.count <= 1)
+                .disabled(!budget.connected && isOn.wrappedValue
+                          && [claude, codex, opencode, copilot, cursor].filter { $0 }.count <= 1)
         }
     }
 
