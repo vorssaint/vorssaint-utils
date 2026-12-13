@@ -95,13 +95,14 @@ struct NotchCalendarStrip: View {
                 }
             } else {
                 Button { service.openCountdownEvent() } label: {
+                    // Center the event and clock together while keeping the whole row clickable.
                     HStack(spacing: 6) {
                         Self.dot(countdown.event)
                         Text(title)
                             .font(Font(NotchCompactTypography.title as CTFont))
                             .lineLimit(1).truncationMode(.tail)
-                            .frame(maxWidth: .infinity, alignment: .leading)
                         Self.clock(remaining, ongoing: countdown.ongoing)
+                            .layoutPriority(1)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
@@ -241,7 +242,7 @@ struct NotchCalendarStrip: View {
     private static func clock(_ remaining: String, ongoing: Bool) -> some View {
         Text(remaining)
             .font(Font(NotchCompactTypography.reading as CTFont))
-            .lineLimit(1)
+            .lineLimit(1).minimumScaleFactor(0.8)
             .foregroundStyle(ongoing ? Color.mint : Color.white)
             .modifier(NotchRollingDigits(value: remaining, countsDown: true, everySecond: false))
     }

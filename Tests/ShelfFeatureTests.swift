@@ -496,6 +496,38 @@ enum ShelfFeatureTests {
                                               distance: ShelfEdgeDragSupport.retreatDistance),
                "the shipped retreat distance comfortably covers the peeking panel's own on-screen strip")
 
+        // MARK: Shelf tile click (#4433)
+
+        ShelfDragCompletionTests.tileClickOpening(suite)
+
+        func tileClick(_ clickCount: Int, isBatch: Bool = false,
+                       holdsFile: Bool = false, extending: Bool = false) -> ShelfTileClickAction {
+            ShelfInteractionSupport.tileClickAction(clickCount: clickCount,
+                                                    isBatch: isBatch,
+                                                    holdsFile: holdsFile,
+                                                    modifiers: extending ? [.shift] : [])
+        }
+        suite.expect(tileClick(1, holdsFile: true) == .toggleSelection,
+               "one click on a file tile only selects it")
+        suite.expect(tileClick(2, holdsFile: true) == .openFile,
+               "a double click on a file tile opens the file")
+        suite.expect(tileClick(2, holdsFile: true, extending: true) == .extendSelection,
+               "shift keeps a double click a selection gesture")
+        suite.expect(tileClick(2) == .toggleSelection,
+               "a link keeps its own double click behaviour, with no file to open")
+        suite.expect(tileClick(2, isBatch: true, holdsFile: true) == .toggleBatchExpansion,
+               "a pile still expands on a double click instead of opening its files")
+        suite.expect(tileClick(1, isBatch: true) == .toggleSelection,
+               "one click on a pile still selects it")
+        suite.expect(tileClick(1, isBatch: true, extending: true) == .extendSelection,
+               "shift still extends a pile's selection on one click")
+        suite.expect(tileClick(3, holdsFile: true) == .ignore,
+               "the third mouse-up of a triple click does not open the file again")
+        suite.expect(tileClick(4, holdsFile: true) == .ignore,
+               "a longer click sequence does not open the file on every extra click")
+        suite.expect(tileClick(3, holdsFile: true, extending: true) == .extendSelection,
+               "shift still keeps a longer click sequence a selection gesture")
+
         // MARK: Shelf dock drag support
 
         suite.expect(ShelfDockDragSupport.dwell == 0.15, "dock drag dwell is 150ms")
@@ -865,11 +897,24 @@ enum ShelfFeatureTests {
             suite.expect(slovakStrings.form(for: count) == wanted,
                    "a language that reads the whole number asks for the right form at \(count)")
         }
-        suite.expect(AppLanguage.allCases.filter { $0.countAgreement != .oneAndMany } == [.ru, .sk, .uk]
+        suite.expect(AppLanguage.allCases.filter { $0.countAgreement != .oneAndMany } == [.ru, .sk, .cs, .uk]
                && AppLanguage.ru.countAgreement == .byLastDigits
                && AppLanguage.uk.countAgreement == .byLastDigits
-               && AppLanguage.sk.countAgreement == .byWholeNumber,
-               "Russian, Slovak and Ukrainian are the three languages of the fifteen that ask for the middle form, each by its own rule")
+               && AppLanguage.sk.countAgreement == .byWholeNumber
+               && AppLanguage.cs.countAgreement == .byWholeNumber,
+               "Russian and Ukrainian use the last digits for agreement, Slovak and Czech use the whole number")
+        let cs = Strings.localized(.cs)
+        let czech = ShelfTooltipStrings(
+            itemsFormat: cs.shelfTooltipItemsFormat, itemsFew: cs.shelfTooltipItemsFew,
+            imageSingular: cs.shelfTooltipImageSingular, imageFew: cs.shelfTooltipImageFew, imagePlural: cs.shelfTooltipImagePlural,
+            fileSingular: cs.shelfTooltipFileSingular, fileFew: cs.shelfTooltipFileFew, filePlural: cs.shelfTooltipFilePlural,
+            noteSingular: cs.shelfTooltipNoteSingular, noteFew: cs.shelfTooltipNoteFew, notePlural: cs.shelfTooltipNotePlural,
+            linkSingular: cs.shelfTooltipLinkSingular, linkFew: cs.shelfTooltipLinkFew, linkPlural: cs.shelfTooltipLinkPlural,
+            agreement: AppLanguage.cs.countAgreement)
+        expectEqual(ShelfTooltipSupport.text(forPile: .init(images: 1, files: 2), strings: czech),
+                    "3 položky: 1 obrázek, 2 soubory", "a small Czech pile uses singular and few forms")
+        expectEqual(ShelfTooltipSupport.text(forPile: .init(files: 21, notes: 4, links: 22), strings: czech),
+                    "47 položek: 21 souborů, 4 poznámky, 22 odkazů", "Czech counts whole numbers even above twenty")
 
         expectEqual(ShelfTooltipSupport.text(forFileNamed: "risaPOGCHAMP.gif", resolvedKind: "GIF Image"),
                     "risaPOGCHAMP.gif\nGIF Image",
