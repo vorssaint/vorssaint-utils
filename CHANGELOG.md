@@ -56,6 +56,7 @@ All notable changes to this project are documented here. The format follows
 - If macOS gives a monitor a new ID after you reconnect it, the brightness slider remembers its last level instead of jumping back to 50%. This works during the same session when the monitor has a unique serial number. Thanks to @Valexander7 and @Joshua-JES-AI.
 - The Back and Forward buttons on your mouse now work in Open and Save dialogs. Thanks to @abhinandmv and @devHamid93.
 - Dock Preview stays open while you use a window’s context menu. Thanks to @ywu73 and @thelittlecodingpenguin.
+- Volume mixer gives quiet apps a stronger boost above 100%. Your saved levels keep the same loudness, so a slider above 100% may move down after the update. Thanks to @Mahmutakin99 and @humantolik.
 
 ## [3.4.6] - 2026-12-05
 
