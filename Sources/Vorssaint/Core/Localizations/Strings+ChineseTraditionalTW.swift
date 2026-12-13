@@ -193,6 +193,7 @@ extension Strings {
         ocrCopied: "文字已拷貝",
         copiedToClipboard: "已拷貝到剪貼簿",
         ocrNoText: "未找到文字",
+        ocrPickToCopyHint: "點選或拖選文字即可拷貝",
         qrScanName: "掃描 QR 碼",
         qrScanCaption: "選取螢幕上的一個區域。如果其中有 QR 碼，會顯示內容以便拷貝或打開連結。",
         qrScanNone: "找不到 QR 碼",

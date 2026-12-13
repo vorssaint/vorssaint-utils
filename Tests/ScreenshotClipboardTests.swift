@@ -56,6 +56,30 @@ enum ScreenshotClipboardTests {
         var window: Window? = Window()
     }
 
+    enum ScreenshotSelectionController {
+        struct Capture {
+            let image: CGImage
+            let scale: CGFloat
+        }
+    }
+
+    enum ScreenshotQuickPreviewController {
+        enum Action: Hashable { case copy, save }
+    }
+
+    typealias ScreenshotEditorController = Editor
+
+    class OutputState {
+        static var destination: URL?
+        let strings = ScreenshotFeatureStrings.enUS
+
+        static func saveDestination(strings: ScreenshotFeatureStrings) -> (URL, Int?) {
+            (destination!, nil)
+        }
+
+        static func rewindNumberSequence(toReuse: Int) {}
+    }
+
     static func run(_ suite: TestSuite) {
         let pasteboard = NSPasteboard.general
         defer {
@@ -168,6 +192,7 @@ enum ScreenshotClipboardTests {
                              "a rejected edited-image copy stays open without claiming success")
                 pasteboard.acceptsWrites = true
             }
+            try checkConfirmedSelectionOutput(suite, folder: folder)
         } catch {
             suite.expect(false, "screenshot clipboard fixture can be written: \(error)")
         }
@@ -177,6 +202,82 @@ enum ScreenshotClipboardTests {
         suite.expect(!Editor.copyClipboardPayload(.init(png: nil, tiff: nil))
             && pasteboard.contents.string(forType: .string) == "keep this copy",
                      "an empty image payload fails without destroying the current clipboard")
+    }
+
+    private static func checkConfirmedSelectionOutput(_ suite: TestSuite, folder: URL) throws {
+        guard let annotated = editedImage(scale: 2) else {
+            suite.expect(false, "confirm selection has a rendered annotation fixture")
+            return
+        }
+        let defaults = UserDefaults.standard
+        defaults.set(true, forKey: DefaultsKey.screenshotCopyImageOnly)
+        defaults.set(false, forKey: DefaultsKey.screenshotPreviewEnabled)
+        defer {
+            OutputState.destination = nil
+            NSPasteboard.general.acceptsWrites = true
+        }
+
+        let capture = ScreenshotSelectionController.Capture(image: annotated.image, scale: annotated.scale)
+        let service = Service()
+        let actions = ScreenshotDefaultAction.allCases.map { $0.forConfirmedSelection(autoCopyEnabled: false) }
+        suite.expect(actions == [.copy, .save, .saveAndCopy, .copy, .copy]
+            && ScreenshotDefaultAction.save.forConfirmedSelection(autoCopyEnabled: true) == .saveAndCopy,
+                     "confirmation honors Save and Copy settings and never opens the editor again")
+
+        for action in [ScreenshotDefaultAction.save, .saveAndCopy] {
+            let url = folder.appendingPathComponent("Confirmed-\(action.rawValue).png")
+            OutputState.destination = url
+            NSPasteboard.general.contents.clearContents()
+            let result = service.runDefaultAction(action.forConfirmedSelection(autoCopyEnabled: false),
+                                                  capture: capture)
+            let png = try Data(contentsOf: url)
+            let file = NSBitmapImageRep(data: png)
+            let border = file?.cgImage.map { ScreenshotCanvasSupportTests.pixel($0, x: 16, y: 32) }
+            suite.expect(result.saved?.url == url && result.performed.contains(.save)
+                && file?.pixelsWide == 64 && file?.size.width == 32
+                && border.map { $0[0] > 180 && $0[1] < 130 && $0[2] < 130 } == true,
+                         "confirmed \(action.rawValue) saves the annotated Retina image")
+            suite.expect(NSPasteboard.general.contents.data(forType: .png) == (action == .saveAndCopy ? png : nil),
+                         "confirmed \(action.rawValue) sends the same annotated PNG only when copying is requested")
+        }
+
+        let recovery = ScreenshotSupport.QuickPreviewPresentation.shown(
+            dismissInterval: ScreenshotSupport.recoveryPreviewDismissInterval)
+        func preview(_ action: ScreenshotDefaultAction, _ result: Service.AutomaticActionResult)
+            -> ScreenshotSupport.QuickPreviewPresentation {
+            ScreenshotSupport.quickPreviewPresentation(defaultAction: action, saved: result.saved != nil,
+                                                       copied: result.performed.contains(.copy), defaults: defaults)
+        }
+        OutputState.destination = folder.appendingPathComponent("Confirmed-PasteboardFailure.png")
+        NSPasteboard.general.acceptsWrites = false
+        let failedCopy = service.runDefaultAction(.copy, capture: capture)
+        let partialSave = service.runDefaultAction(.saveAndCopy, capture: capture)
+        suite.expect(preview(.copy, failedCopy) == recovery && preview(.saveAndCopy, partialSave) == recovery
+            && partialSave.performed == [.save],
+                     "a rejected copy keeps recovery available and credits an already-saved image")
+        NSPasteboard.general.acceptsWrites = true
+        if let saved = partialSave.saved?.url {
+            let png = try Data(contentsOf: saved)
+            suite.expect(service.copyDirect(capture, savedFile: saved)
+                && NSPasteboard.general.contents.data(forType: .png) == png,
+                         "retrying Copy after a partial save publishes the same annotated image")
+        }
+
+        defaults.set(true, forKey: DefaultsKey.screenshotDownscale)
+        OutputState.destination = folder.appendingPathComponent("Confirmed-Downscaled.png")
+        defer { defaults.removeObject(forKey: DefaultsKey.screenshotDownscale) }
+        let downscaled = service.runDefaultAction(.saveAndCopy, capture: capture)
+        if let saved = downscaled.saved?.url {
+            let png = try Data(contentsOf: saved)
+            let bitmap = NSBitmapImageRep(data: png)
+            let border = bitmap?.cgImage.map { ScreenshotCanvasSupportTests.pixel($0, x: 8, y: 16) }
+            suite.expect(bitmap?.pixelsWide == 32 && bitmap?.pixelsHigh == 32
+                && border.map { $0[0] > 175 && $0[1] < 155 && $0[2] < 155 } == true
+                && NSPasteboard.general.contents.data(forType: .png) == png,
+                         "confirmed exports downscale once while keeping the mark in both destinations")
+        } else {
+            suite.expect(false, "confirmed downscale writes a file")
+        }
     }
 
     private static func editedImage(scale: CGFloat) -> ScreenshotRenderer.Export? {
