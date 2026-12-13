@@ -768,6 +768,7 @@ def main():
                         "    func refresh()", "    func panelDidAppear()", "    func panelDidDisappear()",
                         "    private func replaceRegistrationIfNeeded(",
                         "    private func replaceReservedRegistration(",
+                        "    private func replaceUnreachableRegistrationIfNeeded(",
                         "    func returnToSystem(", "    func forgetResume(", "    private func dismissStop(",
                         "    func resumePreferenceDidChange(",
                         "    private static var resumableConfiguration:", "    private func resume(",
