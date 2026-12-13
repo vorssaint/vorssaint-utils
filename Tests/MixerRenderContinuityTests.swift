@@ -86,6 +86,7 @@ enum MixerRenderContinuityTests {
     }
 
     static func run(_ suite: TestSuite) {
+        boostedOutput(suite)
         browserPlayback(suite)
         muteDuringSilentCallbacks(suite)
         for channels in [2, 8, 16, 32] {
@@ -224,6 +225,58 @@ enum MixerRenderContinuityTests {
                      && Array(UnsafeBufferPointer(start: right, count: 65))
                         == Array(repeating: 0, count: 32) + Array(repeating: 0.2, count: 33),
                      "inactive outputs leave the delay untouched and unequal buffers stop at their common writable bound")
+    }
+
+    /// Exercise the device callback and the AirPlay feed, including the first
+    /// frame after lookahead. Neither path opens a device or starts a renderer.
+    private static func boostedOutput(_ suite: TestSuite) {
+        let frames = 512
+        let delay = BoostLookaheadLimiter.lookaheadFrames
+        for amplitude: Float in [0.1, 0.95] {
+            let samples = Array(repeating: amplitude, count: frames * 2)
+            for airPlay in [false, true] {
+                let renderer = Renderer()
+                let ring = AudioRingBuffer(capacityFrames: frames)
+                let mix = MixingAudioSource()
+                mix.setBuffer(ring, forKey: "fixture")
+                func output(_ volume: Double) -> [Float] {
+                    let gain = MixerRoutingSupport.gain(forVolume: volume)
+                    if airPlay {
+                        ring.write(frames: samples, frameCount: frames, gain: gain)
+                        var pcm = [Int16](repeating: 0, count: samples.count)
+                        mix.readFrames(into: &pcm, frameCount: frames)
+                        return pcm.map { Float($0) / 32_767 }
+                    }
+                    renderer.box.value = gain
+                    return renderer.render(samples, frames: frames, layout: [2])
+                }
+                let path = airPlay ? "AirPlay" : "device"
+                let first = output(2)
+                let expected = min(amplitude * 4, BoostLimiter.ceiling)
+                suite.expect(first.prefix(delay * 2).allSatisfy { $0 == 0 }
+                             && first.dropFirst(delay * 2).allSatisfy { abs($0 - expected) < 0.00004 },
+                             "\(path) first boost of \(amplitude) gives \(first[delay * 2]), expected \(expected)")
+                suite.expect(first.allSatisfy { $0.isFinite && abs($0) <= BoostLimiter.ceiling },
+                             "\(path) first peak stays within the ceiling")
+                var previous = expected
+                for level in [0.99, 1, 1.01, 1.5, 2, 1] {
+                    let transition = output(level)
+                    let settled = output(level)
+                    let block = transition + settled
+                    suite.expect(block.allSatisfy { $0.isFinite && $0 > 0 && $0 <= BoostLimiter.ceiling },
+                                 "\(path) stays audible and limited through \(level)")
+                    if amplitude == 0.1 {
+                        let target = amplitude * Float(level * level)
+                        let step = abs(target - previous) / Float(frames)
+                        suite.expect(abs(block[delay * 2] - previous) < 0.00004
+                                     && zip(block, block.dropFirst(2)).allSatisfy { abs($0 - $1) <= step + 0.00004 },
+                                     "\(path) slides from \(previous) to \(target) without a block-edge jump")
+                        suite.expectClose(Double(settled.last!), Double(target), "\(path) settles at \(level)")
+                        previous = target
+                    }
+                }
+            }
+        }
     }
 
     private static func browserPlayback(_ suite: TestSuite) {
