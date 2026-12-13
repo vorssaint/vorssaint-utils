@@ -171,6 +171,60 @@ enum CleanerRowPagingTests {
         suite.expect(Set(cleaner.items.filter(\.include).map(\.id)) == untouched,
                      "clearing the groups returns to the recommended selection")
 
+        // The group's checkbox has three states. The system toggle draws sources
+        // that disagree as mixed, and a click sets all of them to one value.
+        func marks(_ group: Rows.DisplayGroup) -> [Bool] { rows.groupMarks(group).map(\.wrappedValue) }
+        func click(_ group: Rows.DisplayGroup, sending value: Bool) {
+            for mark in rows.groupMarks(group) { mark.wrappedValue = value }
+        }
+        suite.expect(marks(.leftovers) == [false, false] && marks(.otherCaches) == [false, false]
+                     && marks(.safeCaches) == [true, true] && marks(.logs) == [true, true],
+                     "a group's checkbox is empty with nothing selected and checked with everything selected")
+
+        changes = 0
+        click(.leftovers, sending: true)
+        suite.expect(changes == 1 && marks(.leftovers) == [true, true]
+                     && included(leftovers).count == leftovers.count,
+                     "a click on an empty group's checkbox selects the whole group as one change")
+
+        // Selecting the group and clearing three rows on screen leaves thousands
+        // of selected finds past the rows drawn: the checkbox must not read empty.
+        for index in [2, 5, 9] { rows.includeBinding(leftovers[index]).wrappedValue = false }
+        let pastFirstPage = Set(leftovers.dropFirst(page).map(\.id))
+        suite.expect(marks(.leftovers) == [false, true]
+                     && included(leftovers).count == leftovers.count - 3
+                     && included(leftovers).intersection(pastFirstPage).count == leftovers.count - page
+                     && marks(.otherCaches) == [false, false] && marks(.safeCaches) == [true, true],
+                     "a partly selected group shows the mixed mark, with thousands selected past its first page")
+
+        for value in [true, false] {
+            rows.includeBinding(leftovers[2]).wrappedValue = false
+            changes = 0
+            click(.leftovers, sending: value)
+            suite.expect(changes == 1 && marks(.leftovers) == [true, true]
+                         && included(leftovers).count == leftovers.count
+                         && included(otherCaches).isEmpty && included(safeCaches + logs) == untouched,
+                         "a click on the mixed mark selects the whole group, whichever value the toggle sends")
+        }
+
+        click(.leftovers, sending: false)
+        suite.expect(marks(.leftovers) == [false, false]
+                     && Set(cleaner.items.filter(\.include).map(\.id)) == untouched,
+                     "a click on a checked group's checkbox clears the whole group")
+
+        rows.includeBinding(safeCaches[0]).wrappedValue = false
+        suite.expect(marks(.safeCaches) == [false, true] && marks(.otherCaches) == [false, false],
+                     "a partly selected caches group is mixed and leaves the other caches group empty")
+        changes = 0
+        rows.groupMarks(.safeCaches)[1].wrappedValue = false
+        rows.groupMarks(.otherCaches)[1].wrappedValue = true
+        suite.expect(changes == 0 && included(safeCaches).count == safeCaches.count - 1
+                     && included(otherCaches).isEmpty,
+                     "the source that tells part from none never changes the selection")
+        click(.safeCaches, sending: true)
+        suite.expect(Set(cleaner.items.filter(\.include).map(\.id)) == untouched,
+                     "selecting the mixed caches group returns to the recommended selection")
+
         // The batch change is the per-item change repeated, nothing more.
         changes = 0
         let picked = Set(stride(from: 0, to: leftovers.count, by: 7).map { leftovers[$0].id })

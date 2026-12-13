@@ -136,6 +136,7 @@ final class RecorderWriter {
             let input = AVAssetWriterInput(mediaType: .video, outputSettings: resolved)
             videoInput = input
             input.expectsMediaDataInRealTime = true
+            input.metadata = RecorderCaptureRate.trackMetadata(frameRate: frameRate)
             guard writer.canAdd(input) else { return nil }
             writer.add(input)
         }
@@ -181,7 +182,9 @@ final class RecorderWriter {
     /// `canApply` accepts HEVC for sizes the machine's encoder then rejects on
     /// the first frame (-12902 on some Intel Macs for small frames), which
     /// fails the whole file. Encoding one blank frame is the only reliable test.
-    static func hevcEncodes(width: Int, height: Int) -> Bool {
+    /// `properties` are set on the encoder first, and one it does not take is
+    /// a refusal too, so a writer is never handed a setting its encoder lacks.
+    static func hevcEncodes(width: Int, height: Int, properties: [CFString: Any] = [:]) -> Bool {
         var session: VTCompressionSession?
         guard VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height),
                                          codecType: kCMVideoCodecType_HEVC, encoderSpecification: nil,
@@ -190,6 +193,10 @@ final class RecorderWriter {
                                          compressionSessionOut: &session) == noErr,
               let session else { return false }
         defer { VTCompressionSessionInvalidate(session) }
+        for (key, value) in properties {
+            guard VTSessionSetProperty(session, key: key, value: value as CFTypeRef) == noErr
+            else { return false }
+        }
         var frame: CVPixelBuffer?
         guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &frame) == noErr,
               let frame else { return false }
