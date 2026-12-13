@@ -566,6 +566,15 @@ enum NotchAgentTests {
         _ = feed(line(#"{"type":"system","subtype":"api_error","content":"<local-command-stdout>quoted</local-command-stdout>"}"#))
         suite.expect(store.live.count == 1, "another system line quoting local command output keeps the turn working")
         _ = feed(line(#"{"type":"system","subtype":"local_command","content":"<local-command-stdout>x</local-command-stdout>"}"#))
+        for stream in ["stdout", "stderr"] {
+            _ = feed(claudeUser())
+            _ = feed(line(#"{"type":"system","subtype":"local_command","isSidechain":true,"content":"<local-command-\#(stream)>child</local-command-\#(stream)>"}"#))
+            suite.expect(state.turnOpen && store.live.count == 1, "a sidechain's local \(stream) keeps the parent turn open")
+            _ = feed(line(#"{"type":"system","subtype":"local_command","isSidechain":false,"content":"<local-command-\#(stream)>parent"}"#))
+            suite.expect(state.turnOpen && store.live.count == 1, "incomplete local \(stream) keeps the parent turn open")
+            _ = feed(line(#"{"type":"system","subtype":"local_command","isSidechain":false,"content":"<local-command-\#(stream)>parent</local-command-\#(stream)>"}"#))
+            suite.expect(!state.turnOpen && store.live.isEmpty, "complete local \(stream) ends the parent turn")
+        }
         _ = feed(claudeUser())
         _ = feed(claudeAssistant(id: "msg_5", request: "req_5", stop: "tool_use", time: "2026-09-21T23:40:10.000Z"))
         let structured = feed(line(#"{"type":"user","timestamp":"2026-09-21T23:40:15.000Z","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","content":"Structured output provided successfully"}]},"toolUseResult":"Structured output provided successfully","toolEndsTurn":true}"#))
