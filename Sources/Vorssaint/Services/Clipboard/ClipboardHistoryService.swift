@@ -220,6 +220,10 @@ final class ClipboardHistoryService: ObservableObject {
             case .image:
                 guard let name = entry.imageFile,
                       let data = ClipboardImageStore.imageData(named: name) else { return nil }
+                if ClipboardHistoryImageSupport.isSVGFileName(name) {
+                    let fallback = ClipboardHistoryImageSupport.svgRasterizedRepresentations(from: data)
+                    return .svg(svg: data, png: fallback?.png, tiff: fallback?.tiff)
+                }
                 // TIFF alongside PNG: some paste targets only take TIFF.
                 let tiff = NSBitmapImageRep(data: data)?.tiffRepresentation
                 return .image(png: data, tiff: tiff)
@@ -770,7 +774,7 @@ final class ClipboardHistoryService: ObservableObject {
     private enum CapturedContent {
         case transient
         case files([String])
-        case image((data: Data, width: Int, height: Int), containsSensitiveText: Bool = false)
+        case image((data: Data, fileExtension: String, width: Int, height: Int), containsSensitiveText: Bool = false)
         case text(String, original: String? = nil)
     }
 
@@ -926,7 +930,7 @@ final class ClipboardHistoryService: ObservableObject {
         if includeImagesFiles, let paths = copiedFilePaths(from: pasteboard) {
             if ClipboardHistoryCapturePolicy.isCopiedScreenshot(
                 paths, in: ScreenshotSupport.copiedFilesDirectory()) {
-                guard let image = copiedPNGImage(from: pasteboard) else { return nil }
+                guard let image = copiedImage(from: pasteboard) else { return nil }
                 return .image(image)
             }
             return .files(paths)
@@ -935,7 +939,7 @@ final class ClipboardHistoryService: ObservableObject {
         if let cells, cells.count <= ClipboardHistoryEditing.maxCharacters {
             return .text(cells)
         }
-        if includeImagesFiles, let image = copiedPNGImage(from: pasteboard) {
+        if includeImagesFiles, let image = copiedImage(from: pasteboard) {
             // Oversized cells may still have a usable preview. Apply the user's
             // current sensitive-text preference when the read is delivered.
             let sensitive = cells.map {
@@ -966,8 +970,14 @@ final class ClipboardHistoryService: ObservableObject {
         return urls.map { $0.standardizedFileURL.path }
     }
 
-    private static func copiedPNGImage(from pasteboard: NSPasteboard)
-        -> (data: Data, width: Int, height: Int)? {
+    private static func copiedImage(from pasteboard: NSPasteboard)
+        -> (data: Data, fileExtension: String, width: Int, height: Int)? {
+        if let svg = pasteboard.data(forType: .svgImage) ?? pasteboard.data(forType: .svgXML) {
+            guard svg.count <= maxImageBytes else { return nil }
+            if let dimensions = ClipboardHistoryImageSupport.svgDimensions(from: svg) {
+                return (svg, "svg", dimensions.width, dimensions.height)
+            }
+        }
         let png = pasteboard.data(forType: .png)
         guard let source = png ?? pasteboard.data(forType: .tiff),
               source.count <= (png == nil ? maxRawImageBytes : maxImageBytes),
@@ -983,10 +993,10 @@ final class ClipboardHistoryService: ObservableObject {
             return nil
         }
         guard data.count <= maxImageBytes else { return nil }
-        return (data, rep.pixelsWide, rep.pixelsHigh)
+        return (data, "png", rep.pixelsWide, rep.pixelsHigh)
     }
 
-    private func promoteImage(_ image: (data: Data, width: Int, height: Int), source: String?,
+    private func promoteImage(_ image: (data: Data, fileExtension: String, width: Int, height: Int), source: String?,
                               keepsSource: Bool) {
         let hash = Self.sha256Hex(image.data)
         if let existing = entries.first(where: { $0.kind == .image && $0.imageHash == hash }) {
@@ -1003,7 +1013,7 @@ final class ClipboardHistoryService: ObservableObject {
                                                  note: existing.note),
                            source: keepsSource ? existing.sourceBundleID : source)
         } else {
-            guard let name = ClipboardImageStore.store(image.data) else { return }
+            guard let name = ClipboardImageStore.store(image.data, fileExtension: image.fileExtension) else { return }
             insertPromoted(ClipboardHistoryEntry(text: "",
                                                  kind: .image,
                                                  imageFile: name,
@@ -2079,10 +2089,10 @@ enum ClipboardImageStore {
             .appendingPathComponent("ClipboardImages", isDirectory: true)
     }
 
-    static func store(_ data: Data) -> String? {
+    static func store(_ data: Data, fileExtension: String = "png") -> String? {
         guard let directory else { return nil }
         PrivateFileStore.createDirectory(at: directory)
-        let name = UUID().uuidString + ".png"
+        let name = UUID().uuidString + "." + fileExtension
         guard PrivateFileStore.write(data, to: directory.appendingPathComponent(name)) else {
             return nil
         }
@@ -2186,18 +2196,21 @@ enum ClipboardImageStore {
     static func imageDimensions(atPath path: String) -> (width: Int, height: Int)? {
         guard isImageFile(atPath: path) else { return nil }
         let url = URL(fileURLWithPath: path)
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-        else { return nil }
-        guard let rawWidth = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
-              let rawHeight = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
-              rawWidth > 0, rawHeight > 0
-        else { return nil }
-        let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value ?? 1
-        if (5...8).contains(orientation) {
-            return (rawHeight, rawWidth)
+        if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+           let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let rawWidth = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+           let rawHeight = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+           rawWidth > 0, rawHeight > 0 {
+            let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value ?? 1
+            if (5...8).contains(orientation) {
+                return (rawHeight, rawWidth)
+            }
+            return (rawWidth, rawHeight)
         }
-        return (rawWidth, rawHeight)
+        if ClipboardHistoryImageSupport.isSVGFileName(path) {
+            return ClipboardHistoryImageSupport.svgDimensions(at: url)
+        }
+        return nil
     }
 
     static func imageDimensionsLabel(atPath path: String) -> String? {
