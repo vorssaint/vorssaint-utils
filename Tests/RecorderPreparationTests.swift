@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
-import Foundation
+import AppKit
 
 /// Runs the production startup and cancellation methods with controlled writer
 /// completions. No capture, permissions, windows or recording folders are used.
@@ -18,12 +18,19 @@ enum RecorderPreparationTests {
     }
     struct Permissions {
         static let shared = Self()
-        enum Grant { case granted }
-        let microphone = Grant.granted
+        enum Grant { case granted, undetermined, denied, unknown }
+        static var microphoneState = Grant.granted
+        static var microphoneReplies: [(Bool) -> Void] = []
+        static var screenRequests = 0
+        static var accessibilityRequests = 0
+        var microphone: Grant { Self.microphoneState }
         let screenRecording = true
         let accessibility = true
-        func requestScreenRecording() {}
-        func requestAccessibility() {}
+        func requestScreenRecording() { Self.screenRequests += 1 }
+        func requestAccessibility() { Self.accessibilityRequests += 1 }
+        func requestMicrophone(completion: @escaping (Bool) -> Void) {
+            Self.microphoneReplies.append(completion)
+        }
     }
     enum QuickToolHUD {
         static var messages = 0
@@ -34,14 +41,21 @@ enum RecorderPreparationTests {
         func hide() { hidden = true }
     }
     final class RecorderTakeStore {
+        enum AudioContainer: String {
+            case m4a, mov
+            init(systemAudio: Bool, microphone: Bool) {
+                self = systemAudio && microphone ? .mov : .m4a
+            }
+        }
         struct Take: Equatable {
             let videoURL: URL
         }
         static let shared = RecorderTakeStore()
         var made: [Take] = []
         var deleted: [Take] = []
-        func makeTake() -> Take? {
-            let take = Take(videoURL: URL(fileURLWithPath: "/fixture/\(UUID()).mov"))
+        func makeTake(audioContainer: AudioContainer? = nil) -> Take? {
+            let path = "/fixture/\(UUID())." + (audioContainer?.rawValue ?? "mov")
+            let take = Take(videoURL: URL(fileURLWithPath: path))
             made.append(take)
             return take
         }
@@ -51,7 +65,7 @@ enum RecorderPreparationTests {
     final class RecorderWriter {
         static var replies: [(RecorderWriter?) -> Void] = []
         var cancelled = false
-        static func prepare(url: URL, pixelSize: CGSize, frameRate: Int,
+        static func prepare(url: URL, pixelSize: CGSize, audioOnly: Bool = false, frameRate: Int,
                             capturesSystemAudio: Bool, capturesMicrophone: Bool,
                             pauseClock: RecorderPauseClock,
                             completion: @escaping (RecorderWriter?) -> Void) {
@@ -61,17 +75,23 @@ enum RecorderPreparationTests {
     }
     final class RecorderSession {
         let writer: RecorderWriter
-        init(take: RecorderTakeStore.Take, region: RecorderSupport.Region,
+        let isAudioOnly: Bool
+        init(take: RecorderTakeStore.Take, region: RecorderSupport.Region?,
              writer: RecorderWriter, pauseClock: RecorderPauseClock,
              capturesSystemAudio: Bool, capturesMicrophone: Bool) {
             self.writer = writer
+            isAudioOnly = region == nil
         }
     }
+    enum RecorderFailure { case writerFailed, microphoneUnavailable }
     class Fixture {
         var session: RecorderSession?
         var indicator: Indicator? = Indicator()
         var isRecording = false
         var isFinishing = false
+        var isTerminating = false
+        var isPendingAudioStart = false
+        let pendingAudioWork = DispatchGroup()
         var isAwaitingMicrophone = false
         var isPreparingRecording = false
         var countdown: DispatchWorkItem?
@@ -85,7 +105,9 @@ enum RecorderPreparationTests {
             starts += 1
         }
         func stop() {}
+        func refreshRecoverableAudio() {}
         func reportNoSpace() {}
+        func report(_ failure: RecorderFailure) { QuickToolHUD.messages += 1 }
     }
 
     static func run(_ suite: TestSuite) {
@@ -93,12 +115,115 @@ enum RecorderPreparationTests {
             pixelRect: CGRect(x: 0, y: 0, width: 64, height: 64), anchorRect: .zero, scale: 1)
         func reset() {
             AppFeature.available = true
+            Permissions.microphoneState = .granted
+            Permissions.microphoneReplies = []
+            Permissions.screenRequests = 0
+            Permissions.accessibilityRequests = 0
             RecorderWriter.replies = []
             RecorderTakeStore.shared.made = []
             RecorderTakeStore.shared.deleted = []
             QuickToolHUD.messages = 0
         }
         defer { reset() }
+
+        for sources in [(true, false), (false, true), (true, true)] {
+            reset()
+            let audio = Service()
+            audio.recordAudio(systemAudio: sources.0, microphone: sources.1)
+            suite.expect(audio.hasActiveCapture && RecorderWriter.replies.count == 1,
+                         "each audio source combination reserves one recording")
+            RecorderWriter.replies.removeFirst()(RecorderWriter())
+            suite.expect(audio.starts == 1 && Permissions.screenRequests == 0
+                         && Permissions.accessibilityRequests == 0,
+                         "audio admission does not invoke screen or Accessibility permission flow")
+        }
+        reset()
+        let noSources = Service()
+        noSources.recordAudio(systemAudio: false, microphone: false)
+        suite.expect(!noSources.hasActiveCapture && RecorderTakeStore.shared.made.isEmpty,
+                     "no selected audio sources never allocates a take")
+
+        reset()
+        Permissions.microphoneState = .denied
+        let denied = Service()
+        denied.recordAudio(systemAudio: false, microphone: true)
+        suite.expect(!denied.hasActiveCapture && RecorderTakeStore.shared.made.isEmpty
+                     && QuickToolHUD.messages == 1, "denied microphone fails before capture or file creation")
+
+        reset()
+        Permissions.microphoneState = .undetermined
+        let permission = Service()
+        permission.recordAudio(systemAudio: false, microphone: true)
+        suite.expect(permission.hasActiveCapture && permission.stopOrCancelActiveCapture(),
+                     "a pending audio permission request can be cancelled")
+        Permissions.microphoneState = .granted
+        Permissions.microphoneReplies.removeFirst()(true)
+        suite.expect(permission.starts == 0 && RecorderTakeStore.shared.made.isEmpty,
+                     "a permission granted after Cancel cannot restart audio capture")
+
+        reset()
+        let audioCancelled = Service()
+        audioCancelled.recordAudio(systemAudio: true, microphone: true)
+        _ = audioCancelled.stopOrCancelActiveCapture()
+        let lateAudio = RecorderWriter()
+        RecorderWriter.replies.removeFirst()(lateAudio)
+        suite.expect(lateAudio.cancelled && audioCancelled.starts == 0
+                     && RecorderTakeStore.shared.deleted == RecorderTakeStore.shared.made,
+                     "audio writer prepared after Cancel is discarded and cleaned")
+
+        reset()
+        Permissions.microphoneState = .undetermined
+        let quittingPermission = Service()
+        quittingPermission.recordAudio(systemAudio: false, microphone: true)
+        suite.expect(!quittingPermission.beginTermination() && !quittingPermission.hasActiveCapture,
+                     "quit invalidates a permission prompt without waiting for the user")
+        Permissions.microphoneState = .granted
+        Permissions.microphoneReplies.removeFirst()(true)
+        quittingPermission.recordAudio(systemAudio: false, microphone: true)
+        suite.expect(RecorderWriter.replies.isEmpty && RecorderTakeStore.shared.made.isEmpty,
+                     "neither a late permission grant nor a new recording can start while quitting")
+        quittingPermission.cancelTermination()
+        quittingPermission.recordAudio(systemAudio: false, microphone: true)
+        suite.expect(RecorderWriter.replies.count == 1, "a cancelled quit reopens audio recording admission")
+        RecorderWriter.replies.removeFirst()(nil)
+
+        reset()
+        let quittingWriter = Service()
+        quittingWriter.recordAudio(systemAudio: true, microphone: false)
+        suite.expect(quittingWriter.beginTermination(), "quit waits for an already allocated audio writer")
+        var audioDrained = false
+        quittingWriter.finishAudioBeforeTermination { audioDrained = true }
+        suite.expect(!audioDrained, "quit has not completed before the outstanding preparation callback")
+        let preparedAfterQuit = RecorderWriter()
+        RecorderWriter.replies.removeFirst()(preparedAfterQuit)
+        let deadline = Date().addingTimeInterval(2)
+        while !audioDrained && Date() < deadline {
+            _ = RunLoop.current.run(mode: .modalPanel, before: Date().addingTimeInterval(0.005))
+        }
+        suite.expect(audioDrained && preparedAfterQuit.cancelled && quittingWriter.starts == 0
+                     && RecorderTakeStore.shared.deleted == RecorderTakeStore.shared.made,
+                     "the late writer is cancelled and cleaned before the modal termination barrier finishes")
+
+        let saving = Service()
+        let started = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        var showedCompletion = false
+        saving.updateAudioFile({
+            started.signal()
+            _ = release.wait(timeout: .now() + 4)
+        }, completion: { _ in showedCompletion = true })
+        suite.expect(started.wait(timeout: .now() + 2) == .success && saving.beginTermination(),
+                     "quit waits for a save or discard already writing the audio file")
+        var savedBeforeQuit = false
+        saving.finishAudioBeforeTermination { savedBeforeQuit = true }
+        suite.expect(!savedBeforeQuit, "the quit reply cannot precede the pending file operation")
+        release.signal()
+        let saveDeadline = Date().addingTimeInterval(2)
+        while !savedBeforeQuit && Date() < saveDeadline {
+            _ = RunLoop.current.run(mode: .modalPanel, before: Date().addingTimeInterval(0.005))
+        }
+        suite.expect(savedBeforeQuit && !showedCompletion,
+                     "quit waits for file publication without presenting its completion UI")
 
         reset()
         let accepted = Service()

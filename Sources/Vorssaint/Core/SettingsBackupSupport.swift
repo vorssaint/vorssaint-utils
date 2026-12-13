@@ -276,19 +276,25 @@ enum SettingsBackupSupport {
             portableMouseExceptions(portableMediaSettings(filtered)))))
     }
 
-    /// 3.4.1 and earlier play a saved app volume as the gain itself. A backup
-    /// keeps that format, so an older version restores the same loudness, and
-    /// leaves the marker out, so the relaunch after an import here converts
-    /// the levels back to slider positions.
+    /// An explicit position in an older or hand-written file used a linear
+    /// boost. Unmarked values are gains, including exports above 2x.
+    static func importedAppVolumePositions(_ settings: [String: Any]) -> [String: Double]? {
+        guard let levels = settings[DefaultsKey.appVolumes] as? [String: Any],
+              settings[DefaultsKey.appVolumesArePositions].map(isBoolean) ?? true else { return nil }
+        let positions = settings[DefaultsKey.appVolumesArePositions] as? Bool == true
+        return Defaults.appVolumePositions(levels, from: positions ? .linearBoostPosition : .gain)
+    }
+
+    /// Official backups carry gains, without either installation marker.
+    /// Also validate here so a damaged preference cannot overflow on export.
     private static func exportedAppVolumes(_ settings: [String: Any]) -> [String: Any] {
-        guard settings[DefaultsKey.appVolumesArePositions] as? Bool == true,
-              let positions = settings[DefaultsKey.appVolumes] as? [String: Any] else { return settings }
         var result = settings
-        result[DefaultsKey.appVolumes] = positions.compactMapValues { value -> Double? in
-            guard let position = (value as? NSNumber)?.doubleValue, position.isFinite else { return nil }
-            return Double(MixerRoutingSupport.gain(forVolume: position))
+        let positions = result.removeValue(forKey: DefaultsKey.appVolumesArePositions) as? Bool == true
+        guard let levels = result.removeValue(forKey: DefaultsKey.appVolumes) as? [String: Any] else { return result }
+        result[DefaultsKey.appVolumes] = levels.compactMapValues { value -> Double? in
+            guard let level = Defaults.validAppLevel(value, maximum: 2) else { return nil }
+            return positions ? Double(MixerRoutingSupport.gain(forVolume: level)) : level
         }
-        result.removeValue(forKey: DefaultsKey.appVolumesArePositions)
         return result
     }
 
@@ -371,7 +377,9 @@ enum SettingsBackupSupport {
             case DefaultsKey.appVolumes:
                 guard let levels = value as? [String: Any] else { return false }
                 let validUnit = settings[DefaultsKey.appVolumesArePositions].map(isBoolean) ?? true
-                return validUnit && levels.values.allSatisfy(isNumber)
+                let positions = settings[DefaultsKey.appVolumesArePositions] as? Bool == true
+                let maximum = positions ? 2 : Double(MixerRoutingSupport.maximumGain)
+                return validUnit && levels.values.allSatisfy { Defaults.validAppLevel($0, maximum: maximum) != nil }
             default: return true
             }
         }
