@@ -18,6 +18,7 @@ All notable changes to this project are documented here. The format follows
 - Saving a screen recording as a video with the Balanced or Small file quality takes a little over half the time it did.
 - The quality menu shown when saving a screen recording says what each choice trades. The new Fast choice saves a 60 fps recording at 30 fps in half the time of Balanced, and High gives the best picture and takes the longest.
 - The Music app blocker's switch is now named “Stop media keys from opening Music”, and its caption says that wireless headphones can still open the app, because macOS sends their commands without a key. Thanks to @Golubb, @messiosd-lang and @milchi03.
+- App Switcher skips unnecessary accessibility requests for background helpers while keeping their windows grouped with the right app. Thanks to @jJup0.
 
 ### Fixed
 - With “Hide content in full screen” on, Dynamic Island no longer hides in the middle of a file drag, so the place to drop the file stays put. App Switcher also keeps Command-Tab while you drag. Thanks to @Valexander7 and @yusrmuttaqien.
