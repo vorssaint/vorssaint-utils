@@ -69,7 +69,7 @@ enum AgentAntigravityReader {
         guard sqlite3_prepare_v2(db, "SELECT idx, step_type, status, metadata FROM steps WHERE idx >= ? ORDER BY idx",
                                  -1, &stmt, nil) == SQLITE_OK else { return }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_int64(stmt, 1, Int64(cursor.offset))
+        sqlite3_bind_int64(stmt, 1, Int64(clamping: cursor.offset))
 
         struct Step {
             let index: Int64
@@ -90,7 +90,7 @@ enum AgentAntigravityReader {
         let models = steps.contains { !$0.meta.usages.isEmpty } ? modelNames(db) : [:]
         let floor = horizon.timeIntervalSince1970
 
-        var settledThrough = Int64(cursor.offset) - 1
+        var settledThrough = Int64(clamping: cursor.offset) - 1
         var stillSettled = true
         for step in steps {
             let settled = settledStatuses.contains(step.status)
@@ -116,7 +116,7 @@ enum AgentAntigravityReader {
             }
             if let data = try? JSONSerialization.data(withJSONObject: json) { line(data) }
         }
-        cursor.offset = UInt64(max(0, settledThrough + 1))
+        cursor.offset = UInt64(max(0, settledThrough == .max ? settledThrough : settledThrough + 1))
 
         // Where the conversation stands now, for the parser to settle or end its turn.
         let moment = last.meta.completed ?? last.meta.created ?? cursor.modified.timeIntervalSince1970
@@ -136,12 +136,12 @@ enum AgentAntigravityReader {
         while sqlite3_step(stmt) == SQLITE_ROW {
             guard let data = blob(stmt, 0), let request = Protobuf.message(data, field: 1) else { continue }
             guard let model = Protobuf.string(request, field: 19), !model.isEmpty else { continue }
-            if let usage = Protobuf.message(request, field: 4), let number = Protobuf.varint(usage, field: 1) {
-                names[-Int64(number)] = model
+            if let usage = Protobuf.message(request, field: 4), let number = Protobuf.signed(usage, field: 1) {
+                names[-number] = model
             }
             for entry in Protobuf.messages(request, field: 20)
             where Protobuf.string(entry, field: 1) == "last_step_index" {
-                if let text = Protobuf.string(entry, field: 2), let step = Int64(text) { names[step + 1] = model }
+                if let text = Protobuf.string(entry, field: 2), let step = Int64(text), step < .max { names[step + 1] = model }
             }
         }
         return names
@@ -182,21 +182,36 @@ enum AgentAntigravityReader {
         var output = 0
         var reasoning = 0
 
-        /// Nil when the counts spend nothing.
+        /// More tokens than any response spends; a larger count comes from a
+        /// damaged database. Bounding each count keeps every sum below,
+        /// and the totals built from them, far from overflowing.
+        static let maximumCount = 1 << 40
+
+        /// Nil when the counts spend nothing, or cannot be read as counts.
         init?(_ counts: Data, attempt: Int? = nil) {
             self.attempt = attempt
             // Input leaves out the cached part. Output counts thinking
             // (field 9) with the visible reply (field 10).
-            input = Int(Protobuf.varint(counts, field: 2) ?? 0)
-            cacheRead = Int(Protobuf.varint(counts, field: 5) ?? 0)
-            reasoning = Int(Protobuf.varint(counts, field: 9) ?? 0)
-            output = max(Int(Protobuf.varint(counts, field: 3) ?? 0),
-                         reasoning + Int(Protobuf.varint(counts, field: 10) ?? 0))
+            guard let input = Self.count(counts, field: 2), let cacheRead = Self.count(counts, field: 5),
+                  let reasoning = Self.count(counts, field: 9), let total = Self.count(counts, field: 3),
+                  let visible = Self.count(counts, field: 10),
+                  let model = Int64(exactly: Protobuf.varint(counts, field: 1) ?? 0) else { return nil }
+            self.input = input
+            self.cacheRead = cacheRead
+            self.reasoning = reasoning
+            output = max(total, reasoning + visible)
             guard input + cacheRead + output > 0 else { return nil }
-            model = Int64(Protobuf.varint(counts, field: 1) ?? 0)
+            self.model = model
             id = [(11, "response"), (12, "provider"), (7, "message")].lazy.compactMap { field, kind in
                 Protobuf.string(counts, field: field).flatMap { $0.isEmpty ? nil : "\(kind):\($0)" }
             }.first
+        }
+
+        /// Zero when the field is missing, nil when it holds no plausible count.
+        private static func count(_ counts: Data, field: Int) -> Int? {
+            guard let value = Protobuf.varint(counts, field: field) else { return 0 }
+            guard value <= UInt64(maximumCount) else { return nil }
+            return Int(value)
         }
     }
 
@@ -214,7 +229,7 @@ enum AgentAntigravityReader {
         init(_ data: Data) {
             created = Protobuf.message(data, field: 1).flatMap(Protobuf.timestamp)
             completed = Protobuf.message(data, field: 8).flatMap(Protobuf.timestamp)
-            modelEnum = Int64(Protobuf.varint(data, field: 11) ?? 0)
+            modelEnum = Protobuf.signed(data, field: 11) ?? 0
             // Numbered before any are skipped, so an attempt keeps its number
             // while the step is still running.
             let retries = Protobuf.messages(data, field: 28).enumerated().compactMap { attempt, retry in
@@ -280,6 +295,11 @@ enum Protobuf {
             if case .varint(let value) = entry.value { return value }
         }
         return nil
+    }
+
+    /// A varint field that fits a signed number; nil when missing or too large.
+    static func signed(_ data: Data, field: Int) -> Int64? {
+        varint(data, field: field).flatMap { Int64(exactly: $0) }
     }
 
     static func message(_ data: Data, field: Int) -> Data? {

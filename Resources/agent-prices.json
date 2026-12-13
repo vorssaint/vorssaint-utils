@@ -151,7 +151,7 @@
     "Copilot prices gpt-5.6-luna long context above 200K input tokens, versus 272K in the direct OpenAI API. The app uses the direct API threshold. Copilot still lists gpt-5.6-sol at 4/0.40/20 USD per MTok for input/cache reads/output with writes at 5, versus 5/0.5/30 with writes at 6.25 direct. Copilot's paid-plan auto-selection discount is 10% in Chat and cloud agent; Fusion has a 30% discount through 2026-12-31. Review after that date. The app does not apply these discounts, credits or GitHub Actions charges for code review.",
     "Existing annual Copilot Pro/Pro+ subscriptions may retain legacy request-based billing: 300/1500 premium requests monthly, 0.04 USD per additional request, and model-specific request multipliers. Those multipliers are not API fast-mode prices and must not be stored as fastMultiplier.",
     "Models from other manufacturers, including Gemini, Grok, MAI-Code, Jev, Kimi, GLM, DeepSeek, Qwen, MiniMax, MiMo, Muse, Mistral, LongCat, Step, Hy and Nemotron, have no direct Anthropic/OpenAI price. OpenCode lists Gemini 3.6/3.7/3.8 Flash at 50% off through 2026-12-31, plus GLM 5.3, Mistral Large 4 and DeepSeek V4.1 Flash discounts with no end date. Copilot lists Gemini 3.8 Flash promotional pricing through 2026-12-31 and MAI Code 2 and MAI Code 2 Flash promotional pricing until 2027-05-17. The Gemini 4 Carbon and Argon promotions have ended on both.",
-    "Gemini 4 Argon standard prices per million tokens are $2 input, $10 output including thinking, and $0.10 cacheRead through 2026-11-30, rising to $4/$20/$0.20 on 2026-12-01, with no long-context surcharge. Other Gemini prices are Google's standard paid tier through 2026-12-31; they rise on 2027-01-01. gemini-3.7-flash has no published price and takes the equal gemini-3.6-flash and gemini-3.8-flash rate. Antigravity's gemini-pro-default is read as gemini-3.1-pro."
+    "Gemini 4 Argon standard prices per million tokens are $4 input, $20 output including thinking, and $0.20 cacheRead since 2026-12-01, with no long-context surcharge. Other Gemini prices are Google's standard paid tier through 2026-12-31; they rise on 2027-01-01. gemini-3.7-flash has no published price and takes the equal gemini-3.6-flash and gemini-3.8-flash rate. Antigravity's gemini-pro-default is read as gemini-3.1-pro."
   ],
   "claude": {
     "webSearch": 0.01,
@@ -449,7 +449,7 @@
   },
   "gemini": {
     "models": [
-      { "id": "gemini-4-argon", "input": 2, "output": 10, "cacheRead": 0.1 },
+      { "id": "gemini-4-argon", "input": 4, "output": 20, "cacheRead": 0.2 },
       { "id": "gemini-3.1-pro", "input": 2, "output": 12, "cacheRead": 0.2, "longContext": { "above": 200000, "inputMultiplier": 2, "outputMultiplier": 1.5 } },
       { "id": "gemini-3.8-flash", "input": 0.75, "output": 3.75, "cacheRead": 0.075 },
       { "id": "gemini-3.7-flash", "input": 0.75, "output": 3.75, "cacheRead": 0.075 },

@@ -23,14 +23,48 @@ enum AgentAntigravityLimits {
             .first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
+    /// One check of the account's limits, which whoever started it can stop:
+    /// the `agy` run in progress ends, and none starts after it.
+    final class Request {
+        private let lock = NSLock()
+        private var cancelled = false
+        private var process: Process?
+
+        var isCancelled: Bool { lock.withLock { cancelled } }
+
+        func cancel() {
+            let running = lock.withLock { () -> Process? in
+                cancelled = true
+                defer { process = nil }
+                return process
+            }
+            if let running, running.isRunning { running.terminate() }
+        }
+
+        /// False once cancelled, so a process is never started after the stop.
+        fileprivate func begin(_ process: Process) -> Bool {
+            lock.withLock {
+                guard !cancelled else { return false }
+                self.process = process
+                return true
+            }
+        }
+
+        fileprivate func end(_ process: Process) {
+            lock.withLock { if self.process === process { self.process = nil } }
+        }
+    }
+
     /// The account's limits, or nil when `agy` is missing, too old, signed
-    /// out or does not answer. Blocks its caller: run it off the main thread.
-    static func read(now: Date = Date()) -> AgentLimits? {
+    /// out, does not answer or the request was cancelled. Blocks its caller:
+    /// run it off the main thread.
+    static func read(now: Date = Date(), request: Request = Request()) -> AgentLimits? {
         guard let agy = executable(),
-              let version = run(agy, ["--version"], timeout: 5).flatMap(parseVersion),
+              let version = run(agy, ["--version"], timeout: 5, request: request).flatMap(parseVersion),
               version.lexicographicallyPrecedes(minimumVersion) == false,
               let output = run(agy, ["-p", "/usage", "--output-format", "json", "--print-timeout", "20s"],
-                               timeout: timeout) else { return nil }
+                               timeout: timeout, request: request),
+              !request.isCancelled else { return nil }
         return parse(output, observed: now)
     }
 
@@ -83,7 +117,7 @@ enum AgentAntigravityLimits {
     }
 
     /// Standard output of one short run, or nil when it fails or overruns.
-    private static func run(_ executable: URL, _ arguments: [String], timeout: TimeInterval) -> String? {
+    private static func run(_ executable: URL, _ arguments: [String], timeout: TimeInterval, request: Request) -> String? {
         let process = Process()
         let output = Pipe()
         process.executableURL = executable
@@ -105,6 +139,11 @@ enum AgentAntigravityLimits {
             if chunk.isEmpty { handle.readabilityHandler = nil; return }
             lock.withLock { if data.count < 1 << 20 { data.append(chunk) } }
         }
+        guard request.begin(process) else {
+            output.fileHandleForReading.readabilityHandler = nil
+            return nil
+        }
+        defer { request.end(process) }
         do { try process.run() } catch {
             output.fileHandleForReading.readabilityHandler = nil
             return nil
@@ -115,6 +154,7 @@ enum AgentAntigravityLimits {
             return nil
         }
         output.fileHandleForReading.readabilityHandler = nil
+        guard !request.isCancelled else { return nil }
         let rest = (try? output.fileHandleForReading.readToEnd()) ?? nil
         return lock.withLock {
             if let rest { data.append(rest) }

@@ -86,7 +86,11 @@ enum AntigravityAgentTests {
         suite.expect(store.records.count == 1 && record?.model == "gemini-3.8-flash-n" && record?.project == "rocket"
                         && record?.tokens == AgentTokens(input: 1000, cacheRead: 9000, output: 250, reasoning: 50),
                      "a closed WAL conversation is read, counting its model, folder and tokens, thinking once, as output")
-        let expected = (1000 * 0.75 + 9000 * 0.075 + 250 * 3.75) / 1_000_000
+        // Typed step by step: Swift 6.0.3 cannot infer one long literal expression.
+        let flashInput: Double = 1000 * 0.75
+        let flashCached: Double = 9000 * 0.075
+        let flashOutput: Double = 250 * 3.75
+        let expected: Double = (flashInput + flashCached + flashOutput) / 1_000_000
         suite.expect(abs((record?.cost ?? 0) - expected) < 1e-12, "Gemini responses are priced from the Gemini list")
         suite.expect(cursor.offset == 2, "reading stops before the step still running")
         suite.expect(store.live.first?.provider == .antigravity && store.live.first?.project == "rocket",
@@ -205,7 +209,10 @@ enum AntigravityAgentTests {
                     if case .usage(_, let record, _) = entry { records.append(record) }
                 }
             }
-            let expected = (1000 * 2.0 + 9000 * 0.1 + 250 * 10.0) / 1_000_000
+            let argonInput: Double = 1000 * 4.0
+            let argonCached: Double = 9000 * 0.2
+            let argonOutput: Double = 250 * 20.0
+            let expected: Double = (argonInput + argonCached + argonOutput) / 1_000_000
             suite.expect(records.first?.model == model && abs((records.first?.cost ?? 0) - expected) < 1e-12,
                          "Argon model enum and field 19 resolve \(model) to its standard price")
         }

@@ -109,6 +109,8 @@ final class AgentUsageService: ObservableObject {
     /// When `agy` was last asked for its limits, and whether it is still answering.
     private var antigravityChecked = Date.distantPast
     private var antigravityChecking = false
+    /// The limits check in flight, stopped with the reading that started it.
+    private var antigravityRequest: AgentAntigravityLimits.Request?
     private var claudeAccountLimits: AgentLimits?
     private var shippedPrices: AgentPriceList?
     private var previousLimits: [AgentProvider: AgentLimits] = [:]
@@ -169,6 +171,7 @@ final class AgentUsageService: ObservableObject {
             poller?.cancel()
             poller = nil
             watcher?.stop()
+            cancelAntigravityLimits()
             saveProgress()
         }
     }
@@ -214,6 +217,7 @@ final class AgentUsageService: ObservableObject {
         queue.async { [self] in
             readerSession = -1
             readerCancellation = nil
+            cancelAntigravityLimits()
             poller?.cancel()
             poller = nil
             watcher?.stop()
@@ -261,12 +265,34 @@ final class AgentUsageService: ObservableObject {
         guard now.timeIntervalSince(antigravityChecked) >= wait else { return }
         antigravityChecking = true
         antigravityChecked = now
+        let request = AgentAntigravityLimits.Request()
+        antigravityRequest = request
+        let session = readerSession
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let reading = AgentAntigravityLimits.read()
+            let reading = AgentAntigravityLimits.read(request: request)
             guard let self else { return }
-            self.queue.async { self.antigravityChecking = false }
-            if let reading { DispatchQueue.main.async { self.noteLimits(reading) } }
+            self.queue.async {
+                // A check from a reading since stopped, or with Antigravity
+                // turned off, publishes nothing.
+                guard self.antigravityRequest === request else { return }
+                self.antigravityRequest = nil
+                self.antigravityChecking = false
+                guard let reading, !request.isCancelled, self.readerSession == session,
+                      self.enabled.contains(.antigravity) else { return }
+                self.store.updateLimits(reading)
+                self.checkLimits()
+                self.schedulePublish()
+            }
         }
+    }
+
+    /// Stops the limits check in flight; the next reading asks again at once.
+    /// Runs on `queue`.
+    private func cancelAntigravityLimits() {
+        antigravityRequest?.cancel()
+        antigravityRequest = nil
+        antigravityChecking = false
+        antigravityChecked = .distantPast
     }
 
     /// Reads local fallbacks immediately and asks Claude for fresh account
