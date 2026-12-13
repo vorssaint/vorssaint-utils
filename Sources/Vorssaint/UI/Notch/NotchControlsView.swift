@@ -424,7 +424,9 @@ struct NotchActionTile: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            // The highlight follows the title's actual height. Keep the circles
+            // level across the row and leave room for a reading above the title.
+            VStack(spacing: 4) {
                 Image(systemName: symbol).font(.system(size: 17, weight: .medium))
                     .foregroundStyle(active ? accent.glyph : .white.opacity(0.85))
                     .contentTransition(.symbolEffect(.replace))
@@ -435,12 +437,11 @@ struct NotchActionTile: View {
                     .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, 4)
+            .padding(.vertical, 1)
             .frame(maxWidth: .infinity)
-            .frame(height: NotchLayout.shortcutHeight)
             .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: active)
-            .contentShape(RoundedRectangle(cornerRadius: 14))
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 14))
+        .buttonStyle(NotchButtonStyle(cornerRadius: 14, hitHeight: NotchLayout.shortcutHeight))
         .accessibilityLabel(title)
         .accessibilityValue(reading ?? "")
         .accessibilityAddTraits(active ? .isSelected : [])
