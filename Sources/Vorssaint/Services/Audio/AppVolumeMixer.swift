@@ -15,6 +15,7 @@ struct MixerOutputDevice: Identifiable, Equatable {
     let name: String
     let isDefault: Bool
     let isHeadphones: Bool
+    let isAirPlay: Bool
     let canBeDefaultOutput: Bool
     let canBeDefaultSystemOutput: Bool
     let priorityTier: MixerRoutingSupport.PriorityTier
@@ -60,6 +61,10 @@ struct MixerApp: Identifiable, Equatable {
 struct MixerHiddenApp: Identifiable, Equatable {
     let id: String
     let name: String
+
+    func displayName(otherAudioName: String) -> String {
+        id == MixerRoutingSupport.otherAudioPersistenceID ? otherAudioName : name
+    }
 }
 
 /// Per-app volume control, something macOS does not offer natively.
@@ -67,8 +72,8 @@ struct MixerHiddenApp: Identifiable, Equatable {
 /// For every app the user turns down or routes to a specific output, a muted
 /// CoreAudio process tap removes the app's sound from the original output, and
 /// an aggregate device re-renders the tapped stream with the chosen gain. Apps
-/// already following the system default at 100% are left untouched unless the
-/// user explicitly chooses a per-app output.
+/// already following the system default at 100% need no new tap. An existing
+/// tap can stay active as the slider crosses 100% during playback.
 final class AppVolumeMixer: ObservableObject {
     static let shared = AppVolumeMixer()
 
@@ -77,16 +82,25 @@ final class AppVolumeMixer: ObservableObject {
         return false
     }
 
-    /// Volumes run 0...2: 1.0 is 100% (unity gain), up to 2.0 is a
-    /// 200% boost for sources that play too quietly.
+    /// Slider positions run from silence to 200%. The gain is unity at
+    /// 100% and reaches 4x before peak limiting at 200%.
     static let maxVolume: Double = 2.0
 
     @Published private(set) var apps: [MixerApp] = []
     @Published private(set) var outputDevices: [MixerOutputDevice] = []
-    @Published private(set) var currentOutputDeviceUID: String?
+    @Published private(set) var currentOutputDeviceUID: String? {
+        didSet {
+            if currentOutputDeviceUID != oldValue, outputControlDeviceID != nil {
+                removeOutputControlListeners()
+            }
+        }
+    }
     @Published private(set) var currentSystemSoundOutputDeviceUID: String?
     @Published private(set) var systemOutputVolume: Double?
     @Published private(set) var systemOutputMuted: Bool?
+    @Published private(set) var canToggleOutputMute = false
+    /// A USB output can have a working slider with only a virtual main volume.
+    private var volumeStepsNeedNativeKeys = false
     /// The output's volume and mute as CoreAudio reports them. The published
     /// pair above shows the monitor's speakers instead while one carries the
     /// sound; see `republishSystemOutput()`.
@@ -106,7 +120,7 @@ final class AppVolumeMixer: ObservableObject {
     /// own toggle hides it, so the panel can offer to bring any of them back.
     @Published private(set) var hiddenApps: [MixerHiddenApp] = []
 
-    private var engines: [String: any GainEngine] = [:]
+    @Published private var engines: [String: any GainEngine] = [:]
     /// Arbitrates the engine builds running off-main: it suppresses duplicate
     /// builds while a slider keeps dragging, and discards a build that lands
     /// after the mixer moved on (which would leave two live taps on one app).
@@ -156,11 +170,14 @@ final class AppVolumeMixer: ObservableObject {
     /// Running-state listeners per live process object, kept so every
     /// registration can be removed when the process disappears.
     private var runningListeners: [AudioObjectID: Set<AudioObjectPropertySelector>] = [:]
-    /// Volume and mute belong to the current output device, not the HAL's
-    /// system object, so these listeners move whenever that device changes.
-    private var outputControlListenerDevice: AudioObjectID?
+    /// The default in the last accepted snapshot, even when subscriptions failed.
+    private var outputControlDeviceID: AudioObjectID?
     private var outputControlListenerAddresses: [AudioObjectPropertyAddress] = []
+    private var outputControlListenerDevice: AudioObjectID? {
+        outputControlListenerAddresses.isEmpty ? nil : outputControlDeviceID
+    }
     private var outputControlRefreshGeneration = 0
+    private var nativeKeyReadGeneration: Int?
     private var stopped = false
     /// Waking can invalidate a live tap without an audio notification, so it
     /// requests a fresh snapshot and restarts the render observations.
@@ -221,9 +238,15 @@ final class AppVolumeMixer: ObservableObject {
     private var outputStepReadGeneration = 0
     private let outputControlLock = NSLock()
     private var outputControlLifetime = UUID()
+    var currentOutputControlLifetime: UUID {
+        outputControlLock.withLock { outputControlLifetime }
+    }
     private var outputKeyGeneration = 0
-    /// HAL-queue only. Once a lifetime needs native keys, its volume and
-    /// mute presses must keep the same ordering through the system.
+    var currentOutputKeyGeneration: Int {
+        outputControlLock.withLock { outputKeyGeneration }
+    }
+    /// Protected by outputControlLock. Volume and mute share native ordering
+    /// once a hardware write or conversion has fallen back for this lifetime.
     private var nativeOutputKeyLifetime: UUID?
     private let halQueue = DispatchQueue(label: "com.vorssaint.utils.mixer.hal", qos: .userInitiated)
 
@@ -406,9 +429,7 @@ final class AppVolumeMixer: ObservableObject {
     }
 
     private func subscribeToOutputControls(of device: AudioObjectID?) {
-        guard outputControlListenerDevice != device else { return }
-        removeOutputControlListeners()
-        guard let device else { return }
+        guard let device, outputControlListenerDevice == nil else { return }
 
         let selectors = Self.outputVolumeSelectors + [kAudioDevicePropertyMute]
         for selector in selectors {
@@ -422,9 +443,6 @@ final class AppVolumeMixer: ObservableObject {
                 outputControlListenerAddresses.append(address)
             }
         }
-        if !outputControlListenerAddresses.isEmpty {
-            outputControlListenerDevice = device
-        }
     }
 
     private func removeOutputControlListeners() {
@@ -435,7 +453,8 @@ final class AppVolumeMixer: ObservableObject {
                                                   listenerClient)
             }
         }
-        outputControlListenerDevice = nil
+        outputControlDeviceID = nil
+        volumeStepsNeedNativeKeys = false
         outputControlListenerAddresses.removeAll()
         outputControlRefreshGeneration &+= 1
         outputControlLock.withLock { outputControlLifetime = UUID() }
@@ -447,19 +466,26 @@ final class AppVolumeMixer: ObservableObject {
         settleQueuedOutputSteps(result: .superseded)
     }
 
-    private func scheduleOutputControlRefresh(for device: AudioObjectID) {
-        guard listenerInstalled, outputControlListenerDevice == device else { return }
+    private func scheduleOutputControlRefresh(for device: AudioObjectID, unobservedKey: Bool = false) {
+        guard listenerInstalled, outputControlDeviceID == device else { return }
         outputControlRefreshGeneration &+= 1
         let generation = outputControlRefreshGeneration
+        nativeKeyReadGeneration = unobservedKey ? generation : nil
+        let baseline = unobservedKey ? (coreAudioOutputVolume, coreAudioOutputMuted) : nil
         // A drag and the volume keys can emit several properties for each
-        // step. Read once after the burst so an older callback cannot pull the
-        // slider back while a newer value is already on screen.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+        // step. Coalesce their reads so an older callback cannot pull the slider back.
+        readOutputControls(for: device, generation: generation, after: 0.03, retryIfUnchanged: baseline)
+    }
+
+    private func readOutputControls(for device: AudioObjectID, generation: Int, after delay: TimeInterval,
+                                    retryIfUnchanged baseline: (volume: Double?, muted: Bool?)? = nil) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self,
                   self.listenerInstalled,
-                  self.outputControlListenerDevice == device,
+                  self.outputControlDeviceID == device,
                   self.outputControlRefreshGeneration == generation else { return }
             self.halQueue.async { [weak self] in
+                guard Self.defaultOutputDeviceID() == device else { return }
                 let volume = Self.hasSettableOutputVolume(for: device)
                     ? Self.outputVolume(for: device).map(Double.init)
                     : nil
@@ -467,9 +493,18 @@ final class AppVolumeMixer: ObservableObject {
                 DispatchQueue.main.async {
                     guard let self,
                           self.listenerInstalled,
-                          self.outputControlListenerDevice == device,
+                          self.outputControlDeviceID == device,
                           self.outputControlRefreshGeneration == generation else { return }
                     self.applyOutputControls(volume: volume, muted: muted)
+                    guard self.nativeKeyReadGeneration == generation,
+                          self.outputControlRefreshGeneration == generation else { return }
+                    // A USB driver can accept the native press after the first
+                    // read. Take one later sample while the same press is current.
+                    if let baseline, baseline.volume == volume, baseline.muted == muted {
+                        self.readOutputControls(for: device, generation: generation, after: 0.32)
+                    } else {
+                        self.nativeKeyReadGeneration = nil
+                    }
                 }
             }
         }
@@ -549,6 +584,37 @@ final class AppVolumeMixer: ObservableObject {
     /// volume keys then work on the monitor's level instead of CoreAudio's.
     var outputIsMonitorSpeakers: Bool { monitorOutput != nil }
 
+    /// Main thread. A physical key must not overtake an earlier HAL write or
+    /// the native events that its completion still has to post.
+    func prefersNativeOutputKey(_ key: PreciseVolumeMediaKey) -> Bool {
+        guard key != .play, !outputIsMonitorSpeakers, outputControlDeviceID != nil,
+              queuedOutputSteps.isEmpty, !outputStepReadInFlight,
+              outputWriteInFlight == nil, pendingOutputAdjustment == nil else { return false }
+        return (volumeStepsNeedNativeKeys && coreAudioOutputVolume != nil && key.rollerDirection != nil)
+            || outputControlLock.withLock { nativeOutputKeyLifetime == outputControlLifetime }
+    }
+
+    /// Native presses pass through the tap before macOS updates the output.
+    /// If this control has no listener, collect its actual level after the press.
+    func refreshNativeKeyLevelIfUnobserved(_ key: PreciseVolumeMediaKey) {
+        guard key != .play, let device = outputControlDeviceID else { return }
+        let observed = outputControlListenerAddresses.contains { address in
+            if key == .mute { return address.mSelector == kAudioDevicePropertyMute }
+            if volumeStepsNeedNativeKeys {
+                return address.mSelector == kAudioHardwareServiceDeviceProperty_VirtualMainVolume
+            }
+            return Self.outputVolumeSelectors.contains(address.mSelector)
+        }
+        if observed { cancelUnobservedNativeKeyRead() }
+        else { scheduleOutputControlRefresh(for: device, unobservedKey: true) }
+    }
+
+    private func cancelUnobservedNativeKeyRead() {
+        guard nativeKeyReadGeneration == outputControlRefreshGeneration else { return }
+        nativeKeyReadGeneration = nil
+        outputControlRefreshGeneration &+= 1
+    }
+
     /// Reads which monitor, if any, carries the sound. The brightness service
     /// calls this when its display list or the default output changes. Main
     /// thread only.
@@ -572,6 +638,8 @@ final class AppVolumeMixer: ObservableObject {
         }
         if systemOutputVolume != volume { systemOutputVolume = volume }
         if systemOutputMuted != muted { systemOutputMuted = muted }
+        let canToggle = monitorOutput?.canToggleMute ?? (muted != nil)
+        if canToggleOutputMute != canToggle { canToggleOutputMute = canToggle }
     }
 
     /// UI feedback is immediate; one HAL write runs at a time and a burst
@@ -635,7 +703,10 @@ final class AppVolumeMixer: ObservableObject {
 
     /// A key reads the output before stepping. Keys wait for the previous
     /// write and its readback, so a USB device's rounded level becomes the
-    /// starting point for the next press. `level` receives zero while muted.
+    /// starting point for the next press. Like macOS, a muted output steps
+    /// from its stored level and unmutes; `level` receives zero only when
+    /// that stored level is itself silent. A monitor's speakers keep their
+    /// own rule: a raise there starts from zero while muted.
     func requestOutputStep(level: @escaping (Double) -> Double, raises: Bool = false,
                            completion: @escaping (OutputKeyResult) -> Void = { _ in }) {
         if let monitor = monitorOutput {
@@ -654,7 +725,7 @@ final class AppVolumeMixer: ObservableObject {
     /// for that toggle and then reads the resulting audible level.
     func requestOutputMuteToggle(completion: @escaping (OutputKeyResult) -> Void = { _ in }) {
         if let monitor = monitorOutput {
-            guard monitor.muted != nil else { completion(.fallback); return }
+            guard monitor.canToggleMute else { completion(.fallback); return }
             BrightnessService.shared.requestSpeakers(.toggleMute, target: monitor.target, requiresKeys: true) {
                 completion($0 ? .applied : .unconfirmed)
             }
@@ -728,7 +799,7 @@ final class AppVolumeMixer: ObservableObject {
         guard !hasCurrentOutputAdjustment, !queuedOutputSteps.isEmpty else { return }
         let step = queuedOutputSteps.removeFirst()
         if let level = step.level, let volume = coreAudioOutputVolume {
-            let target = level(coreAudioOutputMuted == true ? 0 : volume)
+            let target = level(MixerRoutingSupport.outputKeyStart(volume: volume, muted: coreAudioOutputMuted))
             guard target.isFinite else {
                 step.completion(.fallback)
                 applyQueuedOutputSteps()
@@ -837,13 +908,16 @@ final class AppVolumeMixer: ObservableObject {
         // This method runs on the HAL queue. A listener may not have reached
         // main yet when the default changes during a read or a failed write.
         let result = Self.defaultOutputDeviceID() == adjustment.device ? result : .superseded
-        let current = adjustment.step == nil ? isCurrentOutputAdjustment(adjustment)
-            : isCurrentOutputKey(adjustment)
-        if current, result == .unconfirmed || (adjustment.step != nil && result == .fallback) {
+        if result == .unconfirmed || (adjustment.step != nil && result == .fallback) {
             // Unconfirmed writes must not leave future keys on an ineffective
             // path. Later presses go native; never replay a key whose write
             // was accepted and may still arrive late.
-            nativeOutputKeyLifetime = adjustment.lifetime
+            outputControlLock.withLock {
+                if outputControlLifetime == adjustment.lifetime,
+                   adjustment.step == nil || outputKeyGeneration == adjustment.keyGeneration {
+                    nativeOutputKeyLifetime = adjustment.lifetime
+                }
+            }
         }
         DispatchQueue.main.async {
             self.outputWriteInFlight = nil
@@ -884,7 +958,7 @@ final class AppVolumeMixer: ObservableObject {
             finishOutputAdjustment(adjustment, result: .superseded)
             return
         }
-        if nativeOutputKeyLifetime == adjustment.lifetime {
+        if outputControlLock.withLock({ nativeOutputKeyLifetime == adjustment.lifetime }) {
             finishOutputAdjustment(adjustment, result: .fallback)
             return
         }
@@ -894,11 +968,6 @@ final class AppVolumeMixer: ObservableObject {
         if let level = step.level {
             guard let volume, volume.isFinite else {
                 finishOutputAdjustment(adjustment, result: .fallback)
-                return
-            }
-            // Down while muted must not turn the stored level into sound.
-            if muted == true, level(0) == 0 {
-                finishOutputAdjustment(adjustment, result: .applied, volume: volume, muted: muted)
                 return
             }
             guard let target = Self.outputKeyVolumeTarget(for: device, from: volume, muted: muted, level: level) else {
@@ -996,7 +1065,7 @@ final class AppVolumeMixer: ObservableObject {
                                               muted: Bool?, level: (Double) -> Double)
         -> (volume: Double, muted: Bool?, usesScalar: Bool)? {
         guard volume.isFinite, (0...1).contains(volume) else { return nil }
-        let from = muted == true ? 0 : volume
+        let from = MixerRoutingSupport.outputKeyStart(volume: volume, muted: muted)
         let requested = level(from)
         guard requested.isFinite else { return nil }
         let first = min(1, max(0, requested))
@@ -1063,23 +1132,33 @@ final class AppVolumeMixer: ObservableObject {
         return (chosen, muted == nil ? nil : mutes, true)
     }
 
-    private static func requiresQuantizedOutputKeys(for device: AudioObjectID) -> Bool {
+    private static func requiresQuantizedOutputKeys(for device: AudioObjectID, ifTransportUnknown: Bool = true) -> Bool {
         var transport: UInt32 = 0
-        guard read(device, kAudioDevicePropertyTransportType, &transport) else { return true }
+        guard read(device, kAudioDevicePropertyTransportType, &transport) else { return ifTransportUnknown }
         return transport == kAudioDeviceTransportTypeUSB
+    }
+
+    private static func volumeStepsNeedNativeKeys(for device: AudioObjectID?) -> Bool {
+        guard let device else { return false }
+        return requiresQuantizedOutputKeys(for: device, ifTransportUnknown: false)
+            && !hasSettableMainOutputScalar(for: device)
+    }
+
+    private static func hasSettableMainOutputScalar(for device: AudioObjectID) -> Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyVolumeScalar,
+                                                 mScope: kAudioObjectPropertyScopeOutput,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var settable = DarwinBoolean(false)
+        return AudioObjectHasProperty(device, &address)
+            && AudioObjectIsPropertySettable(device, &address, &settable) == noErr && settable.boolValue
     }
 
     /// Virtual main volume can aggregate channels while preserving balance.
     /// Its curve must not be inferred from one channel's conversion. Only a
     /// matching, settable main scalar is eligible for the single-write path.
     private static func hasSettableScalarOutput(for device: AudioObjectID, matching volume: Double) -> Bool {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyVolumeScalar,
-                                                 mScope: kAudioObjectPropertyScopeOutput,
-                                                 mElement: kAudioObjectPropertyElementMain)
-        var settable = DarwinBoolean(false)
         var actual: Float32 = 0
-        return AudioObjectHasProperty(device, &address)
-            && AudioObjectIsPropertySettable(device, &address, &settable) == noErr && settable.boolValue
+        return hasSettableMainOutputScalar(for: device)
             && read(device, kAudioDevicePropertyVolumeScalar, &actual, scope: kAudioObjectPropertyScopeOutput)
             && actual.isFinite && abs(Double(actual) - volume) < 0.0001
     }
@@ -1106,24 +1185,32 @@ final class AppVolumeMixer: ObservableObject {
         return AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &value) == noErr
     }
 
-    /// A value the UI would round to 100% counts as unity. Without an output
-    /// route to enforce, that restores untouched passthrough; otherwise the
-    /// route keeps running at unity gain.
+    /// The app row reserves 100% for this gain range.
     private func isUnity(_ volume: Double) -> Bool { MixerRoutingSupport.isUnity(volume) }
 
-    func setVolume(_ volume: Double, for app: MixerApp) {
+    func canResetVolume(for app: MixerApp) -> Bool {
+        guard !app.isBypassed else { return false }
+        return !isUnity(app.volume) || (engines[app.id] != nil && !appNeedsEngine(app))
+    }
+
+    func resetVolume(for app: MixerApp) {
+        setVolume(1, for: app, keepingUnityTap: false)
+    }
+
+    func setVolume(_ volume: Double, for app: MixerApp, keepingUnityTap: Bool = true) {
         guard !app.isBypassed else { return }
         engineRecovery.clear(app.id)
         let clamped = Defaults.sanitizedAppVolume(volume)
         persistVolume(clamped, for: app)
         if clamped > 0.001 { lastAudibleVolume[app.id] = clamped }
+        var updated = app
         if let index = apps.firstIndex(where: { $0.id == app.id }) {
             apps[index].volume = clamped
-            let updated = apps[index]
-            applyRouting(for: updated)
+            updated = apps[index]
         } else {
-            applyRouting(for: app)
+            updated.volume = clamped
         }
+        applyRouting(for: updated, keepingUnityTap: keepingUnityTap)
         // Changing gain alone cannot revive a stalled aggregate. Check the
         // render path as well, including when the HAL snapshot did not change.
         reconcileEngines(with: apps)
@@ -1154,7 +1241,7 @@ final class AppVolumeMixer: ObservableObject {
             // The running tap is left alone here: applyRouting builds the one
             // for the new device first and only then stops this one, so the
             // sound never falls back to the old output in between.
-            applyRouting(for: apps[index])
+            applyRouting(for: apps[index], keepingUnityTap: false)
         }
         refreshApps()
     }
@@ -1313,7 +1400,7 @@ final class AppVolumeMixer: ObservableObject {
     /// aggregate, so an engine that goes away for even a moment hands the app
     /// straight back to the speakers at full volume. Replacements are built
     /// first and the old engine is stopped only once the new one is running.
-    private func applyRouting(for app: MixerApp) {
+    private func applyRouting(for app: MixerApp, keepingUnityTap: Bool = true) {
         guard !stopped else { return }
         guard !app.isBypassed else {
             discardEngine(for: app.id)
@@ -1321,6 +1408,10 @@ final class AppVolumeMixer: ObservableObject {
         }
         guard let targetOutputDeviceUID = app.effectiveOutputDeviceUID,
               appNeedsEngine(app) else {
+            if keepingUnityTap, let engine = engines[app.id], keepsTapAtUnity(app, engine: engine) {
+                engine.gain = 1
+                return
+            }
             // No volume or routing adjustment remains.
             discardEngine(for: app.id)
             clearPermissionIfNoActiveAdjustments()
@@ -1529,6 +1620,21 @@ final class AppVolumeMixer: ObservableObject {
             universalOutputRouteUID: app.universalOutputRouteUID)
     }
 
+    /// A playing app's tap survives its slider passing through 100%; see
+    /// `MixerRoutingSupport.keepsTapAtUnity`.
+    private func keepsTapAtUnity(_ app: MixerApp, engine: any GainEngine) -> Bool {
+        guard !app.isBypassed, !app.audioObjects.isEmpty,
+              let target = app.effectiveOutputDeviceUID else { return false }
+        return MixerRoutingSupport.keepsTapAtUnity(
+            volume: app.volume,
+            isPlaying: app.isPlaying,
+            hasCapturedSignal: engine.hasCapturedSignal,
+            engineMatchesRoute: engine.capturesOnlyTargetOutput
+                && engine.tappedObjects == app.audioObjects
+                && engine.outputDeviceUID == target
+                && !engine.requiresRebuild)
+    }
+
     private func appNeedsEngine(_ app: MixerApp) -> Bool {
         guard !app.isBypassed else { return false }
         // A universal route and its effective output come from one snapshot.
@@ -1579,6 +1685,9 @@ final class AppVolumeMixer: ObservableObject {
         /// Persistence ids the list must leave out: the apps the user hid,
         /// plus the Finder while its toggle is off (issue #300).
         let hiddenRowIDs: Set<String>
+        /// Localized label for the row of audio no regular app owns, read on
+        /// the main thread because the row is built on `halQueue`.
+        let otherAudioName: String
         let ownPid: pid_t
     }
 
@@ -1591,6 +1700,7 @@ final class AppVolumeMixer: ObservableObject {
         let defaultDeviceID: AudioObjectID?
         let systemOutputVolume: Double?
         let systemOutputMuted: Bool?
+        let volumeStepsNeedNativeKeys: Bool
         /// Nil where process taps do not exist (before macOS 14.4): the app
         /// list stays empty and no process object is looked at.
         let apps: [MixerApp]?
@@ -1638,6 +1748,7 @@ final class AppVolumeMixer: ObservableObject {
             hiddenRowIDs: MixerRoutingSupport.hiddenRowIDs(
                 hiddenApps: savedHiddenApps(),
                 showFinder: UserDefaults.standard.bool(forKey: DefaultsKey.mixerShowFinder)),
+            otherAudioName: L10n.shared.s.mixerOtherAudioName,
             ownPid: ProcessInfo.processInfo.processIdentifier)
 
         halQueue.async { [weak self] in
@@ -1704,8 +1815,8 @@ final class AppVolumeMixer: ObservableObject {
         if snapshot.outputDevices != outputDevices {
             outputDevices = snapshot.outputDevices
         }
-        subscribeToOutputControls(of: snapshot.defaultDeviceID)
-        applyOutputControls(volume: snapshot.systemOutputVolume, muted: snapshot.systemOutputMuted)
+        applyOutputControlSnapshot(device: snapshot.defaultDeviceID, nativeVolumeSteps: snapshot.volumeStepsNeedNativeKeys,
+                                   volume: snapshot.systemOutputVolume, muted: snapshot.systemOutputMuted)
 
         guard let readApps = snapshot.apps else {
             if !apps.isEmpty {
@@ -1730,6 +1841,20 @@ final class AppVolumeMixer: ObservableObject {
         }
         reconcileEngines(with: next)
         clearPermissionIfNoActiveAdjustments()
+    }
+
+    private func applyOutputControlSnapshot(device: AudioObjectID?, nativeVolumeSteps: Bool,
+                                            volume: Double?, muted: Bool?) {
+        if coreAudioOutputVolume != volume || coreAudioOutputMuted != muted {
+            cancelUnobservedNativeKeyRead()
+        }
+        if outputControlDeviceID != device {
+            removeOutputControlListeners()
+            outputControlDeviceID = device
+        }
+        subscribeToOutputControls(of: device)
+        volumeStepsNeedNativeKeys = nativeVolumeSteps
+        applyOutputControls(volume: volume, muted: muted)
     }
 
     /// Runs on `halQueue`. Every CoreAudio read of a refresh happens here and
@@ -1757,6 +1882,7 @@ final class AppVolumeMixer: ObservableObject {
                 : nil
         }
         let systemOutputMuted = defaultDevice.flatMap { outputMuted(for: $0.audioObjectID) }
+        let nativeVolumeSteps = request.includeApps && volumeStepsNeedNativeKeys(for: defaultDevice?.audioObjectID)
 
         guard request.includeApps, isSupported else {
             return RefreshSnapshot(defaultUID: defaultUID,
@@ -1765,12 +1891,12 @@ final class AppVolumeMixer: ObservableObject {
                                    defaultDeviceID: defaultDevice?.audioObjectID,
                                    systemOutputVolume: systemOutputVolume,
                                    systemOutputMuted: systemOutputMuted,
+                                   volumeStepsNeedNativeKeys: nativeVolumeSteps,
                                    apps: nil,
                                    processObjects: [],
                                    lowered: lowered)
         }
 
-        let ownPid = request.ownPid
         let saved = request.savedVolumes
         let savedOutputs = request.savedOutputs
         let showFinder = request.showFinder
@@ -1781,85 +1907,9 @@ final class AppVolumeMixer: ObservableObject {
                                                subDeviceUIDs: subDeviceUIDs(of:),
                                                deviceForUID: deviceID(forUID:))
         } ?? [] : Set<AudioObjectID>()
-        var groups: [pid_t: [AudioObjectID]] = [:]
-        var playing: Set<pid_t> = []
-        var bypassed: Set<pid_t> = []
-        var bundleHints: [pid_t: String] = [:]
         let processObjects = audioProcessObjects()
-        for object in processObjects {
-            var pid: pid_t = -1
-            guard Self.read(object, kAudioProcessPropertyPID, &pid), pid > 0, pid != ownPid else { continue }
-
-            // Show every regular app that holds an audio connection, not only
-            // the ones making sound this instant, so apps are adjustable before
-            // they play and stay put between sounds.
-            guard let app = ResponsibleProcess.regularAppOwner(of: pid) else { continue }
-            let owner = app.processIdentifier
-            let name = ResponsibleProcess.displayName(pid: owner, fallback: app.localizedName ?? "pid \(owner)")
-            // Bypassed apps still get a row — hiding them read
-            // as a bug (issue #177) — but they are never tapped: volume
-            // pinned at unity, no saved routing, so appNeedsEngine is always
-            // false for them.
-            if MixerRoutingSupport.bypassesProcessTap(bundleIdentifier: app.bundleIdentifier,
-                                                      name: name,
-                                                      allowCallAppVolume: request.callAppVolumeEnabled.contains(
-                                                        app.bundleIdentifier?.lowercased() ?? "")) {
-                bypassed.insert(owner)
-            }
-
-            var running: UInt32 = 0
-            _ = Self.read(object, kAudioProcessPropertyIsRunningOutput, &running)
-            if running != 0 { playing.insert(owner) }
-
-            groups[owner, default: []].append(object)
-            if bundleHints[owner] == nil {
-                // The audio object knows the bundle id of its own process,
-                // which is the app itself whenever it plays its own sound.
-                // For a helper that plays on an app's behalf the owner found
-                // above is the app, and its bundle id is the one that counts.
-                bundleHints[owner] = app.bundleIdentifier
-                    ?? (pid == owner ? Self.processBundleIdentifier(of: object) : nil)
-            }
-        }
-
-        var next: [MixerApp] = []
-        for (owner, objects) in groups {
-            let fallbackName = "pid \(owner)"
-            let name = ResponsibleProcess.displayName(pid: owner, fallback: fallbackName)
-            // The pid fallback is not a name to save under: pids recycle.
-            let identity = MixerRoutingSupport.rowIdentity(bundleIdentifier: bundleHints[owner],
-                                                           ownerPid: owner,
-                                                           displayName: name == fallbackName ? nil : name)
-            // Hidden means no row, and with no row the engine reconciliation
-            // below tears its tap down too: an app taken off the list always
-            // plays untouched, never silently attenuated (issue #300).
-            if MixerRoutingSupport.isHiddenFromMixer(persistenceID: identity.persistenceID,
-                                                     hiddenIDs: request.hiddenRowIDs) { continue }
-            let isBypassed = bypassed.contains(owner)
-            let route = isBypassed ? nil : storedRoute(for: identity,
-                                                       saved: savedOutputs,
-                                                       session: request.sessionRoutes)
-            next.append(MixerApp(id: identity.rowID,
-                                 persistenceID: identity.persistenceID,
-                                 ownerPid: owner,
-                                 name: name,
-                                 audioObjects: objects.sorted(),
-                                 isPlaying: playing.contains(owner),
-                                 isBypassed: isBypassed,
-                                 supportsVolumeOverride: MixerRoutingSupport.needsScreenSharingProtection(
-                                    bundleIdentifier: bundleHints[owner]),
-                                 selectedOutputDeviceUID: route,
-                                 effectiveOutputDeviceUID: isBypassed ? nil : MixerRoutingSupport.effectiveDeviceUID(
-                                    selectedUID: route,
-                                    availableUIDs: availableUIDs,
-                                    defaultUID: defaultUID),
-                                 outputDeviceUnavailable: isBypassed ? false : MixerRoutingSupport.selectedDeviceUnavailable(
-                                    selectedUID: route,
-                                    availableUIDs: availableUIDs),
-                                 volume: isBypassed ? 1 : (storedVolume(for: identity,
-                                                                       saved: saved,
-                                                                       session: request.sessionVolumes) ?? 1)))
-        }
+        var next = processRows(for: processObjects, request: request,
+                               availableUIDs: availableUIDs, defaultUID: defaultUID)
         if MixerRoutingSupport.needsPersistentFinderRow(
             showFinder: showFinder,
             hasFinderRow: next.contains { $0.id == MixerRoutingSupport.finderBundleIdentifier }
@@ -1900,9 +1950,146 @@ final class AppVolumeMixer: ObservableObject {
                                defaultDeviceID: defaultDevice?.audioObjectID,
                                systemOutputVolume: systemOutputVolume,
                                systemOutputMuted: systemOutputMuted,
+                               volumeStepsNeedNativeKeys: nativeVolumeSteps,
                                apps: next,
                                processObjects: processObjects,
                                lowered: lowered)
+    }
+
+    private static func processRows(for processObjects: [AudioObjectID], request: RefreshRequest,
+                                    availableUIDs: Set<String>, defaultUID: String?) -> [MixerApp] {
+        var groups: [pid_t: [AudioObjectID]] = [:]
+        var playing: Set<pid_t> = []
+        var bypassed: Set<pid_t> = []
+        var bundleHints: [pid_t: String] = [:]
+        var unownedAudioObjects: [AudioObjectID] = []
+        var unownedIsPlaying = false
+        for object in processObjects {
+            var pid: pid_t = -1
+            guard Self.read(object, kAudioProcessPropertyPID, &pid), pid > 0, pid != request.ownPid else { continue }
+
+            var running: UInt32 = 0
+            _ = Self.read(object, kAudioProcessPropertyIsRunningOutput, &running)
+
+            // Show every regular app that holds an audio connection, not only
+            // the ones making sound this instant, so apps are adjustable before
+            // they play and stay put between sounds.
+            // Keyed by the owner's real pid: the app's own processIdentifier
+            // is -1 for some apps and would merge them (issue #3929).
+            guard let owner = ResponsibleProcess.regularAppOwnerPid(of: pid),
+                  let app = NSRunningApplication(processIdentifier: owner) else {
+                // A helper detached from a call app or pro audio host keeps
+                // its app's protection. Opting a call app in covers that
+                // app's own row, never this shared one.
+                if MixerRoutingSupport.bypassesProcessTap(
+                    bundleIdentifier: Self.processBundleIdentifier(of: object),
+                    name: ResponsibleProcess.displayName(pid: pid, fallback: ""))
+                    || MixerRoutingSupport.bypassesProcessTap(
+                        bundleIdentifier: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier,
+                        name: "") { continue }
+                unownedAudioObjects.append(object)
+                if running != 0 { unownedIsPlaying = true }
+                continue
+            }
+            let name = ResponsibleProcess.displayName(pid: owner, fallback: app.localizedName ?? "pid \(owner)")
+            // Bypassed apps still get a row — hiding them read
+            // as a bug (issue #177) — but they are never tapped: volume
+            // pinned at unity, no saved routing, so appNeedsEngine is always
+            // false for them.
+            if MixerRoutingSupport.bypassesProcessTap(bundleIdentifier: app.bundleIdentifier,
+                                                      name: name,
+                                                      allowCallAppVolume: request.callAppVolumeEnabled.contains(
+                                                        app.bundleIdentifier?.lowercased() ?? "")) {
+                bypassed.insert(owner)
+            }
+
+            if running != 0 { playing.insert(owner) }
+
+            groups[owner, default: []].append(object)
+            if bundleHints[owner] == nil {
+                // The audio object knows the bundle id of its own process,
+                // which is the app itself whenever it plays its own sound.
+                // For a helper that plays on an app's behalf the owner found
+                // above is the app, and its bundle id is the one that counts.
+                bundleHints[owner] = app.bundleIdentifier
+                    ?? (pid == owner ? Self.processBundleIdentifier(of: object) : nil)
+            }
+        }
+
+        var next: [MixerApp] = []
+        for (owner, objects) in groups {
+            let fallbackName = "pid \(owner)"
+            let name = ResponsibleProcess.displayName(pid: owner, fallback: fallbackName)
+            // The pid fallback is not a name to save under: pids recycle.
+            let identity = MixerRoutingSupport.rowIdentity(bundleIdentifier: bundleHints[owner],
+                                                           ownerPid: owner,
+                                                           displayName: name == fallbackName ? nil : name)
+            // Hidden means no row, and with no row the engine reconciliation
+            // below tears its tap down too: an app taken off the list always
+            // plays untouched, never silently attenuated (issue #300).
+            if MixerRoutingSupport.isHiddenFromMixer(persistenceID: identity.persistenceID,
+                                                     hiddenIDs: request.hiddenRowIDs) { continue }
+            let isBypassed = bypassed.contains(owner)
+            let route = isBypassed ? nil : storedRoute(for: identity,
+                                                       saved: request.savedOutputs,
+                                                       session: request.sessionRoutes)
+            next.append(MixerApp(id: identity.rowID,
+                                 persistenceID: identity.persistenceID,
+                                 ownerPid: owner,
+                                 name: name,
+                                 audioObjects: objects.sorted(),
+                                 isPlaying: playing.contains(owner),
+                                 isBypassed: isBypassed,
+                                 supportsVolumeOverride: MixerRoutingSupport.needsScreenSharingProtection(
+                                    bundleIdentifier: bundleHints[owner]),
+                                 selectedOutputDeviceUID: route,
+                                 effectiveOutputDeviceUID: isBypassed ? nil : MixerRoutingSupport.effectiveDeviceUID(
+                                    selectedUID: route,
+                                    availableUIDs: availableUIDs,
+                                    defaultUID: defaultUID),
+                                 outputDeviceUnavailable: isBypassed ? false : MixerRoutingSupport.selectedDeviceUnavailable(
+                                    selectedUID: route,
+                                    availableUIDs: availableUIDs),
+                                 volume: isBypassed ? 1 : (storedVolume(for: identity,
+                                                                       saved: request.savedVolumes,
+                                                                       session: request.sessionVolumes) ?? 1)))
+        }
+        // System services hold silent connections all the time, so with nothing
+        // saved this row is listed only while one of them plays. A saved volume
+        // or route keeps it, and the tap behind it, through silence: a short
+        // sound can end before a tap built once it is heard starts. The silent
+        // clients are in the row for the same reason, so one that starts next
+        // to another is covered already.
+        let identity = MixerRoutingSupport.otherAudioRowIdentity
+        let route = storedRoute(for: identity, saved: request.savedOutputs, session: request.sessionRoutes)
+        let volume = storedVolume(for: identity, saved: request.savedVolumes, session: request.sessionVolumes)
+        let isAdjusted = MixerRoutingSupport.rowMayBeTapped(savedVolume: volume, savedRouteUID: route,
+                                                            defaultOutputDeviceUID: defaultUID)
+        // Universal routing is resolved after discovery, when the output devices
+        // are known. Give it the silent clients too so an established tap survives.
+        let checksUniversalRoute = request.universalOutputDeviceUID != nil && request.universalOutputDeviceUID == defaultUID
+        if !unownedAudioObjects.isEmpty, unownedIsPlaying || isAdjusted || checksUniversalRoute,
+           !MixerRoutingSupport.isHiddenFromMixer(persistenceID: identity.persistenceID,
+                                                  hiddenIDs: request.hiddenRowIDs) {
+            next.append(MixerApp(id: identity.rowID,
+                                 persistenceID: identity.persistenceID,
+                                 ownerPid: 0,
+                                 name: request.otherAudioName,
+                                 audioObjects: Array(Set(unownedAudioObjects)).sorted(),
+                                 isPlaying: unownedIsPlaying,
+                                 isBypassed: false,
+                                 supportsVolumeOverride: false,
+                                 selectedOutputDeviceUID: route,
+                                 effectiveOutputDeviceUID: MixerRoutingSupport.effectiveDeviceUID(
+                                    selectedUID: route,
+                                    availableUIDs: availableUIDs,
+                                    defaultUID: defaultUID),
+                                 outputDeviceUnavailable: MixerRoutingSupport.selectedDeviceUnavailable(
+                                    selectedUID: route,
+                                    availableUIDs: availableUIDs),
+                                 volume: volume ?? 1))
+        }
+        return next
     }
 
     /// Runs in the HAL snapshot after rows with the same identity have been
@@ -1912,7 +2099,7 @@ final class AppVolumeMixer: ObservableObject {
                                                       defaultUID: String?,
                                                       defaultDevices: Set<AudioObjectID>,
                                                       previouslyRoutedObjects: [String: [AudioObjectID]]) -> [MixerApp] {
-        apps.map { current in
+        apps.compactMap { current in
             var app = current
             app.universalOutputRouteUID = nil
             guard let requestedUID, requestedUID == defaultUID,
@@ -1930,6 +2117,11 @@ final class AppVolumeMixer: ObservableObject {
                 processDevices: devices,
                 defaultDevices: defaultDevices) {
                 app.universalOutputRouteUID = defaultUID
+            } else if app.id == MixerRoutingSupport.otherAudioPersistenceID, !app.isPlaying,
+                      MixerRoutingSupport.isUnity(app.volume) {
+                // No individual route passed the guard above. Once these clients
+                // follow the default again the idle shared row has no adjustment.
+                return nil
             }
             return app
         }
@@ -2173,13 +2365,15 @@ final class AppVolumeMixer: ObservableObject {
             // and objects, so that clock is checked on its own. Only that:
             // an engine on a default the list hides is otherwise left alone.
             let clockIsGone = engine.clockDeviceUID.map { !listedUIDs.contains($0) } == true
+            let keepsAtUnity = keepsTapAtUnity(app, engine: engine)
+            if keepsAtUnity, engine.gain != 1 { engine.gain = 1 }
             guard engine.tappedObjects != app.audioObjects
                 || engine.outputDeviceUID != app.effectiveOutputDeviceUID
-                || !appNeedsEngine(app)
+                || !(appNeedsEngine(app) || keepsAtUnity)
                 || clockIsGone else { continue }
 
             engineChangeAt[id] = now
-            guard appNeedsEngine(app) else {
+            guard appNeedsEngine(app) || (keepsAtUnity && !clockIsGone) else {
                 // No remaining volume or output adjustment needs a tap.
                 discardEngine(for: id)
                 continue
@@ -2241,20 +2435,7 @@ final class AppVolumeMixer: ObservableObject {
 
     private func savedVolumes() -> [String: Double] {
         let raw = UserDefaults.standard.dictionary(forKey: DefaultsKey.appVolumes) ?? [:]
-        var sanitized: [String: Double] = [:]
-        for (id, value) in raw {
-            let number: Double?
-            if let value = value as? Double {
-                number = value
-            } else if let value = value as? NSNumber {
-                number = value.doubleValue
-            } else {
-                number = nil
-            }
-            guard let number, number.isFinite else { continue }
-            sanitized[id] = Defaults.sanitizedAppVolume(number)
-        }
-        return sanitized
+        return Defaults.appVolumePositions(raw, from: .position)
     }
 
     private func savedOutputDeviceUIDs() -> [String: String] {
@@ -2540,10 +2721,7 @@ final class AppVolumeMixer: ObservableObject {
                 deviceID,
                 selector: kAudioDevicePropertyDeviceCanBeDefaultSystemDevice)
 
-            var uidRef: CFString = "" as CFString
-            guard read(deviceID, kAudioDevicePropertyDeviceUID, &uidRef) else { continue }
-            let uid = uidRef as String
-            guard !uid.isEmpty else { continue }
+            guard let uid = outputDeviceUID(for: deviceID), !uid.isEmpty else { continue }
 
             var nameRef: CFString = "" as CFString
             let name = read(deviceID, kAudioObjectPropertyName, &nameRef)
@@ -2567,6 +2745,7 @@ final class AppVolumeMixer: ObservableObject {
                                                 uid: uid,
                                                 dataSourceName: dataSourceName,
                                                 terminalTypes: terminalTypes),
+                                             isAirPlay: transportType == kAudioDeviceTransportTypeAirPlay,
                                              canBeDefaultOutput: canBeDefaultOutput,
                                              canBeDefaultSystemOutput: canBeDefaultSystemOutput,
                                              priorityTier: MixerRoutingSupport.PriorityTier(
@@ -2590,6 +2769,7 @@ final class AppVolumeMixer: ObservableObject {
                                              name: airPlayName,
                                              isDefault: false,
                                              isHeadphones: false,
+                                             isAirPlay: true,
                                              canBeDefaultOutput: false,
                                              canBeDefaultSystemOutput: false,
                                              priorityTier: .hardware,
@@ -2680,9 +2860,18 @@ final class AppVolumeMixer: ObservableObject {
         guard read(AudioObjectID(kAudioObjectSystemObject),
                    selector, &defaultDevice),
               defaultDevice != 0 else { return nil }
+        return outputDeviceUID(for: defaultDevice)
+    }
+
+    static func outputDeviceUID(for device: AudioObjectID) -> String? {
         var uidRef: CFString = "" as CFString
-        guard read(defaultDevice, kAudioDevicePropertyDeviceUID, &uidRef) else { return nil }
+        guard read(device, kAudioDevicePropertyDeviceUID, &uidRef) else { return nil }
         return uidRef as String
+    }
+
+    static func isOutputDeviceAlive(_ device: AudioObjectID) -> Bool {
+        var alive: UInt32 = 0
+        return read(device, kAudioDevicePropertyDeviceIsAlive, &alive) && alive == 1
     }
 
     private static func setDefaultDevice(_ deviceID: AudioObjectID,
@@ -2878,6 +3067,11 @@ private protocol GainEngine: AnyObject {
     /// The hardware output that clocks an engine streaming elsewhere (AirPlay),
     /// nil for an engine that plays on `outputDeviceUID` itself.
     var clockDeviceUID: String? { get }
+    /// True when keeping the tap would play on the app's own output.
+    var capturesOnlyTargetOutput: Bool { get }
+    /// A tap can deliver complete buffers of zeros from the moment it starts.
+    /// Only a tap that actually received sound may replace default playback at unity.
+    var hasCapturedSignal: Bool { get }
     /// How many IO callbacks the engine has completed. A count that stops
     /// moving while the tapped app is playing means the aggregate is no
     /// longer rendering, so the tap can only mute (issue #341).
@@ -2892,6 +3086,8 @@ private protocol GainEngine: AnyObject {
 
 private extension GainEngine {
     var requiresRebuild: Bool { false }
+    var capturesOnlyTargetOutput: Bool { false }
+    var hasCapturedSignal: Bool { false }
 }
 
 /// Keeps a tap's level correct for the outputs its processes play to.
@@ -2915,10 +3111,12 @@ final class LevelCompensationWatch {
     /// Set when the watch follows every process but these.
     private let excluded: Set<AudioObjectID>?
     private let store: (Float) -> Void
+    private let onSoleOutputChange: ((AudioObjectID?) -> Void)?
     /// Guards the listener bookkeeping, which a followed process list
     /// changes on `queue` while `stopListening` may run on a teardown queue.
     private let listenLock = NSLock()
     private var listenedObjects: [AudioObjectID] = []
+    private var runningListeners = Set<AudioObjectID>()
     private var listensToProcessList = false
     private var client: UnsafeMutableRawPointer?
     /// One read waits at most, however often a slider drag or a burst of
@@ -2927,6 +3125,8 @@ final class LevelCompensationWatch {
     private let pendingLock = NSLock()
     private var refreshPending = false
     private var immediatePending = false
+    private var stopped = false
+    private var isStopped: Bool { pendingLock.withLock { stopped } }
     /// Serial, so two reads in a row cannot land out of order, and one per
     /// engine, so a read waiting on an output that is being reconfigured
     /// never holds back another engine's correction. The two values below
@@ -2934,6 +3134,7 @@ final class LevelCompensationWatch {
     private let queue = DispatchQueue(label: "com.vorssaint.utils.mixer.level",
                                       qos: .userInitiated)
     private var lastDevices = Set<AudioObjectID>()
+    private var lastSoleOutput: AudioObjectID?
     private var lastReadAt: CFAbsoluteTime = 0
 
     /// How long an engine being built waits for its first read. Long enough
@@ -2943,9 +3144,11 @@ final class LevelCompensationWatch {
     private let firstRead = DispatchSemaphore(value: 0)
 
     private init(objects: [AudioObjectID], excluded: Set<AudioObjectID>? = nil,
+                 onSoleOutputChange: ((AudioObjectID?) -> Void)? = nil,
                  store: @escaping (Float) -> Void) {
         self.objects = objects
         self.excluded = excluded
+        self.onSoleOutputChange = onSoleOutputChange
         self.store = store
     }
 
@@ -2956,17 +3159,25 @@ final class LevelCompensationWatch {
     /// or for an app that plays nowhere yet, the app plays with no
     /// correction and gets it once its output answers or is announced.
     static func started(objects: [AudioObjectID],
+                        onSoleOutputChange: ((AudioObjectID?) -> Void)? = nil,
                         store: @escaping (Float) -> Void) -> LevelCompensationWatch {
-        let watch = LevelCompensationWatch(objects: objects, store: store)
-        let client = Unmanaged.passRetained(watch).toOpaque()
+        let watch = LevelCompensationWatch(objects: objects, onSoleOutputChange: onSoleOutputChange, store: store)
+        let client = AudioListenerClients.reserve(for: watch)
         for object in objects {
             var address = Self.address
-            if AudioObjectAddPropertyListener(object, &address, Self.listener, client) == noErr {
-                watch.listenedObjects.append(object)
+            guard AudioObjectAddPropertyListener(object, &address, Self.listener, client) == noErr else { continue }
+            watch.listenedObjects.append(object)
+            // One process can start while another already keeps the row
+            // playing, without a change to either process's device list.
+            if onSoleOutputChange != nil, objects.count > 1 {
+                var running = Self.runningAddress
+                if AudioObjectAddPropertyListener(object, &running, Self.listener, client) == noErr {
+                    _ = watch.listenLock.withLock { watch.runningListeners.insert(object) }
+                }
             }
         }
         if watch.listenedObjects.isEmpty {
-            Unmanaged<LevelCompensationWatch>.fromOpaque(client).release()
+            AudioListenerClients.forget(client)
         } else {
             watch.client = client
         }
@@ -2983,7 +3194,7 @@ final class LevelCompensationWatch {
     static func started(everyProcessExcept excluded: [AudioObjectID],
                         store: @escaping (Float) -> Void) -> LevelCompensationWatch {
         let watch = LevelCompensationWatch(objects: [], excluded: Set(excluded), store: store)
-        let client = Unmanaged.passRetained(watch).toOpaque()
+        let client = AudioListenerClients.reserve(for: watch)
         watch.client = client
         var address = Self.processListAddress
         watch.listensToProcessList = AudioObjectAddPropertyListener(
@@ -3003,6 +3214,7 @@ final class LevelCompensationWatch {
 
     func refresh(immediately: Bool) {
         let queued = pendingLock.withLock {
+            guard !stopped else { return false }
             immediatePending = immediatePending || immediately
             guard !refreshPending else { return false }
             refreshPending = true
@@ -3025,58 +3237,59 @@ final class LevelCompensationWatch {
         }
     }
 
-    /// Removes the listeners on the engines' teardown queue, since a wedged
-    /// HAL can park the removal. Weak, because the queue can keep a finished
-    /// block alive long after it ran, and the listener retain already holds
-    /// the watch until the removal.
+    /// Cancel pending reads now, without waiting for a HAL call. The teardown
+    /// operation owns the watch until it can detach the registrations.
     func stop() {
         // No tap, and so no watch, exists before macOS 14.4.
         guard #available(macOS 14.4, *) else { return }
-        TapGainEngine.teardownQueue.addOperation { [weak self] in self?.stopListening() }
+        let shouldStop = pendingLock.withLock {
+            guard !stopped else { return false }
+            stopped = true
+            return true
+        }
+        guard shouldStop else { return }
+        TapGainEngine.teardownQueue.addOperation { [self] in stopListening() }
     }
 
-    /// A removal the HAL refuses keeps this small object alive: a late
-    /// callback is safer than one into released memory. A process that
-    /// already quit is the exception, because the HAL no longer knows its
-    /// object and nothing can call back on it.
+    /// Retire the token before calling the HAL. Even a refused removal or
+    /// a callback already in flight cannot dereference a released watch.
     private func stopListening() {
-        let (client, listened, processList) = listenLock.withLock {
+        let (client, listened, running, processList) = listenLock.withLock {
             defer {
                 self.client = nil
                 listenedObjects.removeAll()
+                runningListeners.removeAll()
                 listensToProcessList = false
             }
-            return (self.client, listenedObjects, listensToProcessList)
+            return (self.client, listenedObjects, runningListeners, listensToProcessList)
         }
         guard let client else { return }
-        var removedAll = true
+        AudioListenerClients.forget(client)
         for object in listened {
             var address = Self.address
-            let status = AudioObjectRemovePropertyListener(object, &address, Self.listener, client)
-            if status != noErr && status != kAudioHardwareBadObjectError {
-                removedAll = false
-            }
+            _ = AudioObjectRemovePropertyListener(object, &address, Self.listener, client)
+        }
+        for object in running {
+            var address = Self.runningAddress
+            _ = AudioObjectRemovePropertyListener(object, &address, Self.listener, client)
         }
         if processList {
             var address = Self.processListAddress
-            if AudioObjectRemovePropertyListener(AudioObjectID(kAudioObjectSystemObject), &address,
-                                                 Self.listener, client) != noErr {
-                removedAll = false
-            }
+            _ = AudioObjectRemovePropertyListener(AudioObjectID(kAudioObjectSystemObject), &address,
+                                                  Self.listener, client)
         }
-        if removedAll { Unmanaged<LevelCompensationWatch>.fromOpaque(client).release() }
     }
 
     /// Picks up the processes that arrived and lets go of those that left,
     /// answering whether anything changed. Runs on `queue` only.
     private func followProcessList() -> Bool {
-        guard let excluded else { return false }
+        guard let excluded, !isStopped else { return false }
         let current = AppVolumeMixer.audioProcessObjects().filter { $0 != 0 && !excluded.contains($0) }
         guard Set(current) != Set(objects) else { return false }
         objects = current
         listenLock.withLock {
             // Stopped: nothing may be added that no one would remove.
-            guard let client else { return }
+            guard let client, !isStopped else { return }
             let changes = MixerRoutingSupport.listenerChanges(listened: Set(listenedObjects),
                                                               wanted: Set(current))
             listenedObjects.removeAll { object in
@@ -3084,8 +3297,7 @@ final class LevelCompensationWatch {
                 var address = Self.address
                 let status = AudioObjectRemovePropertyListener(object, &address, Self.listener, client)
                 // A process that quit took its listener with it. Any other
-                // failure stays tracked, so stop cannot release a client
-                // the HAL may still call.
+                // failure stays tracked for another removal attempt at stop.
                 return status == noErr || status == kAudioHardwareBadObjectError
             }
             for object in changes.add {
@@ -3100,19 +3312,46 @@ final class LevelCompensationWatch {
 
     /// Runs on `queue` only.
     private func read() {
+        guard !isStopped else { return }
         lastReadAt = CFAbsoluteTimeGetCurrent()
         var devices = Set<AudioObjectID>()
-        for object in objects { devices.formUnion(Self.processOutputDevices(of: object)) }
+        var allOutputsKnown = true
+        for object in objects {
+            let outputs = Self.processOutputDevices(of: object)
+            if outputs.isEmpty, onSoleOutputChange != nil {
+                // Missing route data is safe to ignore only for an observed,
+                // positively idle helper. An unreadable client may play elsewhere.
+                var running: UInt32 = 1
+                if !listenLock.withLock({ runningListeners.contains(object) })
+                    || !AppVolumeMixer.read(object, kAudioProcessPropertyIsRunningOutput, &running,
+                                             scope: kAudioObjectPropertyScopeGlobal)
+                    || running != 0 {
+                    allOutputsKnown = false
+                }
+            }
+            devices.formUnion(outputs)
+        }
+        guard !isStopped else { return }
+        if let onSoleOutputChange {
+            let soleOutput = allOutputsKnown && devices.count == 1 ? devices.first : nil
+            if lastSoleOutput != soleOutput {
+                lastSoleOutput = soleOutput
+                onSoleOutputChange(soleOutput)
+            }
+        }
         if let first = MixerRoutingSupport.tapLevelBeforeReading(
             devices: devices,
             lastDevices: lastDevices,
-            defaultOutputDevices: devices.isEmpty ? Self.defaultOutputDevices() : []) {
+            defaultOutputDevices: devices.isEmpty ? Self.defaultOutputDevices() : []),
+           !isStopped {
             store(Float(first))
         }
         guard !devices.isEmpty else { return }
         lastDevices = devices
-        store(Float(MixerRoutingSupport.tapLevelCompensation(
-            streamChannels: devices.map { Self.stereoStreamChannels(of: $0) })))
+        let compensation = MixerRoutingSupport.tapLevelCompensation(
+            streamChannels: devices.map { Self.stereoStreamChannels(of: $0) })
+        guard !isStopped else { return }
+        store(Float(compensation))
     }
 
     /// The outputs a process plays to right now, empty while it plays nothing.
@@ -3147,6 +3386,9 @@ final class LevelCompensationWatch {
     private static let address = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyDevices,
                                                             mScope: kAudioObjectPropertyScopeOutput,
                                                             mElement: kAudioObjectPropertyElementMain)
+    private static let runningAddress = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyIsRunningOutput,
+                                                                   mScope: kAudioObjectPropertyScopeGlobal,
+                                                                   mElement: kAudioObjectPropertyElementMain)
 
     private static let processListAddress = AudioObjectPropertyAddress(
         mSelector: kAudioHardwarePropertyProcessObjectList,
@@ -3154,8 +3396,7 @@ final class LevelCompensationWatch {
         mElement: kAudioObjectPropertyElementMain)
 
     private static let listener: AudioObjectPropertyListenerProc = { object, _, _, client in
-        guard let client else { return noErr }
-        let watch = Unmanaged<LevelCompensationWatch>.fromOpaque(client).takeUnretainedValue()
+        guard let watch = AudioListenerClients.owner(of: client) as? LevelCompensationWatch else { return noErr }
         if object == AudioObjectID(kAudioObjectSystemObject) {
             watch.queue.async {
                 if watch.followProcessList() { watch.refresh(immediately: true) }
@@ -3378,9 +3619,13 @@ private final class TapGainEngine: GainEngine {
     let tappedObjects: [AudioObjectID]
     let outputDeviceUID: String
     var clockDeviceUID: String? { nil }
+    private let matchesNativeOutput = AtomicFloatBox(0)
+    var capturesOnlyTargetOutput: Bool { matchesNativeOutput.value != 0 }
+    private let capturedSignal = AtomicFloatBox(0)
+    var hasCapturedSignal: Bool { capturedSignal.value != 0 }
     var gain: Float {
         get { gainBox.value }
-        set { gainBox.value = min(max(newValue, 0), Float(AppVolumeMixer.maxVolume)) }
+        set { gainBox.value = MixerRoutingSupport.engineGain(newValue) }
     }
 
     private final class AtomicCycleBox {
@@ -3405,9 +3650,10 @@ private final class TapGainEngine: GainEngine {
 
         func process(_ output: UnsafeMutableAudioBufferListPointer, release: Float) {
             var frames = Int.max
-            for buffer in output where buffer.mData != nil && buffer.mNumberChannels > 0 {
-                frames = min(frames, MixerRender.frames(bytes: buffer.mDataByteSize,
-                                                        channels: buffer.mNumberChannels))
+            for index in 0..<output.count
+            where output[index].mData != nil && output[index].mNumberChannels > 0 {
+                frames = min(frames, MixerRender.frames(bytes: output[index].mDataByteSize,
+                                                        channels: output[index].mNumberChannels))
             }
             guard frames > 0, frames < Int.max else { return }
             if !lookahead.process(output, frames: frames, release: release) {
@@ -3432,7 +3678,7 @@ private final class TapGainEngine: GainEngine {
 
     init?(objects: [AudioObjectID], gain: Float, outputDeviceUID: String) {
         tappedObjects = objects
-        gainBox.value = min(max(gain, 0), Float(AppVolumeMixer.maxVolume))
+        gainBox.value = MixerRoutingSupport.engineGain(gain)
         self.outputDeviceUID = outputDeviceUID
 
         guard let capture = Self.createTap(objects: objects, outputDeviceUID: outputDeviceUID) else { return nil }
@@ -3441,7 +3687,22 @@ private final class TapGainEngine: GainEngine {
         // aggregate is built. Every failure from here on calls stop().
         let compensation = compensationBox
         if capture.source == nil {
-            levelWatch = LevelCompensationWatch.started(objects: objects) { compensation.value = $0 }
+            // A stereo mixdown hears the app on every device. Retaining it at
+            // unity is safe only while every active process reports our target output.
+            let targetDevice = AppVolumeMixer.deviceID(forUID: outputDeviceUID)
+            let matches = matchesNativeOutput
+            levelWatch = LevelCompensationWatch.started(objects: objects, onSoleOutputChange: { device in
+                let wasMatching = matches.value != 0
+                let isMatching = device != nil && device == targetDevice
+                matches.value = isMatching ? 1 : 0
+                if wasMatching && !isMatching {
+                    DispatchQueue.main.async { AppVolumeMixer.shared.reconcileAudioConfigurationChanges() }
+                }
+            }) { compensation.value = $0 }
+        } else {
+            // The tap captures this device stream only. Its configuration
+            // already invalidates the engine when the app changes device.
+            matchesNativeOutput.value = 1
         }
 
         let aggregate: [String: Any] = [
@@ -3495,6 +3756,7 @@ private final class TapGainEngine: GainEngine {
         releaseBox.value = BoostLimiter.release(sampleRate: sampleRate)
         let release = releaseBox
         let cycles = cycleBox
+        let signal = capturedSignal
         let tapChannels = capture.format.channels
         guard AudioDeviceCreateIOProcIDWithBlock(&ioProc, aggregateID, nil, { now, input, _, output, _ in
             let inputBuffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
@@ -3531,6 +3793,11 @@ private final class TapGainEngine: GainEngine {
             guard frames > 0 else {
                 appliedGain.reset()
                 return
+            }
+            // Check the tap before gain, never the muted or delayed output.
+            // Digital silence still counts as progress for a required route.
+            if signal.value == 0, MixerRender.containsSignal(inputBuffers[tapIndex], frames: frames) {
+                signal.value = 1
             }
             cycles.increment()
         }) == noErr else {
@@ -3717,7 +3984,7 @@ private final class AirPlayGainEngine: GainEngine {
 
     var gain: Float {
         get { gainBox.value }
-        set { gainBox.value = min(max(newValue, 0), Float(AppVolumeMixer.maxVolume)) }
+        set { gainBox.value = MixerRoutingSupport.engineGain(newValue) }
     }
 
     private var tapID: AudioObjectID = 0
@@ -3734,7 +4001,7 @@ private final class AirPlayGainEngine: GainEngine {
         self.tappedObjects = objects
         self.outputDeviceUID = AirPlayRouteManager.airPlaySentinelUID
         self.clockDeviceUID = clockDeviceUID
-        self.gainBox = AtomicFloatBox(gain)
+        self.gainBox = AtomicFloatBox(MixerRoutingSupport.engineGain(gain))
         self.compensationBox = AtomicFloatBox(1)
 
         guard let uuid = createPrivateAudioTap(.stereoMixdown, processes: objects as [NSNumber], deviceUID: nil,
@@ -3784,21 +4051,27 @@ private final class AirPlayGainEngine: GainEngine {
 
             guard let tapIndex = MixerRender.tapBufferIndex(in: inputBuffers, tapChannels: tapChannels),
                   let data = inputBuffers[tapIndex].mData?.assumingMemoryBound(to: Float.self) else {
+                ring.resetGain()
                 return
             }
 
             let channels = Int(inputBuffers[tapIndex].mNumberChannels)
             let frames = MixerRender.frames(bytes: inputBuffers[tapIndex].mDataByteSize,
                                             channels: inputBuffers[tapIndex].mNumberChannels)
-            guard frames > 0 else { return }
+            guard frames > 0 else {
+                ring.resetGain()
+                return
+            }
             cycles.increment()
 
             let currentGain = box.value * ramp.next(toward: compensation.value, hostTime: now.pointee.mHostTime)
-            if currentGain > 0.0001 {
-                // The buffer's own layout: the lone buffer the tap index
-                // falls back to may not have the tap's two channels.
-                ring.write(frames: data, frameCount: frames, channels: channels, gain: currentGain)
+            guard currentGain > 0.0001 else {
+                ring.resetGain()
+                return
             }
+            // The buffer's own layout: the lone buffer the tap index
+            // falls back to may not have the tap's two channels.
+            ring.write(frames: data, frameCount: frames, channels: channels, gain: currentGain)
         }) == noErr else {
             // Fully initialized from here, so deinit calls stop() again; one
             // stop() tears down once and leaves nothing for the second.
