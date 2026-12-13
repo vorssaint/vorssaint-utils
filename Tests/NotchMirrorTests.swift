@@ -83,6 +83,13 @@ enum NotchMirrorContract {
         func hide(animated: Bool) { hides += 1; hideAnimations.append(animated); panel.isVisible = false }
         func close() { closes += 1; panel.isVisible = false }
         func setOutline(enabled: Bool, color: NSColor) { outline = (enabled, color) }
+        func setRestingGlass(_ enabled: Bool) {}
+        var hover: ((Bool) -> Void)?
+        var pointerOver = false
+        var pointerInside = false
+        func setHoverHandler(_ handler: @escaping (Bool) -> Void) { hover = handler }
+        func setPointerOver(_ over: Bool) { pointerOver = over }
+        func containsHover(_ point: CGPoint) -> Bool { panel.isVisible && pointerInside }
         func setActivationArea(_ rect: CGRect, title: String, willPress: @escaping () -> Void, activate: @escaping () -> Void) {
             activationRect = rect
             self.activate = activate
@@ -90,10 +97,6 @@ enum NotchMirrorContract {
         func whenSettled(_ action: @escaping () -> Void) {
             if settling { settled.append(action) } else { action() }
         }
-    }
-    struct NotchMirror {
-        let host: Host
-        let model: NotchMirrorModel
     }
     enum SpaceWindowBridge {
         static var fullscreen: Set<CGDirectDisplayID> = []
@@ -229,6 +232,15 @@ enum NotchMirrorContract {
                      "an activity regains its interactive panel level on the mirrored display")
         NSScreen.screensHaveSeparateSpaces = false
 
+        service.expanded = true
+        capsule?.host.hover?(true)
+        suite.expect(capsule?.host.pointerOver == true && service.windowHost?.pointerOver == false
+                     && service.opened == 0 && service.collapses == 0 && service.moves.isEmpty,
+                     "hovering a copy darkens only its glass while the island stays open on the other display")
+        capsule?.host.hover?(false)
+        suite.expect(capsule?.host.pointerOver == false, "leaving a copy restores its resting glass")
+        service.expanded = false
+
         service.outlineEnabled = true
         service.compactActivity = .timer
         service.syncMirrors()
@@ -283,13 +295,20 @@ enum NotchMirrorContract {
         suite.expect(notch?.model.geometry.compactSideRoom == builtInBase.compactSideRoom,
                      "an island that may cover menus gives its copy the room of an empty bar")
 
+        notch?.host.hover?(true)
         service.hidesUntilHover = true
         service.syncMirrors()
+        notch?.host.hover?(true)
+        suite.expect(notch?.host.pointerOver == false, "hiding a copy drops its hover and ignores a late entry")
+        notch?.host.pointerInside = true
         suite.expect(notch?.model.shown == false && notch?.host.hides == 1,
                      "an island hidden until the pointer reaches it hides its copies too")
         service.hidesUntilHover = false
         service.syncMirrors()
-        suite.expect(notch?.model.shown == true, "a copy returns with the island at rest")
+        suite.expect(notch?.model.shown == true && notch?.host.pointerOver == true,
+                     "a returning copy reflects a stationary pointer already over it")
+        notch?.host.pointerInside = false
+        notch?.host.hover?(false)
 
         service.hidesInFullscreen = true
         SpaceWindowBridge.fullscreen = [1]

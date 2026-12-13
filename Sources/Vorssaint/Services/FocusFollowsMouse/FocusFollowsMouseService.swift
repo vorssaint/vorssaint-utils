@@ -247,6 +247,12 @@ final class FocusFollowsMouseService {
         else { return nil }
 
         let focusedWindowID = WindowActivator.focusedWindowID(for: processID)
+        // Without a pid the resolver reads only what the app publishes and
+        // never looks past it for a window the app left out.
+        guard FocusFollowsMouseSupport.followsWindow(
+            targetWindowID: windowID, focusedWindowID: focusedWindowID,
+            appListsTarget: { AXWindowResolver.element(for: windowID, in: application) != nil })
+        else { return nil }
         return Target(processID: processID,
                       windowID: windowID,
                       focusedWindowID: focusedWindowID,

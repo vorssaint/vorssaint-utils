@@ -68,6 +68,20 @@ enum FocusFollowsMouseSupport {
             && !focusedWindowSharesRoot
     }
 
+    /// Whether the hovered window is one hover may focus at all. A window
+    /// that was just closed keeps fading out under the pointer: for about a
+    /// tenth of a second the window server still names it as the click
+    /// target and its app still returns it from a hit test (measured on
+    /// macOS 27.2). Its app drops it from the window list the moment the
+    /// close begins, and focusing it then puts the closed window back on
+    /// screen (issue #4939). The app's focused window needs no lookup,
+    /// because the app names that one itself.
+    static func followsWindow(targetWindowID: CGWindowID,
+                              focusedWindowID: CGWindowID?,
+                              appListsTarget: () -> Bool) -> Bool {
+        targetWindowID == focusedWindowID || appListsTarget()
+    }
+
     /// The window at the top of a chain of child windows, or the window
     /// itself when it is attached to nothing. A child window can hang from
     /// another child, as Chrome's suggestions hang from a toolbar overlay

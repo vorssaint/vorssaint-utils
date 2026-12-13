@@ -29,21 +29,29 @@ enum DragSelectionWheelTests {
         }
     }
 
-    /// Reproduces the drag-only request used by AppKit's synchronous selection loop
-    /// even on systems that now dispatch NSTextView drags through the application.
+    /// A tracking loop with an explicit event mask, independent of the OS version.
     private final class SynchronousTextView: NSTextView {
+        var trackingMask: NSEvent.EventTypeMask = []
         var releasedAfterDrag = false
+        var receivedWheels = 0
 
         override func mouseDown(with event: NSEvent) {
             var dragged = false
             let deadline = Date(timeIntervalSinceNow: 2)
-            while let next = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: deadline,
+            while let next = window?.nextEvent(matching: trackingMask, until: deadline,
                                                inMode: .eventTracking, dequeue: true) {
-                if next.type == .leftMouseUp {
+                switch next.type {
+                case .leftMouseUp:
                     releasedAfterDrag = dragged
                     return
+                case .leftMouseDragged:
+                    dragged = true
+                case .scrollWheel:
+                    receivedWheels += 1
+                    window?.sendEvent(next)
+                default:
+                    break
                 }
-                dragged = true
             }
         }
     }
@@ -77,13 +85,13 @@ enum DragSelectionWheelTests {
     /// selected once released.
     private struct Drag: CustomStringConvertible {
         var scrolled: CGFloat = 0
-        var selected = 0
-        var tracksInMouseDown = false
+        var selection = NSRange(location: 0, length: 0)
         var releasedAfterDrag = false
+        var receivedWheels = 0
         var resizeDrags = 0
         var wheelsDuringPress = 0
         var description: String {
-            "scrolled \(scrolled) before release, selected \(selected), resize drags \(resizeDrags), wheels \(wheelsDuringPress)"
+            "scrolled \(scrolled) before release, selection \(selection), resize drags \(resizeDrags), wheels \(wheelsDuringPress), wheels returned to the loop \(receivedWheels)"
         }
     }
 
@@ -97,26 +105,26 @@ enum DragSelectionWheelTests {
             let previousPolicy = NSApp.activationPolicy()
             NSApp.setActivationPolicy(.prohibited)
             defer { NSApp.setActivationPolicy(previousPolicy) }
+            let stock = drag(from: textPress, routesWheel: false, wheels: 0)
+            suite.expect(stock.selection.length > 0 && stock.scrolled == 0,
+                         "a native text drag without wheel input selects text without scrolling (\(stock))")
             let plain = drag(from: textPress, routesWheel: true, wheels: 0)
-            suite.expect(plain.selected > 0 && plain.scrolled == 0,
-                         "the fixture's drag selects text without scrolling (\(plain))")
+            suite.expect(plain.selection == stock.selection && plain.scrolled == 0,
+                         "routing preserves the native selection without wheel input (native \(stock), routed \(plain))")
             let routed = drag(from: textPress, routesWheel: true)
-            suite.expect(routed.scrolled > 0 && routed.selected > plain.selected,
+            suite.expect(routed.scrolled > 0 && routed.selection.length > plain.selection.length,
                          "the wheel scrolls the text while it is being selected, and the selection follows (\(routed))")
-            let stock = drag(from: textPress, routesWheel: false)
-            if stock.tracksInMouseDown {
-                suite.expect(stock.selected == plain.selected && stock.scrolled == 0,
-                             "AppKit's synchronous selection loop defers the wheel until release (\(stock))")
-            } else {
-                suite.expect(stock.selected == routed.selected && stock.scrolled == routed.scrolled,
-                             "AppKit's event-by-event selection already handles the wheel (\(stock))")
-            }
-            let synchronous = drag(from: textPress, routesWheel: true, synchronousText: true)
+            let dragEvents: NSEvent.EventTypeMask = [.leftMouseDragged, .leftMouseUp]
+            let synchronous = drag(from: textPress, routesWheel: true, trackingMask: dragEvents)
             suite.expect(synchronous.releasedAfterDrag && synchronous.wheelsDuringPress == 3 && synchronous.scrolled > 0,
                          "a synchronous text drag receives all three wheels before release (\(synchronous))")
-            let unrouted = drag(from: textPress, routesWheel: false, synchronousText: true)
+            let unrouted = drag(from: textPress, routesWheel: false, trackingMask: dragEvents)
             suite.expect(unrouted.releasedAfterDrag && unrouted.wheelsDuringPress == 0 && unrouted.scrolled == 0,
                          "the same synchronous drag defers all wheels without routing (\(unrouted))")
+            let wheelAware = drag(from: textPress, routesWheel: true, trackingMask: dragEvents.union(.scrollWheel))
+            suite.expect(wheelAware.releasedAfterDrag && wheelAware.receivedWheels == 3
+                            && wheelAware.wheelsDuringPress == 3 && wheelAware.scrolled > 0,
+                         "a loop that requests the wheel receives and dispatches each event once (\(wheelAware))")
             let resize = drag(from: resizePress, routesWheel: true)
             suite.expect(resize.resizeDrags > 0 && resize.wheelsDuringPress == 0 && resize.scrolled == 0,
                          "a resize drag keeps the wheel waiting for the release (\(resize))")
@@ -164,7 +172,7 @@ enum DragSelectionWheelTests {
 
     /// Text filling the panel, a slider along its top and a resize border
     /// along its bottom.
-    @MainActor private static func makeWindow(routesWheel: Bool, synchronousText: Bool = false) -> (Panel, NSScrollView, ResizeHandle) {
+    @MainActor private static func makeWindow(routesWheel: Bool, trackingMask: NSEvent.EventTypeMask? = nil) -> (Panel, NSScrollView, ResizeHandle) {
         let window = Panel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -174,8 +182,9 @@ enum DragSelectionWheelTests {
         window.setFrameOrigin(.zero)
         let scroll = NSTextView.scrollableTextView()
         scroll.frame = window.contentView?.bounds ?? .zero
-        if synchronousText {
+        if let trackingMask {
             let textView = SynchronousTextView(frame: scroll.bounds)
+            textView.trackingMask = trackingMask
             textView.isVerticallyResizable = true
             textView.textContainer?.widthTracksTextView = true
             scroll.documentView = textView
@@ -192,8 +201,8 @@ enum DragSelectionWheelTests {
     /// Presses at `press`, drags to the text, turns the wheel over it
     /// `wheels` times and releases.
     @MainActor private static func drag(from press: NSPoint, routesWheel: Bool, wheels: Int = 3,
-                                        synchronousText: Bool = false) -> Drag {
-        let (window, scroll, resize) = makeWindow(routesWheel: routesWheel, synchronousText: synchronousText)
+                                        trackingMask: NSEvent.EventTypeMask? = nil) -> Drag {
+        let (window, scroll, resize) = makeWindow(routesWheel: routesWheel, trackingMask: trackingMask)
         // Mouse events reach only an ordered-in window; a clear one is never seen.
         window.alphaValue = 0
         window.orderFrontRegardless()
@@ -232,8 +241,7 @@ enum DragSelectionWheelTests {
         window.sendEvent(down)
         // Synchronous controls return after mouse-up. Newer NSTextViews return on
         // mouse-down and handle the remaining gesture through normal event dispatch.
-        let tracksInMouseDown = feeder.events.isEmpty
-        if !tracksInMouseDown {
+        if !feeder.events.isEmpty {
             let deadline = Date(timeIntervalSinceNow: 2)
             while let event = NSApp.nextEvent(matching: [.leftMouseDragged, .scrollWheel, .leftMouseUp],
                                               until: deadline, inMode: .default, dequeue: true) {
@@ -245,9 +253,11 @@ enum DragSelectionWheelTests {
                 if event.type == .leftMouseUp && event.window === window { break }
             }
         }
-        result.tracksInMouseDown = tracksInMouseDown
-        result.releasedAfterDrag = (textView as? SynchronousTextView)?.releasedAfterDrag ?? false
-        result.selected = textView.selectedRange().length
+        if let trackingView = textView as? SynchronousTextView {
+            result.releasedAfterDrag = trackingView.releasedAfterDrag
+            result.receivedWheels = trackingView.receivedWheels
+        }
+        result.selection = textView.selectedRange()
         // Drop whatever the loop left in the queue for the next check.
         while NSApp.nextEvent(matching: .any, until: nil, inMode: .default, dequeue: true) != nil {}
         return result

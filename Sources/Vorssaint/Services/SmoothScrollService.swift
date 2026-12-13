@@ -107,7 +107,7 @@ final class SmoothScrollService: ObservableObject {
             return
         }
         MouseAppExceptions.shared.setSourceTracking(true, for: .smoothScroll)
-        guard let tap = CGEvent.tapCreate(
+        guard let tap = MainHandledTap.create(
             tap: ScrollWheelSupport.tapLocation,
             place: .headInsertEventTap,
             options: .defaultTap,
@@ -143,7 +143,7 @@ final class SmoothScrollService: ObservableObject {
         runLoopSource = source
         // Its isRunning is read from the tap callback, so it is built off the event path.
         _ = ScrollInverter.shared
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
         installScreenObserver()
         installSleepObserver()
@@ -161,15 +161,10 @@ final class SmoothScrollService: ObservableObject {
         if let tap {
             CGEvent.tapEnable(tap: tap, enable: false)
         }
-        if let runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-        }
         // Hand the tap back rather than only switching it off: a disabled tap
         // keeps its place in the chain, and a session that is switched away
         // has to stop being an event tap owner outright (issue #1075).
-        if let tap {
-            CFMachPortInvalidate(tap)
-        }
+        MainHandledTap.retire(tap, source: runLoopSource)
         tap = nil
         runLoopSource = nil
         stopGlide()
