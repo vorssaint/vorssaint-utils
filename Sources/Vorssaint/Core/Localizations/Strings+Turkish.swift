@@ -617,6 +617,7 @@ extension Strings {
         shelfTooltipLinkFew: "%d bağlantı",
         shelfTooltipLinkPlural: "%d bağlantı",
         shelfActionOpen: "Aç",
+        shelfActionCopyPath: "Yolu Kopyala",
         shelfActionOpenWith: "Birlikte aç",
         shelfActionShare: "Paylaş",
         shelfActionPin: "Sabitle",

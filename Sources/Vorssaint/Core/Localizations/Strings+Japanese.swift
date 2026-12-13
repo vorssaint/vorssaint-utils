@@ -617,6 +617,7 @@ extension Strings {
         shelfTooltipLinkFew: "%d 件のリンク",
         shelfTooltipLinkPlural: "%d 件のリンク",
         shelfActionOpen: "開く",
+        shelfActionCopyPath: "パスをコピー",
         shelfActionOpenWith: "このアプリケーションで開く",
         shelfActionShare: "共有",
         shelfActionPin: "固定",
