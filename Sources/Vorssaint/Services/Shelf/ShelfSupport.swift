@@ -196,7 +196,36 @@ enum ShelfTileLayout {
     }
 }
 
+/// What a finished tile click does, once a drag has been ruled out.
+enum ShelfTileClickAction: Equatable {
+    case openFile
+    case toggleBatchExpansion
+    case extendSelection
+    case toggleSelection
+    case ignore
+}
+
 enum ShelfInteractionSupport {
+    static let fileClickModifiers: NSEvent.ModifierFlags = [.shift, .control, .command, .option, .function]
+
+    /// Only a plain second click opens a file. Later clicks leave the
+    /// selection intact. Piles, notes and links keep their own gestures.
+    static func tileClickAction(clickCount: Int,
+                                isBatch: Bool,
+                                holdsFile: Bool,
+                                modifiers: NSEvent.ModifierFlags) -> ShelfTileClickAction {
+        if isBatch, clickCount >= 2 { return .toggleBatchExpansion }
+        if modifiers.contains(.shift) { return .extendSelection }
+        if holdsFile, modifiers.isDisjoint(with: fileClickModifiers) {
+            switch clickCount {
+            case 2: return .openFile
+            case 3...: return .ignore
+            default: break
+            }
+        }
+        return .toggleSelection
+    }
+
     /// App exclusions only suppress automatic Shelf appearances. A deliberate
     /// shortcut or "Open now" action remains an escape hatch everywhere.
     static func allowsAutomaticOpen(sourceBundleIdentifier: String?,
@@ -279,12 +308,19 @@ enum ShelfInteractionSupport {
     }
 }
 
+/// NSWorkspace's public Objective-C entry point takes an NSURL. Its Swift
+/// overlay takes URL, which can turn a file reference back into a path.
+@objc protocol ShelfWorkspaceOpening {
+    func openURL(_ reference: NSURL, configuration: NSWorkspace.OpenConfiguration,
+                 completionHandler: ((NSRunningApplication?, Error?) -> Void)?)
+}
+
 /// The one answer to "is this shelf file still there?", shared by the drag
 /// path and the Open/Reveal/Share actions. Everything here touches the file
 /// system, so callers run it on their own queue and never on the main thread.
 enum ShelfFileResolution {
     /// A file tile asking to be resolved.
-    struct Candidate {
+    struct Candidate: Hashable {
         let id: UUID
         let url: URL
         let bookmark: Data?
@@ -294,6 +330,77 @@ enum ShelfFileResolution {
             self.url = url
             self.bookmark = bookmark
         }
+
+        /// Run on the resolution queue. A path can be occupied again even
+        /// when the tile and its bookmark haven't changed.
+        func openingURL(in result: Result) -> NSURL? {
+            let keys: Set<URLResourceKey> = [.fileIdentifierKey, .volumeUUIDStringKey, .creationDateKey]
+            guard let file = result.file(for: id), let bookmark,
+                  let reference = ShelfFileResolution.fileReference(to: file.url),
+                  let current = try? reference.resourceValues(forKeys: Array(keys)) else { return nil }
+
+            func matches(_ data: Data) -> Bool {
+                guard let saved = URL.resourceValues(forKeys: keys.union([.pathKey]), fromBookmarkData: data),
+                      let created = saved.creationDate, current[.creationDateKey] as? Date == created,
+                      let volume = saved.volumeUUIDString, current[.volumeUUIDStringKey] as? String == volume else { return false }
+                if let identifier = saved.fileIdentifier {
+                    return identifier == (current[.fileIdentifierKey] as? NSNumber)?.uint64Value
+                }
+                // Older bookmarks lack an explicit file ID. Foundation can
+                // return the new occupant of the original path as stale.
+                var stale = false
+                guard let resolved = try? URL(resolvingBookmarkData: data, options: [.withoutUI, .withoutMounting],
+                                              relativeTo: nil, bookmarkDataIsStale: &stale),
+                      ShelfFileResolution.fileReference(to: resolved) == reference else { return false }
+                // Restore can already have followed a rename. A stale
+                // bookmark pointing to the same old path is ambiguous.
+                if stale {
+                    guard let originalPath = saved.path, originalPath != resolved.path else { return false }
+                }
+                return true
+            }
+
+            guard matches(bookmark) else { return nil }
+            // A temporary replacement may have occupied the new path when
+            // resolution made the bookmark that will be saved after opening.
+            if let refreshed = file.bookmark, refreshed != bookmark, !matches(refreshed) { return nil }
+            return reference
+        }
+    }
+
+    /// A remote URL can have the same path as a local document. Mounted
+    /// shares still use local file URLs.
+    static func isLocalFile(_ url: URL) -> Bool {
+        guard url.isFileURL, url.path.hasPrefix("/"),
+              url.query(percentEncoded: true) == nil, url.fragment(percentEncoded: true) == nil else { return false }
+        // An invalid host, user or port can look absent after decoding.
+        // Only an empty authority or localhost may precede the local path.
+        let resource = url.absoluteString.dropFirst("file:".count)
+        if resource.hasPrefix("//") {
+            let authority = resource.dropFirst(2).prefix { $0 != "/" }
+            guard authority.isEmpty || authority == "localhost" else { return false }
+        }
+        // URL.path preserves encoded NUL and slash as literal filename text.
+        let encoded = url.path(percentEncoded: true)
+        guard let decoded = encoded.removingPercentEncoding else { return false }
+        return !decoded.utf8.contains(0) && !encoded.contains("%2F") && !encoded.contains("%2f")
+    }
+
+    /// Keep the native reference intact from the identity check to NSWorkspace.
+    private static func fileReference(to url: URL) -> NSURL? {
+        guard isLocalFile(url) else { return nil }
+        // The URL held by the tile can cache an earlier occupant's file ID.
+        let fresh = URL(filePath: url.path, directoryHint: .inferFromPath)
+        guard let reference = CFURLCreateFileReferenceURL(nil, fresh as CFURL, nil)?.takeRetainedValue(),
+              CFURLIsFileReferenceURL(reference) else { return nil }
+        return reference as NSURL
+    }
+
+    /// Include the file ID in the existing bookmark read at intake. A
+    /// provider without these keys can still supply a normal drag bookmark.
+    static func bookmark(for url: URL) -> Data? {
+        let keys: Set<URLResourceKey> = [.fileIdentifierKey, .volumeUUIDStringKey, .creationDateKey]
+        return (try? url.bookmarkData(includingResourceValuesForKeys: keys)) ?? (try? url.bookmarkData())
     }
 
     /// A candidate that is still alive, possibly under a new path when its
@@ -407,7 +514,7 @@ enum ShelfFileResolution {
             case .present:
                 let healed = URL(fileURLWithPath: path)
                 result.living.append(File(id: candidate.id, url: healed, healed: true,
-                                          bookmark: (try? healed.bookmarkData()) ?? bookmark))
+                                          bookmark: Self.bookmark(for: healed) ?? bookmark))
                 notePackageContent(healed)
             case .unknown:
                 // The bookmark names a file the process cannot read right
@@ -478,6 +585,7 @@ struct ShelfContextMenuRequests<Key: Equatable, Event> {
 /// thing: right-clicking a tile and pressing the panel's share button while
 /// the same files resolve are two actions, and both must still appear.
 enum ShelfActionPresentation: Hashable {
+    case openFile(ShelfFileResolution.Candidate)
     case contextMenu
     case shareSheet
     case mediaTools
@@ -556,6 +664,11 @@ struct ShelfActionOrigin {
     var isCurrent: Bool {
         guard let view, let window, ShelfTilePresentation.isStillOnScreen(view: view, in: window) else { return false }
         return generation == (window as? ShelfPresentationWindow)?.shelfPresentationID
+    }
+
+    /// Selection may rebuild the tile between clicks in the same window.
+    func sharesPresentation(with other: Self) -> Bool {
+        window != nil && window === other.window && generation == other.generation
     }
 }
 
@@ -1285,7 +1398,8 @@ enum ShelfPersistenceSupport {
         guard let url = try? URL(resolvingBookmarkData: bookmark,
                                  options: [.withoutUI, .withoutMounting],
                                  relativeTo: nil,
-                                 bookmarkDataIsStale: &stale) else { return nil }
+                                 bookmarkDataIsStale: &stale),
+              ShelfFileResolution.isLocalFile(url) else { return nil }
         return url.path
     }
 

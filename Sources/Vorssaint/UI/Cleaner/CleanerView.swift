@@ -4,6 +4,29 @@
 import SwiftUI
 import UserNotifications
 
+/// A retained popover or Settings window can close without removing its
+/// SwiftUI content. Covering it with a dialog is still the same session.
+struct CleanupPresentation: ViewModifier {
+    let presentations: CleanupPresentations
+    let dismissSuccess: () -> Void
+    @Environment(\.notchSettingsPreview) private var preview
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                if !preview {
+                    WindowVisibilityReader(includeOccluded: true) { visible in
+                        presentations.update(id, visible: visible, dismissSuccess: dismissSuccess)
+                    }
+                }
+            }
+            .onDisappear {
+                presentations.update(id, visible: false, dismissSuccess: dismissSuccess)
+            }
+    }
+}
+
 /// One Settings home for the installable Cleaner module. The system cleaner
 /// and WhatsApp downloads keep separate controls and schedules, while sharing
 /// the module's availability and permission portal entry.
@@ -106,10 +129,13 @@ struct CleanerView: View {
     @State private var extraRowPages: [DisplayGroup: Int] = [:]
     /// Tightens paddings for the panel and launcher.
     var compact = false
+    var scanHost: UUID?
 
     var body: some View {
         content
             .frame(maxWidth: .infinity)
+            .modifier(CleanupPresentation(presentations: cleaner.presentations,
+                                          dismissSuccess: cleaner.endHostedSession))
             .onChange(of: cleaner.phase) { _, _ in
                 expandedGroups = []
                 extraRowPages = [:]
@@ -266,7 +292,7 @@ struct CleanerView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 380)
-            Button(l10n.s.cleanerScan) { cleaner.scan(attended: true) }
+            Button(l10n.s.cleanerScan) { cleaner.scan(attended: true, host: scanHost) }
                 .controlSize(.large)
                 .buttonStyle(.borderedProminent)
             scheduleCard
@@ -1052,6 +1078,7 @@ struct CleanerView: View {
 /// shared header and close affordance of the other hosted utilities.
 struct PanelCleanerView: View {
     @ObservedObject private var l10n = L10n.shared
+    @State private var scanHost = UUID()
     var onClose: () -> Void
 
     var body: some View {
@@ -1063,10 +1090,7 @@ struct PanelCleanerView: View {
                     .font(.system(size: 13, weight: .semibold))
                 Spacer()
                 Button {
-                    // Closing means cancel: a scan left running would come
-                    // back on the next open. Cleaning in progress is left alone.
-                    let cleaner = JunkCleaner.shared
-                    if cleaner.phase == .scanning { cleaner.reset() }
+                    JunkCleaner.shared.cancelHostedScan(from: scanHost)
                     onClose()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -1076,7 +1100,7 @@ struct PanelCleanerView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(l10n.s.menuClose)
             }
-            CleanerView(compact: true)
+            CleanerView(compact: true, scanHost: scanHost)
         }
         .padding(2)
         .onAppear { PanelInteractionState.shared.viewKeepsPopoverOpen = true }
