@@ -333,7 +333,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let finderPending = FinderNewFileService.beginTermination()
         _ = ScreenCaptureService.shared.cancelCountdownIfActive()
         let audioPending = ScreenRecorderService.shared.beginTermination()
-        if !finderPending && !audioPending && !CommandBarService.shared.hasBorrowedInputSource {
+        if !finderPending && !audioPending && InputSourceBorrow.restoreTo == nil {
             guard FeatureRuntime.shared.prepareRelaunchIfRequested() else {
                 FinderNewFileService.cancelTermination()
                 ScreenRecorderService.shared.cancelTermination()
@@ -346,7 +346,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // on the main run loop in its ordinary and modal modes.
         ScreenRecorderService.shared.finishAudioBeforeTermination { [weak self] in
             FinderNewFileService.finishPendingIOBeforeTermination { [weak self] in
-                CommandBarService.shared.restoreBorrowedInputSource()
+                InputSourceBorrow.restore()
                 let accepted = FeatureRuntime.shared.prepareRelaunchIfRequested()
                 if !accepted {
                     FinderNewFileService.cancelTermination()
@@ -361,7 +361,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func applicationWillTerminate(_ notification: Notification) {
         isTerminating = true
-        CommandBarService.shared.restoreBorrowedInputSource()
+        InputSourceBorrow.restore()
         if AppFeature.notch.isAvailable { NotchService.shared.stop(restoreCapture: false) }
         // Quitting properly means the start worked, whenever it happened.
         endStartupWatch()

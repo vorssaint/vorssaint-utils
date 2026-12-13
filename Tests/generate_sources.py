@@ -910,25 +910,20 @@ def main():
           + "enum ClipboardImageStore { static func store(_ data: Data) -> String? { \"stored.png\" } }\n"
           + "func setEntries(_ values: [ClipboardHistoryEntry]) { entries = values }\n"
           + "}\n}\n")
+    bar = "Sources/Vorssaint/Services/CommandBar/CommandBarService.swift"
     write("CommandBarInputSource.swift", "import Foundation\n"
-          + "extension CommandBarInputSourceContract {\nfinal class Service: Fixture {\n"
-          + "".join(declaration("Sources/Vorssaint/Services/CommandBar/CommandBarService.swift", prefix)
-                    .replace("private func", "func", 1) for prefix in [
+          + "extension CommandBarInputSourceContract {\n"
+          + declaration(bar, "enum InputSourceBorrow {")
+          + "final class Service: Fixture {\n"
+          + "".join(declaration(bar, prefix).replace("private func", "func", 1) for prefix in [
                         "    private func adoptASCIIInputSource(",
-                        "    private func restoreSuspendedInputSource(",
-                        "    func restoreBorrowedInputSource(",
-                        "    var hasBorrowedInputSource:"])
+                        "    private func restoreSuspendedInputSource("])
           + "}\n}\n")
-    write("NotchInputSource.swift", "import Foundation\n"
-          + "extension CommandBarInputSourceContract {\nfinal class Island {\n"
-          + "static var shared = Island()\ntypealias InputSourceSelection = Sources\n"
-          + "var inputSourceID: String?\nvar ownInputSourceID: String?\n"
-          + "var presented: [NotchNotice] = []\n"
-          + "func show(_ notice: NotchNotice) { presented.append(notice) }\n"
+    write("NotchInputSource.swift", "import Foundation\nextension CommandBarInputSourceContract.Island {\n"
           + "".join(declaration("Sources/Vorssaint/Services/Notch/NotchService.swift", prefix)
                     .replace("    private ", "    ", 1) for prefix in [
                         "    func noteOwnInputSourceSwitch(", "    private func inputSourceChanged("])
-          + "}\n}\n")
+          + "}\n")
     write("CommandBarKillProcessOrder.swift", "import Foundation\n"
           + "extension CommandBarKillProcessOrderContract {\nfinal class Service: Fixture {\n"
           + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarService.swift",
@@ -1013,7 +1008,6 @@ def main():
                         "    private func toggleCPUApps(").replace("private func", "func", 1)
           + "}\n}\n")
     uninstall = "Sources/Vorssaint/Services/Uninstall/AppUninstaller.swift"
-    bar = "Sources/Vorssaint/Services/CommandBar/CommandBarService.swift"
     for host, path in [("Settings", "Sources/Vorssaint/UI/Settings/URLCleanerSettings.swift"),
                        ("Panel", "Sources/Vorssaint/UI/MenuPanel/PanelURLCleanerView.swift")]:
         write(f"URLCleanerManual{host}.swift", "import Foundation\n"
@@ -1163,7 +1157,8 @@ def main():
           + "}\nextension CommandBarEmojiContract.Service {\n"
           + "".join(declaration(bar, prefix).replace("private func", "func", 1)
                     for prefix in ["    struct RowAction:", "    private func skinToneActions(",
-                                   "    private func recordUsage(", "    private func finish("])
+                                   "    private func recordUsage(", "    private func claimKeyboard(",
+                                   "    private func finish("])
           + "}\n")
     write("MixedStateCheckbox.swift", "import AppKit\nimport SwiftUI\n"
           + declaration("Sources/Vorssaint/UI/SharedUI.swift", "struct MixedStateCheckbox:"))
