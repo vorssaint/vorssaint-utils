@@ -230,6 +230,13 @@ enum MixerRenderContinuityTests {
         let frames = 512
         let quiet = Array(repeating: Float.zero, count: frames * 2)
         let tone = Array(repeating: Float(0.25), count: frames * 2)
+        let bounded = Renderer()
+        _ = bounded.render(quiet + [0, -0.01], frames: frames, layout: [2])
+        _ = bounded.render(quiet + [-0.01], frames: frames + 1, layout: [2])
+        suite.expect(bounded.signal.value == 0,
+                     "unwritten frames and an incomplete stereo pair cannot prove capture")
+        _ = bounded.render(quiet + [0, -0.00001], frames: frames + 1, layout: [2])
+        suite.expect(bounded.signal.value == 1, "a quiet last sample on the right channel proves capture")
         for volume in [0.7, 1.25, 0] {
             let renderer = Renderer()
             renderer.box.value = MixerRoutingSupport.gain(forVolume: volume)

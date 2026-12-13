@@ -38,6 +38,8 @@ enum MixerLevelCompensationContract {
         static var processOutputs: [AudioObjectID: [AudioObjectID]] = [:]
         static var runningOutputs: [AudioObjectID: UInt32] = [:]
         static var refusedRunningListener: AudioObjectID?
+        static var refusedRunningRemoval: AudioObjectID?
+        static var onRunningRead: (() -> Void)?
         static var registrations: [Registration] = []
         static var removalStatus: OSStatus = noErr
         static var removalAttempts: [AudioObjectID] = []
@@ -59,6 +61,9 @@ enum MixerLevelCompensationContract {
                                            _ callback: AudioObjectPropertyListenerProc,
                                            _ client: UnsafeMutableRawPointer?) -> OSStatus {
             removalAttempts.append(object)
+            if object == refusedRunningRemoval, address.pointee.mSelector == kAudioProcessPropertyIsRunningOutput {
+                return kAudioHardwareUnspecifiedError
+            }
             let status = object == AudioObjectID(kAudioObjectSystemObject) ? noErr : removalStatus
             if status == noErr || status == kAudioHardwareBadObjectError {
                 registrations.removeAll {
@@ -93,6 +98,7 @@ enum MixerLevelCompensationContract {
             guard selector == kAudioProcessPropertyIsRunningOutput,
                   scope == kAudioObjectPropertyScopeGlobal,
                   let running = HAL.runningOutputs[object] as? T else { return false }
+            HAL.onRunningRead?()
             value = running
             return true
         }
@@ -101,6 +107,7 @@ enum MixerLevelCompensationContract {
     static func run(_ suite: TestSuite) {
         guard #available(macOS 14.4, *) else { return }
         outputChangeContract(suite)
+        runningListenerStopContract(suite)
         removalContract(suite, initial: noErr, final: noErr, name: "successful removal")
         removalContract(suite, initial: kAudioHardwareBadObjectError, final: kAudioHardwareBadObjectError,
                         name: "vanished process")
@@ -210,6 +217,56 @@ enum MixerLevelCompensationContract {
         watch.queue.run()
     }
 
+    private static func runningListenerStopContract(_ suite: TestSuite) {
+        let player: AudioObjectID = 41, helper: AudioObjectID = 42
+        HAL.processOutputs = [player: [81]]
+        HAL.runningOutputs = [helper: 0]
+        defer {
+            HAL.processOutputs = [:]
+            HAL.runningOutputs = [:]
+            HAL.onRunningRead = nil
+            HAL.refusedRunningRemoval = nil
+            HAL.registrations = []
+        }
+        for stopDuringRead in [false, true] {
+            var changes: [AudioObjectID?] = []
+            var stores = 0
+            var watch: LevelCompensationWatch? = LevelCompensationWatch.started(
+                objects: [player, helper], onSoleOutputChange: { changes.append($0) }) { _ in stores += 1 }
+            watch?.queue.run()
+            suite.expect(changes == [81], "the helper starts idle on a known route")
+            let client = HAL.registrations.first { $0.address.mSelector == kAudioProcessPropertyIsRunningOutput }?.client
+            let registered = client != nil && AudioListenerClients.owner(of: client) === watch
+            suite.expect(registered, "running notifications use the watch's listener token")
+            let previousStores = stores
+            HAL.runningOutputs[helper] = 1
+            HAL.refusedRunningRemoval = helper
+            HAL.announce(helper, selector: kAudioProcessPropertyIsRunningOutput)
+            if stopDuringRead {
+                HAL.onRunningRead = { watch?.stop() }
+            } else {
+                watch?.stop()
+            }
+            watch?.queue.run()
+            HAL.onRunningRead = nil
+            TapGainEngine.teardownQueue.run()
+            suite.expect(HAL.registrations.count == 1 && HAL.registrations.first?.object == helper,
+                         "only the refused running listener remains registered")
+            HAL.announce(helper, selector: kAudioProcessPropertyIsRunningOutput)
+            watch?.queue.run()
+            suite.expect(changes == [81] && stores == previousStores,
+                         "a stopped watch drops pending and late running updates, including during a read (\(stopDuringRead))")
+            weak var stopped: LevelCompensationWatch?
+            stopped = watch
+            watch = nil
+            suite.expect(stopped == nil && AudioListenerClients.owner(of: client) == nil,
+                         "a refused running listener cannot keep a stopped route alive")
+            if registered { HAL.announce(helper, selector: kAudioProcessPropertyIsRunningOutput) }
+            HAL.registrations = []
+            HAL.runningOutputs[helper] = 0
+        }
+    }
+
     private static func removalContract(_ suite: TestSuite, initial: OSStatus, final: OSStatus, name: String) {
         let process: AudioObjectID = 41
         HAL.processes = [process]
@@ -221,6 +278,8 @@ enum MixerLevelCompensationContract {
         weak var weakWatch: LevelCompensationWatch?
         weakWatch = watch
         let client = HAL.registrations.first { $0.object == process }?.client
+        let registered = client != nil && AudioListenerClients.owner(of: client) === watch
+        suite.expect(registered, "\(name) registers the watch with a listener token")
 
         // An unreadable process list also appears empty; it does not prove
         // that the previous process objects and their listeners are gone.
@@ -239,24 +298,15 @@ enum MixerLevelCompensationContract {
         watch?.queue.run()
         watch = nil
         let remainsInstalled = removalFailed && final != noErr && final != kAudioHardwareBadObjectError
-        suite.expect((weakWatch != nil) == remainsInstalled,
-                     "\(name) retains the watch exactly while a callback can still use its client")
+        suite.expect(weakWatch == nil && AudioListenerClients.owner(of: client) == nil,
+                     "\(name) retires the token and releases the stopped watch")
+        suite.expect(HAL.registrations.contains { $0.object == process } == remainsInstalled,
+                     "\(name) leaves only a refused registration behind")
         suite.expect(HAL.removalAttempts.filter { $0 == process }.count == (removalFailed ? 2 : 1),
                      "\(name) retries a refused incremental removal during stop")
-        if remainsInstalled {
-            // Do not invoke a pointer if a regression has released it.
-            if let surviving = weakWatch {
-                HAL.announce(process)
-                surviving.queue.run()
-                suite.expect(weakWatch != nil,
-                             "a late callback after refused teardown still has a live watch")
-            }
-            // Dispose only the fixture's intentionally retained failure case
-            // after removing every fake registration that could call it.
+        if remainsInstalled, registered {
+            HAL.announce(process)
             HAL.registrations = []
-            if weakWatch != nil, let client {
-                Unmanaged<LevelCompensationWatch>.fromOpaque(client).release()
-            }
         }
         suite.expect(weakWatch == nil && HAL.registrations.isEmpty,
                      "\(name) leaves the fixture without callbacks or retained watches")

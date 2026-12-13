@@ -876,8 +876,6 @@ enum MixerFeatureTests {
                                                                      "levelWatch?.waitForFirstRead()",
                                                                      "AudioDeviceStart("]) },
                      "both engines read the level while the aggregate is built and wait for it only just before rendering")
-        suite.expect(levelWatch.contains("status != kAudioHardwareBadObjectError"),
-                     "a watch whose app already quit is still released, since its listener went with the process")
 
         // The IO callback's two exits, read the same way: a cycle that never
         // found its tap must hand the device silence rather than what the HAL
