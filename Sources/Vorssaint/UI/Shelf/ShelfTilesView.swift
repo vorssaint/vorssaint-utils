@@ -338,6 +338,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
     private let isExpanded: Bool
     private let isPinned: Bool
     private var mouseDownPoint: NSPoint = .zero
+    private var mouseDownModifiers: NSEvent.ModifierFlags = []
     private var pendingDragEvent: NSEvent?
     private var pendingDragID: UUID?
     private var dragPreparation: DispatchWorkItem?
@@ -660,6 +661,11 @@ final class ShelfTileView: NSView, NSDraggingSource {
     }
 
     override func mouseDown(with event: NSEvent) {
+        cancelDragPreparation()
+        mouseDownModifiers = event.modifierFlags
+        if event.clickCount != 2 || event.modifierFlags.contains(.control) {
+            ShelfService.shared.firstFileClick = nil
+        }
         handlingControlClick = event.modifierFlags.contains(.control)
         if handlingControlClick {
             presentContextMenu(with: event)
@@ -668,7 +674,6 @@ final class ShelfTileView: NSView, NSDraggingSource {
         ShelfService.shared.noteInteraction()
         window?.makeKey()
         ShelfTooltipPopover.shared.hide()
-        cancelDragPreparation()
         mouseDownPoint = event.locationInWindow
         didDrag = false
     }
@@ -690,23 +695,34 @@ final class ShelfTileView: NSView, NSDraggingSource {
             return
         }
         cancelDragPreparation()
-        // The second click of a drag must not act; the drag guard covers the
-        // whole gesture, including the release that ends it.
+        let shelf = ShelfService.shared
+        let first = shelf.firstFileClick
+        shelf.firstFileClick = nil
         guard !didDrag else { return }
+        let modifiers = mouseDownModifiers.union(event.modifierFlags)
         switch ShelfInteractionSupport.tileClickAction(
             clickCount: event.clickCount,
             isBatch: item.isBatch,
             holdsFile: item.holdsFile,
-            extendingSelection: event.modifierFlags.contains(.shift)
+            modifiers: modifiers
         ) {
         case .openFile:
-            openClickedFile()
+            guard let first, first.file == item.fileCandidate,
+                  let origin = ShelfActionOrigin(self), origin.sharesPresentation(with: first.origin) else { return }
+            shelf.resolveActionFiles(.openFile(first.file), from: origin) { urls in
+                guard let url = urls.first else { return }
+                NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
+            }
         case .toggleBatchExpansion:
-            ShelfService.shared.toggleBatchExpansion(item.id)
+            shelf.toggleBatchExpansion(item.id)
         case .extendSelection:
-            ShelfService.shared.extendSelection(to: item.id)
+            shelf.extendSelection(to: item.id)
         case .toggleSelection:
-            ShelfService.shared.toggleSelection(item.id)
+            if event.clickCount == 1, modifiers.isDisjoint(with: ShelfInteractionSupport.fileClickModifiers),
+               let file = item.fileCandidate, let origin = ShelfActionOrigin(self) {
+                shelf.firstFileClick = (file, origin)
+            }
+            shelf.toggleSelection(item.id)
         case .ignore:
             break
         }
@@ -726,15 +742,6 @@ final class ShelfTileView: NSView, NSDraggingSource {
 
     @objc private func openFiles() {
         for url in actionURLs {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
-    /// A double click opens only the tile it landed on. Its first click may
-    /// already have added that tile to an existing selection, so the selection
-    /// is not the target here; the context menu keeps its multi-file actions.
-    private func openClickedFile() {
-        for url in ShelfService.shared.fileURLs(opening: item) {
             NSWorkspace.shared.open(url)
         }
     }

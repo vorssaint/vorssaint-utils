@@ -54,6 +54,11 @@ final class ShelfService: ObservableObject {
 
         static func == (lhs: Item, rhs: Item) -> Bool { lhs.id == rhs.id }
 
+        var fileCandidate: ShelfFileResolution.Candidate? {
+            guard case let .file(url) = payload else { return nil }
+            return .init(id: id, url: url, bookmark: bookmark)
+        }
+
         /// Unlike `==`, which is id-only for selection and lookup purposes,
         /// this compares what actually determines a tile's appearance.
         /// Needed because replaceItem swaps in a same-id item with a
@@ -64,7 +69,7 @@ final class ShelfService: ObservableObject {
                   ignoringThumbnails || (hasContentThumbnail == other.hasContentThumbnail && icon === other.icon)
             else { return false }
             switch (payload, other.payload) {
-            case let (.file(lhs), .file(rhs)): return lhs == rhs
+            case let (.file(lhs), .file(rhs)): return lhs == rhs && bookmark == other.bookmark
             case let (.text(lhs), .text(rhs)): return lhs == rhs
             case let (.link(lhs), .link(rhs)): return lhs == rhs
             case let (.batch(lhs), .batch(rhs)):
@@ -1285,10 +1290,7 @@ final class ShelfService: ObservableObject {
     }
 
     private static func resolutionCandidates(_ items: [Item]) -> [ShelfFileResolution.Candidate] {
-        items.compactMap { item in
-            guard case let .file(url) = item.payload else { return nil }
-            return ShelfFileResolution.Candidate(id: item.id, url: url, bookmark: item.bookmark)
-        }
+        items.compactMap(\.fileCandidate)
     }
 
     /// Puts a resolution back onto the items it came from: text and links pass
@@ -1377,34 +1379,42 @@ final class ShelfService: ObservableObject {
         }
     }
 
-    /// A double click opens only the tile it landed on. Its first click may
-    /// already have added that tile to an existing selection, so that click
-    /// path stays scoped to the tile; the context menu keeps the
-    /// multi-selection through `resolveTileMenu`.
-    func fileURLs(opening item: Item) -> [URL] {
-        // The same bookmark healing the drag and action paths use, scoped to
-        // the one tile the click landed on.
-        livingDragItems(in: [item]).compactMap { entry in
-            guard case let .file(url) = entry.payload else { return nil }
-            return url
-        }
-    }
+    /// The first selection change can replace the view before AppKit delivers
+    /// the second click. Keep only the file and its weak presentation here.
+    var firstFileClick: (file: ShelfFileResolution.Candidate, origin: ShelfActionOrigin)?
 
-    /// Toolbar actions are scoped to their original shelf or island presentation.
+    /// A file click is independent of the toolbar's selection, including
+    /// when the first click just added this file to a multi-selection.
     func resolveActionFiles(_ presentation: ShelfActionPresentation, from origin: ShelfActionOrigin,
                             completion: @escaping ([URL]) -> Void) {
-        let leaves = dragItems(for: selectionOrEverything)
+        let leaves: [Item]
+        if case let .openFile(file) = presentation {
+            guard let item = visibleItems.first(where: { $0.id == file.id }),
+                  item.fileCandidate == file, ShelfFileResolution.isLocalFile(file.url) else { return }
+            leaves = [item]
+        } else {
+            leaves = dragItems(for: selectionOrEverything)
+        }
         let request = ShelfActionRequest(presentation: presentation, leaves: Self.actionLeaves(leaves), origin: origin)
         guard pendingFileActions.begin(request) else { return }
         ShelfFileResolution.resolve(Self.resolutionCandidates(leaves), on: Self.fileResolutionQueue) { [weak self] result in
+            let urls: [URL]
+            if case let .openFile(file) = presentation {
+                urls = file.openingURL(in: result).map { [$0] } ?? []
+            } else {
+                urls = result.livingURLs
+            }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.pendingFileActions.finish(request)
                 guard origin.isCurrent, !result.cancelled else { return }
-                if result.living.isEmpty, leaves.contains(where: \.holdsFile) {
+                if case let .openFile(file) = presentation {
+                    guard self.visibleItems.first(where: { $0.id == file.id })?.fileCandidate == file,
+                          !urls.isEmpty else { return }
+                } else if result.living.isEmpty, leaves.contains(where: \.holdsFile) {
                     self.retireMissing(result)
                 }
-                completion(result.livingURLs)
+                completion(urls)
                 self.applyHealedFiles(result, to: leaves)
             }
         }
@@ -1446,7 +1456,7 @@ final class ShelfService: ObservableObject {
     private func applyHealedFiles(_ resolution: ShelfFileResolution.Result, to items: [Item]) {
         for file in resolution.living where file.healed {
             guard let original = items.first(where: { $0.id == file.id }),
-                  let current = item(withID: file.id), current.payload == original.payload else { continue }
+                  let current = item(withID: file.id), current.fileCandidate == original.fileCandidate else { continue }
             replaceItem(Item(id: current.id, payload: .file(file.url), title: file.url.lastPathComponent,
                              icon: current.icon, isImage: current.isImage, hasContentThumbnail: current.hasContentThumbnail,
                              bookmark: file.bookmark ?? current.bookmark))
@@ -1901,7 +1911,7 @@ final class ShelfService: ObservableObject {
         // (or one still decoding) is not sized as though it had a thumbnail.
         return Item(id: id, payload: .file(url), title: title ?? url.lastPathComponent,
                     icon: icon, isImage: isImage, hasContentThumbnail: inlineThumbnail != nil,
-                    bookmark: bookmark ?? (try? url.bookmarkData()))
+                    bookmark: bookmark ?? ShelfFileResolution.bookmark(for: url))
     }
 
     /// Starts a real thumbnail decode for anything shelved wearing a fallback
@@ -1974,7 +1984,7 @@ final class ShelfService: ObservableObject {
             return rep.representation(using: .png, properties: [:])
         }), let url = storePayloadData(png, fileExtension: "png") {
             return Item(payload: .file(url), title: L10n.shared.s.shelfItemImage, icon: icon,
-                       isImage: true, hasContentThumbnail: true)
+                       isImage: true, hasContentThumbnail: true, bookmark: ShelfFileResolution.bookmark(for: url))
         }
         return nil
     }
@@ -1983,7 +1993,8 @@ final class ShelfService: ObservableObject {
         guard let url = storePayloadData(data, fileExtension: "gif") else { return nil }
         let icon = ImageThumbnailer.thumbnail(for: url, pointSize: Self.contentThumbnailPointSize)
             ?? symbol("photo")
-        return Item(payload: .file(url), title: "GIF", icon: icon, isImage: true, hasContentThumbnail: true)
+        return Item(payload: .file(url), title: "GIF", icon: icon, isImage: true, hasContentThumbnail: true,
+                    bookmark: ShelfFileResolution.bookmark(for: url))
     }
 
     /// Writes a pasted payload where it can outlive this run; only if the

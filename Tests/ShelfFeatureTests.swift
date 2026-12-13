@@ -498,12 +498,14 @@ enum ShelfFeatureTests {
 
         // MARK: Shelf tile click (#4433)
 
+        ShelfDragCompletionTests.tileClickOpening(suite)
+
         func tileClick(_ clickCount: Int, isBatch: Bool = false,
                        holdsFile: Bool = false, extending: Bool = false) -> ShelfTileClickAction {
             ShelfInteractionSupport.tileClickAction(clickCount: clickCount,
                                                     isBatch: isBatch,
                                                     holdsFile: holdsFile,
-                                                    extendingSelection: extending)
+                                                    modifiers: extending ? [.shift] : [])
         }
         suite.expect(tileClick(1, holdsFile: true) == .toggleSelection,
                "one click on a file tile only selects it")
