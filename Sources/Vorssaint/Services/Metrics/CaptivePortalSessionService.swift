@@ -8,9 +8,11 @@ import SystemConfiguration.SCDynamicStoreCopyDHCPInfo
 
 /// Reads how long the current network's session lasts from the captive portal
 /// API the network itself announces (RFC 8908 / RFC 8910). The one request goes
-/// to the address the network advertised, only while the Network card's line is
-/// switched on and the card is on screen. The reader is shared and outlives the
-/// card (see `shared`). Call every method from the main thread.
+/// to the address the network advertised, and only while something the user
+/// turned on in Settings needs it: the Network card's line while the card is on
+/// screen, or the session-ending alert. Those two share this one reader through
+/// `setDemand`; when neither is left it stops any request on its way. Call
+/// every method from the main thread.
 final class CaptivePortalSessionService: ObservableObject {
     /// The reader the Network card uses. It outlives the card: the panel shows
     /// one section at a time, so the card is rebuilt whenever the user comes back
@@ -18,6 +20,15 @@ final class CaptivePortalSessionService: ObservableObject {
     static let shared = CaptivePortalSessionService()
 
     @Published private(set) var reading: CaptivePortalSupport.Reading?
+
+    /// Counts the answers that reported a session with time left. An end belongs
+    /// to the count it was seen at: a venue that wavers between "no session" and
+    /// "zero seconds" does not start a new session, so does not start a new end.
+    private(set) var sessionEpoch = 0
+
+    /// Called when the venue answers that the session it was counting is over.
+    /// Not called when there was no reading to lose, or when the network changed.
+    var onSessionEnded: ((CaptivePortalSupport.Network) -> Void)?
 
     typealias NetworkReader = () -> CaptivePortalSupport.Network?
     typealias Fetcher = (URL) async -> CaptivePortalSupport.FetchResult
@@ -28,6 +39,7 @@ final class CaptivePortalSessionService: ObservableObject {
     private var lastNetwork: CaptivePortalSupport.Network?
     private var task: Task<Void, Never>?
     private var generation = 0
+    private var demands = Set<String>()
 
     /// The two seams are the system lookups, so a test can stand in for a
     /// venue without a network.
@@ -37,10 +49,25 @@ final class CaptivePortalSessionService: ObservableObject {
         self.fetch = fetch
     }
 
+    /// The network the Mac is on at this moment, as `refresh` would see it.
+    var currentNetwork: CaptivePortalSupport.Network? { readNetwork() }
+
+    /// Records that `owner` needs the reading, or no longer does. When the last
+    /// owner leaves, a request on its way is stopped; what was read and the time
+    /// of the last attempt are kept, as for `cancel`.
+    func setDemand(_ owner: String, _ needed: Bool) {
+        if needed {
+            demands.insert(owner)
+        } else if demands.remove(owner) != nil, demands.isEmpty {
+            cancel()
+        }
+    }
+
     /// Re-reads the advertised address and asks the venue when it is time.
     /// Cheap enough to call on every snapshot: the address is a local lookup,
-    /// and the request itself is throttled.
-    func refresh(now: ContinuousClock.Instant = .now) {
+    /// and the request itself is throttled. `force` skips that wait, for a
+    /// caller that needs the answer now.
+    func refresh(now: ContinuousClock.Instant = .now, force: Bool = false) {
         guard let network = readNetwork() else {
             // No portal API on this network, or no network at all.
             resetNetwork()
@@ -60,7 +87,7 @@ final class CaptivePortalSessionService: ObservableObject {
         let leaseChanged = CaptivePortalSupport.leaseChanged(from: lastNetwork, to: network)
         guard CaptivePortalSupport.shouldFetch(current: network, last: lastNetwork, lastAttempt: lastAttempt,
                                                now: now, inFlight: task != nil,
-                                               force: leaseChanged) else { return }
+                                               force: force || leaseChanged) else { return }
         lastNetwork = network
         lastAttempt = now
         generation &+= 1
@@ -73,11 +100,16 @@ final class CaptivePortalSessionService: ObservableObject {
             self.task = nil
             switch result {
             case .remaining(let seconds):
+                if seconds > 0 { self.sessionEpoch &+= 1 }
                 self.reading = CaptivePortalSupport.Reading(network: network, secondsRemaining: seconds,
                                                             receivedAt: .now)
             case .noSession:
-                // The venue answered and reports no session: the line goes.
-                if self.reading != nil { self.reading = nil }
+                // The venue answered and reports no session: the line goes, and
+                // if there was a session being counted it has just ended.
+                if self.reading != nil {
+                    self.reading = nil
+                    self.onSessionEnded?(network)
+                }
             case .unavailable:
                 // Could not ask, or the answer was not the API's. The previous
                 // reading keeps counting down; the next attempt replaces it.
@@ -128,10 +160,14 @@ final class CaptivePortalSessionService: ObservableObject {
                   let url = CaptivePortalSupport.apiURL(fromOptionData: data as Data) else { continue }
             let ipv4 = SCDynamicStoreCopyValue(store, "State:/Network/Service/\(identifier)/IPv4" as CFString)
                 as? [String: Any]
+            // The device name is part of the service's setup, not of its state.
+            let interface = SCDynamicStoreCopyValue(store, "Setup:/Network/Service/\(identifier)/Interface" as CFString)
+                as? [String: Any]
             return CaptivePortalSupport.Network(serviceID: identifier, apiURL: url,
                                                 router: ipv4?["Router"] as? String,
                                                 address: (ipv4?["Addresses"] as? [String])?.first,
-                                                leaseStart: DHCPInfoGetLeaseStartTime(info) as Date?)
+                                                leaseStart: DHCPInfoGetLeaseStartTime(info) as Date?,
+                                                interfaceName: interface?["DeviceName"] as? String)
         }
         return nil
     }

@@ -51,6 +51,8 @@ enum CaptivePortalSupport {
         /// when everything else matches, so a change in it is a reason to ask
         /// the venue again now (see `leaseChanged`).
         var leaseStart: Date? = nil
+        /// The BSD name of the interface ("en0"), when the system gives one.
+        var interfaceName: String? = nil
 
         static func == (lhs: Network, rhs: Network) -> Bool {
             lhs.serviceID == rhs.serviceID && lhs.apiURL == rhs.apiURL

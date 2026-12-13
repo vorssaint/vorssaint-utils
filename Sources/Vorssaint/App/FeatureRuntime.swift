@@ -432,6 +432,7 @@ final class FeatureRuntime: ObservableObject {
     private static func syncMonitor() {
         SystemMonitor.shared.planDidChange()
         MonitorAlertService.shared.syncWithPreferences()
+        CaptivePortalAlertService.shared.syncWithPreferences()
     }
 }
 

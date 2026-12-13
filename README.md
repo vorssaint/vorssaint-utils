@@ -81,7 +81,7 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 - **System monitor.** CPU, GPU, memory, temperatures, battery health and power use, with history graphs and a view of energy-hungry apps.
 - **Fan Control (beta).** Set manual fan speeds or temperature curves and monitor live RPM.
 - **Menu bar readouts.** Put your chosen readings, usage bars, battery time or fan speed directly in the menu bar.
-- **Network.** See live traffic, session totals and your local IP address, run a speed test, or, if you turn it on, see how long a hotel or venue Wi-Fi session has left when the network reports it.
+- **Network.** See live traffic, session totals and your local IP address, run a speed test, or, if you turn it on, see how long a hotel or venue Wi-Fi session has left when the network reports it, with optional warnings before it ends and an optional Wi-Fi reconnect to bring back the login page.
 - **Alerts.** Get notified about sustained CPU load, high temperatures, memory pressure, low disk space or low battery.
 
 ### Windows and the Dock

@@ -408,6 +408,7 @@ if (( TEST )); then
         Sources/Vorssaint/Core/MonitorLayoutStrings.swift
         Sources/Vorssaint/Core/KeepAwakeStrings.swift
         Sources/Vorssaint/Core/BluetoothSleepStrings.swift
+        Sources/Vorssaint/Core/NetworkSessionAlertStrings.swift
         Sources/Vorssaint/Core/PermissionGuideStrings.swift
         Sources/Vorssaint/Core/FanControlStrings.swift
         Sources/Vorssaint/Core/ConnectedDevicesStrings.swift
@@ -608,6 +609,8 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Metrics/NetworkAddressService.swift
         Sources/Vorssaint/Services/Metrics/CaptivePortalSessionSupport.swift
         Sources/Vorssaint/Services/Metrics/CaptivePortalSessionService.swift
+        Sources/Vorssaint/Services/Metrics/CaptivePortalAlertSupport.swift
+        Sources/Vorssaint/Services/Metrics/CaptivePortalAlertService.swift
         Sources/Vorssaint/Services/Metrics/SpeedTest.swift
         Sources/Vorssaint/Services/Metrics/PeripheralBatterySampler.swift
         Sources/Vorssaint/Services/Metrics/PeripheralBatterySupport.swift

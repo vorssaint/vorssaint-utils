@@ -57,13 +57,18 @@ struct NetworkSection: View {
             .panelCard()
             // Asked only while the card is open, the panel is on screen and the
             // line is switched on: a collapsed card or a closed panel sends
-            // nothing to the venue, and stops a request still on its way.
-            .onAppear { if asksVenue { session.refresh() } }
+            // nothing on the card's behalf, and stops a request still on its way
+            // unless the session-ending alert is also waiting for it.
+            .onAppear {
+                session.setDemand(Self.sessionDemandOwner, asksVenue)
+                if asksVenue { session.refresh() }
+            }
             .onReceive(monitor.$snapshot) { _ in if asksVenue { session.refresh() } }
             .onChange(of: asksVenue) { _, on in
-                if on { session.refresh() } else { session.cancel() }
+                session.setDemand(Self.sessionDemandOwner, on)
+                if on { session.refresh() }
             }
-            .onDisappear { session.cancel() }
+            .onDisappear { session.setDemand(Self.sessionDemandOwner, false) }
         }
         .onAppear {
             if netApps {
@@ -92,6 +97,9 @@ struct NetworkSection: View {
             stopNetworkMonitoringIfNeeded()
         }
     }
+
+    /// The name under which this card asks the shared session reader to run.
+    private static let sessionDemandOwner = "network-card"
 
     private var asksVenue: Bool { netSession && isSeen }
 

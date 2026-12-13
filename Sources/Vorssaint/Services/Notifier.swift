@@ -15,8 +15,12 @@ enum Notifier {
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint",
                                     category: "notifications")
 
-    static func requestPermission() {
+    /// `completion`, if given, runs on the main queue once the request has been
+    /// answered, whether or not it was granted. With an answer already given it
+    /// runs at once.
+    static func requestPermission(completion: (() -> Void)? = nil) {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, error in
+            defer { if let completion { DispatchQueue.main.async(execute: completion) } }
             // A denied prompt is the user's call; a request that ERRORS means
             // notifications silently cannot work at all — leave a trace so
             // that state is diagnosable instead of invisible.
