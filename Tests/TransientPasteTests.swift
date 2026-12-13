@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import Carbon.HIToolbox
 import CoreGraphics
 
 /// Runs the production paste and restore sequence on a private pasteboard.
@@ -17,12 +18,17 @@ enum TransientPasteTests {
     final class CGEvent {
         static var inserted: [String] = []
         static var keyUps = 0
+        /// The key of every posted event, down and up.
+        static var keys: [CGKeyCode] = []
         var flags: CGEventFlags = []
         let isKeyDown: Bool
+        let key: CGKeyCode
         init?(keyboardEventSource: Any?, virtualKey: CGKeyCode, keyDown: Bool) {
             isKeyDown = keyDown
+            key = virtualKey
         }
         func post(tap: CGEventTapLocation) {
+            Self.keys.append(key)
             if isKeyDown { Self.inserted.append(pasteboard.string(forType: .string) ?? "") }
             else { Self.keyUps += 1 }
         }
@@ -57,6 +63,19 @@ enum TransientPasteTests {
         struct History { func ignoreNextChange(upTo: Int) {} }
     }
 
+    /// The data of an installed keyboard layout, read through Text Input
+    /// Services. The active input source is never changed.
+    private static func layoutData(for identifier: String) -> Data? {
+        let filter = [kTISPropertyInputSourceType: kTISTypeKeyboardLayout] as CFDictionary
+        let sources = (TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource]) ?? []
+        guard let source = sources.first(where: {
+            guard let pointer = TISGetInputSourceProperty($0, kTISPropertyInputSourceID) else { return false }
+            return Unmanaged<CFString>.fromOpaque(pointer).takeUnretainedValue() as String == identifier
+        }), let pointer = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
+        else { return nil }
+        return Unmanaged<CFData>.fromOpaque(pointer).takeUnretainedValue() as Data
+    }
+
     private static func pump(until condition: () -> Bool) {
         let deadline = Date(timeIntervalSinceNow: 3)
         while !condition(), Date() < deadline {
@@ -71,6 +90,7 @@ enum TransientPasteTests {
         func reset() {
             CGEvent.inserted = []
             CGEvent.keyUps = 0
+            CGEvent.keys = []
             CGEventSource.held = .maskCommand
             pasteboard.clearContents()
             pasteboard.setString("original", forType: .string)
@@ -129,6 +149,24 @@ enum TransientPasteTests {
                      && pasteboard.string(forType: .string) == "copy after paste",
                      "a copy after delivery is preserved by the existing restore guard")
 
+        // A snippet's line breaks, also at its very end (issue #4863), reach
+        // the paste as they are and leave the clipboard as it was.
+        for text in ["Line One\nLine Two", "A line of text,\n", "A line of text,\n\n"] {
+            reset()
+            before = 0; posted = 0; failed = 0
+            suite.expect(host.paste(text, willPostShortcut: { before += 1 },
+                                    didPostShortcut: { posted += 1 }, didFail: { failed += 1 }),
+                         "a paste of \(text.debugDescription) is admitted")
+            CGEventSource.held = []
+            pump { posted + failed == 1 }
+            suite.expect(CGEvent.inserted == [text] && before == 1 && posted == 1 && failed == 0,
+                         "\(text.debugDescription) is pasted with every line break")
+            pump { pasteboard.string(forType: .string) == "original" }
+            suite.expect(pasteboard.string(forType: .string) == "original"
+                         && pasteboard.data(forType: .rtf) == rich,
+                         "the clipboard is restored after pasting \(text.debugDescription)")
+        }
+
         reset()
         let provider = PromisedImage()
         let item = NSPasteboardItem()
@@ -165,5 +203,35 @@ enum TransientPasteTests {
                      "a copy during forwarding cancels before callbacks or synthetic keys")
         suite.expect(pasteboard.string(forType: .string) == "new media copy",
                      "cancelled forwarding preserves the newer clipboard")
+
+        // The paste presses the key that types V with Command on the current
+        // keyboard. The QWERTY V key is another shortcut on some layouts, and
+        // there the app in front never saw a paste (issue #4683).
+        defer { GlobalShortcut.refreshLayoutLabels() }
+        for (identifier, name, key) in [
+            ("com.apple.keylayout.US", "U.S.", kVK_ANSI_V),
+            ("com.apple.keylayout.Dvorak", "Dvorak", kVK_ANSI_Period),
+            ("com.apple.keylayout.DVORAK-QWERTYCMD", "Dvorak with QWERTY Command", kVK_ANSI_V),
+            ("com.apple.keylayout.Dvorak-Right", "right-handed Dvorak", kVK_ANSI_Comma),
+            ("com.apple.keylayout.Turkish", "Turkish F", kVK_ANSI_C),
+            ("com.apple.keylayout.Russian", "Russian", kVK_ANSI_V),
+        ] {
+            guard let layout = layoutData(for: identifier) else {
+                suite.expect(false, "the \(name) keyboard layout is unavailable")
+                continue
+            }
+            GlobalShortcut.refreshLayoutLabels(layoutData: layout)
+            reset()
+            posted = 0; failed = 0
+            suite.expect(host.paste("line one\nline two", didPostShortcut: { posted += 1 },
+                                    didFail: { failed += 1 }),
+                         "a paste on \(name) is admitted")
+            CGEventSource.held = []
+            pump { posted + failed == 1 }
+            suite.expect(CGEvent.keys == [CGKeyCode(key), CGKeyCode(key)]
+                         && CGEvent.inserted == ["line one\nline two"] && posted == 1 && failed == 0,
+                         "on \(name), the paste presses and releases the key that is Command-V there")
+        }
+        pump { pasteboard.string(forType: .string) == "original" }
     }
 }

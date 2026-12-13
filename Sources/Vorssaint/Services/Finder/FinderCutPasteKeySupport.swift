@@ -64,7 +64,8 @@ enum FinderCutPasteKeySupport {
     /// The key to post for a synthetic ⌘V, so Finder reads it as paste on
     /// this layout rather than as whatever the QWERTY V key types here.
     static func keyCode(for command: Command, label: CommandLabel = commandLabel) -> Int64 {
-        if label(command.ansiKeyCode) == command.character { return command.ansiKeyCode }
-        return (Int64(0)...127).first { label($0) == command.character } ?? command.ansiKeyCode
+        GlobalShortcut.commandKeyCode(typing: command.character,
+                                      ansiKeyCode: command.ansiKeyCode,
+                                      label: label)
     }
 }
