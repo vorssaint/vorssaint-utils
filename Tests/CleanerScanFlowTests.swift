@@ -101,7 +101,10 @@ enum CleanerScanFlowTests {
             }
             return record(.logs)
         }
-        static func scanDeveloperJunk() -> [Item] { record(.developer) }
+        static func scanDeveloperJunk() -> [Item] {
+            if fixtureApps != nil { return CleanerEligibilityTests.scanDeveloperJunk() }
+            return record(.developer)
+        }
         static func scanTrash() -> [Item] { record(.trash) }
         static func scanDeviceBackups() -> [Item] { record(.deviceBackups) }
         static func screenshotSearch() -> (folders: [URL], days: Int)? { ([], 30) }
@@ -122,7 +125,7 @@ enum CleanerScanFlowTests {
         return (result.phase, result.actions)
     }
 
-    private static func cleanFixture(_ items: [Item], installedApps: Set<String> = [],
+    private static func cleanFixture(_ items: [Item], installedApps: Set<String> = [], escalate: Bool = true,
                                      onAction: ((CleanupAction) -> Bool)? = nil)
         -> (phase: Phase, actions: [CleanupAction], appReads: Int, pluginReads: Int) {
         Scanner.fixtureApps = installedApps
@@ -137,9 +140,46 @@ enum CleanerScanFlowTests {
         }
         let cleaner = Scanner()
         cleaner.items = items
-        cleaner.cleanSelected(escalate: true)
+        cleaner.cleanSelected(escalate: escalate)
         Queue.drain()
         return (cleaner.phase, Scanner.actions, Scanner.appReads, Scanner.pluginReads)
+    }
+
+    static func checkDeveloperCleanup(_ suite: TestSuite) {
+        let workspace = CleanerEligibilityTests.NSWorkspace.shared
+        let xcode = CleanerEligibilityTests.NSWorkspace.App(bundleIdentifier: "com.apple.dt.Xcode")
+        workspace.runningApplications = []
+        defer { workspace.runningApplications = [] }
+        let scanned = scanFixture(installedApps: []).filter { $0.category == .developer }
+        guard let derived = scanned.first(where: { $0.name == "DerivedData" && $0.include }) else {
+            suite.expect(false, "a scan with Xcode closed must select DerivedData")
+            return
+        }
+        let ordinary = scanned.filter { $0.name == "DocumentationCache" || $0.name == "Caches" }
+        workspace.runningApplications = [xcode]
+        let scheduled = cleanFixture(scanned, escalate: false)
+        suite.expect(scheduled.actions == ordinary.map { .trash($0.url) }
+                     && scheduled.phase == .done(freed: ordinary.reduce(0) { $0 + $1.size }, failed: 1),
+                     "opening Xcode after a scheduled scan protects DerivedData alone")
+
+        let manual = Scanner()
+        manual.items = scanFixture(installedApps: [], attended: true).filter { $0.url == derived.url }
+        guard let optional = manual.items.first, !optional.recommended, !optional.include else {
+            suite.expect(false, "a fresh scan offers active DerivedData for manual selection")
+            return
+        }
+        manual.setInclude(true, for: optional.id)
+        suite.expect(cleanFixture(manual.items).actions == [.trash(derived.url)],
+                     "an explicit choice of optional DerivedData is honored while Xcode is open")
+
+        workspace.runningApplications = []
+        let consent = CleanupAction.finderConsent("com.apple.finder")
+        let delayed = cleanFixture([derived]) { action in
+            if action == consent { workspace.runningApplications = [xcode] }
+            return action == consent
+        }
+        suite.expect(delayed.actions == [.trash(derived.url), consent],
+                     "opening Xcode during consent keeps previously recommended DerivedData out of Finder")
     }
 
     private static func checkCleanupInventories(_ suite: TestSuite) throws {
