@@ -36,6 +36,9 @@ All notable changes to this project are documented here. The format follows
 - Dock Preview, App Switcher and Command Bar also skip the Feishu and Lark watermark overlay when the app's windows are on another desktop or in full screen. Thanks to @guoyida.
 - A screen recording made at 30 fps is saved at 30 fps instead of 60, which halves the time it takes and the size of the file. A 60 fps recording with long still stretches no longer loses frames when saved.
 - With the Dynamic Island volume indicator on, the volume keys no longer show the island indicator and the macOS one at the same time on USB, Bluetooth and virtual outputs. Where macOS handles the keys, only its indicator shows. Thanks to @yunusornek, @Moha009, @Johann-Goncalves-Pereira and @ypetrov-lang.
+- Finder cut and paste follows the keyboard layout, so Command-X, Command-C and Command-V work on Dvorak and other layouts where those letters sit on other keys. Thanks to @mbastakis and @Nikhil-Nagendra.
+- Snippets with line breaks, Command Bar and Clipboard history paste on keyboard layouts where V sits on another key, such as Dvorak and Turkish F. Thanks to @mbastakis.
+- With Paste as plain text set to Command-V, a snippet with line breaks is inserted instead of only erasing its trigger. Thanks to @gmakstutis and @Xander-AJ.
 
 ## [3.4.6] - 2026-12-05
 
