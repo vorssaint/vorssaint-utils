@@ -572,9 +572,12 @@ enum MixerRoutingSupport {
     /// while the app plays cuts the sound for a moment every time a slider
     /// passes through 100% (issue #3536). While retained at unity, the tap
     /// still adds its latency and peak limiting. An explicit reset releases it,
-    /// as does the next reconcile pass after the app goes quiet.
-    static func keepsTapAtUnity(volume: Double, isPlaying: Bool, engineMatchesRoute: Bool) -> Bool {
+    /// as does the next reconcile pass after the app goes quiet. A tap that
+    /// has only delivered zeros has no known playback to preserve.
+    static func keepsTapAtUnity(volume: Double, isPlaying: Bool, hasCapturedSignal: Bool,
+                                engineMatchesRoute: Bool) -> Bool {
         isUnity(volume) && isPlaying && engineMatchesRoute
+            && hasCapturedSignal
     }
 
     /// The last gate before a tap is built: a row is tapped only when the user

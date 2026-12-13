@@ -36,6 +36,8 @@ enum MixerLevelCompensationContract {
 
         static var processes: [AudioObjectID] = []
         static var processOutputs: [AudioObjectID: [AudioObjectID]] = [:]
+        static var runningOutputs: [AudioObjectID: UInt32] = [:]
+        static var refusedRunningListener: AudioObjectID?
         static var registrations: [Registration] = []
         static var removalStatus: OSStatus = noErr
         static var removalAttempts: [AudioObjectID] = []
@@ -44,6 +46,9 @@ enum MixerLevelCompensationContract {
                                         _ address: UnsafePointer<AudioObjectPropertyAddress>,
                                         _ callback: @escaping AudioObjectPropertyListenerProc,
                                         _ client: UnsafeMutableRawPointer?) -> OSStatus {
+            if object == refusedRunningListener, address.pointee.mSelector == kAudioProcessPropertyIsRunningOutput {
+                return kAudioHardwareUnspecifiedError
+            }
             registrations.append(Registration(object: object, address: address.pointee,
                                               callback: callback, client: client))
             return noErr
@@ -56,13 +61,16 @@ enum MixerLevelCompensationContract {
             removalAttempts.append(object)
             let status = object == AudioObjectID(kAudioObjectSystemObject) ? noErr : removalStatus
             if status == noErr || status == kAudioHardwareBadObjectError {
-                registrations.removeAll { $0.object == object && $0.client == client }
+                registrations.removeAll {
+                    $0.object == object && $0.client == client && $0.address.mSelector == address.pointee.mSelector
+                }
             }
             return status
         }
 
-        static func announce(_ object: AudioObjectID) {
-            for registration in registrations.filter({ $0.object == object }) {
+        static func announce(_ object: AudioObjectID, selector: AudioObjectPropertySelector? = nil) {
+            for registration in registrations where registration.object == object
+                && (selector == nil || registration.address.mSelector == selector) {
                 var address = registration.address
                 _ = registration.callback(object, 1, &address, registration.client)
             }
@@ -81,7 +89,13 @@ enum MixerLevelCompensationContract {
         static func deviceID(forUID uid: String) -> AudioObjectID? { nil }
         static func outputStreamChannels(of device: AudioObjectID) -> [Int] { [] }
         static func read<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
-                            _ value: inout T, scope: AudioObjectPropertyScope) -> Bool { false }
+                            _ value: inout T, scope: AudioObjectPropertyScope) -> Bool {
+            guard selector == kAudioProcessPropertyIsRunningOutput,
+                  scope == kAudioObjectPropertyScopeGlobal,
+                  let running = HAL.runningOutputs[object] as? T else { return false }
+            value = running
+            return true
+        }
     }
 
     static func run(_ suite: TestSuite) {
@@ -107,7 +121,9 @@ enum MixerLevelCompensationContract {
         defer {
             watch.stop()
             TapGainEngine.teardownQueue.run()
+            suite.expect(HAL.registrations.isEmpty, "the route watch removes device and running listeners")
             HAL.processOutputs = [:]
+            HAL.runningOutputs = [:]
         }
 
         watch.queue.run()
@@ -130,6 +146,68 @@ enum MixerLevelCompensationContract {
         watch.queue.run()
         suite.expect(changes == [speakers, nil, headphones, nil],
                      "an unreadable process cannot inherit the output the other process still reports")
+
+        // A browser can keep a silent audio client alongside its player.
+        // Only a confirmed idle client can be ignored at the 100% crossing.
+        HAL.runningOutputs[helper] = 0
+        HAL.announce(helper)
+        watch.queue.run()
+        suite.expect(changes.last == .some(headphones),
+                     "an idle browser helper with no output preserves the playing process's route at unity")
+        HAL.runningOutputs[helper] = 1
+        HAL.announce(helper, selector: kAudioProcessPropertyIsRunningOutput)
+        watch.queue.run()
+        suite.expect(changes.last == .some(nil),
+                     "an active helper with an unknown output prevents retention at unity")
+        HAL.runningOutputs[helper] = 0
+        HAL.announce(helper, selector: kAudioProcessPropertyIsRunningOutput)
+        watch.queue.run()
+        suite.expect(changes.last == .some(headphones), "an idle helper allows the known route again")
+        HAL.processOutputs[helper] = [speakers]
+        HAL.runningOutputs[helper] = 1
+        HAL.announce(helper, selector: kAudioProcessPropertyIsRunningOutput)
+        watch.queue.run()
+        suite.expect(changes.last == .some(nil),
+                     "a running change alone catches a helper resuming on another output")
+        HAL.runningOutputs[helper] = 0
+        HAL.announce(helper)
+        watch.queue.run()
+        suite.expect(changes.last == .some(nil),
+                     "a second reported output still prevents retention even if the running flag lags")
+        HAL.processOutputs[helper] = []
+        watch.lastReadAt = 0
+        watch.refresh(immediately: false)
+        watch.queue.run()
+        suite.expect(changes.last == .some(headphones), "the periodic read catches an unannounced idle helper")
+        HAL.runningOutputs[helper] = 1
+        watch.lastReadAt = 0
+        watch.refresh(immediately: false)
+        watch.queue.run()
+        suite.expect(changes.last == .some(nil), "a missed running notification cannot pin a stale output")
+
+        HAL.processOutputs = [:]
+        HAL.runningOutputs[player] = 0
+        HAL.runningOutputs[helper] = 0
+        HAL.announce(player)
+        watch.queue.run()
+        suite.expect(changes.last == .some(nil), "idle clients alone never identify a playback route")
+
+        HAL.processOutputs[player] = [headphones]
+        HAL.runningOutputs[player] = 1
+        HAL.refusedRunningListener = helper
+        var unobservedRoute: AudioObjectID?
+        let partial = LevelCompensationWatch.started(objects: [player, helper],
+                                                    onSoleOutputChange: { unobservedRoute = $0 }) { _ in }
+        HAL.refusedRunningListener = nil
+        partial.queue.run()
+        suite.expect(unobservedRoute == nil, "a missing running listener makes an idle exception unsafe")
+        HAL.processOutputs[helper] = [headphones]
+        HAL.announce(helper, selector: kAudioProcessPropertyDevices)
+        partial.queue.run()
+        suite.expect(unobservedRoute == headphones, "two known matching outputs still work after partial registration")
+        partial.stop()
+        TapGainEngine.teardownQueue.run()
+        watch.queue.run()
     }
 
     private static func removalContract(_ suite: TestSuite, initial: OSStatus, final: OSStatus, name: String) {

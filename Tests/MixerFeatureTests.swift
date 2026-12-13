@@ -365,13 +365,20 @@ enum MixerFeatureTests {
         suite.expect([pid_t(-1), 0].allSatisfy {
             resolvedOwningApp(responsible: $0, pid: $0, regularApps: [-1, 0]) == nil
         }, "a non-positive pid is never a row key")
-        suite.expect(MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: true, engineMatchesRoute: true),
+        suite.expect(MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: true, hasCapturedSignal: true,
+                                                       engineMatchesRoute: true),
                      "a playing app keeps its tap when the slider passes through 100%, so the sound does not drop")
-        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: false, engineMatchesRoute: true),
+        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: true, hasCapturedSignal: false,
+                                                        engineMatchesRoute: true),
+                     "a tap that delivered only zeros yields to the default output at 100%")
+        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: false, hasCapturedSignal: true,
+                                                        engineMatchesRoute: true),
                      "a quiet app at 100% gives its tap back, where the switch cannot be heard")
-        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: true, engineMatchesRoute: false),
+        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: true, hasCapturedSignal: true,
+                                                        engineMatchesRoute: false),
                      "a tap on another output or other objects is not kept at 100%")
-        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 0.99, isPlaying: true, engineMatchesRoute: true),
+        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 0.99, isPlaying: true, hasCapturedSignal: true,
+                                                        engineMatchesRoute: true),
                      "below 100% the tap is needed anyway, not merely kept")
         suite.expect(!MixerRoutingSupport.requiresEngine(volume: 1,
                                                    selectedOutputDeviceUID: nil,
