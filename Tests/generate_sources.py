@@ -1205,11 +1205,46 @@ def main():
           + declaration("Sources/Vorssaint/UI/Switcher/DockPreviewPanelView.swift",
                         "private struct DockPreviewPanelContent:").replace("private struct", "struct", 1)
           + "}\n")
-    write("DockPreviewPosition.swift", "import CoreGraphics\nimport Foundation\n"
+    write("DockPreviewPosition.swift", "import AppKit\nimport Foundation\n"
+          + declaration(dock, "private extension CGRect {")
+          + "extension DockPreviewPositionTests {\n"
+          + declaration(dock, "private final class DockPreviewHoverPanel:").replace("private final", "final", 1)
+          + "}\n"
           + "extension DockPreviewPositionTests.Service {\n"
           + "".join(declaration(dock, prefix, scope="final class DockPreviewService:")
                     .replace("private func", "func", 1)
-                    for prefix in ["    private func handleMouseMoved(",
+                    .replace("NotificationCenter.default", "menuCenter")
+                    .replace("NSApp.currentEvent?.window", "self.eventWindow")
+                    .replace("NSApp.windows", "self.applicationWindows")
+                    .replace("NSApp.mainMenu", "self.mainMenu")
+                    .replace("NSEvent.mouseLocation", "self.mouseLocation")
+                    .replace("WindowActivator.closeWindowIncludingHiddenState", "closeWindowIncludingHiddenState")
+                    .replace("UserDefaults.standard.bool(forKey: DefaultsKey.dockPreviewKeepDockVisible)",
+                             "keepDockVisible")
+                    for prefix in ["    private func observePanelMenu()",
+                                   "    private func stopMenuObservation()",
+                                   "    func stop()",
+                                   "    func togglePinned()",
+                                   "    func dockClickWasHandled()",
+                                   "    private func close(_ item:",
+                                   "    private func handle(type:",
+                                   "    private func discardFarMouseMove(",
+                                   "    private func admitMouseMove(",
+                                   "    private func cancelPendingMove()",
+                                   "    private func handleOnMain(",
+                                   "    private func handleMouseDown(",
+                                   "    func panelCovers(",
+                                   "    private func handleMouseMoved(",
+                                   "    private func scheduleHideIfStillOutside()",
+                                   "    private func scheduleHover(",
+                                   "    private func schedulePrefetch(",
+                                   "    private func beginHoverIfStillValid(",
+                                   "    private func beginSession(",
+                                   "    private func endSession()",
+                                   "    private func tearDownVisuals()",
+                                   "    private func cancelPendingHover()",
+                                   "    private func cancelPendingHide()",
+                                   "    private func cancelPendingMinimizeConfirmations()",
                                    "    private func currentZone(",
                                    "    private func showPanel(",
                                    "    private func resizePanelForCurrentWindows()",
