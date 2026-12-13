@@ -51,9 +51,9 @@ enum RecorderExportEncoderTests {
     private static func settings(_ suite: TestSuite) {
         for quality in RecorderSupport.Quality.allCases {
             let fast = RecorderExporter.videoSettings(size: retina, frameRate: 60, quality: quality,
-                                                      codec: .hevc, prioritizesSpeed: true)
+                                                      codec: .hevc, effort: .quick)
             let careful = RecorderExporter.videoSettings(size: retina, frameRate: 60, quality: quality,
-                                                         codec: .hevc, prioritizesSpeed: false)
+                                                         codec: .hevc, effort: .plain)
             suite.expect(isFast(fast),
                          "a saved video asks the encoder to put speed first and lets it reorder frames")
             suite.expect(isCareful(careful),
@@ -73,13 +73,13 @@ enum RecorderExportEncoderTests {
         // The probe has to try what the writer will be given, or it vouches
         // for an encoder the file then fails on.
         let fast = RecorderExporter.videoSettings(size: retina, frameRate: 60, quality: .balanced,
-                                                  codec: .hevc, prioritizesSpeed: true)
-        let probed = RecorderExporter.fastEncoderProperties
+                                                  codec: .hevc, effort: .quick)
+        let probed = RecorderExporter.EncoderEffort.quick.encoderProperties
         suite.expect(probed.count == 2 && probed.allSatisfy { key, value in
             value as? Bool == true && compression(fast)[key as String] as? Bool == true
         }, "the encoder is probed with the same two requests the fast settings make")
         let h264 = RecorderExporter.videoSettings(size: retina, frameRate: 60, quality: .balanced,
-                                                  codec: .h264, prioritizesSpeed: false)
+                                                  codec: .h264, effort: .plain)
         suite.expect(codec(h264) == .h264 && isCareful(h264)
                 && compression(h264)[AVVideoProfileLevelKey] as? String == AVVideoProfileLevelH264HighAutoLevel,
                      "the H.264 fallback is written as before")
@@ -131,7 +131,7 @@ enum RecorderExportEncoderTests {
         suite.expect(!RecorderWriter.hevcEncodes(width: 1280, height: 720, properties: unknown),
                      "an encoder that does not take a request is a refusal, not a file that fails on its first frame")
         suite.expect(!RecorderWriter.hevcEncodes(width: 1280, height: 720,
-                                                 properties: RecorderExporter.fastEncoderProperties)
+                                                 properties: RecorderExporter.EncoderEffort.quick.encoderProperties)
                 || RecorderWriter.hevcEncodes(width: 1280, height: 720),
                      "an encoder that takes the fast requests also encodes without them")
     }
@@ -141,15 +141,18 @@ enum RecorderExportEncoderTests {
     enum FixtureFailure: Error { case writeFailed, readFailed }
     private static let width = 640
     private static let height = 360
-    private static let frames = 120
-    private static let levels = 12
+    static let frames = 120
+    static let levels = 12
 
     /// Frame `index` is one flat grey out of twelve, so a frame that came out
     /// early, late, twice or not at all shows in the sequence, and a bar walks
     /// across it so the encoder has motion to predict.
     static func level(_ index: Int) -> Int { 20 + (index % levels) * 19 }
 
-    private static func writeMaster(to url: URL) async throws {
+    /// `grey` picks the grey of each frame, for a check that needs the
+    /// picture to hold still under what is drawn on it.
+    static func writeMaster(to url: URL,
+                            grey level: (Int) -> Int = RecorderExportEncoderTests.level) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,

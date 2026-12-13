@@ -604,10 +604,15 @@ def main():
                                    "    static func focusWindow(",
                                    "    private static func stageSourceBehindTargetIfNeeded("])
           + "}\nextension SwitcherActivationTests.Bridge {\n"
+          + declaration("Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift", "    private enum FocusAttempt")
+          .replace("private enum", "enum", 1)
           + "".join(declaration("Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift", prefix)
                     .replace("private static", "static", 1) for prefix in [
                         "    static func frontWindow(", "    static func focusWithoutRaise(",
-                        "    private static func makeKeyWithoutRaise("])
+                        "    private static func makeKeyWithoutRaise(",
+                        "    private static func finishFocusHandoff(",
+                        "    private static func makeKeyWithPress(",
+                        "    private static func postKeyPress("])
           + declaration("Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift",
                         "    private static func postFocusRecord(")
           .replace("private static", "@discardableResult static", 1)
@@ -992,6 +997,7 @@ def main():
           + "extension PastePlainTests {\nfinal class Service: Fixture {\n"
           + "".join(declaration(paste_plain, prefix).replace("private func", "func", 1)
                     for prefix in ["    func performPastePlain()", "    private func pastePlain(",
+                                   "    func releaseForStandardPaste()",
                                    "    static func plainText("])
           + "}\n}\nextension PastePlainTests.OriginalPasteHost {\n"
           + declaration("Sources/Vorssaint/Services/TransientPaste.swift", "    func pasteCurrentContents(")
@@ -1542,8 +1548,15 @@ def main():
                                    "    private func handle(", "    private static func classify(",
                                    "    private func repairMappingIfStale(", "    private func clearUnmappedCapsLock(",
                                    "    private func performSoloAction(", "    private func toggleCapsLock(",
-                                   "    private func finishStart()"])
+                                   "    private func finishStart()",
+                                   "    private func stopSystemAndDeviceObservation()",
+                                   "    private func handleSystemWakeOrUnlock()",
+                                   "    private func ensureTapsEnabledAfterIdle()",
+                                   "    private func scheduleMappingReapply(",
+                                   "    private func scheduleMappingReapplyStep(",
+                                   "    private func cancelMappingReapply()"])
             .replace("CGEvent.tapCreate(", "Tap.create(")
+            .replace("CGEvent.tapIsEnabled(", "Tap.isEnabled(").replace("CGEvent.tapEnable(", "Tap.enable(")
           + "}\nfinal class ShortcutRecordingTap: RecordingState {\n"
           + "".join(declaration("Sources/Vorssaint/Services/ShortcutRecordingTap.swift", prefix)
                     .replace("private static func", "static func", 1)
@@ -1818,7 +1831,7 @@ def main():
           + "private var pendingNativeVolumeKey: NativeVolumeKey?\n"
           + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
               "    private func bindVolumeEvents(", "    private func volumeChanged(",
-              "    func noteNativeVolumeKey(", "    private func confirmsNativeVolumeKey(",
+              "    func noteNativeVolumeKey(", "    private func followsNativeVolumeKey(",
               "    func noteOwnLevelAdjustment(", "    private func ownsLevelAdjustment(",
               "    func showBrightness(", "    func showKeyboardLight("])
           + declaration(notch, "    func showVolume(").replace("    func", "    @discardableResult func", 1)
