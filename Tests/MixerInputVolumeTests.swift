@@ -1848,6 +1848,7 @@ enum MixerInputVolumeContract {
         runRestoreControlListEchoTests(suite)
         runRestoreRetryLimitTests(suite)
         runMuteRecoveryTests(suite)
+        runShortcutReleaseRecoveryTests(suite)
         runLowGainMuteTests(suite)
         runProtectedChannelRestoreTests(suite)
         runManualRestoreAcknowledgementTests(suite)
@@ -5765,6 +5766,200 @@ enum MixerInputVolumeContract {
             }
             suite.expect((1...5).contains(attempts) && !hasTimer() && service.wantsMute,
                          "persistently unreadable \(failure.label) cannot poll forever or cancel the mute")
+        }
+    }
+
+    private static func runShortcutReleaseRecoveryTests(_ suite: TestSuite) {
+        let global = kAudioObjectPropertyScopeGlobal
+        let list = HAL.key(AudioObjectID(kAudioObjectSystemObject), 0, kAudioHardwarePropertyDevices, scope: global)
+        let uid = HAL.key(10, 0, kAudioDevicePropertyDeviceUID, scope: global)
+        let streams = HAL.key(10, 0, kAudioDevicePropertyStreams)
+        let gain = HAL.key(10)
+        let mute = HAL.key(10, 0, kAudioDevicePropertyMute)
+        enum Recovery { case normal, overlap, newMute, replacement, moved, duplicate, unavailable, disconnected, teardown, userSwitch }
+        let cases: [(Key, Recovery)] = [
+            (list, .normal), (uid, .normal), (streams, .normal), (list, .newMute), (uid, .replacement),
+            (list, .moved), (list, .duplicate), (streams, .unavailable), (list, .disconnected),
+            (uid, .teardown), (uid, .userSwitch), (uid, .overlap),
+        ]
+        for (failure, recovery) in cases {
+            HAL.reset()
+            HAL.devices = [10, 20]
+            HAL.levels = [gain: 0.625, HAL.key(20): 0]
+            HAL.mute = [10: recovery == .userSwitch ? 1 : 0, 20: 1]
+            let service = MicMuteService.shared
+            UserDefaults.standard.set(true, forKey: DefaultsKey.micMuteShortcutEnabled)
+            service.syncWithPreferences()
+            DispatchQueue.drain()
+            service.hotkey.onPress?()
+            DispatchQueue.drain()
+            suite.expect(service.isMuted && HAL.levels[gain] == 0 && HAL.mute[10] == 1,
+                         "the first press silences the input before discovery fails")
+            HAL.writes = []
+            if recovery == .disconnected { HAL.devices = [20] }
+            else if failure == uid { HAL.readFails = [uid] }
+            else { HAL.sizeReadFails = [failure] }
+            service.hotkey.onPress?()
+            DispatchQueue.drain()
+            suite.expect(!service.wantsMute && !service.isMuted && service.hasOutstandingClaims
+                         && service.warning == .restoreUnconfirmed && HAL.writes.isEmpty,
+                         "the second press keeps the claim while the input cannot be identified")
+            if recovery == .teardown { service.unmuteForTeardown() }
+            if recovery == .overlap {
+                service.syncWithPreferences()
+                service.halQueue.run()
+                DispatchQueue.main.runTimers()
+            }
+            if recovery != .unavailable {
+                HAL.sizeReadFails = []
+                HAL.readFails = []
+            }
+            if recovery == .replacement { HAL.uids[10] = "other-input" }
+            if recovery == .moved {
+                HAL.devices = [30, 20]
+                HAL.uids[30] = "device-10"
+                HAL.levels[HAL.key(30)] = 0
+                HAL.mute[30] = 1
+            }
+            if recovery == .duplicate { HAL.uids[20] = "device-10" }
+            if recovery == .unavailable {
+                suite.expect(HAL.notifyIfRegistered(list), "a list callback arrives before the first retry")
+                DispatchQueue.drain()
+            }
+            var reversed = false
+            if recovery == .newMute {
+                HAL.afterSettableCheck[gain] = {
+                    reversed = true
+                    service.hotkey.onPress?()
+                }
+            }
+            func tick() {
+                service.halQueue.runTimers()
+                DispatchQueue.main.runTimers()
+                DispatchQueue.drain()
+            }
+            let before = service.applyGeneration
+            for _ in 0..<6 { tick() }
+            let attempts = service.applyGeneration - before
+            switch recovery {
+            case .normal, .userSwitch, .overlap:
+                let keepSwitch = recovery == .userSwitch
+                suite.expect(HAL.levels[gain] == 0.625 && HAL.mute[10] == (keepSwitch ? 1 : 0)
+                             && HAL.writes == (keepSwitch ? [gain] : [gain, mute]) && !service.hasOutstandingClaims
+                             && service.warning == nil && HAL.listeners.isEmpty,
+                             "a shortcut release recovers after a temporary \(failure.s) failure without a restart (\(recovery))")
+            case .newMute, .replacement, .moved, .duplicate, .unavailable, .disconnected, .teardown:
+                if recovery == .duplicate {
+                    suite.expect(HAL.notifyIfRegistered(list), "a list change rechecks the duplicate UID")
+                    DispatchQueue.drain()
+                }
+                suite.expect(HAL.writes.isEmpty && HAL.levels[gain] == 0 && HAL.mute[10] == 1
+                             && service.wantsMute == (recovery == .newMute) && service.hasOutstandingClaims,
+                             "a pending release cannot open the wrong input or override a newer mute (\(recovery))")
+                if recovery == .newMute { suite.expect(reversed, "the newer press reaches the pending gain setter") }
+                if recovery == .disconnected { suite.expect(attempts == 0, "a known disconnect waits for a device event") }
+                if recovery == .teardown { suite.expect(attempts == 0 && HAL.listeners.isEmpty, "teardown cancels discovery") }
+                if recovery == .unavailable {
+                    suite.expect(attempts == 2 && service.warning == .restoreUnconfirmed,
+                                 "persistent discovery failure keeps the warning after two attempts")
+                    service.syncWithPreferences()
+                    HAL.notifyIfRegistered(list)
+                    DispatchQueue.drain()
+                }
+            }
+            let generation = service.applyGeneration
+            for _ in 0..<6 { tick() }
+            suite.expect(service.applyGeneration == generation && HAL.levels[HAL.key(20)] == 0 && HAL.mute[20] == 1,
+                         "rechecks stop and leave the independently muted input alone (\(recovery))")
+        }
+
+        let second = HAL.key(20)
+        let third = HAL.key(30)
+        for failure in [uid, streams] {
+            HAL.reset()
+            HAL.devices = [10, 20, 30]
+            HAL.levels = [gain: 0.625, second: 0, third: 0.875]
+            HAL.mute = [10: 0, 20: 1]
+            let service = MicMuteService.shared
+            UserDefaults.standard.set(true, forKey: DefaultsKey.micMuteShortcutEnabled)
+            service.syncWithPreferences()
+            DispatchQueue.drain()
+            service.hotkey.onPress?()
+            DispatchQueue.drain()
+            HAL.writes = []
+            if failure == uid { HAL.readFails = [uid] }
+            else { HAL.sizeReadFails = [streams] }
+            HAL.uids[20] = "device-10"
+            service.hotkey.onPress?()
+            DispatchQueue.drain()
+            suite.expect(HAL.writes == [third] && HAL.levels[third] == 0.875 && service.hasOutstandingClaims,
+                         "an unreadable original blocks a conflicting UID but leaves other releases independent")
+            suite.expect(HAL.notifyIfRegistered(list), "the partially readable list changes before the first recheck")
+            DispatchQueue.drain()
+            let before = service.applyGeneration
+            for _ in 0..<5 {
+                DispatchQueue.main.runTimers()
+                DispatchQueue.drain()
+            }
+            suite.expect(service.applyGeneration - before == 2 && service.warning == .restoreUnconfirmed
+                         && HAL.writes == [third] && HAL.levels[second] == 0 && HAL.mute[20] == 1,
+                         "neither a list callback nor the two rechecks transfer the unresolved input's claim")
+            HAL.uids[20] = nil
+            HAL.readFails = []
+            HAL.sizeReadFails = []
+            let returning: AudioObjectID = failure == uid ? 10 : 40
+            if returning != 10 {
+                HAL.devices = [20, 30, returning]
+                HAL.uids[returning] = "device-10"
+                HAL.levels[HAL.key(returning)] = 0
+                HAL.mute[returning] = 1
+            }
+            HAL.notifyIfRegistered(list)
+            DispatchQueue.drain()
+            suite.expect(HAL.writes == [third, HAL.key(returning), HAL.key(returning, 0, kAudioDevicePropertyMute)]
+                         && HAL.levels[HAL.key(returning)] == 0.625 && HAL.mute[returning] == 0
+                         && !service.hasOutstandingClaims && service.warning == nil,
+                         "a later unambiguous list restores the original input even after a real reconnection")
+        }
+
+        let otherStreams = HAL.key(20, 0, kAudioDevicePropertyStreams)
+        for backoff in [false, true] {
+            HAL.reset()
+            var now: TimeInterval = 10
+            let service = MicMuteService(uptime: { now })
+            MicMuteService.shared = service
+            HAL.devices = [10, 20]
+            HAL.levels = [gain: 0.625, second: 0.875]
+            UserDefaults.standard.set(true, forKey: DefaultsKey.micMuteShortcutEnabled)
+            service.syncWithPreferences()
+            DispatchQueue.drain()
+            service.hotkey.onPress?()
+            DispatchQueue.drain()
+            HAL.writes = []
+            HAL.sizeReadFails = backoff ? [streams] : [list]
+            if backoff { HAL.ignoredWrites = [second] }
+            service.hotkey.onPress?()
+            DispatchQueue.drain()
+            HAL.sizeReadFails = backoff ? [] : [otherStreams]
+            HAL.ignoredWrites = []
+            now += 0.25
+            DispatchQueue.main.runTimers()
+            DispatchQueue.drain()
+            if backoff {
+                suite.expect(HAL.writes == [second, gain] && HAL.levels[second] == 0 && service.retryDeadline == now,
+                             "recovering the first input preserves the other input's due control retry")
+                service.halQueue.runTimers()
+            } else {
+                suite.expect(HAL.writes.isEmpty && service.hasOutstandingClaims,
+                             "a partial first recheck defers both inputs until their identities are unambiguous")
+                HAL.sizeReadFails = []
+                now += 1
+                DispatchQueue.main.runTimers()
+            }
+            DispatchQueue.drain()
+            suite.expect(HAL.levels == [gain: 0.625, second: 0.875] && HAL.writes == (backoff ? [second, gain, second] : [gain, second])
+                         && service.warning == nil && !service.hasOutstandingClaims && service.retryDeadline == nil,
+                         "both original gains return exactly once after discovery completes (backoff: \(backoff))")
         }
     }
 
