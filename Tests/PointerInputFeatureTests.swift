@@ -3034,6 +3034,18 @@ enum PointerInputFeatureTests {
                && superKeyServiceCode.contains("mouseDownTypes.contains(type) { return .otherKey }")
                && superKeyServiceCode.range(of: "tap: .cghidEventTap") != nil,
                "every mouse press while the super key is held carries the modifiers, stamped at the HID stage")
+        // A connecting keyboard is announced by a manager that is never
+        // opened. The notice needs no access to the keyboard, and opening one
+        // is what macOS puts behind Input Monitoring.
+        suite.expect(superKeyServiceCode.contains(
+            "IOHIDManagerRegisterDeviceMatchingCallback(manager, Self.keyboardConnected, context)")
+               && !superKeyServiceCode.contains("IOHIDManagerOpen"),
+               "the super key hears about a new keyboard without opening any keyboard")
+        // The tap is woken by its own port and its thread is already
+        // user-interactive, so nothing here asks macOS to keep the whole app
+        // out of App Nap for as long as the key is on.
+        suite.expect(!superKeyServiceCode.contains("beginActivity"),
+               "the super key holds no process-wide activity while it is on")
         // A mouse event carries no keycode of its own: the field reads back as
         // 0 on one, which is the keycode for A. The read lives inside classify,
         // below the line that answers the mouse types, so no caller holds a
@@ -3141,6 +3153,53 @@ enum PointerInputFeatureTests {
         suite.expect(waitingState.shouldCapture(f18Down, enabled: true)
                 && waitingState.shouldCapture(f18Up, enabled: true),
                "a lost native F18 release cannot prevent capture of a fresh press")
+
+        // Proactive mapping checks skip redundant hidutil writes when every
+        // keyboard already carries the expected mapping and the crash guard
+        // matches the active source.
+        suite.expect(SuperKeySupport.canSkipMappingWrite(
+            enabled: true,
+            existingReport: mappingReport,
+            expected: [capsMapping],
+            guardMatchesSource: true
+        )
+                && !SuperKeySupport.canSkipMappingWrite(
+                    enabled: true,
+                    existingReport: mappingReport,
+                    expected: [capsMapping],
+                    guardMatchesSource: false
+                )
+                && !SuperKeySupport.canSkipMappingWrite(
+                    enabled: true,
+                    existingReport: partiallyMappedReport,
+                    expected: [capsMapping],
+                    guardMatchesSource: true
+                )
+                && !SuperKeySupport.canSkipMappingWrite(
+                    enabled: false,
+                    existingReport: mappingReport,
+                    expected: [capsMapping],
+                    guardMatchesSource: true
+                ),
+               "mapping write is skipped only when enabled, guarded for this source, and confirmed on every keyboard")
+
+        var reapplySchedule = SuperKeySupport.MappingReapplySchedule()
+        let firstToken = reapplySchedule.restart(delays: [0, 0.5, 1.5])
+        suite.expect(reapplySchedule.nextDelay(for: firstToken) == 0
+                && reapplySchedule.nextDelay(for: firstToken) == 0.5,
+               "settling schedule delivers each configured delay in order")
+        let secondToken = reapplySchedule.restart(delays: [0.25, 1.0])
+        suite.expect(!reapplySchedule.isCurrent(firstToken)
+                && reapplySchedule.nextDelay(for: firstToken) == nil
+                && reapplySchedule.nextDelay(for: secondToken) == 0.25
+                && reapplySchedule.nextDelay(for: secondToken) == 1.0
+                && reapplySchedule.nextDelay(for: secondToken) == nil,
+               "restarting the settling schedule invalidates earlier tokens and terminates cleanly")
+        let cancelledToken = reapplySchedule.restart(delays: [0.5])
+        reapplySchedule.cancel()
+        suite.expect(!reapplySchedule.isCurrent(cancelledToken)
+                && reapplySchedule.nextDelay(for: cancelledToken) == nil,
+               "cancelling the settling schedule stops pending checks")
 
         // MARK: Mouse app exceptions (issue #358)
 

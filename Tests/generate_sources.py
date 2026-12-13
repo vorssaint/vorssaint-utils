@@ -1543,8 +1543,15 @@ def main():
                                    "    private func handle(", "    private static func classify(",
                                    "    private func repairMappingIfStale(", "    private func clearUnmappedCapsLock(",
                                    "    private func performSoloAction(", "    private func toggleCapsLock(",
-                                   "    private func finishStart()"])
+                                   "    private func finishStart()",
+                                   "    private func stopSystemAndDeviceObservation()",
+                                   "    private func handleSystemWakeOrUnlock()",
+                                   "    private func ensureTapsEnabledAfterIdle()",
+                                   "    private func scheduleMappingReapply(",
+                                   "    private func scheduleMappingReapplyStep(",
+                                   "    private func cancelMappingReapply()"])
             .replace("CGEvent.tapCreate(", "Tap.create(")
+            .replace("CGEvent.tapIsEnabled(", "Tap.isEnabled(").replace("CGEvent.tapEnable(", "Tap.enable(")
           + "}\nfinal class ShortcutRecordingTap: RecordingState {\n"
           + "".join(declaration("Sources/Vorssaint/Services/ShortcutRecordingTap.swift", prefix)
                     .replace("private static func", "static func", 1)
