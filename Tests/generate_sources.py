@@ -1793,6 +1793,7 @@ def main():
           + "static let fileResolutionQueue = DispatchQueue(label: \"shelf-file-resolution-test\")\n"
           + "static let menuPreparationQueue = DispatchQueue(label: \"shelf-menu-preparation-test\")\n"
           + "var pendingFileActions = ShelfActionFlights<ShelfActionRequest>()\n"
+          + "var firstFileClick: (file: ShelfFileResolution.Candidate, origin: ShelfActionOrigin)?\n"
           + "var menuRequests = ShelfContextMenuRequests<ShelfActionRequest, NSEvent>()\n"
           + "var menuResolution: ShelfFileResolution.Cancellation?\nvar menuApplications: DispatchWorkItem?\n"
           + "func noteInteraction() {}\n"
@@ -1802,14 +1803,15 @@ def main():
           + "var removed: [UUID] = []\nvar protectedIDs: Set<UUID> = []\n"
           + "var floatingClosures = 0\nvar dockedClosures = 0\n"
           + "func beginInteraction() {}\nfunc endInteraction() {}\n"
-          + "func toggleBatchExpansion(_ id: UUID) { preconditionFailure() }\n"
-          + "func extendSelection(to id: UUID) { preconditionFailure() }\n"
-          + "func toggleSelection(_ id: UUID) { selection.formSymmetricDifference([id]) }\n"
+          + "var selectionAnchor: UUID?\nvar expandedBatches: Set<UUID> = []\n"
+          + "var visibleItems: [Item] { visibleItems(in: items) }\n"
           + "func removeItems(_ ids: [UUID]) { removed += ids }\n"
           + "var replacements: [Item] = []\nfunc replaceItem(_ item: Item) { replacements.append(item) }\n"
           + "func hide() { floatingClosures += 1; isVisible = false }\n"
           + "func collapseDocked() { dockedClosures += 1; dockedVisible = false }\n"
           + "".join(declaration(shelf, prefix) for prefix in [
+              "    func toggleSelection(", "    func extendSelection(", "    private func visibleItems(in",
+              "    func toggleBatchExpansion(", "    private func allIDs(in",
               "    func selectedItems()", "    private func selectedItems(in",
               "    func dragItems(for items:", "    private func appendDragLeaves(",
               "    private func item(withID id: UUID)", "    private func item(withID id: UUID,",
@@ -1821,6 +1823,7 @@ def main():
               "    private static func resolutionCandidates(", "    private static func applying(",
               "    func pasteboardWriter(",
               "    func sourceOperationMask("])
+          + declaration(shelf, "    private static func persistedItem(").replace("private static", "static", 1)
           + declaration(shelf, "    func beginInternalDrag(")
           + declaration(shelf, "    func internalDragMoved(")
           + declaration(shelf, "    func finishInternalDrag(")
@@ -1837,6 +1840,8 @@ def main():
               .replace("override func", "func", 1)
           + declaration(shelf_tiles, "    override func mouseDragged(").replace("override func", "func", 1)
           + declaration(shelf_tiles, "    override func mouseUp(").replace("override func", "func", 1)
+          + declaration(shelf_tiles, "    @objc private func openFiles()")
+              .replace("@objc private func", "func", 1)
           + declaration(shelf_tiles, "    private func cancelDragPreparation(")
               .replace("private func", "func", 1)
           + declaration(shelf_tiles, "    private func beginItemDrag(")
