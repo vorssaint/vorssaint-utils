@@ -206,6 +206,16 @@ final class FocusFollowsMouseService {
                         target.windowID, ownerPID: target.processID,
                         replacing: targetAppIsFrontmost ? target.focusedWindowID : nil,
                         while: { isCurrent() && WindowActivator.isCurrentActivation(activation) },
+                        canFocus: { [weak self] windowID in
+                            guard let self, self.isRunning, self.nothingIsHeldDown,
+                                  WindowActivator.isCurrentActivation(activation),
+                                  !app.isTerminated, !app.isHidden, AXIsProcessTrusted(),
+                                  UserDefaults.standard.bool(forKey: DefaultsKey.focusFollowsMouseEnabled),
+                                  !UserDefaults.standard.bool(forKey: DefaultsKey.focusFollowsMouseRaise)
+                            else { return false }
+                            return SpaceWindowBridge.isWindowOrderedIn(windowID) != false
+                                && !SpaceWindowBridge.isParkedOnHiddenSpace(windowID)
+                        },
                         completion: { [weak self] succeeded in
                             self?.finishEvaluation(evaluation, succeeded: succeeded)
                         })
@@ -247,6 +257,12 @@ final class FocusFollowsMouseService {
         else { return nil }
 
         let focusedWindowID = WindowActivator.focusedWindowID(for: processID)
+        // Without a pid the resolver reads only what the app publishes and
+        // never looks past it for a window the app left out.
+        guard FocusFollowsMouseSupport.followsWindow(
+            targetWindowID: windowID, focusedWindowID: focusedWindowID,
+            appListsTarget: { AXWindowResolver.element(for: windowID, in: application) != nil })
+        else { return nil }
         return Target(processID: processID,
                       windowID: windowID,
                       focusedWindowID: focusedWindowID,

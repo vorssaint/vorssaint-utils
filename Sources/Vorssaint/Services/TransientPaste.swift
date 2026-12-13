@@ -188,11 +188,14 @@ final class TransientPaste {
 
     private static func postPasteShortcut(willPost: (() -> Void)?,
                                           completion: @escaping (Bool) -> Void) {
+        // The key that is ⌘V on the current keyboard. The QWERTY V key is
+        // another shortcut on some: ⌘K on Dvorak, ⌘C on Turkish F.
+        let paste = GlobalShortcut.pasteKeyCode
         guard let keyDown = CGEvent(keyboardEventSource: nil,
-                                    virtualKey: CGKeyCode(kVK_ANSI_V),
+                                    virtualKey: paste,
                                     keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: nil,
-                                  virtualKey: CGKeyCode(kVK_ANSI_V),
+                                  virtualKey: paste,
                                   keyDown: false)
         else {
             completion(false)
