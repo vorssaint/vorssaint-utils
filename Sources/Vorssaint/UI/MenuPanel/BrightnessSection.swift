@@ -121,7 +121,7 @@ struct BrightnessSection: View {
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 16)
-                Text(display.name)
+                Text(display.label)
                     .font(.system(size: 11.5, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -141,11 +141,11 @@ struct BrightnessSection: View {
                 Slider(value: brightnessBinding(display), in: 0...1)
                     .controlSize(.small)
                     .disabled(service.isDisplayPending(display.id))
-                    .accessibilityLabel(display.name)
+                    .accessibilityLabel(display.label)
             }
             SoftwareDimmingButton(display: display, compact: true)
             if display.isActive, let audio = display.audio {
-                MonitorSpeakerVolumeRow(displayName: display.name, audio: audio, strings: strings, compact: true)
+                MonitorSpeakerVolumeRow(displayName: display.label, audio: audio, strings: strings, compact: true)
             }
         }
     }
@@ -182,7 +182,7 @@ struct BrightnessSection: View {
 
     private func brightnessBinding(_ display: BrightnessDisplay) -> Binding<Double> {
         Binding(get: { display.brightness },
-                set: { service.setBrightness($0, for: display.id,
+                set: { service.setBrightness($0, for: display.id, target: display.brightnessTarget,
                                              showOSD: brightnessOSDEnabled) })
     }
 }
@@ -324,7 +324,7 @@ struct SoftwareDimmingButton: View {
         }
         .buttonStyle(.plain)
         .disabled(service.isDisplayPending(display.id))
-        .accessibilityLabel("\(display.name): \(title)")
+        .accessibilityLabel("\(display.label): \(title)")
     }
 }
 
