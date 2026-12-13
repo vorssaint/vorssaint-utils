@@ -1983,14 +1983,70 @@ enum UpdateFeatureTests {
                "store receipts and package-managed paths never reach the online catalog source")
 
         // Catalog numbering that the bundle does not share (#3198, #3230).
+        func client(_ version: String, build: String) -> AppUpdatesSupport.InstalledApp {
+            .init(name: "Client", bundleID: "com.example.client", path: "/Applications/Client.app",
+                  version: version, isFromAppStore: false, buildVersion: build)
+        }
         func catalogFinding(_ version: String, build: String = "", catalog: String)
             -> (items: [AppUpdatesSupport.Item], checkedPaths: Set<String>, uncomparableApps: [AppUpdatesSupport.InstalledApp]) {
-            let app = AppUpdatesSupport.InstalledApp(name: "Client", bundleID: "com.example.client",
-                path: "/Applications/Client.app", version: version, isFromAppStore: false, buildVersion: build)
+            let app = client(version, build: build)
             let entry = AppUpdatesSupport.CatalogEntry(token: "client", version: catalog, appNames: ["Client.app"],
                 bundleIDs: [app.bundleID], minimumOSVersions: [], exactOSVersions: [], hasUnsupportedOSConstraint: false)
             return AppUpdatesSupport.onlineCatalogFindings(apps: [app], catalog: [entry], operatingSystemVersion: "15.7")
         }
+        // The build in #4802 joins the first two version fields.
+        // A checked path with no row is distinct from an inconclusive comparison.
+        func manifestFinding(_ version: String, build: String, release: String) -> AppUpdateFeedSupport.Findings {
+            let app = client(version, build: build)
+            let data = Data("version: \(release)\npath: app.zip\n".utf8)
+            return AppUpdateFeedSupport.findings(loadResult: .data(data), format: .manifest, apps: [app],
+                operatingSystemVersion: "15.7", kernelVersion: "24.6.0", architecture: "arm64")
+        }
+        for (version, build, release, newer) in [
+            ("26.218.1108", "26218.1108.0006", "26.218.1108.0006", false),
+            ("26.218.1108", "26218.1108.0010", "26.218.1108.0009", false),
+            ("26.218.1108", "26218.1108.0006", "26.218.1108.0007", true),
+            ("26.218.1108", "26218.1108.0099", "26.218.1108.0100", true),
+            ("26.218.1108", "26218.1108.0006", "26.219.1108.0006", true),
+            ("26.218.1108", "26218.1108.0006", "26.218.1107.9999", false),
+            ("26.218.1108.0005", "26218.1108.0006", "26.218.1108.0006", true),
+            ("026.084.0504", "26084.504.6", "26.84.504.0006", false),
+            ("26.084.0504", "2684.0504.0006", "26.084.0504.0006", true),
+            ("26.218.1108", "26218.1107.0006", "26.218.1108.0006", true),
+            ("26.218.1108", "26218..1108.0006", "26.218.1108.0006", true),
+            ("26.218.1108", "26218.1108.0006.", "26.218.1108.0006", true),
+            ("26.218.1108", "26218.1108.6beta", "26.218.1108.0006", true),
+            ("26.218.1108", "", "26.218.1108.0006", true),
+            ("1.2", "12.3", "1.2.3", true),
+            ("1.2.3", "12.3.4", "1.2.3.4", true),
+            ("1.2.3", "1.2.1", "1.2.3.1", true),
+        ] {
+            let expected = newer ? ["\(version) → \(release)"] : []
+            let details = "\(version) (\(build)) against \(release)"
+            let catalog = catalogFinding(version, build: build, catalog: release)
+            suite.expect(catalog.items.map(\.versionSummary) == expected && catalog.uncomparableApps.isEmpty
+                         && catalog.checkedPaths == ["/Applications/Client.app"],
+                         "catalog comparison for \(details) should report \(expected)")
+            let feed = manifestFinding(version, build: build, release: release)
+            suite.expect(feed.items.map(\.versionSummary) == expected && feed.complete
+                         && feed.checkedPaths == ["/Applications/Client.app"] && feed.uncheckedPaths.isEmpty,
+                         "manifest comparison for \(details) should report \(expected)")
+        }
+        for build in ["123", "999", "9.8.123"] {
+            let feed = manifestFinding("1.2", build: build, release: "1.2.123")
+            suite.expect(feed.items.map(\.versionSummary) == ["1.2 → 1.2.123"],
+                         "an independent build \(build) cannot hide a public manifest release")
+        }
+        let joined = client("26.218.1108", build: "26218.1108.0006")
+        for unsupported in ["26.218.1108..0006", "26.218.1108.0006.", "26.218.1108.6beta", "26.218.1108.６"] {
+            suite.expect(AppUpdatesSupport.installedNumber(joined, against: unsupported) == joined.version,
+                         "unsupported release \(unsupported) cannot confirm an extra build field")
+        }
+        let sparkle = AppUpdateFeedSupport.update(app: joined,
+            releases: [.init(version: "26.218.1108.0007", hasDownload: true)], format: .appcast,
+            operatingSystemVersion: "15.7", kernelVersion: "24.6.0", architecture: "arm64")
+        suite.expect(sparkle == nil, "Sparkle still compares its version directly with the bundle build")
+
         let dashBuild = catalogFinding("3.8.0", build: "3.8.0", catalog: "3.8-08539")
         suite.expect(dashBuild.items.isEmpty && dashBuild.checkedPaths == ["/Applications/Client.app"]
                 && dashBuild.uncomparableApps.isEmpty

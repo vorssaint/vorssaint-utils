@@ -142,6 +142,8 @@ enum DisplayRestorationTests {
         var managedDisabledIDs = Set<UInt32>()
         var managedDisabledDisplays: [UInt32: BrightnessDisplay] = [:]
         var pendingLevels: [UInt32: Double] = [:]
+        var backlights = BrightnessSupport.BacklightMemory()
+        var ddcPendingSteps: [UInt32: (request: UUID, target: UUID, delta: Double)] = [:]
         var knownTopology = Set<UInt32>()
         var knownActiveTopology = Set<UInt32>()
         var knownMirrorSources: [UInt32: UInt32] = [:]

@@ -434,7 +434,7 @@ struct EnergySettings: View {
             if display.isActive, display.method != nil {
                 Slider(value: Binding(get: { display.brightness },
                                       set: { BrightnessService.shared.setBrightness(
-                                          $0, for: display.id,
+                                          $0, for: display.id, target: display.brightnessTarget,
                                           showOSD: brightnessOSDEnabled) }),
                        in: 0...1)
                     .disabled(brightness.isDisplayPending(display.id))
