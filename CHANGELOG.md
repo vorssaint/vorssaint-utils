@@ -45,6 +45,7 @@ All notable changes to this project are documented here. The format follows
 - Restart and Shut Down in Command Bar now respect the macOS setting for reopening windows when you log back in. Thanks to @pauloo27.
 - Command Bar can now find system utilities such as Keychain Access. Thanks to @iva-zhu and @khaled-0.
 - On macOS 27, Focus follows mouse gives the window under the pointer keyboard focus again when “Bring the window to the front” is off. Thanks to @Mujtaba1i, @jgallinari and @mujtaba1i1.
+- App Updates now finds a Homebrew update it missed because the app’s file name has a hyphen and the catalog name uses a space. Thanks to @Valexander7 and @MrSergioRodrigo.
 
 ## [3.4.6] - 2026-12-05
 
