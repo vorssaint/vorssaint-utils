@@ -701,7 +701,8 @@ enum AppManagementFeatureTests {
             let pickerSource = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
             suite.expect(pickerSource.contains("UninstallerSupport.offeredApplications()"),
                    "\(path) offers only the apps the shared selection checks accept")
-            suite.expect(pickerSource.contains("return uninstaller.select(appURL: app)"),
+            let host = path.hasSuffix("/PanelUninstallerView.swift") ? ", host: scanHost" : ""
+            suite.expect(pickerSource.contains("return uninstaller.select(appURL: app\(host))"),
                    "\(path) springs a refused drop back instead of accepting it")
             suite.expect(pickerSource.contains("UninstallRefusalNote(refusal: refusal")
                    && pickerSource.contains("emptyNote: l10n.s.uninstallerPickerHiddenNote"),
@@ -1248,11 +1249,19 @@ enum AppManagementFeatureTests {
                && cleanerViewCode.contains("cleanSelected(escalate:true)"),
                "cleanSelected has no default escalation and the manual clean still asks")
         suite.expect(schedulerCode.contains("cleaner.scan(attended:false)")
-               && cleanerViewCode.contains("cleaner.scan(attended:true)"),
+               && cleanerViewCode.contains("cleaner.scan(attended:true,host:scanHost)"),
                "only a scan someone started reads the screenshot folders")
         suite.expect(CleanerPolicy.developerJunkPaths.contains("/Library/Developer/Xcode/iOS DeviceSupport")
                && CleanerPolicy.developerJunkPaths.contains("/Library/Developer/Xcode/watchOS DeviceSupport"),
                "stale DeviceSupport symbol caches count as developer junk")
+        let xcode = "/Library/Developer/Xcode/"
+        suite.expect(!CleanerPolicy.precheckDeveloperPath(xcode + "DerivedData", xcodeRunning: true)
+               && CleanerPolicy.precheckDeveloperPath(xcode + "DerivedData", xcodeRunning: false)
+               && !CleanerPolicy.precheckDeveloperPath(xcode + "iOS DeviceSupport", xcodeRunning: false)
+               && CleanerPolicy.precheckDeveloperPath(xcode + "Other DeviceSupport", xcodeRunning: true)
+               && CleanerPolicy.precheckDeveloperPath("/Library/Other/iOS DeviceSupport", xcodeRunning: true)
+               && CleanerPolicy.precheckDeveloperPath("/Library/Other/DerivedData", xcodeRunning: true),
+               "only the exact Xcode paths change the default developer selection")
         suite.expect(CleanerSupport.looksLikeBundleID("com.vendor.editor")
                && CleanerSupport.looksLikeBundleID("com.foo.Bar-Helper_2")
                && CleanerSupport.looksLikeBundleID("test.editor")

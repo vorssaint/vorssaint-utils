@@ -156,6 +156,9 @@ enum NotchPresentationRefreshContract {
         // In flight, the window spans the bounds it started from as well.
         var frame: CGRect = .zero { didSet { panel.frame = animatingFrame.map { $0.union(frame) } ?? frame } }
         var isAnimating: Bool { animatingFrame != nil }
+        func restsAtCamera(_ camera: CGRect) -> Bool {
+            !isAnimating && !hidesWhenSettled && frame == camera && panel.frame == camera
+        }
         var settledActions: [() -> Void] = []
         func settle() {
             animatingFrame = nil; panel.frame = frame
@@ -292,11 +295,12 @@ enum NotchPresentationRefreshContract {
         var homeControls: [NotchControlItem] = []
         var expandedGeometry: NotchGeometry { geometry }
         var compactActivityGeometry: NotchGeometry { geometry.compactTimerGeometry(showsDownloads: false) }
+        var showsIdleContent = true
         var surfaceSize: CGSize {
             if fullscreenCompact { return geometry.restingSize(showsContent: false) }
             if captureControls != nil { return captureControlsCollapsed ? geometry.collapsed : geometry.peek }
             if !expanded, compactActivityIsVisible { return compactActivityGeometry.compactActivitySize }
-            if !expanded { return geometry.collapsed }
+            if !expanded { return geometry.restingSize(showsContent: showsIdleContent) }
             return expandedGeometry.expandedSize(module: selected, capturePreviewHeight: captureContent == nil ? nil : captureContentHeight,
                                          timerHasSession: session.hasSession,
                                          timerMode: session.hasSession ? session.mode : mode)
@@ -328,6 +332,7 @@ enum NotchPresentationRefreshContract {
         var cgStatusItems: [CGRect] = []
         var statusItemPointerMonitors: [Any] = []
         var displayHasMenuBar = true
+        var hoverOpeningEnabled = true
         var watchesHiddenHover = false
         var menuSpaceReadings = 0
         func readMenuSpace() { menuSpaceReadings += 1 }
@@ -363,6 +368,93 @@ enum NotchPresentationRefreshContract {
         /// As in the island, a panel that passes its clicks on takes none at the edge.
         func syncScreenEdgeClicks() { edgeClicksEnabled = panel?.ignoresMouseEvents == false }
         func removeScreenEdgeClickMonitors() { edgeClicksEnabled = false }
+    }
+
+    private static func restingCameraChecks(_ suite: TestSuite) {
+        let service = Service()
+        let host = service.windowHost!
+        service.expanded = false
+        service.showsIdleContent = false
+        let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
+        let bare = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179,
+                                 physicalCameraX: 645.5, menuBarHeight: 33, compactSideRoom: 64)
+        service.geometry = bare
+        service.refreshPresentation(animated: false)
+        let cameraLevel: Int
+        if #available(macOS 27, *) { cameraLevel = NotchPanel.normalLevel }
+        else { cameraLevel = NotchPanel.restingLevel }
+        suite.expect(host.panel.frame == bare.physicalCamera && host.panel.level == cameraLevel && !host.panel.ignoresMouseEvents,
+                     "a camera-sized island receives hover above a hosted bar, keeping the old order on earlier systems")
+        service.hoverOpeningEnabled = false
+        service.syncRestingMousePolicy()
+        suite.expect(host.panel.level == cameraLevel, "refreshing click-through alone never reorders the panel")
+        service.refreshPresentation(animated: false)
+        suite.expect(service.panel?.level == NotchPanel.restingLevel,
+                     "click-only mode leaves the resting panel behind status items")
+        service.hoverOpeningEnabled = true
+        service.displayHasMenuBar = false
+        service.refreshPresentation(animated: false)
+        suite.expect(host.panel.level == NotchPanel.restingLevel,
+                     "a display without a menu bar keeps the original resting order")
+        service.displayHasMenuBar = true
+        service.showsIdleContent = true
+        service.refreshPresentation(animated: false)
+        let wings = host.frame
+        suite.expect(wings.width > 179 && service.panel?.level == NotchPanel.restingLevel,
+                     "a wing leaves even an unmeasured status item above the island")
+        service.expanded = true
+        service.refreshPresentation(animated: false)
+        host.animatingFrame = host.frame
+        var closingLevel: Int?
+        host.onPresent = { [weak host] _ in closingLevel = host?.panel.level }
+        service.expanded = false
+        service.showsIdleContent = false
+        service.refreshPresentation()
+        host.onPresent = nil
+        suite.expect(closingLevel == NotchPanel.restingLevel && host.panel.level == NotchPanel.restingLevel
+                     && host.panel.frame.width > wings.width && host.isAnimating,
+                     "the open panel drops behind the bar before the closing animation reserves its bounds")
+        host.settle()
+        suite.expect(service.panel?.level == cameraLevel,
+                     "finishing the close restores camera hover without waiting for another refresh")
+        let external = NotchGeometry(screen: CGRect(x: 1470, y: -100, width: 1920, height: 1080),
+                                     safeAreaTop: 0, cameraWidth: 0, compactSideRoom: 0)
+        func moveToExternalDisplay() {
+            service.displayID = 2
+            service.geometry = external
+            var arrivalLevel: Int?
+            host.onPresent = { [weak host] _ in arrivalLevel = host?.panel.level }
+            service.refreshPresentation(animated: false)
+            host.onPresent = nil
+            host.settle()
+            suite.expect(arrivalLevel == NotchPanel.restingLevel && host.panel.level == NotchPanel.restingLevel,
+                         "a simulated cutout is behind the bar before arrival and after any pending close")
+        }
+        moveToExternalDisplay()
+        service.displayID = 1
+        for adjusted in [
+            NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179, physicalCameraX: 648),
+            NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179, menuBarHeight: 33, hideMenuBarGap: true),
+            NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179, outline: true),
+            NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179, cameraFit: NotchCameraFit(width: 4, height: 2))
+        ] {
+            service.geometry = adjusted
+            service.refreshPresentation(animated: false)
+            suite.expect(adjusted.physicalCamera?.contains(host.frame) == false && host.panel.level == NotchPanel.restingLevel,
+                         "manual fit, outline, offset and the strip below the camera leave status items in front")
+        }
+        service.geometry = bare
+        host.animatingFrame = wings
+        service.refreshPresentation()
+        moveToExternalDisplay()
+        service.displayID = 1
+        service.geometry = bare
+        host.animatingFrame = wings
+        service.refreshPresentation()
+        service.hoverOpeningEnabled = false
+        host.settle()
+        suite.expect(host.panel.level == NotchPanel.restingLevel,
+                     "a pending close cannot raise the panel after hover was disabled")
     }
 
     /// Issues #4796 and #4803: a status item under the resting island kept it
@@ -697,6 +789,7 @@ enum NotchPresentationRefreshContract {
     }
 
     static func run(_ suite: TestSuite) {
+        restingCameraChecks(suite)
         statusItemYieldChecks(suite)
         compactMusicDepartureChecks(suite)
         mascotYieldChecks(suite)
@@ -849,12 +942,18 @@ enum NotchPresentationRefreshContract {
         fullscreenSimulated.hiddenInFullscreen = true
         UserDefaults.standard.coversMenus = false
         fullscreenSimulated.refreshPresentation(animated: false)
-        suite.expect(fullscreenSimulated.panel?.isVisible == false && !fullscreenSimulated.edgeClicksEnabled
-                     && fullscreenSimulated.acceptsUserInteraction,
+        suite.expect(fullscreenSimulated.restingMenuSpaceFrame == nil && fullscreenSimulated.panel?.isVisible == false
+                     && !fullscreenSimulated.edgeClicksEnabled && fullscreenSimulated.acceptsUserInteraction,
                      "a simulated cutout with no camera to cover stays out of full-screen content")
+        fullscreenSimulated.peeking = true
+        fullscreenSimulated.refreshPresentation(animated: false)
+        suite.expect(fullscreenSimulated.restingMenuSpaceFrame == nil
+                     && fullscreenSimulated.panel?.level == NotchPanel.fullscreenLevel,
+                     "a simulated preview in fullscreen still yields to the menu bar")
+        fullscreenSimulated.peeking = false
         fullscreenSimulated.expanded = true
         fullscreenSimulated.refreshPresentation(animated: false)
-        suite.expect(fullscreenSimulated.panel?.isVisible == true
+        suite.expect(fullscreenSimulated.restingMenuSpaceFrame == nil && fullscreenSimulated.panel?.isVisible == true
                      && fullscreenSimulated.panel?.level == NotchPanel.fullscreenLevel,
                      "a simulated island opened by a shortcut yields to the menu bar in fullscreen")
         fullscreenSimulated.collapse()

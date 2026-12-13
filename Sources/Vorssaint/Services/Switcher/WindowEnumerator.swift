@@ -114,10 +114,12 @@ enum WindowEnumerator {
         let pid: pid_t
         let bundleIdentifier: String?
         let localizedName: String?
-        let isRegular: Bool
+        let activationPolicy: NSApplication.ActivationPolicy
         let isHidden: Bool
         let bundlePath: String?
         let executablePath: String?
+
+        var isRegular: Bool { activationPolicy == .regular }
     }
 
     struct Snapshot: Sendable {
@@ -163,6 +165,7 @@ enum WindowEnumerator {
         let compatibilityLayerPids: Set<pid_t>
         let bundleIdentifiers: [pid_t: String]
         let embeddedHostPIDs: [pid_t: pid_t]
+        let prohibitedHelperPIDs: Set<pid_t>
         let accessibilityPIDs: Set<pid_t>
     }
 
@@ -188,7 +191,8 @@ enum WindowEnumerator {
     /// The apps of one walk, and the ones it asks through Accessibility.
     ///
     /// The regular process owns the app identity, but an embedded accessory
-    /// process can own its real windows. Query both sides of that mapping.
+    /// process can own its real windows. Keep all WindowServer mappings even
+    /// when a helper's activation policy rules out an Accessibility query.
     private static func walkApps(runningApps: [AppSnapshot],
                                  ownPID: pid_t,
                                  filterPID: pid_t?) -> WalkApps {
@@ -222,6 +226,17 @@ enum WindowEnumerator {
             return (app.pid, hostPID)
         }
         let embeddedHostPIDs = SwitcherSupport.firstValuesByPID(embeddedHostPairs)
+        // Only skip a confirmed helper. A repeated PID can have conflicting
+        // policies, and compatibility-layer owners count as apps (issue #274).
+        var seenHelpers = Set<pid_t>()
+        var prohibitedHelperPIDs = Set<pid_t>()
+        for app in runningApps where embeddedHostPIDs[app.pid] != nil && regularApps[app.pid] == nil {
+            if !seenHelpers.insert(app.pid).inserted {
+                prohibitedHelperPIDs.remove(app.pid)
+            } else if app.activationPolicy == .prohibited {
+                prohibitedHelperPIDs.insert(app.pid)
+            }
+        }
         let bundleIdentifiers = SwitcherSupport.firstValuesByPID(runningApps.compactMap { app in
             app.bundleIdentifier.map { (app.pid, $0) }
         })
@@ -230,11 +245,12 @@ enum WindowEnumerator {
                         compatibilityLayerPids: compatibilityLayerPids,
                         bundleIdentifiers: bundleIdentifiers,
                         embeddedHostPIDs: embeddedHostPIDs,
+                        prohibitedHelperPIDs: prohibitedHelperPIDs,
                         accessibilityPIDs: SwitcherSupport.accessibilityPIDs(
                             regularAppPIDs: Set(regularApps.keys),
                             embeddedHostPIDs: embeddedHostPIDs,
                             ownPID: pid_t(ownPID),
-                            filterPID: filterPID))
+                            filterPID: filterPID).subtracting(prohibitedHelperPIDs))
     }
 
     /// Starts the window server's own window list on a queue of its own.
@@ -280,7 +296,7 @@ enum WindowEnumerator {
             return AppSnapshot(pid: app.processIdentifier,
                                bundleIdentifier: app.bundleIdentifier,
                                localizedName: app.localizedName,
-                               isRegular: app.activationPolicy == .regular,
+                               activationPolicy: app.activationPolicy,
                                isHidden: app.isHidden,
                                bundlePath: app.bundleURL?.path,
                                executablePath: app.executableURL?.path)
@@ -725,7 +741,7 @@ enum WindowEnumerator {
                 return AppSnapshot(pid: pid,
                                    bundleIdentifier: app.bundleIdentifier,
                                    localizedName: app.localizedName,
-                                   isRegular: app.activationPolicy == .regular,
+                                   activationPolicy: app.activationPolicy,
                                    isHidden: app.isHidden,
                                    bundlePath: app.bundleURL?.path,
                                    executablePath: app.executableURL?.path)
@@ -1047,7 +1063,8 @@ enum WindowEnumerator {
                 if SwitcherSupport.looksUpHiddenSpaceTitle(windowServerTitle: title,
                                                            isDescribedByAccessibility: axWindow != nil,
                                                            accessibilityGranted: snapshot.accessibilityGranted,
-                                                           isOnHiddenSpace: hiddenSpaceSurfaceIsWitnessed) {
+                                                           isOnHiddenSpace: hiddenSpaceSurfaceIsWitnessed),
+                   !apps.prohibitedHelperPIDs.contains(windowOwnerPID) {
                     displayTitle = hiddenSpaceTitle(of: CGWindowID(windowID), ownerPID: windowOwnerPID)
                 } else {
                     displayTitle = title.isEmpty ? (axWindow?.title ?? "") : title
