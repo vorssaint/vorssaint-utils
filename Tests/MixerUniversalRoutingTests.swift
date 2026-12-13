@@ -476,6 +476,16 @@ enum MixerUniversalRoutingContract {
         mixer.setVolume(1, for: mixer.apps[0])
         suite.expect(mixer.keepsUnityTap && mixer.volumes.isEmpty,
                      "crossing unity retains the playing tap without persisting an adjustment")
+        for position in [sqrt(1.006), 1.01, 1.5, 2] {
+            mixer.setVolume(position, for: mixer.apps[0])
+            let refreshed = mixer.applyingCurrentVolumes(to: [wine])[0]
+            suite.expect(mixer.appNeedsEngine(refreshed) && mixer.rowMayBeTapped(refreshed)
+                         && refreshed.volume == position && mixer.applied.last?.volume == position,
+                         "a boost above 100% survives refresh and reaches the active route")
+            mixer.setVolume(1, for: refreshed)
+            suite.expect(mixer.keepsUnityTap && mixer.volumes.isEmpty && !mixer.rowMayBeTapped(mixer.apps[0]),
+                         "returning to unity can retain a working tap without authorizing a new one")
+        }
         mixer.resetVolume(for: mixer.apps[0])
         suite.expect(!mixer.keepsUnityTap && !mixer.appNeedsEngine(mixer.apps[0]),
                      "an explicit reset at unity restores passthrough")

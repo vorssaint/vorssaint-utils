@@ -21,6 +21,10 @@ enum CleanerScanFlowTests {
             Scanner.perform(.finderConsent(bundleID))
         }
     }
+    final class CleanerScheduler {
+        static let shared = CleanerScheduler()
+        var isRunning = false
+    }
     enum Queue {
         enum QoS { case userInitiated }
         static var pending: [() -> Void] = []
@@ -37,6 +41,8 @@ enum CleanerScanFlowTests {
         var items: [Item] = []
         var scanningCategory: CleanerSupport.Category?
         var scanToken = UUID()
+        var scanHost: UUID?
+        let presentations = CleanupPresentations()
         var scanCancellation: CleanerSupport.ScanCancellation?
         static var scanned: [CleanerSupport.Category] = []
         static var onScan: ((CleanerSupport.Category) -> Void)?
@@ -258,6 +264,103 @@ enum CleanerScanFlowTests {
         Queue.drain()
         suite.expect(Scanner.scanned == all.filter { $0 != .screenshots } && cleaner.phase == .results,
                      "an unattended scan never reads the screenshot folders")
+
+        cleaner.reset()
+        let panel = UUID()
+        let settings = UUID()
+        func show(_ id: UUID, _ visible: Bool) {
+            cleaner.presentations.update(id, visible: visible, dismissSuccess: cleaner.endHostedSession)
+        }
+        show(panel, true)
+        cleaner.scan(attended: true, host: panel)
+        cleaner.cancelHostedScan(from: UUID())
+        suite.expect(cleaner.phase == .scanning, "another launcher cannot cancel this panel's scan")
+        cleaner.cancelHostedScan(from: panel)
+        Queue.drain()
+        suite.expect(cleaner.phase == .idle && cleaner.items.isEmpty,
+                     "the panel close button cancels its own scan and discards late work")
+        cleaner.scan(attended: true)
+        cleaner.cancelHostedScan(from: panel)
+        show(panel, false)
+        show(panel, true)
+        suite.expect(cleaner.phase == .scanning, "leaving a panel keeps a scan started in Settings running")
+        Queue.drain()
+        cleaner.reset()
+        cleaner.scan(attended: true)
+        Queue.drain()
+        show(panel, false)
+        show(panel, true)
+        suite.expect(cleaner.phase == .results && cleaner.items.count == all.count,
+                     "closing the hosted cleaner keeps results under review")
+
+        if let trash = cleaner.items.first(where: { $0.category == .trash }) {
+            for item in cleaner.items { cleaner.setInclude(item.id == trash.id, for: item.id) }
+            let reviewed = cleaner.items
+            show(panel, false)
+            show(panel, true)
+            suite.expect(cleaner.items == reviewed, "returning to review keeps every checkbox")
+            cleaner.cleanSelected(escalate: false)
+            show(panel, false)
+            show(panel, true)
+            suite.expect(cleaner.phase == .cleaning, "reopening during cleanup restores progress")
+            show(panel, false)
+            Queue.drain()
+            suite.expect(cleaner.phase == .done(freed: trash.size, failed: 0) && Scanner.actions == [.emptyTrash],
+                         "the clean finishes after the hosted cleaner closes")
+            Scanner.actions = []
+            show(panel, true)
+            suite.expect(cleaner.phase == .idle && cleaner.items.isEmpty,
+                         "the hosted cleaner reopens on its start page after a finished clean")
+            cleaner.scan(attended: true)
+            Queue.drain()
+            for item in cleaner.items { cleaner.setInclude(item.category == .trash, for: item.id) }
+            Scanner.onAction = { _ in false }
+            cleaner.cleanSelected(escalate: false)
+            Queue.drain()
+            Scanner.onAction = nil
+            show(panel, false)
+            show(settings, true)
+            suite.expect(cleaner.phase == .done(freed: 0, failed: 1) && Scanner.actions == [.emptyTrash],
+                         "a failed second cleanup keeps its warning until explicitly dismissed")
+            Scanner.actions = []
+            cleaner.reset()
+            cleaner.scan(attended: true)
+            Queue.drain()
+            for item in cleaner.items { cleaner.setInclude(item.category == .trash, for: item.id) }
+            cleaner.cleanSelected(escalate: false)
+            Queue.drain()
+            show(panel, true)
+            show(panel, false)
+            show(panel, false)
+            show(settings, true)
+            suite.expect(cleaner.phase == .done(freed: trash.size, failed: 0),
+                         "closing a second surface leaves a successful summary visible in Settings")
+            show(settings, false)
+            suite.expect(cleaner.phase == .idle, "leaving the last visible summary allows another manual or scheduled scan")
+            Scanner.actions = []
+            CleanerScheduler.shared.isRunning = true
+            cleaner.scan(attended: false)
+            show(panel, true)
+            cleaner.cancelHostedScan(from: panel)
+            show(panel, false)
+            Queue.drain()
+            suite.expect(cleaner.phase == .results && cleaner.items.count == all.count - 1,
+                         "closing a panel cannot cancel the scheduler's scan")
+            for item in cleaner.items { cleaner.setInclude(item.category == .trash, for: item.id) }
+            cleaner.cleanSelected(escalate: false)
+            Queue.drain()
+            show(panel, true)
+            show(panel, false)
+            suite.expect(cleaner.phase == .done(freed: trash.size, failed: 0),
+                         "the scheduled summary survives until the scheduler receives its completion")
+            CleanerScheduler.shared.isRunning = false
+            show(panel, true)
+            suite.expect(cleaner.phase == .idle, "stopping the scheduler cannot strand its completed summary")
+            show(panel, false)
+            Scanner.actions = []
+        } else {
+            suite.expect(false, "the scan fixture must offer the Trash")
+        }
 
         do {
             try checkCleanupInventories(suite)
