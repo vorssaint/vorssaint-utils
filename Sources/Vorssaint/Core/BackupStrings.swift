@@ -29,6 +29,7 @@ extension FeatureStrings {
     static func backup(_ language: AppLanguage) -> BackupFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
@@ -104,6 +105,25 @@ extension BackupFeatureStrings {
         configFileConfirmTitle: "Save to the settings file?",
         configFileConfirmFormat: "Your current settings are written to %@ as a complete snapshot, replacing that file if it exists. Vorssaint applies it at each launch, so save again after changing settings here.",
         configFileAction: "Save"
+    )
+
+    static let nl = BackupFeatureStrings(
+        title: "Reservekopie",
+        description: "Neem je instellingen mee naar een andere Mac: exporteer alle voorkeuren naar een bestand en importeer het daar. Je notities in Kladblok, klembordgeschiedenis, onderdelen op de Bestandsplank en systeemtoestemmingen blijven op deze Mac.",
+        exportButton: "Exporteer instellingen…",
+        importButton: "Importeer instellingen…",
+        exported: "Reservekopie bewaard",
+        exportFailed: "De reservekopie kon niet worden bewaard.",
+        importConfirmTitle: "Deze instellingen importeren?",
+        importConfirmBody: "Je huidige instellingen worden vervangen door die uit het bestand en de app wordt herstart. Verder verandert er niets op deze Mac.",
+        importConfigFileNotice: "Na het herstarten krijgen de instellingen in je XDG-bestand voorrang op de geïmporteerde waarden.",
+        importMissingIslandBody: "Deze reservekopie bevat geen Dynamic Island-instellingen. De eilandinstellingen van deze Mac blijven behouden. Exporteer opnieuw met Vorssaint 3.4 of nieuwer op de andere Mac om ze mee te nemen. Andere instellingen worden geïmporteerd en de app wordt herstart.",
+        importAction: "Importeer en herstart",
+        invalidFile: "Dit bestand is geen geldige Vorssaint-reservekopie.",
+        configFileButton: "Bewaar in instellingenbestand…",
+        configFileConfirmTitle: "Bewaren in het instellingenbestand?",
+        configFileConfirmFormat: "Je huidige instellingen worden als volledige momentopname naar %@ geschreven. Als het bestand al bestaat, wordt het vervangen. Vorssaint past het bestand bij elke start toe. Bewaar daarom opnieuw nadat je hier instellingen hebt gewijzigd.",
+        configFileAction: "Bewaar"
     )
 
     static let ptBR = BackupFeatureStrings(

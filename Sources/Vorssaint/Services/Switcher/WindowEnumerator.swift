@@ -862,6 +862,7 @@ enum WindowEnumerator {
         // looked up once per app on first need. Token lookups and title reads
         // share one deadline across all apps.
         var hiddenSpaceTitles: [pid_t: [CGWindowID: String]] = [:]
+        var hiddenSpaceElements: [pid_t: [CGWindowID: AXUIElement]] = [:]
         let hiddenSpaceTitleDeadline = ProcessInfo.processInfo.systemUptime + AXWindowResolver.remoteLookupBudget
         func hiddenSpaceTitle(of windowID: CGWindowID, ownerPID: pid_t) -> String {
             if hiddenSpaceTitles[ownerPID] == nil {
@@ -878,6 +879,7 @@ enum WindowEnumerator {
                     .elementsOnHiddenSpace(windowIDs: parked, pid: ownerPID,
                                            budget: hiddenSpaceTitleDeadline - ProcessInfo.processInfo.systemUptime,
                                            isCancelled: isCancelled)
+                hiddenSpaceElements[ownerPID] = elements
                 var titles: [CGWindowID: String] = [:]
                 for (id, element) in elements {
                     guard !isCancelled(), ProcessInfo.processInfo.systemUptime < hiddenSpaceTitleDeadline else { break }
@@ -887,6 +889,56 @@ enum WindowEnumerator {
                 hiddenSpaceTitles[ownerPID] = titles
             }
             return hiddenSpaceTitles[ownerPID]?[windowID] ?? ""
+        }
+        // The overlay verdict comes from the app's Accessibility list, and that
+        // list leaves out the windows on a hidden Space. A watermark parked
+        // there passed the hidden-window fallbacks as one more window of the
+        // app (issue #4959). Only a surface carrying the overlay's title is
+        // looked up, once per app, and its own element is read with the same
+        // rule.
+        var overlayElements: [pid_t: [CGWindowID: AXUIElement]] = [:]
+        var overlayDeadline: TimeInterval?
+        var undescribedOverlayIDs = Set<CGWindowID>()
+        func isUndescribedOverlay(_ windowID: CGWindowID, ownerPID: pid_t,
+                                  appNamedWindowIDs: Set<CGWindowID>) -> Bool {
+            // The app's main or focused window is a real window whatever it reads as.
+            guard !appNamedWindowIDs.contains(windowID) else { return false }
+            let deadline = overlayDeadline
+                ?? ProcessInfo.processInfo.systemUptime + AXWindowResolver.remoteLookupBudget
+            overlayDeadline = deadline
+            var element = hiddenSpaceElements[ownerPID]?[windowID]
+            if element == nil {
+                if overlayElements[ownerPID] == nil {
+                    overlayElements[ownerPID] = [:]
+                    // A third of the budget stays with the reads, so a lookup
+                    // that ran to its limit can still be acted on.
+                    let lookupBudget = deadline - ProcessInfo.processInfo.systemUptime
+                        - AXWindowResolver.remoteLookupBudget / 3
+                    guard !isCancelled(), lookupBudget > 0 else { return false }
+                    let named = Set(raw.compactMap { info -> CGWindowID? in
+                        guard (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == ownerPID,
+                              (info[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                              info[kCGWindowName as String] as? String == SwitcherSupport.watermarkOverlayTitle,
+                              let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value
+                        else { return nil }
+                        return CGWindowID(id)
+                    })
+                    guard !named.isEmpty else { return false }
+                    overlayElements[ownerPID] = AXWindowResolver
+                        .elementsOnHiddenSpace(windowIDs: named, pid: ownerPID,
+                                               budget: lookupBudget,
+                                               isCancelled: isCancelled)
+                }
+                element = overlayElements[ownerPID]?[windowID]
+            }
+            guard let element, !isCancelled(),
+                  AXWindowResolver.prepareForRequest(element, deadline: deadline) else { return false }
+            return isWatermarkOverlay(element,
+                                      id: windowID,
+                                      bundleIdentifier: bundleIdentifiers[ownerPID],
+                                      normalLevelWindowIDs: normalLevelWindowIDs,
+                                      screenFrames: snapshot.screenFrames,
+                                      isCancelled: isCancelled)
         }
         func excludeForSpaceScope(_ windowID: CGWindowID, appPID: pid_t,
                                   isNativeFullscreen: Bool) -> Bool {
@@ -1012,6 +1064,16 @@ enum WindowEnumerator {
             if !isOnScreen && displayTitle.isEmpty && axWindow == nil
                 && !hiddenSpaceSurfaceIsWitnessed && !isConfirmedHiddenAppWindow { continue }
 
+            // The app answered without describing this surface, so no overlay
+            // verdict covers it. Whether it leaves is decided after the walk,
+            // once the app's other windows are known.
+            if witness == .rejected, displayTitle == SwitcherSupport.watermarkOverlayTitle,
+               SwitcherSupport.isFeishuOrLark(bundleIdentifiers[windowOwnerPID]),
+               isUndescribedOverlay(CGWindowID(windowID), ownerPID: windowOwnerPID,
+                                    appNamedWindowIDs: axSnapshot?.appNamedWindowIDs ?? []) {
+                undescribedOverlayIDs.insert(CGWindowID(windowID))
+            }
+
             seen.insert(windowID)
             windows.append(.window(id: windowID,
                                    title: displayTitle,
@@ -1038,6 +1100,18 @@ enum WindowEnumerator {
                                            return excludeForSpaceScope(windowID, appPID: appPID,
                                                                        isNativeFullscreen: isNativeFullscreen)
                                        })
+        // As in the Accessibility list, an overlay leaves only when its app
+        // keeps another window: a lone surface stays selectable.
+        if !undescribedOverlayIDs.isEmpty {
+            let appsWithAnotherWindow = Set(windows.compactMap { item -> pid_t? in
+                guard let id = item.windowID, !undescribedOverlayIDs.contains(id) else { return nil }
+                return item.pid
+            })
+            windows.removeAll { item in
+                guard let id = item.windowID, undescribedOverlayIDs.contains(id) else { return false }
+                return appsWithAnotherWindow.contains(item.pid)
+            }
+        }
         appendWindowlessApps(to: &windows,
                              mode: windowlessApps,
                              runningApps: runningApps,
@@ -1227,6 +1301,9 @@ enum WindowEnumerator {
         /// were available when they were classified as ineligible.
         var rejectedWindowIDs: Set<CGWindowID> = []
         var overlayWindowIDs: Set<CGWindowID> = []
+        /// The app's main and focused window, read only for the apps that
+        /// have a watermark overlay. Neither window is ever that overlay.
+        var appNamedWindowIDs: Set<CGWindowID> = []
         /// Windows the app listed but never described because their reads
         /// timed out. The app's answer cannot vouch for these either way.
         var unansweredIDs: Set<CGWindowID> = []
@@ -1333,7 +1410,7 @@ enum WindowEnumerator {
         /// A title or control that timed out cannot confirm an overlay.
         func watermarkReading(for id: CGWindowID) -> WindowReading {
             let titleTimedOut = SwitcherSupport.isUnansweredAccessibilityRead(error(for: .title))
-            guard titleTimedOut || string(.title) == "WatermarkWidget" else { return .userFacing }
+            guard titleTimedOut || string(.title) == SwitcherSupport.watermarkOverlayTitle else { return .userFacing }
             let controls = [Attribute.closeButton, .minimizeButton, .zoomButton].map { error(for: $0) }
             if bool(.main) || controls.contains(.success) { return .userFacing }
             if titleTimedOut || SwitcherSupport.isUnansweredAccessibilityRead(error(for: .main))
@@ -1595,6 +1672,11 @@ enum WindowEnumerator {
                                                      rejectedWindowIDs: rejectedWindowIDs.union(overlayWindowIDs),
                                                      overlayWindowIDs: overlayWindowIDs,
                                                      unansweredIDs: unansweredIDs)
+        // The walk judges the overlay of a window this list left out, and it
+        // needs the same exception for the app's main and focused window.
+        if readsWatermarkControls {
+            answer.appNamedWindowIDs = Set(appNamedWindows.compactMap(AXWindowResolver.windowID(for:)))
+        }
         // An app that answers with zero user-facing windows normally vetoes
         // its CG surfaces as stale ghosts. Windows that timed out escape that
         // veto one by one, and the rest keep it.
@@ -1714,7 +1796,9 @@ enum WindowEnumerator {
                                           isCancelled: () -> Bool) -> WindowReading {
         guard !isCancelled() else { return .notUserFacing }
         if attributes.isNativeFullscreen { return .userFacing }
-        if attributes.bool(.minimized), attributes.string(.role) == (kAXWindowRole as String) {
+        let describesWindow = SwitcherSupport.describesWindow(role: attributes.string(.role),
+                                                              bundleIdentifier: bundleIdentifier)
+        if attributes.bool(.minimized), describesWindow {
             return .userFacing
         }
         guard !SwitcherSupport.isUnansweredAccessibilityRead(attributes.error(for: .subrole)) else {
@@ -1727,7 +1811,7 @@ enum WindowEnumerator {
             guard !SwitcherSupport.isUnansweredAccessibilityRead(attributes.error(for: .role)) else {
                 return .unanswered
             }
-            let role = attributes.string(.role)
+            let role = describesWindow ? kAXWindowRole as String : attributes.string(.role)
             let canBePlaybackSurface = subrole == "AXUnknown" || subrole == "AXFloatingWindow"
             let fillsScreen = canBePlaybackSurface
                 && frameLooksFullscreen(attributes.frame, screenFrames: screenFrames)
@@ -1769,7 +1853,31 @@ enum WindowEnumerator {
         guard !SwitcherSupport.isUnansweredAccessibilityRead(attributes.error(for: .role)) else {
             return .unanswered
         }
-        return attributes.string(.role) == "AXWindow" ? .userFacing : .notUserFacing
+        return describesWindow ? .userFacing : .notUserFacing
+    }
+
+    /// Whether a window the app's list left out is its watermark overlay.
+    /// An app lists only the windows on a visible desktop, so the overlay of a
+    /// window parked on another one never reaches the verdict in that list.
+    /// The window's own element answers the same attributes, and the same
+    /// rule reads them. A read that timed out confirms nothing (issue #4959).
+    private static func isWatermarkOverlay(_ window: AXUIElement,
+                                           id: CGWindowID,
+                                           bundleIdentifier: String?,
+                                           normalLevelWindowIDs: Set<CGWindowID>,
+                                           screenFrames: [CGRect],
+                                           isCancelled: () -> Bool) -> Bool {
+        guard SwitcherSupport.isFeishuOrLark(bundleIdentifier) else { return false }
+        let attributes = AccessibilityWindowAttributes(window, readsWatermarkControls: true)
+        var rejectedWindowIDs = Set<CGWindowID>()
+        let reading = userFacingReading(of: window,
+                                        attributes: attributes,
+                                        bundleIdentifier: bundleIdentifier,
+                                        normalLevelWindowIDs: normalLevelWindowIDs,
+                                        screenFrames: screenFrames,
+                                        rejectedWindowIDs: &rejectedWindowIDs,
+                                        isCancelled: isCancelled)
+        return reading == .overlayCandidate(id)
     }
 
     private static func hasWorkingMinimizeButton(_ window: AXUIElement) -> Bool {

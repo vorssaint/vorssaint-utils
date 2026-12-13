@@ -466,9 +466,43 @@ enum NotchPresentationProbe {
             || !host.panel.ignoresMouseEvents {
             failures.append("the island did not restore its prior visibility and input policy after Mission Control")
         }
+        // A file pushed against the top of the screen opens Mission Control
+        // itself. The island it was accepted by stays under it, still the
+        // window a press there would reach, and the overview takes the island
+        // once the file is dropped.
+        let pasteboard = NSPasteboard.withUniqueName()
+        pasteboard.writeObjects([URL(fileURLWithPath: "/tmp/notch-presentation-probe.txt") as NSURL])
+        host.setFileDropActions(NotchFileDropActions(canAccept: { _ in true }, enter: { _ in },
+                                                     accept: { _ in true }, exit: {}))
+        // Open, as the page a file entering the island brings up.
+        host.present(size: geometry.expanded, geometry: geometry, animated: false, quickAccess: .initial, usesGlass: true)
+        host.panel.alphaValue = 1
+        host.setMouseEventsIgnored(false)
+        let target = CGPoint(x: host.visibleFrame.midX, y: host.visibleFrame.midY)
+        func islandTakesPress() -> Bool {
+            NSWindow.windowNumber(at: target, belowWindowWithWindowNumber: 0) == host.panel.windowNumber
+        }
+        // The window server learns of the new input policy a moment later.
+        advance(0.3)
+        if !host.containsSurface(target) { failures.append("the island's centre is outside its own surface on the desktop") }
+        if !islandTakesPress() { failures.append("the island is not the window under its own centre on the desktop") }
+        if host.beginProbeDrop(pasteboard) != .copy { failures.append("file URL was refused before Mission Control") }
         toggleMissionControl()
         advance(2)
+        if host.isConcealedForMissionControl || host.panel.alphaValue != 1 {
+            failures.append("Mission Control took the island from under an accepted file")
+        }
+        if !islandTakesPress() { failures.append("the held island is not the window under the file inside Mission Control") }
+        if !host.finishProbeDrop(pasteboard) { failures.append("the file was not delivered inside Mission Control") }
+        pasteboard.releaseGlobally()
+        host.setFileDropActions(nil)
+        host.panel.alphaValue = restingAlpha
+        advance(0.2)
+        if host.isConcealedForMissionControl { failures.append("the island left the moment the file was dropped") }
+        advance(1.3)
         if !host.isConcealedForMissionControl { failures.append("the second Mission Control entry did not conceal the island") }
+        if islandTakesPress() { failures.append("the concealed island still takes a press inside Mission Control") }
+        host.setMouseEventsIgnored(true)
         host.panel.orderOut(nil)
         toggleMissionControl()
         advance(1.5)

@@ -182,7 +182,7 @@ struct BrightnessSection: View {
 
     private func brightnessBinding(_ display: BrightnessDisplay) -> Binding<Double> {
         Binding(get: { display.brightness },
-                set: { service.setBrightness($0, for: display.id,
+                set: { service.setBrightness($0, for: display.id, target: display.brightnessTarget,
                                              showOSD: brightnessOSDEnabled) })
     }
 }
