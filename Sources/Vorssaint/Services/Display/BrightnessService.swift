@@ -169,7 +169,9 @@ final class BrightnessService: ObservableObject {
     private var lidNotification: io_object_t = 0
     private var screenObserver: NSObjectProtocol?
     private var screenUnlockObserver: NSObjectProtocol?
-    private var rebuildDebounce: DispatchWorkItem?
+    private var rebuildDebounce: DispatchWorkItem? {
+        didSet { if rebuildDebounce != nil { stateLock.withLock { speakerReads.removeAll() } } }
+    }
     private var wakeObservers: [NSObjectProtocol] = []
     private var wakeRebuild: DispatchWorkItem?
     /// Sleep and the wake settle window can temporarily report no displays.
@@ -256,10 +258,10 @@ final class BrightnessService: ObservableObject {
     /// Main-thread queue. One DDC transaction at a time shares workQueue with brightness.
     private var pendingAudio: [PendingAudio] = []
     private var audioWriteInFlight = false
-    private var editingSpeakerRows = Set<ObjectIdentifier>()
+    private let editingSpeakerRows = NSHashTable<SpeakerSliderFeedback>(options: [.weakMemory, .objectPointerPersonality])
     private var endingSpeakerReads = false
-    /// Under stateLock. A pending read belongs to one row on one connection.
-    private var speakerReads: [CGDirectDisplayID: (ticket: UUID, owner: ObjectIdentifier)] = [:]
+    /// Under stateLock. The menu and Settings can share a sample until both rows leave.
+    private var speakerReads: [CGDirectDisplayID: (ticket: UUID, owners: NSHashTable<SpeakerSliderFeedback>)] = [:]
     private var lastSpeakerRead: [CGDirectDisplayID: TimeInterval] = [:]
     /// Whether the last completed scan asked the monitors about their
     /// speakers. The routes cannot answer this on their own: a desk where no
@@ -300,7 +302,12 @@ final class BrightnessService: ObservableObject {
     /// waiting to be added to the step that read commits. An entry existing at
     /// all means a read is in flight for that display. Main thread only, like
     /// the key presses that fill it (issue #370).
-    private var ddcPendingSteps: [CGDirectDisplayID: (request: UUID, target: UUID, delta: Double)] = [:]
+    private var ddcPendingSteps: [CGDirectDisplayID: (request: UUID, target: UUID, delta: Double)] = [:] {
+        didSet {
+            // A brightness key can need the bus before it knows what level to write.
+            if oldValue.isEmpty, !ddcPendingSteps.isEmpty { stateLock.withLock { speakerReads.removeAll() } }
+        }
+    }
     private var drainScheduled = false
     private var backlights = BrightnessSupport.BacklightMemory()
     /// Picture factors belong to the gamma table captured for this connection.
@@ -910,6 +917,7 @@ final class BrightnessService: ObservableObject {
 
         displayControlFailure = nil
         pendingDisplayIDs.insert(display.id)
+        stateLock.withLock { speakerReads[display.id] = nil }
         workQueue.async { [weak self] in
             guard let self else { return }
             if !targetEnabled {
@@ -3301,51 +3309,75 @@ final class BrightnessService: ObservableObject {
     /// A row can outlive its window. Only a visible return or a pointer entry
     /// requests a sample. A drag in either surface takes precedence.
     func speakerRowEditing(_ row: SpeakerSliderFeedback, editing: Bool) {
-        let owner = ObjectIdentifier(row)
         if editing {
-            editingSpeakerRows.insert(owner)
+            autoreleasepool { editingSpeakerRows.add(row) }
             stateLock.withLock { speakerReads.removeAll() }
         } else {
-            editingSpeakerRows.remove(owner)
+            editingSpeakerRows.remove(row)
         }
     }
 
-    func hideSpeakerRow(_ row: SpeakerSliderFeedback) {
-        let owner = ObjectIdentifier(row)
-        editingSpeakerRows.remove(owner)
-        stateLock.withLock { speakerReads = speakerReads.filter { $0.value.owner != owner } }
+    func hideSpeakerRow(_ row: SpeakerSliderFeedback, endingEdit: Bool = true) {
+        if endingEdit { editingSpeakerRows.remove(row) }
+        stateLock.withLock {
+            for read in speakerReads.values { read.owners.remove(row) }
+        }
     }
 
     func refreshSpeakerVolume(_ audio: BrightnessDisplay.Audio, row: SpeakerSliderFeedback) {
+        // A weak-table lookup must not retain the last slider until the queue drains.
+        func hasRows(_ rows: NSHashTable<SpeakerSliderFeedback>) -> Bool {
+            autoreleasepool { rows.anyObject != nil }
+        }
         let target = audio.target
         let id = target.displayID
-        guard !endingSpeakerReads, target.deviceID == nil, audio.muted != true, editingSpeakerRows.isEmpty,
+        guard !endingSpeakerReads, target.deviceID == nil, audio.muted != true, !hasRows(editingSpeakerRows),
+              audioOutputListener == nil || selectedAudioOutput != nil,
               !audioWriteInFlight, pendingAudio.isEmpty, !isDisplayPending(id),
               rebuildDebounce == nil, ddcPendingSteps.isEmpty,
+              displays.contains(where: { $0.id == id && $0.audio == audio }),
               acceptsSpeakerTarget(target, requiresKeys: false) else { return }
         let selected = monitorSpeakerOutput()?.target.displayID == id ? selectedAudioOutput : nil
+        if let selected, selected.uid?.isEmpty != false { return }
         let start = ProcessInfo.processInfo.systemUptime
         let ticket = UUID()
         guard let (route, generation, output, sequence) = stateLock.withLock({ () -> (AudioRoute, Int, Int, UInt64)? in
-            guard rebuildingTopology == nil, !drainScheduled, speakerReads[id] == nil,
+            if let pending = speakerReads[id] {
+                // Adding the same object again also performs a weak lookup.
+                autoreleasepool {
+                    if pending.owners.anyObject != nil { pending.owners.add(row) }
+                }
+                return nil
+            }
+            guard rebuildingTopology == nil, !drainScheduled,
                   start - (lastSpeakerRead[id] ?? -.infinity) >= 1,
                   let route = audioRoutes[id], route.path == target.path, !route.unmutesLeavingZero,
                   (route.registryEntryID ?? 0) != 0 else { return nil }
-            speakerReads[id] = (ticket, ObjectIdentifier(row))
+            let owners = NSHashTable<SpeakerSliderFeedback>(options: [.weakMemory, .objectPointerPersonality])
+            owners.add(row)
+            speakerReads[id] = (ticket, owners)
+            lastSpeakerRead[id] = start
             return (route, rebuildGeneration, audioOutputGeneration, writeSequence)
         }) else { return }
         func valid(finishing: Bool = false) -> Bool {
             stateLock.withLock {
-                guard speakerReads[id]?.ticket == ticket else { return false }
+                guard let pending = speakerReads[id], pending.ticket == ticket else { return false }
                 if finishing { speakerReads[id] = nil }
-                guard rebuildGeneration == generation, audioOutputGeneration == output,
+                guard hasRows(pending.owners), rebuildGeneration == generation, audioOutputGeneration == output,
                       audioLifetime == target.connectionGeneration, writeSequence == sequence,
                       let live = audioRoutes[id], live.path == route.path, live.fingerprint == route.fingerprint,
                       live.service === route.service, live.registryEntryID == route.registryEntryID,
                       live.chipAddress == route.chipAddress else { return false }
-                if finishing { lastSpeakerRead[id] = start }
                 return true
             }
+        }
+        func finish(_ volume: Double?) {
+            guard valid(finishing: true), let volume, acceptsSpeakerTarget(target, requiresKeys: false),
+                  rebuildDebounce == nil, !isDisplayPending(id), ddcPendingSteps.isEmpty,
+                  ProcessInfo.processInfo.systemUptime - start < 1,
+                  let index = displays.firstIndex(where: { $0.id == id && $0.audio == audio }) else { return }
+            displays[index].audio = .init(target: target, volume: volume, muted: audio.muted,
+                                          canToggleMute: audio.canToggleMute)
         }
         workQueue.async {
             func current() -> Bool {
@@ -3373,22 +3405,28 @@ final class BrightnessService: ObservableObject {
                                                       mccsVersion: route.muteVersion) == false else { return nil }
                 }
                 guard BrightnessSupport.SpeakerLevel(read(BrightnessSupport.audioVolumeCode)) == first else { return nil }
-                // A default-output notification can lag behind a physical switch.
-                if let selected {
-                    guard let live = Self.defaultOutputDevice(), live.id == selected.id,
-                          live.monitorName == selected.monitorName else { return nil }
-                    if let uid = selected.uid, AppVolumeMixer.outputDeviceUID(for: live.id) != uid { return nil }
-                }
-                return current() ? first.volume : nil
+                return first.volume
+            }
+            func sameOutput() -> Bool {
+                guard let selected else { return true }
+                guard let live = Self.defaultOutputDevice(), live.id == selected.id,
+                      live.monitorName == selected.monitorName else { return false }
+                return AppVolumeMixer.outputDeviceUID(for: live.id) == selected.uid
             }
             let volume = changedLevel()
             DispatchQueue.main.async {
-                guard valid(finishing: true), let volume, self.acceptsSpeakerTarget(target, requiresKeys: false),
-                      self.rebuildDebounce == nil, !self.isDisplayPending(id),
-                      ProcessInfo.processInfo.systemUptime - start < 1,
-                      let index = self.displays.firstIndex(where: { $0.id == id && $0.audio == audio }) else { return }
-                self.displays[index].audio = .init(target: target, volume: volume, muted: audio.muted,
-                                                   canToggleMute: audio.canToggleMute)
+                // The UI may have been busy since the read. Confirm the endpoint
+                // after that wait, keeping HAL and IOKit off the main queue.
+                guard let volume, valid() else { finish(nil); return }
+                self.audioOutputQueue.async {
+                    let confirmed = valid() && sameOutput() && current()
+                    let checked = ProcessInfo.processInfo.systemUptime
+                    DispatchQueue.main.async {
+                        // A stalled UI can also be holding an unplug notification.
+                        let delay = ProcessInfo.processInfo.systemUptime - checked
+                        finish(confirmed && delay < 0.05 ? volume : nil)
+                    }
+                }
             }
         }
     }

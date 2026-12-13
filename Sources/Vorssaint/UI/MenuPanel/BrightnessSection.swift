@@ -193,7 +193,6 @@ struct MonitorSpeakerVolumeRow: View {
     let strings: BrightnessFeatureStrings
     let compact: Bool
     @State private var feedback = SpeakerSliderFeedback { BrightnessService.shared.sliderFeedbackOutput }
-    @State private var windowVisible: Bool?
 
     var body: some View {
         HStack(spacing: compact ? 6 : 12) {
@@ -234,18 +233,7 @@ struct MonitorSpeakerVolumeRow: View {
         }
         // The section already scans on appearance. A retained window can
         // return without that callback, with rows still outside the scroll view.
-        .background(SpeakerRowVisibility { visible, inViewport in
-            if visible, windowVisible == false, inViewport {
-                BrightnessService.shared.refreshSpeakerVolume(audio, row: feedback)
-            }
-            if !visible { BrightnessService.shared.hideSpeakerRow(feedback) }
-            windowVisible = visible
-        })
-        .onHover { inside in
-            if inside, windowVisible == true {
-                BrightnessService.shared.refreshSpeakerVolume(audio, row: feedback)
-            }
-        }
+        .background(SpeakerRowVisibility(audio: audio, row: feedback))
         .onChange(of: audio.target) { _, _ in cancel() }
         .onDisappear { cancel() }
     }
@@ -254,23 +242,100 @@ struct MonitorSpeakerVolumeRow: View {
         BrightnessService.shared.hideSpeakerRow(feedback)
         feedback.cancel()
     }
+
+    /// Keep entry and clipping on the same view. A queued enter event can
+    /// arrive after the window closes or the scroll view moves the row away.
+    final class RowView: NSView {
+        fileprivate var control: (audio: BrightnessDisplay.Audio, row: SpeakerSliderFeedback)?
+        private var visible: Bool?
+        private var requested = false
+        private var exposed: Bool {
+            window?.isVisible == true && window?.occlusionState.contains(.visible) == true
+                && !isHiddenOrHasHiddenAncestor
+        }
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            setAccessibilityElement(false)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited],
+                                           owner: self, userInfo: nil))
+        }
+        required init?(coder: NSCoder) { nil }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            stopObserving()
+            guard let window else { hide(); return }
+            center.addObserver(self, selector: #selector(visibilityChanged),
+                               name: NSWindow.didChangeOcclusionStateNotification, object: window)
+            center.addObserver(self, selector: #selector(hide), name: NSWindow.willCloseNotification, object: window)
+            center.addObserver(self, selector: #selector(clipChanged), name: NSView.frameDidChangeNotification, object: self)
+            if let clip = enclosingScrollView?.contentView {
+                center.addObserver(self, selector: #selector(clipChanged), name: NSView.boundsDidChangeNotification, object: clip)
+            }
+            visibilityChanged()
+        }
+
+        override func viewDidHide() { super.viewDidHide(); hide() }
+        override func viewDidUnhide() { super.viewDidUnhide(); visibilityChanged() }
+        override func mouseEntered(with event: NSEvent) { sample() }
+
+        private func sample() {
+            guard let control, visible == true, exposed, bounds.intersects(visibleRect) else { return }
+            requested = true
+            BrightnessService.shared.refreshSpeakerVolume(control.audio, row: control.row)
+        }
+
+        @objc private func visibilityChanged(_ notification: Notification? = nil) {
+            guard exposed else { hide(); return }
+            let returning = visible == false
+            visible = true
+            if returning { sample() }
+        }
+
+        @objc private func clipChanged(_ notification: Notification) {
+            // Scrolling can clip a slider while it still owns the drag.
+            guard requested, !bounds.intersects(visibleRect), let control else { return }
+            requested = false
+            BrightnessService.shared.hideSpeakerRow(control.row, endingEdit: false)
+        }
+
+        @objc private func hide(_ notification: Notification? = nil) {
+            visible = false
+            requested = false
+            if let control { BrightnessService.shared.hideSpeakerRow(control.row) }
+        }
+
+        private func stopObserving() {
+            for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.willCloseNotification,
+                         NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
+                NotificationCenter.default.removeObserver(self, name: name, object: nil)
+            }
+        }
+
+        func stop() {
+            stopObserving()
+            hide()
+            control = nil
+        }
+    }
 }
 
 /// The menu uses an AppKit clip view, while Settings uses a SwiftUI scroll view.
 private struct SpeakerRowVisibility: NSViewRepresentable {
-    let changed: (Bool, Bool) -> Void
+    typealias RowView = MonitorSpeakerVolumeRow.RowView
+    let audio: BrightnessDisplay.Audio
+    let row: SpeakerSliderFeedback
 
-    func makeNSView(context: Context) -> WindowVisibilityView { WindowVisibilityView() }
+    func makeNSView(context: Context) -> RowView { RowView() }
 
-    func updateNSView(_ view: WindowVisibilityView, context: Context) {
-        view.onChange = { [weak view] visible in
-            guard let view else { return }
-            changed(visible, view.bounds.intersects(view.visibleRect))
-        }
-        view.reportVisibility()
+    func updateNSView(_ view: RowView, context: Context) {
+        view.control = (audio, row)
     }
 
-    static func dismantleNSView(_ view: WindowVisibilityView, coordinator: ()) { view.stop() }
+    static func dismantleNSView(_ view: RowView, coordinator: ()) { view.stop() }
 }
 
 private struct ExtraBrightnessPanelToggle: View {
