@@ -1385,36 +1385,41 @@ final class ShelfService: ObservableObject {
 
     /// A file click is independent of the toolbar's selection, including
     /// when the first click just added this file to a multi-selection.
+    func resolveFileForOpening(_ file: ShelfFileResolution.Candidate, from origin: ShelfActionOrigin,
+                               completion: @escaping (NSURL) -> Void) {
+        guard let item = visibleItems.first(where: { $0.id == file.id }),
+              item.fileCandidate == file, ShelfFileResolution.isLocalFile(file.url) else { return }
+        let request = ShelfActionRequest(presentation: .openFile(file), leaves: Self.actionLeaves([item]), origin: origin)
+        guard pendingFileActions.begin(request) else { return }
+        ShelfFileResolution.resolve([file], on: Self.fileResolutionQueue) { [weak self] result in
+            let reference = file.openingURL(in: result)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.pendingFileActions.finish(request)
+                guard origin.isCurrent, !result.cancelled, let reference,
+                      self.visibleItems.first(where: { $0.id == file.id })?.fileCandidate == file else { return }
+                completion(reference)
+                self.applyHealedFiles(result, to: [item])
+            }
+        }
+    }
+
+    /// Only toolbar actions consume path URLs for the current selection.
     func resolveActionFiles(_ presentation: ShelfActionPresentation, from origin: ShelfActionOrigin,
                             completion: @escaping ([URL]) -> Void) {
-        let leaves: [Item]
-        if case let .openFile(file) = presentation {
-            guard let item = visibleItems.first(where: { $0.id == file.id }),
-                  item.fileCandidate == file, ShelfFileResolution.isLocalFile(file.url) else { return }
-            leaves = [item]
-        } else {
-            leaves = dragItems(for: selectionOrEverything)
-        }
+        guard presentation == .shareSheet || presentation == .mediaTools else { return }
+        let leaves = dragItems(for: selectionOrEverything)
         let request = ShelfActionRequest(presentation: presentation, leaves: Self.actionLeaves(leaves), origin: origin)
         guard pendingFileActions.begin(request) else { return }
         ShelfFileResolution.resolve(Self.resolutionCandidates(leaves), on: Self.fileResolutionQueue) { [weak self] result in
-            let urls: [URL]
-            if case let .openFile(file) = presentation {
-                urls = file.openingURL(in: result).map { [$0] } ?? []
-            } else {
-                urls = result.livingURLs
-            }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.pendingFileActions.finish(request)
                 guard origin.isCurrent, !result.cancelled else { return }
-                if case let .openFile(file) = presentation {
-                    guard self.visibleItems.first(where: { $0.id == file.id })?.fileCandidate == file,
-                          !urls.isEmpty else { return }
-                } else if result.living.isEmpty, leaves.contains(where: \.holdsFile) {
+                if result.living.isEmpty, leaves.contains(where: \.holdsFile) {
                     self.retireMissing(result)
                 }
-                completion(urls)
+                completion(result.livingURLs)
                 self.applyHealedFiles(result, to: leaves)
             }
         }

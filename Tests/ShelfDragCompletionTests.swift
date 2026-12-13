@@ -28,13 +28,47 @@ enum ShelfDragCompletionContract {
             self.modifierFlags = modifierFlags
         }
     }
-    final class NSWorkspace {
+    final class NSWorkspace: NSObject {
         typealias OpenConfiguration = AppKit.NSWorkspace.OpenConfiguration
         static let shared = NSWorkspace()
-        var openedURLs: [URL] = []
+        var openedURLs: [NSURL] = []
+
+        // The fixture can start at /var while filePathURL starts at /private/var.
+        // Resolve only the parent so a different leaf cannot pass as the target.
+        func openedFile(_ expected: URL) -> Bool {
+            guard openedURLs.count == 1, let reference = openedURLs.first else {
+                print("Shelf open count \(openedURLs.count), expected one")
+                return false
+            }
+            let fresh = URL(fileURLWithPath: expected.path)
+            guard let path = reference.filePathURL,
+                  let identity = CFURLCreateFileReferenceURL(nil, fresh as CFURL, nil)?.takeRetainedValue() else {
+                print("Shelf filePathURL or expected reference unavailable, native \(reference.isFileReferenceURL())")
+                return false
+            }
+            let sameParent = path.deletingLastPathComponent().resolvingSymlinksInPath().path
+                == expected.deletingLastPathComponent().resolvingSymlinksInPath().path
+            let sameName = path.lastPathComponent == expected.lastPathComponent
+            let sameFile = CFEqual(reference as CFURL, identity)
+            guard sameParent, sameName, sameFile else {
+                print("Shelf open matches parent \(sameParent), name \(sameName), reference \(sameFile)")
+                return false
+            }
+            return true
+        }
+
+        // Model a Swift bridge that materializes a path before the opener
+        // consumes the URL. The menu still uses this entry point.
         func open(_ url: URL, configuration: OpenConfiguration? = nil) {
             precondition(Thread.isMainThread)
-            openedURLs.append((url as NSURL).filePathURL ?? url)
+            let bridged = (url as NSURL) as URL
+            openedURLs.append(bridged as NSURL)
+        }
+
+        @objc func openURL(_ reference: NSURL, configuration: OpenConfiguration,
+                           completionHandler: ((NSRunningApplication?, Error?) -> Void)?) {
+            precondition(Thread.isMainThread)
+            openedURLs.append(reference)
         }
     }
     enum ShelfTooltipPopover {
@@ -269,6 +303,10 @@ enum ShelfDragCompletionTests {
 
     static func tileClickOpening(_ suite: TestSuite) {
         _ = NSApplication.shared
+        let selector = #selector(AppKit.NSWorkspace.open(_:configuration:completionHandler:))
+        suite.expect(selector == #selector(Context.NSWorkspace.openURL(_:configuration:completionHandler:))
+                     && AppKit.NSWorkspace.instancesRespond(to: selector),
+                     "the simulated workspace receives AppKit's public asynchronous open selector")
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("vorss-shelf-open-tests-\(UUID())")
         defer { try? fm.removeItem(at: root) }
@@ -313,7 +351,7 @@ enum ShelfDragCompletionTests {
             click(tile, 3)
             gate.signal()
             finishClicks(suite)
-            suite.expect(workspace.openedURLs.map(\.standardizedFileURL) == [second.standardizedFileURL]
+            suite.expect(workspace.openedFile(second)
                          && service.selection == [a.id, b.id],
                          "a triple click opens only the clicked file once and leaves the selection intact")
             workspace.openedURLs = []
@@ -326,7 +364,8 @@ enum ShelfDragCompletionTests {
                 tile.openFiles()
             }
             drain { !workspace.openedURLs.isEmpty }
-            suite.expect(workspace.openedURLs.map(\.standardizedFileURL) == [first, second].map(\.standardizedFileURL),
+            suite.expect(workspace.openedURLs.map { $0.filePathURL?.standardizedFileURL }
+                         == [first, second].map(\.standardizedFileURL),
                          "the menu's Open action still opens the multi-selection")
             workspace.openedURLs = []
 
@@ -441,7 +480,7 @@ enum ShelfDragCompletionTests {
             click(child, 1)
             click(child, 2)
             finishClicks(suite)
-            suite.expect(workspace.openedURLs.map(\.standardizedFileURL) == [moved.standardizedFileURL]
+            suite.expect(workspace.openedFile(moved)
                          && service.replacements.map(\.id) == [b.id],
                          "a fresh island click opens and heals only the renamed child in an expanded pile")
             workspace.openedURLs = []
@@ -471,8 +510,17 @@ enum ShelfDragCompletionTests {
             try fm.moveItem(at: second, to: moved)
             try Data("another file".utf8).write(to: second)
             finishClicks(suite)
-            suite.expect(workspace.openedURLs.map(\.standardizedFileURL) == [moved.standardizedFileURL],
+            suite.expect(workspace.openedFile(moved),
                          "the handoff stays bound to the original file if its path changes after resolution")
+            suite.expect(workspace.openedURLs.first?.isFileReferenceURL() == true,
+                         "the workspace receives a native file reference even with a path-converting Swift bridge")
+            // Launch Services can consume the reference after the open call returns.
+            let final = root.appendingPathComponent("final.txt")
+            try fm.moveItem(at: moved, to: final)
+            try Data("third file".utf8).write(to: moved)
+            suite.expect(workspace.openedURLs.map { $0.filePathURL?.resolvingSymlinksInPath() }
+                         == [final.resolvingSymlinksInPath()],
+                         "a later rename and replacement cannot redirect the reference held by the workspace")
             workspace.openedURLs = []
             click(late, 1)
             click(late, 2)
@@ -520,11 +568,20 @@ enum ShelfDragCompletionTests {
             click(tile, 1)
             click(tile, 2)
             finishClicks(suite)
-            suite.expect(workspace.openedURLs.map { $0.standardizedFileURL.path } == [target.standardizedFileURL.path],
+            suite.expect(workspace.openedFile(target),
                          "a restored file or folder opens once (legacy \(legacy), rename \(rename))")
+            suite.expect(workspace.openedURLs.first?.isFileReferenceURL() == true,
+                         "a restored item reaches the workspace by reference (legacy \(legacy), rename \(rename))")
         }
         try check(folder, legacy: false)
         try check(document, legacy: false)
+        let alias = root.appendingPathComponent("alias", isDirectory: true)
+        try fm.createSymbolicLink(at: alias, withDestinationURL: folder)
+        let viaAlias = alias.appendingPathComponent(document.lastPathComponent)
+        suite.expect(viaAlias.path != document.path
+                     && viaAlias.resolvingSymlinksInPath() == document.resolvingSymlinksInPath(),
+                     "two temporary directory prefixes can lead to the same file")
+        try check(viaAlias, legacy: false)
         try check(document, legacy: true)
         try check(document, legacy: true, rename: true)
 
