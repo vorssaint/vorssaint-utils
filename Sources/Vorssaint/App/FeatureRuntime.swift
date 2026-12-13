@@ -331,6 +331,7 @@ final class FeatureRuntime: ObservableObject {
         .musicBlock: { MusicLaunchBlocker.shared.syncWithPreferences() },
         .keepAwake: {
             KeepAwakeManager.shared.syncWithFeatures()
+            AwayModeService.shared.syncWithFeatures()
             HotkeyManager.shared.syncWithPreferences()
         },
         .brightness: { BrightnessService.shared.syncWithPreferences() },

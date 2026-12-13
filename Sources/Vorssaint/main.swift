@@ -3,6 +3,13 @@
 
 import AppKit
 
+// The Away mode watchdog is a bare process: nothing below may run before it.
+switch AwayModeWatchdogSupport.command(in: CommandLine.arguments) {
+case .notRequested: break
+case .invalid: exit(2)
+case .watch(let target): AwayModeWatchdog.run(target)
+}
+
 // Select backup mode before cleanup and diagnostic arguments can act. Invalid
 // backup commands must leave files, input mappings and recovery journals alone.
 if let command = SettingsBackupSupport.command(in: CommandLine.arguments) {

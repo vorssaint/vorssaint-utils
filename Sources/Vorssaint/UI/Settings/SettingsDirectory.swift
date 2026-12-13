@@ -24,7 +24,8 @@ struct SettingsSearchState: Equatable {
         groupsMinimizedWindows = (defaults.string(forKey: DefaultsKey.switcherMinimizedPlacement)
             ?? WindowSwitchMinimizedPlacement.normal.rawValue) != WindowSwitchMinimizedPlacement.normal.rawValue
         switches = Set([
-            DefaultsKey.clamshellPreferred, DefaultsKey.keepAwakeMouseJiggleEnabled, DefaultsKey.brightnessControlEnabled,
+            DefaultsKey.clamshellPreferred, DefaultsKey.awayModeEnabled,
+            DefaultsKey.keepAwakeMouseJiggleEnabled, DefaultsKey.brightnessControlEnabled,
             DefaultsKey.displayVolumeEnabled, DefaultsKey.displayVolumeKeysEnabled,
             DefaultsKey.bluetoothSleepEnabled, DefaultsKey.dockPreviewEnabled, DefaultsKey.switcherSimpleMode,
             DefaultsKey.switcherIconRowMode, DefaultsKey.notchLyricsEnabled, DefaultsKey.notchShelf,
@@ -245,6 +246,7 @@ enum SettingsDirectory {
         let quitProtection = FeatureStrings.quitProtection(language)
         let brightness = FeatureStrings.brightness(language)
         let bluetooth = FeatureStrings.bluetoothSleep(language)
+        let away = FeatureStrings.awayMode(language)
         let barStyle = FeatureStrings.menuBarAppearance(language)
         let previews = FeatureStrings.windowPreviewExclusions(language)
         let notch = FeatureStrings.notch(language)
@@ -374,6 +376,14 @@ enum SettingsDirectory {
                                        ], terms: [
                                         .init([s.dimScreenOnLidCloseTitle], feature: .keepAwake,
                                               when: state.on(DefaultsKey.clamshellPreferred)),
+                                        .init([away.title], feature: .keepAwake,
+                                              when: state.on(DefaultsKey.clamshellPreferred)),
+                                        .init([away.retentionTitle], feature: .keepAwake,
+                                              when: state.on(DefaultsKey.clamshellPreferred)
+                                                && state.on(DefaultsKey.awayModeEnabled)),
+                                        .init([away.graceTitle], feature: .keepAwake,
+                                              when: state.on(DefaultsKey.clamshellPreferred)
+                                                && state.on(DefaultsKey.awayModeEnabled)),
                                         .init([s.keepAwakeMouseJiggleInterval], feature: .keepAwake,
                                               when: state.on(DefaultsKey.keepAwakeMouseJiggleEnabled)),
                                         .init([s.batteryDisableBelow], feature: .keepAwake, when: state.hardware.battery),

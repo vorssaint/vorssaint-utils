@@ -329,6 +329,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // A quit during an Away mode countdown locks the Mac instead.
+        if AppFeature.keepAwake.isAvailable, AwayModeService.shared.terminationRequested() {
+            return .terminateCancel
+        }
         if terminationPreparationPending { return .terminateLater }
         let finderPending = FinderNewFileService.beginTermination()
         let audioPending = ScreenRecorderService.shared.beginTermination()
@@ -407,6 +411,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if AppFeature.clipboardHistory.isAvailable {
             ClipboardHistoryService.shared.flushBeforeTermination()
         }
+        // A clean quit is not a kill: only the latter should lock the Mac.
+        if AppFeature.keepAwake.isAvailable { AwayModeService.shared.retireWatchdogForTermination() }
         KeepAwakeManager.shared.deactivate(reason: .quit)
     }
 
@@ -3027,6 +3033,9 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
             DispatchQueue.main.async {
                 WhatsAppDownloadOrganizer.shared.undoLastRun(transactionID: transactionID)
             }
+        }
+        if let path = Notifier.awayModeFolderPath(from: response) {
+            DispatchQueue.main.async { AwayModeService.revealCaptures(atPath: path) }
         }
         completionHandler()
     }

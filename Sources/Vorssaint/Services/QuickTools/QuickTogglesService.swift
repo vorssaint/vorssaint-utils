@@ -282,11 +282,7 @@ final class QuickTogglesService: ObservableObject {
     /// path stands in (with a password required, it locks too).
     func lockScreen() {
         guard available else { return }
-        if let lock = Self.lockScreenFunction {
-            _ = lock()
-        } else {
-            startScreenSaver()
-        }
+        ScreenLock.lock()
     }
 
     func turnDisplayOff() {
@@ -299,9 +295,7 @@ final class QuickTogglesService: ObservableObject {
 
     func startScreenSaver() {
         guard available else { return }
-        let url = URL(fileURLWithPath: "/System/Library/CoreServices/ScreenSaverEngine.app")
-        NSWorkspace.shared.openApplication(at: url,
-                                           configuration: NSWorkspace.OpenConfiguration())
+        ScreenLock.startScreenSaver()
     }
 
     // MARK: - Permission refresh
@@ -491,15 +485,6 @@ final class QuickTogglesService: ObservableObject {
         return urls.contains { $0.path == url.path }
     }
 
-    /// SACLockScreenImmediate from the login framework, resolved once and
-    /// guarded: a missing symbol just means the screen saver fallback.
-    private static let lockScreenFunction: (@convention(c) () -> Int32)? = {
-        let path = "/System/Library/PrivateFrameworks/login.framework/login"
-        guard let handle = dlopen(path, RTLD_LAZY),
-              let symbol = dlsym(handle, "SACLockScreenImmediate") else { return nil }
-        return unsafeBitCast(symbol, to: (@convention(c) () -> Int32).self)
-    }()
-
     private typealias AppearanceGet = @convention(c) () -> Bool
     private typealias AppearanceSet = @convention(c) (Bool) -> Void
 
@@ -513,5 +498,35 @@ final class QuickTogglesService: ObservableObject {
               let setSymbol = dlsym(handle, "SLSSetAppearanceThemeLegacy") else { return nil }
         return (unsafeBitCast(getSymbol, to: AppearanceGet.self),
                 unsafeBitCast(setSymbol, to: AppearanceSet.self))
+    }()
+}
+
+/// The immediate lock, usable by any feature whether or not Quick Toggles is
+/// installed: the caller owns its own availability check.
+enum ScreenLock {
+    /// The same immediate lock as the system's own shortcut. The symbol is
+    /// resolved lazily and guarded; when it is unavailable the screen saver
+    /// path stands in (with a password required, it locks too).
+    static func lock() {
+        if let lock = lockScreenFunction {
+            _ = lock()
+        } else {
+            startScreenSaver()
+        }
+    }
+
+    static func startScreenSaver() {
+        let url = URL(fileURLWithPath: "/System/Library/CoreServices/ScreenSaverEngine.app")
+        NSWorkspace.shared.openApplication(at: url,
+                                           configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    /// SACLockScreenImmediate from the login framework, resolved once and
+    /// guarded: a missing symbol just means the screen saver fallback.
+    private static let lockScreenFunction: (@convention(c) () -> Int32)? = {
+        let path = "/System/Library/PrivateFrameworks/login.framework/login"
+        guard let handle = dlopen(path, RTLD_LAZY),
+              let symbol = dlsym(handle, "SACLockScreenImmediate") else { return nil }
+        return unsafeBitCast(symbol, to: (@convention(c) () -> Int32).self)
     }()
 }
