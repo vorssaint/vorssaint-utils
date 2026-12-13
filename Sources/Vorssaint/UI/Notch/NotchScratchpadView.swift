@@ -90,6 +90,7 @@ struct NotchScratchpadView: View {
                                         continuesLists: true,
                                         onCommandReturn: { pad.togglePreview() },
                                         isActive: !pad.isPreviewing) { view in
+                            PlainTextEditor.trackDocument(in: view, text: pad.$text) { [pad] in pad.selectedPadID }
                             view.insertionPointColor = .white
                             editor.view = view
                             editor.padID = nil

@@ -3,6 +3,7 @@
 
 import AppKit
 import Carbon.HIToolbox
+import Combine
 import SwiftUI
 
 /// An AppKit text view configured as a pure plain-text surface: no smart
@@ -133,12 +134,50 @@ struct PlainTextEditor: NSViewRepresentable {
         return scroll
     }
 
+    /// A tabbed editor reuses the same text view across documents. The owner
+    /// selects the new ID before publishing its text, even for identical notes.
+    static func trackDocument(in view: NSTextView, text: Published<String>.Publisher,
+                              id: @escaping () -> UUID?) {
+        guard let coordinator = view.delegate as? Coordinator else { return }
+        // The window's undo manager can also hold edits to other fields.
+        coordinator.documentUndo = UndoManager()
+        var current = id()
+        let observation = text.sink { [weak coordinator, weak view] next in
+            let selected = id()
+            guard selected != current, let coordinator, let view else { return }
+            // SwiftUI can coalesce a trip through another tab into one update.
+            // Keep the position of the last rendered document until then.
+            if coordinator.departure == nil, !view.hasMarkedText() {
+                coordinator.departure = (current, view.selectedRange(), view.visibleRect.origin)
+            }
+            current = selected
+            // A keystroke can arrive before SwiftUI renders the new tab.
+            coordinator.isApplyingExternalText = true
+            if view.hasMarkedText() { view.unmarkText() }
+            view.breakUndoCoalescing()
+            coordinator.documentUndo?.removeAllActions()
+            // Give layout a fresh origin before the host restores its viewport.
+            view.scroll(.zero)
+            view.string = next
+            if let start = coordinator.departure, start.id == selected,
+               Range(start.selection, in: next) != nil {
+                view.setSelectedRange(start.selection)
+                view.layoutSubtreeIfNeeded()
+                view.scroll(start.origin)
+            }
+            coordinator.isApplyingExternalText = false
+        }
+        coordinator.cancelObservation = observation.cancel
+    }
+
     static func dismantleNSView(_ nsView: NSScrollView, coordinator: Coordinator) {
+        coordinator.cancelObservation?()
         coordinator.removeLineMoveMonitor()
     }
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {
         guard let textView = nsView.documentView as? NSTextView else { return }
+        context.coordinator.departure = nil
         context.coordinator.continuesLists = continuesLists
         context.coordinator.onCommandReturn = onCommandReturn
         // Hidden, not disabled: it keeps its text and undo history, and can
@@ -174,6 +213,11 @@ struct PlainTextEditor: NSViewRepresentable {
         var onCommandReturn: (() -> Void)?
         private weak var textView: NSTextView?
         private var lineMoveMonitor: Any?
+        fileprivate var documentUndo: UndoManager?
+        fileprivate var cancelObservation: (() -> Void)?
+        fileprivate var departure: (id: UUID?, selection: NSRange, origin: NSPoint)?
+
+        func undoManager(for view: NSTextView) -> UndoManager? { documentUndo }
 
         init(text: Binding<String>, selectedRange: Binding<Range<Int>?>?) {
             self.text = text

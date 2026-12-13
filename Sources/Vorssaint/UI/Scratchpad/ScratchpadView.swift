@@ -296,7 +296,10 @@ struct ScratchpadView: View {
                             continuesLists: true,
                             onCommandReturn: { service.togglePreview() },
                             isActive: !service.isPreviewing,
-                            onCreate: { ScratchpadService.shared.registerTextView($0) })
+                            onCreate: { view in
+                                PlainTextEditor.trackDocument(in: view, text: service.$text) { [service] in service.selectedPadID }
+                                service.registerTextView(view)
+                            })
                 .opacity(service.isPreviewing ? 0 : 1)
                 .allowsHitTesting(!service.isPreviewing)
                 .accessibilityHidden(service.isPreviewing)
