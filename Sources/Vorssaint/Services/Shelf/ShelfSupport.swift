@@ -308,6 +308,13 @@ enum ShelfInteractionSupport {
     }
 }
 
+/// NSWorkspace's public Objective-C entry point takes an NSURL. Its Swift
+/// overlay takes URL, which can turn a file reference back into a path.
+@objc protocol ShelfWorkspaceOpening {
+    func openURL(_ reference: NSURL, configuration: NSWorkspace.OpenConfiguration,
+                 completionHandler: ((NSRunningApplication?, Error?) -> Void)?)
+}
+
 /// The one answer to "is this shelf file still there?", shared by the drag
 /// path and the Open/Reveal/Share actions. Everything here touches the file
 /// system, so callers run it on their own queue and never on the main thread.
@@ -326,29 +333,37 @@ enum ShelfFileResolution {
 
         /// Run on the resolution queue. A path can be occupied again even
         /// when the tile and its bookmark haven't changed.
-        func openingURL(in result: Result) -> URL? {
-            let keys: Set<URLResourceKey> = [.fileIdentifierKey, .volumeUUIDStringKey, .creationDateKey, .pathKey]
+        func openingURL(in result: Result) -> NSURL? {
+            let keys: Set<URLResourceKey> = [.fileIdentifierKey, .volumeUUIDStringKey, .creationDateKey]
             guard let file = result.file(for: id), let bookmark,
-                  let saved = URL.resourceValues(forKeys: keys, fromBookmarkData: bookmark),
                   let reference = ShelfFileResolution.fileReference(to: file.url),
-                  let current = try? reference.resourceValues(forKeys: keys),
-                  let created = saved.creationDate, current.creationDate == created,
-                  let volume = saved.volumeUUIDString, current.volumeUUIDString == volume else { return nil }
-            if let identifier = saved.fileIdentifier {
-                guard identifier == current.fileIdentifier else { return nil }
-            } else if !file.healed {
+                  let current = try? reference.resourceValues(forKeys: Array(keys)) else { return nil }
+
+            func matches(_ data: Data) -> Bool {
+                guard let saved = URL.resourceValues(forKeys: keys.union([.pathKey]), fromBookmarkData: data),
+                      let created = saved.creationDate, current[.creationDateKey] as? Date == created,
+                      let volume = saved.volumeUUIDString, current[.volumeUUIDStringKey] as? String == volume else { return false }
+                if let identifier = saved.fileIdentifier {
+                    return identifier == (current[.fileIdentifierKey] as? NSNumber)?.uint64Value
+                }
                 // Older bookmarks lack an explicit file ID. Foundation can
                 // return the new occupant of the original path as stale.
                 var stale = false
-                guard let resolved = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
+                guard let resolved = try? URL(resolvingBookmarkData: data, options: [.withoutUI, .withoutMounting],
                                               relativeTo: nil, bookmarkDataIsStale: &stale),
-                      ShelfFileResolution.fileReference(to: resolved) == reference else { return nil }
+                      ShelfFileResolution.fileReference(to: resolved) == reference else { return false }
                 // Restore can already have followed a rename. A stale
                 // bookmark pointing to the same old path is ambiguous.
                 if stale {
-                    guard let originalPath = saved.path, originalPath != resolved.path else { return nil }
+                    guard let originalPath = saved.path, originalPath != resolved.path else { return false }
                 }
+                return true
             }
+
+            guard matches(bookmark) else { return nil }
+            // A temporary replacement may have occupied the new path when
+            // resolution made the bookmark that will be saved after opening.
+            if let refreshed = file.bookmark, refreshed != bookmark, !matches(refreshed) { return nil }
             return reference
         }
     }
@@ -356,24 +371,29 @@ enum ShelfFileResolution {
     /// A remote URL can have the same path as a local document. Mounted
     /// shares still use local file URLs.
     static func isLocalFile(_ url: URL) -> Bool {
-        url.isFileURL && [nil, "", "localhost"].contains(url.host)
-            && url.path.hasPrefix("/") && !url.path.contains("\0")
-            && url.query == nil && url.fragment == nil
-            && url.user == nil && url.password == nil && url.port == nil
+        guard url.isFileURL, url.path.hasPrefix("/"),
+              url.query(percentEncoded: true) == nil, url.fragment(percentEncoded: true) == nil else { return false }
+        // An invalid host, user or port can look absent after decoding.
+        // Only an empty authority or localhost may precede the local path.
+        let resource = url.absoluteString.dropFirst("file:".count)
+        if resource.hasPrefix("//") {
+            let authority = resource.dropFirst(2).prefix { $0 != "/" }
+            guard authority.isEmpty || authority == "localhost" else { return false }
+        }
+        // URL.path preserves encoded NUL and slash as literal filename text.
+        let encoded = url.path(percentEncoded: true)
+        guard let decoded = encoded.removingPercentEncoding else { return false }
+        return !decoded.utf8.contains(0) && !encoded.contains("%2F") && !encoded.contains("%2f")
     }
 
-    /// Swift converts a bridged file reference back into a path. Preserve
-    /// the reference through the main queue and Launch Services handoff.
-    private static func fileReference(to url: URL) -> URL? {
+    /// Keep the native reference intact from the identity check to NSWorkspace.
+    private static func fileReference(to url: URL) -> NSURL? {
         guard isLocalFile(url) else { return nil }
         // The URL held by the tile can cache an earlier occupant's file ID.
         let fresh = URL(filePath: url.path, directoryHint: .inferFromPath)
         guard let reference = CFURLCreateFileReferenceURL(nil, fresh as CFURL, nil)?.takeRetainedValue(),
-              let path = CFURLCopyPath(reference) else { return nil }
-        let target = URL(filePath: "/", directoryHint: .isDirectory)
-            .appending(path: path as String, directoryHint: CFURLHasDirectoryPath(reference) ? .isDirectory : .notDirectory)
-        guard CFURLIsFileReferenceURL(target as CFURL), CFEqual(reference, target as CFURL) else { return nil }
-        return target
+              CFURLIsFileReferenceURL(reference) else { return nil }
+        return reference as NSURL
     }
 
     /// Include the file ID in the existing bookmark read at intake. A
