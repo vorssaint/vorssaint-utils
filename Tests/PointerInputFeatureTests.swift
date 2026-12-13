@@ -13,6 +13,74 @@ import IOKit
 import VMStatisticsCompat
 
 enum PointerInputFeatureTests {
+    private static func checkFilePanelNavigation(_ suite: TestSuite, layout: (String) -> Data?) {
+        typealias Panel = MouseNavigationSupport.FilePanel
+        typealias Route = MouseNavigationSupport.Route
+        let sheet = NSObject()
+        guard let open = Panel(pid: 11, windowID: 20, identifier: "open-panel", element: sheet),
+              let save = Panel(pid: 11, windowID: 20, identifier: "save-panel", element: sheet)
+        else { return suite.expect(false, "both file panel identifiers must be routable") }
+        func press(_ panel: Panel?, native: Bool = true, excluded: Bool = false,
+                   front: pid_t? = 11, receiver: UInt32? = 20, owner: pid_t? = 11) -> Route {
+            Route.press(native: native, excluded: excluded, frontPID: front,
+                        panel: panel, receiver: receiver, owner: owner)
+        }
+        suite.expect(press(nil) == .native && press(nil, native: false) == .menu,
+                     "ordinary windows and unreadable focus keep the app's usual route")
+        suite.expect(Panel(pid: 11, windowID: nil, identifier: "open-panel", element: sheet) == nil
+                     && Panel(pid: 0, windowID: 20, identifier: "open-panel", element: sheet) == nil,
+                     "a panel needs a known window and process")
+        for native in [true, false] {
+            for target in [open, save] {
+                let route = press(target, native: native)
+                suite.expect(route == .panel(target)
+                             && route.stillTargets(target, frontPID: 11, receiver: 20, owner: 11),
+                             "the same focused panel receives the command on either app route")
+                suite.expect(press(target, native: native, excluded: true) == .native
+                             && press(target, native: native, owner: 12) == .native
+                             && press(target, native: native, receiver: 21) == .native
+                             && press(target, native: native, front: 12) == .native
+                             && press(target, native: native, owner: nil) == .native,
+                             "exceptions and an unverified receiver keep the original Down")
+                let reopened = Panel(pid: 11, windowID: 20, identifier: target.identifier, element: NSObject())
+                suite.expect(!route.stillTargets(reopened, frontPID: 11, receiver: 20, owner: 11)
+                             && !route.stillTargets(nil, frontPID: 11, receiver: 20, owner: 11)
+                             && !route.stillTargets(target, frontPID: 12, receiver: 20, owner: 11)
+                             && !route.stillTargets(target, frontPID: 11, receiver: 21, owner: 11)
+                             && !route.stillTargets(target, frontPID: 11, receiver: 20, owner: 12),
+                             "a closed, replaced or unreadable sheet and changes of window or PID cancel the command")
+            }
+        }
+        suite.expect(!press(open).stillTargets(save, frontPID: 11, receiver: 20, owner: 11)
+                     && !press(nil, native: false).stillTargets(open, frontPID: 11, receiver: 20, owner: 11),
+                     "a new panel cannot inherit a pending press")
+        for (consumed, raw) in [(Int64(3), Int64(4)), (4, 3)] {
+            var gestures = MouseNavigationSupport.Gestures()
+            gestures.begin(consumed, route: press(open))
+            gestures.begin(raw, route: press(nil))
+            suite.expect(gestures.consumes(consumed, released: false)
+                         && !gestures.consumes(raw, released: false)
+                         && !gestures.consumes(raw, released: true)
+                         && gestures.consumes(consumed, released: true)
+                         && !gestures.consumes(consumed, released: true),
+                         "each drag and release follows its own Down even when both buttons are held")
+        }
+        guard let commandMap = layout("com.apple.keylayout.DVORAK-QWERTYCMD"),
+              let german = layout("com.apple.keylayout.German") else {
+            return suite.expect(false, "file panel keyboard fixtures must be available")
+        }
+        func code(_ character: String, _ data: Data, modifiers: UInt32 = 0) -> CGKeyCode? {
+            MouseNavigationKeys.commandStroke(for: .init(character: character, menuModifiers: modifiers),
+                                               layout: data)?.keyCode
+        }
+        suite.expect(code("[", commandMap) == CGKeyCode(kVK_ANSI_LeftBracket)
+                     && code("]", commandMap) == CGKeyCode(kVK_ANSI_RightBracket),
+                     "both directions use the Command map when it differs from the typing layout")
+        suite.expect(code("ö", german) == CGKeyCode(kVK_ANSI_Semicolon)
+                     && code("ö", german, modifiers: 8) == nil,
+                     "a localized command uses its actual key and never drops a modifier")
+    }
+
     static func run(_ suite: TestSuite) {
         func expectFormat(_ format: String, _ expected: [String], _ label: String,
                           file: StaticString = #filePath, line: UInt = #line) {
@@ -428,6 +496,15 @@ enum PointerInputFeatureTests {
                "Back uses the standard Command left bracket menu command")
         suite.expect(MouseNavigationSupport.commandCharacter(for: .forward) == "]",
                "Forward uses the standard Command right bracket menu command")
+        checkFilePanelNavigation(suite, layout: testLayoutData)
+        suite.expect(MouseNavigationSupport.isFilePanel(identifier: "open-panel")
+                        && MouseNavigationSupport.isFilePanel(identifier: "save-panel"),
+               "open and save dialogs take the side buttons as their own Back and Forward (#4635)")
+        suite.expect(!MouseNavigationSupport.isFilePanel(identifier: nil)
+                        && !MouseNavigationSupport.isFilePanel(identifier: "")
+                        && !MouseNavigationSupport.isFilePanel(identifier: "DocumentWindow?UUID=1")
+                        && !MouseNavigationSupport.isFilePanel(identifier: "Open-Panel"),
+               "ordinary windows and look-alike identifiers keep the usual side button path")
         suite.expect(MouseNavigationSupport.sanitizedCommandCharacter("ö") == "ö",
                "a key equivalent the system moved the command to is taken as it is")
         suite.expect(MouseNavigationSupport.sanitizedCommandCharacter("[") == "[",
