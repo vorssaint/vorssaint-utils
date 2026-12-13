@@ -6,6 +6,137 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Vorssaint is now available in Dutch. Thanks to @createthisnl.
+- Choose “Paste as plain text” in Clipboard History to paste an item without replacing your previous copy. Thanks to @iva-zhu and @jphughan1.
+- Vorssaint is now available in Czech. Thanks to @Ales1719.
+- Vorssaint is now available in Catalan. Thanks to @rgrvlsk and @alarno.
+
+### Changed
+- Clicking a reading in the combined menu bar item opens the panel again, so the panel stays within reach when the app icon is hidden. To open a reading's details instead, turn on “Click a metric to open its details” in Monitor settings. Thanks to @Memphizzz, @Valexander7 and @meng-zui.
+- Volume mixer uses less CPU while an app with an adjusted volume plays. Thanks to @yunusornek.
+- Saving a screen recording as a video with the Balanced or Small file quality takes a little over half the time it did.
+- The quality menu shown when saving a screen recording says what each choice trades. The new Fast choice saves a 60 fps recording at 30 fps in half the time of Balanced, and High gives the best picture and takes the longest.
+- The Music app blocker's switch is now named “Stop media keys from opening Music”, and its caption says that wireless headphones can still open the app, because macOS sends their commands without a key. Thanks to @Golubb, @messiosd-lang and @milchi03.
+- App Switcher skips unnecessary accessibility requests for background helpers while keeping their windows grouped with the right app. Thanks to @jJup0.
+- Menu bar metrics skip redundant updates when the displayed values and layout stay the same. Thanks to @Stooovie and @T-Tonic.
+- App Switcher checks windows less often when a title changes rapidly in the background. Thanks to @signingoff-dubey.
+
+### Fixed
+- With “Hide content in full screen” on, Dynamic Island no longer hides in the middle of a file drag, so the place to drop the file stays put. App Switcher also keeps Command-Tab while you drag. Thanks to @Valexander7 and @yusrmuttaqien.
+- On macOS 27, Dynamic Island opens again by click, swipe or hover when a menu bar item sits at the edge of the notch or behind it. This also holds with “Show outline”, a wider “Notch fit” or “Hide gap below notch” turned on. Thanks to @signingoff-dubey and @Acfufu.
+- The menu bar panel closes when you click outside it while the Quick toggles tab is open. Thanks to @signingoff-dubey.
+- On macOS 27, Dynamic Island in the Notch shape closes with its animation again when it has no activity to show, instead of snapping shut. Thanks to @baniatoren, @Valexander7 and @suhrudsh.
+- With Focus follows mouse on, a window you close while the pointer is over it stays closed. Thanks to @Okungurov.
+- Opening the menu bar panel over a full-screen app no longer switches to a desktop. Settings opens on the Space you are looking at, including over a full-screen app, and its dropdowns open there too. Thanks to @jng011.
+- Pushing a dragged file against the top of the screen makes macOS open Mission Control, which hid Dynamic Island and its Shelf from under the file. The island now stays while you hold a file over it, and hides once the file is dropped or moved away.
+- A resting Dynamic Island stays in view and keeps its sides when menu bar items sit under it. It steps aside only for the item under the pointer and opens on hover everywhere else. Thanks to @ABHutton and @dusts916.
+- The keyboard and mouse buttons keep working in every app while Vorssaint is busy, such as right after the display wakes. Thanks to @GeezusChrotch and @nxbeeeel.
+- Vorssaint could stop responding for good when a setting was saved in the background at the wrong moment, such as while quitting with Super Key on. That can no longer happen. Thanks to @the1pratik.
+- On macOS 14 and 15, Quit on Close quits apps again when their last window closes, including apps that keep a hidden window after it closes. Thanks to @marcfusch, @wangsub0424-del, @yahav2305, @Renginiuveidrodis and @Xander-AJ.
+- With the Power automation on, a Keep Awake session set to stay on until you turn it off now ends when you unplug the Mac, including after the app restarts. Thanks to @yunusornek, @sjcorp, @Xander-AJ and @Nikhil-Nagendra.
+- Clicking an app in the Dock no longer moves all of its windows to the top of the App Switcher list, only the one that takes focus. Thanks to @iva-zhu and @Roconx.
+- New File now shows up in Finder on network shares and external disks, including ones connected after the app starts. Thanks to @nimakarimi97 and @tgo-dl.
+- Cleaner opens a group with thousands of files right away instead of freezing the app. A group shows its 100 largest files first, with a row to show more, and its checkbox shows a dash when only part of the group is selected. Thanks to @SlimeNull.
+- When macOS refuses to turn a display back on, Vorssaint keeps trying on the next wake or lid opening and no longer turns that display off again. Thanks to @araba-u and @Revita1ize.
+- With the Dynamic Island volume indicator on, volume keys pressed while the sound is muted continue from the level it had, as macOS does, instead of starting from zero. Thanks to @chanmuzi and @mirctn.
+- The icons in the Finder New File menu are white in Dark Mode instead of black and hard to see. Thanks to @hexwarrior6 and @mrallanklein.
+- App Switcher lists the Premiere Pro project window, and Window Layout shortcuts and the green button work on it. Thanks to @Flittis and @raulpop8.
+- Dock Preview, App Switcher and Command Bar also skip the Feishu and Lark watermark overlay when the app's windows are on another desktop or in full screen. Thanks to @guoyida.
+- A screen recording made at 30 fps is saved at 30 fps instead of 60, which halves the time it takes and the size of the file. A 60 fps recording with long still stretches no longer loses frames when saved.
+- With the Dynamic Island volume indicator on, the volume keys no longer show the island indicator and the macOS one at the same time on USB, Bluetooth and virtual outputs. Where macOS handles the keys, only its indicator shows. Thanks to @yunusornek, @Moha009, @Johann-Goncalves-Pereira and @ypetrov-lang.
+- Finder cut and paste follows the keyboard layout, so Command-X, Command-C and Command-V work on Dvorak and other layouts where those letters sit on other keys. Thanks to @mbastakis and @Nikhil-Nagendra.
+- Snippets with line breaks, Command Bar and Clipboard history paste on keyboard layouts where V sits on another key, such as Dvorak and Turkish F. Thanks to @mbastakis.
+- With Paste as plain text set to Command-V, a snippet with line breaks is inserted instead of only erasing its trigger. Thanks to @gmakstutis and @Xander-AJ.
+- Super key turns on when a keyboard has its own key mappings from another app, and leaves those mappings in place. Thanks to @Helloworld862 and @azharpratama.
+- Super key is ready on a keyboard that reconnects, or after the Mac wakes, before the first press. Thanks to @Polovinkin, @andreasmartin and @LechTheMitch.
+- A screen recording that ended on a still screen is saved with its full length. The video used to stop at the last change while the sound kept playing.
+- Restart and Shut Down in Command Bar now respect the macOS setting for reopening windows when you log back in. Thanks to @pauloo27.
+- Command Bar can now find system utilities such as Keychain Access. Thanks to @iva-zhu and @khaled-0.
+- On macOS 27, Focus follows mouse gives the window under the pointer keyboard focus again when “Bring the window to the front” is off. Thanks to @Mujtaba1i, @jgallinari and @mujtaba1i1.
+- App Updates now finds a Homebrew update it missed because the app’s file name has a hyphen and the catalog name uses a space. Thanks to @Valexander7 and @MrSergioRodrigo.
+- Apps on the Leave Alone list now receive the original scroll wheel movement even when macOS can’t identify the window under the pointer. Thanks to @Valexander7 and @moedwyn.
+- In AI Agents, the account picker now finds logins grouped one folder deep. Thanks to @signingoff-dubey.
+- In Dynamic Island, the highlight under the pointer is centered on each control’s icon and label. Thanks to @nimakarimi97 and @Walruspingpong.
+- After clicking the desktop, you can use Focus follows mouse to type in a Finder window again. Thanks to @Mujtaba1i.
+- App Updates no longer offers an update you already have when the published version includes a build number that the app lists separately. Thanks to @priyanshuwalia and @U-EMP02.
+- When there’s no room beside the camera, Dynamic Island keeps the calendar countdown close to the event title and uses less space below the camera. Thanks to @hoony6134.
+- An idle helper process no longer interrupts playback when you move an app’s volume slider through 100%. If the mixer has received only silence on the default output, macOS takes over playback at 100%. Thanks to @Ibra-U and @jdanieluribe1-hub.
+- If macOS gives a monitor a new ID after you reconnect it, the brightness slider remembers its last level instead of jumping back to 50%. This works during the same session when the monitor has a unique serial number. Thanks to @Valexander7 and @Joshua-JES-AI.
+- The Back and Forward buttons on your mouse now work in Open and Save dialogs. Thanks to @abhinandmv and @devHamid93.
+- Dock Preview stays open while you use a window’s context menu. Thanks to @ywu73 and @thelittlecodingpenguin.
+- Volume mixer gives quiet apps a stronger boost above 100%. Your saved levels keep the same loudness, so a slider above 100% may move down after the update. Thanks to @Mahmutakin99 and @humantolik.
+- The Mic Mute shortcut can turn the microphone back on without restarting the app after a temporary failure to find the audio input. Thanks to @godorowski.
+- Double-clicking a file on the Shelf opens it again. Thanks to @iva-zhu and @Bald-M.
+- Cleaner and Uninstaller return to the start screen the next time you open them after a successful cleanup. Thanks to @7Eshaan and @sringesh.
+- Clipboard History opens above floating windows. Thanks to @mesqueeb for reporting and fixing this.
+- When you double-click a file on the Shelf, a replacement at its old location can no longer open in its place. Thanks to @iva-zhu and @Bald-M.
+- The Czech and Dutch Zoom commands, the Czech Edit menu and the Catalan Go menu now match macOS. The Czech instructions for restoring the Finder toolbar button use the correct menu name. Thanks to @Ales1719, @createthisnl, @rgrvlsk and @alarno for the translations.
+- Cleaner leaves device support files unchecked and skips automatic cleanup of build data while Xcode is open. Thanks to @signingoff-dubey.
+- Click anywhere on the “More options” row in Screenshot settings to expand or collapse it. Thanks to @Bald-M and @nailfaker.
+- Images dragged from a browser can now appear on the Shelf without waiting for a stalled transfer. Thanks to @tenbux and @topluci.
+- On macOS 27, the idle Dynamic Island can open on hover again when it fits the camera cutout. Thanks to @vibedemos-subasi and @GorangN.
+- Lyrics stay visible when a crossfade shortens the same track just after playback starts. Thanks to @imuhammadnadeem and @tuiiis.
+- The entire “More options” row in Displays settings now expands and collapses the controls. Thanks to @nailfaker.
+
+## [3.4.6] - 2026-12-05
+
+### Summary
+Create documents in Finder, drag files out of the Command Bar and find clipboard items by description. Screen Recorder can now record just the audio from your Mac, your microphone or both. In Dynamic Island, you can swipe between pages and join meetings from your calendar. The menu bar also stays responsive if macOS is slow to check calendar access.
+
+### Added
+- Search the Features page by name or description to find a feature and open its settings.
+- Swipe sideways with two fingers across the top of the open Dynamic Island to change pages. The same gesture works on the page itself outside the music player, where swipes still change tracks. Thanks to @itsonlyjames and @ilim-cell.
+- If you click to open Dynamic Island, you can now have it close automatically when the pointer leaves. You choose the delay. Thanks to @daifuku700 and @suhrudsh.
+- Give the closed Dynamic Island a glass background and adjust its transparency and frost. The glass darkens on hover, and Reduce Transparency keeps the background solid. Thanks to @In-Vitr0.
+- Turn on “Show levels at the bottom” to see volume, display brightness and keyboard backlight levels below the open Dynamic Island page. They stay at the top if space is tight or you are choosing where to drop a file. Thanks to @elchuckobar.
+- Port Manager now shows UDP ports that are waiting for traffic alongside listening TCP ports. Thanks to @bebricoOOOOOOf.
+- Copy an image file in Finder, then open it in the Screenshot Editor from clipboard history. Thanks to @samanyudas.
+- Join Zoom, Teams and Google Meet calls from the Dynamic Island calendar. An optional Join button stays available during the meeting. Thanks to @samueljim.
+- Copy text from screen has separate shortcuts for text and QR codes. Select an area to copy its text or the contents of a code. If the code contains a web link, you can open it from the confirmation. Thanks to @vabhinavrao.
+- Create documents in Finder with the included text, Office and iWork templates or your own files. Enable the Finder extension in System Settings to use the context menu. For iCloud Drive, add New File to the Finder toolbar. Thanks to @hexwarrior6 and @buylife.
+- Drag a file from Command Bar search results into Finder to copy it with its original name, or into another app to attach it. Thanks to @Yeogibeom and @tevin-cole.
+- Open the Command Bar emoji grid with its own shortcut, navigate with the arrow keys and choose from three tile sizes. Vorssaint asks before using the macOS emoji picker’s shortcut. Thanks to @iva-zhu.
+- Press Shift while dragging to open the Shelf beside the pointer. Turn this on in Shelf settings. Thanks to @cvrpierre.
+- Name an external monitor in Energy → Displays to recognize it in brightness controls. This option appears for monitors your Mac can tell apart. Thanks to @Anest2009 and @asdafasgaed.
+- Click between two points on a fan curve to add a point, then drag it to adjust the temperature and speed. Thanks to @emreertunc.
+- Choose Install all during setup to select every feature your Mac supports. You can change individual selections before continuing. Thanks to @xandev641.
+- Look under “Other / System audio” in the volume mixer for sources such as the iOS Simulator. You can mute the group, adjust its volume or choose another output. Thanks to @KushagraIndurkhya and @btopn.
+- Add a description to a clipboard history item from its menu. You can find the item by its description in clipboard history or the Command Bar, even after you copy it again. Thanks to @victorioustr.
+- Record Mac audio, your microphone or both without recording the screen. If you quit while recording or the save folder is unavailable, you can recover the audio in Screen Recorder settings. Thanks to @fakepooh.
+
+### Changed
+- Window Layout shortcuts skip checking running apps when you have no saved window positions. A saved position stays tied to its original window even if macOS cannot tell when the app started. Thanks to @iva-zhu.
+- When several menu bar readings share one item, click a reading to see its details. Click another to switch, or click the same reading again to close its details. Thanks to @wiggly-sheets.
+- The Uninstaller app picker shows how much disk space each app uses. Hover over a row for the last-opened date, or sort by name, size or last use. Thanks to @anthonyonazure.
+- Clipboard history cards open above the Dock with larger previews for links and colors. Click a card once to paste it into the previous app. Thanks to @muratozturkdev.
+- Clipboard history and window previews reuse thumbnails and free them when your Mac is low on memory. Thanks to @iva-zhu.
+
+### Fixed
+- If macOS refuses to keep your Mac or display awake, Keep Awake turns off and releases any sleep protection it already requested. Thanks to @D4NH.
+- The menu bar stays responsive while Vorssaint checks calendar access at launch or after returning from System Settings. Thanks to @shaswat28.
+- Clicking a Dynamic Island notification brings its hidden system banner back on screen so macOS can open the conversation. If the banner has expired or changed, Vorssaint opens the source app when available. Thanks to @IORosuOI for diagnosing the offscreen banner.
+- When Open on hover is off, notification banners in Dynamic Island expire even if the pointer rests on them. With it on, hovering opens the full message. Thanks to @iva-zhu and @itzmail.
+- New Track previews in Dynamic Island stay centered around the camera even with a long title or artist name. Text that does not fit scrolls within the preview, or ends in an ellipsis when Reduce Motion is on. Thanks to @akshithambekar and @YuvanMichaelVivenzi.
+- Clicking or dragging a Dynamic Island slider now applies the final value once, including for playback and volume. Thanks to @benjaminbourlet.
+- Agent activity picks up a known Codex conversation when it resumes after days of inactivity. Thanks to @pravindurgani.
+- The window switcher keeps its search field inside the panel and readable on light backgrounds. In the icon-row layout, the field follows the selected preview. Thanks to @iva-zhu and @musaAmir.
+- If macOS is slow to recognize a monitor’s brightness controls after wake, Vorssaint tries again so the brightness keys keep working. This also helps with monitors that lock their own brightness controls in HDR. Thanks to @Narangor.
+- Copy remains available on screenshot previews. Copying again after Save and Copy reuses the saved file when it still matches the capture. Automatic copying skips duplicate work and respects a newer clipboard item. Thanks to @kieled.
+- Shelf stays responsive while it looks up renamed files or waits for a slow drive. If you close the panel while a file action is waiting, Shelf cancels that action. Thanks to @iva-zhu.
+- Mouse Navigation and Quit Protection can resume after macOS disables an input filter and the session becomes available again. Thanks to @iva-zhu.
+- On a fresh install, you can clear permissions or uninstall Vorssaint even if the Fan Control helper was never registered. If the fans need to return to automatic control, removal waits for confirmation. Thanks to @reivorien.
+- Disk Image Installer prompts accept clicks and keyboard input while another app is in full screen. Thanks to @erdmee.
+- Extra Brightness hides its overlay while the macOS screenshot picker is open so you can select the window underneath. The boost returns as soon as selection ends, including when screen recording starts. Thanks to @morhaf-ko.
+- Dragging a playing app’s volume through 100% in the mixer keeps its audio playing. An explicit reset at 100% restores direct playback when the app uses the default output. Thanks to @Mahmutakin99.
+- The window switcher skips the watermark overlay in Feishu and Lark while keeping their other windows available. Thanks to @iva-zhu.
+- Scroll while dragging to select text in Scratchpad, both in its floating window and in Dynamic Island. Thanks to @Bald-M.
+- Switching media tools clears incompatible files. Each workspace keeps its own selection and trim range, and Run Again uses the files shown there. Thanks to @xandev641.
+- A resting Dynamic Island lets menu bar items receive their clicks and drags, including on displays that show a copy of the island. Thanks to @qfmmx.
+
+### Contributors
+Thanks to @akshithambekar, @Anest2009, @anthonyonazure, @asdafasgaed, @Bald-M, @bebricoOOOOOOf, @benjaminbourlet, @btopn, @buylife, @cvrpierre, @D4NH, @daifuku700, @elchuckobar, @emreertunc, @erdmee, @fakepooh, @hexwarrior6, @ilim-cell, @In-Vitr0, @IORosuOI, @itsonlyjames, @itzmail, @iva-zhu, @kieled, @KushagraIndurkhya, @Mahmutakin99, @morhaf-ko, @muratozturkdev, @musaAmir, @Narangor, @pravindurgani, @qfmmx, @reivorien, @samanyudas, @samueljim, @shaswat28, @suhrudsh, @tevin-cole, @vabhinavrao, @victorioustr, @wiggly-sheets, @xandev641, @Yeogibeom and @YuvanMichaelVivenzi.
+
 ## [3.4.5] - 2026-11-25
 
 ### Summary

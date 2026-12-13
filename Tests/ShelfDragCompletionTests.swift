@@ -5,9 +5,11 @@ import AppKit
 
 /// Production drag completion runs with isolated windows and preferences.
 enum ShelfDragCompletionContract {
-    final class Window: NSWindow {
+    final class Window: NSWindow, ShelfPresentationWindow {
+        var shelfPresentationID = UUID()
         var shown = true
         override var isVisible: Bool { shown }
+        override func makeKey() {}
     }
     static func window() -> Window {
         Window(contentRect: CGRect(x: 0, y: 0, width: 276, height: 188),
@@ -18,9 +20,60 @@ enum ShelfDragCompletionContract {
     typealias ShelfTileView = Tile
     struct NSEvent {
         static var pressedMouseButtons = 1
-        let locationInWindow = NSPoint(x: 10, y: 10)
-        let clickCount = 1
-        let modifierFlags: AppKit.NSEvent.ModifierFlags = []
+        var locationInWindow = NSPoint(x: 10, y: 10)
+        let clickCount: Int
+        var modifierFlags: AppKit.NSEvent.ModifierFlags
+        init(clickCount: Int = 1, modifierFlags: AppKit.NSEvent.ModifierFlags = []) {
+            self.clickCount = clickCount
+            self.modifierFlags = modifierFlags
+        }
+    }
+    final class NSWorkspace: NSObject {
+        typealias OpenConfiguration = AppKit.NSWorkspace.OpenConfiguration
+        static let shared = NSWorkspace()
+        var openedURLs: [NSURL] = []
+
+        // The fixture can start at /var while filePathURL starts at /private/var.
+        // Resolve only the parent so a different leaf cannot pass as the target.
+        func openedFile(_ expected: URL) -> Bool {
+            guard openedURLs.count == 1, let reference = openedURLs.first else {
+                print("Shelf open count \(openedURLs.count), expected one")
+                return false
+            }
+            let fresh = URL(fileURLWithPath: expected.path)
+            guard let path = reference.filePathURL,
+                  let identity = CFURLCreateFileReferenceURL(nil, fresh as CFURL, nil)?.takeRetainedValue() else {
+                print("Shelf filePathURL or expected reference unavailable, native \(reference.isFileReferenceURL())")
+                return false
+            }
+            let sameParent = path.deletingLastPathComponent().resolvingSymlinksInPath().path
+                == expected.deletingLastPathComponent().resolvingSymlinksInPath().path
+            let sameName = path.lastPathComponent == expected.lastPathComponent
+            let sameFile = CFEqual(reference as CFURL, identity)
+            guard sameParent, sameName, sameFile else {
+                print("Shelf open matches parent \(sameParent), name \(sameName), reference \(sameFile)")
+                return false
+            }
+            return true
+        }
+
+        // Model a Swift bridge that materializes a path before the opener
+        // consumes the URL. The menu still uses this entry point.
+        func open(_ url: URL, configuration: OpenConfiguration? = nil) {
+            precondition(Thread.isMainThread)
+            let bridged = (url as NSURL) as URL
+            openedURLs.append(bridged as NSURL)
+        }
+
+        @objc func openURL(_ reference: NSURL, configuration: OpenConfiguration,
+                           completionHandler: ((NSRunningApplication?, Error?) -> Void)?) {
+            precondition(Thread.isMainThread)
+            openedURLs.append(reference)
+        }
+    }
+    enum ShelfTooltipPopover {
+        static let shared = Popover()
+        struct Popover { func hide() {} }
     }
     enum QuickToolHUD {
         static func show(icon: String, message: String) {}
@@ -42,6 +95,10 @@ enum ShelfDragCompletionContract {
         var pinBadge: NSImageView?
         var expandButton: NSButton?
         var mouseDownPoint: NSPoint = .zero
+        var mouseDownModifiers: AppKit.NSEvent.ModifierFlags = []
+        var handlingControlClick = false
+        var menuClicks = 0
+        func presentContextMenu(with event: NSEvent) { menuClicks += 1 }
         var didDrag = false
         var draggedIDs: [UUID] = []
         var pendingDragEvent: NSEvent?
@@ -64,6 +121,8 @@ enum ShelfDragCompletionContract {
             standaloneWindow.contentView = self
         }
         @objc func toggleBatchExpansion() { preconditionFailure() }
+        /// The URLs the last menu resolution handed to Open.
+        var actionURLs: [URL] = []
         @objc func removeSelf() { preconditionFailure() }
         func beginDraggingSession(with items: [NSDraggingItem], event: NSEvent, source: AnyObject) {
             sessionStarts += 1
@@ -113,6 +172,7 @@ enum ShelfDragCompletionContract {
         NotchService.shared = NotchService()
         Service.shared = Service()
         NSEvent.pressedMouseButtons = 1
+        NSWorkspace.shared.openedURLs = []
     }
 }
 
@@ -213,7 +273,403 @@ enum ShelfDragCompletionTests {
             suite.expect(notch.closures == 0 && service.floatingClosures == 0,
                    "an old drag cannot close a different destination or a replacement notch window")
         }
+        let controlTile = Context.Tile(item: Context.dragItems([UUID()])[0])
+        let initialSelection = Context.Service.shared.selection
+        let control = Context.NSEvent(modifierFlags: [.control])
+        controlTile.mouseDown(with: control)
+        controlTile.mouseDragged(with: control)
+        controlTile.mouseUp(with: control)
+        suite.expect(controlTile.menuClicks == 1 && controlTile.draggingItems.isEmpty && !controlTile.handlingControlClick
+                     && Context.Service.shared.selection == initialSelection,
+                     "a control click consumes its drag and release without toggling selection")
         fileDragProtection(suite)
+    }
+
+    private static func click(_ tile: Context.Tile, _ count: Int, flags: NSEvent.ModifierFlags = []) {
+        let event = Context.NSEvent(clickCount: count, modifierFlags: flags)
+        tile.mouseDown(with: event)
+        tile.mouseUp(with: event)
+    }
+
+    /// Flush both queues even when no open is expected.
+    private static func finishClicks(_ suite: TestSuite) {
+        Context.Service.fileResolutionQueue.sync {}
+        var delivered = false
+        DispatchQueue.main.async { delivered = true }
+        drain { delivered && Context.Service.shared.pendingFileActions.count == 0 }
+        suite.expect(delivered && Context.Service.shared.pendingFileActions.count == 0,
+                     "the click completes and releases its request")
+    }
+
+    static func tileClickOpening(_ suite: TestSuite) {
+        _ = NSApplication.shared
+        let selector = #selector(AppKit.NSWorkspace.open(_:configuration:completionHandler:))
+        suite.expect(selector == #selector(Context.NSWorkspace.openURL(_:configuration:completionHandler:))
+                     && AppKit.NSWorkspace.instancesRespond(to: selector),
+                     "the simulated workspace receives AppKit's public asynchronous open selector")
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("vorss-shelf-open-tests-\(UUID())")
+        defer { try? fm.removeItem(at: root) }
+        do {
+            try fm.createDirectory(at: root, withIntermediateDirectories: true)
+            let first = root.appendingPathComponent("a.txt")
+            let second = root.appendingPathComponent("b.txt")
+            try Data("a".utf8).write(to: first)
+            try Data("b".utf8).write(to: second)
+            func item(_ url: URL, id: UUID = UUID(), bookmark: Data? = nil) -> Context.Service.Item {
+                Context.Service.Item(id: id, payload: .file(url), title: url.lastPathComponent,
+                                     icon: NSImage(), isImage: false, bookmark: bookmark)
+            }
+            Context.reset()
+            let a = item(first)
+            let b = item(second, bookmark: try second.bookmarkData())
+            let service = Context.Service.shared
+            let workspace = Context.NSWorkspace.shared
+            service.items = [a, b]
+            service.selection = [a.id]
+            let window = Context.window()
+            let scroll = NSScrollView(frame: window.frame)
+            let document = NSView()
+            window.contentView = scroll
+            scroll.documentView = document
+            let coordinator = Context.ShelfTilesView.Coordinator()
+            func rebuild() -> Context.Tile {
+                Context.ShelfTilesView.rebuildTiles(scroll: scroll, items: service.items, selection: service.selection,
+                                                    expandedBatches: [], pinnedIDs: [], coordinator: coordinator)
+                return document.subviews[1] as! Context.Tile
+            }
+            let original = rebuild()
+            click(original, 1)
+            let tile = rebuild()
+            suite.expect(original !== tile && original.window == nil && service.selection == [a.id, b.id],
+                         "the first click rebuilds the selected tile with the same ID")
+            let gate = DispatchSemaphore(value: 0)
+            Context.Service.fileResolutionQueue.async { _ = gate.wait(timeout: .now() + 3) }
+            click(tile, 2)
+            suite.expect(workspace.openedURLs.isEmpty && service.pendingFileActions.count == 1,
+                         "mouse-up returns with the file still waiting on the resolution queue")
+            click(tile, 3)
+            gate.signal()
+            finishClicks(suite)
+            suite.expect(workspace.openedFile(second)
+                         && service.selection == [a.id, b.id],
+                         "a triple click opens only the clicked file once and leaves the selection intact")
+            workspace.openedURLs = []
+            guard let origin = ShelfActionOrigin(tile) else {
+                suite.expect(false, "the clicked tile provides a menu origin")
+                return
+            }
+            service.resolveTileMenu(startingAt: b, from: origin, event: Context.NSEvent()) { urls, _, _ in
+                tile.actionURLs = urls
+                tile.openFiles()
+            }
+            drain { !workspace.openedURLs.isEmpty }
+            suite.expect(workspace.openedURLs.map { $0.filePathURL?.standardizedFileURL }
+                         == [first, second].map(\.standardizedFileURL),
+                         "the menu's Open action still opens the multi-selection")
+            workspace.openedURLs = []
+
+            let replacement = item(first, id: b.id)
+            for other in [a, replacement, item(second, id: b.id, bookmark: try first.bookmarkData())] {
+                service.items = [b]
+                click(Context.Tile(item: b), 1)
+                service.items = [other]
+                click(Context.Tile(item: other), 2)
+                finishClicks(suite)
+                suite.expect(workspace.openedURLs.isEmpty, "a different file between clicks cannot inherit the first click")
+                workspace.openedURLs = []
+            }
+
+            service.items = [a, b]
+            let target = Context.Tile(item: b)
+            for flags: NSEvent.ModifierFlags in [.shift, .command, .option, .control] {
+                service.selection = [a.id]
+                service.selectionAnchor = a.id
+                click(target, 1, flags: flags)
+                click(target, 2, flags: flags)
+                finishClicks(suite)
+                let selected: Set<UUID> = flags == .shift ? [a.id, b.id] : [a.id]
+                suite.expect(workspace.openedURLs.isEmpty && service.selection == selected
+                             && (flags != .control || target.menuClicks == 2),
+                             "modified clicks keep their selection or menu behavior")
+                workspace.openedURLs = []
+            }
+            click(target, 1)
+            var drag = Context.NSEvent(clickCount: 2)
+            target.mouseDown(with: drag)
+            drag.locationInWindow.x += 10
+            target.mouseDragged(with: drag)
+            let preparation = target.dragPreparation
+            target.mouseUp(with: drag)
+            finishClicks(suite)
+            suite.expect(preparation?.isCancelled == true && target.pendingDragID == nil && target.sessionStarts == 0
+                         && workspace.openedURLs.isEmpty, "a drag on the second click cancels pending work without opening")
+            target.beginItemDrag(with: drag)
+            let interrupted = target.dragPreparation
+            click(target, 2, flags: .control)
+            finishClicks(suite)
+            suite.expect(interrupted?.isCancelled == true && target.pendingDragID == nil && target.sessionStarts == 0
+                         && workspace.openedURLs.isEmpty, "a control click cancels an earlier drag still being prepared")
+
+            enum Change: CaseIterable { case removed, payload, bookmark, hidden, reopened, detached, collapsed }
+            for change in Change.allCases {
+                service.items = [b]
+                let source = Context.Tile(item: b)
+                click(source, 1)
+                click(source, 2)
+                // Allow the disk walk to finish, but hold its main-queue delivery.
+                Context.Service.fileResolutionQueue.sync {}
+                switch change {
+                case .removed: service.items = []
+                case .payload: service.items = [replacement]
+                case .bookmark: service.items = [item(second, id: b.id, bookmark: try first.bookmarkData())]
+                case .hidden: source.isHidden = true
+                case .reopened: Context.standaloneWindow.shelfPresentationID = UUID()
+                case .detached: Context.standaloneWindow.contentView = nil
+                case .collapsed:
+                    service.items = [.init(payload: .batch([a, b]), title: "Pile", icon: NSImage(), isImage: false)]
+                }
+                finishClicks(suite)
+                suite.expect(workspace.openedURLs.isEmpty && service.removed.isEmpty && service.replacements.isEmpty,
+                             "a delayed click cannot act after \(change)")
+                workspace.openedURLs = []
+            }
+
+            var remote = URLComponents(url: second, resolvingAgainstBaseURL: false)!
+            remote.host = "example.invalid"
+            for scheme in ["https", "file"] {
+                remote.scheme = scheme
+                let crafted = item(remote.url!, bookmark: b.bookmark)
+                service.items = [crafted]
+                let source = Context.Tile(item: crafted)
+                click(source, 1)
+                click(source, 2)
+                finishClicks(suite)
+                suite.expect(workspace.openedURLs.isEmpty, "a \(scheme) URL with a remote host cannot reuse a local path")
+                workspace.openedURLs = []
+            }
+
+            remote.scheme = "https"
+            let link = Context.Service.Item(payload: .link(remote.url!), title: "Link", icon: NSImage(), isImage: false)
+            service.items = [link]
+            let linkTile = Context.Tile(item: link)
+            click(linkTile, 1)
+            click(linkTile, 2)
+            finishClicks(suite)
+            suite.expect(!service.selection.contains(link.id) && workspace.openedURLs.isEmpty,
+                         "a link keeps its two selection toggles")
+            let pile = Context.Service.Item(payload: .batch([a, b]), title: "Files", icon: NSImage(), isImage: false)
+            service.items = [pile]
+            let pileTile = Context.Tile(item: pile)
+            click(pileTile, 1)
+            click(pileTile, 2)
+            finishClicks(suite)
+            suite.expect(service.expandedBatches == [pile.id] && workspace.openedURLs.isEmpty,
+                         "a pile expands without opening any files")
+            let island = Context.NotchService.shared.presentationWindow!
+            let child = Context.Tile(item: b)
+            island.contentView = child
+            click(child, 1)
+            click(child, 2)
+            island.shelfPresentationID = UUID()
+            finishClicks(suite)
+            suite.expect(workspace.openedURLs.isEmpty, "closing the island expires the original click")
+            workspace.openedURLs = []
+            let moved = root.appendingPathComponent("renamed.txt")
+            try fm.moveItem(at: second, to: moved)
+            click(child, 1)
+            click(child, 2)
+            finishClicks(suite)
+            suite.expect(workspace.openedFile(moved)
+                         && service.replacements.map(\.id) == [b.id],
+                         "a fresh island click opens and heals only the renamed child in an expanded pile")
+            workspace.openedURLs = []
+            service.replacements = []
+            try fm.moveItem(at: moved, to: second)
+
+            service.items = [b]
+            let waiting = DispatchSemaphore(value: 0)
+            Context.Service.fileResolutionQueue.async { _ = waiting.wait(timeout: .now() + 3) }
+            click(child, 1)
+            click(child, 2)
+            try fm.moveItem(at: second, to: moved)
+            try Data("replacement".utf8).write(to: second)
+            waiting.signal()
+            finishClicks(suite)
+            suite.expect(workspace.openedURLs.isEmpty && service.replacements.isEmpty,
+                         "a new occupant of the bookmarked path cannot receive the pending open")
+            workspace.openedURLs = []
+            try fm.removeItem(at: second)
+            try fm.moveItem(at: moved, to: second)
+            let fresh = item(second, bookmark: ShelfFileResolution.bookmark(for: second))
+            service.items = [fresh]
+            let late = Context.Tile(item: fresh)
+            click(late, 1)
+            click(late, 2)
+            Context.Service.fileResolutionQueue.sync {}
+            try fm.moveItem(at: second, to: moved)
+            try Data("another file".utf8).write(to: second)
+            finishClicks(suite)
+            suite.expect(workspace.openedFile(moved),
+                         "the handoff stays bound to the original file if its path changes after resolution")
+            suite.expect(workspace.openedURLs.first?.isFileReferenceURL() == true,
+                         "the workspace receives a native file reference even with a path-converting Swift bridge")
+            // Launch Services can consume the reference after the open call returns.
+            let final = root.appendingPathComponent("final.txt")
+            try fm.moveItem(at: moved, to: final)
+            try Data("third file".utf8).write(to: moved)
+            suite.expect(workspace.openedURLs.map { $0.filePathURL?.resolvingSymlinksInPath() }
+                         == [final.resolvingSymlinksInPath()],
+                         "a later rename and replacement cannot redirect the reference held by the workspace")
+            workspace.openedURLs = []
+            click(late, 1)
+            click(late, 2)
+            finishClicks(suite)
+            suite.expect(workspace.openedURLs.isEmpty, "a second click sequence rejects the replacement at the saved path")
+            try restoredFileClicks(suite, in: root)
+            try fileIdentityChecks(suite, in: root)
+        } catch {
+            suite.expect(false, "shelf tile open fixture failed: \(error)")
+        }
+    }
+
+    private static func fileIdentityChecks(_ suite: TestSuite, in root: URL) throws {
+        let fm = FileManager.default
+        let workspace = Context.NSWorkspace.shared
+        func doubleClick(_ url: URL) {
+            Context.reset()
+            let item = Context.Service.Item(payload: .file(url), title: url.lastPathComponent,
+                                            icon: NSImage(), isImage: false,
+                                            bookmark: ShelfFileResolution.bookmark(for: url))
+            Context.Service.shared.items = [item]
+            let tile = Context.Tile(item: item)
+            click(tile, 1)
+            click(tile, 2)
+            finishClicks(suite)
+        }
+
+        let path = root.path(percentEncoded: true)
+        for raw in ["file://%FF\(path)", "file://%FF@localhost\(path)", "file://%FF:%FF@localhost\(path)",
+                    "file://localhost:\(path)", "file://localhost:9999999999999999999999\(path)",
+                    "file://[]\(path)", "file://localhost\(path)?%FF", "file://localhost\(path)#%FF"] {
+            if let url = URL(string: raw) {
+                suite.expect(!ShelfFileResolution.isLocalFile(url), "a malformed authority, query or fragment cannot pass as absent")
+            }
+        }
+        for prefix in ["file:", "file://", "file://localhost"] {
+            suite.expect(URL(string: prefix + path).map(ShelfFileResolution.isLocalFile) == true,
+                         "a local path with the \(prefix) prefix is accepted")
+        }
+        for escape in ["%00", "%2F", "%2f", "%FF", "%C3%28"] {
+            let literal = root.appendingPathComponent("Café \(escape) #\(UUID()).txt")
+            try Data("literal".utf8).write(to: literal)
+            doubleClick(literal)
+            suite.expect(workspace.openedFile(literal), "a literal \(escape) in a filename opens normally")
+
+            let raw = literal.absoluteString.replacingOccurrences(of: "%25", with: "%")
+            if let malformed = URL(string: raw) {
+                doubleClick(malformed)
+                suite.expect(!ShelfFileResolution.isLocalFile(malformed) && workspace.openedURLs.isEmpty
+                             && Context.Service.shared.replacements.isEmpty,
+                             "an encoded \(escape) cannot stand in for its literal filename")
+            }
+        }
+
+        // A path can briefly contain a different file while resolution
+        // refreshes the bookmark, then name the original again at open time.
+        let original = root.appendingPathComponent("original.txt")
+        let moved = root.appendingPathComponent("moved.txt")
+        let parked = root.appendingPathComponent("parked.txt")
+        try Data("original".utf8).write(to: original)
+        let candidate = ShelfFileResolution.Candidate(id: UUID(), url: original,
+                                                       bookmark: ShelfFileResolution.bookmark(for: original))
+        try fm.moveItem(at: original, to: moved)
+        let found = candidate.bookmark.flatMap(ShelfPersistenceSupport.resolvedBookmarkPath)
+        try fm.moveItem(at: moved, to: parked)
+        try Data("replacement".utf8).write(to: moved)
+        let raced = ShelfFileResolution.resolve([candidate], resolveBookmark: { _ in found })
+        try fm.removeItem(at: moved)
+        try fm.moveItem(at: parked, to: moved)
+        suite.expect(raced.living.first?.healed == true && raced.living.first?.bookmark != nil
+                     && candidate.openingURL(in: raced) == nil,
+                     "opening must not commit a replacement's bookmark after the original returns")
+        let retry = ShelfFileResolution.resolve([candidate])
+        suite.expect(candidate.openingURL(in: retry)?.filePathURL?.resolvingSymlinksInPath() == moved.resolvingSymlinksInPath(),
+                     "a fresh resolution still opens the renamed original")
+    }
+
+    private static func restoredFileClicks(_ suite: TestSuite, in root: URL) throws {
+        let fm = FileManager.default
+        let folder = root.appendingPathComponent("Café #1", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let document = folder.appendingPathComponent("résumé #2.txt")
+        try Data("file".utf8).write(to: document)
+        let workspace = Context.NSWorkspace.shared
+        let keys: Set<URLResourceKey> = [.creationDateKey, .volumeUUIDStringKey, .fileIdentifierKey]
+        func check(_ url: URL, legacy: Bool, rename: Bool = false) throws {
+            let mark = legacy ? try url.bookmarkData() : ShelfFileResolution.bookmark(for: url)
+            let file = Context.Service.Item(payload: .file(url), title: url.lastPathComponent,
+                                            icon: NSImage(), isImage: false, bookmark: mark)
+            let data = try JSONEncoder().encode([Context.Service.persistedItem(from: file, pinnedIDs: [])])
+            let target = rename ? folder.appendingPathComponent("moved #3.txt") : url
+            if rename { try fm.moveItem(at: url, to: target) }
+            guard case let .items(items) = ShelfPersistenceSupport.load(data),
+                  let saved = ShelfPersistenceSupport.sanitized(items, fileExists: fm.fileExists(atPath:),
+                      resolveBookmark: ShelfPersistenceSupport.resolvedBookmarkPath).first,
+                  let path = saved.path, let bookmark = saved.bookmark,
+                  let values = URL.resourceValues(forKeys: keys, fromBookmarkData: bookmark) else {
+                suite.expect(false, "the saved file and bookmark survive the Shelf store round trip")
+                return
+            }
+            let current = try target.resourceValues(forKeys: keys)
+            suite.expect(values.creationDate != nil && values.creationDate == current.creationDate
+                         && values.volumeUUIDString != nil && values.volumeUUIDString == current.volumeUUIDString
+                         && (legacy || (values.fileIdentifier != nil && values.fileIdentifier == current.fileIdentifier)),
+                         "a saved bookmark includes its volume and creation date, and new ones also include the file ID")
+            Context.reset()
+            let restored = Context.Service.Item(id: saved.id, payload: .file(URL(fileURLWithPath: path)),
+                                                title: saved.title, icon: NSImage(), isImage: false, bookmark: bookmark)
+            Context.Service.shared.items = [restored]
+            let tile = Context.Tile(item: restored)
+            click(tile, 1)
+            click(tile, 2)
+            finishClicks(suite)
+            suite.expect(workspace.openedFile(target),
+                         "a restored file or folder opens once (legacy \(legacy), rename \(rename))")
+            suite.expect(workspace.openedURLs.first?.isFileReferenceURL() == true,
+                         "a restored item reaches the workspace by reference (legacy \(legacy), rename \(rename))")
+        }
+        try check(folder, legacy: false)
+        try check(document, legacy: false)
+        let alias = root.appendingPathComponent("alias", isDirectory: true)
+        try fm.createSymbolicLink(at: alias, withDestinationURL: folder)
+        let viaAlias = alias.appendingPathComponent(document.lastPathComponent)
+        suite.expect(viaAlias.path != document.path
+                     && viaAlias.resolvingSymlinksInPath() == document.resolvingSymlinksInPath(),
+                     "two temporary directory prefixes can lead to the same file")
+        try check(viaAlias, legacy: false)
+        try check(document, legacy: true)
+        try check(document, legacy: true, rename: true)
+
+        for bookmark in [nil, Data([1, 2, 3])] {
+            Context.reset()
+            let service = Context.Service.shared
+            let entry = Context.Service.Item(payload: .file(folder), title: "Folder", icon: NSImage(),
+                                              isImage: false, bookmark: bookmark)
+            service.items = [entry]
+            let tile = Context.Tile(item: entry)
+            click(tile, 1)
+            click(tile, 2)
+            finishClicks(suite)
+            suite.expect(workspace.openedURLs.isEmpty && service.removed.isEmpty && service.replacements.isEmpty,
+                         "a missing or unreadable identity cannot open or retire the file")
+            var shared: [URL] = []
+            if let origin = ShelfActionOrigin(tile) {
+                service.resolveActionFiles(.shareSheet, from: origin) { shared = $0 }
+            }
+            finishClicks(suite)
+            suite.expect(shared == [folder], "sharing a live path still works without bookmark metadata")
+        }
     }
 
     private static func drain(until done: () -> Bool) {
@@ -265,7 +721,7 @@ enum ShelfDragCompletionTests {
                 return
             }
             let held = DispatchSemaphore(value: 0)
-            Context.Service.dragFileQueue.async { _ = held.wait(timeout: .now() + 3) }
+            Context.Service.fileResolutionQueue.async { _ = held.wait(timeout: .now() + 3) }
             tile.mouseDragged(with: Context.NSEvent())
             suite.expect(tile.pendingDragID != nil && tile.sessionStarts == 0,
                          "the file gesture is pending when the sibling thumbnail arrives")
@@ -330,7 +786,7 @@ enum ShelfDragCompletionTests {
             held.signal()
             // A cancelled work item can skip its completion. Wait for every
             // earlier worker and its main-queue callback before testing either outcome.
-            Context.Service.dragFileQueue.sync {}
+            Context.Service.fileResolutionQueue.sync {}
             var delivered = false
             DispatchQueue.main.async { delivered = true }
             drain { delivered }
@@ -381,7 +837,7 @@ enum ShelfDragCompletionTests {
             slowService.items = [early]
             let slowTile = Context.Tile(item: early)
             let releaseIO = DispatchSemaphore(value: 0)
-            Context.Service.dragFileQueue.async { _ = releaseIO.wait(timeout: .now() + 3) }
+            Context.Service.fileResolutionQueue.async { _ = releaseIO.wait(timeout: .now() + 3) }
             slowTile.beginItemDrag(with: Context.NSEvent())
             suite.expect(slowTile.pendingDragID != nil && slowTile.draggingItems.isEmpty
                          && slowService.activeInternalDragIDs.isEmpty,
@@ -393,7 +849,7 @@ enum ShelfDragCompletionTests {
             slowService.completeInternalDrag(dropAccepted: false)
 
             let held = DispatchSemaphore(value: 0)
-            Context.Service.dragFileQueue.async { _ = held.wait(timeout: .now() + 3) }
+            Context.Service.fileResolutionQueue.async { _ = held.wait(timeout: .now() + 3) }
             let released = Context.Tile(item: early)
             released.beginItemDrag(with: Context.NSEvent())
             Context.NSEvent.pressedMouseButtons = 0
@@ -461,6 +917,49 @@ enum ShelfDragCompletionTests {
             let service = Context.Service.shared
             service.items = [saved]
             let healedTile = Context.Tile(item: saved)
+            if let origin = ShelfActionOrigin(healedTile) {
+                // A toolbar's original window becomes visible again before the disk
+                // queue answers. Neither the old picker nor the old tools may open.
+                let queueGate = DispatchSemaphore(value: 0)
+                Context.Service.fileResolutionQueue.async { _ = queueGate.wait(timeout: .now() + 3) }
+                var staleActions = 0
+                service.resolveActionFiles(.shareSheet, from: origin) { _ in staleActions += 1 }
+                service.resolveActionFiles(.mediaTools, from: origin) { _ in staleActions += 1 }
+                Context.standaloneWindow.shelfPresentationID = UUID()
+                guard let reopened = ShelfActionOrigin(healedTile) else {
+                    suite.expect(false, "the reopened toolbar provides a new origin")
+                    return
+                }
+                var freshURLs: [URL] = []
+                service.resolveActionFiles(.shareSheet, from: reopened) { freshURLs = $0 }
+                queueGate.signal()
+                drain { service.pendingFileActions.count == 0 }
+                suite.expect(staleActions == 0 && freshURLs.map(\.standardizedFileURL) == [recovered.standardizedFileURL],
+                             "a reopened toolbar can share, while its earlier share and media requests expire")
+                service.replacements.removeAll()
+                var menuPresentations = 0
+                service.resolveTileMenu(startingAt: saved, from: reopened, event: Context.NSEvent()) { urls, _, _ in
+                    menuPresentations += 1
+                    suite.expect(urls.map(\.standardizedFileURL) == [recovered.standardizedFileURL],
+                                 "the menu receives the bookmarked file at its new location")
+                    suite.expect(reopened.isCurrent && service.replacements.isEmpty,
+                                 "the original menu anchor remains valid until presentation finishes")
+                }
+                drain { !service.replacements.isEmpty }
+                suite.expect(menuPresentations == 1, "a single click on the renamed file presents one menu")
+                // A bookmark resolves /var/folders through /private/var/folders.
+                // Compare both URLs in their standardized form, just as for the drag below.
+                if let replacement = service.replacements.first, case let .file(url) = replacement.payload {
+                    suite.expect(service.replacements.count == 1 && replacement.id == saved.id
+                                 && url.standardizedFileURL == recovered.standardizedFileURL,
+                                 "after its menu, the same tile is healed to the renamed file exactly once")
+                } else {
+                    suite.expect(false, "the menu completion replaces the tile with its healed file")
+                }
+                service.replacements.removeAll()
+            } else {
+                suite.expect(false, "the renamed file has a menu anchor")
+            }
             beginAndWait(healedTile)
             let writer = healedTile.draggingItems.first?.item as? NSURL
             suite.expect(writer.map { ($0 as URL).standardizedFileURL.path } == recovered.standardizedFileURL.path

@@ -401,4 +401,3 @@ struct NotchCompactLyricsView: View {
         }
     }
 }
-

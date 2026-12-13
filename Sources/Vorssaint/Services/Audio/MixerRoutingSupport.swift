@@ -171,6 +171,13 @@ enum MixerRoutingSupport {
 
     static let systemDefaultSelectionID = "__system_default__"
     static let finderBundleIdentifier = "com.apple.finder"
+    /// Row for audio whose process has no regular-app owner, such as an iOS
+    /// Simulator running under launchd_sim (issue #4024). The id is fixed so a
+    /// saved volume, route or hidden state survives a language change; the
+    /// label shown comes from `mixerOtherAudioName`.
+    static let otherAudioPersistenceID = "__other_audio__"
+    static let otherAudioRowIdentity = MixerRowIdentity(rowID: otherAudioPersistenceID,
+                                                        persistenceID: otherAudioPersistenceID)
 
     private static let forbiddenScalars = CharacterSet.controlCharacters.union(.newlines)
 
@@ -189,7 +196,17 @@ enum MixerRoutingSupport {
     }
 
     static func isUnity(_ volume: Double) -> Bool {
-        abs(volume - 1) < 0.005
+        // A saved 1.006 gain moves to about 1.003 on the slider. Test the
+        // actual gain so that a small adjustment still survives a relaunch.
+        abs(volume * volume - 1) < 0.005
+    }
+
+    /// Reserve 100% for unity. A small cut or boost can still need a tap
+    /// even though its slider position rounds to 100 on the device scale.
+    static func displayPercent(forAppVolume volume: Double) -> Int {
+        let rounded = displayPercent(forVolume: volume)
+        guard rounded == 100, !isUnity(volume) else { return rounded }
+        return volume < 1 ? 99 : 101
     }
 
     /// The gain an app's slider position is played at.
@@ -198,15 +215,18 @@ enum MixerRoutingSupport {
     /// itself keeps nearly all of its audible range in the bottom fifth: 50%
     /// was only 6 dB down and hardly sounded quieter. Squaring the position
     /// puts 50% at -12 dB and 25% at -24 dB, with silence still at 0 and an
-    /// untouched level at 100%. The boost range stays linear, so 200% is the
-    /// same +6 dB it always was.
+    /// untouched level at 100%.
+    ///
+    /// The same slope continues through 100%. Equal ratios of positions
+    /// give equal dB changes. At 200% quiet audio gets 4x (+12.04 dB)
+    /// instead of 2x (+6.02 dB). The limiter still reduces loud peaks.
     static func gain(forVolume volume: Double) -> Float {
         // Squaring would turn a level below zero into a positive gain. Such a
         // level is silence, and one that is not a number plays the app
         // untouched, the same reading a saved volume gets.
-        guard volume.isFinite else { return 1 }
+        guard volume.isFinite, volume <= 2 else { return 1 }
         let level = max(volume, 0)
-        return Float(level < 1 ? level * level : level)
+        return Float(level * level)
     }
 
     /// The slider position that plays `gain`, the inverse of the curve above.
@@ -214,9 +234,27 @@ enum MixerRoutingSupport {
     /// gain itself, and move here once so the update never changes how loud
     /// an app plays, only where its slider sits.
     static func volume(forGain gain: Double) -> Double {
+        guard gain.isFinite, gain <= Double(maximumGain) else { return 1 }
+        return max(gain, 0).squareRoot()
+    }
+
+    /// The gain the top of the slider plays, `gain(forVolume: 2)`. Engines
+    /// clamp to it, so a stray value can never play an app louder than the
+    /// slider allows.
+    static let maximumGain: Float = 4
+
+    static func engineGain(_ gain: Float) -> Float {
         guard gain.isFinite else { return 1 }
-        let level = max(gain, 0)
-        return level < 1 ? level.squareRoot() : level
+        return min(max(gain, 0), maximumGain)
+    }
+
+    /// Where a slider position saved while the boost range was linear has to
+    /// sit to play exactly as loud on the current curve. Below 100% nothing
+    /// changed; above it the saved position was the gain itself.
+    static func volume(forLinearBoostPosition position: Double) -> Double {
+        guard position.isFinite, position <= 2 else { return 1 }
+        let level = max(position, 0)
+        return level > 1 ? volume(forGain: level) : level
     }
 
     /// The most a tap is ever turned back up: four channel pairs, the widest
@@ -355,12 +393,19 @@ enum MixerRoutingSupport {
     /// Whether a level asked of the output also throws its mute switch, the
     /// way the system's own volume keys and the Control Center slider do at
     /// the bottom of the range, since some outputs still play there. A level
-    /// the percent labels show as 0% counts, the same half percent `isUnity`
-    /// allows at 100%: a key steps from the level the output reports, so a
-    /// coarse step down from a hair above one step lands just above zero.
+    /// the percent labels show as 0% counts. A key steps from the level
+    /// the output reports, so a coarse step down from a hair above one
+    /// step lands just above zero.
     /// The finest key step stays audible.
     static func mutesOutput(atVolume volume: Double) -> Bool {
         volume < 0.005
+    }
+
+    /// The level a volume key steps from. Mute keeps the stored level, so a
+    /// key continues from it and unmutes, as macOS does. Only a stored level
+    /// that is already silent starts from zero.
+    static func outputKeyStart(volume: Double, muted: Bool?) -> Double {
+        muted == true && mutesOutput(atVolume: volume) ? 0 : volume
     }
 
     /// Inactive apps with a custom volume or output remain visible so hiding
@@ -548,6 +593,22 @@ enum MixerRoutingSupport {
         }
         return universalOutputRouteUID == targetOutputDeviceUID
             && targetOutputDeviceUID == defaultOutputDeviceUID
+    }
+
+    /// Whether a tap already playing an app stays up when its slider lands on
+    /// 100% and nothing else needs it.
+    ///
+    /// The tapped copy runs about 28 ms behind the app's own output, and the
+    /// system switches between the two without a ramp, so dropping the tap
+    /// while the app plays cuts the sound for a moment every time a slider
+    /// passes through 100% (issue #3536). While retained at unity, the tap
+    /// still adds its latency and peak limiting. An explicit reset releases it,
+    /// as does the next reconcile pass after the app goes quiet. A tap that
+    /// has only delivered zeros has no known playback to preserve.
+    static func keepsTapAtUnity(volume: Double, isPlaying: Bool, hasCapturedSignal: Bool,
+                                engineMatchesRoute: Bool) -> Bool {
+        isUnity(volume) && isPlaying && engineMatchesRoute
+            && hasCapturedSignal
     }
 
     /// The last gate before a tap is built: a row is tapped only when the user
