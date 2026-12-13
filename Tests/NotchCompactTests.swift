@@ -89,7 +89,16 @@ enum NotchCompactTests {
         func apply(_ mark: ScratchpadMark, through editor: NSTextView? = nil) {}
         @Published var marksExpanded = false
         func toggleMarks() { marksExpanded.toggle() }
-        func performFind(_ action: NSTextFinder.Action, in editor: NSTextView? = nil) {}
+        func performFind(_ action: NSTextFinder.Action, in editor: NSTextView? = nil) {
+            // Model a match without querying the system find pasteboard.
+            guard action == .nextMatch, let editor else { return }
+            let match = (editor.string as NSString).range(of: "Row 90")
+            guard match.location != NSNotFound else { return }
+            isPreviewing = false
+            editor.window?.makeFirstResponder(editor)
+            editor.setSelectedRange(match)
+            editor.scrollRangeToVisible(match)
+        }
         func hideFindBar(in editor: NSTextView) {}
         func togglePreview() { isPreviewing.toggle() }
         func show(allowsIsland: Bool = true) {}
@@ -508,13 +517,16 @@ enum NotchCompactTests {
         window.contentView = host
         defer {
             window.contentView = nil
+            pad.isPreviewing = false
             pad.selectedPadID = nil
             pad.pads = []
             pad.text = ""
         }
         func select(_ index: Int) {
-            pad.selectedPadID = pad.pads[index].id
-            pad.text = pad.pads[index].text
+            let document = ScratchpadDocument(pads: pad.pads, selectedID: pad.pads[index].id)
+            pad.pads = document.pads
+            pad.selectedPadID = document.selectedID
+            pad.text = document.pads[index].text
             settle(host)
         }
         func show(_ visible: Bool) {
@@ -551,6 +563,21 @@ enum NotchCompactTests {
         suite.expect(reopened.selectedRange() == end && secondOffset < firstOffset
                      && abs(reopened.visibleRect.minY - secondOffset) < 1,
                      "scrolling a second note without moving its caret survives a tab change")
+        pad.isPreviewing = true
+        settle(host)
+        select(0)
+        select(1)
+        service.scratchpadFindAction = .nextMatch
+        service.scratchpadFindSerial += 1
+        settle(host)
+        let match = (text as NSString).range(of: "Row 90")
+        let matchOffset = reopened.visibleRect.minY
+        suite.expect(reopened.selectedRange() == match && window.firstResponder === reopened,
+                     "a find after switching tabs in preview keeps the active match")
+        show(false)
+        show(true)
+        suite.expect(editor()?.selectedRange() == match && abs((editor()?.visibleRect.minY ?? 0) - matchOffset) < 1,
+                     "a find after switching tabs in preview becomes the next reading position")
         show(false)
         pad.pads[0].modifiedAt = Date().addingTimeInterval(60)
         pad.pads[0].text = text.replacingOccurrences(of: "Row", with: "New")
@@ -558,6 +585,29 @@ enum NotchCompactTests {
         show(true)
         suite.expect(editor()?.selectedRange() == end && (editor()?.visibleRect.minY ?? 0) > 640,
                      "a same-length edit from the other window invalidates the old position")
+        show(false)
+        pad.pads[0].modifiedAt = nil
+        pad.pads[0].text = text
+        select(0)
+        show(true)
+        editor()?.setSelectedRange(selection)
+        show(false)
+        show(true)
+        suite.expect(editor()?.selectedRange() == selection, "an unchanged note without a date keeps its position")
+        show(false)
+        host.rootView = AnyView(NotchScratchpadView(service: service))
+        host.layoutSubtreeIfNeeded()
+        guard let pending = editor() else { return suite.expect(false, "a new editor enters the window") }
+        window.makeFirstResponder(pending)
+        let clicked = NSRange(location: 1, length: 0)
+        pending.setSelectedRange(clicked)
+        settle(host)
+        suite.expect(pending.selectedRange() == clicked, "a new selection takes precedence over a queued restoration")
+        show(false)
+        pad.pads[0].text = text.replacingOccurrences(of: "Row", with: "New")
+        select(0)
+        show(true)
+        suite.expect(editor()?.selectedRange() == end, "an undated replacement invalidates the previous selection")
         show(false)
     }
 
