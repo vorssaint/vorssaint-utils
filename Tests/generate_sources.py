@@ -1134,11 +1134,11 @@ def main():
           + "".join(declaration(uninstall, prefix) for prefix in [
               "    var selectedHomebrewPackage:", "    var isRemovingWithHomebrew:",
               "    var isRemoving: Bool", "    var canRemoveSelected: Bool", "    func select(appURL:",
-              "    func retryHomebrewCheck()",
-              "    func reset()", "    func setInclude(", "    func setAllIncluded(",
+              "    func retryHomebrewCheck()", "    func retryHomebrewCheck(host:", "    func cancelHostedScan(",
+              "    func reset()", "    func endHostedSession()", "    func setInclude(", "    func setAllIncluded(",
               "    var bulkSelection:", "    struct HomebrewRemovalConfirmation",
               "    var homebrewRemovalConfirmation:", "    func removeSelectedWithHomebrew("])
-          + "}\nfinal class Service: ServiceState {\n"
+          + "}\nfinal class Service: ServiceState {\nstatic let shared = Service()\n"
           + "".join(declaration(bar, prefix).replace("private func", "func", 1) for prefix in [
               "    @Published var query", "    private func stopClipboardSearch(", "    private func beginUninstallReview(",
               "    private func handleUninstallKey(", "    func stepBack()",
@@ -1580,7 +1580,9 @@ def main():
           + declaration(cleaner, "    private static func cachedAppLookup(")
           + declaration(cleaner, "    private static func removalCheck(")
           + "".join(declaration(cleaner, prefix) for prefix in [
-              "    func reset()", "    func scan(", "    func cleanSelected("])
+              "    func reset()", "    func endHostedSession()", "    func cancelHostedScan(",
+              "    func scan(", "    func cleanSelected(",
+              "    func setInclude(_ include: Bool, for id:"])
           + "}\n}\n")
 
     super_key = "Sources/Vorssaint/Services/SuperKey/SuperKeyService.swift"
