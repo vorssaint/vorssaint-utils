@@ -709,9 +709,11 @@ final class ShelfTileView: NSView, NSDraggingSource {
         case .openFile:
             guard let first, first.file == item.fileCandidate,
                   let origin = ShelfActionOrigin(self), origin.sharesPresentation(with: first.origin) else { return }
-            shelf.resolveActionFiles(.openFile(first.file), from: origin) { urls in
-                guard let url = urls.first else { return }
-                NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
+            shelf.resolveFileForOpening(first.file, from: origin) { reference in
+                // Use ShelfWorkspaceOpening's Objective-C signature to pass
+                // the verified NSURL itself, even on systems that bridge it to a path.
+                let workspace: AnyObject = NSWorkspace.shared
+                workspace.openURL?(reference, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
             }
         case .toggleBatchExpansion:
             shelf.toggleBatchExpansion(item.id)
