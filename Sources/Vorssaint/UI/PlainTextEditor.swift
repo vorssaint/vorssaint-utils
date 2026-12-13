@@ -140,11 +140,22 @@ struct PlainTextEditor: NSViewRepresentable {
                               id: @escaping () -> UUID?) {
         guard let coordinator = view.delegate as? Coordinator else { return }
         // The window's undo manager can also hold edits to other fields.
-        coordinator.documentUndo = UndoManager()
+        let undo = UndoManager()
+        coordinator.documentUndo = undo
         var current = id()
         let observation = text.sink { [weak coordinator, weak view] next in
             let selected = id()
-            guard selected != current, let coordinator, let view else { return }
+            guard let coordinator, let view else { return }
+            // A reload or another host can replace the same note. Invalidate
+            // stale undo immediately, but let SwiftUI batch the text updates
+            // in a hidden editor instead of copying the note on every key.
+            if selected == current {
+                guard !coordinator.isPublishingEdit, undo.canUndo || undo.canRedo,
+                      !(view.string as NSString).isEqual(to: next) else { return }
+                view.breakUndoCoalescing()
+                undo.removeAllActions()
+                return
+            }
             // SwiftUI can coalesce a trip through another tab into one update.
             // Keep the position of the last rendered document until then.
             if coordinator.departure == nil, !view.hasMarkedText() {
@@ -155,9 +166,10 @@ struct PlainTextEditor: NSViewRepresentable {
             coordinator.isApplyingExternalText = true
             if view.hasMarkedText() { view.unmarkText() }
             view.breakUndoCoalescing()
-            coordinator.documentUndo?.removeAllActions()
-            // Give layout a fresh origin before the host restores its viewport.
-            view.scroll(.zero)
+            undo.removeAllActions()
+            // While previewing, the next search scrolls from the hidden
+            // editor's current position. Resetting it can hide a saved match.
+            if !view.isHiddenOrHasHiddenAncestor { view.scroll(.zero) }
             view.string = next
             if let start = coordinator.departure, start.id == selected,
                Range(start.selection, in: next) != nil {
@@ -167,7 +179,19 @@ struct PlainTextEditor: NSViewRepresentable {
             }
             coordinator.isApplyingExternalText = false
         }
-        coordinator.cancelObservation = observation.cancel
+        // AppKit can replay a text edit without notifying the delegate,
+        // particularly while the preview has the keyboard.
+        let center = NotificationCenter.default
+        let replay = center.publisher(for: .NSUndoManagerDidUndoChange, object: undo)
+            .merge(with: center.publisher(for: .NSUndoManagerDidRedoChange, object: undo))
+            .sink { [weak coordinator, weak view] _ in
+                guard let view, current == id() else { return }
+                coordinator?.publishEdit(in: view)
+            }
+        coordinator.cancelObservation = {
+            observation.cancel()
+            replay.cancel()
+        }
     }
 
     static func dismantleNSView(_ nsView: NSScrollView, coordinator: Coordinator) {
@@ -208,6 +232,7 @@ struct PlainTextEditor: NSViewRepresentable {
         private let text: Binding<String>
         private let selectedRange: Binding<Range<Int>?>?
         var isApplyingExternalText = false
+        fileprivate var isPublishingEdit = false
         var completesTaskBoxes = false
         var continuesLists = false
         var onCommandReturn: (() -> Void)?
@@ -335,9 +360,18 @@ struct PlainTextEditor: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
-            guard !isApplyingExternalText, let textView = notification.object as? NSTextView else { return }
+            guard let textView = notification.object as? NSTextView else { return }
+            publishEdit(in: textView)
+        }
+
+        fileprivate func publishEdit(in textView: NSTextView) {
+            guard !isApplyingExternalText else { return }
             let current = textView.string
-            if text.wrappedValue != current { text.wrappedValue = current }
+            if text.wrappedValue != current {
+                isPublishingEdit = true
+                text.wrappedValue = current
+                isPublishingEdit = false
+            }
             publishSelection(of: textView, in: current)
         }
 
