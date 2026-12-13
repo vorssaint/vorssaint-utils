@@ -9,10 +9,23 @@ import Foundation
 enum OMPUsageClient {
     static let timeout: TimeInterval = 30
 
+    static func environment(for executable: URL,
+                            base: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
+        // Keep only the standard user, proxy, certificate, and telemetry-opt-out
+        // variables so stray profile overrides such as PI_CODING_AGENT_DIR cannot
+        // redirect the check to another OMP profile.
+        let allowed = ["HOME", "USER", "LOGNAME", "TMPDIR", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+                       "http_proxy", "https_proxy", "all_proxy", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR",
+                       "NODE_EXTRA_CA_CERTS", "DO_NOT_TRACK", "DISABLE_TELEMETRY"]
+        var result = base.filter { allowed.contains($0.key) }
+        result["PATH"] = ([executable.deletingLastPathComponent().path, "/opt/homebrew/bin", "/usr/local/bin"]
+            + [base["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"]).joined(separator: ":")
+        result["LANG"] = "en_US.UTF-8"
+        return result
+    }
+
     static func fetch(executable: URL, cancellation: BoundedProcessCancellation) -> Result<[OMPUsageReading], OMPUsageError> {
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = ([executable.deletingLastPathComponent().path, "/opt/homebrew/bin", "/usr/local/bin"]
-            + [environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"]).joined(separator: ":")
+        let environment = environment(for: executable)
         let result = BoundedProcessRunner.run(executable.path,
             ["usage", "--json", "--no-extensions"], timeout: timeout, maxOutputBytes: 4 * 1024 * 1024,
             environment: environment, cancellation: cancellation)

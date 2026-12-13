@@ -122,8 +122,11 @@ struct OMPReader: AgentHarnessReader {
             cost = recordedCost
             reported = (recordedCost ?? 0) > 0
         }
-        let identity = id.isEmpty ? "\(date.timeIntervalSince1970)" : id
-        let key = "omp:\(state.session):\(identity)"
+        // Forked, branched, and lease-moved sessions copy entries verbatim under
+        // a new session ID. Keying by the entry's own ID, millisecond timestamp,
+        // and model lets AgentUsageStore deduplicate copied replies across files.
+        let millis = Int64((date.timeIntervalSince1970 * 1000).rounded())
+        let key = id.isEmpty ? "omp:\(state.session):\(millis)" : "omp:\(id):\(millis):\(model)"
         let record = AgentUsageRecord(provider: .omp, date: date, model: model, project: state.project,
                                       session: state.session, tokens: tokens, cost: cost,
                                       savings: priced.savings, reportedCost: reported)

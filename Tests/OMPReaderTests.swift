@@ -31,7 +31,7 @@ enum OMPReaderTests {
             suite.expect(false, "the Oh My Pi tool-use reply has a usage record")
             return
         }
-        suite.expect(key == "omp:s:a1" && record.provider == .omp && record.session == "s"
+        suite.expect(key == "omp:a1:1800004803000:private/model" && record.provider == .omp && record.session == "s"
                         && record.project == "app" && record.model == "private/model"
                         && record.tokens == AgentTokens(input: 100, cacheWrite: 10, cacheRead: 30, output: 20)
                         && record.cost == 0.42 && record.reportedCost,
@@ -69,5 +69,23 @@ enum OMPReaderTests {
                         && !AgentLogCursor(path: named, provider: .omp).tracksTurns
                         && AgentLogCursor(path: named, provider: .omp).parent == main,
                      "only Oh My Pi main sessions own turns, while nested sidecars report usage to their parent")
+
+        // Forked / rewound / lease-moved sessions copy earlier entries under a new session ID.
+        let original = [
+            #"{"type":"session","version":3,"id":"s-original","timestamp":"2026-12-01T10:00:00.000Z","cwd":"/tmp/demo"}"#,
+            #"{"type":"message","id":"u1","parentId":null,"timestamp":"2026-12-01T10:00:01.000Z","message":{"role":"user","content":"x","timestamp":1}}"#,
+            #"{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-12-01T10:00:05.000Z","message":{"role":"assistant","model":"claude-sonnet-4-5","stopReason":"stop","usage":{"input":1000,"output":200,"cacheRead":0,"cacheWrite":0,"totalTokens":1200,"cost":{"total":0.01}}}}"#
+        ]
+        let fork = [#"{"type":"session","version":3,"id":"s-fork","timestamp":"2026-12-02T09:00:00.000Z","cwd":"/tmp/demo","parentSession":"s-original","forkTrigger":"rewind"}"#]
+            + original.dropFirst()
+        let forkStore = AgentUsageStore()
+        for (name, lines) in [("orig.jsonl", original), ("fork.jsonl", Array(fork))] {
+            var forkState = AgentLogState()
+            let parsed = lines.flatMap { reader.parse(Data($0.utf8), state: &forkState, now: now) }
+            forkStore.apply(parsed, file: "/tmp/demo/\(name)", provider: .omp, tracksTurns: true, modified: now, now: now)
+        }
+        let forkTokens = forkStore.records.reduce(0) { $0 + $1.tokens.total }
+        suite.expect(forkStore.records.count == 1 && forkTokens == 1200,
+                     "Oh My Pi forked sessions deduplicate copied replies across session IDs")
     }
 }
