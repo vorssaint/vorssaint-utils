@@ -27,8 +27,8 @@ enum FinderCutPasteKeySupport {
             }
         }
 
-        /// The QWERTY position, used when the layout gives no Latin letter
-        /// under Command, or before its labels are known.
+        /// The QWERTY position, used when no key of the layout types the
+        /// letter under Command, or before its labels are known.
         var ansiKeyCode: Int64 {
             switch self {
             case .cut: return Int64(kVK_ANSI_X)
@@ -47,12 +47,18 @@ enum FinderCutPasteKeySupport {
     /// The command a ⌘-key press means, or nil for any other key.
     static func command(forKeyCode keyCode: Int64,
                         label: CommandLabel = commandLabel) -> Command? {
-        if let typed = label(keyCode), isLatinLetter(typed) {
-            return [Command.cut, .copy, .paste].first { $0.character == typed }
+        let commands: [Command] = [.cut, .copy, .paste]
+        if let typed = label(keyCode),
+           let command = commands.first(where: { $0.character == typed }) {
+            return command
         }
-        // No Latin letter on this key under Command: keep the QWERTY
-        // position, which is what macOS falls back to as well.
-        return [Command.cut, .copy, .paste].first { $0.ansiKeyCode == keyCode }
+        // The QWERTY position stands in only on a layout with no key for the
+        // letter, the same case the synthetic paste falls back on. Where
+        // another key types it, this one is some other shortcut, a letter or
+        // not: on Dvorak for the right hand the QWERTY V key is ⌘, and on
+        // Turkish F the QWERTY X key is ⌘Ö.
+        guard let command = commands.first(where: { $0.ansiKeyCode == keyCode }) else { return nil }
+        return self.keyCode(for: command, label: label) == keyCode ? command : nil
     }
 
     /// The key to post for a synthetic ⌘V, so Finder reads it as paste on
@@ -60,10 +66,5 @@ enum FinderCutPasteKeySupport {
     static func keyCode(for command: Command, label: CommandLabel = commandLabel) -> Int64 {
         if label(command.ansiKeyCode) == command.character { return command.ansiKeyCode }
         return (Int64(0)...127).first { label($0) == command.character } ?? command.ansiKeyCode
-    }
-
-    private static func isLatinLetter(_ label: String) -> Bool {
-        guard label.count == 1, let scalar = label.unicodeScalars.first else { return false }
-        return ("A"..."Z").contains(scalar)
     }
 }

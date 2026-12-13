@@ -1859,6 +1859,32 @@ enum PointerInputFeatureTests {
                      "before the layout is known, the QWERTY keys stand in")
         suite.expect(CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_X), label: { _ in "Ж" }) == .cut,
                      "a key with no Latin letter under Command keeps its QWERTY meaning")
+        // The QWERTY position stands in only on a layout with no key for the
+        // letter. Where another key types it, the QWERTY key is whatever it
+        // types there, a letter or not.
+        if let dvorakRight = testLayoutData(for: "com.apple.keylayout.Dvorak-Right"),
+           let turkish = testLayoutData(for: "com.apple.keylayout.Turkish") {
+            defer { GlobalShortcut.refreshLayoutLabels() }
+            GlobalShortcut.refreshLayoutLabels(layoutData: dvorakRight)
+            suite.expect(CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_X)) == nil
+                         && CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_V)) == nil,
+                         "on right-handed Dvorak, the QWERTY X and V keys (⌘0 and ⌘,) are left to Finder")
+            suite.expect(CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_C)) == .cut
+                         && CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_L)) == .copy
+                         && CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_Comma)) == .paste
+                         && CutPasteKeys.keyCode(for: .paste) == Int64(kVK_ANSI_Comma),
+                         "on right-handed Dvorak, the keys that type X, C and V are cut, copy and paste")
+            GlobalShortcut.refreshLayoutLabels(layoutData: turkish)
+            suite.expect(CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_X)) == nil,
+                         "on Turkish F, the QWERTY X key (⌘Ö) is left to Finder")
+            suite.expect(CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_Minus)) == .cut
+                         && CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_V)) == .copy
+                         && CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_C)) == .paste
+                         && CutPasteKeys.keyCode(for: .paste) == Int64(kVK_ANSI_C),
+                         "on Turkish F, the keys that type X, C and V are cut, copy and paste")
+        } else {
+            suite.expect(false, "right-handed Dvorak and Turkish F layout fixtures are unavailable")
+        }
         do {
             let fm = FileManager.default
             let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
