@@ -992,6 +992,7 @@ def main():
           + "extension PastePlainTests {\nfinal class Service: Fixture {\n"
           + "".join(declaration(paste_plain, prefix).replace("private func", "func", 1)
                     for prefix in ["    func performPastePlain()", "    private func pastePlain(",
+                                   "    func releaseForStandardPaste()",
                                    "    static func plainText("])
           + "}\n}\nextension PastePlainTests.OriginalPasteHost {\n"
           + declaration("Sources/Vorssaint/Services/TransientPaste.swift", "    func pasteCurrentContents(")
