@@ -157,9 +157,9 @@ struct ScreenshotCaptureSettings: View {
                 Text(strings.highlightWindowsCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                // A plain DisclosureGroup in this grouped Form ignored clicks
-                // on some macOS versions (#5012); the shared header row
-                // toggles from the whole label like the other capture tools.
+                // Reported as not expanding as a DisclosureGroup (#5012); the
+                // shared header row toggles from the whole label, like the
+                // recorder's More options.
                 DisclosureHeaderRow(isExpanded: $showsMoreOptions) {
                     Text(FeatureStrings.recorder(l10n.language).moreOptions)
                     Spacer()
