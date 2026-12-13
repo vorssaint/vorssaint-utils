@@ -20,11 +20,14 @@ extension FeatureStrings {
     static func bluetoothSleep(_ language: AppLanguage) -> BluetoothSleepStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -47,6 +50,16 @@ extension BluetoothSleepStrings {
         restoreToggle: "Turn Bluetooth back on when the Mac wakes",
         restoreCaption: "Only when Vorssaint was the one that switched it off.",
         unsupported: "This Mac has no Bluetooth controller."
+    )
+
+    static let nl = BluetoothSleepStrings(
+        pageTitle: "Bluetooth bij sluimerstand",
+        hubDescription: "Schakelt Bluetooth uit wanneer de Mac sluimert, zodat koptelefoons in een tas geen verbinding meer maken.",
+        enable: "Schakel Bluetooth uit wanneer de Mac sluimert",
+        enableCaption: "Als Bluetooth al vóór de sluimerstand uitstaat, blijft het ook daarna uit.",
+        restoreToggle: "Schakel Bluetooth weer in wanneer de Mac uit de sluimerstand komt",
+        restoreCaption: "Alleen als Vorssaint het had uitgeschakeld.",
+        unsupported: "Deze Mac heeft geen Bluetooth-controller."
     )
 
     static let ptBR = BluetoothSleepStrings(
@@ -89,6 +102,16 @@ extension BluetoothSleepStrings {
         unsupported: "Este Mac no tiene controlador Bluetooth."
     )
 
+    static let ca = BluetoothSleepStrings(
+        pageTitle: "Bluetooth en repòs",
+        hubDescription: "Desactiva el Bluetooth mentre el Mac està en repòs, perquè els auriculars de la bossa deixin de connectar-s’hi.",
+        enable: "Desactiva el Bluetooth quan el Mac entri en repòs",
+        enableCaption: "Si el Bluetooth ja estava desactivat abans del repòs, no es toca i continua desactivat en sortir-ne.",
+        restoreToggle: "Torna a activar el Bluetooth quan el Mac surti del repòs",
+        restoreCaption: "Només si l’ha desactivat el Vorssaint.",
+        unsupported: "Aquest Mac no té cap controlador de Bluetooth."
+    )
+
     static let sk = BluetoothSleepStrings(
         pageTitle: "Bluetooth v spánku",
         hubDescription: "Vypne Bluetooth, kým Mac spí, aby sa slúchadlá v taške prestali k nemu pripájať.",
@@ -97,6 +120,16 @@ extension BluetoothSleepStrings {
         restoreToggle: "Znova zapnúť Bluetooth pri prebudení Macu",
         restoreCaption: "Iba ak ho vypol Vorssaint.",
         unsupported: "Tento Mac nemá Bluetooth radič."
+    )
+
+    static let cs = BluetoothSleepStrings(
+        pageTitle: "Bluetooth ve spánku",
+        hubDescription: "Vypne Bluetooth, když Mac spí, aby se sluchátka v tašce přestala připojovat.",
+        enable: "Vypnout Bluetooth, když Mac usne",
+        enableCaption: "Bluetooth, které bylo vypnuté už před spánkem, se nemění a po probuzení zůstane vypnuté.",
+        restoreToggle: "Znovu zapnout Bluetooth při probuzení Macu",
+        restoreCaption: "Jen pokud ho vypnul Vorssaint.",
+        unsupported: "Tento Mac nemá Bluetooth řadič."
     )
 
     static let de = BluetoothSleepStrings(
