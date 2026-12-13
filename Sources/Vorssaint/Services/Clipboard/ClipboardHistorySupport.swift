@@ -27,6 +27,9 @@ enum ClipboardHistoryWindowSizing {
     static let compactDefault = NSSize(width: 560, height: 420)
     static let compactMinimum = NSSize(width: 560, height: 300)
     static let previewExtra = NSSize(width: 280, height: 80)
+    /// The cards' shelf: a toolbar row over one row of cards with room for
+    /// their shadows and selection ring.
+    static let shelfHeight: CGFloat = 335
 
     static func minimumSize(preview: Bool) -> NSSize {
         NSSize(width: compactMinimum.width + (preview ? previewExtra.width : 0),
@@ -184,10 +187,13 @@ enum ClipboardHistoryEntryKind: String, Codable {
 }
 
 struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
-    let id: UUID
+    private(set) var id: UUID
     /// The content for text entries; empty for images and files, whose display
     /// strings are derived so they never go stale in storage.
-    var text: String
+    var text: String {
+        didSet { characterCount = text.count }
+    }
+    private(set) var characterCount: Int
     var copiedAt: Date
     var pinnedAt: Date?
     let kind: ClipboardHistoryEntryKind
@@ -204,6 +210,9 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
     /// a history written before it existed still decodes, and an older
     /// version reading this file skips the key.
     var sourceBundleID: String?
+    /// A short user-written label. Optional, so older histories decode and an
+    /// older version reading this file skips the key.
+    var note: String?
 
     init(id: UUID = UUID(),
          text: String,
@@ -214,9 +223,11 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
          imageFile: String? = nil,
          imageHash: String? = nil,
          imageWidth: Int? = nil,
-         imageHeight: Int? = nil) {
+         imageHeight: Int? = nil,
+         note: String? = nil) {
         self.id = id
         self.text = text
+        self.characterCount = text.count
         self.copiedAt = copiedAt
         self.pinnedAt = pinnedAt
         self.kind = kind
@@ -225,6 +236,18 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
         self.imageHash = imageHash
         self.imageWidth = imageWidth
         self.imageHeight = imageHeight
+        self.note = note
+    }
+
+    /// Older or externally restored history can contain the same ID more than once.
+    /// Keep every entry and give only the later copies a new identity.
+    static func restoringUniqueIDs(_ entries: [Self]) -> [Self] {
+        var seen: Set<UUID> = []
+        return entries.map { original in
+            var entry = original
+            while !seen.insert(entry.id).inserted { entry.id = UUID() }
+            return entry
+        }
     }
 
     var isPinned: Bool {
@@ -272,6 +295,20 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
     /// The color a text entry spells out, if that is all it holds.
     var color: ColorValue? {
         kind == .text ? ColorValue(text: text) : nil
+    }
+
+    /// The web address a text entry holds, if it holds nothing else, so a
+    /// card can show it as a link. Only http and https with a host qualify.
+    var linkURL: URL? {
+        guard kind == .text, text.utf8.count <= 16_384 else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 2048,
+              trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+              let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty
+        else { return nil }
+        return url
     }
 
     /// `preview` collapsed further to a menu bar sized excerpt, for the
@@ -323,8 +360,15 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
         return end == text.endIndex ? (text, false) : (String(text[..<end]), true)
     }
 
-    /// Includes the localized image label and dimensions for image entries.
+    /// Includes the localized image label and dimensions for image entries,
+    /// and the note when there is one.
     func searchableText(imageLabel: String) -> String {
+        let base = contentSearchText(imageLabel: imageLabel)
+        return note.map { "\($0) \(base)" } ?? base
+    }
+
+    /// The searchable text without the note, for places that show it as a title.
+    func contentSearchText(imageLabel: String) -> String {
         switch kind {
         case .text: return text
         case .image: return "\(imageLabel) png \(imageDimensionsLabel)"
@@ -337,13 +381,14 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, text, copiedAt, pinnedAt, kind, filePaths, imageFile, imageHash, imageWidth, imageHeight
-        case sourceBundleID
+        case sourceBundleID, note
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         text = try container.decode(String.self, forKey: .text)
+        characterCount = text.count
         copiedAt = try container.decodeIfPresent(Date.self, forKey: .copiedAt) ?? Date()
         pinnedAt = try container.decodeIfPresent(Date.self, forKey: .pinnedAt)
         // Histories written before images and files existed decode as text.
@@ -354,6 +399,7 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
         imageWidth = try container.decodeIfPresent(Int.self, forKey: .imageWidth)
         imageHeight = try container.decodeIfPresent(Int.self, forKey: .imageHeight)
         sourceBundleID = try container.decodeIfPresent(String.self, forKey: .sourceBundleID)
+        note = try container.decodeIfPresent(String.self, forKey: .note)
     }
 }
 
@@ -370,6 +416,17 @@ enum ClipboardHistoryEditing {
     /// A hover tooltip is a transient popup, not a list row: previewCharacters
     /// would let a whole page of prose through and read as a wall of text.
     static let tooltipCharacters = 200
+    static let maxNoteCharacters = 60
+
+    /// One trimmed line capped at `maxNoteCharacters`; nil when nothing is left.
+    static func normalizedNote(_ raw: String) -> String? {
+        let line = raw.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        let capped = String(line.prefix(maxNoteCharacters)).trimmingCharacters(in: .whitespaces)
+        return capped.isEmpty ? nil : capped
+    }
 
     struct EncodedHistory {
         let entries: [ClipboardHistoryEntry]
@@ -448,21 +505,48 @@ enum ClipboardHistoryEditing {
     /// a pin or an edit that fails this check would lose a pinned entry.
     static func pinnedEntriesFit(_ entries: [ClipboardHistoryEntry],
                                  byteLimit: Int = maxEncodedHistoryBytes) -> Bool {
-        let pinned = entries.filter(\.isPinned)
+        entriesFit(entries.filter(\.isPinned), byteLimit: byteLimit)
+    }
+
+    /// Earlier oversized entries are skipped, just as they are when saving.
+    static func recentEntryFits(_ id: UUID, in entries: [ClipboardHistoryEntry],
+                                byteLimit: Int = maxEncodedHistoryBytes) -> Bool {
+        let ordered = entries.filter(\.isPinned) + entries.filter { !$0.isPinned }
+        guard let index = ordered.firstIndex(where: { $0.id == id }) else { return false }
+        return entriesFit(Array(ordered[...index]), byteLimit: byteLimit, requiringOnly: id)
+    }
+
+    private struct EncodingBudget {
+        let limit: Int
+        private(set) var size = 2 // Opening and closing brackets.
+
+        mutating func reserve(_ bytes: Int) -> Bool {
+            let additional = bytes + (size == 2 ? 0 : 1)
+            guard additional <= limit - size else { return false }
+            size += additional
+            return true
+        }
+    }
+
+    private static func entriesFit(_ entries: [ClipboardHistoryEntry], byteLimit: Int,
+                                   requiringOnly id: UUID? = nil) -> Bool {
+        guard byteLimit >= 2 else { return false }
         // JSON escaping turns one UTF-8 byte into at most six, and an entry's
-        // other fields stay well under 512 bytes, so a small pinned set is
+        // other fields stay well under 512 bytes, so a small set is
         // never encoded on the main thread just to be measured.
-        let rawBound = pinned.reduce(0) { total, entry in
-            total + 512 + entry.text.utf8.count + (entry.imageFile?.utf8.count ?? 0)
-                + entry.filePaths.reduce(0) { $0 + $1.utf8.count + 3 }
+        let rawBound = entries.reduce(0) { (total: Int, entry: ClipboardHistoryEntry) -> Int in
+            let paths = entry.filePaths.reduce(0) { $0 + $1.utf8.count + 3 }
+            let optional = (entry.imageFile?.utf8.count ?? 0) + (entry.note?.utf8.count ?? 0)
+            let source = entry.sourceBundleID?.utf8.count ?? 0
+            let hash = entry.imageHash?.utf8.count ?? 0
+            return total + 512 + entry.text.utf8.count + optional + paths + source + hash
         }
         guard rawBound > (byteLimit - 2) / 6 else { return true }
         let encoder = JSONEncoder()
-        var encodedSize = 2 // Opening and closing brackets.
-        for (offset, entry) in pinned.enumerated() {
+        var budget = EncodingBudget(limit: byteLimit)
+        for entry in entries {
             guard let encoded = try? encoder.encode(entry) else { return false }
-            encodedSize += encoded.count + (offset == 0 ? 0 : 1)
-            if encodedSize > byteLimit { return false }
+            if !budget.reserve(encoded.count), id == nil || entry.id == id { return false }
         }
         return true
     }
@@ -478,18 +562,16 @@ enum ClipboardHistoryEditing {
         let ordered = entries.filter(\.isPinned) + entries.filter { !$0.isPinned }
         var retained: [ClipboardHistoryEntry] = []
         var encodedEntries: [Data] = []
-        var encodedSize = 2 // Opening and closing brackets.
+        var budget = EncodingBudget(limit: byteLimit)
 
         for entry in ordered {
             guard let encoded = try? encoder.encode(entry) else { return nil }
-            let addedSize = encoded.count + (encodedEntries.isEmpty ? 0 : 1)
-            guard encodedSize + addedSize <= byteLimit else { continue }
+            guard budget.reserve(encoded.count) else { continue }
             retained.append(entry)
             encodedEntries.append(encoded)
-            encodedSize += addedSize
         }
 
-        var data = Data(capacity: encodedSize)
+        var data = Data(capacity: budget.size)
         data.append(0x5B)
         for (index, encoded) in encodedEntries.enumerated() {
             if index > 0 { data.append(0x2C) }
@@ -1271,6 +1353,18 @@ enum ClipboardHistorySensitiveText {
 }
 
 enum ClipboardHistoryImageSupport {
+    /// An image copied in Finder lands as a one-file entry, so it gets the
+    /// same Edit action as an image copied from a browser.
+    static func canEdit(_ entry: ClipboardHistoryEntry) -> Bool {
+        entry.kind == .image || copiedImageFileURL(entry) != nil
+    }
+
+    static func copiedImageFileURL(_ entry: ClipboardHistoryEntry) -> URL? {
+        guard entry.kind == .files, entry.filePaths.count == 1 else { return nil }
+        let url = URL(fileURLWithPath: entry.filePaths[0], isDirectory: false)
+        return ShelfInteractionSupport.editableImage(in: [url])
+    }
+
     static func editorImage(for entry: ClipboardHistoryEntry, directory: URL) -> NSImage? {
         guard entry.kind == .image, let name = entry.imageFile,
               !name.isEmpty, (name as NSString).lastPathComponent == name
@@ -1290,5 +1384,65 @@ enum ClipboardHistoryImageSupport {
     static func isImageFilePath(_ path: String, fileManager: FileManager = .default) -> Bool {
         guard isImageFileName(path) else { return false }
         return fileManager.fileExists(atPath: path)
+    }
+}
+
+/// The color a card's header takes from the app a copy came from: the
+/// average of the icon's saturated, visible pixels, kept dark enough that
+/// white text stays readable on it. Pure math over RGBA bytes, so the view
+/// only has to draw the icon small.
+enum ClipboardCardTint {
+    struct RGB: Equatable {
+        let red: Double
+        let green: Double
+        let blue: Double
+    }
+
+    /// `pixels` holds premultiplied RGBA bytes. Nil when the icon has no
+    /// color to speak of (a monochrome glyph), so the caller falls back.
+    static func headerColor(rgba pixels: [UInt8]) -> RGB? {
+        var red = 0.0, green = 0.0, blue = 0.0, weight = 0.0
+        var index = 0
+        while index + 3 < pixels.count {
+            let alpha = Double(pixels[index + 3]) / 255
+            if alpha > 0.8 {
+                let r = Double(pixels[index]) / 255 / alpha
+                let g = Double(pixels[index + 1]) / 255 / alpha
+                let b = Double(pixels[index + 2]) / 255 / alpha
+                let maximum = max(r, g, b), minimum = min(r, g, b)
+                let saturation = maximum > 0 ? (maximum - minimum) / maximum : 0
+                // Near-white, near-black and gray pixels say nothing about
+                // the app's color; vivid ones say the most.
+                if saturation > 0.3, maximum > 0.25 {
+                    red += r * saturation
+                    green += g * saturation
+                    blue += b * saturation
+                    weight += saturation
+                }
+            }
+            index += 4
+        }
+        // A few stray colored pixels on a gray icon are not its color.
+        guard weight > Double(pixels.count / 4) * 0.04 else { return nil }
+        return readable(RGB(red: red / weight, green: green / weight, blue: blue / weight))
+    }
+
+    /// Keeps white header text legible: a light color is darkened until its
+    /// luminance sits below the threshold, its hue unchanged.
+    static func readable(_ color: RGB) -> RGB {
+        // For white text, a linear luminance at most this high gives 4.5:1 contrast.
+        let maximum = 1.05 / 4.5 - 0.05
+        func linear(_ channel: Double) -> Double {
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        let red = linear(color.red), green = linear(color.green), blue = linear(color.blue)
+        let luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        guard luminance > maximum else { return color }
+        let scale = maximum / luminance
+        func encoded(_ channel: Double) -> Double {
+            let value = channel * scale
+            return value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1 / 2.4) - 0.055
+        }
+        return RGB(red: encoded(red), green: encoded(green), blue: encoded(blue))
     }
 }

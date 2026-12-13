@@ -277,14 +277,18 @@ enum AppUpdatesSupport {
                                ignoredTokens: Set<String> = [],
                                apps: [InstalledApp])
         -> [Item] {
-        let recordsByToken = Dictionary(installed.map { ($0.token, $0) }, uniquingKeysWith: { first, _ in first })
+        let recordsByToken = Dictionary(grouping: installed, by: \.token)
         return outdated.compactMap { update -> Item? in
             guard update.kind == .cask, !update.isPinned else { return nil }
             guard !ignoredTokens.contains(update.name) else { return nil }
             guard !isUncomparable(update.currentVersion) else { return nil }
-            guard let record = recordsByToken[update.name],
+            guard let records = recordsByToken[update.name], records.count == 1, let record = records.first,
                   let bundle = packageBundle(for: record, apps: apps),
                   !bundle.isFromAppStore else {
+                return nil
+            }
+            if record.appPaths.isEmpty && record.appFileNames.isEmpty,
+               hasCompetingClaim(for: bundle, excluding: record.token, installed: installed) {
                 return nil
             }
             let installedVersion = bundle.version
@@ -314,7 +318,7 @@ enum AppUpdatesSupport {
             }
             return exact.count == 1 ? exact[0] : nil
         }
-        let names = Set(candidateBundleNames(for: record))
+        let names = candidateBundleNames(for: record)
         let standardDirectories = Set([
             URL(fileURLWithPath: "/Applications", isDirectory: true).standardizedFileURL.path,
             URL(fileURLWithPath: homeDirectory, isDirectory: true)
@@ -326,17 +330,43 @@ enum AppUpdatesSupport {
             return names.contains(url.lastPathComponent)
                 && standardDirectories.contains(url.deletingLastPathComponent().path)
         }
-        return candidates.count == 1 ? candidates[0] : nil
+        guard candidates.count == 1, let candidate = candidates.first else { return nil }
+        if isKarabinerInstaller(record) {
+            guard !candidate.isFromAppStore, candidate.bundleID == "org.pqrs.Karabiner-Elements.Settings",
+                  URL(fileURLWithPath: candidate.path).standardizedFileURL.deletingLastPathComponent().path
+                    == "/Applications" else { return nil }
+        }
+        return candidate
     }
 
-    /// App bundles a package might have put in place. Some packages install
-    /// through an installer instead of dropping a bundle, so they declare no
-    /// app at all; for those the catalog name is tried as a bundle name.
-    /// A name that matches nothing is left out because there is no installed
-    /// app to update.
-    private static func candidateBundleNames(for record: HomebrewCaskRecord) -> [String] {
-        guard record.appFileNames.isEmpty else { return record.appFileNames }
-        return record.displayName.isEmpty ? [] : ["\(record.displayName).app"]
+    // The Karabiner package installs the Settings bundle in /Applications.
+    // A display name alone cannot establish the identity of a hyphenated app.
+    private static func isKarabinerInstaller(_ record: HomebrewCaskRecord) -> Bool {
+        record.token == "karabiner-elements" && record.displayName == "Karabiner Elements"
+            && record.appPaths.isEmpty && record.appFileNames.isEmpty
+    }
+
+    private static func candidateBundleNames(for record: HomebrewCaskRecord) -> Set<String> {
+        guard record.appFileNames.isEmpty else { return Set(record.appFileNames) }
+        guard !record.displayName.isEmpty else { return [] }
+        var names: Set<String> = ["\(record.displayName).app"]
+        if isKarabinerInstaller(record) { names.insert("Karabiner-Elements.app") }
+        return names
+    }
+
+    // Check all receipts, even if the other cask is current or has multiple apps.
+    // A path for one artifact does not resolve a different name-only artifact.
+    private static func hasCompetingClaim(for bundle: InstalledApp, excluding token: String,
+                                          installed: [HomebrewCaskRecord]) -> Bool {
+        let target = URL(fileURLWithPath: bundle.path).standardizedFileURL
+        let name = target.lastPathComponent
+        return installed.contains { other in
+            guard other.token != token else { return false }
+            if other.appPaths.isEmpty { return candidateBundleNames(for: other).contains(name) }
+            let paths = other.appPaths.map { URL(fileURLWithPath: $0).standardizedFileURL }
+            if paths.contains(where: { $0.path == target.path }) { return true }
+            return other.appFileNames.contains(name) && !paths.contains { $0.lastPathComponent == name }
+        }
     }
 
     // MARK: - App Store source
@@ -631,21 +661,35 @@ enum AppUpdatesSupport {
             && compare(build, catalogVersion) == .orderedSame
     }
 
-    /// The bundle's number in the catalog's form. Some catalog versions write
-    /// the build as one more dotted number ("2.19.0.2258" for a bundle that
-    /// shows 2.19.0 and builds 2258). A build with as many digits as that
-    /// number completes the bundle's version, so the same build is current and
-    /// an older one is a newer build of the same release. A build already
-    /// written in that form ("2.19.0.2201") is that number. Otherwise this is
-    /// the version the bundle shows.
-    static func installedNumber(_ app: InstalledApp, against release: String) -> String {
+    /// Complete the public version only when the release adds one numeric field
+    /// and the bundle has evidence for that field.
+    static func installedNumber(_ app: InstalledApp, against release: String,
+                                allowCatalogHeuristics: Bool = true) -> String {
         let shown = versionCore(app.version)
         let build = app.buildVersion.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let shownParts = numericParts(shown), let releaseParts = numericParts(release),
+        guard let shownParts = numericParts(shown), let buildParts = numericParts(build),
+              let releaseParts = numericParts(release, maxSplits: shownParts.count),
               releaseParts.count == shownParts.count + 1,
-              zip(shownParts, releaseParts).allSatisfy({ compareDigits($0, $1) == .orderedSame }),
-              let catalogBuild = releaseParts.last, stripLeadingZeros(catalogBuild).count >= 3,
-              let buildParts = numericParts(build) else { return app.version }
+              zip(shownParts, releaseParts).allSatisfy({ compareDigits($0, $1) == .orderedSame })
+        else { return app.version }
+
+        // A bundle can show 26.218.1108 and use 26218.1108.0006 as its build.
+        // Check both fields of the five-digit prefix and the remaining public
+        // component before comparing the installed build with the release.
+        if shownParts.count == 3, buildParts.count == 3 {
+            let prefix = stripLeadingZeros(buildParts[0])
+            if prefix.count == 5,
+               compareDigits(String(prefix.prefix(2)), shownParts[0]) == .orderedSame,
+               compareDigits(String(prefix.suffix(3)), shownParts[1]) == .orderedSame,
+               compareDigits(buildParts[1], shownParts[2]) == .orderedSame {
+                return "\(shown).\(buildParts[2])"
+            }
+        }
+
+        // Catalogs also append counters such as 2258 in 2.19.0.2258.
+        // A counter of the same length cannot identify a manifest release.
+        guard let catalogBuild = releaseParts.last, stripLeadingZeros(catalogBuild).count >= 3,
+              allowCatalogHeuristics else { return app.version }
         if buildParts.count == releaseParts.count,
            zip(shownParts, buildParts).allSatisfy({ compareDigits($0, $1) == .orderedSame }),
            let ownBuild = buildParts.last,
@@ -695,8 +739,8 @@ enum AppUpdatesSupport {
     }
 
     /// "2026.1.4" as its numbers, or nil when any part is not a plain number.
-    private static func numericParts(_ version: String) -> [String]? {
-        let parts = version.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+    private static func numericParts(_ version: String, maxSplits: Int = .max) -> [String]? {
+        let parts = version.split(separator: ".", maxSplits: maxSplits, omittingEmptySubsequences: false).map(String.init)
         return parts.allSatisfy { !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } } ? parts : nil
     }
 

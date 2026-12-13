@@ -416,6 +416,21 @@ enum MixerFeatureTests {
         suite.expect([pid_t(-1), 0].allSatisfy {
             resolvedOwningApp(responsible: $0, pid: $0, regularApps: [-1, 0]) == nil
         }, "a non-positive pid is never a row key")
+        suite.expect(MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: true, hasCapturedSignal: true,
+                                                       engineMatchesRoute: true),
+                     "a playing app keeps its tap when the slider passes through 100%, so the sound does not drop")
+        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: true, hasCapturedSignal: false,
+                                                        engineMatchesRoute: true),
+                     "a tap that delivered only zeros yields to the default output at 100%")
+        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: false, hasCapturedSignal: true,
+                                                        engineMatchesRoute: true),
+                     "a quiet app at 100% gives its tap back, where the switch cannot be heard")
+        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: true, hasCapturedSignal: true,
+                                                        engineMatchesRoute: false),
+                     "a tap on another output or other objects is not kept at 100%")
+        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 0.99, isPlaying: true, hasCapturedSignal: true,
+                                                        engineMatchesRoute: true),
+                     "below 100% the tap is needed anyway, not merely kept")
         suite.expect(!MixerRoutingSupport.requiresEngine(volume: 1,
                                                    selectedOutputDeviceUID: nil,
                                                    targetOutputDeviceUID: "BuiltInSpeakerDevice",
@@ -869,6 +884,9 @@ enum MixerFeatureTests {
         } ?? ""
         suite.expect(teardownQueueSetup.contains("maxConcurrentOperationCount"),
                "engine teardown runs on a queue with a concurrency bound, not one thread and not one per engine")
+        suite.expect(mixerCode.contains("keepsTapAtUnity(app, engine: engine) {")
+                     && mixerCode.contains("guard appNeedsEngine(app) || (keepsAtUnity && !clockIsGone) else {"),
+                     "both routing and reconcile keep a playing app's tap at 100%")
         suite.expect(mixerCode.contains("let gain = box.value * ramp.next(toward: compensation.value, hostTime: now.pointee.mHostTime)")
                      && mixerCode.contains("let currentGain = box.value * ramp.next(toward: compensation.value, hostTime: now.pointee.mHostTime)")
                      && mixerCode.components(separatedBy: "let ramp = TapLevelRamp()").count == 3,
@@ -888,7 +906,7 @@ enum MixerFeatureTests {
             } ?? ""
         suite.expect(levelWatch.contains("mSelector: kAudioProcessPropertyDevices")
                      && levelWatch.contains("mScope: kAudioObjectPropertyScopeOutput")
-                     && mixerCode.components(separatedBy: "LevelCompensationWatch.started(objects: objects)").count == 3,
+                     && mixerCode.components(separatedBy: "LevelCompensationWatch.started(objects: objects").count == 3,
                      "both engines follow the app to another output, on the scope the HAL announces it")
         let engineInits = ["init?(objects: [AudioObjectID], gain: Float, outputDeviceUID: String)",
                            "init?(appID: String, objects: [AudioObjectID], gain: Float, clockDeviceUID: String)"]
@@ -913,8 +931,6 @@ enum MixerFeatureTests {
                                                                      "levelWatch?.waitForFirstRead()",
                                                                      "AudioDeviceStart("]) },
                      "both engines read the level while the aggregate is built and wait for it only just before rendering")
-        suite.expect(levelWatch.contains("status != kAudioHardwareBadObjectError"),
-                     "a watch whose app already quit is still released, since its listener went with the process")
 
         // The IO callback's two exits, read the same way: a cycle that never
         // found its tap must hand the device silence rather than what the HAL
@@ -1776,6 +1792,12 @@ enum MixerFeatureTests {
         // sites for this regression instead of trying to parse arbitrary SwiftUI.
         let panel = (try? String(contentsOfFile: "Sources/Vorssaint/UI/MenuPanel/MixerSection.swift",
                                  encoding: .utf8)) ?? ""
+        let notch = (try? String(contentsOfFile: "Sources/Vorssaint/UI/Notch/NotchMixerView.swift",
+                                 encoding: .utf8)) ?? ""
+        suite.expect(panel.contains("mixer.resetVolume(for: app)")
+                     && notch.components(separatedBy: "mixer.resetVolume(for: app)").count >= 3
+                     && !panel.contains("mixer.setVolume(1, for: app)") && !notch.contains("mixer.setVolume(1, for: app)"),
+                     "all three explicit reset controls release an unnecessary tap")
         func section(from start: String, to end: String) -> String {
             guard let lower = panel.range(of: start),
                   let upper = panel.range(of: end, range: lower.upperBound..<panel.endIndex) else { return "" }

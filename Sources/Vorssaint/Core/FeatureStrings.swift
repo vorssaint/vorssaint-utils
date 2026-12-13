@@ -4,6 +4,11 @@
 import Foundation
 
 enum FeatureStrings {
+    /// Use the same localized strings as the embedded Finder extension.
+    static func finderNewFile(_ language: AppLanguage) -> FinderNewFileStrings {
+        FinderNewFileStrings.localized(language.rawValue)
+    }
+
     static func settingsCategories(_ language: AppLanguage) -> SettingsCategoryStrings {
         switch language {
         case .enUS: return .enUS
@@ -190,6 +195,11 @@ extension ClipboardFeatureStrings {
         includeImagesFiles: "복사한 이미지와 파일도 저장",
         includeImagesFilesCaption: "이미지는 기록에 추가되고 파일은 위치 링크로 저장됩니다. 텍스트 항목처럼 고정하고 붙여넣을 수 있습니다.",
         imageEntryLabel: "이미지",
+        cardKindText: "텍스트",
+        cardKindLink: "링크",
+        cardKindColor: "색상",
+        cardKindFile: "파일",
+        cardCharacterCountFormat: "%d자",
         fileCountFormat: "파일 %d개",
         pasteImageAsFile: "복사한 이미지를 파일로 붙여넣기",
         pasteImageAsFileCaption: "Finder가 활성화되어 있을 때 ⌘V를 누르면 복사한 이미지가 현재 폴더에 PNG로 저장됩니다.",
@@ -213,7 +223,10 @@ extension ClipboardFeatureStrings {
         historyLayout: "기록 레이아웃",
         historyLayoutCards: "카드",
         historyLayoutList: "목록",
-        showSourceAppIconsInList: "목록 보기에 원본 앱 아이콘 표시"
+        showSourceAppIconsInList: "목록 보기에 원본 앱 아이콘 표시",
+        addNote: "설명 추가…",
+        editNote: "설명 편집…",
+        noteTitle: "설명"
     )
 }
 
@@ -515,6 +528,11 @@ struct ClipboardFeatureStrings {
     let includeImagesFiles: String
     let includeImagesFilesCaption: String
     let imageEntryLabel: String
+    let cardKindText: String
+    let cardKindLink: String
+    let cardKindColor: String
+    let cardKindFile: String
+    let cardCharacterCountFormat: String
     let fileCountFormat: String
     let pasteImageAsFile: String
     let pasteImageAsFileCaption: String
@@ -539,6 +557,9 @@ struct ClipboardFeatureStrings {
     let historyLayoutCards: String
     let historyLayoutList: String
     let showSourceAppIconsInList: String
+    let addNote: String
+    let editNote: String
+    let noteTitle: String
 
     static let enUS = ClipboardFeatureStrings(
         title: "Clipboard",
@@ -580,6 +601,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Also save copied images and files",
         includeImagesFilesCaption: "Images join the history and files are remembered as links to their location. Pin and paste them like any text item.",
         imageEntryLabel: "Image",
+        cardKindText: "Text",
+        cardKindLink: "Link",
+        cardKindColor: "Color",
+        cardKindFile: "File",
+        cardCharacterCountFormat: "%d characters",
         fileCountFormat: "%d files",
         pasteImageAsFile: "Paste copied images as files",
         pasteImageAsFileCaption: "When Finder is active, ⌘V saves a copied image as a PNG in the current folder.",
@@ -603,7 +629,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "History layout",
         historyLayoutCards: "Cards",
         historyLayoutList: "List",
-        showSourceAppIconsInList: "Show source app icons in list view"
+        showSourceAppIconsInList: "Show source app icons in list view",
+        addNote: "Add Description…",
+        editNote: "Edit Description…",
+        noteTitle: "Description"
     )
 
     static let ptBR = ClipboardFeatureStrings(
@@ -646,6 +675,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Guardar também imagens e arquivos copiados",
         includeImagesFilesCaption: "Imagens entram no histórico e arquivos são lembrados como links para o local deles. Fixe e cole como qualquer texto.",
         imageEntryLabel: "Imagem",
+        cardKindText: "Texto",
+        cardKindLink: "Link",
+        cardKindColor: "Cor",
+        cardKindFile: "Arquivo",
+        cardCharacterCountFormat: "%d caracteres",
         fileCountFormat: "%d arquivos",
         pasteImageAsFile: "Colar imagens copiadas como arquivos",
         pasteImageAsFileCaption: "Com o Finder ativo, ⌘V salva uma imagem copiada como PNG na pasta atual.",
@@ -669,7 +703,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "Layout do histórico",
         historyLayoutCards: "Cartões",
         historyLayoutList: "Lista",
-        showSourceAppIconsInList: "Mostrar ícones dos apps de origem na lista"
+        showSourceAppIconsInList: "Mostrar ícones dos apps de origem na lista",
+        addNote: "Adicionar descrição…",
+        editNote: "Editar descrição…",
+        noteTitle: "Descrição"
     )
 
     static let tr = ClipboardFeatureStrings(
@@ -712,6 +749,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Kopyalanan görselleri ve dosyaları da kaydet",
         includeImagesFilesCaption: "Görseller geçmişe eklenir, dosyalar konumlarına bağlantı olarak hatırlanır. Metin gibi sabitle ve yapıştır.",
         imageEntryLabel: "Görsel",
+        cardKindText: "Metin",
+        cardKindLink: "Bağlantı",
+        cardKindColor: "Renk",
+        cardKindFile: "Dosya",
+        cardCharacterCountFormat: "%d karakter",
         fileCountFormat: "%d dosya",
         pasteImageAsFile: "Kopyalanan görselleri dosya olarak yapıştır",
         pasteImageAsFileCaption: "Finder etkinken ⌘V, kopyalanan görseli geçerli klasöre PNG olarak kaydeder.",
@@ -735,7 +777,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "Geçmiş yerleşimi",
         historyLayoutCards: "Kartlar",
         historyLayoutList: "Liste",
-        showSourceAppIconsInList: "Liste görünümünde kaynak uygulama simgelerini göster"
+        showSourceAppIconsInList: "Liste görünümünde kaynak uygulama simgelerini göster",
+        addNote: "Açıklama Ekle…",
+        editNote: "Açıklamayı Düzenle…",
+        noteTitle: "Açıklama"
     )
 
     static let ru = ClipboardFeatureStrings(
@@ -778,6 +823,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Сохранять также изображения и файлы",
         includeImagesFilesCaption: "Изображения попадают в историю, а файлы запоминаются как ссылки на их расположение. Закрепляйте и вставляйте их как текст.",
         imageEntryLabel: "Изображение",
+        cardKindText: "Текст",
+        cardKindLink: "Ссылка",
+        cardKindColor: "Цвет",
+        cardKindFile: "Файл",
+        cardCharacterCountFormat: "Символов: %d",
         fileCountFormat: "Файлов: %d",
         pasteImageAsFile: "Вставлять скопированные изображения как файлы",
         pasteImageAsFileCaption: "Когда Finder активен, ⌘V сохраняет скопированное изображение как PNG в текущей папке.",
@@ -801,7 +851,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "Макет истории",
         historyLayoutCards: "Карточки",
         historyLayoutList: "Список",
-        showSourceAppIconsInList: "Показывать значки исходных приложений в списке"
+        showSourceAppIconsInList: "Показывать значки исходных приложений в списке",
+        addNote: "Добавить описание…",
+        editNote: "Изменить описание…",
+        noteTitle: "Описание"
     )
 
     static let es = ClipboardFeatureStrings(
@@ -844,6 +897,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Guardar también imágenes y archivos copiados",
         includeImagesFilesCaption: "Las imágenes entran en el historial y los archivos se recuerdan como enlaces a su ubicación. Fíjalos y pégalos como cualquier texto.",
         imageEntryLabel: "Imagen",
+        cardKindText: "Texto",
+        cardKindLink: "Enlace",
+        cardKindColor: "Color",
+        cardKindFile: "Archivo",
+        cardCharacterCountFormat: "%d caracteres",
         fileCountFormat: "%d archivos",
         pasteImageAsFile: "Pegar imágenes copiadas como archivos",
         pasteImageAsFileCaption: "Con Finder activo, ⌘V guarda una imagen copiada como PNG en la carpeta actual.",
@@ -867,7 +925,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "Diseño del historial",
         historyLayoutCards: "Tarjetas",
         historyLayoutList: "Lista",
-        showSourceAppIconsInList: "Mostrar iconos de las apps de origen en la lista"
+        showSourceAppIconsInList: "Mostrar iconos de las apps de origen en la lista",
+        addNote: "Añadir descripción…",
+        editNote: "Editar descripción…",
+        noteTitle: "Descripción"
     )
 
     static let sk = ClipboardFeatureStrings(
@@ -910,6 +971,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Ukladať aj skopírované obrázky a súbory",
         includeImagesFilesCaption: "Obrázky sa pridajú do histórie a súbory sa zapamätajú ako odkazy na ich umiestnenie. Pripínajte a prilepujte ich ako hocijaký text.",
         imageEntryLabel: "Obrázok",
+        cardKindText: "Text",
+        cardKindLink: "Odkaz",
+        cardKindColor: "Farba",
+        cardKindFile: "Súbor",
+        cardCharacterCountFormat: "Znaky: %d",
         fileCountFormat: "Súbory: %d",
         pasteImageAsFile: "Prilepiť skopírované obrázky ako súbory",
         pasteImageAsFileCaption: "Keď je aktívny Finder, ⌘V uloží skopírovaný obrázok ako PNG do aktuálneho priečinka.",
@@ -933,7 +999,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "Rozloženie histórie",
         historyLayoutCards: "Karty",
         historyLayoutList: "Zoznam",
-        showSourceAppIconsInList: "Zobraziť ikony zdrojových aplikácií v zozname"
+        showSourceAppIconsInList: "Zobraziť ikony zdrojových aplikácií v zozname",
+        addNote: "Pridať popis…",
+        editNote: "Upraviť popis…",
+        noteTitle: "Popis"
     )
 
     static let de = ClipboardFeatureStrings(
@@ -976,6 +1045,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Auch kopierte Bilder und Dateien speichern",
         includeImagesFilesCaption: "Bilder wandern in den Verlauf, Dateien werden als Verweise auf ihren Ort gemerkt. Anheften und Einsetzen wie bei Text.",
         imageEntryLabel: "Bild",
+        cardKindText: "Text",
+        cardKindLink: "Link",
+        cardKindColor: "Farbe",
+        cardKindFile: "Datei",
+        cardCharacterCountFormat: "%d Zeichen",
         fileCountFormat: "%d Dateien",
         pasteImageAsFile: "Kopierte Bilder als Dateien einsetzen",
         pasteImageAsFileCaption: "Wenn Finder aktiv ist, speichert ⌘V ein kopiertes Bild als PNG im aktuellen Ordner.",
@@ -999,7 +1073,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "Verlaufslayout",
         historyLayoutCards: "Karten",
         historyLayoutList: "Liste",
-        showSourceAppIconsInList: "Symbole der Quell-Apps in der Liste anzeigen"
+        showSourceAppIconsInList: "Symbole der Quell-Apps in der Liste anzeigen",
+        addNote: "Beschreibung hinzufügen…",
+        editNote: "Beschreibung bearbeiten…",
+        noteTitle: "Beschreibung"
     )
 
     static let fr = ClipboardFeatureStrings(
@@ -1042,6 +1119,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Enregistrer aussi les images et fichiers copiés",
         includeImagesFilesCaption: "Les images rejoignent l’historique et les fichiers sont mémorisés comme des liens vers leur emplacement. Épinglez-les et collez-les comme du texte.",
         imageEntryLabel: "Image",
+        cardKindText: "Texte",
+        cardKindLink: "Lien",
+        cardKindColor: "Couleur",
+        cardKindFile: "Fichier",
+        cardCharacterCountFormat: "%d caractères",
         fileCountFormat: "%d fichiers",
         pasteImageAsFile: "Coller les images copiées comme fichiers",
         pasteImageAsFileCaption: "Lorsque Finder est actif, ⌘V enregistre l’image copiée au format PNG dans le dossier actuel.",
@@ -1065,7 +1147,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "Disposition de l’historique",
         historyLayoutCards: "Cartes",
         historyLayoutList: "Liste",
-        showSourceAppIconsInList: "Afficher les icônes des apps sources dans la liste"
+        showSourceAppIconsInList: "Afficher les icônes des apps sources dans la liste",
+        addNote: "Ajouter une description…",
+        editNote: "Modifier la description…",
+        noteTitle: "Description"
     )
 
     static let it = ClipboardFeatureStrings(
@@ -1108,6 +1193,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Salva anche immagini e file copiati",
         includeImagesFilesCaption: "Le immagini entrano nella cronologia e i file vengono ricordati come collegamenti alla loro posizione. Fissali e incollali come qualsiasi testo.",
         imageEntryLabel: "Immagine",
+        cardKindText: "Testo",
+        cardKindLink: "Link",
+        cardKindColor: "Colore",
+        cardKindFile: "File",
+        cardCharacterCountFormat: "%d caratteri",
         fileCountFormat: "%d file",
         pasteImageAsFile: "Incolla le immagini copiate come file",
         pasteImageAsFileCaption: "Quando Finder è attivo, ⌘V salva un’immagine copiata come PNG nella cartella attuale.",
@@ -1131,7 +1221,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "Layout cronologia",
         historyLayoutCards: "Schede",
         historyLayoutList: "Elenco",
-        showSourceAppIconsInList: "Mostra le icone delle app di origine nell’elenco"
+        showSourceAppIconsInList: "Mostra le icone delle app di origine nell’elenco",
+        addNote: "Aggiungi descrizione…",
+        editNote: "Modifica descrizione…",
+        noteTitle: "Descrizione"
     )
 
     static let ja = ClipboardFeatureStrings(
@@ -1174,6 +1267,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "コピーした画像やファイルも保存",
         includeImagesFilesCaption: "画像は履歴に入り、ファイルは場所へのリンクとして記憶されます。テキストと同じようにピン留めやペーストができます。",
         imageEntryLabel: "画像",
+        cardKindText: "テキスト",
+        cardKindLink: "リンク",
+        cardKindColor: "カラー",
+        cardKindFile: "ファイル",
+        cardCharacterCountFormat: "%d文字",
         fileCountFormat: "%d個のファイル",
         pasteImageAsFile: "コピーした画像をファイルとしてペースト",
         pasteImageAsFileCaption: "Finder がアクティブなとき、⌘V でコピーした画像を現在のフォルダに PNG として保存します。",
@@ -1197,7 +1295,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "履歴のレイアウト",
         historyLayoutCards: "カード",
         historyLayoutList: "リスト",
-        showSourceAppIconsInList: "リストにコピー元のアプリのアイコンを表示"
+        showSourceAppIconsInList: "リストにコピー元のアプリのアイコンを表示",
+        addNote: "説明を追加…",
+        editNote: "説明を編集…",
+        noteTitle: "説明"
     )
 
     static let zhHans = ClipboardFeatureStrings(
@@ -1240,6 +1341,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "同时保存拷贝的图片和文件",
         includeImagesFilesCaption: "图片会进入历史记录，文件会以其位置链接的形式被记住。可以像文本一样固定和粘贴。",
         imageEntryLabel: "图片",
+        cardKindText: "文本",
+        cardKindLink: "链接",
+        cardKindColor: "颜色",
+        cardKindFile: "文件",
+        cardCharacterCountFormat: "%d 个字符",
         fileCountFormat: "%d 个文件",
         pasteImageAsFile: "将拷贝的图片粘贴为文件",
         pasteImageAsFileCaption: "Finder 处于活动状态时，按 ⌘V 会将拷贝的图片以 PNG 格式存储到当前文件夹。",
@@ -1263,7 +1369,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "历史布局",
         historyLayoutCards: "卡片",
         historyLayoutList: "列表",
-        showSourceAppIconsInList: "在列表中显示来源应用图标"
+        showSourceAppIconsInList: "在列表中显示来源应用图标",
+        addNote: "添加说明…",
+        editNote: "编辑说明…",
+        noteTitle: "说明"
     )
 
     static let zhTW = ClipboardFeatureStrings(
@@ -1306,6 +1415,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "同時保存拷貝的圖片和檔案",
         includeImagesFilesCaption: "圖片會進入歷史記錄，檔案會以其位置連結的形式被記住。可以像文字一樣固定和貼上。",
         imageEntryLabel: "圖片",
+        cardKindText: "文字",
+        cardKindLink: "連結",
+        cardKindColor: "顏色",
+        cardKindFile: "檔案",
+        cardCharacterCountFormat: "%d 個字元",
         fileCountFormat: "%d 個檔案",
         pasteImageAsFile: "將複製的圖片貼上為檔案",
         pasteImageAsFileCaption: "Finder 啟用時，按下 ⌘V 會將複製的圖片以 PNG 格式儲存到目前的資料夾。",
@@ -1329,7 +1443,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "剪貼簿紀錄佈局",
         historyLayoutCards: "卡片",
         historyLayoutList: "列表",
-        showSourceAppIconsInList: "在列表中顯示來源 App 圖示"
+        showSourceAppIconsInList: "在列表中顯示來源 App 圖示",
+        addNote: "新增說明…",
+        editNote: "編輯說明…",
+        noteTitle: "說明"
     )
 
     static let zhHK = ClipboardFeatureStrings(
@@ -1372,6 +1489,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "同時儲存拷貝的圖片和檔案",
         includeImagesFilesCaption: "圖片會加入歷史記錄，檔案會以其位置連結的形式被記住。可以像文字一樣固定和貼上。",
         imageEntryLabel: "圖片",
+        cardKindText: "文字",
+        cardKindLink: "連結",
+        cardKindColor: "顏色",
+        cardKindFile: "檔案",
+        cardCharacterCountFormat: "%d 個字元",
         fileCountFormat: "%d 個檔案",
         pasteImageAsFile: "將複製的圖片貼上為檔案",
         pasteImageAsFileCaption: "Finder 啟用時，按下 ⌘V 會將複製的圖片以 PNG 格式儲存到目前的資料夾。",
@@ -1395,7 +1517,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "剪貼簿記錄佈局",
         historyLayoutCards: "卡片",
         historyLayoutList: "列表",
-        showSourceAppIconsInList: "在列表中顯示來源 App 圖示"
+        showSourceAppIconsInList: "在列表中顯示來源 App 圖示",
+        addNote: "新增說明…",
+        editNote: "編輯說明…",
+        noteTitle: "說明"
     )
 }
 
@@ -3243,6 +3368,11 @@ extension ClipboardFeatureStrings {
         includeImagesFiles: "Також зберігати скопійовані зображення та файли",
         includeImagesFilesCaption: "Зображення потрапляють в історію, а файли запам’ятовуються як посилання на їхнє розташування. Закріплюйте та вставляйте їх як будь-який текстовий елемент.",
         imageEntryLabel: "Зображення",
+        cardKindText: "Текст",
+        cardKindLink: "Посилання",
+        cardKindColor: "Колір",
+        cardKindFile: "Файл",
+        cardCharacterCountFormat: "Символів: %d",
         fileCountFormat: "Файлів: %d",
         pasteImageAsFile: "Вставляти скопійовані зображення як файли",
         pasteImageAsFileCaption: "Коли активний Finder, ⌘V зберігає скопійоване зображення як PNG у поточній папці.",
@@ -3266,7 +3396,10 @@ extension ClipboardFeatureStrings {
         historyLayout: "Розкладка історії",
         historyLayoutCards: "Картки",
         historyLayoutList: "Список",
-        showSourceAppIconsInList: "Показувати значки вихідних програм у списку"
+        showSourceAppIconsInList: "Показувати значки вихідних програм у списку",
+        addNote: "Додати опис…",
+        editNote: "Змінити опис…",
+        noteTitle: "Опис"
     )
 }
 
