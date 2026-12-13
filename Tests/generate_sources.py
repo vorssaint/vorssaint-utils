@@ -1579,11 +1579,13 @@ def main():
           + declaration(cleaner, "    private static func usesAppOwnersForLeftovers(")
           + declaration(cleaner, "    private static func hasLivingOwner(")
           + declaration(cleaner, "    private static func hasLivingLeftoverOwner(")
+          + declaration(cleaner, "    private static func isXcodeRunning(")
           + declaration(cleaner, "    private static func orphanedLaunchPlistDetail(")
           + "".join(declaration(cleaner, "    private static func " + name)
                     .replace("private static func", "static func", 1)
                     for name in ["scanLeftovers(", "appendLeftovers(", "scanCaches(", "scanLogs(",
-                                 "scanOrphanedLaunchPlists(", "directorySize(", "fileSize(", "sorted(",
+                                 "scanOrphanedLaunchPlists(", "scanDeveloperJunk(",
+                                 "directorySize(", "fileSize(", "sorted(",
                                  "scanScreenshots(", "isScreenCapture(", "extendedAttribute(",
                                  "installedAudioPluginBundleIDs(", "cachedAppLookup("])
           + declaration(cleaner, "    private static func leftoverOwner(")
