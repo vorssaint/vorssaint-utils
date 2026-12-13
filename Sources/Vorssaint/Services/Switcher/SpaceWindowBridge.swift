@@ -481,7 +481,7 @@ enum SpaceWindowBridge {
     /// verifiably holds it.
     static func focusWithoutRaise(_ windowID: CGWindowID, ownerPID: pid_t,
                                   replacing focusedWindowID: CGWindowID?,
-                                  replacedWindowKeepsFocus: (() -> Bool)? = nil,
+                                  readDesktopFocus: ((@escaping (Bool, Bool) -> Void) -> Void)? = nil,
                                   while isCurrent: @escaping () -> Bool,
                                   canFocus: @escaping (CGWindowID) -> Bool = { _ in true },
                                   completion: @escaping (Bool) -> Void) {
@@ -490,6 +490,49 @@ enum SpaceWindowBridge {
         guard isCurrent(), processForPID != nil, postEventRecord != nil,
               !needsFocusPress || canFocus(windowID) else {
             completion(false)
+            return
+        }
+        if let readDesktopFocus {
+            // Finder does not list the desktop in AXWindows. Only its original
+            // focus and the on-screen desktop can justify this handoff.
+            func inFront() -> Bool {
+                NSWorkspace.shared.frontmostApplication?.processIdentifier == ownerPID
+            }
+            guard let desktopID = focusedWindowID, desktopID != windowID,
+                  inFront(), canFocus(desktopID), canFocus(windowID),
+                  postFocusRecord(desktopID, ownerPID: ownerPID, gained: false) else {
+                completion(false)
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+                guard inFront(), canFocus(desktopID) else {
+                    completion(false)
+                    return
+                }
+                readDesktopFocus { stillFocused, targetListed in
+                    guard stillFocused, inFront(), canFocus(desktopID) else {
+                        completion(false)
+                        return
+                    }
+                    let deliver = isCurrent() && targetListed && canFocus(windowID)
+                    let destination = deliver ? windowID : desktopID
+                    let sent = needsFocusPress
+                        ? makeKeyWithPress(destination, ownerPID: ownerPID, handoff: true) == .delivered
+                        : makeKeyWithoutRaise(destination, ownerPID: ownerPID)
+                    guard deliver, !sent, inFront(), canFocus(desktopID) else {
+                        completion(deliver && sent)
+                        return
+                    }
+                    // The attempt itself may have moved focus. Read it again.
+                    // A failed press or release must never trigger another down.
+                    readDesktopFocus { stillFocused, _ in
+                        if stillFocused, inFront(), canFocus(desktopID) {
+                            postFocusRecord(desktopID, ownerPID: ownerPID, gained: true)
+                        }
+                        completion(false)
+                    }
+                }
+            }
             return
         }
         guard let focusedWindowID else {
@@ -514,11 +557,9 @@ enum SpaceWindowBridge {
         let restoreFocus = {
             if FocusFollowsMouseSupport.shouldRestoreFocus(
                 to: focusedWindowID,
-                reportedFocusedWindowID: replacedWindowKeepsFocus.map { $0() ? focusedWindowID : nil }
-                    ?? WindowActivator.focusedWindowID(for: ownerPID),
+                reportedFocusedWindowID: WindowActivator.focusedWindowID(for: ownerPID),
                 appIsFrontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier == ownerPID) {
                 postFocusRecord(focusedWindowID, ownerPID: ownerPID, gained: true)
-                if replacedWindowKeepsFocus != nil { _ = makeKeyWithoutRaise(focusedWindowID, ownerPID: ownerPID) }
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {

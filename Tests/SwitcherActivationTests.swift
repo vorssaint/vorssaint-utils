@@ -932,25 +932,116 @@ enum SwitcherActivationTests {
                  UInt32(record[0x8a])]
             }
         }
-        for desktopKeepsFocus in [true, false] {
-            for frontPID: pid_t in [20, 30] {
+        for press in [false, true] {
+            var current = true
+            var allowed = true
+            var desktopKeepsFocus = true
+            var results: [Bool] = []
+            var reads = 0
+            var delayedReply: ((Bool, Bool) -> Void)?
+            func begin(deferRead: Bool = false) {
                 reset()
-                var current = true
-                var results: [Bool] = []
-                var checks = 0
-                Activator.focusedID = 58
+                Bridge.needsFocusPress = press
+                Activator.focusedID = nil
+                current = true
+                allowed = true
+                desktopKeepsFocus = true
+                results = []
+                reads = 0
+                delayedReply = nil
                 Bridge.focusWithoutRaise(77, ownerPID: 20, replacing: 58,
-                                         replacedWindowKeepsFocus: { checks += 1; return desktopKeepsFocus },
-                                         while: { current }, completion: { results.append($0) })
-                current = false
-                Workspace.shared.frontmostApplication = App(processIdentifier: frontPID)
+                                         readDesktopFocus: { reply in
+                                             reads += 1
+                                             if deferRead { delayedReply = reply }
+                                             else { reply(desktopKeepsFocus, Bridge.listedWindows.contains(77)) }
+                                         },
+                                         while: { current }, canFocus: { _ in allowed },
+                                         completion: { results.append($0) })
+            }
+            func untouched() -> Bool {
+                results == [false] && frontOptions.isEmpty && focusRecords() == [[58, 2]] && records.count == 1
+            }
+            func safePress(on id: UInt8) -> Bool {
+                let mouse = records.filter { $0[0x08] != 0x0d }
+                let point = withUnsafeBytes(of: CGPoint(x: 300_000, y: 300_000), Array.init)
+                return mouse.map { $0[0x08] } == (press ? [1, 2] : [])
+                    && mouse.allSatisfy {
+                        $0[0x3c] == id && Array($0[0x10..<0x20]) == point && Array($0[0x20..<0x30]) == point
+                    }
+            }
+            begin(deferRead: true)
+            suite.expect(results.isEmpty && reads == 0 && focusRecords() == [[58, 2]],
+                         "only the desktop loss is delivered before the handoff delay")
+            Queue.main.finish()
+            suite.expect(results.isEmpty && reads == 1 && records.count == 1 && frontOptions.isEmpty,
+                         "desktop handoff waits for the asynchronous focus and window list reply")
+            delayedReply?(true, true)
+            suite.expect(results == [true] && focusRecords() == [[58, 2], [77, 1]] && safePress(on: 77)
+                         && frontOptions == (press ? [0x200] : [0x400]),
+                         "a verified desktop can hand keyboard focus to the listed Finder window once")
+            begin()
+            current = false
+            Queue.main.finish()
+            suite.expect(results == [false] && focusRecords() == [[58, 2], [58, 1]]
+                         && safePress(on: 58) && frontOptions.count == 1,
+                         "a canceled hover restores the verified desktop once even though AXWindows omits it (press \(press))")
+            begin()
+            desktopKeepsFocus = false
+            Queue.main.finish()
+            suite.expect(untouched(), "a new Finder window or sheet wins over a pending desktop handoff (press \(press))")
+            begin()
+            allowed = false
+            Queue.main.finish()
+            suite.expect(untouched(), "a configuration change cancels both halves of desktop focus (press \(press))")
+            begin()
+            Workspace.shared.frontmostApplication = App(processIdentifier: 30)
+            Queue.main.finish()
+            suite.expect(untouched(), "a desktop handoff cannot displace a new foreground app (press \(press))")
+            begin()
+            Bridge.listedWindows.remove(77)
+            Queue.main.finish()
+            suite.expect(results == [false] && focusRecords() == [[58, 2], [58, 1]]
+                         && records.allSatisfy { $0[0x3c] == 58 },
+                         "a closing Finder target leaves focus on the desktop (press \(press))")
+            for cancel in [true, false] {
+                begin(deferRead: true)
                 Queue.main.finish()
-                let restored = frontOptions.count == 1 && Array(focusRecords().prefix(2)) == [[58, 2], [58, 1]]
-                    && records.allSatisfy { $0[0x3c] == 58 }
-                let untouched = frontOptions.isEmpty && focusRecords() == [[58, 2]]
-                suite.expect(results == [false] && checks == 1
-                                && (desktopKeepsFocus && frontPID == 20 ? restored : untouched),
-                             "a canceled desktop handoff makes the desktop key again only while it still holds focus")
+                current = !cancel
+                allowed = false
+                delayedReply?(true, true)
+                suite.expect(untouched(), "disabling hover during the read forbids both target and rollback")
+                begin(deferRead: true)
+                Queue.main.finish()
+                current = !cancel
+                Workspace.shared.frontmostApplication = App(processIdentifier: 30)
+                delayedReply?(true, true)
+                suite.expect(untouched(), "a delayed desktop reply cannot displace a different foreground app")
+            }
+            begin()
+            Bridge.setFrontProcess = { _, _, _ in .failure }
+            Bridge.postEventRecord = { _, bytes in
+                records.append(Array(UnsafeBufferPointer(start: bytes, count: 0x100)))
+                desktopKeepsFocus = false
+                return .failure
+            }
+            Queue.main.finish()
+            suite.expect(reads == 2 && results == [false] && focusRecords() == [[58, 2], [77, 1]]
+                         && records.count == 2,
+                         "a failed handoff reads focus again before restoring and respects a new selection")
+            if press {
+                for failure in [CGEventType.leftMouseDown, .leftMouseUp] {
+                    begin()
+                    Bridge.postEventRecord = { _, bytes in
+                        records.append(Array(UnsafeBufferPointer(start: bytes, count: 0x100)))
+                        return bytes[0x08] == UInt8(failure.rawValue) ? .failure : .success
+                    }
+                    Queue.main.finish()
+                    let mouse = records.map { $0[0x08] }.filter { $0 != 0x0d }
+                    suite.expect(results == [false] && reads == 2 && frontOptions == [0x200]
+                                 && mouse == (failure == .leftMouseUp ? [1, 2] : [1])
+                                 && focusRecords() == [[58, 2], [77, 1], [58, 1]],
+                                 "a failed press or release never sends another press to the desktop")
+                }
             }
         }
         reset()
