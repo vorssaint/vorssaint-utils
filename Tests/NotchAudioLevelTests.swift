@@ -285,7 +285,7 @@ enum NotchAudioRingContract {
         var pair = [Float](repeating: 0, count: 2)
         expect(leftOnly.latest(into: &pair) && pair == [0.25, 0.5], "the ring keeps the first channel, not a mix")
         let rightOnly = NotchAudioRing(capacity: 2)
-        frames = [0, 0.5, 0, 0.5]
+        frames = [0, 0.5, 0, -0.25]
         frames.withUnsafeMutableBufferPointer { buffer in
             rightOnly.write(AudioBuffer(mNumberChannels: 2,
                                         mDataByteSize: UInt32(buffer.count * MemoryLayout<Float>.size),
@@ -293,7 +293,42 @@ enum NotchAudioRingContract {
         }
         expect(rightOnly.hasHeard(gain: 1) && rightOnly.takeSound(),
                "sound on the other channel still proves the tap can hear")
+        expect(rightOnly.latest(into: &pair) && pair == [0.5, -0.25],
+               "a source silent on the first channel moves the bars with the channel it sounds on")
+        silentFirstChannelContracts(expect: expect)
         delayContracts(expect: expect)
+    }
+
+    /// The first channel leads whenever it carries sound; only its silence
+    /// hands the bars to another one.
+    private static func silentFirstChannelContracts(expect: (Bool, String) -> Void) {
+        func write(_ frames: [Float], channels: UInt32, to ring: NotchAudioRing) {
+            var frames = frames
+            frames.withUnsafeMutableBufferPointer { buffer in
+                ring.write(AudioBuffer(mNumberChannels: channels,
+                                       mDataByteSize: UInt32(buffer.count * MemoryLayout<Float>.size),
+                                       mData: buffer.baseAddress))
+            }
+        }
+        var pair = [Float](repeating: 0, count: 2)
+        let dither = NotchAudioRing(capacity: 2)
+        write([0.00002, 0.5, -0.00002, 0.25], channels: 2, to: dither)
+        expect(dither.latest(into: &pair) && pair == [0.5, 0.25],
+               "dither on a silent first channel does not keep the bars flat")
+        let quietLeft = NotchAudioRing(capacity: 2)
+        write([0.01, 0.9, -0.01, 0.9], channels: 2, to: quietLeft)
+        expect(quietLeft.latest(into: &pair) && pair == [0.01, -0.01],
+               "a quiet first channel that still sounds keeps the bars on it")
+        let returning = NotchAudioRing(capacity: 4)
+        write([0, 0.5, 0, 0.5], channels: 2, to: returning)
+        write([0.25, 0.75, 0.125, 0.75], channels: 2, to: returning)
+        var four = [Float](repeating: 0, count: 4)
+        expect(returning.latest(into: &four) && four == [0.5, 0.5, 0.25, 0.125],
+               "the bars go back to the first channel as soon as it sounds again")
+        let surround = NotchAudioRing(capacity: 2)
+        write([0, 0.1, 0.6, 0, -0.2, -0.3], channels: 3, to: surround)
+        expect(surround.latest(into: &pair) && pair == [0.6, -0.3],
+               "with the first channel silent the loudest of the others leads")
     }
 
     /// The bars read what the output is playing, not what was just handed to it.

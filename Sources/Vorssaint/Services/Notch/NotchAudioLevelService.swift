@@ -803,6 +803,10 @@ private final class NotchAudioRing {
     private var heard = false
     private var soundSinceAsked = false
     private let capacity: Int
+    private var peaks: [Float] = []
+    /// About -80 dB: below this the first channel carries no sound for the
+    /// bars, only the dither a silent channel can pick up on its way here.
+    private static let silenceFloor: Float = 0.0001
 
     /// Whether any sample so far, turned up by `gain`, carried sound rather
     /// than digital silence. The gain is what the tap's mixdown took, so a
@@ -835,15 +839,23 @@ private final class NotchAudioRing {
         let channels = Int(buffer.mNumberChannels)
         guard channels > 0, let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { return }
         let frames = MixerRender.frames(bytes: buffer.mDataByteSize, channels: buffer.mNumberChannels)
-        var loudest: Float = 0
+        // Kept between buffers so the audio thread allocates only when the
+        // channel count changes.
+        if peaks.count != channels { peaks = [Float](repeating: 0, count: channels) }
+        for channel in 0..<channels { peaks[channel] = 0 }
         for frame in 0..<frames {
-            // The bars read the first channel: they follow the phone's island
-            // more closely on it than on a mix of the two, and most on songs
-            // whose channels differ. Sound on any channel still proves the tap
-            // can hear.
-            samples[head] = data[frame * channels]
+            for channel in 0..<channels { peaks[channel] = max(peaks[channel], abs(data[frame * channels + channel])) }
+        }
+        let loudest = peaks.max() ?? 0
+        // The bars read the first channel: they follow the phone's island
+        // more closely on it than on a mix of the two, and most on songs
+        // whose channels differ. A source that sounds only on another channel
+        // leaves the first one silent, so the bars read the loudest instead.
+        // Sound on any channel still proves the tap can hear.
+        let source = peaks[0] > Self.silenceFloor ? 0 : peaks.indices.max { peaks[$0] < peaks[$1] } ?? 0
+        for frame in 0..<frames {
+            samples[head] = data[frame * channels + source]
             head = (head + 1) % capacity
-            for channel in 0..<channels { loudest = max(loudest, abs(data[frame * channels + channel])) }
         }
         filled = min(capacity, filled + frames)
         peak = max(peak, loudest)
