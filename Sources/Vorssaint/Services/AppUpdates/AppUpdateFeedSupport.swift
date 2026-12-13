@@ -133,7 +133,7 @@ enum AppUpdateFeedSupport {
         let eligible = releases.filter { release in
             let display = release.displayVersion.isEmpty ? release.version : release.displayVersion
             let comparedInstalled = format == .manifest
-                ? AppUpdatesSupport.installedNumber(app, against: release.version)
+                ? AppUpdatesSupport.installedNumber(app, against: release.version, allowCatalogHeuristics: false)
                 : installed
             return release.hasDownload && release.channel.isEmpty
                 && stableVersion(display) && stableVersion(release.version)
