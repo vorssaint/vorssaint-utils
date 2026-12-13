@@ -9,6 +9,41 @@ enum WindowStickyEdgeTests {
         typealias S = WindowStickyEdgeSupport
         let left = CGRect(x: 0, y: 0, width: 500, height: 800)
         let right = CGRect(x: 500, y: 0, width: 500, height: 800)
+        let overlapping = left.offsetBy(dx: 30, dy: 20)
+        let interiorPress = CGPoint(x: 250, y: 400)
+        expect([left, overlapping].filter { S.resizePressZone(at: interiorPress, of: $0) != nil }.isEmpty,
+               "a text selection press inside overlapping tracked windows starts no polling")
+        expect(S.resizePressZone(at: CGPoint(x: 495, y: 400), of: left) == nil,
+               "a press 5 points inside the edge is beyond the inner band")
+        expect(S.resizePressZone(at: CGPoint(x: 490, y: 400), of: left) == nil,
+               "a scrollbar drag 10 points inside the edge starts no polling")
+        let outsidePress = CGPoint(x: 512, y: 400)
+        let outsideZone = S.resizePressZone(at: outsidePress, of: left)
+        expect(outsideZone == .outside,
+               "a press 12 points outside the edge can still resize")
+        expect(outsideZone?.allowsPolling(windowID: 1, receivingWindow: 2, inVisibleFrame: true) == false,
+               "a press on another window's content never polls the nearby candidate, regardless of z-order")
+        expect(outsideZone?.allowsPolling(windowID: 1, receivingWindow: nil, inVisibleFrame: true) == true,
+               "an outside press with no other window under it can poll")
+        expect(outsideZone?.allowsPolling(windowID: 1, receivingWindow: 1, inVisibleFrame: true) == true,
+               "an outside press received by the candidate can poll")
+        expect(outsideZone?.allowsPolling(windowID: 1, receivingWindow: nil, inVisibleFrame: false) == false,
+               "a press in the reserved screen area can't grab an outside resize edge")
+        expect(S.resizePressZone(at: CGPoint(x: 513, y: 400), of: left) == nil,
+               "a press 13 points outside the edge is too far to resize")
+        expect(S.resizePressZone(at: CGPoint(x: 500, y: 813), of: left) == nil,
+               "a press beyond the corner is not near the finite edge")
+        expect(S.resizePressZone(at: CGPoint(x: 508, y: 808), of: left) == .outside,
+               "a press just outside a corner can resize")
+        let edgePress = CGPoint(x: 496, y: 400)
+        let insideZone = S.resizePressZone(at: edgePress, of: left)
+        expect(insideZone == .inside
+               && insideZone?.allowsPolling(windowID: 1, receivingWindow: 1, inVisibleFrame: false) == true,
+               "a window that receives a press on its inner edge can poll even beyond the visible screen frame")
+        expect(insideZone?.allowsPolling(windowID: 1, receivingWindow: nil, inVisibleFrame: true) == false,
+               "an inner press without a receiving window does not poll stale window bounds")
+        expect([left, overlapping].filter { S.resizePressZone(at: edgePress, of: $0) != nil } == [left],
+               "an edge press polls the possible driver, not a window whose interior overlaps")
         expect(S.sharedEdge(of: left, with: right) == .right, "left half touches the right half on its right edge")
         expect(S.sharedEdge(of: right, with: left) == .left, "right half touches the left half on its left edge")
         expect(S.sharedEdge(of: CGRect(x: 0, y: 0, width: 1000, height: 400),
@@ -33,6 +68,10 @@ enum WindowStickyEdgeTests {
         expect(S.sharedEdge(of: left, with: left) == nil, "identical frames share no edge")
 
         let dragged = CGRect(x: 0, y: 0, width: 600, height: 800)
+        expect(insideZone?.allowsPolling(windowID: 1, receivingWindow: 1, inVisibleFrame: true) == true
+               && S.flushedFrame(edge: .right, driver: dragged, follower: right, gap: 0)
+                   == .follow(CGRect(x: 600, y: 0, width: 400, height: 800)),
+               "a resize from a polling-eligible press moves the neighbour and keeps its far edge fixed")
         expect(S.followerFrame(edge: .right, old: left, new: dragged, follower: right)
                == .follow(CGRect(x: 600, y: 0, width: 400, height: 800)),
                "dragging the right edge outward shrinks the right neighbour")

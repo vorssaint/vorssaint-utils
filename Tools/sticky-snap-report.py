@@ -134,4 +134,3 @@ for n, drag in enumerate(drags, 1):
     elif len(ax) < 4 and span > 0.5:
         print("  READING: very few events for a drag of this length; the source is sparse.")
     candidates(drag, span)
-

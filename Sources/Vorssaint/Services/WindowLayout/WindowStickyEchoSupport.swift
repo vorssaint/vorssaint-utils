@@ -52,6 +52,17 @@ struct WindowStickyIdleTracker {
     }
 }
 
+enum WindowStickyPollStep: Equatable {
+    case sample
+    case stop(readFinalFrame: Bool)
+
+    static func next(leftButtonDown: Bool, hasCandidates: Bool) -> Self {
+        guard hasCandidates else { return .stop(readFinalFrame: false) }
+        // A resize can pause without emitting AX events. Keep sampling until release.
+        return leftButtonDown ? .sample : .stop(readFinalFrame: true)
+    }
+}
+
 extension WindowStickyEdgeSupport {
     /// The gap between the facing edges of `driver` and `follower` at `edge`,
     /// never negative: an overlap at the start counts as a flush edge.

@@ -10,14 +10,15 @@ import ApplicationServices
 /// only for windows the layout placed, never for windows that merely touch.
 ///
 /// Our own writes are recognised by the frame they produced, not by time, so a
-/// running drag is never paused. Frames come from Accessibility events and, while
-/// the mouse button is down, from a timer as well.
+/// running drag is never paused. Frames come from Accessibility events and, for
+/// a possible edge resize, from a timer while the mouse button is down.
 final class WindowStickySnapService {
     static let shared = WindowStickySnapService()
 
     private struct Tracked {
         var frame: CGRect
         let pid: pid_t
+        let windowID: CGWindowID?
         /// Short settling time after a placement; events before it are ignored.
         var quietUntil: TimeInterval
         var echoes = WindowStickyEchoGuard()
@@ -54,6 +55,7 @@ final class WindowStickySnapService {
     private var session: Session?
     private var terminationObserver: NSObjectProtocol?
     private var mouseMonitor: Any?
+    private var mouseMonitorFailed = false
     private var pollTimer: Timer?
     private var polled: [AXUIElement] = []
     private var running = false
@@ -66,7 +68,12 @@ final class WindowStickySnapService {
 
     /// Starts or stops the observation. Stopping removes every observer.
     func sync(wanted: Bool) {
-        wanted ? start() : stop()
+        if wanted {
+            start()
+            if mouseMonitor == nil { installMouseMonitor() }
+        } else {
+            stop()
+        }
     }
 
     private func start() {
@@ -81,12 +88,23 @@ final class WindowStickySnapService {
             else { return }
             self?.forget(pid: app.processIdentifier)
         }
-        // A live resize may not report every step, so while the button is down
-        // the windows under the pointer are read on a timer as well.
-        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
-            if event.type == .leftMouseDown { self?.startPolling() } else { self?.stopPolling() }
-        }
         StickyLog.write(kind: "start")
+    }
+
+    private func installMouseMonitor() {
+        // A live resize may not report every step. Poll only windows whose resize
+        // border the press could have grabbed.
+        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
+            if event.type == .leftMouseDown {
+                guard let point = event.cgEvent?.location ?? Self.cgMouseLocation() else { return }
+                self?.startPolling(at: point)
+            } else {
+                self?.pollOnce(leftButtonDown: false)
+            }
+        }
+        let failed = mouseMonitor == nil
+        if failed && !mouseMonitorFailed { StickyLog.write(kind: "monitor-failed", note: "mouse") }
+        mouseMonitorFailed = failed
     }
 
     func stop() {
@@ -98,9 +116,8 @@ final class WindowStickySnapService {
         }
         if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
         mouseMonitor = nil
-        pollTimer?.invalidate()
-        pollTimer = nil
-        polled = []
+        mouseMonitorFailed = false
+        stopPolling(readFinalFrame: false)
         for observer in observers.values {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
         }
@@ -132,7 +149,8 @@ final class WindowStickySnapService {
             guard observe(window, pid: pid) else { return }
             order.append(window)
         }
-        var entry = Tracked(frame: frame, pid: pid, quietUntil: now + Self.placementQuiet)
+        let windowID = tracked[window]?.windowID ?? AXWindowResolver.windowID(for: window)
+        var entry = Tracked(frame: frame, pid: pid, windowID: windowID, quietUntil: now + Self.placementQuiet)
         entry.echoes.noteWrite(frame, now: now)
         tracked[window] = entry
         eligibility[window] = nil
@@ -183,6 +201,8 @@ final class WindowStickySnapService {
         StickyLog.write(kind: "untrack", window: window, frame: entry.frame, note: reason)
         order.removeAll { $0 == window }
         eligibility[window] = nil
+        polled.removeAll { $0 == window }
+        if polled.isEmpty { stopPolling(readFinalFrame: false) }
         if session?.driver == window { session = nil }
         if let observer = observers[entry.pid] {
             _ = AXObserverRemoveNotification(observer, window, kAXWindowResizedNotification as CFString)
@@ -208,34 +228,77 @@ final class WindowStickySnapService {
 
     // MARK: - Polling while the button is down
 
-    private func startPolling() {
-        pollTimer?.invalidate()
-        pollTimer = nil
-        guard running, !tracked.isEmpty, let top = NSScreen.screens.first?.frame.maxY else { return }
-        let mouse = NSEvent.mouseLocation
-        let point = CGPoint(x: mouse.x, y: top - mouse.y)
-        // Only windows with the pointer on or near them can be the one dragged.
-        polled = order.filter { window in
-            guard let frame = tracked[window]?.frame else { return false }
-            return frame.insetBy(dx: -12, dy: -12).contains(point)
+    private func startPolling(at point: CGPoint) {
+        stopPolling(readFinalFrame: false)
+        guard running else { return }
+        // Use cached AX frames, then hit-test once for possible edge
+        // presses only. Ordinary content clicks do not query WindowServer.
+        let candidates = order.compactMap { window
+            -> (window: AXUIElement, id: CGWindowID, zone: WindowStickyEdgeSupport.ResizePressZone)? in
+            guard let entry = tracked[window], let id = entry.windowID,
+                  let zone = WindowStickyEdgeSupport.resizePressZone(at: point, of: entry.frame)
+            else { return nil }
+            return (window, id, zone)
+        }
+        guard !candidates.isEmpty else { return }
+        let receiver = WindowServerSupport.receivingWindow(at: point)
+        let inVisibleFrame = candidates.contains { $0.zone == .outside } && Self.isInVisibleFrame(point)
+        let eligible = candidates.filter {
+            $0.zone.allowsPolling(windowID: $0.id, receivingWindow: receiver, inVisibleFrame: inVisibleFrame)
+        }
+        guard !eligible.isEmpty else { return }
+        if receiver == nil {
+            // An outside press without a receiver may be on the desktop, but
+            // the candidate itself must not be hidden or on another Space.
+            let visible = Set(WindowServerSupport.onScreenWindowInfo().compactMap { window -> CGWindowID? in
+                guard (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1 > 0 else { return nil }
+                return (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value
+            })
+            polled = eligible.filter { visible.contains($0.id) }.map { $0.window }
+        } else {
+            polled = eligible.map { $0.window }
         }
         guard !polled.isEmpty else { return }
         StickyLog.write(kind: "poll-start", note: "windows=\(polled.count)")
         let timer = Timer(timeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            for window in self.polled { self.process(window, source: "poll") }
+            self?.pollOnce(leftButtonDown: NSEvent.pressedMouseButtons & 1 != 0)
         }
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
     }
 
-    private func stopPolling() {
+    private func pollOnce(leftButtonDown: Bool) {
+        switch WindowStickyPollStep.next(leftButtonDown: leftButtonDown, hasCandidates: !polled.isEmpty) {
+        case .sample:
+            for window in polled { process(window, source: "poll") }
+        case .stop(let readFinalFrame):
+            stopPolling(readFinalFrame: readFinalFrame)
+        }
+    }
+
+    private static func cgMouseLocation() -> CGPoint? {
+        guard let top = NSScreen.screens.first?.frame.maxY else { return nil }
+        let mouse = NSEvent.mouseLocation
+        return CGPoint(x: mouse.x, y: top - mouse.y)
+    }
+
+    private static func isInVisibleFrame(_ point: CGPoint) -> Bool {
+        let screens = NSScreen.screens
+        guard let top = screens.first?.frame.maxY else { return false }
+        let cocoaPoint = CGPoint(x: point.x, y: top - point.y)
+        return screens.contains { $0.visibleFrame.contains(cocoaPoint) }
+    }
+
+    private func stopPolling(readFinalFrame: Bool) {
         guard let timer = pollTimer else { return }
         timer.invalidate()
         pollTimer = nil
-        // One last read in case the final step came after the last tick.
-        for window in polled { process(window, source: "poll") }
+        let windows = polled
         polled = []
+        // One last read in case the final step came after the last tick.
+        if readFinalFrame {
+            for window in windows { process(window, source: "poll") }
+        }
         StickyLog.write(kind: "poll-stop")
     }
 
