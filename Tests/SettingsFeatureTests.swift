@@ -297,6 +297,10 @@ enum SettingsFeatureTests {
             verify(colors.normalColor, opens: monitor, commandID: "settings.monitor", shown: bars)
             verify(Strings.enUS.monitorCombineTemperatures, opens: monitor, commandID: "settings.monitor", shown: !bars)
         }
+        for separate in [false, true, false] {
+            defaults.set(separate, forKey: DefaultsKey.menuBarSeparateMetrics)
+            verify(Strings.enUS.monitorMenuBarReadingClicks, opens: monitor, commandID: "settings.monitor", shown: !separate)
+        }
 
         let monitorAlerts = FeatureSettingsDestination(.monitor, sectionAnchor: .monitorAlerts)
         let alertID = "settings.setting.monitorAlerts"

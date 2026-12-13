@@ -12,11 +12,14 @@ enum FeatureStrings {
     static func settingsCategories(_ language: AppLanguage) -> SettingsCategoryStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -32,11 +35,14 @@ enum FeatureStrings {
     static func clipboard(_ language: AppLanguage) -> ClipboardFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -52,11 +58,14 @@ enum FeatureStrings {
     static func windowLayout(_ language: AppLanguage) -> WindowLayoutFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -72,11 +81,14 @@ enum FeatureStrings {
     static func monitorAlerts(_ language: AppLanguage) -> MonitorAlertFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -92,11 +104,14 @@ enum FeatureStrings {
     static func mixer(_ language: AppLanguage) -> MixerFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -128,11 +143,16 @@ struct MixerFeatureStrings {
     let actions: String
 
     static let enUS = MixerFeatureStrings(hideInactiveApps: "Hide inactive apps", pin: "Pin to Top", unpin: "Unpin", moveUp: "Move Up", moveDown: "Move Down", pinFirst: "Pin to Front", moveLeft: "Move Left", moveRight: "Move Right", arrange: "Hold Command and drag to reorder", actions: "Actions")
+
+    static let nl = MixerFeatureStrings(hideInactiveApps: "Verberg inactieve apps", pin: "Maak bovenaan vast", unpin: "Maak los", moveUp: "Verplaats omhoog", moveDown: "Verplaats omlaag", pinFirst: "Maak vooraan vast", moveLeft: "Verplaats naar links", moveRight: "Verplaats naar rechts", arrange: "Houd Command ingedrukt en sleep om de volgorde te wijzigen", actions: "Acties")
     static let ptBR = MixerFeatureStrings(hideInactiveApps: "Ocultar apps inativos", pin: "Fixar no topo", unpin: "Desafixar", moveUp: "Mover para cima", moveDown: "Mover para baixo", pinFirst: "Fixar no início", moveLeft: "Mover para a esquerda", moveRight: "Mover para a direita", arrange: "Segure Command e arraste para reorganizar", actions: "Ações")
     static let tr = MixerFeatureStrings(hideInactiveApps: "Etkin olmayan uygulamaları gizle", pin: "En üste sabitle", unpin: "Sabitlemeyi kaldır", moveUp: "Yukarı taşı", moveDown: "Aşağı taşı", pinFirst: "Başa sabitle", moveLeft: "Sola taşı", moveRight: "Sağa taşı", arrange: "Sıralamak için Command tuşunu basılı tutup sürükleyin", actions: "Eylemler")
     static let ru = MixerFeatureStrings(hideInactiveApps: "Скрывать неактивные приложения", pin: "Закрепить сверху", unpin: "Открепить", moveUp: "Переместить вверх", moveDown: "Переместить вниз", pinFirst: "Закрепить в начале", moveLeft: "Переместить влево", moveRight: "Переместить вправо", arrange: "Удерживайте Command и перетащите для изменения порядка", actions: "Действия")
     static let es = MixerFeatureStrings(hideInactiveApps: "Ocultar apps inactivas", pin: "Fijar arriba", unpin: "Desfijar", moveUp: "Mover hacia arriba", moveDown: "Mover hacia abajo", pinFirst: "Fijar al principio", moveLeft: "Mover a la izquierda", moveRight: "Mover a la derecha", arrange: "Mantén pulsado Command y arrastra para reordenar", actions: "Acciones")
+    static let ca = MixerFeatureStrings(hideInactiveApps: "Oculta les apps inactives", pin: "Fixa a dalt", unpin: "Deixa de fixar", moveUp: "Mou cap amunt", moveDown: "Mou cap avall", pinFirst: "Fixa al principi", moveLeft: "Mou a l’esquerra", moveRight: "Mou a la dreta", arrange: "Mantén premuda la tecla Ordre i arrossega per reordenar", actions: "Accions")
     static let sk = MixerFeatureStrings(hideInactiveApps: "Skryť neaktívne aplikácie", pin: "Pripnúť navrch", unpin: "Odopnúť", moveUp: "Presunúť nahor", moveDown: "Presunúť nadol", pinFirst: "Pripnúť dopredu", moveLeft: "Presunúť doľava", moveRight: "Presunúť doprava", arrange: "Podržte Command a presuňte myšou pre zmenu poradia", actions: "Akcie")
+
+    static let cs = MixerFeatureStrings(hideInactiveApps: "Skrýt neaktivní aplikace", pin: "Připnout nahoru", unpin: "Odepnout", moveUp: "Přesunout nahoru", moveDown: "Přesunout dolů", pinFirst: "Připnout dopředu", moveLeft: "Přesunout doleva", moveRight: "Přesunout doprava", arrange: "Podržte Command a přetáhněte myší pro změnu pořadí", actions: "Akce")
     static let de = MixerFeatureStrings(hideInactiveApps: "Inaktive Apps ausblenden", pin: "Oben anheften", unpin: "Loslösen", moveUp: "Nach oben bewegen", moveDown: "Nach unten bewegen", pinFirst: "Vorne anheften", moveLeft: "Nach links bewegen", moveRight: "Nach rechts bewegen", arrange: "Zum Anordnen Command gedrückt halten und ziehen", actions: "Aktionen")
     static let fr = MixerFeatureStrings(hideInactiveApps: "Masquer les apps inactives", pin: "Épingler en haut", unpin: "Désépingler", moveUp: "Déplacer vers le haut", moveDown: "Déplacer vers le bas", pinFirst: "Épingler au début", moveLeft: "Déplacer vers la gauche", moveRight: "Déplacer vers la droite", arrange: "Maintenez Command et faites glisser pour réorganiser", actions: "Actions")
     static let it = MixerFeatureStrings(hideInactiveApps: "Nascondi le app inattive", pin: "Fissa in alto", unpin: "Rimuovi fissaggio", moveUp: "Sposta su", moveDown: "Sposta giù", pinFirst: "Fissa all’inizio", moveLeft: "Sposta a sinistra", moveRight: "Sposta a destra", arrange: "Tieni premuto Command e trascina per riordinare", actions: "Azioni")
@@ -379,6 +399,15 @@ struct SettingsCategoryStrings {
         appManagement: "App management"
     )
 
+    static let nl = SettingsCategoryStrings(
+        essentials: "Basisfuncties",
+        windowsControls: "Vensterbediening",
+        files: "Bestanden",
+        utilities: "Hulpprogramma’s",
+        app: "App",
+        appManagement: "Appbeheer"
+    )
+
     static let ptBR = SettingsCategoryStrings(
         essentials: "Essenciais",
         windowsControls: "Janelas e controles",
@@ -415,6 +444,15 @@ struct SettingsCategoryStrings {
         appManagement: "Gestión de apps"
     )
 
+    static let ca = SettingsCategoryStrings(
+        essentials: "Essencials",
+        windowsControls: "Controls de finestres",
+        files: "Arxius",
+        utilities: "Utilitats",
+        app: "App",
+        appManagement: "Gestió d’apps"
+    )
+
     static let sk = SettingsCategoryStrings(
         essentials: "Základné",
         windowsControls: "Okná a ovládanie",
@@ -422,6 +460,15 @@ struct SettingsCategoryStrings {
         utilities: "Pomôcky",
         app: "Apka",
         appManagement: "Správa aplikácií"
+    )
+
+    static let cs = SettingsCategoryStrings(
+        essentials: "Základní",
+        windowsControls: "Okna a ovládání",
+        files: "Soubory",
+        utilities: "Pomůcky",
+        app: "Aplikace",
+        appManagement: "Správa aplikací"
     )
 
     static let de = SettingsCategoryStrings(
@@ -633,6 +680,80 @@ struct ClipboardFeatureStrings {
         addNote: "Add Description…",
         editNote: "Edit Description…",
         noteTitle: "Description"
+    )
+
+    static let nl = ClipboardFeatureStrings(
+        title: "Klembord",
+        enable: "Bewaar klembordgeschiedenis",
+        caption: "Bewaart gekopieerde tekst voor later gebruik. Alles blijft lokaal en kan op elk moment worden gewist.",
+        localNote: "Alles blijft op deze Mac. Zeer grote onderdelen worden genegeerd.",
+        skipSensitive: "Sla mogelijk gevoelige tekst over",
+        skipSensitiveCaption: "Kan gewone tekst overslaan die op wachtwoorden of tokens lijkt. Inhoud die door de bronapp als vertrouwelijk is gemarkeerd, wordt altijd uitgesloten.",
+        limit: "Limiet",
+        limitUnlimited: "Onbeperkt",
+        showInPanel: "Toon in paneel",
+        shortcut: "Sneltoets voor geschiedenis",
+        shortcutCaption: "Opent een klein venster met zoeken, vastgemaakte onderdelen en sneltoetsen ⌘1 tot en met ⌘9 om in de vorige app te plakken.",
+        shortcutHint: "Klik op een rij om deze in de vorige app te plakken. Klik met ⌘ om meerdere te selecteren; ⌘C kopieert zonder te plakken.",
+        clickRowShortcut: "Klik op rij",
+        commandClickShortcut: "⌘-klik",
+        pinned: "Vastgemaakt",
+        recent: "Recent",
+        pin: "Maak vast",
+        unpin: "Maak los",
+        clearRecent: "Wis niet-vastgemaakte onderdelen",
+        clearRecentKeywords: "Wis recente onderdelen",
+        empty: "Geen bewaarde tekst",
+        disabled: "Schakel de geschiedenis in om gekopieerde tekst te bewaren.",
+        search: "Zoek in gekopieerde tekst",
+        copy: "Kopieer",
+        copied: "Gekopieerd",
+        delete: "Verwijder onderdeel",
+        selectMultiple: "Voeg toe aan stapel",
+        unselectMultiple: "Verwijder uit stapel",
+        selectShortcutAction: "Selecteer",
+        pasteSelectedFormat: "Plak %d",
+        copySelectedFormat: "Kopieer %d",
+        clearSelection: "Wis selectie",
+        moveUp: "Verplaats omhoog",
+        moveDown: "Verplaats omlaag",
+        noResults: "Geen resultaten",
+        active: "Nieuwe tekst bewaren",
+        includeImagesFiles: "Bewaar ook gekopieerde afbeeldingen en bestanden",
+        includeImagesFilesCaption: "Afbeeldingen worden aan de geschiedenis toegevoegd en bestanden worden als verwijzing naar hun locatie bewaard. Maak ze vast en plak ze zoals tekst.",
+        imageEntryLabel: "Afbeelding",
+        cardKindText: "Tekst",
+        cardKindLink: "Link",
+        cardKindColor: "Kleur",
+        cardKindFile: "Bestand",
+        cardCharacterCountFormat: "Tekens: %d",
+        fileCountFormat: "%d bestanden",
+        pasteImageAsFile: "Plak gekopieerde afbeeldingen als bestanden",
+        pasteImageAsFileCaption: "Als Finder actief is, bewaart ⌘V een gekopieerde afbeelding als PNG in de huidige map.",
+        previewLabel: "Voorvertoning",
+        edit: "Wijzig",
+        cancel: "Annuleer",
+        save: "Bewaar",
+        autoClearEnable: "Wis klembord automatisch na",
+        autoClearSecondsSuffix: "seconden",
+        autoClearOnSleep: "Wis klembord wanneer de computer sluimert",
+        autoClearOnDisplaySleep: "Wis klembord wanneer het beeldscherm sluimert",
+        autoClearOnScreenLock: "Wis klembord bij schermvergrendeling",
+        autoClearCaption: "Wist alleen het systeemklembord. Al bewaarde onderdelen blijven in de geschiedenis.",
+        deleteSelectedFormat: "Verwijder %d",
+        menuBarPreview: "Toon laatste kopie in de menubalk",
+        menuBarPreviewCaption: "Toont een verkorte voorvertoning van je laatste kopie naast het symbool. Klik erop om de geschiedenis te openen.",
+        menuBarPreviewLength: "Lengte voorvertoning",
+        menuBarPreviewLengthSuffix: "tekens",
+        clearRecentConfirmFormat: "Niet-vastgemaakte onderdelen wissen (%d)?",
+        clearRecentConfirmMessage: "Vastgemaakte onderdelen en alles wat je hierna kopieert, blijven behouden. Dit kan niet ongedaan worden gemaakt.",
+        historyLayout: "Indeling geschiedenis",
+        historyLayoutCards: "Kaarten",
+        historyLayoutList: "Lijst",
+        showSourceAppIconsInList: "Toon symbolen van bronapps in lijstweergave",
+        addNote: "Voeg beschrijving toe…",
+        editNote: "Wijzig beschrijving…",
+        noteTitle: "Beschrijving"
     )
 
     static let ptBR = ClipboardFeatureStrings(
@@ -931,6 +1052,80 @@ struct ClipboardFeatureStrings {
         noteTitle: "Descripción"
     )
 
+    static let ca = ClipboardFeatureStrings(
+        title: "Porta-retalls",
+        enable: "Desa l’historial del porta-retalls",
+        caption: "Desa el text copiat perquè el puguis reutilitzar més tard. Tot queda en local i ho pots esborrar quan vulguis.",
+        localNote: "Tot queda en aquest Mac. Els ítems molt grans s’ignoren.",
+        skipSensitive: "Omet el text que sembli sensible",
+        skipSensitiveCaption: "Pot ometre text normal que sembli una contrasenya o un testimoni. El contingut que l’app d’origen marca com a confidencial sempre s’exclou.",
+        limit: "Límit",
+        limitUnlimited: "Il·limitat",
+        showInPanel: "Mostra al tauler",
+        shortcut: "Drecera de l’historial",
+        shortcutCaption: "Obre una finestra ràpida amb cerca, ítems fixats i dreceres de ⌘1 a ⌘9 per enganxar a l’app anterior.",
+        shortcutHint: "Fes clic a una fila per enganxar-la a l’app anterior. ⌘-clic en selecciona diverses; ⌘C copia sense enganxar.",
+        clickRowShortcut: "Fes clic a la fila",
+        commandClickShortcut: "⌘ Clic",
+        pinned: "Fixats",
+        recent: "Recents",
+        pin: "Fixa",
+        unpin: "Deixa de fixar",
+        clearRecent: "Esborra els no fixats",
+        clearRecentKeywords: "Esborra els recents",
+        empty: "No hi ha cap text desat",
+        disabled: "Activa l’historial per començar a desar el text copiat.",
+        search: "Cerca text copiat",
+        copy: "Copia",
+        copied: "Copiat",
+        delete: "Elimina l’ítem",
+        selectMultiple: "Afegeix a la pila",
+        unselectMultiple: "Treu de la pila",
+        selectShortcutAction: "Selecciona",
+        pasteSelectedFormat: "Enganxa %d",
+        copySelectedFormat: "Copia %d",
+        clearSelection: "Desselecciona",
+        moveUp: "Mou cap amunt",
+        moveDown: "Mou cap avall",
+        noResults: "Cap resultat",
+        active: "S’està desant el text nou",
+        includeImagesFiles: "Desa també les imatges i els arxius copiats",
+        includeImagesFilesCaption: "Les imatges s’afegeixen a l’historial i els arxius es recorden com a enllaços a la ubicació on són. Fixa’ls i enganxa’ls com qualsevol ítem de text.",
+        imageEntryLabel: "Imatge",
+        cardKindText: "Text",
+        cardKindLink: "Enllaç",
+        cardKindColor: "Color",
+        cardKindFile: "Arxiu",
+        cardCharacterCountFormat: "Caràcters: %d",
+        fileCountFormat: "%d arxius",
+        pasteImageAsFile: "Enganxa les imatges copiades com a arxius",
+        pasteImageAsFileCaption: "Quan el Finder està actiu, ⌘V desa la imatge copiada com a PNG a la carpeta actual.",
+        previewLabel: "Previsualització",
+        edit: "Edita",
+        cancel: "Cancel·la",
+        save: "Desa",
+        autoClearEnable: "Esborra el porta-retalls automàticament al cap de",
+        autoClearSecondsSuffix: "segons",
+        autoClearOnSleep: "Esborra el porta-retalls quan l’ordinador entri en repòs",
+        autoClearOnDisplaySleep: "Esborra el porta-retalls quan la pantalla entri en repòs",
+        autoClearOnScreenLock: "Esborra el porta-retalls quan es bloquegi la pantalla",
+        autoClearCaption: "Només esborra el porta-retalls del sistema. Els ítems ja desats es queden a l’historial.",
+        deleteSelectedFormat: "Elimina %d",
+        menuBarPreview: "Mostra l’última còpia a la barra de menús",
+        menuBarPreviewCaption: "Mostra una previsualització abreujada de l’última còpia al costat de la icona. Fes-hi clic per obrir l’historial.",
+        menuBarPreviewLength: "Longitud de la previsualització",
+        menuBarPreviewLengthSuffix: "caràcters",
+        clearRecentConfirmFormat: "Vols esborrar els no fixats (%d)?",
+        clearRecentConfirmMessage: "Els ítems fixats es conserven, i també tot el que copiïs després d’això. Aquesta acció no es pot desfer.",
+        historyLayout: "Disposició de l’historial",
+        historyLayoutCards: "Targetes",
+        historyLayoutList: "Llista",
+        showSourceAppIconsInList: "Mostra les icones de les apps d’origen a la vista de llista",
+        addNote: "Afegeix una descripció…",
+        editNote: "Edita la descripció…",
+        noteTitle: "Descripció"
+    )
+
     static let sk = ClipboardFeatureStrings(
         title: "Schránka",
         enable: "Ukladať históriu schránky",
@@ -1002,6 +1197,80 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Zobraziť ikony zdrojových aplikácií v zozname",
         addNote: "Pridať popis…",
         editNote: "Upraviť popis…",
+        noteTitle: "Popis"
+    )
+
+    static let cs = ClipboardFeatureStrings(
+        title: "Schránka",
+        enable: "Ukládat historii schránky",
+        caption: "Ukládá zkopírovaný text, abyste ho mohli později znovu použít. Vše zůstává na tomto Macu a historii můžete kdykoli vymazat.",
+        localNote: "Vše zůstává jen na tomto Macu. Příliš velké položky se ignorují.",
+        skipSensitive: "Přeskočit text, který vypadá citlivě",
+        skipSensitiveCaption: "Může přeskočit i běžný text, který připomíná hesla nebo tokeny. Obsah označený zdrojovou aplikací jako důvěrný se vždy vyloučí.",
+        limit: "Limit",
+        limitUnlimited: "Bez omezení",
+        showInPanel: "Zobrazit v panelu",
+        shortcut: "Zkratka historie",
+        shortcutCaption: "Otevře rychlé okno s vyhledáváním, připnutými položkami a zkratkami ⌘1 až ⌘9 pro vložení do předchozí aplikace.",
+        shortcutHint: "Kliknutím na řádek ho vložíte do předchozí aplikace. ⌘-klik vybere více položek, ⌘C zkopíruje bez vložení.",
+        clickRowShortcut: "Kliknutí na řádek",
+        commandClickShortcut: "⌘ klik",
+        pinned: "Připnuté",
+        recent: "Nedávné",
+        pin: "Připnout",
+        unpin: "Odepnout",
+        clearRecent: "Smazat nepřipnuté",
+        clearRecentKeywords: "Smazat nedávné",
+        empty: "Žádný uložený text",
+        disabled: "Zapněte historii, aby se začal ukládat zkopírovaný text.",
+        search: "Hledat ve zkopírovaném textu",
+        copy: "Kopírovat",
+        copied: "Zkopírováno",
+        delete: "Smazat položku",
+        selectMultiple: "Přidat na hromádku",
+        unselectMultiple: "Odebrat z hromádky",
+        selectShortcutAction: "Vybrat",
+        pasteSelectedFormat: "Vložit %d",
+        copySelectedFormat: "Kopírovat %d",
+        clearSelection: "Zrušit výběr",
+        moveUp: "Přesunout nahoru",
+        moveDown: "Přesunout dolů",
+        noResults: "Žádné výsledky",
+        active: "Ukládá se nový text",
+        includeImagesFiles: "Ukládat i zkopírované obrázky a soubory",
+        includeImagesFilesCaption: "Obrázky se přidají do historie a soubory se zapamatují jako odkazy na jejich umístění. Připínejte a vkládejte je jako jakýkoli text.",
+        imageEntryLabel: "Obrázek",
+        cardKindText: "Text",
+        cardKindLink: "Odkaz",
+        cardKindColor: "Barva",
+        cardKindFile: "Soubor",
+        cardCharacterCountFormat: "Znaky: %d",
+        fileCountFormat: "Soubory: %d",
+        pasteImageAsFile: "Vkládat zkopírované obrázky jako soubory",
+        pasteImageAsFileCaption: "Když je aktivní Finder, ⌘V uloží zkopírovaný obrázek jako PNG do aktuální složky.",
+        previewLabel: "Náhled",
+        edit: "Upravit",
+        cancel: "Zrušit",
+        save: "Uložit",
+        autoClearEnable: "Automaticky vymazat schránku se zpožděním",
+        autoClearSecondsSuffix: "sekund",
+        autoClearOnSleep: "Vymazat schránku při uspání Macu",
+        autoClearOnDisplaySleep: "Vymazat schránku při vypnutí displeje",
+        autoClearOnScreenLock: "Vymazat schránku při zamknutí obrazovky",
+        autoClearCaption: "Vymaže pouze systémovou schránku. Již uložené položky zůstanou v historii.",
+        deleteSelectedFormat: "Smazat %d",
+        menuBarPreview: "Zobrazit poslední kopii na liště",
+        menuBarPreviewCaption: "Zobrazí zkrácený náhled poslední kopie vedle ikony. Kliknutím na něj otevřete historii.",
+        menuBarPreviewLength: "Délka náhledu",
+        menuBarPreviewLengthSuffix: "znaků",
+        clearRecentConfirmFormat: "Smazat nepřipnuté (%d)?",
+        clearRecentConfirmMessage: "Připnuté položky zůstanou, stejně jako vše, co zkopírujete potom. Nelze to vrátit zpět.",
+        historyLayout: "Rozložení historie",
+        historyLayoutCards: "Karty",
+        historyLayoutList: "Seznam",
+        showSourceAppIconsInList: "Zobrazit ikony zdrojových aplikací v seznamu",
+        addNote: "Přidat popis…",
+        editNote: "Upravit popis…",
         noteTitle: "Popis"
     )
 
@@ -1709,6 +1978,99 @@ struct WindowLayoutFeatureStrings {
         gapExtraLarge: "Extra large"
     )
 
+    static let nl = WindowLayoutFeatureStrings(
+        title: "Vensterindeling",
+        caption: "Verdeel vensters over schermgedeelten of verplaats en vergroot of verklein ze met een trackpad of muis.",
+        showInPanel: "Toon in paneel",
+        gestureSection: "Vensters slepen",
+        gestureEnable: "Verplaats en pas grootte aan door te slepen",
+        gestureCaption: "Houd de getoonde speciale toetsen ingedrukt en sleep met een trackpad of muis ergens in een venster.",
+        gestureModifiers: "Toetsen om te verplaatsen",
+        gestureMove: "Sleep om te verplaatsen",
+        gestureResize: "Houd ook Shift ingedrukt en sleep om de grootte aan te passen",
+        gestureResizeHint: "Het beginpunt bepaalt de dichtstbijzijnde rand of hoek. Met een muis kun je ook met de rechtermuisknop slepen om de grootte aan te passen.",
+        gestureRaiseWindow: "Breng het gesleepte venster naar voren",
+        shortcuts: "Sneltoetsen",
+        shortcutsCaption: "Gebruik algemene sneltoetsen om het actieve venster te ordenen zonder het paneel te openen.",
+        permissionCaption: "Gebruikt Toegankelijkheid alleen om vensters te verplaatsen en de grootte aan te passen.",
+        noWindow: "Geen actief venster gevonden.",
+        missingPermission: "Verleen toegang tot Toegankelijkheid om vensters te verplaatsen.",
+        failed: "Dit venster kon niet worden verplaatst.",
+        done: "Venster geordend.",
+        restored: "Venster hersteld.",
+        noRestore: "Geen vorige indeling om te herstellen.",
+        target: "Actief venster",
+        halves: "Helften",
+        thirds: "Derden",
+        quarterRows: "Kwartrijen",
+        quarterColumns: "Kwartkolommen",
+        sixths: "Zesden",
+        corners: "Hoeken",
+        other: "Acties",
+        leftHalf: "Links",
+        rightHalf: "Rechts",
+        topHalf: "Boven",
+        bottomHalf: "Onder",
+        centerHalf: "Middelste helft",
+        leftThird: "Linker 1/3",
+        centerThird: "Middelste 1/3",
+        rightThird: "Rechter 1/3",
+        leftTwoThirds: "Linker 2/3",
+        rightTwoThirds: "Rechter 2/3",
+        centerTwoThirds: "Middelste 2/3",
+        topThird: "Bovenste 1/3",
+        middleThird: "Middelste 1/3",
+        bottomThird: "Onderste 1/3",
+        topTwoThirds: "Bovenste 2/3",
+        bottomTwoThirds: "Onderste 2/3",
+        topQuarter: "Bovenste 1/4",
+        upperMiddleQuarter: "Bovenste middelste 1/4",
+        lowerMiddleQuarter: "Onderste middelste 1/4",
+        bottomQuarter: "Onderste 1/4",
+        leftQuarter: "Linker 1/4",
+        leftMiddleQuarter: "Linker middelste 1/4",
+        rightMiddleQuarter: "Rechter middelste 1/4",
+        rightQuarter: "Rechter 1/4",
+        topLeftSixth: "Linksboven 1/6",
+        topCenterSixth: "Middenboven 1/6",
+        topRightSixth: "Rechtsboven 1/6",
+        bottomLeftSixth: "Linksonder 1/6",
+        bottomCenterSixth: "Middenonder 1/6",
+        bottomRightSixth: "Rechtsonder 1/6",
+        topLeft: "Linksboven",
+        topRight: "Rechtsboven",
+        bottomLeft: "Linksonder",
+        bottomRight: "Rechtsonder",
+        maximize: "Maximaliseer",
+        center: "Centreer",
+        nextDisplay: "Volgend beeldscherm",
+        restore: "Herstel",
+        fullScreen: "Schermvullend",
+        previousDisplay: "Vorig beeldscherm",
+        edgeSnapEnable: "Lijn vensters uit langs schermranden",
+        edgeSnapCaption: "Schakel dit in en sleep een venstertitelbalk naar een gemarkeerd gebied hieronder. Een venster dat je met speciale toetsen verplaatst, wordt ook uitgelijnd. Klik op een gebied om de vensterpositie te kiezen.",
+        edgeSnapSystemConflict: "macOS gebruikt dezelfde schermranden. Schakel in ‘Bureaublad en Dock’ bij ‘Vensters’ de opties voor het plaatsen van vensters door slepen uit, zodat Vorssaint dit kan overnemen.",
+        edgeSnapOpenSystemSettings: "Open ‘Bureaublad en Dock’",
+        edgeSnapWaitingForSystem: "Ingeschakeld in Vorssaint. Werkt zodra het plaatsen van vensters door slepen in macOS is uitgeschakeld.",
+        edgeSnapUseCorner: "Gebruik deze hoek",
+        edgeSnapUseEdge: "Gebruik deze rand",
+        edgeSnapAreasOnEdge: "Gebieden op deze rand",
+        marginMaximize: "Maximaliseer met marge",
+        marginPerEdge: "Marge per rand",
+        gapsSection: "Tussenruimte",
+        gapsCaption: "Ruimte tussen uitgelijnde vensters en tussen vensters en de schermrand.",
+        windowGap: "Venstertussenruimte",
+        screenGap: "Schermtussenruimte",
+        sideRepeatCycle: "Herhaal links of rechts om formaten te doorlopen",
+        sideRepeatCycleCaption: "Eerst de helft, dan twee derde en dan een derde op hetzelfde beeldscherm. Als dit uitstaat en er meerdere beeldschermen zijn, verplaatst herhalen het venster naar het volgende beeldscherm aan die kant.",
+        gapNone: "Geen",
+        gapTiny: "Zeer klein",
+        gapSmall: "Klein",
+        gapMedium: "Normaal",
+        gapLarge: "Groot",
+        gapExtraLarge: "Extra groot"
+    )
+
     static let ptBR = WindowLayoutFeatureStrings(
         title: "Layout de janelas",
         caption: "Organize janelas em áreas da tela ou mova e redimensione com o trackpad ou mouse.",
@@ -2081,6 +2443,100 @@ struct WindowLayoutFeatureStrings {
         gapExtraLarge: "Extragrande"
     )
 
+    static let ca = WindowLayoutFeatureStrings(
+        // “Disposició de finestres” is cut off in the sidebar.
+        title: "Organitza finestres",
+        caption: "Organitza les finestres en zones de la pantalla o mou-les i canvia’n la mida amb un trackpad o un ratolí.",
+        showInPanel: "Mostra al tauler",
+        gestureSection: "Arrossegament de finestres",
+        gestureEnable: "Mou i canvia la mida en arrossegar",
+        gestureCaption: "Al trackpad o al ratolí, mantén premudes les tecles de modificació indicades i arrossega des de qualsevol punt d’una finestra.",
+        gestureModifiers: "Tecles per moure",
+        gestureMove: "Arrossega per moure",
+        gestureResize: "Prem també Majúscules i arrossega per canviar la mida",
+        gestureResizeHint: "El punt d’inici determina la vora o l’angle més proper. Amb un ratolí, arrossegar amb el botó dret també canvia la mida.",
+        gestureRaiseWindow: "Porta la finestra arrossegada al primer pla",
+        shortcuts: "Dreceres",
+        shortcutsCaption: "Fes servir dreceres globals per organitzar la finestra activa sense obrir el tauler.",
+        permissionCaption: "Fa servir el permís d’Accessibilitat només per moure les finestres i canviar-ne la mida.",
+        noWindow: "No s’ha trobat cap finestra activa.",
+        missingPermission: "Concedeix el permís d’Accessibilitat per moure les finestres.",
+        failed: "No s’ha pogut moure aquesta finestra.",
+        done: "Finestra organitzada.",
+        restored: "Finestra restaurada.",
+        noRestore: "No hi ha cap disposició anterior que es pugui restaurar.",
+        target: "Finestra activa",
+        halves: "Meitats",
+        thirds: "Terços",
+        quarterRows: "Files d’1/4",
+        quarterColumns: "Columnes d’1/4",
+        sixths: "Sisens",
+        corners: "Angles",
+        other: "Accions",
+        leftHalf: "A l’esquerra",
+        rightHalf: "A la dreta",
+        topHalf: "A dalt",
+        bottomHalf: "A baix",
+        centerHalf: "Meitat central",
+        leftThird: "1/3 a l’esquerra",
+        centerThird: "1/3 al centre",
+        rightThird: "1/3 a la dreta",
+        leftTwoThirds: "2/3 a l’esquerra",
+        rightTwoThirds: "2/3 a la dreta",
+        centerTwoThirds: "2/3 al centre",
+        topThird: "1/3 a dalt",
+        middleThird: "1/3 al mig",
+        bottomThird: "1/3 a baix",
+        topTwoThirds: "2/3 a dalt",
+        bottomTwoThirds: "2/3 a baix",
+        topQuarter: "1/4 a dalt",
+        upperMiddleQuarter: "1/4 central superior",
+        lowerMiddleQuarter: "1/4 central inferior",
+        bottomQuarter: "1/4 a baix",
+        leftQuarter: "1/4 a l’esquerra",
+        leftMiddleQuarter: "1/4 central esquerre",
+        rightMiddleQuarter: "1/4 central dret",
+        rightQuarter: "1/4 a la dreta",
+        topLeftSixth: "1/6 a dalt a l’esquerra",
+        topCenterSixth: "1/6 a dalt al centre",
+        topRightSixth: "1/6 a dalt a la dreta",
+        bottomLeftSixth: "1/6 a baix a l’esquerra",
+        bottomCenterSixth: "1/6 a baix al centre",
+        bottomRightSixth: "1/6 a baix a la dreta",
+        topLeft: "A dalt a l’esquerra",
+        topRight: "A dalt a la dreta",
+        bottomLeft: "A baix a l’esquerra",
+        bottomRight: "A baix a la dreta",
+        maximize: "Maximitza",
+        center: "Centra",
+        nextDisplay: "Pantalla següent",
+        restore: "Restaura",
+        fullScreen: "Pantalla completa",
+        previousDisplay: "Pantalla anterior",
+        edgeSnapEnable: "Ancora les finestres a les vores de la pantalla",
+        edgeSnapCaption: "Activa-ho i arrossega la barra de títol d’una finestra fins a una de les àrees ressaltades de sota. Una finestra que moguis amb les tecles de modificació premudes també s’ancora. Fes clic a una àrea per triar on va la finestra.",
+        edgeSnapSystemConflict: "El macOS fa servir les mateixes vores. Desactiva l’ancoratge de finestres a Escriptori i Dock perquè el Vorssaint se n’encarregui.",
+        edgeSnapOpenSystemSettings: "Obre Escriptori i Dock",
+        edgeSnapWaitingForSystem: "Activat al Vorssaint. Començarà a funcionar tan bon punt es desactivi l’ancoratge del macOS.",
+        edgeSnapUseCorner: "Utilitza aquest angle",
+        edgeSnapUseEdge: "Utilitza aquesta vora",
+        edgeSnapAreasOnEdge: "Àrees d’aquesta vora",
+        marginMaximize: "Maximitza amb marge",
+        marginPerEdge: "Marge per vora",
+        gapsSection: "Separacions",
+        gapsCaption: "Espai entre les finestres ancorades i entre les finestres i la vora de la pantalla.",
+        windowGap: "Separació entre finestres",
+        screenGap: "Separació amb la vora de la pantalla",
+        sideRepeatCycle: "Alterna les mides en repetir “A l’esquerra” o “A la dreta”",
+        sideRepeatCycleCaption: "Meitat, després dos terços i després un terç a la mateixa pantalla. Si està desactivat i hi ha més d’una pantalla, en repetir es mou la finestra a la pantalla següent d’aquest costat.",
+        gapNone: "Cap",
+        gapTiny: "Molt petita",
+        gapSmall: "Petita",
+        gapMedium: "Mitjana",
+        gapLarge: "Gran",
+        gapExtraLarge: "Molt gran"
+    )
+
     static let sk = WindowLayoutFeatureStrings(
         title: "Rozloženie okien",
         caption: "Usporiadajte okná do oblastí obrazovky alebo ich presúvajte a meňte im veľkosť trackpadom či myšou.",
@@ -2172,6 +2628,99 @@ struct WindowLayoutFeatureStrings {
         gapMedium: "Stredná",
         gapLarge: "Veľká",
         gapExtraLarge: "Extra veľká"
+    )
+
+    static let cs = WindowLayoutFeatureStrings(
+        title: "Rozložení oken",
+        caption: "Uspořádejte okna do oblastí obrazovky nebo je přesouvejte a měňte jim velikost trackpadem či myší.",
+        showInPanel: "Zobrazit v panelu",
+        gestureSection: "Tažení oken",
+        gestureEnable: "Přesouvat a měnit velikost tažením",
+        gestureCaption: "Na trackpadu nebo myši podržte zobrazené klávesy a táhněte kdekoli uvnitř okna.",
+        gestureModifiers: "Klávesy pro přesun",
+        gestureMove: "Tažením přesunete",
+        gestureResize: "Přidejte Shift a tažením změníte velikost",
+        gestureResizeHint: "Počáteční bod určí nejbližší okraj nebo roh. Na myši změní velikost i tažení pravým tlačítkem.",
+        gestureRaiseWindow: "Přesunout tažené okno dopředu",
+        shortcuts: "Zkratky",
+        shortcutsCaption: "Pomocí globálních zkratek uspořádejte aktivní okno bez otevření panelu.",
+        permissionCaption: "Zpřístupnění se používá pouze k přesouvání a změně velikosti oken.",
+        noWindow: "Nebylo nalezeno žádné aktivní okno.",
+        missingPermission: "K přesouvání oken povolte Zpřístupnění.",
+        failed: "Toto okno se nepodařilo přesunout.",
+        done: "Okno uspořádáno.",
+        restored: "Okno obnoveno.",
+        noRestore: "Žádné předchozí rozložení k obnovení.",
+        target: "Aktivní okno",
+        halves: "Poloviny",
+        thirds: "Třetiny",
+        quarterRows: "Čtvrtinové řádky",
+        quarterColumns: "Čtvrtinové sloupce",
+        sixths: "Šestiny",
+        corners: "Rohy",
+        other: "Akce",
+        leftHalf: "Vlevo",
+        rightHalf: "Vpravo",
+        topHalf: "Nahoře",
+        bottomHalf: "Dole",
+        centerHalf: "Prostřední polovina",
+        leftThird: "Levá 1/3",
+        centerThird: "Prostřední 1/3",
+        rightThird: "Pravá 1/3",
+        leftTwoThirds: "Levé 2/3",
+        rightTwoThirds: "Pravé 2/3",
+        centerTwoThirds: "Prostřední 2/3",
+        topThird: "Horní 1/3",
+        middleThird: "Prostřední 1/3",
+        bottomThird: "Dolní 1/3",
+        topTwoThirds: "Horní 2/3",
+        bottomTwoThirds: "Dolní 2/3",
+        topQuarter: "Horní 1/4",
+        upperMiddleQuarter: "Horní prostřední 1/4",
+        lowerMiddleQuarter: "Dolní prostřední 1/4",
+        bottomQuarter: "Dolní 1/4",
+        leftQuarter: "Levá 1/4",
+        leftMiddleQuarter: "Levá prostřední 1/4",
+        rightMiddleQuarter: "Pravá prostřední 1/4",
+        rightQuarter: "Pravá 1/4",
+        topLeftSixth: "Horní levá 1/6",
+        topCenterSixth: "Horní prostřední 1/6",
+        topRightSixth: "Horní pravá 1/6",
+        bottomLeftSixth: "Dolní levá 1/6",
+        bottomCenterSixth: "Dolní prostřední 1/6",
+        bottomRightSixth: "Dolní pravá 1/6",
+        topLeft: "Vlevo nahoře",
+        topRight: "Vpravo nahoře",
+        bottomLeft: "Vlevo dole",
+        bottomRight: "Vpravo dole",
+        maximize: "Maximalizovat",
+        center: "Vycentrovat",
+        nextDisplay: "Další displej",
+        restore: "Obnovit",
+        fullScreen: "Celá obrazovka",
+        previousDisplay: "Předchozí displej",
+        edgeSnapEnable: "Přichytávat okna k okrajům obrazovky",
+        edgeSnapCaption: "Zapněte to a přetáhněte záhlaví okna na jednu ze zvýrazněných oblastí níže. Okno přesouvané s podrženými modifikačními klávesami se také přichytí. Kliknutím na oblast vyberete, kam se okno umístí.",
+        edgeSnapSystemConflict: "macOS používá stejné okraje. V nastavení Plocha a Dock vypněte dlaždicování oken, aby to mohl převzít Vorssaint.",
+        edgeSnapOpenSystemSettings: "Otevřít Plochu a Dock",
+        edgeSnapWaitingForSystem: "Zapnuto ve Vorssaint. Začne fungovat hned po vypnutí dlaždicování v macOS.",
+        edgeSnapUseCorner: "Používat tento roh",
+        edgeSnapUseEdge: "Používat tento okraj",
+        edgeSnapAreasOnEdge: "Oblasti na tomto okraji",
+        marginMaximize: "Maximalizovat s okrajem",
+        marginPerEdge: "Okraj na každé straně",
+        gapsSection: "Mezery",
+        gapsCaption: "Prostor mezi přichycenými okny a mezi okny a okrajem obrazovky.",
+        windowGap: "Mezera mezi okny",
+        screenGap: "Mezera od okraje obrazovky",
+        sideRepeatCycle: "Opakováním „Vlevo“ nebo „Vpravo“ střídat velikosti",
+        sideRepeatCycleCaption: "Polovina, potom dvě třetiny, potom jedna třetina na stejném displeji. Když je to vypnuté a máte více než jeden displej, opakování přesune okno na další displej na té straně.",
+        gapNone: "Žádná",
+        gapTiny: "Drobná",
+        gapSmall: "Malá",
+        gapMedium: "Střední",
+        gapLarge: "Velká",
+        gapExtraLarge: "Extra velká"
     )
 
     static let de = WindowLayoutFeatureStrings(
@@ -2895,6 +3444,41 @@ struct MonitorAlertFeatureStrings {
         batteryTemperatureBodyFormat: "Battery reached %@."
     )
 
+    static let nl = MonitorAlertFeatureStrings(
+        section: "Waarschuwingen",
+        caption: "Waarschuwingen verschijnen zodra de gekozen limieten worden bereikt. Waarschuwingen voor CPU-gebruik en -temperatuur negeren pieken korter dan ongeveer 12 seconden. Waarschuwingen voor hetzelfde schijfvolume worden na 6 uur herhaald, met één eerdere waarschuwing als de vrije ruimte onder de helft van de gekozen limiet komt. Voor elke andere waarschuwing geldt de herhaalinstelling afzonderlijk.",
+        notificationsDenied: "Meldingen voor Vorssaint zijn uitgeschakeld in Systeeminstellingen. Waarschuwingen kunnen daarom niet verschijnen.",
+        cpu: "Hoog CPU-gebruik",
+        cpuTemperature: "Hoge CPU-temperatuur",
+        memory: "Kritieke geheugendruk",
+        disk: "Weinig schijfruimte",
+        battery: "Batterij bijna leeg",
+        cpuThreshold: "CPU boven",
+        cpuTemperatureThreshold: "Temperatuur boven",
+        diskThreshold: "Vrije ruimte onder",
+        batteryThreshold: "Batterij onder",
+        cooldown: "Herhaal dezelfde waarschuwing na",
+        cooldown2: "2 minuten",
+        cooldown5: "5 minuten",
+        cooldown15: "15 minuten",
+        cooldown30: "30 minuten",
+        cooldown60: "1 uur",
+        cpuTitle: "Hoog CPU-gebruik",
+        cpuBodyFormat: "Het CPU-gebruik bleef enkele seconden boven %d%%.",
+        cpuTemperatureTitle: "Hete CPU",
+        cpuTemperatureBodyFormat: "De CPU bereikte %@.",
+        memoryTitle: "Kritiek geheugen",
+        memoryBody: "De geheugendruk heeft het kritieke niveau bereikt.",
+        diskTitle: "Weinig schijfruimte",
+        diskBodyFormat: "%@ heeft minder dan %@%% vrije ruimte.",
+        batteryTitle: "Batterij bijna leeg",
+        batteryBodyFormat: "De batterij is op %d%%.",
+        batteryTemperature: "Hoge batterijtemperatuur",
+        batteryTemperatureThreshold: "Temperatuur boven",
+        batteryTemperatureTitle: "Hete batterij",
+        batteryTemperatureBodyFormat: "De batterij bereikte %@."
+    )
+
     static let ptBR = MonitorAlertFeatureStrings(
         section: "Alertas",
         caption: "Os alertas disparam quando os limites escolhidos são atingidos. O uso da CPU e os alertas de temperatura ignoram picos com menos de 12 segundos. O alerta de espaço para o mesmo volume se repete após 6 horas, com um aviso antecipado se o espaço livre cair abaixo da metade do limite escolhido. A opção de repetição vale separadamente para cada outro alerta.",
@@ -3035,6 +3619,42 @@ struct MonitorAlertFeatureStrings {
         batteryTemperatureBodyFormat: "La batería llegó a %@."
     )
 
+    static let ca = MonitorAlertFeatureStrings(
+        section: "Avisos",
+        caption: "Els avisos s’activen quan s’arriba als límits seleccionats. Els avisos d’ús de la CPU i de temperatura ignoren els pics de menys d’uns 12 segons. Els avisos d’espai en disc d’un mateix volum es repeteixen al cap de 6 hores, però se n’envia un abans si l’espai lliure baixa de la meitat del límit seleccionat. L’opció de repetició s’aplica per separat a cada un dels altres avisos.",
+        notificationsDenied: "Les notificacions del Vorssaint estan desactivades a l’app Configuració del Sistema i, per això, els avisos no poden aparèixer.",
+        cpu: "Ús alt de la CPU",
+        // Shorter than “Temperatura alta de la CPU”, which took two lines in the alert block.
+        cpuTemperature: "Temperatura CPU alta",
+        memory: "Pressió de memòria crítica",
+        disk: "Poc espai al disc",
+        battery: "Bateria baixa",
+        cpuThreshold: "CPU per sobre del",
+        cpuTemperatureThreshold: "Temperatura per sobre de",
+        diskThreshold: "Espai lliure per sota del",
+        batteryThreshold: "Bateria per sota del",
+        cooldown: "Repeteix el mateix avís al cap de",
+        cooldown2: "2 minuts",
+        cooldown5: "5 minuts",
+        cooldown15: "15 minuts",
+        cooldown30: "30 minuts",
+        cooldown60: "1 hora",
+        cpuTitle: "Ús alt de la CPU",
+        cpuBodyFormat: "La CPU s’ha mantingut per sobre del %d\u{00A0}%% durant uns segons.",
+        cpuTemperatureTitle: "CPU calenta",
+        cpuTemperatureBodyFormat: "La CPU ha arribat a %@.",
+        memoryTitle: "Memòria crítica",
+        memoryBody: "La pressió de memòria ha arribat al nivell crític.",
+        diskTitle: "Poc espai al disc",
+        diskBodyFormat: "%@ té menys del %@\u{00A0}%% d’espai lliure.",
+        batteryTitle: "Bateria baixa",
+        batteryBodyFormat: "La bateria és al %d\u{00A0}%%.",
+        batteryTemperature: "Temperatura alta de la bateria",
+        batteryTemperatureThreshold: "Temperatura per sobre de",
+        batteryTemperatureTitle: "Bateria calenta",
+        batteryTemperatureBodyFormat: "La bateria ha arribat a %@."
+    )
+
     static let sk = MonitorAlertFeatureStrings(
         section: "Hlásenia",
         caption: "Hlásenia sa spustia po dosiahnutí vybraných limitov. Hlásenia o vyťažení a teplote CPU ignorujú výkyvy kratšie ako približne 12 sekúnd. Upozornenia na voľné miesto na tom istom zväzku sa opakujú po 6 hodinách. Ak voľné miesto klesne pod polovicu zvoleného limitu, jedno upozornenie príde skôr. Nastavenie opakovania platí osobitne pre každé ďalšie upozornenie.",
@@ -3068,6 +3688,41 @@ struct MonitorAlertFeatureStrings {
         batteryTemperatureThreshold: "Teplota nad",
         batteryTemperatureTitle: "Horúca batéria",
         batteryTemperatureBodyFormat: "Batéria dosiahla %@."
+    )
+
+    static let cs = MonitorAlertFeatureStrings(
+        section: "Oznámení",
+        caption: "Upozornění se spustí po dosažení vybraných limitů. Upozornění na vytížení a teplotu CPU ignorují výkyvy kratší než přibližně 12 sekund. Upozornění na volné místo na stejném svazku se opakují po 6 hodinách. Pokud volné místo klesne pod polovinu zvoleného limitu, jedno upozornění přijde dříve. Nastavení opakování platí zvlášť pro každé další upozornění.",
+        notificationsDenied: "Oznámení pro Vorssaint jsou vypnutá v Nastavení systému, takže se nemohou zobrazit.",
+        cpu: "Vysoké vytížení CPU",
+        cpuTemperature: "Vysoká teplota CPU",
+        memory: "Kritické zatížení paměti",
+        disk: "Málo místa na disku",
+        battery: "Slabá baterie",
+        cpuThreshold: "CPU nad",
+        cpuTemperatureThreshold: "Teplota nad",
+        diskThreshold: "Volné místo pod",
+        batteryThreshold: "Baterie pod",
+        cooldown: "Zopakovat stejné upozornění po",
+        cooldown2: "2 minuty",
+        cooldown5: "5 minut",
+        cooldown15: "15 minut",
+        cooldown30: "30 minut",
+        cooldown60: "1 hodina",
+        cpuTitle: "Vysoké vytížení CPU",
+        cpuBodyFormat: "Využití CPU bylo několik sekund nad %d%%.",
+        cpuTemperatureTitle: "Horké CPU",
+        cpuTemperatureBodyFormat: "CPU dosáhlo %@.",
+        memoryTitle: "Kritická paměť",
+        memoryBody: "Zatížení paměti dosáhlo kritické úrovně.",
+        diskTitle: "Málo místa na disku",
+        diskBodyFormat: "%@ má méně než %@%% volného místa.",
+        batteryTitle: "Slabá baterie",
+        batteryBodyFormat: "Baterie je na %d%%.",
+        batteryTemperature: "Vysoká teplota baterie",
+        batteryTemperatureThreshold: "Teplota nad",
+        batteryTemperatureTitle: "Horká baterie",
+        batteryTemperatureBodyFormat: "Baterie dosáhla %@."
     )
 
     static let de = MonitorAlertFeatureStrings(
