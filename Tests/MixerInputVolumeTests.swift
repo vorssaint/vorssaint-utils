@@ -1103,11 +1103,54 @@ enum MixerInputVolumeContract {
         QuickToolHUD.messages = []
         MicMuteService.shared.setMuted(true)
         DispatchQueue.drain()
+        let controllessRunning = HAL.key(40, 0, kAudioDevicePropertyDeviceIsRunningSomewhere,
+                                         scope: kAudioObjectPropertyScopeGlobal)
+        let defaultInputKey = HAL.key(AudioObjectID(kAudioObjectSystemObject), 0,
+                                      kAudioHardwarePropertyDefaultInputDevice,
+                                      scope: kAudioObjectPropertyScopeGlobal)
         check(
-            QuickToolHUD.messages == ["mute partial"] && MicMuteService.shared.hasUnconfirmedInputs
+            QuickToolHUD.messages == ["muted"] && !MicMuteService.shared.hasUnconfirmedInputs
                 && MicMuteService.inputControls(10).isSilenced
                 && UserDefaults.standard.stringArray(forKey: DefaultsKey.micMuteMutedDevices) == ["device-10"],
-            "an idle input without controls warns without being claimed for restoration")
+            "an idle non-default input without controls does not warn and is not claimed for restoration")
+        // If that control-less input starts capturing, warn immediately and pop up the HUD alert.
+        HAL.running = [40]
+        check(HAL.notifyIfRegistered(controllessRunning),
+              "an exempted control-less input is watched for capture starts")
+        DispatchQueue.drain()
+        check(
+            MicMuteService.shared.hasUnconfirmedInputs && QuickToolHUD.messages == ["muted", "mute partial"],
+            "a control-less input that starts recording raises the warning and alerts immediately")
+        // Once it goes idle again, the warning clears automatically without another HUD popup.
+        HAL.running = []
+        _ = HAL.notifyIfRegistered(controllessRunning)
+        DispatchQueue.drain()
+        check(
+            !MicMuteService.shared.hasUnconfirmedInputs && QuickToolHUD.messages == ["muted", "mute partial"],
+            "the warning clears automatically once the control-less input goes idle again")
+        // If it becomes the default input while idle, warn and alert immediately, then clear when switched back.
+        HAL.current = 40
+        _ = HAL.notifyIfRegistered(defaultInputKey)
+        DispatchQueue.drain()
+        check(
+            MicMuteService.shared.hasUnconfirmedInputs && QuickToolHUD.messages == ["muted", "mute partial", "mute partial"],
+            "a control-less input selected as default raises the warning and alerts immediately")
+        HAL.current = 10
+        _ = HAL.notifyIfRegistered(defaultInputKey)
+        DispatchQueue.drain()
+        check(
+            !MicMuteService.shared.hasUnconfirmedInputs,
+            "the warning clears automatically once the default input returns to a muted mic")
+        // When ONLY control-less inputs exist (zero controllable mics confirmed), still warn.
+        HAL.reset()
+        HAL.devices = [40]
+        HAL.current = 40
+        QuickToolHUD.messages = []
+        MicMuteService.shared.setMuted(true)
+        DispatchQueue.drain()
+        check(
+            QuickToolHUD.messages == ["mute partial"] && !MicMuteService.shared.isMuted,
+            "a Mac with only control-less inputs refuses to claim mute and warns")
         HAL.reset()
         HAL.levels[HAL.key(10)] = 0.5
         NotchService.shared.showsMicrophone = true
