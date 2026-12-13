@@ -80,8 +80,8 @@ enum ClipboardFeatureTests {
     /// Runs the production `pasteIntoPreviousApp` with a target app, the
     /// Accessibility grant, the beep and the paste all recorded as events.
     final class QuickPasteHost {
-        final class App {
-            let isTerminated: Bool
+        final class App: NSObject {
+            var isTerminated: Bool
             let bundleIdentifier: String?
             let processIdentifier: Int32
             init(isTerminated: Bool, bundleIdentifier: String? = "com.example.writer",
@@ -102,6 +102,7 @@ enum ClipboardFeatureTests {
         }
         typealias NSWorkspace = Workspace
         final class Panel {
+            var attachedSheet: Panel?
             var isVisible = false
             var isKeyWindow = false
         }
@@ -134,7 +135,57 @@ enum ClipboardFeatureTests {
         var quickSelectionIsVisible = false
         var pasteTargetApp: App?
         var copiedCardIDs: [UUID] = []
-        func hideHistoryWindow() { shelfIsSlidingOut = true }
+        var isRunning = true
+        struct SessionActivity {
+            static var shared: SessionActivity { SessionActivity() }
+            var isActive: Bool { host?.activeSession == true }
+        }
+        enum ShortcutCapture { static var isCapturing: Bool { host?.recording == true } }
+        struct CleaningModeManager {
+            static var shared: CleaningModeManager { CleaningModeManager() }
+            var isActive: Bool { host?.cleaning == true }
+        }
+        struct UserDefaults {
+            static let standard = UserDefaults()
+            func bool(forKey key: String) -> Bool { host?.filterSecrets == true }
+        }
+        var modalWindow: Panel?
+        var activeSession = true
+        var recording = false
+        var cleaning = false
+        var filterSecrets = false
+        var session: [String: Any]? = [kCGSessionOnConsoleKey as String: true]
+        func CGSessionCopyCurrentDictionary() -> CFDictionary? { session as CFDictionary? }
+        var plainPasteTargetPID: pid_t?
+        var copyInFlight = false
+        var captureState = ClipboardHistoryCaptureState()
+        var lastChangeCount = 12
+        var entries: [ClipboardHistoryEntry] = []
+        weak var pendingPlainPaste: ClipboardHistoryPasteRequest?
+        final class ClipboardHistoryPasteRequest {
+            var isValid = true
+            func cancel() { isValid = false }
+        }
+        final class TransientPaste {
+            static let shared = TransientPaste()
+            func pasteHistoryText(_ text: String, targetPID: pid_t, expectedChangeCount: Int,
+                                  request: ClipboardHistoryPasteRequest,
+                                  isCurrent: @escaping () -> Bool, didFail: @escaping () -> Void) {
+                host?.events.append("plain")
+                host?.finishPlainPaste = {
+                    if isCurrent() && host?.clipboardCount == expectedChangeCount {
+                        host?.pastedText = text
+                        host?.pasteTargetPIDs.append(targetPID)
+                    } else { didFail() }
+                }
+            }
+        }
+        var finishPlainPaste: (() -> Void)?
+        var pastedText: String?
+        func hideHistoryWindow(forPlainPaste: Bool = false) {
+            if forPlainPaste { events.append("hide") }
+            shelfIsSlidingOut = true
+        }
         func copyRecordingChangeCount(_ entries: [ClipboardHistoryEntry], completion: @escaping (Int?) -> Void) {
             copiedCardIDs.append(contentsOf: entries.map(\.id))
             clipboardCount += 1
@@ -406,6 +457,7 @@ enum ClipboardFeatureTests {
     static func run(_ suite: TestSuite) {
         ClipboardSensitiveTextPreferenceTests.run(suite)
         cardClicks(suite)
+        ClipboardPlainPasteTests.run(suite)
         ClipboardPreviewContract.run(suite)
         ClipboardCaptureRestoreTests.run(suite)
         let source = SourceHost()
@@ -2178,7 +2230,7 @@ enum ClipboardFeatureTests {
         let historySource = (try? String(
             contentsOfFile: "Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift",
             encoding: .utf8)) ?? ""
-        let hideBody = historySource.components(separatedBy: "    func hideHistoryWindow() {").dropFirst().first?
+        let hideBody = historySource.components(separatedBy: "    func hideHistoryWindow(forPlainPaste: Bool = false) {").dropFirst().first?
             .components(separatedBy: "\n    }\n").first ?? ""
         suite.expect(hideBody.contains("panel.endSheet(sheet)")
                      && (hideBody.range(of: "endSheet")?.lowerBound ?? hideBody.endIndex)

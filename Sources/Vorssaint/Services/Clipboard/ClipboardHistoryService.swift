@@ -111,6 +111,8 @@ final class ClipboardHistoryService: ObservableObject {
     private var hotKeyHandler: EventHandlerRef?
     private var registeredShortcut: GlobalShortcut?
     private var pasteTargetApp: NSRunningApplication?
+    private var plainPasteTargetPID: pid_t?
+    private weak var pendingPlainPaste: ClipboardHistoryPasteRequest?
     private var promptedForAccessibility = false
     /// Writes coalesce per mutation cycle; the JSON encode and the disk write
     /// stay off the main thread (a full history of long texts is real work),
@@ -748,6 +750,7 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     private func stop() {
+        invalidatePlainPaste()
         timer?.invalidate()
         timer = nil
         retentionTimer?.invalidate()
@@ -1269,6 +1272,8 @@ final class ClipboardHistoryService: ObservableObject {
     /// (often a privacy minded Clear) has to be durable before the process
     /// dies.
     func flushBeforeTermination() {
+        invalidatePlainPaste()
+        TransientPaste.shared.finishHistoryRestoreBeforeTermination()
         if persistScheduled {
             persistScheduled = false
             persist()
@@ -1327,7 +1332,10 @@ final class ClipboardHistoryService: ObservableObject {
     /// Lets go of the global key while a shortcut field is listening, so the
     /// user can record the very combination this feature uses. The next
     /// `syncWithPreferences` takes it back.
-    func suspendShortcut() { unregisterHotkey() }
+    func suspendShortcut() {
+        invalidatePlainPaste()
+        unregisterHotkey()
+    }
 
     private func unregisterHotkey() {
         if let hotKeyRef {
@@ -1457,11 +1465,12 @@ final class ClipboardHistoryService: ObservableObject {
         })
     }
 
-    func hideHistoryWindow() {
+    func hideHistoryWindow(forPlainPaste: Bool = false) {
+        if !forPlainPaste { invalidatePlainPaste() }
         cancelSearch(on: .quick)
         // What was copied in the panel is read now, as the panel's, so a copy
         // made right after in the app behind is credited to that app.
-        if panel?.isVisible == true { captureIfChanged(historyPanelClosing: true) }
+        if !forPlainPaste, panel?.isVisible == true { captureIfChanged(historyPanelClosing: true) }
         removeKeyMonitor()
         removeDismissMonitors()
         // Ordering out keeps an open confirmation attached, and it would come
@@ -1479,6 +1488,7 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     func rememberPasteTarget() {
+        invalidatePlainPaste()
         quickWindowPresentationID = UUID()
         let ownBundleID = Bundle.main.bundleIdentifier
         guard let app = NSWorkspace.shared.frontmostApplication,
@@ -1490,6 +1500,76 @@ final class ClipboardHistoryService: ObservableObject {
             return
         }
         pasteTargetApp = app
+        plainPasteTargetPID = app.processIdentifier
+    }
+
+    private func invalidatePlainPaste() {
+        plainPasteTargetPID = nil
+        pendingPlainPaste?.cancel()
+    }
+
+    func canPastePlainText(_ entry: ClipboardHistoryEntry, presentation: UUID) -> Bool {
+        guard entry.kind == .text, !entry.text.isEmpty, isRunning,
+              presentation == quickWindowPresentationID,
+              let app = pasteTargetApp, !app.isTerminated,
+              let pid = plainPasteTargetPID, pid > 0, app.processIdentifier == pid
+        else { return false }
+        return ClipboardHistoryPasteTarget.acceptsSyntheticPaste(bundleID: app.bundleIdentifier)
+    }
+
+    private var plainPasteSessionIsActive: Bool {
+        guard SessionActivity.shared.isActive, !ShortcutCapture.isCapturing,
+              !CleaningModeManager.shared.isActive, NSApp.modalWindow == nil,
+              let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+              session[kCGSessionOnConsoleKey as String] as? Bool == true
+        else { return false }
+        return !KeepAwakeAutomationSupport.isScreenLocked(sessionDictionary: session)
+    }
+
+    /// A history pick is already plain text. Unlike ordinary Paste, this
+    /// action must leave the previous clipboard in place, even on failure.
+    func pasteQuickEntryAsPlainText(_ entry: ClipboardHistoryEntry, presentation: UUID) {
+        guard canPastePlainText(entry, presentation: presentation),
+              let app = pasteTargetApp, let pid = plainPasteTargetPID,
+              panel?.isVisible == true, panel?.attachedSheet == nil, !shelfIsSlidingOut,
+              !captureState.needsBaseline, !copyInFlight
+        else { NSSound.beep(); return }
+
+        // Freeze the already observed count at the click. A fresh read queued
+        // behind the shelf or a slow provider could adopt a newer copy.
+        let count = lastChangeCount
+        let request = ClipboardHistoryPasteRequest()
+        let isCurrent = { [weak self] in
+            guard let self, request.isValid, self.isRunning,
+                  self.quickWindowPresentationID == presentation,
+                  self.plainPasteTargetPID == pid, self.plainPasteSessionIsActive,
+                  !self.anotherWindowHasKeys, !app.isTerminated, app.processIdentifier == pid,
+                  NSWorkspace.shared.frontmostApplication == app,
+                  self.entries.contains(entry), AXIsProcessTrusted()
+            else { return false }
+            return true
+        }
+        guard isCurrent() else { NSSound.beep(); return }
+        if UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryFilterSensitiveText),
+           ClipboardHistorySensitiveText.looksSensitive(entry.text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            NSSound.beep()
+            return
+        }
+        pendingPlainPaste = request
+        pasteTargetApp = nil
+        hideHistoryWindow(forPlainPaste: true)
+        afterShelfLeaves { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                guard let self else { return }
+                let canSend = { [weak self] in
+                    isCurrent() && self?.panel?.isVisible == false
+                }
+                guard canSend(), self.lastChangeCount == count else { NSSound.beep(); return }
+                TransientPaste.shared.pasteHistoryText(
+                    entry.text, targetPID: pid, expectedChangeCount: count, request: request,
+                    isCurrent: canSend, didFail: { NSSound.beep() })
+            }
+        }
     }
 
     /// The entry is already on the clipboard, so a paste that cannot follow
@@ -1551,6 +1631,12 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     private static func postPasteShortcut(to targetPID: pid_t) {
+        preparePasteShortcut(to: targetPID)?()
+    }
+
+    /// Resolve the layout and construct both events on main. The history
+    /// action can then check clipboard ownership and send without a queue hop.
+    static func preparePasteShortcut(to targetPID: pid_t) -> (() -> Void)? {
         // The key that is ⌘V on the current keyboard, not its QWERTY spot.
         let paste = GlobalShortcut.pasteKeyCode
         guard let source = CGEventSource(stateID: .hidSystemState),
@@ -1560,11 +1646,13 @@ final class ClipboardHistoryService: ObservableObject {
               let keyUp = CGEvent(keyboardEventSource: source,
                                   virtualKey: paste,
                                   keyDown: false)
-        else { return }
+        else { return nil }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
-        keyDown.postToPid(targetPID)
-        keyUp.postToPid(targetPID)
+        return {
+            keyDown.postToPid(targetPID)
+            keyUp.postToPid(targetPID)
+        }
     }
 
     private func ensurePanel() -> NSPanel {
