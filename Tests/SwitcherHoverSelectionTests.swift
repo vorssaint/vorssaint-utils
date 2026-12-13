@@ -1120,9 +1120,9 @@ enum SwitcherHoverSelectionTests {
                 Desktop.WindowActivator.responderPID = renderer
                 let path = "/Applications/Editor.app"
                 FrontAppEnumerator.apps = [
-                    .init(pid: pid, bundleIdentifier: "test.editor", localizedName: "Editor", isRegular: true,
+                    .init(pid: pid, bundleIdentifier: "test.editor", localizedName: "Editor", activationPolicy: .regular,
                           isHidden: false, bundlePath: path, executablePath: nil),
-                    .init(pid: renderer, bundleIdentifier: "test.renderer", localizedName: "Renderer", isRegular: false,
+                    .init(pid: renderer, bundleIdentifier: "test.renderer", localizedName: "Renderer", activationPolicy: .accessory,
                           isHidden: false, bundlePath: path + "/Contents/Helpers/Renderer.app", executablePath: nil)]
             }
             let newPrevious = [.observedPrevious, .onlyPreviousObserved, .unknownPrevious].contains(scenario)
