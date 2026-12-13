@@ -13,6 +13,7 @@ struct PanelUninstallerView: View {
     @Environment(\.notchPresentation) private var inNotch
     @State private var dropTargeted = false
     @State private var showingAppPicker = false
+    let scanHost: UUID
     @State private var pendingHomebrewRemoval: AppUninstaller.HomebrewRemovalConfirmation?
 
     var onClose: () -> Void
@@ -23,6 +24,8 @@ struct PanelUninstallerView: View {
             content
             UninstallerHomebrewLastLog(compact: true)
         }
+        .modifier(CleanupPresentation(presentations: uninstaller.presentations,
+                                      dismissSuccess: uninstaller.endHostedSession))
         .dropDestination(for: URL.self) { urls, _ in
             let selected = selectFirstApp(from: urls)
             // The empty state explains a refusal, so the list gives way to it too.
@@ -122,7 +125,7 @@ struct PanelUninstallerView: View {
             showingAppPicker = false
         } onSelect: { url in
             showingAppPicker = false
-            uninstaller.select(appURL: url)
+            uninstaller.select(appURL: url, host: scanHost)
         } loadApps: { UninstallerSupport.offeredApplications() }
         .panelCard()
     }
@@ -380,7 +383,7 @@ struct PanelUninstallerView: View {
     @ViewBuilder
     private var homebrewStatus: some View {
         if uninstaller.homebrewCheckFailed {
-            UninstallerHomebrewFailureNote(onRetry: uninstaller.retryHomebrewCheck)
+            UninstallerHomebrewFailureNote { uninstaller.retryHomebrewCheck(host: scanHost) }
         } else if let package = uninstaller.selectedHomebrewPackage {
             if let status = homebrew.operationStatus,
                status.action == .uninstall,
@@ -440,7 +443,7 @@ struct PanelUninstallerView: View {
         guard let app = urls.first(where: { $0.pathExtension == "app" }) ?? urls.first else {
             return false
         }
-        return uninstaller.select(appURL: app)
+        return uninstaller.select(appURL: app, host: scanHost)
     }
 
     private func choose() {

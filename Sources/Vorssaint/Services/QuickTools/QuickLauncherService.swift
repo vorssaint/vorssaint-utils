@@ -61,6 +61,7 @@ final class QuickLauncherService: ObservableObject {
     /// launcher, replacing the grid. Everything happens in this panel; the
     /// menu bar popover is never involved.
     @Published private(set) var activeUtility: QuickLauncherItem?
+    private(set) var scanHost = UUID()
     @Published private(set) var selectedIndex: Int?
     /// Where the keyboard moved the selection, which the island's rail
     /// scrolls to. Hover clears it: centering a hovered tile slid the next
@@ -193,7 +194,7 @@ final class QuickLauncherService: ObservableObject {
     }
 
     func closeUtility() {
-        PanelInteractionState.cancelScanOnClose(of: activeUtility?.feature)
+        PanelInteractionState.cancelScanOnClose(of: activeUtility?.feature, from: scanHost)
         activeUtility = nil
     }
 
@@ -320,6 +321,7 @@ final class QuickLauncherService: ObservableObject {
                 CleaningModeManager.shared.activate()
             }
         case .windowLayout, .homebrew, .media, .urlCleaner, .uninstaller, .cleaner, .toggles:
+            scanHost = UUID()
             activeUtility = item
         }
     }

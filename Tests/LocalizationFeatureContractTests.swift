@@ -281,7 +281,9 @@ enum LocalizationFeatureContractTests {
                    "\(prefix) the waiting cap stays short enough for the field")
             let ocrStrings = [strings.ocrRemoveLineBreaksToggle, strings.ocrRemoveLineBreaksCaption,
                               strings.ocrQRToggle, strings.ocrQRCaption, strings.ocrQRCopied,
-                              strings.qrResultTitle, strings.qrResultCopy, strings.qrResultOpen]
+                              strings.qrResultTitle, strings.qrResultCopy, strings.qrResultOpen,
+                              strings.qrScanName, strings.qrScanCaption, strings.qrScanNone,
+                              strings.copiedToClipboard]
             suite.expect(ocrStrings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
                    "\(prefix) screen OCR strings are present without em dash")
             let cleaningStrings = [strings.cleaningKeepScreenVisibleToggle, strings.cleaningKeepScreenVisibleCaption,
@@ -406,6 +408,21 @@ enum LocalizationFeatureContractTests {
         }
         let infoPlist = NSDictionary(contentsOfFile: "Resources/Info.plist") as? [String: Any]
         let bundleLocalizations = infoPlist?["CFBundleLocalizations"] as? [String] ?? []
+        suite.expect(bundleLocalizations.contains("nl"), "Info.plist declares Dutch as a bundle localization")
+        func dutchInfoStrings(_ root: String) -> [String: String] {
+            guard let data = FileManager.default.contents(atPath: root + "/nl.lproj/InfoPlist.strings"),
+                  let table = try? PropertyListSerialization.propertyList(from: data, format: nil)
+            else { return [:] }
+            return table as? [String: String] ?? [:]
+        }
+        let prompts = dutchInfoStrings("Resources")
+        let usageKeys = Set((infoPlist ?? [:]).keys.filter { $0.hasSuffix("UsageDescription") })
+        suite.expect(!prompts.isEmpty && Set(prompts.keys) == usageKeys && prompts.allSatisfy { key, value in
+            !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && value != (infoPlist?[key] as? String)
+        }, "Dutch translates every permission prompt without overriding other bundle metadata")
+        let finderName = "Vorssaint · " + FeatureStrings.finderNewFile(.nl).title
+        suite.expect(dutchInfoStrings("Resources/FinderNewFileExtension") == ["CFBundleDisplayName": finderName],
+                     "the Dutch extension name agrees with the Finder menu")
         suite.expect(bundleLocalizations.contains("tr"), "Info.plist declares Turkish as a bundle localization")
         suite.expect(bundleLocalizations.contains("ko"), "Info.plist declares Korean as a bundle localization")
         let baseAudioPrompt = infoPlist?["NSAudioCaptureUsageDescription"] as? String ?? ""

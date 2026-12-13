@@ -3,6 +3,21 @@
 
 import Foundation
 
+/// The panel, launcher and Settings can show the same operation at once.
+/// Retire a successful summary when its last viewer leaves, or when the
+/// first viewer returns after an operation finished in the background.
+final class CleanupPresentations {
+    private var viewers: Set<UUID> = []
+
+    func update(_ id: UUID, visible: Bool, dismissSuccess: () -> Void) {
+        if visible {
+            if viewers.insert(id).inserted && viewers.count == 1 { dismissSuccess() }
+        } else if viewers.remove(id) != nil && viewers.isEmpty {
+            dismissSuccess()
+        }
+    }
+}
+
 /// Pure decision logic for the junk cleaner, kept free of AppKit and the file
 /// system so the unit tests can pin every safety rule.
 ///

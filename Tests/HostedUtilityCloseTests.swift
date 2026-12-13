@@ -13,6 +13,7 @@ enum HostedUtilityCloseTests {
 
     final class MenuPanel {
         typealias PanelInteractionState = HostedUtilityCloseTests.PanelInteractionState
+        let scanHost = UUID()
         var hostedUtility: AppFeature?
     }
 
@@ -66,6 +67,13 @@ enum HostedUtilityCloseTests {
             uninstaller.phase = .scanning
             uninstaller.scanCancellation = uninstallScan
 
+            let host = name == "Utilities" ? panel.scanHost : launcher.scanHost
+            cleaner.scanHost = nil
+            uninstaller.scanHost = UUID()
+            suite.expect(close(.cleaner) && close(.uninstaller) && !cleanerScan.isCancelled && !uninstallScan.isCancelled,
+                         "\(name) preserves an unattended scan or a scan from another host")
+            cleaner.scanHost = host
+            uninstaller.scanHost = host
             suite.expect(close(.homebrew) && !cleanerScan.isCancelled && !uninstallScan.isCancelled,
                          "\(name) leaves scans alone when closing another tool")
             suite.expect(close(.cleaner) && cleanerScan.isCancelled && cleaner.phase == .idle

@@ -23,12 +23,12 @@ final class PanelInteractionState {
 
     /// Leaving a hosted scan cancels discovery. A cleanup or removal that the
     /// user has already confirmed keeps running after returning to the list.
-    static func cancelScanOnClose(of utility: AppFeature?) {
+    static func cancelScanOnClose(of utility: AppFeature?, from host: UUID) {
         switch utility {
-        case .cleaner where JunkCleaner.shared.phase == .scanning:
-            JunkCleaner.shared.reset()
-        case .uninstaller where AppUninstaller.shared.phase == .scanning:
-            AppUninstaller.shared.reset()
+        case .cleaner:
+            JunkCleaner.shared.cancelHostedScan(from: host)
+        case .uninstaller:
+            AppUninstaller.shared.cancelHostedScan(from: host)
         default:
             break
         }

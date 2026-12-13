@@ -596,6 +596,7 @@ struct UtilitiesSection: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var features = FeatureRuntime.shared
+    @State private var scanHost = UUID()
     @State private var hostedUtility: AppFeature?
     @AppStorage(DefaultsKey.panelUtilityCleaning) private var showCleaning = true
     @AppStorage(DefaultsKey.panelUtilityURLCleaner) private var showCleanURL = true
@@ -629,8 +630,8 @@ struct UtilitiesSection: View {
                      editButtonVisible: hostedUtility == nil,
                      resetAction: resetPanelDefaults) { editing in
             switch hostedUtility {
-            case .uninstaller: PanelUninstallerView(onClose: closeHostedUtility)
-            case .cleaner: PanelCleanerView(onClose: closeHostedUtility)
+            case .uninstaller: PanelUninstallerView(scanHost: scanHost, onClose: closeHostedUtility)
+            case .cleaner: PanelCleanerView(scanHost: scanHost, onClose: closeHostedUtility)
             case .urlCleaner: PanelURLCleanerView(onClose: closeHostedUtility)
             case .homebrew: PanelHomebrewView(onClose: closeHostedUtility)
             case .mediaTools: PanelMediaView(host: mediaHost, onClose: closeHostedUtility)
@@ -669,7 +670,7 @@ struct UtilitiesSection: View {
     }
 
     private func closeHostedUtility() {
-        PanelInteractionState.cancelScanOnClose(of: hostedUtility)
+        PanelInteractionState.cancelScanOnClose(of: hostedUtility, from: scanHost)
         PanelInteractionState.shared.viewKeepsPopoverOpen = false
         hostedUtility = nil
     }
@@ -3039,6 +3040,7 @@ struct KeepAwakeCard: View {
     private func batteryNote(_ percent: Int) -> String {
         switch l10n.language {
         case .enUS: return "Battery at \(percent)%. Plug in or lower the battery limit to start"
+        case .nl: return "Batterij op \(percent)%. Sluit de netvoeding aan of verlaag de batterijlimiet om te starten"
         case .ptBR: return "Bateria em \(percent)%. Conecte o carregador ou reduza o limite de bateria para iniciar"
         case .tr: return "Pil %\(percent). Başlatmak için şarja takın veya pil sınırını düşürün"
         case .ru: return "Заряд \(percent)%. Подключите питание или снизьте порог заряда, чтобы начать"
@@ -3058,6 +3060,7 @@ struct KeepAwakeCard: View {
     private var chipHint: String {
         switch l10n.language {
         case .enUS: return "Click a chip to start. Click it again to stop"
+        case .nl: return "Klik op een knop om te starten. Klik opnieuw om te stoppen"
         case .ptBR: return "Clique em um chip para iniciar. Clique de novo para parar"
         case .tr: return "Başlatmak için bir çipe tıklayın. Durdurmak için tekrar tıklayın"
         case .ru: return "Нажмите на чип, чтобы начать. Нажмите снова, чтобы остановить"
