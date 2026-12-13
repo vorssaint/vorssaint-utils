@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Vorssaint is now available in Dutch. Thanks to @createthisnl.
+- Choose “Paste as plain text” in Clipboard History to paste an item without replacing your previous copy. Thanks to @iva-zhu and @jphughan1.
+- Vorssaint is now available in Czech. Thanks to @Ales1719.
+- Vorssaint is now available in Catalan. Thanks to @rgrvlsk and @alarno.
+
 ### Changed
 - Clicking a reading in the combined menu bar item opens the panel again, so the panel stays within reach when the app icon is hidden. To open a reading's details instead, turn on “Click a metric to open its details” in Monitor settings. Thanks to @Memphizzz, @Valexander7 and @meng-zui.
 - Volume mixer uses less CPU while an app with an adjusted volume plays. Thanks to @yunusornek.
@@ -42,6 +48,31 @@ All notable changes to this project are documented here. The format follows
 - Super key turns on when a keyboard has its own key mappings from another app, and leaves those mappings in place. Thanks to @Helloworld862 and @azharpratama.
 - Super key is ready on a keyboard that reconnects, or after the Mac wakes, before the first press. Thanks to @Polovinkin, @andreasmartin and @LechTheMitch.
 - A screen recording that ended on a still screen is saved with its full length. The video used to stop at the last change while the sound kept playing.
+- Restart and Shut Down in Command Bar now respect the macOS setting for reopening windows when you log back in. Thanks to @pauloo27.
+- Command Bar can now find system utilities such as Keychain Access. Thanks to @iva-zhu and @khaled-0.
+- On macOS 27, Focus follows mouse gives the window under the pointer keyboard focus again when “Bring the window to the front” is off. Thanks to @Mujtaba1i, @jgallinari and @mujtaba1i1.
+- App Updates now finds a Homebrew update it missed because the app’s file name has a hyphen and the catalog name uses a space. Thanks to @Valexander7 and @MrSergioRodrigo.
+- Apps on the Leave Alone list now receive the original scroll wheel movement even when macOS can’t identify the window under the pointer. Thanks to @Valexander7 and @moedwyn.
+- In AI Agents, the account picker now finds logins grouped one folder deep. Thanks to @signingoff-dubey.
+- In Dynamic Island, the highlight under the pointer is centered on each control’s icon and label. Thanks to @nimakarimi97 and @Walruspingpong.
+- After clicking the desktop, you can use Focus follows mouse to type in a Finder window again. Thanks to @Mujtaba1i.
+- App Updates no longer offers an update you already have when the published version includes a build number that the app lists separately. Thanks to @priyanshuwalia and @U-EMP02.
+- When there’s no room beside the camera, Dynamic Island keeps the calendar countdown close to the event title and uses less space below the camera. Thanks to @hoony6134.
+- An idle helper process no longer interrupts playback when you move an app’s volume slider through 100%. If the mixer has received only silence on the default output, macOS takes over playback at 100%. Thanks to @Ibra-U and @jdanieluribe1-hub.
+- If macOS gives a monitor a new ID after you reconnect it, the brightness slider remembers its last level instead of jumping back to 50%. This works during the same session when the monitor has a unique serial number. Thanks to @Valexander7 and @Joshua-JES-AI.
+- The Back and Forward buttons on your mouse now work in Open and Save dialogs. Thanks to @abhinandmv and @devHamid93.
+- Dock Preview stays open while you use a window’s context menu. Thanks to @ywu73 and @thelittlecodingpenguin.
+- Volume mixer gives quiet apps a stronger boost above 100%. Your saved levels keep the same loudness, so a slider above 100% may move down after the update. Thanks to @Mahmutakin99 and @humantolik.
+- The Mic Mute shortcut can turn the microphone back on without restarting the app after a temporary failure to find the audio input. Thanks to @godorowski.
+- Double-clicking a file on the Shelf opens it again. Thanks to @iva-zhu and @Bald-M.
+- Cleaner and Uninstaller return to the start screen the next time you open them after a successful cleanup. Thanks to @7Eshaan and @sringesh.
+- Clipboard History opens above floating windows. Thanks to @mesqueeb for reporting and fixing this.
+- When you double-click a file on the Shelf, a replacement at its old location can no longer open in its place. Thanks to @iva-zhu and @Bald-M.
+- The Czech and Dutch Zoom commands, the Czech Edit menu and the Catalan Go menu now match macOS. The Czech instructions for restoring the Finder toolbar button use the correct menu name. Thanks to @Ales1719, @createthisnl, @rgrvlsk and @alarno for the translations.
+- Cleaner leaves device support files unchecked and skips automatic cleanup of build data while Xcode is open. Thanks to @signingoff-dubey.
+- Click anywhere on the “More options” row in Screenshot settings to expand or collapse it. Thanks to @Bald-M and @nailfaker.
+- Images dragged from a browser can now appear on the Shelf without waiting for a stalled transfer. Thanks to @tenbux and @topluci.
+- On macOS 27, the idle Dynamic Island can open on hover again when it fits the camera cutout. Thanks to @vibedemos-subasi and @GorangN.
 
 ## [3.4.6] - 2026-12-05
 

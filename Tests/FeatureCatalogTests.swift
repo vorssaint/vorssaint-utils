@@ -389,11 +389,14 @@ enum FeatureCatalogTests {
         // reaches the system without a key.
         let musicBlockWording: [AppLanguage: (keys: String, wireless: String)] = [
             .enUS: ("media keys", "Wireless headphones"),
+            .nl: ("mediatoetsen", "draadloze koptelefoon"),
             .ptBR: ("teclas de mídia", "Fones sem fio"),
             .tr: ("Medya tuşlarının", "Kablosuz kulaklıklar"),
             .ru: ("медиаклавишам", "Беспроводные наушники"),
             .es: ("teclas multimedia", "auriculares inalámbricos"),
+            .ca: ("tecles multimèdia", "auriculars sense fil"),
             .sk: ("multimediálnymi klávesmi", "Bezdrôtové slúchadlá"),
+            .cs: ("multimediální klávesy", "Bezdrátová sluchátka"),
             .de: ("Medientasten", "Kabellose Kopfhörer"),
             .fr: ("touches multimédias", "casque sans fil"),
             .it: ("tasti multimediali", "cuffie wireless"),
@@ -2141,11 +2144,13 @@ enum FeatureCatalogTests {
             let strings: Strings = {
                 switch language {
                 case .enUS: return .enUS
+                case .nl: return .nl
                 case .ptBR: return .ptBR
                 case .tr: return .tr
                 case .ru: return .ru
                 case .es: return .es
                 case .sk: return .sk
+                case .cs: return .cs
                 case .de: return .de
                 case .fr: return .fr
                 case .it: return .it
@@ -2155,6 +2160,7 @@ enum FeatureCatalogTests {
                 case .zhHans: return .zhHans
                 case .zhTW: return .zhTW
                 case .zhHK: return .zhHK
+                case .ca: return .ca
                 }
             }()
             suite.expect(!strings.obPurposeTitle.isEmpty && !strings.obPurposeBody.isEmpty

@@ -15,6 +15,28 @@ final class FocusFollowsMouseService {
     private var state = FocusFollowsMouseState()
     private var delayMilliseconds = FocusFollowsMouseSupport.defaultDelayMilliseconds
     private var isRunning = false
+    private var sessionGeneration: UInt64 = 0
+
+    private struct DesktopContext: Equatable {
+        let finder: NSRunningApplication
+        let generation: UInt64
+        let raise = UserDefaults.standard.bool(forKey: DefaultsKey.focusFollowsMouseRaise)
+        let waitForStop = UserDefaults.standard.bool(forKey: DefaultsKey.focusFollowsMouseWaitForStop)
+        let delay = FocusFollowsMouseService.savedDelay()
+        let exclusions = MouseAppExceptions.shared.list(.focusFollowsMouse)
+        // Count physical input only. The handoff sends focus records and,
+        // on macOS 27, a press directly to the process.
+        let input = [CGEventType.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown].map {
+            CGEventSource.counterForEventType(.hidSystemState, eventType: $0)
+        }
+
+        static func current(generation: UInt64) -> DesktopContext? {
+            guard let app = NSWorkspace.shared.frontmostApplication,
+                  app.bundleIdentifier == Defaults.finderBundleIdentifier,
+                  app.bundleURL?.path == "/System/Library/CoreServices/Finder.app" else { return nil }
+            return DesktopContext(finder: app, generation: generation)
+        }
+    }
 
     private init() {
         SessionActivity.shared.onChange { [weak self] _ in
@@ -111,6 +133,7 @@ final class FocusFollowsMouseService {
     }
 
     private func resetMovement() {
+        sessionGeneration &+= 1
         state.reset()
         timer?.invalidate()
         timer = nil
@@ -153,6 +176,8 @@ final class FocusFollowsMouseService {
         let clickThroughWindowIDs = Set(NSApp.windows.filter(\.ignoresMouseEvents).compactMap {
             CGWindowID(exactly: $0.windowNumber)
         })
+        let context = DesktopContext.current(generation: sessionGeneration)
+        let finderPID = context?.finder.processIdentifier
         queryQueue.async { [weak self] in
             guard let self else { return }
             let target = FocusFollowsMouseSupport.queryWindow(
@@ -160,7 +185,7 @@ final class FocusFollowsMouseService {
                 pointerWindowID: pointerWindowID,
                 ownProcessID: ProcessInfo.processInfo.processIdentifier,
                 clickThroughWindowIDs: clickThroughWindowIDs
-            ) { self.target(at: evaluation.point, processID: $0) }
+            ) { self.target(at: evaluation.point, processID: $0, frontmostFinder: $0 == finderPID) }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 guard let target else {
@@ -187,7 +212,8 @@ final class FocusFollowsMouseService {
                     focusedWindowID: target.focusedWindowID,
                     focusedWindowBlocksTarget: target.focusedWindowBlocksTarget,
                     focusedWindowSharesRoot: target.focusedWindowSharesRoot,
-                    targetAppIsFrontmost: targetAppIsFrontmost) else {
+                    targetAppIsFrontmost: targetAppIsFrontmost,
+                    focusIsOnDesktop: target.desktop != nil) else {
                     self.finishEvaluation(evaluation, succeeded: true)
                     return
                 }
@@ -200,12 +226,33 @@ final class FocusFollowsMouseService {
                     self.finishEvaluation(evaluation, succeeded: false)
                     return
                 }
+                if let desktop = target.desktop {
+                    guard let context, target.windowID == pointerWindowID, context.finder == app,
+                          SpaceWindowBridge.isWindowOrderedIn(target.windowID) != false,
+                          !SpaceWindowBridge.isParkedOnHiddenSpace(desktop.id) else {
+                        self.finishEvaluation(evaluation, succeeded: false)
+                        return
+                    }
+                    self.focusFromDesktop(desktop, target: target, context: context,
+                                          evaluation: evaluation, isCurrent: isCurrent)
+                    return
+                }
                 guard UserDefaults.standard.bool(forKey: DefaultsKey.focusFollowsMouseRaise) else {
                     let activation = WindowActivator.supersedePendingActivations(for: target.processID)
                     SpaceWindowBridge.focusWithoutRaise(
                         target.windowID, ownerPID: target.processID,
                         replacing: targetAppIsFrontmost ? target.focusedWindowID : nil,
                         while: { isCurrent() && WindowActivator.isCurrentActivation(activation) },
+                        canFocus: { [weak self] windowID in
+                            guard let self, self.isRunning, self.nothingIsHeldDown,
+                                  WindowActivator.isCurrentActivation(activation),
+                                  !app.isTerminated, !app.isHidden, AXIsProcessTrusted(),
+                                  UserDefaults.standard.bool(forKey: DefaultsKey.focusFollowsMouseEnabled),
+                                  !UserDefaults.standard.bool(forKey: DefaultsKey.focusFollowsMouseRaise)
+                            else { return false }
+                            return SpaceWindowBridge.isWindowOrderedIn(windowID) != false
+                                && !SpaceWindowBridge.isParkedOnHiddenSpace(windowID)
+                        },
                         completion: { [weak self] succeeded in
                             self?.finishEvaluation(evaluation, succeeded: succeeded)
                         })
@@ -227,11 +274,109 @@ final class FocusFollowsMouseService {
         WindowServerSupport.receivingWindow(at: axPoint)
     }
 
-    private func target(at point: CGPoint, processID: pid_t) -> Target? {
+    private func focusFromDesktop(_ desktop: DesktopFocus, target: Target, context: DesktopContext,
+                                  evaluation: FocusFollowsMouseEvaluation, isCurrent: @escaping () -> Bool) {
+        func allowed() -> Bool {
+            isRunning && nothingIsHeldDown && !context.finder.isTerminated && !context.finder.isHidden
+                && SessionActivity.shared.isActive && AppFeature.focusFollowsMouse.isAvailable
+                && UserDefaults.standard.bool(forKey: DefaultsKey.focusFollowsMouseEnabled)
+                && AXIsProcessTrusted() && DesktopContext.current(generation: sessionGeneration) == context
+        }
+        guard allowed() else {
+            finishEvaluation(evaluation, succeeded: false)
+            return
+        }
+        let activation = WindowActivator.supersedePendingActivations(for: target.processID)
+        func canFocus(_ id: CGWindowID) -> Bool {
+            // The desktop is verified by its visible surface on the worker.
+            // Ordering after a focus loss is not proof that it is still there.
+            allowed() && WindowActivator.isCurrentActivation(activation)
+                && (id == desktop.id || SpaceWindowBridge.isWindowOrderedIn(id) != false)
+                && !SpaceWindowBridge.isParkedOnHiddenSpace(id)
+        }
+        if context.raise {
+            // The switcher can search remote Spaces and restore minimized
+            // windows. Raise only this still-published window of the active Finder.
+            queryQueue.async {
+                let verified = desktop.verify(afterLoss: false)
+                let ready = verified.focused && verified.listed && DispatchQueue.main.sync {
+                    isCurrent() && canFocus(target.windowID)
+                }
+                let raised = ready && AXUIElementPerformAction(desktop.target, kAXRaiseAction as CFString) == .success
+                DispatchQueue.main.async { self.finishEvaluation(evaluation, succeeded: raised) }
+            }
+            return
+        }
+        SpaceWindowBridge.focusWithoutRaise(
+            target.windowID, ownerPID: target.processID, replacing: desktop.id,
+            readDesktopFocus: desktop.readAfterLoss, while: isCurrent, canFocus: canFocus,
+            completion: { [weak self] succeeded in self?.finishEvaluation(evaluation, succeeded: succeeded) })
+    }
+
+    /// Finder exposes its desktop as a scroll area without a window ID.
+    /// Keep both focused elements for this handoff only. All AX reads and
+    /// on-screen list copies run on the query queue.
+    private struct DesktopFocus {
+        let id: CGWindowID
+        let pid: pid_t
+        let point: CGPoint
+        let app: AXUIElement
+        let target: AXUIElement
+        let scrollArea: AXUIElement
+        let group: AXUIElement
+        let initialWindows: NSSet
+        let queue: DispatchQueue
+
+        static func windowID(at point: CGPoint, ownerPID: pid_t) -> CGWindowID? {
+            guard let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID)
+                as? [[String: Any]] else { return nil }
+            return FocusFollowsMouseSupport.desktopWindow(in: windows, at: point, ownerPID: ownerPID)
+        }
+
+        static func windows(in app: AXUIElement) -> [AXUIElement]? {
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success
+            else { return nil }
+            return value as? [AXUIElement]
+        }
+
+        func readAfterLoss(_ reply: @escaping (Bool, Bool) -> Void) {
+            queue.async {
+                let verified = verify(afterLoss: true)
+                DispatchQueue.main.async { reply(verified.focused, verified.listed) }
+            }
+        }
+
+        func verify(afterLoss: Bool) -> (focused: Bool, listed: Bool) {
+            guard AXIsProcessTrusted(), Self.windowID(at: point, ownerPID: pid) == id else { return (false, false) }
+            var focused: CFTypeRef?
+            let result = AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &focused)
+            var role: CFTypeRef?
+            if result == .success {
+                guard let focused, CFEqual(focused, scrollArea),
+                      AXUIElementCopyAttributeValue(scrollArea, kAXRoleAttribute as CFString, &role) == .success
+                else { return (false, false) }
+            } else if !afterLoss || result != .noValue {
+                return (false, false)
+            }
+            var element: CFTypeRef?
+            let sameGroup = AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &element) == .success
+                && element.map { CFEqual($0, group) } == true
+            // A newly opened window can appear in AXWindows before it is key.
+            // A closed one can still answer a hit test or AXMainWindow.
+            guard FocusFollowsMouseSupport.desktopKeepsFocus(result, role: role as? String, sameGroup: sameGroup),
+                  let windows = Self.windows(in: app),
+                  windows.allSatisfy({ initialWindows.contains($0) }) else { return (false, false) }
+            return (true, windows.contains { CFEqual($0, target) })
+        }
+    }
+
+    private func target(at point: CGPoint, processID: pid_t, frontmostFinder: Bool) -> Target? {
         guard processID > 0, processID != ProcessInfo.processInfo.processIdentifier else { return nil }
         // An app-scoped hit test cannot enter our tree if window stacking
         // changes after the ownership lookup. Never fall back to a global query.
         let application = AXUIElementCreateApplication(processID)
+        if frontmostFinder, AXUIElementSetMessagingTimeout(application, 0.25) != .success { return nil }
         var rawElement: AXUIElement?
         guard AXUIElementCopyElementAtPosition(application, Float(point.x), Float(point.y), &rawElement) == .success,
               let rawElement
@@ -246,7 +391,38 @@ final class FocusFollowsMouseService {
               let windowID = AXWindowResolver.windowID(for: window)
         else { return nil }
 
-        let focusedWindowID = WindowActivator.focusedWindowID(for: processID)
+        let focusedWindowID: CGWindowID?
+        if frontmostFinder {
+            // Resolve the ID and role from the same successful AXFocusedWindow
+            // read. A second read could belong to a different window.
+            var owner: pid_t = 0
+            guard let focused = elementAttribute(application, kAXFocusedWindowAttribute as String),
+                  AXUIElementGetPid(focused, &owner) == .success, owner == processID,
+                  AXUIElementSetMessagingTimeout(focused, 0.25) == .success else { return nil }
+            focusedWindowID = AXWindowResolver.windowID(for: focused)
+            if focusedWindowID == nil {
+                guard FocusFollowsMouseSupport.focusedWindowIsDesktop(
+                        .success, role: stringAttribute(focused, kAXRoleAttribute as String)),
+                      stringAttribute(window, kAXSubroleAttribute as String) == kAXStandardWindowSubrole as String,
+                      let group = elementAttribute(application, kAXFocusedUIElementAttribute as String),
+                      AXUIElementGetPid(group, &owner) == .success, owner == processID,
+                      AXUIElementSetMessagingTimeout(group, 0.25) == .success,
+                      stringAttribute(group, kAXRoleAttribute as String) == kAXGroupRole as String,
+                      let windows = DesktopFocus.windows(in: application),
+                      windows.contains(where: { CFEqual($0, window) }),
+                      let id = DesktopFocus.windowID(at: point, ownerPID: processID), id != windowID
+                else { return nil }
+                let desktop = DesktopFocus(id: id, pid: processID, point: point, app: application,
+                                           target: window, scrollArea: focused, group: group,
+                                           initialWindows: NSSet(array: windows), queue: queryQueue)
+                let verified = desktop.verify(afterLoss: false)
+                guard verified.focused, verified.listed else { return nil }
+                return Target(processID: processID, windowID: windowID, focusedWindowID: nil,
+                              desktop: desktop, focusedWindowBlocksTarget: false, focusedWindowSharesRoot: false)
+            }
+        } else {
+            focusedWindowID = WindowActivator.focusedWindowID(for: processID)
+        }
         // Without a pid the resolver reads only what the app publishes and
         // never looks past it for a window the app left out.
         guard FocusFollowsMouseSupport.followsWindow(
@@ -256,6 +432,7 @@ final class FocusFollowsMouseService {
         return Target(processID: processID,
                       windowID: windowID,
                       focusedWindowID: focusedWindowID,
+                      desktop: nil,
                       focusedWindowBlocksTarget: focusedWindowID != nil && focusedWindowID != windowID
                           && focusedWindowBlocks(windowID, in: application),
                       focusedWindowSharesRoot: focusedWindowID.map {
@@ -321,6 +498,7 @@ final class FocusFollowsMouseService {
         let processID: pid_t
         let windowID: CGWindowID
         let focusedWindowID: CGWindowID?
+        let desktop: DesktopFocus?
         let focusedWindowBlocksTarget: Bool
         let focusedWindowSharesRoot: Bool
     }

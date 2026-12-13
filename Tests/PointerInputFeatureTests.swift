@@ -13,6 +13,74 @@ import IOKit
 import VMStatisticsCompat
 
 enum PointerInputFeatureTests {
+    private static func checkFilePanelNavigation(_ suite: TestSuite, layout: (String) -> Data?) {
+        typealias Panel = MouseNavigationSupport.FilePanel
+        typealias Route = MouseNavigationSupport.Route
+        let sheet = NSObject()
+        guard let open = Panel(pid: 11, windowID: 20, identifier: "open-panel", element: sheet),
+              let save = Panel(pid: 11, windowID: 20, identifier: "save-panel", element: sheet)
+        else { return suite.expect(false, "both file panel identifiers must be routable") }
+        func press(_ panel: Panel?, native: Bool = true, excluded: Bool = false,
+                   front: pid_t? = 11, receiver: UInt32? = 20, owner: pid_t? = 11) -> Route {
+            Route.press(native: native, excluded: excluded, frontPID: front,
+                        panel: panel, receiver: receiver, owner: owner)
+        }
+        suite.expect(press(nil) == .native && press(nil, native: false) == .menu,
+                     "ordinary windows and unreadable focus keep the app's usual route")
+        suite.expect(Panel(pid: 11, windowID: nil, identifier: "open-panel", element: sheet) == nil
+                     && Panel(pid: 0, windowID: 20, identifier: "open-panel", element: sheet) == nil,
+                     "a panel needs a known window and process")
+        for native in [true, false] {
+            for target in [open, save] {
+                let route = press(target, native: native)
+                suite.expect(route == .panel(target)
+                             && route.stillTargets(target, frontPID: 11, receiver: 20, owner: 11),
+                             "the same focused panel receives the command on either app route")
+                suite.expect(press(target, native: native, excluded: true) == .native
+                             && press(target, native: native, owner: 12) == .native
+                             && press(target, native: native, receiver: 21) == .native
+                             && press(target, native: native, front: 12) == .native
+                             && press(target, native: native, owner: nil) == .native,
+                             "exceptions and an unverified receiver keep the original Down")
+                let reopened = Panel(pid: 11, windowID: 20, identifier: target.identifier, element: NSObject())
+                suite.expect(!route.stillTargets(reopened, frontPID: 11, receiver: 20, owner: 11)
+                             && !route.stillTargets(nil, frontPID: 11, receiver: 20, owner: 11)
+                             && !route.stillTargets(target, frontPID: 12, receiver: 20, owner: 11)
+                             && !route.stillTargets(target, frontPID: 11, receiver: 21, owner: 11)
+                             && !route.stillTargets(target, frontPID: 11, receiver: 20, owner: 12),
+                             "a closed, replaced or unreadable sheet and changes of window or PID cancel the command")
+            }
+        }
+        suite.expect(!press(open).stillTargets(save, frontPID: 11, receiver: 20, owner: 11)
+                     && !press(nil, native: false).stillTargets(open, frontPID: 11, receiver: 20, owner: 11),
+                     "a new panel cannot inherit a pending press")
+        for (consumed, raw) in [(Int64(3), Int64(4)), (4, 3)] {
+            var gestures = MouseNavigationSupport.Gestures()
+            gestures.begin(consumed, route: press(open))
+            gestures.begin(raw, route: press(nil))
+            suite.expect(gestures.consumes(consumed, released: false)
+                         && !gestures.consumes(raw, released: false)
+                         && !gestures.consumes(raw, released: true)
+                         && gestures.consumes(consumed, released: true)
+                         && !gestures.consumes(consumed, released: true),
+                         "each drag and release follows its own Down even when both buttons are held")
+        }
+        guard let commandMap = layout("com.apple.keylayout.DVORAK-QWERTYCMD"),
+              let german = layout("com.apple.keylayout.German") else {
+            return suite.expect(false, "file panel keyboard fixtures must be available")
+        }
+        func code(_ character: String, _ data: Data, modifiers: UInt32 = 0) -> CGKeyCode? {
+            MouseNavigationKeys.commandStroke(for: .init(character: character, menuModifiers: modifiers),
+                                               layout: data)?.keyCode
+        }
+        suite.expect(code("[", commandMap) == CGKeyCode(kVK_ANSI_LeftBracket)
+                     && code("]", commandMap) == CGKeyCode(kVK_ANSI_RightBracket),
+                     "both directions use the Command map when it differs from the typing layout")
+        suite.expect(code("ö", german) == CGKeyCode(kVK_ANSI_Semicolon)
+                     && code("ö", german, modifiers: 8) == nil,
+                     "a localized command uses its actual key and never drops a modifier")
+    }
+
     static func run(_ suite: TestSuite) {
         func expectFormat(_ format: String, _ expected: [String], _ label: String,
                           file: StaticString = #filePath, line: UInt = #line) {
@@ -428,6 +496,15 @@ enum PointerInputFeatureTests {
                "Back uses the standard Command left bracket menu command")
         suite.expect(MouseNavigationSupport.commandCharacter(for: .forward) == "]",
                "Forward uses the standard Command right bracket menu command")
+        checkFilePanelNavigation(suite, layout: testLayoutData)
+        suite.expect(MouseNavigationSupport.isFilePanel(identifier: "open-panel")
+                        && MouseNavigationSupport.isFilePanel(identifier: "save-panel"),
+               "open and save dialogs take the side buttons as their own Back and Forward (#4635)")
+        suite.expect(!MouseNavigationSupport.isFilePanel(identifier: nil)
+                        && !MouseNavigationSupport.isFilePanel(identifier: "")
+                        && !MouseNavigationSupport.isFilePanel(identifier: "DocumentWindow?UUID=1")
+                        && !MouseNavigationSupport.isFilePanel(identifier: "Open-Panel"),
+               "ordinary windows and look-alike identifiers keep the usual side button path")
         suite.expect(MouseNavigationSupport.sanitizedCommandCharacter("ö") == "ö",
                "a key equivalent the system moved the command to is taken as it is")
         suite.expect(MouseNavigationSupport.sanitizedCommandCharacter("[") == "[",
@@ -1064,6 +1141,67 @@ enum PointerInputFeatureTests {
             targetWindowID: 42, focusedWindowID: nil, focusedWindowBlocksTarget: false,
             focusedWindowSharesRoot: false, targetAppIsFrontmost: true),
                "hover leaves the active app alone when its focused window cannot be read")
+        suite.expect(FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: nil, focusedWindowBlocksTarget: false,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: true, focusIsOnDesktop: true),
+               "hover leaves the desktop for a Finder window")
+        suite.expect(!FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: nil, focusedWindowBlocksTarget: false,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: false, focusIsOnDesktop: true),
+               "a stale desktop reading cannot bring Finder back to the front")
+        suite.expect(!FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: 43, focusedWindowBlocksTarget: false,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: true, focusIsOnDesktop: true),
+               "a different focused window invalidates the desktop reading")
+        suite.expect(!FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: 42, focusedWindowBlocksTarget: false,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: true, focusIsOnDesktop: true),
+               "hover does not reactivate Finder's focused window")
+        suite.expect(!FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: 43, focusedWindowBlocksTarget: true,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: true, focusIsOnDesktop: true),
+               "desktop focus never overrides a dialog that blocks the hovered window")
+        suite.expect(FocusFollowsMouseSupport.focusedWindowIsDesktop(.success, role: "AXScrollArea"),
+               "Finder reports its desktop as a focused scroll area")
+        for role in ["AXSheet", "AXWindow", "AXUnknown"] {
+            suite.expect(!FocusFollowsMouseSupport.focusedWindowIsDesktop(.success, role: role),
+                   "a focused \(role) without a window id is not desktop focus")
+        }
+        suite.expect(!FocusFollowsMouseSupport.focusedWindowIsDesktop(.success, role: nil),
+               "a focused element whose role cannot be read is not desktop focus")
+        for failure: AXError in [.noValue, .failure, .cannotComplete, .apiDisabled, .attributeUnsupported,
+                                 .invalidUIElement, .notImplemented] {
+            suite.expect(!FocusFollowsMouseSupport.focusedWindowIsDesktop(failure, role: nil)
+                         && !FocusFollowsMouseSupport.focusedWindowIsDesktop(failure, role: "AXScrollArea"),
+                   "a failed or empty focused-window read is not desktop focus: \(failure.rawValue)")
+        }
+        suite.expect(!FocusFollowsMouseSupport.desktopKeepsFocus(.noValue, role: nil),
+               "a missing focused window alone cannot prove that the desktop kept focus")
+        suite.expect(FocusFollowsMouseSupport.desktopKeepsFocus(.noValue, role: nil, sameGroup: true)
+                     && FocusFollowsMouseSupport.desktopKeepsFocus(.success, role: "AXScrollArea", sameGroup: true)
+                     && !FocusFollowsMouseSupport.desktopKeepsFocus(.success, role: "AXScrollArea", sameGroup: false),
+               "Finder may release its window only while the original desktop group remains focused")
+        for role in ["AXWindow", "AXSheet"] {
+            suite.expect(!FocusFollowsMouseSupport.desktopKeepsFocus(.success, role: role, sameGroup: true),
+                   "a canceled desktop handoff leaves focus on a \(role) the user focused")
+        }
+        for failure: AXError in [.failure, .cannotComplete, .apiDisabled, .invalidUIElement] {
+            suite.expect(!FocusFollowsMouseSupport.desktopKeepsFocus(failure, role: nil, sameGroup: true),
+                   "a canceled desktop handoff restores nothing when focus cannot be read: \(failure.rawValue)")
+        }
+        func desktopSurface(_ id: CGWindowID, pid: pid_t = 20, x: Int = 0,
+                            layer: Int = Int(CGWindowLevelForKey(.desktopIconWindow)), alpha: Double = 1) -> [String: Any] {
+            [kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid,
+             kCGWindowLayer as String: layer, kCGWindowAlpha as String: alpha,
+             kCGWindowBounds as String: ["X": x, "Y": 0, "Width": 100, "Height": 100]]
+        }
+        let invalidDesktops = [desktopSurface(8, pid: 30), desktopSurface(9, layer: 0),
+                               desktopSurface(10, alpha: 0), desktopSurface(0), desktopSurface(11, x: -100)]
+        let desktopPoint = CGPoint(x: 20, y: 30)
+        suite.expect(FocusFollowsMouseSupport.desktopWindow(in: invalidDesktops, at: desktopPoint, ownerPID: 20) == nil
+                     && FocusFollowsMouseSupport.desktopWindow(in: invalidDesktops + [desktopSurface(58)],
+                                                               at: desktopPoint, ownerPID: 20) == 58,
+               "only Finder's visible desktop surface on the pointer display can receive the loss record")
         suite.expect(!FocusFollowsMouseSupport.shouldActivate(
             targetWindowID: 42, focusedWindowID: 42, focusedWindowBlocksTarget: false,
             focusedWindowSharesRoot: false, targetAppIsFrontmost: true),
@@ -3939,6 +4077,60 @@ enum PointerInputFeatureTests {
                 RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
                 return verdicts
             }
+
+            // The test runner stands in for a listed app, with a different
+            // app's window under the pointer. No workspace observation or
+            // frontmost application is needed to change the running set.
+            let runner = NSRunningApplication.current
+            if let path = MouseAppExceptionSupport.executablePathIdentity(runner.executableURL?.path) {
+                let receiver = Int64(runner.processIdentifier)
+                let other = Int64(app.processID)
+                var running = [runner]
+                var windowReads = 0
+                setLists([path])
+                let targeted = MouseAppExceptions(
+                    uptime: PointerInputTestClock().read,
+                    onScreenWindows: { windowReads += 1; return [app] },
+                    receivingWindow: { _ in app.number },
+                    identitiesForProcess: { identities[$0].map { [$0] } ?? [] },
+                    runningApplications: { running })
+                targeted.setSourceTracking(true, for: .smoothScroll)
+                func excludes(_ pid: Int64, source: Int64 = 0) -> Bool {
+                    targeted.excludesPointerTarget(.smoothScroll, at: point,
+                                                   sourceProcessID: source, targetProcessID: pid)
+                }
+                suite.expect(excludes(receiver) && windowReads == 0,
+                       "an annotated receiver listed by path keeps its raw wheel without a window lookup")
+                suite.expect(!excludes(other) && windowReads == 1,
+                       "an unlisted receiver still checks the app under the pointer")
+                suite.expect(onPointerThread {
+                    [excludes(receiver), excludes(other), excludes(other, source: receiver)]
+                } == [true, false, true] && windowReads == 1,
+                       "the pointer thread checks the cached receiver and source while the main thread is held")
+                suite.expect(!targeted.excludesPointerTarget(.scrollDirection, at: point, targetProcessID: receiver),
+                       "an inactive scope does not borrow the running IDs tracked for smooth scrolling")
+                let invalid: [Int64] = [0, -1, Int64(Int32.max) + 1, (1 << 32) + receiver]
+                suite.expect(invalid.allSatisfy { !excludes($0) },
+                       "an invalid receiver cannot alias a listed process")
+                running = []
+                targeted.reload()
+                suite.expect(!excludes(receiver) && targeted.runningScopes.isEmpty,
+                       "a departed app no longer excepts its old process ID")
+                setLists(["com.example.modeler"])
+                targeted.reload()
+                suite.expect(invalid.allSatisfy { excludes($0) } && excludes(other),
+                       "a listed window under the pointer still takes precedence over a missing or unlisted receiver")
+                running = [runner]
+                setLists([path])
+                targeted.reload()
+                suite.expect(excludes(receiver), "a returning app is covered again")
+                targeted.setSourceTracking(false, for: .smoothScroll)
+                suite.expect(!excludes(receiver) && targeted.runningScopes.isEmpty,
+                       "stopping smooth scrolling clears its tracked receivers")
+            } else {
+                suite.expect(false, "the test runner must have an executable path")
+            }
+
             // The pointer thread never waits for the main one. With the covered
             // app listed, only the surface's own answer leaves the feature on:
             // the covered app or an unknown answer would both stand it down.
