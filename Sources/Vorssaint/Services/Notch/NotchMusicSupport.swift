@@ -30,11 +30,21 @@ struct NotchArtworkTint: Equatable {
 /// place at once, then a second later from the same place again. The bar holds
 /// still for such a small step back until the song catches up, rather than
 /// jumping back. A larger step is a real move and shows at once.
+///
+/// The held place belongs to one song. Another song, or another player,
+/// starts from its own place at once, so a song skipped 1.8 seconds in does
+/// not show the next one at 1.8 until it gets there. A reading that names no
+/// song cannot tell, and keeps the hold for the song it has.
 final class NotchPlaybackHold {
     static let limit: TimeInterval = 2
     private var shown: Double?
+    private var song: NotchPlayback?
 
-    func position(_ reported: Double, playing: Bool) -> Double {
+    func position(_ reported: Double, playing: Bool, of playback: NotchPlayback) -> Double {
+        if NotchTrackChange.namesSong(playback) {
+            if let song, !NotchTrackChange.sameSong(song, playback) { shown = nil }
+            song = playback
+        }
         if playing, let shown, reported < shown, shown - reported <= Self.limit { return shown }
         shown = reported
         return reported
@@ -237,6 +247,20 @@ struct NotchTrackChange {
     }
 
     mutating func reset() { songs = [:] }
+
+    /// Whether `playback` names a song a player could be compared on.
+    static func namesSong(_ playback: NotchPlayback) -> Bool {
+        player(of: playback) != nil && song(of: playback) != nil
+    }
+
+    /// Whether two readings name the same song from the same player, as a
+    /// player's repeated reports of one song do, the artist filled in late
+    /// included. Readings that cannot be compared count as different.
+    static func sameSong(_ first: NotchPlayback, _ second: NotchPlayback) -> Bool {
+        guard let player = player(of: first), player == Self.player(of: second),
+              let song = song(of: first), let other = Self.song(of: second) else { return false }
+        return song.matches(other)
+    }
 
     private static func player(of playback: NotchPlayback) -> String? {
         playback.track.appBundleIdentifier ?? playback.track.appPID.map(String.init)

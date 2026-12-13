@@ -645,7 +645,7 @@ struct NotchMusicTimeline: View {
             // already well under a point of travel.
             TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !playback.isPlaying)) { context in
                 let position = scrubPosition
-                    ?? hold.position(playback.position(at: context.date), playing: playback.isPlaying)
+                    ?? hold.position(playback.position(at: context.date), playing: playback.isPlaying, of: playback)
                 Group {
                     if timesBeside {
                         HStack(spacing: 8) {

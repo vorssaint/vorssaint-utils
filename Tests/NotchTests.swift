@@ -3968,16 +3968,43 @@ enum NotchTests {
             suite.expect(!reading(65).confirmsSeek(to: 61, from: 30, sentAt: sent, now: now),
                    "a reading far from the seek does not confirm it")
         }
+        func song(_ title: String?, by artist: String? = "Artist",
+                  in player: String = "com.spotify.client", pid: Int32 = 12) -> NotchPlayback {
+            NotchPlayback(track: RadialNowPlayingSnapshot(title: title, artist: artist, album: nil, artworkData: nil,
+                                                          appBundleIdentifier: player, appPID: pid),
+                          isPlaying: true, elapsed: 0, duration: 180, rate: 1, sampledAt: now, canSeek: true)
+        }
+        let first = song("First")
         let hold = NotchPlaybackHold()
-        suite.expect(hold.position(77.3, playing: true) == 77.3 && hold.position(76.2, playing: true) == 77.3
-               && hold.position(77.4, playing: true) == 77.4,
+        suite.expect(hold.position(77.3, playing: true, of: first) == 77.3
+               && hold.position(76.2, playing: true, of: first) == 77.3
+               && hold.position(77.4, playing: true, of: first) == 77.4,
                "a playing song reported a moment back holds the bar until it catches up")
-        suite.expect(hold.position(40, playing: true) == 40 && hold.position(39.5, playing: false) == 39.5,
+        suite.expect(hold.position(40, playing: true, of: first) == 40
+               && hold.position(39.5, playing: false, of: first) == 39.5,
                "a real step back, or any step while paused, shows at once")
-        _ = hold.position(30, playing: true)
+        _ = hold.position(30, playing: true, of: first)
         hold.reset()
-        suite.expect(hold.position(29, playing: true) == 29,
+        suite.expect(hold.position(29, playing: true, of: first) == 29,
                "after a scrub, a step back from the old place is not held")
+        let skipped = NotchPlaybackHold()
+        _ = skipped.position(1.8, playing: true, of: first)
+        suite.expect(skipped.position(0, playing: true, of: song("Second")) == 0
+               && skipped.position(0.1, playing: true, of: song("Second")) == 0.1,
+               "a song skipped near its start shows the next one from its own start at once")
+        _ = skipped.position(1.2, playing: true, of: song("Second"))
+        suite.expect(skipped.position(0.3, playing: true, of: song("Second", by: nil)) == 1.2
+               && skipped.position(0.4, playing: true, of: song("Second")) == 1.2,
+               "Spotify's repeated reports of the same song, its artist filled in late, keep the hold")
+        let players = NotchPlaybackHold()
+        _ = players.position(1.5, playing: true, of: first)
+        suite.expect(players.position(0.5, playing: true, of: song("First", in: "com.apple.Music", pid: 30)) == 0.5,
+               "the same song from another player starts from its own place")
+        let unnamed = NotchPlaybackHold()
+        _ = unnamed.position(10, playing: true, of: first)
+        suite.expect(unnamed.position(9.4, playing: true, of: song(nil, by: nil)) == 10
+               && unnamed.position(0.2, playing: true, of: song("Second")) == 0.2,
+               "a reading that names no song keeps the hold, and the next named song still starts over")
         let videoReply = Data(String(decoding: playingReply, as: UTF8.self)
             .replacingOccurrences(of: "\"pid\":12", with: "\"pid\":12,\"canSkipNext\":false,\"canSkipPrevious\":true").utf8)
         let video = NotchPlayback.decode(videoReply, now: now)
