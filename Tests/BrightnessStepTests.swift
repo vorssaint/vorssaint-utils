@@ -57,6 +57,7 @@ enum BrightnessStepTests {
 
     class Fixture {
         static let log = Logger(subsystem: "vorssaint.tests", category: "brightness-step")
+        static func displayFingerprint(_ id: UInt32) -> String { "1:2:3" }
         static let levelTrustWindow: TimeInterval = 3
         let stateLock = NSLock()
         let workQueue = Queue()
@@ -100,20 +101,10 @@ enum BrightnessStepTests {
         func rememberWriteOnlyDDCPath(_ path: String?) {}
     }
 
-    class RememberedLevelFixture {
-        typealias RememberedLevel = BrightnessSupport.RememberedBrightness
-        static var fingerprints: [UInt32: String] = [:]
-        static func displayFingerprint(_ id: UInt32) -> String {
-            fingerprints[id] ?? "0:0:0"
-        }
-        var knownDisplayFingerprints: [UInt32: String] = [:]
-        var lastApplied: [UInt32: RememberedLevel] = [:]
-    }
-
     static func run(_ suite: TestSuite) {
         UserDefaults.standard = UserDefaults.Store()
         let service = Service()
-        service.routes[2] = Route(method: .ddc, service: "monitor" as CFString, maximum: 100,
+        service.routes[2] = Route(fingerprint: "1:2:3", method: .ddc, service: "monitor" as CFString, maximum: 100,
                                           ddcReadable: true, ddcPathKey: "path",
                                           chipAddress: BrightnessSupport.chipAddress)
         service.displays = [BrightnessDisplay(id: 2, brightness: 0.5)]
@@ -139,7 +130,7 @@ enum BrightnessStepTests {
         // A monitor behind the built-in HDMI port's converter only hears its
         // own address: both the read before a step and the write must use it.
         let converter = Service()
-        converter.routes[2] = Route(method: .ddc, service: "monitor" as CFString, maximum: 100,
+        converter.routes[2] = Route(fingerprint: "1:2:3", method: .ddc, service: "monitor" as CFString, maximum: 100,
                                     ddcReadable: true, ddcPathKey: "path",
                                     chipAddress: BrightnessSupport.hdmiConverterChipAddress)
         converter.displays = [BrightnessDisplay(id: 2, brightness: 0.5)]
@@ -151,7 +142,7 @@ enum BrightnessStepTests {
         suite.expect(converter.ddcChips == [0xB7, 0xB7],
                      "a monitor behind the HDMI converter is read and written at the converter's address")
         let standard = Service()
-        let standardRoute = Route(method: .ddc, service: "monitor" as CFString, maximum: 100, ddcPathKey: "path",
+        let standardRoute = Route(fingerprint: "1:2:3", method: .ddc, service: "monitor" as CFString, maximum: 100, ddcPathKey: "path",
                                   chipAddress: BrightnessSupport.chipAddress)
         _ = standard.writeDDCLuminance(50, to: 2, route: standardRoute, service: "monitor" as CFString)
         suite.expect(standard.ddcChips == [0x37], "other monitors keep the standard DDC address")
@@ -195,7 +186,7 @@ enum BrightnessStepTests {
                      "a physical monitor adjustment cannot suppress a step back to the app's previous value")
 
         dimmingRouteChanges(suite)
-        rememberedBrightnessAcrossReplug(suite)
+        BrightnessReconnectTests.run(suite)
 
         // A key step on a system display eases by the change from the level
         // the system reports. Everything else writes the level itself, once,
@@ -243,7 +234,7 @@ enum BrightnessStepTests {
         func readableService() -> Service {
             UserDefaults.standard = UserDefaults.Store()
             let service = Service()
-            service.routes[2] = Route(method: .ddc, service: "monitor" as CFString, maximum: 100,
+            service.routes[2] = Route(fingerprint: "1:2:3", method: .ddc, service: "monitor" as CFString, maximum: 100,
                                      ddcReadable: true, ddcPathKey: "path",
                                      chipAddress: BrightnessSupport.chipAddress)
             service.displays = [BrightnessDisplay(id: 2, brightness: 0.5)]
@@ -282,7 +273,7 @@ enum BrightnessStepTests {
                              "choosing software discards old-scale writes and the pending DDC step")
                 if !readFinished { late.workQueue.drain() }
                 if rebuilt {
-                    late.routes[2] = Route(method: .software, service: nil, maximum: 100, ddcPathKey: "path",
+                    late.routes[2] = Route(fingerprint: "1:2:3", method: .software, service: nil, maximum: 100, ddcPathKey: "path",
                                            chipAddress: BrightnessSupport.chipAddress)
                     late.displays[0].method = .software
                     late.displays[0].brightness = 1
@@ -299,7 +290,7 @@ enum BrightnessStepTests {
         transition.step(2, method: .ddc, delta: -delta, showOSD: false)
         suite.expect(transition.workQueue.jobs.isEmpty && transition.committed.isEmpty,
                      "keys cannot start another DDC step while the software rebuild is queued")
-        transition.routes[2] = Route(method: .software, service: nil, maximum: 100, ddcPathKey: "path",
+        transition.routes[2] = Route(fingerprint: "1:2:3", method: .software, service: nil, maximum: 100, ddcPathKey: "path",
                                      chipAddress: BrightnessSupport.chipAddress)
         transition.step(2, method: .ddc, delta: -delta, showOSD: false)
         transition.step(2, method: .software, delta: -delta, showOSD: false)
@@ -314,7 +305,7 @@ enum BrightnessStepTests {
         let replacedRoute = readableService()
         replacedRoute.step(2, method: .ddc, delta: -delta, showOSD: false)
         replacedRoute.workQueue.drain()
-        replacedRoute.routes[2] = Route(method: .software, service: nil, maximum: 100, ddcPathKey: "path",
+        replacedRoute.routes[2] = Route(fingerprint: "1:2:3", method: .software, service: nil, maximum: 100, ddcPathKey: "path",
                                         chipAddress: BrightnessSupport.chipAddress)
         DispatchQueue.main.drain()
         suite.expect(replacedRoute.committed.isEmpty,
@@ -337,7 +328,7 @@ enum BrightnessStepTests {
                      "the new DDC reply applies only the new key step")
 
         let separate = readableService()
-        separate.routes[3] = Route(method: .ddc, service: "other monitor" as CFString, maximum: 100,
+        separate.routes[3] = Route(fingerprint: "1:2:3", method: .ddc, service: "other monitor" as CFString, maximum: 100,
                                   ddcReadable: true, ddcPathKey: "other-path",
                                   chipAddress: BrightnessSupport.chipAddress)
         separate.displays.append(BrightnessDisplay(id: 3, brightness: 0.5))
@@ -373,72 +364,5 @@ enum BrightnessStepTests {
         suite.expect(unkeyed.committed == [0.5 - delta] && unkeyed.refreshes == 0,
                      "an unavailable dimming choice leaves a legitimate unkeyed DDC step intact")
         UserDefaults.standard = UserDefaults.Store()
-    }
-
-    private static func rememberedBrightnessAcrossReplug(_ suite: TestSuite) {
-        typealias Level = RememberedLevelFixture.RememberedLevel
-
-        let replugged = RememberedLevelService()
-        RememberedLevelFixture.fingerprints = [5: "1001:2002:3003"]
-        replugged.knownDisplayFingerprints = RememberedLevelFixture.fingerprints
-        replugged.lastApplied[2] = Level(value: 1.0, fingerprint: "1001:2002:3003")
-        suite.expect(replugged.rememberedLevel(for: 5) == 1.0,
-                     "a uniquely identifiable external monitor keeps its remembered brightness when its display ID changes on replug")
-
-        let swapped = RememberedLevelService()
-        RememberedLevelFixture.fingerprints = [
-            2: "4004:5005:6006",
-            3: "1001:2002:3003",
-        ]
-        swapped.knownDisplayFingerprints = RememberedLevelFixture.fingerprints
-        swapped.lastApplied[2] = Level(value: 1.0, fingerprint: "1001:2002:3003")
-        swapped.lastApplied[3] = Level(value: 0.8, fingerprint: "4004:5005:6006")
-        suite.expect(swapped.rememberedLevel(for: 2) == 0.8 && swapped.rememberedLevel(for: 3) == 1.0,
-                     "two external monitors that swap display IDs on replug each keep their own brightness")
-
-        let identical = RememberedLevelService()
-        RememberedLevelFixture.fingerprints = [
-            2: "1001:2002:0",
-            3: "1001:2002:0",
-            4: "1001:2002:0",
-        ]
-        identical.knownDisplayFingerprints = RememberedLevelFixture.fingerprints
-        identical.lastApplied[2] = Level(value: 0.9, fingerprint: "1001:2002:0")
-        identical.lastApplied[3] = Level(value: 0.4, fingerprint: "1001:2002:0")
-        suite.expect(identical.rememberedLevel(for: 2) == 0.9
-                     && identical.rememberedLevel(for: 3) == 0.4
-                     && identical.rememberedLevel(for: 4) == nil,
-                     "identical monitors sharing a fingerprint only match their exact display ID")
-
-        let unidentifiable = RememberedLevelService()
-        for (index, badFingerprint) in ["0:0:0", "\(UInt32.max):2002:3003", "\(0x756E6B6E):2002:3003"].enumerated() {
-            let oldID = UInt32(10 + index * 2)
-            let newID = oldID + 1
-            RememberedLevelFixture.fingerprints = [oldID: badFingerprint, newID: badFingerprint]
-            unidentifiable.knownDisplayFingerprints = RememberedLevelFixture.fingerprints
-            unidentifiable.lastApplied[oldID] = Level(value: 0.75, fingerprint: badFingerprint)
-            suite.expect(unidentifiable.rememberedLevel(for: oldID) == 0.75
-                         && unidentifiable.rememberedLevel(for: newID) == nil,
-                         "unidentifiable fingerprint \(badFingerprint) never transfers brightness across display IDs")
-        }
-
-        var stored: [UInt32: Level] = [2: Level(value: 1.0, fingerprint: "1001:2002:3003")]
-        BrightnessSupport.recordRememberedBrightness(
-            0.7, for: 5, fingerprint: "1001:2002:3003",
-            into: &stored, onlineFingerprints: [5: "1001:2002:3003"])
-        suite.expect(stored[2] == nil && stored[5]?.value == 0.7,
-                     "recording brightness after a display ID change prunes the stale ID entry")
-
-        var sharedStored: [UInt32: Level] = [
-            2: Level(value: 0.9, fingerprint: "1001:2002:0"),
-            3: Level(value: 0.4, fingerprint: "1001:2002:0"),
-        ]
-        BrightnessSupport.recordRememberedBrightness(
-            0.6, for: 2, fingerprint: "1001:2002:0",
-            into: &sharedStored, onlineFingerprints: [2: "1001:2002:0", 3: "1001:2002:0"])
-        suite.expect(sharedStored[2]?.value == 0.6 && sharedStored[3]?.value == 0.4,
-                     "recording brightness for one of two identical monitors keeps the other monitor's entry")
-
-        RememberedLevelFixture.fingerprints = [:]
     }
 }

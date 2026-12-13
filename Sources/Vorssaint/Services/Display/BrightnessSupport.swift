@@ -58,54 +58,60 @@ enum BrightnessSupport {
         pending ?? probed
     }
 
-    struct RememberedBrightness: Equatable {
-        var value: Double
-        var fingerprint: String
-    }
+    /// Only backlight readings and successful hardware writes belong here.
+    /// Gamma and extended slider levels have a different scale. All state dies
+    /// with the brightness session, including the history of serial collisions.
+    struct BacklightMemory {
+        private(set) var online: [UInt32: String] = [:]
+        private var local: [UInt32: Double] = [:]
+        private var saved: [String: Double] = [:]
+        private var ambiguous = Set<String>()
 
-    /// True when CoreGraphics identified the physical monitor (`vendor:model:serial`),
-    /// matching `BrightnessService.restorationDisplayFingerprint`.
-    static func isIdentifiableDisplayFingerprint(_ fingerprint: String) -> Bool {
-        !fingerprint.isEmpty
-            && fingerprint != "0:0:0"
-            && !fingerprint.contains(String(UInt32.max))
-            && !fingerprint.hasPrefix("\(0x756E6B6E):")
-    }
-
-    /// Looks up a monitor's last applied brightness by display ID first, then
-    /// falls back to its physical fingerprint when CoreGraphics reassigns or
-    /// swaps display IDs across sleep or dock replug. Duplicate or unidentifiable
-    /// fingerprints never transfer across display IDs.
-    static func rememberedBrightness(for id: UInt32,
-                                     fingerprint: String,
-                                     stored: [UInt32: RememberedBrightness],
-                                     onlineFingerprints: [UInt32: String] = [:]) -> Double? {
-        if let remembered = stored[id], remembered.fingerprint == fingerprint {
-            return remembered.value
-        }
-        guard isIdentifiableDisplayFingerprint(fingerprint),
-              onlineFingerprints.values.filter({ $0 == fingerprint }).count <= 1 else {
-            return nil
-        }
-        let matches = stored.values.filter { $0.fingerprint == fingerprint }
-        return matches.count == 1 ? matches[0].value : nil
-    }
-
-    /// Stores the brightness applied to a display and prunes any stale entry
-    /// from an earlier display ID when that physical monitor is uniquely
-    /// identifiable.
-    static func recordRememberedBrightness(_ value: Double,
-                                           for id: UInt32,
-                                           fingerprint: String,
-                                           into stored: inout [UInt32: RememberedBrightness],
-                                           onlineFingerprints: [UInt32: String] = [:]) {
-        if isIdentifiableDisplayFingerprint(fingerprint),
-           onlineFingerprints.values.filter({ $0 == fingerprint }).count <= 1 {
-            for (existingID, remembered) in stored where existingID != id && remembered.fingerprint == fingerprint {
-                stored.removeValue(forKey: existingID)
+        static func identifiable(_ fingerprint: String) -> Bool {
+            let parts = fingerprint.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count == 3 else { return false }
+            return parts.allSatisfy { part in
+                guard let number = UInt32(part), number > 0, number != .max,
+                      number != 0x756E6B6E else { return false }
+                return String(number) == part
             }
         }
-        stored[id] = RememberedBrightness(value: value, fingerprint: fingerprint)
+
+        /// Return the connections that can keep their ID-local state. Seeing
+        /// only one of a pair later does not make its shared serial unique.
+        mutating func discover(_ current: [UInt32: String]) -> Set<UInt32> {
+            let groups = Dictionary(grouping: current, by: \.value)
+            for (key, ids) in groups where ids.count > 1 {
+                ambiguous.insert(key)
+                saved[key] = nil
+            }
+            let continuing = Set(current.compactMap { id, key -> UInt32? in
+                guard online[id] == key else { return nil }
+                if ambiguous.contains(key) {
+                    let previousIDs = Set(online.filter { $0.value == key }.keys)
+                    guard previousIDs == Set(groups[key, default: []].map(\.key)) else { return nil }
+                }
+                return id
+            })
+            local = local.filter { continuing.contains($0.key) }
+            online = current
+            return continuing
+        }
+
+        func canReconnect(_ key: String) -> Bool {
+            Self.identifiable(key) && !ambiguous.contains(key)
+        }
+
+        func level(for id: UInt32, fingerprint: String) -> Double? {
+            guard online[id] == fingerprint else { return nil }
+            return local[id] ?? saved[fingerprint]
+        }
+
+        mutating func record(_ level: Double, for id: UInt32, fingerprint: String) {
+            guard online[id] == fingerprint else { return }
+            local[id] = level
+            if canReconnect(fingerprint) { saved[fingerprint] = level }
+        }
     }
 
     /// VCP code for luminance in the DDC/CI standard.

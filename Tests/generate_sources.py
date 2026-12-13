@@ -541,9 +541,25 @@ def main():
           + declaration(brightness, "    private func writeDDCLuminance(").replace("private ", "", 1)
           + declaration(brightness, "    private func writeExtendedBrightness(").replace("private ", "", 1)
           + declaration(brightness, "    private static func writeSystemBrightness(").replace("private ", "", 1)
-          + "}\n"
-          + "final class RememberedLevelService: RememberedLevelFixture {\n"
-          + declaration(brightness, "    private func rememberedLevel(").replace("private ", "", 1)
+          + "}\n}\n")
+    write("BrightnessReconnect.swift", "import CoreGraphics\nimport Foundation\nimport os\n"
+          + "extension BrightnessReconnectTests {\n"
+          + declaration(brightness, "struct BrightnessDisplay:")
+          + "".join(declaration(brightness, prefix).replace("private ", "", 1) for prefix in [
+              "    private struct Route", "    private struct PendingWrite", "    private struct ExternalService",
+              "    private struct GammaTable", "    private enum DDCProbe", "    private struct AudioRoute"])
+          + "final class Service: Fixture {\n"
+          + "".join(declaration(brightness, prefix).replace("private ", "", 1) for prefix in [
+              "    private static func restorationDisplayFingerprint(",
+              "    private func recordDiscoveredTopology(", "    private func rebuild(",
+              "    func setBrightness(_ value: Double,", "    private func drainPendingLevels(",
+              "    private func writeExtendedBrightness(", "    private func writeDDCLuminance(",
+              "    private func applySoftwareDim(", "    private func captureGammaBaselineIfNeeded("])
+          .replace("CGGetDisplayTransferByTable(", "readGamma(")
+          .replace("CGSetDisplayTransferByTable(", "writeGamma(")
+          .replace("CGGetOnlineDisplayList(", "readDock(")
+          .replace("CGDisplayIsBuiltin(", "isPanel(")
+          .replace("CGDisplayIsAsleep(", "isAsleep(")
           + "}\n}\n")
     write("DisplaySpeakerService.swift", "import CoreAudio\nimport CoreGraphics\nimport Darwin\nimport Foundation\n"
           + "extension DisplaySpeakerVolumeTests {\n"
