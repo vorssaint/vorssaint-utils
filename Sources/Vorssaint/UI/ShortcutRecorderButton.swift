@@ -351,7 +351,8 @@ struct ShortcutPreferenceRow: View {
         self.reservesClearButtonSpace = reservesClearButtonSpace
         self.additionalConflict = additionalConflict
         self.onChange = onChange
-        _rawValue = AppStorage(wrappedValue: role.defaultShortcut.storageValue, role.storageKey)
+        _rawValue = AppStorage(wrappedValue: role.defaultAssignedShortcut?.storageValue
+                               ?? GlobalShortcutRole.clearedShortcutStorageValue, role.storageKey)
     }
 
     var body: some View {
@@ -403,7 +404,7 @@ struct ShortcutPreferenceRow: View {
                                 .accessibilityHidden(true)
                         }
                         Button(l10n.s.shortcutReset, action: reset)
-                        .disabled(!isEnabled || (assignedShortcut == role.defaultShortcut))
+                        .disabled(!isEnabled || (assignedShortcut == role.defaultAssignedShortcut))
                     }
                     if let alternative = superKeyAlternative {
                         Text(String(format: FeatureStrings.shortcuts(l10n.language)
@@ -462,7 +463,8 @@ struct ShortcutPreferenceRow: View {
         // A cleared combination may now belong to another action. Reset has
         // to pass the same conflict and macOS takeover checks as a new capture.
         pendingTakeOver = nil
-        save(role.defaultShortcut)
+        if let shortcut = role.defaultAssignedShortcut { save(shortcut) }
+        else { clear() }
     }
 
     private var superKeyAlternative: String? {

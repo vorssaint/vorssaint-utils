@@ -10,6 +10,7 @@ import Foundation
 /// the marker is written before each change so a crash can be repaired at the
 /// next launch. Callers decide which ids; this decides how.
 enum SystemShortcutTakeover {
+    static let didReleaseShortcut = Notification.Name("Vorssaint.didReleaseShortcut")
     private static let lock = NSLock()
     private static var suppressed: Set<Int32> = SystemShortcutTakeoverSupport.migratedMarker(
         old: UserDefaults.standard.array(forKey: DefaultsKey.switcherNativeHotkeysSuppressed) as? [Int],
@@ -41,9 +42,14 @@ enum SystemShortcutTakeover {
 
     static func release(_ storageKey: String) {
         lock.lock()
-        claims.removeValue(forKey: storageKey)
+        let released = claims.removeValue(forKey: storageKey)
         lock.unlock()
         setWanted([], for: storageKey)
+        if let released { reportRelease(released) }
+    }
+
+    static func reportRelease(_ shortcut: GlobalShortcut) {
+        NotificationCenter.default.post(name: didReleaseShortcut, object: shortcut)
     }
 
     /// The recorder's choice, kept as a preference so it survives a relaunch.

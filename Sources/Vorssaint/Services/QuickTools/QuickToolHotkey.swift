@@ -13,7 +13,7 @@ final class QuickToolHotkey {
 
     private let hotKeyID: UInt32
     private var hotKeyRef: EventHotKeyRef?
-    private var registeredShortcut: GlobalShortcut?
+    private(set) var registeredShortcut: GlobalShortcut?
     /// The key the registered combination is stored under, so the take-over
     /// hears about this hotkey coming and going.
     private var claimedKey: String?
@@ -28,7 +28,7 @@ final class QuickToolHotkey {
     /// registration (combination taken by another app).
     @discardableResult
     func sync(enabled: Bool, shortcut: GlobalShortcut, storageKey: String) -> Bool {
-        guard enabled else {
+        guard enabled, !ShortcutCapture.isCapturing else {
             unregister()
             return true
         }
@@ -37,9 +37,9 @@ final class QuickToolHotkey {
         }
         unregister()
         Self.installSharedHandlerIfNeeded()
-        Self.instances[hotKeyID] = self
         let id = EventHotKeyID(signature: 0x5655_5154, id: hotKeyID) // 'VUQT'
         var ref: EventHotKeyRef?
+        ScreenCaptureService.yieldAudioShortcut(to: shortcut, storageKey: storageKey)
         let status = RegisterEventHotKey(shortcut.carbonKeyCode,
                                          shortcut.carbonModifiers,
                                          id, GetEventDispatcherTarget(), 0, &ref)
@@ -47,6 +47,7 @@ final class QuickToolHotkey {
             registeredShortcut = nil
             return false
         }
+        Self.instances[hotKeyID] = self
         hotKeyRef = ref
         registeredShortcut = shortcut
         claimedKey = storageKey

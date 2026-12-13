@@ -18,7 +18,7 @@ struct ScreenCaptureSettings: View {
     }
 
     private var availableTools: [ScreenCaptureTool] {
-        ScreenCaptureTool.available()
+        ScreenCaptureTool.available().filter(\.requiresScreenSelection)
     }
 
     private var currentTool: ScreenCaptureTool {
@@ -37,6 +37,9 @@ struct ScreenCaptureSettings: View {
                     }
                     ToolShortcutRows(tool: currentTool, keys: currentTool.dedicatedShortcut)
                         .id(currentTool)
+                    if currentTool == .recording {
+                        ToolShortcutRows(tool: .audioRecording, keys: ScreenCaptureTool.audioRecording.dedicatedShortcut)
+                    }
                     if AppFeature.screenshot.isAvailable || AppFeature.screenRecorder.isAvailable {
                         RecentCapturesShortcutRows()
                     }
@@ -73,7 +76,7 @@ struct ScreenCaptureSettings: View {
             switch currentTool {
             case .screenshot, .scrolling:
                 ScreenshotCaptureSettings(tool: currentTool)
-            case .recording:
+            case .recording, .audioRecording:
                 ScreenRecordingCaptureSettings()
             case .text:
                 ScreenTextCaptureSettings()
@@ -164,12 +167,18 @@ private struct ToolShortcutRows: View {
             .onChange(of: enabled) { _, _ in
                 service.syncWithPreferences()
             }
-        ShortcutPreferenceRow(role: keys.role, isEnabled: enabled) {
+        ShortcutPreferenceRow(role: keys.role, isEnabled: enabled,
+                              includeInactiveConflicts: tool == .audioRecording,
+                              additionalConflict: { shortcut in
+                                  tool == .audioRecording ? service.audioShortcutConflictTitle(shortcut) : nil
+                              }) {
             service.syncWithPreferences()
         }
-        Toggle(FeatureStrings.screenshot(l10n.language).showCaptureMenuOnShortcut,
-               isOn: $showsCaptureMenu)
-            .disabled(!enabled)
+        if tool.requiresScreenSelection {
+            Toggle(FeatureStrings.screenshot(l10n.language).showCaptureMenuOnShortcut,
+                   isOn: $showsCaptureMenu)
+                .disabled(!enabled)
+        }
         if enabled, service.toolShortcutRegistrationFailures.contains(tool) {
             Text(l10n.s.shortcutUnavailable)
                 .font(.caption)

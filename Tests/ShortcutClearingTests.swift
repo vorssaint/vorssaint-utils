@@ -10,6 +10,9 @@ import Foundation
 /// and unrelated feature services are doubles. No real hotkey or tap is installed.
 /// Native SwiftUI rendering and physical keyboard delivery remain integration checks.
 enum ShortcutClearingTests {
+    enum ScreenCaptureService {
+        static func yieldAudioShortcut(to shortcut: GlobalShortcut, storageKey: String, temporary: Bool = false) {}
+    }
     enum UserDefaults {
         static let suiteName = "vorss.tests.shortcut-clearing.\(UUID().uuidString)"
         static let standard = Foundation.UserDefaults(suiteName: suiteName)!
@@ -218,6 +221,15 @@ enum ShortcutClearingTests {
             defaults.removePersistentDomain(forName: UserDefaults.suiteName)
             defaults.setVolatileDomain(registration, forName: Foundation.UserDefaults.registrationDomain)
         }
+
+        _ = extra.sync(enabled: true, shortcut: extraShortcut, storageKey: DefaultsKey.colorPickerShortcut)
+        ShortcutCapture.begin()
+        let attemptsWhileCapturing = registrationAttempts
+        _ = extra.sync(enabled: true, shortcut: extraShortcut, storageKey: DefaultsKey.colorPickerShortcut)
+        suite.expect(!isRegistered(extraShortcut) && registrationAttempts == attemptsWhileCapturing,
+                     "synchronizing a quick-tool hotkey during shortcut capture cannot rearm it")
+        ShortcutCapture.end()
+        suite.expect(isRegistered(extraShortcut), "ending shortcut capture restores the ordinary registration")
 
         for role in [GlobalShortcutRole.keepAwake, .snippetLibrary] {
             let other: GlobalShortcutRole = role == .keepAwake ? .snippetLibrary : .keepAwake

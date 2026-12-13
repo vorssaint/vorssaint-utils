@@ -687,8 +687,9 @@ final class AppSwitcher: ObservableObject {
     private func unregisterSecureInputHotKeys() {
         invalidateSecureInputReplays()
         unregisterSecureInputActionHotKeys()
-        for (ref, _) in secureInputHotKeys.values {
+        for (ref, shortcut) in secureInputHotKeys.values {
             UnregisterEventHotKey(ref)
+            SystemShortcutTakeover.reportRelease(shortcut)
         }
         secureInputHotKeys.removeAll()
     }
@@ -696,13 +697,20 @@ final class AppSwitcher: ObservableObject {
     private func registerSecureInputHotKeys(_ shortcuts: [GlobalShortcut], signature: OSType,
                                             firstIdentifier: UInt32 = 1)
         -> [UInt32: (ref: EventHotKeyRef, shortcut: GlobalShortcut)]? {
-        SwitcherSupport.registerSecureInputHotKeys(shortcuts, register: { shortcut, identifier in
+        let isActionGuard = signature == Self.secureInputActionHotKeySignature
+        let registrations = SwitcherSupport.registerSecureInputHotKeys(shortcuts, register: { shortcut, identifier -> EventHotKeyRef? in
             var ref: EventHotKeyRef?
             let id = EventHotKeyID(signature: signature, id: firstIdentifier + identifier - 1)
+            ScreenCaptureService.yieldAudioShortcut(to: shortcut, storageKey: DefaultsKey.switcherShortcut,
+                                                    temporary: isActionGuard)
             guard RegisterEventHotKey(shortcut.carbonKeyCode, shortcut.carbonModifiers, id,
                                       GetEventDispatcherTarget(), 0, &ref) == noErr else { return nil }
             return ref
         }, unregister: { _ = UnregisterEventHotKey($0) })
+        if isActionGuard, registrations == nil {
+            for shortcut in shortcuts { ScreenCaptureService.releaseTemporaryAudioShortcut(shortcut) }
+        }
+        return registrations
     }
 
     /// Q/W remain unavailable under secure input, but must never fall through
@@ -731,7 +739,10 @@ final class AppSwitcher: ObservableObject {
     }
 
     private func unregisterSecureInputActionHotKeys() {
-        for ref in secureInputActionHotKeys.values { UnregisterEventHotKey(ref) }
+        for (shortcut, ref) in secureInputActionHotKeys {
+            UnregisterEventHotKey(ref)
+            ScreenCaptureService.releaseTemporaryAudioShortcut(shortcut)
+        }
         secureInputActionHotKeys.removeAll()
         secureInputGuardedModifiers.removeAll()
     }

@@ -114,6 +114,12 @@ final class WindowLayoutService: ObservableObject {
     }
 
     func syncWithPreferences() {
+        ScreenCaptureService.updateConflictingShortcuts {
+            syncLayoutWithPreferences()
+        }
+    }
+
+    private func syncLayoutWithPreferences() {
         WindowLayoutIgnoredApps.shared.reload()
         let available = AppFeature.windowLayout.isAvailable
         let trusted = SessionActivitySupport.tapShouldRun(

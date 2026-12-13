@@ -796,6 +796,8 @@ enum DefaultsKey {
     // in Application Support until retention sweeps it.
     static let recorderShortcutEnabled = "recorderShortcutEnabled"
     static let recorderShortcut = "recorderShortcut"
+    static let audioRecorderShortcutEnabled = "audioRecorderShortcutEnabled"
+    static let audioRecorderShortcut = "audioRecorderShortcut"
     static let recorderCountdown = "recorderCountdown"
     static let recorderQuality = "recorderQuality"
     static let recorderFrameRate = "recorderFrameRate"
@@ -1975,6 +1977,8 @@ enum Defaults {
         DefaultsKey.clipboardHistoryShortcut: GlobalShortcut.clipboardDefault.storageValue,
         DefaultsKey.recorderShortcutEnabled: false,
         DefaultsKey.recorderShortcut: GlobalShortcut.screenRecorderDefault.storageValue,
+        DefaultsKey.audioRecorderShortcutEnabled: false,
+        DefaultsKey.audioRecorderShortcut: GlobalShortcutRole.clearedShortcutStorageValue,
         DefaultsKey.recorderCountdown: 3,
         DefaultsKey.recorderQuality: RecorderSupport.Quality.balanced.rawValue,
         DefaultsKey.recorderFrameRate: 60,
