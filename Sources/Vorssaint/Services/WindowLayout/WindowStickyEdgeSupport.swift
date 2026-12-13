@@ -21,6 +21,38 @@ enum WindowStickyFollow: Equatable {
 /// Pure decisions of the coupled resize; no windows, no Accessibility calls.
 /// Frames are in Accessibility space (origin top left, y grows down).
 enum WindowStickyEdgeSupport {
+    enum ResizePressZone: Equatable {
+        case inside, outside
+
+        func allowsPolling(windowID: CGWindowID, receivingWindow: CGWindowID?, inVisibleFrame: Bool) -> Bool {
+            switch self {
+            case .inside:
+                return receivingWindow == windowID
+            case .outside:
+                return inVisibleFrame && (receivingWindow == nil || receivingWindow == windowID)
+            }
+        }
+    }
+
+    /// Keep the inner band narrow so it doesn't reach ordinary scrollbar
+    /// drags. Leave more room outside for the resize hit area past the AX frame.
+    static func resizePressZone(at point: CGPoint, of frame: CGRect) -> ResizePressZone? {
+        let outside: CGFloat = 12
+        let inside: CGFloat = 4
+        guard !frame.isEmpty,
+              point.x >= frame.minX - outside, point.x <= frame.maxX + outside,
+              point.y >= frame.minY - outside, point.y <= frame.maxY + outside
+        else { return nil }
+        if point.x < frame.minX || point.x > frame.maxX || point.y < frame.minY || point.y > frame.maxY {
+            return .outside
+        }
+        if point.x <= frame.minX + inside || point.x >= frame.maxX - inside
+            || point.y <= frame.minY + inside || point.y >= frame.maxY - inside {
+            return .inside
+        }
+        return nil
+    }
+
     /// The edge of `a` that lies on an edge of `b`, or nil. Windows count as
     /// neighbours when the facing edges are within `tolerance` of each other
     /// (a small gap or a small overlap) and the other axis overlaps by at

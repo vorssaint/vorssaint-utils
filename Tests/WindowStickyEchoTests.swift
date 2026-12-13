@@ -102,6 +102,14 @@ enum WindowStickyEchoTests {
         expect(idle.consumeIfIdle(at: 5.31), "a drag without a last event ends after the quiet interval")
         expect(!idle.consumeIfIdle(at: 6), "the end is reported only once")
 
+        // Two seconds at 60 Hz with the button held and no AX frame changes.
+        let held = (1...120).map { _ in WindowStickyPollStep.next(leftButtonDown: true, hasCandidates: true) }
+        expect(held.allSatisfy { $0 == .sample }, "a long pause with the edge held does not end polling")
+        expect(WindowStickyPollStep.next(leftButtonDown: false, hasCandidates: true) == .stop(readFinalFrame: true),
+               "release after a pause takes one final frame sample")
+        expect(WindowStickyPollStep.next(leftButtonDown: true, hasCandidates: false) == .stop(readFinalFrame: false),
+               "polling stops without a read when the last candidate is gone")
+
         // Log line shape, read by Tools/sticky-snap-report.py.
         expect(WindowStickyEventLog.line(time: 1.5, kind: "ax", window: 7, frame: written, note: "drive")
                == "1.5000 ax 7 600.0 0.0 400.0 800.0 drive", "a log line carries time, kind, window, frame and note")
