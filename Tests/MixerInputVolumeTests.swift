@@ -1844,6 +1844,7 @@ enum MixerInputVolumeContract {
         runInitialMuteRegistrationTests(suite)
         runMuteListenerTests(suite)
         runPendingRestoreDeviceChangeTests(suite)
+        runDisconnectedRestoreWarningTests(suite)
         runPendingControlListTests(suite)
         runRestoreControlListEchoTests(suite)
         runRestoreRetryLimitTests(suite)
@@ -1859,6 +1860,110 @@ enum MixerInputVolumeContract {
         runReleaseIntentTests(suite)
         runControlRetryTests(suite)
         runCallAppUnmuteTests(suite)
+    }
+
+    private static func runDisconnectedRestoreWarningTests(_ suite: TestSuite) {
+        let defaults = UserDefaults.standard
+        let builtIn = HAL.key(10)
+        let headset = HAL.key(20, 1)
+        let native = HAL.key(20, 0, kAudioDevicePropertyMute)
+        let devicesChanged = HAL.key(AudioObjectID(kAudioObjectSystemObject), 0, kAudioHardwarePropertyDevices,
+                                     scope: kAudioObjectPropertyScopeGlobal)
+        let headsetControls = ["\(headset.s):1": Double(Float(0.835)), "\(native.s):0": 0.0]
+        HAL.reset()
+        HAL.levels[builtIn] = 0.54
+        HAL.mute[10] = 0
+        // An older Bluetooth claim has only its UID; the USB headset also
+        // has exact controls. Both are disconnected while the built-in mic works.
+        defaults.set(["device-20", "device-30"], forKey: DefaultsKey.micMuteMutedDevices)
+        defaults.set(["device-20": headsetControls], forKey: DefaultsKey.micMuteSavedControls)
+        defaults.set(true, forKey: DefaultsKey.micMuteReleasePending)
+        HAL.relaunchClient()
+        var service = MicMuteService.shared
+        service.toggle()
+        DispatchQueue.drain()
+        suite.expect(service.isMuted && HAL.levels[builtIn] == 0 && HAL.mute[10] == 1,
+                     "pending disconnected restores allow the built-in microphone to mute normally")
+        QuickToolHUD.messages = []
+        service.toggle()
+        DispatchQueue.drain()
+        suite.expect(!service.isMuted && HAL.levels[builtIn] == 0.54 && HAL.mute[10] == 0
+                     && service.warning == nil && service.controlSymbol == "mic" && QuickToolHUD.messages == ["unmuted"],
+                     "a restored built-in microphone does not warn about disconnected headsets")
+        suite.expect(Set(defaults.stringArray(forKey: DefaultsKey.micMuteMutedDevices) ?? []) == ["device-20", "device-30"]
+                     && defaults.dictionary(forKey: DefaultsKey.micMuteSavedControls)?["device-20"] as? [String: Double] == headsetControls
+                     && service.hasOutstandingClaims && HAL.listeners.contains(devicesChanged),
+                     "successful connected restore retains the disconnected snapshots and reconnect listener")
+        HAL.relaunchClient()
+        service = MicMuteService.shared
+        service.syncWithPreferences()
+        DispatchQueue.drain()
+        suite.expect(!service.isMuted && service.warning == nil && service.hasOutstandingClaims,
+                     "relaunch does not turn disconnected restore records into an error")
+        QuickToolHUD.messages = []
+        service.unmuteForTeardown()
+        suite.expect(service.warning == nil && QuickToolHUD.messages.isEmpty && service.hasOutstandingClaims,
+                     "teardown keeps disconnected restore records without showing a failure")
+        HAL.relaunchClient()
+        service = MicMuteService.shared
+        service.syncWithPreferences()
+        DispatchQueue.drain()
+        HAL.devices.append(20)
+        HAL.levels[headset] = 0
+        HAL.mute[20] = 1
+        HAL.writeFails = [native]
+        suite.expect(HAL.notifyIfRegistered(devicesChanged), "the returning USB microphone is still observed")
+        DispatchQueue.drain()
+        suite.expect(HAL.levels[headset] == 0.835 && HAL.mute[20] == 1 && service.warning == .restoreUnconfirmed,
+                     "a returning microphone that cannot clear its switch still reports the real restore failure")
+        HAL.writeFails = []
+        service.setMuted(false)
+        DispatchQueue.drain()
+        suite.expect(HAL.mute[20] == 0 && service.warning == nil
+                     && defaults.stringArray(forKey: DefaultsKey.micMuteMutedDevices) == ["device-30"],
+                     "recovering the USB microphone clears its warning while the Bluetooth microphone remains disconnected")
+        HAL.devices.append(30)
+        HAL.mute[30] = 1
+        let bluetooth = HAL.key(30)
+        HAL.levels[bluetooth] = 0.4
+        suite.expect(HAL.notifyIfRegistered(devicesChanged), "the legacy Bluetooth microphone is still observed")
+        DispatchQueue.drain()
+        suite.expect(HAL.mute[30] == 0 && HAL.levels[bluetooth] == 0.4 && HAL.levels[builtIn] == 0.54
+                     && !service.hasOutstandingClaims && service.warning == nil && !HAL.listeners.contains(devicesChanged),
+                     "both disconnected formats restore on reconnect and release their final listener")
+
+        for discovery in ["list failure", "unknown UID", "output only", "inactive"] {
+            HAL.reset()
+            HAL.levels[builtIn] = 0.54
+            defaults.set(["device-20"], forKey: DefaultsKey.micMuteMutedDevices)
+            defaults.set(["device-20": headsetControls], forKey: DefaultsKey.micMuteSavedControls)
+            HAL.relaunchClient()
+            service = MicMuteService.shared
+            service.syncWithPreferences()
+            DispatchQueue.drain()
+            let uid = HAL.key(20, 0, kAudioDevicePropertyDeviceUID, scope: kAudioObjectPropertyScopeGlobal)
+            if discovery == "list failure" {
+                HAL.sizeReadFails = [devicesChanged]
+            } else {
+                HAL.devices.append(20)
+                if discovery == "unknown UID" { HAL.readFails = [uid] }
+                if discovery == "output only" { HAL.inputsWithoutStreams = [20] }
+                if discovery == "inactive" { HAL.inactiveDevices = [20] }
+            }
+            suite.expect(HAL.notifyIfRegistered(devicesChanged), "pending restoration observes \(discovery)")
+            DispatchQueue.drain()
+            let uncertain = discovery == "list failure" || discovery == "unknown UID"
+            suite.expect(service.warning == (uncertain ? .restoreUnconfirmed : nil)
+                         && HAL.writes.isEmpty && HAL.levels[builtIn] == 0.54 && service.hasOutstandingClaims,
+                         "only confirmed absence suppresses the restore warning during \(discovery)")
+            HAL.devices = [10]
+            HAL.sizeReadFails = []
+            HAL.readFails = []
+            suite.expect(HAL.notifyIfRegistered(devicesChanged), "the complete inventory is observed after \(discovery)")
+            DispatchQueue.drain()
+            suite.expect(service.warning == nil && service.hasOutstandingClaims && HAL.writes.isEmpty,
+                         "a complete inventory clears discovery uncertainty without discarding the disconnected restore")
+        }
     }
 
     private static func runReleaseIntentTests(_ suite: TestSuite) {
@@ -3285,7 +3390,7 @@ enum MixerInputVolumeContract {
             MicMuteService.shared.acknowledgeManualRestore()
             DispatchQueue.drain()
             suite.expect(!defaults.bool(forKey: DefaultsKey.micMuteManualCheckNeeded)
-                         && MicMuteService.shared.warning == (absentClaim ? .restoreUnconfirmed : nil)
+                         && MicMuteService.shared.warning == nil
                          && HAL.writes.isEmpty && HAL.levels[gain] == 0.005,
                          "acknowledging the old input clears only its warning without adjusting any hardware")
             HAL.devices.append(20)
