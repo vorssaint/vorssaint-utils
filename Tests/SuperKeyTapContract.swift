@@ -492,21 +492,30 @@ enum SuperKeyTapContract {
         suite.expect(heldAfterMouseTimeout && !timeoutService.state.isHeld,
                      "a mouse-tap timeout preserves keyboard hold state while a keyboard-tap timeout resets it")
 
-        // Confirming an already-mapped keyboard with a matching guard skips
-        // hidutil --set and the second readback.
-        let noopService = SuperKeyService()
-        noopService.tap = keyboardPort
-        noopService.mappingGeneration = 1
-        noopService.capturesMappedKeys = false
-        noopService.mappingGuard = MappingGuard(source: .capsLock)
-        noopService.defaults.set(true, forKey: DefaultsKey.superKeyMappingApplied)
-        noopService.defaults.set(SuperKeySource.capsLock.rawValue, forKey: DefaultsKey.superKeyMappedSource)
-        noopService.keyboards = [Keyboard(mapped: true)]
-        noopService.confirmMapping(for: keyboardPort, generation: 1, publishingRunState: false)
-        noopService.mappingQueue.drain()
-        Queue.main.drain()
-        suite.expect(noopService.hidutilReads == 1 && noopService.repairs == 0
-                     && noopService.capturesMappedKeys && noopService.isRunning,
+        // Confirming an already-mapped keyboard with a matching guard writes
+        // nothing. Listed one by one, the keyboard is left alone. With the
+        // shared table, hidutil --set and the second readback are skipped.
+        func confirmedAgain(servicesReadable: Bool) -> SuperKeyService {
+            let service = SuperKeyService()
+            service.tap = keyboardPort
+            service.mappingGeneration = 1
+            service.capturesMappedKeys = false
+            service.servicesReadable = servicesReadable
+            service.mappingGuard = MappingGuard(source: .capsLock)
+            service.defaults.set(true, forKey: DefaultsKey.superKeyMappingApplied)
+            service.defaults.set(SuperKeySource.capsLock.rawValue, forKey: DefaultsKey.superKeyMappedSource)
+            service.keyboards = [Keyboard(mapped: true)]
+            service.confirmMapping(for: keyboardPort, generation: 1, publishingRunState: false)
+            service.mappingQueue.drain()
+            Queue.main.drain()
+            return service
+        }
+        let noopService = confirmedAgain(servicesReadable: true)
+        suite.expect(noopService.repairs == 0 && noopService.capturesMappedKeys && noopService.isRunning,
+                     "an already-mapped keyboard with an active guard is confirmed without a write")
+        let sharedNoopService = confirmedAgain(servicesReadable: false)
+        suite.expect(sharedNoopService.hidutilReads == 1 && sharedNoopService.repairs == 0
+                     && sharedNoopService.capturesMappedKeys && sharedNoopService.isRunning,
                      "an already-mapped keyboard with an active guard skips redundant hidutil writes")
     }
 
