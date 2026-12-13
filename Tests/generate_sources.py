@@ -329,6 +329,11 @@ def main():
           + "extension TransientPasteTests {\n"
           + declaration("Sources/Vorssaint/Services/TransientPaste.swift", "final class TransientPaste {")
               .replace("NSPasteboard.general", "TransientPasteTests.pasteboard")
+              .replace("board.writeObjects([item])", "TransientPasteTests.writeTemporaryItem(item)")
+              .replace("switch board.accessBehavior", "switch TransientPasteTests.accessBehavior")
+          + "}\nextension TransientPasteTests.ClipboardHistoryService {\n"
+          + declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift",
+                        "    static func preparePasteShortcut(to")
           + "}\n")
     write("TextSnippetExpansion.swift", "import AppKit\nimport Carbon.HIToolbox\nimport CoreGraphics\n"
           + "extension TextSnippetExpansionTests {\n"
@@ -845,7 +850,8 @@ def main():
           + "".join(declaration(clipboard, prefix).replace("private ", "", 1) for prefix in [
               "    private enum CapturedContent", "    private func captureIfChanged(",
               "    private static func readPasteboard(", "    private func matchingEntry(",
-              "    private func stop()", "    private func promote(", "    private func touch(",
+              "    private func stop()", "    private func invalidatePlainPaste(",
+              "    private func promote(", "    private func touch(",
               "    private var firstRecentIndex:", "    private func normalizeEntryOrder(",
               "    private func insertPromoted("])
           + "func setEntries(_ values: [ClipboardHistoryEntry]) { entries = values }\n"
@@ -990,11 +996,14 @@ def main():
               + "".join(declaration(path, prefix).replace("private ", "", 1)
                         for prefix in ["    private var result:", "    private func copy("])
               + "}\n")
-    write("QuickPaste.swift", "import Foundation\n"
+    write("QuickPaste.swift", "import Foundation\nimport CoreGraphics\n"
           + "extension ClipboardFeatureTests.QuickPasteHost {\n"
           + "".join(declaration(clipboard, prefix) for prefix in [
               "    func activateQuickCard(", "    private func selectQuickEntry(",
-              "    func copyQuickEntry(_ entry:", "    func copyQuickEntries("])
+              "    func copyQuickEntry(_ entry:", "    func copyQuickEntries(",
+              "    func canPastePlainText(", "    func pasteQuickEntryAsPlainText(",
+              "    private func invalidatePlainPaste("]).replace("private func invalidatePlainPaste", "func invalidatePlainPaste")
+          + declaration(clipboard, "    private var plainPasteSessionIsActive:")
           + declaration(clipboard, "    private var anotherWindowHasKeys:").replace("private var", "var", 1)
           + declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift",
                         "    private func pasteIntoPreviousApp(").replace("private func", "func", 1)
@@ -1003,9 +1012,19 @@ def main():
                     for prefix in ["    private func afterShelfLeaves(", "    private func shelfDidLeave(",
                                    "    private func pasteStillLands("])
           + "}\n")
+    write("ClipboardEntryMenu.swift", "import Foundation\nextension ClipboardPlainPasteTests.Menu {\n"
+          + declaration("Sources/Vorssaint/UI/MenuPanel/ClipboardQuickPanelView.swift",
+                        "    private func entryActions(")
+              .replace("private func", "@ClipboardPlainPasteTests.MenuBuilder func", 1)
+              .replace("some View", "[ClipboardPlainPasteTests.Item]")
+          + "}\n")
     write("ClipboardPanelPlacement.swift", "import AppKit\n"
+          + declaration(clipboard, "private final class ClipboardShelfPanel:").replace(
+              "private final class", "class", 1)
           + "extension ClipboardFeatureTests.PanelPlacementHost {\n"
+          + declaration(clipboard, "    private static func window(").replace("private static", "static", 1)
           + "".join(declaration(clipboard, prefix).replace("private func", "func", 1) for prefix in [
+              "    func showHistoryWindow(", "    private func slideShelf(", "    private func shelfDidLeave(",
               "    private func observePanelGeometry(", "    private func savePanelPosition(",
               "    private func refreshQuickLayout(", "    private func panelMinimumContentSize(",
               "    private func preferredPanelSize(", "    private func savePanelSize(",
@@ -1134,11 +1153,11 @@ def main():
           + "".join(declaration(uninstall, prefix) for prefix in [
               "    var selectedHomebrewPackage:", "    var isRemovingWithHomebrew:",
               "    var isRemoving: Bool", "    var canRemoveSelected: Bool", "    func select(appURL:",
-              "    func retryHomebrewCheck()",
-              "    func reset()", "    func setInclude(", "    func setAllIncluded(",
+              "    func retryHomebrewCheck()", "    func retryHomebrewCheck(host:", "    func cancelHostedScan(",
+              "    func reset()", "    func endHostedSession()", "    func setInclude(", "    func setAllIncluded(",
               "    var bulkSelection:", "    struct HomebrewRemovalConfirmation",
               "    var homebrewRemovalConfirmation:", "    func removeSelectedWithHomebrew("])
-          + "}\nfinal class Service: ServiceState {\n"
+          + "}\nfinal class Service: ServiceState {\nstatic let shared = Service()\n"
           + "".join(declaration(bar, prefix).replace("private func", "func", 1) for prefix in [
               "    @Published var query", "    private func stopClipboardSearch(", "    private func beginUninstallReview(",
               "    private func handleUninstallKey(", "    func stepBack()",
@@ -1580,7 +1599,9 @@ def main():
           + declaration(cleaner, "    private static func cachedAppLookup(")
           + declaration(cleaner, "    private static func removalCheck(")
           + "".join(declaration(cleaner, prefix) for prefix in [
-              "    func reset()", "    func scan(", "    func cleanSelected("])
+              "    func reset()", "    func endHostedSession()", "    func cancelHostedScan(",
+              "    func scan(", "    func cleanSelected(",
+              "    func setInclude(_ include: Bool, for id:"])
           + "}\n}\n")
 
     super_key = "Sources/Vorssaint/Services/SuperKey/SuperKeyService.swift"
@@ -1817,7 +1838,8 @@ def main():
               "    private func item(withID id: UUID)", "    private func item(withID id: UUID,",
               "    func dragItemsForTile(", "    struct PreparedDrag", "    func prepareDrag(",
               "    private static func readDragFiles(", "    func finishPreparingDrag(",
-              "    func resolveActionFiles(", "    private var selectionOrEverything:", "    private func retireMissing(",
+              "    func resolveFileForOpening(", "    func resolveActionFiles(",
+              "    private var selectionOrEverything:", "    private func retireMissing(",
               "    private static func actionLeaves(", "    func resolveTileMenu(", "    private func applyHealedFiles(",
               "    private static func resolvedBookmarkPath(",
               "    private static func resolutionCandidates(", "    private static func applying(",

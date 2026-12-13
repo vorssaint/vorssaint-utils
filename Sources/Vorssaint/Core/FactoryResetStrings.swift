@@ -26,6 +26,7 @@ extension FeatureStrings {
         case .ru: return .ru
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -143,6 +144,21 @@ extension FactoryResetStrings {
         anotherInstanceRunning: "Je spustená ďalšia kópia aplikácie Vorssaint. Ukončite ju a skúste to znova.",
         restoreFailed: "Aplikácii Vorssaint sa nepodarilo obnoviť systémové nastavenie, ktoré zmenila. Znova pripojte dotknuté zariadenia, otvorte veko, ak je zatvorené, a skúste to znova.",
         configurationInsideResetData: "Presuňte súbor nastavení spustenia alebo súbor, na ktorý odkazuje, mimo priečinkov s dátami aplikácie Vorssaint a skúste to znova."
+    )
+
+    static let cs = FactoryResetStrings(
+        dangerZone: "Nebezpečné akce",
+        title: "Obnovit tovární nastavení",
+        description: "Smaže nastavení a místní data aplikace Vorssaint. Aplikace zůstane nainstalovaná a při příštím spuštění použije výchozí nastavení.",
+        confirmTitle: "Obnovit tovární nastavení aplikace Vorssaint?",
+        confirmBody: "Obě možnosti smažou vaše nastavení a místní data aplikace včetně historie schránky a poznámek v Poznámkovém bloku. Poté se Vorssaint ukončí. Úplné obnovení navíc odebere oprávnění udělená aplikaci Vorssaint v nastavení soukromí macOS.",
+        configFileNotice: "Váš soubor nastavení XDG se přejmenuje a zůstane uložený jako záloha.",
+        keepPermissions: "Ponechat oprávnění",
+        completeReset: "Úplné obnovení",
+        failedTitle: "Obnovení továrního nastavení bylo zastaveno",
+        anotherInstanceRunning: "Je spuštěna další kopie aplikace Vorssaint. Ukončete ji a zkuste to znovu.",
+        restoreFailed: "Aplikaci Vorssaint se nepodařilo obnovit systémové nastavení, které změnila. Znovu připojte dotčená zařízení, otevřete víko, pokud je zavřené, a zkuste to znovu.",
+        configurationInsideResetData: "Přesuňte soubor s nastavením spuštění nebo soubor, na který odkazuje, mimo složky s daty aplikace Vorssaint a zkuste to znovu."
     )
 
     static let de = FactoryResetStrings(

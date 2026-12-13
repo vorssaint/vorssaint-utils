@@ -52,6 +52,7 @@ struct WhatsAppDownloadStrings {
         case .ptBR: return .ptBR
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .tr: return .tr
         case .ru: return .ru
         case .de: return .de
@@ -240,6 +241,49 @@ extension WhatsAppDownloadStrings {
         manageButton: "Spravovať…"
     )
 
+    static let cs = WhatsAppDownloadStrings(
+        title: "Stahování z WhatsAppu",
+        hubDescription: "Udržuje soubory z WhatsAppu ve Stažených souborech pod kontrolou",
+        intro: "Najde soubory, o kterých macOS potvrdí, že pocházejí z WhatsAppu. Obsah souborů ani konverzace se nikdy nečtou.",
+        automatic: "Čistit automaticky",
+        automaticCaption: "Jednou denně přesune do Koše soubory, které odpovídají vašim pravidlům a jsou starší než zvolený limit.",
+        folder: "Sledovaná složka",
+        accessReady: "Stažené soubory jsou dostupné",
+        accessDenied: "Vorssaint nemá přístup ke složce Stažené soubory. Povolte ho v Souborech a složkách.",
+        fileTypes: "Typy souborů",
+        allTypes: "Všechny",
+        image: "Obrázky",
+        video: "Videa",
+        audio: "Zvuk a hlasové zprávy",
+        document: "Dokumenty",
+        archive: "Archivy",
+        other: "Ostatní",
+        retention: "Uchovávat",
+        retentionCaption: "Nedávno upravené soubory čekají celou lhůtu znovu.",
+        daysFormat: "Počet dní: %d",
+        manualIntro: "Skenujte kdykoli. Počáteční výběr vychází z vašich typů a věkového limitu, ale můžete zkontrolovat každý potvrzený soubor.",
+        noFiles: "Ve Stažených souborech nebyly nalezeny žádné potvrzené soubory z WhatsAppu.",
+        resultsFormat: "Potvrzené soubory: %1$d · %2$@",
+        selectRules: "Vybrat podle mých pravidel",
+        cleanSelectedFormat: "Přesunout %1$d do Koše · %2$@",
+        keep: "Ponechat",
+        manageAgain: "Spravovat znovu",
+        activity: "Aktivita",
+        neverRun: "Zatím neproběhlo žádné čištění.",
+        lastRunFormat: "Poslední čištění %@ · soubory: %d · %@ · selhalo: %d",
+        nextRunFormat: "Další automatická kontrola %@.",
+        firstTitle: "Co s existujícími soubory?",
+        firstMessageFormat: "Vašim pravidlům už odpovídá existujících souborů: %d. Vyberte, zda je může automatizace spravovat, nebo jen budoucí stahování.",
+        futureOnly: "Pouze budoucí stahování",
+        includeExisting: "Zahrnout existující soubory",
+        trashNote: "Soubory se přesunou do Koše a zůstanou obnovitelné, dokud ho nevysypete.",
+        localNote: "Kontrolují se pouze místní metadata souborů. Vorssaint nikdy nečte konverzace ani obsah souborů.",
+        notificationTitle: "Čištění WhatsAppu",
+        notificationFormat: "Soubory přesunuté do Koše: %1$d (%2$@). Selhalo: %3$d.",
+        scanFailed: "Stažené soubory se nepodařilo prohledat. Zkontrolujte Soubory a složky v Nastavení systému.",
+        manageButton: "Spravovat…"
+    )
+
     static let ptBR = WhatsAppDownloadStrings(
         title: "Downloads do WhatsApp",
         hubDescription: "Mantém sob controle os arquivos do WhatsApp em Downloads",
@@ -408,7 +452,7 @@ extension WhatsAppDownloadStrings {
         existing: "包括現有檔案", firstTitle: "如何處理現有檔案？",
         trash: "檔案會移至垃圾桶，清空前仍可還原。", notificationTitle: "WhatsApp 清理")
 
-    private struct OperationalStrings {
+    struct OperationalStrings {
         let automaticCaption: String
         let retentionCaption: String
         let manualIntro: String
@@ -424,7 +468,7 @@ extension WhatsAppDownloadStrings {
         let manageButton: String
     }
 
-    private static func operational(_ language: AppLanguage) -> OperationalStrings {
+    static func operational(_ language: AppLanguage) -> OperationalStrings {
         switch language {
         case .de:
             return OperationalStrings(
@@ -581,6 +625,13 @@ extension WhatsAppDownloadStrings {
             lastRunFormat: sk.lastRunFormat, nextRunFormat: sk.nextRunFormat,
             firstMessageFormat: sk.firstMessageFormat, localNote: sk.localNote,
             notificationFormat: sk.notificationFormat, scanFailed: sk.scanFailed, manageButton: sk.manageButton)
+        case .cs: return OperationalStrings(
+            automaticCaption: cs.automaticCaption, retentionCaption: cs.retentionCaption,
+            manualIntro: cs.manualIntro, resultsFormat: cs.resultsFormat,
+            selectRules: cs.selectRules, cleanSelectedFormat: cs.cleanSelectedFormat,
+            lastRunFormat: cs.lastRunFormat, nextRunFormat: cs.nextRunFormat,
+            firstMessageFormat: cs.firstMessageFormat, localNote: cs.localNote,
+            notificationFormat: cs.notificationFormat, scanFailed: cs.scanFailed, manageButton: cs.manageButton)
         }
     }
 

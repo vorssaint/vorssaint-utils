@@ -6,7 +6,7 @@ import Foundation
 enum LocalizationTests {
     static let languages: [(AppLanguage, Strings)] = [
         (.enUS, .enUS), (.nl, .nl), (.ptBR, .ptBR), (.tr, .tr), (.ru, .ru), (.es, .es),
-        (.sk, .sk), (.de, .de), (.fr, .fr), (.it, .it), (.ja, .ja), (.ko, .ko), (.uk, .uk),
+        (.sk, .sk), (.cs, .cs), (.de, .de), (.fr, .fr), (.it, .it), (.ja, .ja), (.ko, .ko), (.uk, .uk),
         (.zhHans, .zhHans), (.zhTW, .zhTW), (.zhHK, .zhHK),
     ]
 
@@ -43,9 +43,9 @@ enum LocalizationTests {
             let actual = values[field].flatMap(TestFormat.parse)
             suite.expect(expected != nil && actual?.arguments == expected?.arguments,
                          "\(name).\(field): format arguments retain their positions and types")
-            if name.hasSuffix("/nl") {
+            if name.hasSuffix("/nl") || name.hasSuffix("/cs") {
                 suite.expect(expected != nil && actual?.tokens == expected?.tokens,
-                             "\(name).\(field): Dutch preserves exact format tokens in source order")
+                             "\(name).\(field): preserves exact format tokens in source order")
             }
         }
     }
@@ -110,6 +110,8 @@ enum LocalizationTests {
 
     static func systemLanguageChecks(_ suite: TestSuite) {
         let examples: [(String, AppLanguage)] = [
+            ("cs", .cs), ("cs-CZ", .cs), ("cs-SK", .cs), ("CS_us", .cs),
+            ("csb-PL", .enUS), ("csb_PL", .enUS), ("cz", .enUS), ("en-CZ", .enUS),
             ("nl", .nl), ("nl-NL", .nl), ("nl-BE", .nl), ("NL_be", .nl),
             ("nla", .enUS), ("nla-NL", .enUS), ("en-NL", .enUS), ("", .enUS),
             ("pt-BR", .ptBR), ("PT_pt", .ptBR), ("de-AT", .de), ("sk", .sk),
@@ -124,6 +126,69 @@ enum LocalizationTests {
             suite.expect(AppLanguage.systemLanguage(for: language.rawValue) == language,
                          "the system tag for \(language.rawValue) still selects that language")
         }
+    }
+
+    static func czechChecks(_ suite: TestSuite) {
+        let language = AppLanguage.systemLanguage(for: "cs-CZ")
+        let strings = Strings.localized(language)
+        suite.expect(language.rawValue == "cs" && language.displayName == "Čeština"
+                     && CommandBarSystemSettingsSupport.resourceFolder(for: language) == "cs",
+                     "Czech selects its native name and System Settings resources")
+        var month = Date.FormatStyle.dateTime.month(.wide)
+            .locale(language.formattingLocale(system: Locale(identifier: "en_US")))
+        month.timeZone = TimeZone(identifier: "UTC")!
+        suite.expect(Date(timeIntervalSince1970: 0).formatted(month) == "leden",
+                     "Czech month names survive a different system region")
+        suite.expect(SettingsSearchSupport.matches(query: "MULTIMEDIALNI KLAVESY", title: strings.musicBlockTitle)
+                     && SettingsSearchSupport.matches(query: "metriku", title: strings.monitorMenuBarReadingClicks)
+                     && !SettingsSearchSupport.matches(query: "metriku", title: strings.musicBlockTitle),
+                     "Czech search distinguishes media keys from menu bar metrics without diacritics")
+        suite.expect(strings.musicBlockCaption.contains("Zpřístupnění")
+                     && strings.musicBlockCaption.contains("tlačítka") && strings.musicBlockCaption.contains("nasazení"),
+                     "Music can still open on pressing or putting on wireless headphones")
+        suite.expect("\(strings.keepAwakeEndsIn) 12:00" == "Skončí za 12:00",
+                     "Keep Awake introduces the remaining duration")
+        suite.expect(String(format: strings.homebrewPopularityFormat, "1", "30") == "Počet instalací: 1 za 30 dní",
+                     "Homebrew can show a single install in Czech")
+        let clipboard = FeatureStrings.clipboard(language)
+        let alerts = FeatureStrings.monitorAlerts(language)
+        suite.expect(clipboard.caption.contains("zkopírovaný text") && !clipboard.caption.contains("CPU")
+                     && strings.pastePlainName == "Vložit jako čistý text",
+                     "Clipboard History describes saved text and offers plain text paste")
+        suite.expect(alerts.caption.contains("12 sekund") && alerts.caption.contains("6 hodinách")
+                     && alerts.caption.contains("polovinu"),
+                     "Monitor explains short spikes, the disk cooldown and the early warning")
+        let snippets = FeatureStrings.snippets(language)
+        suite.expect(snippets.dateTimeTimezoneDeviceDefault == "Výchozí podle zařízení"
+                     && snippets.replacementPlaceholder.hasSuffix("@example.com")
+                     && FeatureStrings.radialMenu(language).urlPlaceholder == "example.com",
+                     "Snippets uses the device time zone and both editors use reserved example addresses")
+        let finder = FeatureStrings.finderNewFile(language)
+        suite.expect(finder.title == "Nový soubor" && FinderNewFileKind.text.title(finder) == "Textový dokument (.txt)"
+                     && FinderNewFileStrings.localized("cs").title == finder.title
+                     && FinderNewFileStrings.localized("csb-PL").title == FeatureStrings.finderNewFile(.enUS).title,
+                     "Finder uses the host's exact Czech code and falls back to English for unknown codes")
+        let recorder = FeatureStrings.recorder(language)
+        let fast = RecorderSupport.sanitizedQuality("fast")
+        suite.expect(fast == .fast && RecorderSupport.exportFrameRate(captured: 60, quality: fast) == RecorderSupport.fastFrameRate
+                     && recorder.qualityChoice(fast) == "Rychlá (rychlejší ukládání, \(RecorderSupport.fastFrameRate) fps)",
+                     "Czech Fast interpolates the configured frame rate")
+        suite.expect(recorder.qualityChoice(.small) == "Malý soubor (poloviční rozměry)"
+                     && recorder.qualityChoice(RecorderSupport.sanitizedQuality(nil)) == "Vyvážená (dobrý obraz, rychlé ukládání)"
+                     && recorder.qualityChoice(.high) == "Vysoká (nejlepší obraz, nejpomalejší ukládání)",
+                     "Czech recording presets retain their own hints and default to Balanced")
+        let downloads = FeatureStrings.whatsAppDownloads(language)
+        let operations = WhatsAppDownloadStrings.operational(language)
+        let catalog = fields(downloads)
+        let mismatches = fields(operations).filter { catalog[$0.key] != $0.value }.keys.sorted()
+        suite.expect(mismatches.isEmpty, "WhatsApp actions must match Czech downloads: \(mismatches)")
+        let notification = String(format: operations.notificationFormat, 3, "8 MB", 1)
+        suite.expect(notification == "Soubory přesunuté do Koše: 3 (8 MB). Selhalo: 1.",
+                     "Czech WhatsApp cleanup distinguishes moved and failed files, got \(notification)")
+        suite.expect(String(format: downloads.resultsFormat, 1, "3 MB") == "Potvrzené soubory: 1 · 3 MB"
+                     && String(format: WhatsAppDownloadStrings.operational(.sk).resultsFormat, 1, "3 MB")
+                        == "Potvrdené súbory: 1 · 3 MB",
+                     "Czech and Slovak download summaries keep their own wording")
     }
 
     static func dutchChecks(_ suite: TestSuite) {
@@ -167,6 +232,7 @@ enum LocalizationTests {
         suite.expect(finished.wait(timeout: .now() + 10) == .success, "loaded all reset prompts on a worker")
         formattingChecks(suite)
         systemLanguageChecks(suite)
+        czechChecks(suite)
         dutchChecks(suite)
         suite.expect(Set(languages.map { $0.0 }) == Set(AppLanguage.allCases)
                      && languages.count == AppLanguage.allCases.count,
@@ -196,6 +262,8 @@ enum LocalizationTests {
             }
             check(strings, against: Strings.enUS, name: "strings/\(language.rawValue)", suite: suite)
             let additional: [(String, (AppLanguage) -> Any)] = [
+                ("settingsNavigation", { SettingsNavigationStrings.localized($0) }),
+                ("mixerScreenSharing", { MixerScreenSharingStrings.localized($0) }),
                 ("imageConverter", { MediaImageConverterStrings.localized($0) }),
                 ("directionalLayout", { WindowDirectionalStrings.localized($0) }),
                 ("stageManager", { WindowStageManagerStrings.localized($0) }),

@@ -19,6 +19,7 @@ extension FeatureStrings {
         case .ru: return .ru
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -73,6 +74,12 @@ extension ShortcutSettingsStrings {
         active: "Aktívna",
         inactive: "Neaktívna",
         superKeyAlternativeFormat: "alebo %@"
+    )
+
+    static let cs = ShortcutSettingsStrings(
+        active: "Aktivní",
+        inactive: "Neaktivní",
+        superKeyAlternativeFormat: "nebo %@"
     )
 
     static let de = ShortcutSettingsStrings(
