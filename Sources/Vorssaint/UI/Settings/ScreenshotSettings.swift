@@ -157,37 +157,37 @@ struct ScreenshotCaptureSettings: View {
                 Text(strings.highlightWindowsCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                // Reported as not expanding as a DisclosureGroup (#5012); the
-                // shared header row toggles from the whole label, like the
-                // recorder's More options.
                 DisclosureHeaderRow(isExpanded: $showsMoreOptions) {
                     Text(FeatureStrings.recorder(l10n.language).moreOptions)
                     Spacer()
                 }
                 if showsMoreOptions {
-                    Toggle(strings.loupeStartsOnToggle, isOn: $loupeStartsOn)
-                    Toggle(strings.loupeRememberZoomToggle, isOn: $rememberLoupeZoom)
-                    if !rememberLoupeZoom {
-                        Picker(strings.loupeDefaultZoomLabel, selection: $loupeDefaultZoom) {
-                            ForEach(ScreenshotSupport.captureLoupeDefaultZooms, id: \.self) { zoom in
-                                Text(zoom.formatted(
-                                    .number.precision(.fractionLength(0...1))) + "×")
-                                    .tag(zoom)
+                    Group {
+                        Toggle(strings.loupeStartsOnToggle, isOn: $loupeStartsOn)
+                        Toggle(strings.loupeRememberZoomToggle, isOn: $rememberLoupeZoom)
+                        if !rememberLoupeZoom {
+                            Picker(strings.loupeDefaultZoomLabel, selection: $loupeDefaultZoom) {
+                                ForEach(ScreenshotSupport.captureLoupeDefaultZooms, id: \.self) { zoom in
+                                    Text(zoom.formatted(
+                                        .number.precision(.fractionLength(0...1))) + "×")
+                                        .tag(zoom)
+                                }
                             }
                         }
+                        Picker(strings.loupeWheelZoomLabel,
+                               selection: $steppedLoupeZoomByDefault) {
+                            Text(strings.loupeZoomFast).tag(false)
+                            Text(strings.loupeZoomStepped).tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        Text(strings.loupeZoomOptionCaption)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        previewPositionRow
+                        previewFocusRow
+                        defaultActionRow
                     }
-                    Picker(strings.loupeWheelZoomLabel,
-                           selection: $steppedLoupeZoomByDefault) {
-                        Text(strings.loupeZoomFast).tag(false)
-                        Text(strings.loupeZoomStepped).tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    Text(strings.loupeZoomOptionCaption)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    previewPositionRow
-                    previewFocusRow
-                    defaultActionRow
+                    .disclosureIndent()
                 }
             }
 
