@@ -416,6 +416,8 @@ enum SettingsDirectory {
                                                             s.scrollHorizontalModifierLabel, s.scrollSection]),
                                         (.scrollZoom, [s.zoomSection, s.pinchZoom]),
                                         (.middleClick, [s.middleClickTapPicker, s.middleClickEnable]),
+                                        (.magicMouseTap, [FeatureStrings.magicMouseTap(language).title,
+                                                          "Magic Mouse", "tap to click"]),
                                         (.focusFollowsMouse, [s.focusFollowsMouseName,
                                                               s.focusFollowsMouseDelay,
                                                               s.focusFollowsMouseRaise,
