@@ -173,16 +173,20 @@ struct NotchAgentsView: View {
 
 private struct NotchAgentChip: View {
     let text: String
+    var symbol: String? = nil
     var tint: Color = .white
 
     var body: some View {
-        Text(text)
-            .font(.system(size: 9, weight: .semibold))
-            .foregroundStyle(tint.opacity(0.9))
-            .lineLimit(1)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1.5)
-            .background(tint.opacity(0.14), in: Capsule(style: .continuous))
+        HStack(spacing: 2) {
+            if let symbol { Image(systemName: symbol).imageScale(.small) }
+            if !text.isEmpty { Text(text) }
+        }
+        .font(.system(size: 9, weight: .semibold))
+        .foregroundStyle(tint.opacity(0.9))
+        .lineLimit(1)
+        .padding(.horizontal, 5)
+        .padding(.vertical, 1.5)
+        .background(tint.opacity(0.14), in: Capsule(style: .continuous))
     }
 }
 
@@ -289,6 +293,7 @@ private struct NotchAgentLimitsCard: View {
                     HStack(spacing: 4) {
                         if let account {
                             if let plan = account.plan { NotchAgentChip(text: plan, tint: provider.tint) }
+                            creditsChip
                             // A check waiting its turn shows as one under way.
                             if account.checking {
                                 ProgressView().controlSize(.mini).scaleEffect(0.65).frame(width: 12, height: 12)
@@ -302,6 +307,7 @@ private struct NotchAgentLimitsCard: View {
                             }
                         } else {
                             if let plan = snapshot.plans[provider] { NotchAgentChip(text: plan.name, tint: provider.tint) }
+                            creditsChip
                             if !snapshot.working(provider).isEmpty { NotchAgentPulse(tint: provider.tint, size: 5) }
                         }
                     }
@@ -333,6 +339,22 @@ private struct NotchAgentLimitsCard: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Credits from the same reading, beside the plan: the rounded balance,
+    /// infinity when unlimited, or only the mark when the amount is unknown.
+    /// Like the meters, an old reading's credits show quieter.
+    @ViewBuilder private var creditsChip: some View {
+        if let credits = limits?.credits {
+            let words = text.credits(credits, locale: locale)
+            NotchAgentChip(text: credits.unlimited ? "∞" : credits.balance.map {
+                Int($0.rounded()).formatted(.number.notation(.compactName).locale(locale))
+            } ?? "", symbol: "creditcard", tint: provider.tint)
+                .fixedSize()
+                .opacity(stale ? 0.6 : 1)
+                .help(words)
+                .accessibilityLabel(words)
+        }
     }
 
     private func meters(_ windows: [AgentLimitWindow]) -> some View {

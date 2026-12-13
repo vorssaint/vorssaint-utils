@@ -61,6 +61,22 @@ enum AgentCodexResetTests {
                         && business?.windows.first?.resetsAt == Date(timeIntervalSince1970: 1793491201),
                      "a Business account's individual allowance is used when its legacy windows are empty")
 
+        func credits(_ value: String) -> AgentCredits? {
+            AgentCodexServer.limits(json(#"{"rateLimitsByLimitId":{"codex":{"limitId":"codex","primary":{"usedPercent":100,"windowDurationMins":300},"credits":\#(value)}}}"#),
+                                    observed: now)?.credits
+        }
+        suite.expect(credits(#"{"hasCredits":true,"unlimited":false,"balance":"1234.6"}"#) == AgentCredits(unlimited: false, balance: 1234.6)
+                        && credits(#"{"hasCredits":false,"unlimited":true,"balance":null}"#) == AgentCredits(unlimited: true, balance: nil),
+                     "the main allowance carries the account's credit balance, or that its credits are unlimited")
+        suite.expect(credits(#"{"hasCredits":true,"unlimited":false,"balance":null}"#) == AgentCredits(unlimited: false, balance: nil)
+                        && credits(#"{"hasCredits":true,"unlimited":false,"balance":"lots"}"#) == AgentCredits(unlimited: false, balance: nil)
+                        && credits(#"{"hasCredits":true,"unlimited":false,"balance":"-5"}"#) == AgentCredits(unlimited: false, balance: nil),
+                     "credits whose amount is missing or unreadable stay available, never zero")
+        suite.expect(credits(#"{"hasCredits":false,"unlimited":false,"balance":"0"}"#) == nil && credits("null") == nil
+                        && AgentCodexServer.limits(json(#"{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":5,"windowDurationMins":300}}}}"#),
+                                                   observed: now)?.credits == nil,
+                     "an account without credits, or a Codex that does not report them, shows none")
+
         let countOnly = AgentCodexServer.summary(json(#"{"rateLimitResetCredits":{"availableCount":2,"credits":null}}"#), now: now)
         let none = AgentCodexServer.summary(json(#"{"rateLimitResetCredits":null}"#), now: now)
         suite.expect(countOnly?.available == 2 && countOnly?.resets.isEmpty == true && countOnly?.nextExpiry == nil

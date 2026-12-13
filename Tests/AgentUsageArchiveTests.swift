@@ -17,7 +17,7 @@ enum AgentUsageArchiveTests {
         codex("2026-09-22T14:44:24.000Z", #""turn_context","payload":{"model":"gpt-6-astra","cwd":"/Users/me/code/web","service_tier":"fast"}"#),
         codex("2026-09-22T14:44:25.000Z", #""event_msg","payload":{"type":"task_started"}"#),
         codex("2026-09-22T14:44:53.000Z", #""token_usage_record","payload":{"response_id":"r1","usage":{"input_tokens":300,"cached_input_tokens":200,"output_tokens":15,"reasoning_output_tokens":4}}"#),
-        codex("2026-09-22T14:44:54.000Z", #""event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"limit_id":"codex","primary":{"used_percent":12.5,"window_minutes":300,"resets_at":1790100000},"secondary":null,"plan_type":"pro"}}"#)
+        codex("2026-09-22T14:44:54.000Z", #""event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"limit_id":"codex","primary":{"used_percent":12.5,"window_minutes":300,"resets_at":1790100000},"secondary":null,"credits":{"has_credits":true,"unlimited":false,"balance":"812.25"},"plan_type":"pro"}}"#)
     ]
 
     private static let secondHalf = [
@@ -66,6 +66,15 @@ enum AgentUsageArchiveTests {
         }
         suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(sourced, build: build), build: build) == sourced,
                      "limits keep their source and preserve the estimate separately from the expiry deadline")
+        suite.expect(decoded?.store.limits.first?.credits == AgentCredits(unlimited: false, balance: 812.25),
+                     "the credit balance a log reported is still known after relaunch")
+        var credited = sourced
+        credited.store.limits = [AgentCredits(unlimited: true, balance: nil), AgentCredits(unlimited: false, balance: nil)].map {
+            AgentLimits(provider: .codex, windows: sourced.store.limits[0].windows, observedAt: now, source: .account,
+                        credits: $0)
+        }
+        suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(credited, build: build), build: build) == credited,
+                     "unlimited credits and credits without an amount read back as they were")
         suite.expect(!first.saved.records.isEmpty && !first.saved.limits.isEmpty && first.saved.codexPlan != nil
                         && !first.saved.turns.isEmpty && cursor.state.serviceTier == .fast && !cursor.state.model.isEmpty,
                      "the fixture saves records, limits, a plan, an open turn and parser context")
@@ -340,7 +349,8 @@ enum AgentUsageArchiveTests {
             ("AgentBillable", labels(sampleRecord.billable),
              ["tokens", "isAggregate", "longCacheWrite", "serviceTier", "hasEventTimestamp", "assumesStandardTier", "domestic", "webSearches"]),
             ("AgentTokens", labels(sampleRecord.record.tokens), ["input", "cacheWrite", "cacheRead", "output", "reasoning"]),
-            ("AgentLimits", labels(sampleLimits), ["provider", "windows", "observedAt", "source"]),
+            ("AgentLimits", labels(sampleLimits), ["provider", "windows", "observedAt", "source", "credits"]),
+            ("AgentCredits", labels(AgentCredits(unlimited: false, balance: 1)), ["unlimited", "balance"]),
             ("AgentLimitWindow", labels(sampleWindow), ["id", "kind", "minutes", "scope", "usedPercent", "resetsAt", "estimatedResetsAt"]),
             ("AgentLiveSession", labels(sampleTurn),
              ["id", "provider", "started", "lastActivity", "model", "project", "tokens", "cost"]),

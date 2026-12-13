@@ -133,6 +133,16 @@ struct AgentLimits: Equatable {
     var windows: [AgentLimitWindow]
     let observedAt: Date
     let source: Source
+    /// Credits reported in the same reading, when the account has some.
+    var credits: AgentCredits? = nil
+}
+
+/// Credits bought for use past the plan's windows, as the provider reports
+/// them in its limits. They are a balance, not a share of an allowance.
+struct AgentCredits: Equatable {
+    let unlimited: Bool
+    /// Nil when the account has credits but its reading gives no amount.
+    let balance: Double?
 }
 
 /// The subscription an account is on, when the agent's local files say.
