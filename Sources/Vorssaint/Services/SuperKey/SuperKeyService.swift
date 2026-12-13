@@ -524,11 +524,14 @@ final class SuperKeyService: ObservableObject {
                                 generation: UInt?) -> SuperKeyMappingResult {
         let client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault)
         defer { withExtendedLifetime(client) {} }
-        func enumeratedKeyboards() -> [IOHIDServiceClient]? {
+        /// The keyboards hidutil's own `keyboard` selector matches, each with
+        /// the registry ID that tells it apart from the others. Nil when the
+        /// services cannot be read, which sends the work to the shared table.
+        func enumeratedKeyboards() -> [(service: IOHIDServiceClient, id: UInt64)]? {
             guard let services = IOHIDEventSystemClientCopyServices(client) as? [IOHIDServiceClient] else {
                 return nil
             }
-            var keyboards: [IOHIDServiceClient] = []
+            var keyboards: [(service: IOHIDServiceClient, id: UInt64)] = []
             for service in services where IOHIDServiceClientConformsTo(
                 service, UInt32(kHIDPage_GenericDesktop), UInt32(kHIDUsage_GD_Keyboard)
             ) != 0 {
@@ -541,22 +544,25 @@ final class SuperKeyService: ObservableObject {
                 else { return nil }
                 if page.uint32Value == UInt32(kHIDPage_GenericDesktop),
                    usage.uint32Value == UInt32(kHIDUsage_GD_Keyboard) {
-                    keyboards.append(service)
+                    guard let id = IOHIDServiceClientGetRegistryID(service) as? NSNumber else { return nil }
+                    keyboards.append((service, id.uint64Value))
                 }
             }
             return keyboards
         }
+        func table(of keyboard: IOHIDServiceClient) -> [SuperKeyMapping]? {
+            SuperKeySupport.parseMappings(property: IOHIDServiceClientCopyProperty(
+                keyboard, SuperKeySupport.userMappingProperty as CFString
+            ))
+        }
 
-        let perKeyboard: ([IOHIDServiceClient], [SuperKeySupport.KeyboardMappingPlan])?
+        let perKeyboard: ([(service: IOHIDServiceClient, id: UInt64)], [SuperKeySupport.KeyboardMappingPlan])?
         let sharedWanted: [SuperKeyMapping]
         let needsCapsLockReset: Bool
         if let keyboards = enumeratedKeyboards() {
             var tables: [[SuperKeyMapping]] = []
             for keyboard in keyboards {
-                let raw = IOHIDServiceClientCopyProperty(
-                    keyboard, SuperKeySupport.userMappingProperty as CFString
-                )
-                guard let parsed = SuperKeySupport.parseMappings(property: raw) else {
+                guard let parsed = table(of: keyboard.service) else {
                     return .failed(.systemRefused)
                 }
                 tables.append(parsed)
@@ -665,32 +671,33 @@ final class SuperKeyService: ObservableObject {
         }
 
         if let (keyboards, plans) = perKeyboard {
+            // The readback is the only verdict, as it is for the shared table:
+            // a write to a keyboard that has just left is not a refusal.
             for (keyboard, plan) in zip(keyboards, plans) where plan.needsWrite {
-                guard IOHIDServiceClientSetProperty(
-                    keyboard,
+                _ = IOHIDServiceClientSetProperty(
+                    keyboard.service,
                     SuperKeySupport.userMappingProperty as CFString,
                     SuperKeySupport.mappingProperty(plan.wanted) as CFArray
-                ) else { return .failed(.systemRefused) }
-            }
-            guard let readbackKeyboards = enumeratedKeyboards() else {
-                return .failed(.systemRefused)
-            }
-            if enabled, readbackKeyboards.isEmpty {
-                return .noKeyboard
-            }
-            guard readbackKeyboards.count == plans.count else {
-                return .failed(.systemRefused)
-            }
-            for (keyboard, plan) in zip(readbackKeyboards, plans) {
-                let raw = IOHIDServiceClientCopyProperty(
-                    keyboard, SuperKeySupport.userMappingProperty as CFString
                 )
-                guard let actual = SuperKeySupport.parseMappings(property: raw),
-                      SuperKeySupport.mappingsMatch(actual, plan.wanted)
-                else { return .failed(.systemRefused) }
             }
-            mappingConfirmed = true
-            return .applied
+            guard let present = enumeratedKeyboards() else {
+                return .failed(.systemRefused)
+            }
+            let planned = Dictionary(zip(keyboards, plans).map { ($0.id, $1.wanted) },
+                                     uniquingKeysWith: { first, _ in first })
+            let actual = Dictionary(present.map { ($0.id, table(of: $0.service)) },
+                                    uniquingKeysWith: { first, _ in first })
+            switch SuperKeySupport.perKeyboardReadback(planned: planned, actual: actual) {
+            case .confirmed:
+                mappingConfirmed = true
+                return .applied
+            case .noKeyboard:
+                // Every planned keyboard left. Clearing has nothing left to
+                // clear; applying waits for a keyboard to come back.
+                return enabled ? .noKeyboard : .applied
+            case .mismatch:
+                return .failed(.systemRefused)
+            }
         }
 
         let write = Shell.run(

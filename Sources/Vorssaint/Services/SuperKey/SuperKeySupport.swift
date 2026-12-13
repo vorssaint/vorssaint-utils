@@ -228,6 +228,32 @@ enum SuperKeySupport {
         })
     }
 
+    /// What the readback after per-keyboard writes says.
+    enum PerKeyboardReadback: Equatable {
+        /// Every planned keyboard that is still connected holds its table.
+        case confirmed
+        /// None of the planned keyboards is connected any more.
+        case noKeyboard
+        /// A planned keyboard holds something else, or cannot be read.
+        case mismatch
+    }
+
+    /// Compares the readback with the plan by registry ID, never by position:
+    /// the service list can come back in another order, and a keyboard can
+    /// leave or arrive between the write and the readback. One that left took
+    /// its table with it. One that arrived was never planned, and the next
+    /// check picks it up.
+    static func perKeyboardReadback(planned: [UInt64: [SuperKeyMapping]],
+                                    actual: [UInt64: [SuperKeyMapping]?]) -> PerKeyboardReadback {
+        var confirmedAny = false
+        for (id, wanted) in planned {
+            guard let entry = actual[id] else { continue }
+            guard let table = entry, mappingsMatch(table, wanted) else { return .mismatch }
+            confirmedAny = true
+        }
+        return confirmedAny ? .confirmed : .noKeyboard
+    }
+
     static func parseMappings(property: Any?) -> [SuperKeyMapping]? {
         guard let property else { return [] }
         guard let entries = property as? [[String: Any]] else { return nil }

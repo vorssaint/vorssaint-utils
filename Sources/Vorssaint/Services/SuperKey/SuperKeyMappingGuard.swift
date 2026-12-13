@@ -105,7 +105,7 @@ enum SuperKeyMappingGuard {
     }
 
     private static func clear(source: SuperKeySource) -> Bool {
-        if let cleared = clearPerKeyboard(source: source) {
+        if let cleared = clearPerKeyboard(source: source, using: systemKeyboards()) {
             return cleared
         }
         let report = runHID(
@@ -132,11 +132,44 @@ enum SuperKeyMappingGuard {
             && SuperKeySupport.mappingReportConfirms(readback.output, expected: remaining)
     }
 
-    private static func keyboardServices(using client: IOHIDEventSystemClient) -> [IOHIDServiceClient]? {
+    /// The system calls the per-keyboard cleanup makes, passed in so the
+    /// cleanup itself can run against simulated keyboards.
+    struct KeyboardAccess<Keyboard> {
+        /// Every keyboard with its registry ID, or nil when they cannot be listed.
+        let keyboards: () -> [(keyboard: Keyboard, id: UInt64)]?
+        /// The mapping table a keyboard holds, or nil when it cannot be read.
+        let table: (Keyboard) -> [SuperKeyMapping]?
+        let write: (Keyboard, [SuperKeyMapping]) -> Void
+    }
+
+    private static func systemKeyboards() -> KeyboardAccess<IOHIDServiceClient> {
+        // The services read and write properties through their client's
+        // connection, so the closures keep it alive.
+        let client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault)
+        return KeyboardAccess(
+            keyboards: { keyboardServices(using: client) },
+            table: { keyboard in
+                SuperKeySupport.parseMappings(property: IOHIDServiceClientCopyProperty(
+                    keyboard, SuperKeySupport.userMappingProperty as CFString
+                ))
+            },
+            write: { keyboard, mappings in
+                _ = IOHIDServiceClientSetProperty(
+                    keyboard,
+                    SuperKeySupport.userMappingProperty as CFString,
+                    SuperKeySupport.mappingProperty(mappings) as CFArray
+                )
+            }
+        )
+    }
+
+    private static func keyboardServices(
+        using client: IOHIDEventSystemClient
+    ) -> [(keyboard: IOHIDServiceClient, id: UInt64)]? {
         guard let services = IOHIDEventSystemClientCopyServices(client) as? [IOHIDServiceClient] else {
             return nil
         }
-        var keyboards: [IOHIDServiceClient] = []
+        var keyboards: [(keyboard: IOHIDServiceClient, id: UInt64)] = []
         for service in services where IOHIDServiceClientConformsTo(
             service, UInt32(kHIDPage_GenericDesktop), UInt32(kHIDUsage_GD_Keyboard)
         ) != 0 {
@@ -145,53 +178,42 @@ enum SuperKeyMappingGuard {
             else { return nil }
             if page.uint32Value == UInt32(kHIDPage_GenericDesktop),
                usage.uint32Value == UInt32(kHIDUsage_GD_Keyboard) {
-                keyboards.append(service)
+                guard let id = IOHIDServiceClientGetRegistryID(service) as? NSNumber else { return nil }
+                keyboards.append((service, id.uint64Value))
             }
         }
         return keyboards
     }
 
-    private static func clearPerKeyboard(source: SuperKeySource) -> Bool? {
-        let client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault)
-        defer { withExtendedLifetime(client) {} }
-        guard let keyboards = keyboardServices(using: client) else { return nil }
+    /// Takes this feature's entry out of each keyboard's own table and leaves
+    /// every other entry, and every keyboard without the entry, as it is.
+    /// Nil means the keyboards could not be listed, so the shared table is
+    /// the only way left.
+    static func clearPerKeyboard<Keyboard>(source: SuperKeySource,
+                                           using access: KeyboardAccess<Keyboard>) -> Bool? {
+        guard let keyboards = access.keyboards() else { return nil }
         guard !keyboards.isEmpty else { return true }
 
         var tables: [[SuperKeyMapping]] = []
-        for keyboard in keyboards {
-            let raw = IOHIDServiceClientCopyProperty(
-                keyboard, SuperKeySupport.userMappingProperty as CFString
-            )
-            guard let parsed = SuperKeySupport.parseMappings(property: raw) else {
-                return false
-            }
-            tables.append(parsed)
+        for entry in keyboards {
+            guard let table = access.table(entry.keyboard) else { return false }
+            tables.append(table)
         }
         guard case .apply(let plans) = SuperKeySupport.planPerKeyboardMappings(
             tables: tables, enabled: false, source: source, ownedSource: source
         ) else { return false }
-        if !plans.contains(where: \.needsWrite) {
-            return true
+        guard plans.contains(where: \.needsWrite) else { return true }
+        for (entry, plan) in zip(keyboards, plans) where plan.needsWrite {
+            access.write(entry.keyboard, plan.wanted)
         }
-        for (keyboard, plan) in zip(keyboards, plans) where plan.needsWrite {
-            guard IOHIDServiceClientSetProperty(
-                keyboard,
-                SuperKeySupport.userMappingProperty as CFString,
-                SuperKeySupport.mappingProperty(plan.wanted) as CFArray
-            ) else { return false }
-        }
-        guard let readbackKeyboards = keyboardServices(using: client),
-              readbackKeyboards.count == plans.count
-        else { return false }
-        for (keyboard, plan) in zip(readbackKeyboards, plans) {
-            let raw = IOHIDServiceClientCopyProperty(
-                keyboard, SuperKeySupport.userMappingProperty as CFString
-            )
-            guard let actual = SuperKeySupport.parseMappings(property: raw),
-                  SuperKeySupport.mappingsMatch(actual, plan.wanted)
-            else { return false }
-        }
-        return true
+        guard let present = access.keyboards() else { return false }
+        let planned = Dictionary(zip(keyboards, plans).map { ($0.id, $1.wanted) },
+                                 uniquingKeysWith: { first, _ in first })
+        let actual = Dictionary(present.map { ($0.id, access.table($0.keyboard)) },
+                                uniquingKeysWith: { first, _ in first })
+        // A keyboard that left took the entry with it, so only one that still
+        // holds something else counts against the cleanup.
+        return SuperKeySupport.perKeyboardReadback(planned: planned, actual: actual) != .mismatch
     }
 
     private static func runHID(_ arguments: [String]) -> (status: Int32, output: String) {
