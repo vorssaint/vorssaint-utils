@@ -6,10 +6,9 @@ import Foundation
 
 /// The lookahead limiter skips its per-frame envelope while it is at rest and
 /// a block fits inside the ceiling. These checks hold that shortcut to the
-/// full algorithm, written out here exactly as it ran before the shortcut.
+/// full algorithm and compare the result with the original limiter.
 enum MixerLimiterIdleTests {
-    /// The per-frame lookahead limiter as it was, over one flat interleaved
-    /// signal, with the release applied the same way.
+    /// A per-frame reference over one flat interleaved signal.
     struct Reference {
         var delay: [Float]
         var position = 0
@@ -17,12 +16,13 @@ enum MixerLimiterIdleTests {
         var gain: Float = 1
         var target: Float = 1
         var attackFrames = 0
-        var attackStep: Float = 0
+        var attackGain: Double = 1
+        var attackStep: Double = 0
         var hold = 0
         let channels: Int
         let look = BoostLookaheadLimiter.lookaheadFrames
-        /// Whether the recovering gain lands on unity as the production one does.
-        var snaps = true
+        /// Keep the old Float attack and stalled recovery for comparison.
+        var original = false
 
         init(channels: Int) {
             self.channels = channels
@@ -35,17 +35,21 @@ enum MixerLimiterIdleTests {
             for frame in 0..<(input.count / channels) {
                 var peak: Float = 0
                 for c in 0..<channels { peak = max(peak, abs(input[frame * channels + c])) }
-                let required = peak > ceiling ? ceiling / peak : 1
+                var required = peak > ceiling ? ceiling / peak : 1
+                if !original && peak * required > ceiling { required = required.nextDown }
                 let over = required < 1
                 if required < target {
                     target = required
-                    let next = (target - gain) / Float(look)
+                    if attackFrames == 0 { attackGain = Double(gain) }
+                    let next = original ? Double((target - gain) / Float(look))
+                                        : (Double(target) - attackGain) / Double(look)
                     attackStep = attackFrames > 0 ? min(attackStep, next) : next
                     attackFrames = look
                 }
                 if over { hold = look }
                 if attackFrames > 0 {
-                    gain += attackStep
+                    attackGain += attackStep
+                    gain = original ? gain + Float(attackStep) : Float(attackGain)
                     attackFrames -= 1
                     if gain <= target { gain = target; attackFrames = 0 }
                 } else if over {
@@ -53,7 +57,7 @@ enum MixerLimiterIdleTests {
                     hold -= 1
                 } else {
                     gain = 1 + (gain - 1) * release
-                    if snaps && 1 - gain < 5e-4 { gain = 1 }
+                    if !original && 1 - gain < 5e-4 { gain = 1 }
                     target = gain
                 }
                 for c in 0..<channels {
@@ -150,7 +154,7 @@ enum MixerLimiterIdleTests {
         // 0.005 dB.
         let original = tone(shape, channels: 2)
         var untouched = Reference(channels: 2)
-        untouched.snaps = false
+        untouched.original = true
         suite.expect(maxDifference(run(original, channels: 2, planar: false, block: 512),
                                    untouched.process(original, release: release)) < 6e-4,
                      "output stays within 0.005 dB of the limiter as it was")

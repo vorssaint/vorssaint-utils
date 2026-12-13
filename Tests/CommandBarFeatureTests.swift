@@ -167,7 +167,19 @@ enum CommandBarFeatureTests {
         typealias DispatchQueue = Queue
     }
 
+    private static func checkPowerActions(_ suite: TestSuite) {
+        typealias PowerAction = CommandBarExtras.PowerAction
+        suite.expect(PowerAction.restart.appleScript == #"tell application "System Events" to restart with state saving preference"#,
+                     "restart honors the macOS preference for reopening windows")
+        suite.expect(PowerAction.shutDown.appleScript == #"tell application "System Events" to shut down with state saving preference"#,
+                     "shut down honors the macOS preference for reopening windows")
+        suite.expect(PowerAction.logOut.appleScript == #"tell application "System Events" to log out"#,
+                     "log out takes no state saving option")
+        suite.expect(PowerAction.sleep.appleScript == nil, "sleep does not use AppleScript")
+    }
+
     static func run(_ suite: TestSuite) {
+        checkPowerActions(suite)
         CommandBarMicMuteTests.run(suite)
         CommandBarInputSourceContract.run(suite)
         CommandBarTerminationContract.run(suite)

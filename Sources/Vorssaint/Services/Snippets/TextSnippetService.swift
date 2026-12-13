@@ -501,10 +501,19 @@ final class TextSnippetService {
 
         if TextSnippetSupport.requiresPaste(text) {
             let payload = TextSnippetSupport.pastePayload(text: text, trailingText: trailingText)
+            // Plain-text paste on Command-V would take this paste for a press
+            // of its own shortcut, with the trigger already erased.
+            var releasedPlainPaste = false
             return TransientPaste.shared.paste(
                 payload,
-                willPostShortcut: { postDeletes() },
-                didPostShortcut: { didExpand?() },
+                willPostShortcut: {
+                    postDeletes()
+                    releasedPlainPaste = PastePlainService.shared.releaseForStandardPaste()
+                },
+                didPostShortcut: {
+                    if releasedPlainPaste { PastePlainService.shared.syncWithPreferences() }
+                    didExpand?()
+                },
                 didFail: {
                     if let failureKeyCode { postKey(failureKeyCode, flags: failureFlags) }
                 }

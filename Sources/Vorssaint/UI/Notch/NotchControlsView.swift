@@ -350,7 +350,7 @@ private struct NotchBrightnessControls: View {
             NotchLevelSlider(value: Binding(get: { display.brightness }, set: {
                 // The slider shows the level it sets, so neither a reading in
                 // the row nor the system's indicator repeats it.
-                service.setBrightness($0, for: display.id, announces: false)
+                service.setBrightness($0, for: display.id, target: display.brightnessTarget, announces: false)
             }), label: FeatureStrings.notch(l10n.language).brightness, trackThickness: 8, easesChanges: true)
                 .frame(height: 24)
         } else {
@@ -456,7 +456,9 @@ struct NotchActionTile: View {
     @Environment(\.notchLightBackground) private var lightBackground
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            // The highlight follows the title's actual height. Keep the circles
+            // level across the row and leave room for a reading above the title.
+            VStack(spacing: 4) {
                 Image(systemName: symbol).font(.system(size: 17, weight: .medium))
                     .foregroundStyle(active ? accent.glyph : (lightBackground ? Color.black.opacity(0.84) : .white.opacity(0.92)))
                     .contentTransition(.symbolEffect(.replace))
@@ -482,15 +484,16 @@ struct NotchActionTile: View {
                 label
                     .shadow(color: lightBackground ? .white.opacity(0.65) : .black.opacity(0.4), radius: 2, y: 1)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 28, alignment: .top)
             }
             .padding(.horizontal, 4)
+            .padding(.vertical, 1)
             .frame(maxWidth: .infinity)
             .frame(height: NotchLayout.shortcutHeight)
             .animation(NotchMotionTokens.controlSpring(reduceMotion: reduceMotion), value: active)
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: active)
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 14))
+        .buttonStyle(NotchButtonStyle(cornerRadius: 14, hitHeight: NotchLayout.shortcutHeight))
         .accessibilityLabel(title)
         .accessibilityValue(reading ?? "")
         .accessibilityAddTraits(active ? .isSelected : [])
