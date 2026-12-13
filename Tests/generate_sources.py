@@ -604,10 +604,13 @@ def main():
                                    "    static func focusWindow(",
                                    "    private static func stageSourceBehindTargetIfNeeded("])
           + "}\nextension SwitcherActivationTests.Bridge {\n"
+          + declaration("Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift", "    private enum FocusAttempt")
+          .replace("private enum", "enum", 1)
           + "".join(declaration("Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift", prefix)
                     .replace("private static", "static", 1) for prefix in [
                         "    static func frontWindow(", "    static func focusWithoutRaise(",
                         "    private static func makeKeyWithoutRaise(",
+                        "    private static func finishFocusHandoff(",
                         "    private static func makeKeyWithPress(",
                         "    private static func postKeyPress("])
           + declaration("Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift",

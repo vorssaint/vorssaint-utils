@@ -206,6 +206,16 @@ final class FocusFollowsMouseService {
                         target.windowID, ownerPID: target.processID,
                         replacing: targetAppIsFrontmost ? target.focusedWindowID : nil,
                         while: { isCurrent() && WindowActivator.isCurrentActivation(activation) },
+                        canFocus: { [weak self] windowID in
+                            guard let self, self.isRunning, self.nothingIsHeldDown,
+                                  WindowActivator.isCurrentActivation(activation),
+                                  !app.isTerminated, !app.isHidden, AXIsProcessTrusted(),
+                                  UserDefaults.standard.bool(forKey: DefaultsKey.focusFollowsMouseEnabled),
+                                  !UserDefaults.standard.bool(forKey: DefaultsKey.focusFollowsMouseRaise)
+                            else { return false }
+                            return SpaceWindowBridge.isWindowOrderedIn(windowID) != false
+                                && !SpaceWindowBridge.isParkedOnHiddenSpace(windowID)
+                        },
                         completion: { [weak self] succeeded in
                             self?.finishEvaluation(evaluation, succeeded: succeeded)
                         })
