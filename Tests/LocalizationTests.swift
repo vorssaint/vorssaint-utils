@@ -71,6 +71,8 @@ enum LocalizationTests {
 
     static func dutchOutputChecks(_ suite: TestSuite) {
         let strings = Strings.localized(.nl)
+        suite.expect(strings.menuZoom == "Vergroot/verklein",
+                     "Dutch Window > Zoom should say Vergroot/verklein, got \(strings.menuZoom)")
         let uptime = "\(strings.systemUptime) \(MetricFormat.uptime(93_600))"
         suite.expect(uptime == "Bedrijfstijd 1d 2h" && strings.systemUptime == strings.monitorItemUptime,
                      "Dutch uptime labels an elapsed duration, got \(uptime)")
@@ -133,6 +135,8 @@ enum LocalizationTests {
     static func catalanChecks(_ suite: TestSuite) {
         let language = AppLanguage.systemLanguage(for: "ca-AD")
         let strings = Strings.localized(language)
+        let navigation = SettingsNavigationStrings.localized(language)
+        suite.expect(navigation.go == "Ves‑hi", "Catalan Go menu should say Ves‑hi, got \(navigation.go)")
         suite.expect(language.rawValue == "ca" && language.displayName == "Català"
                      && CommandBarSystemSettingsSupport.resourceFolder(for: language) == "ca",
                      "Catalan in Andorra selects Catalan labels and System Settings resources, got \(language.rawValue)")
@@ -210,6 +214,11 @@ enum LocalizationTests {
     static func czechChecks(_ suite: TestSuite) {
         let language = AppLanguage.systemLanguage(for: "cs-CZ")
         let strings = Strings.localized(language)
+        let editMenuTitle = Strings.editMenuTitle(language)
+        suite.expect(editMenuTitle == "Úpravy", "Czech Edit menu should say Úpravy, got \(editMenuTitle)")
+        suite.expect(strings.menuEdit == "Upravit", "Czech edit controls should say Upravit, got \(strings.menuEdit)")
+        suite.expect(strings.menuZoom == "Přepnout velikost",
+                     "Czech Window > Zoom should say Přepnout velikost, got \(strings.menuZoom)")
         suite.expect(language.rawValue == "cs" && language.displayName == "Čeština"
                      && CommandBarSystemSettingsSupport.resourceFolder(for: language) == "cs",
                      "Czech selects its native name and System Settings resources")
@@ -243,6 +252,9 @@ enum LocalizationTests {
                      && FeatureStrings.radialMenu(language).urlPlaceholder == "example.com",
                      "Snippets uses the device time zone and both editors use reserved example addresses")
         let finder = FeatureStrings.finderNewFile(language)
+        suite.expect(finder.restoreInstructions.contains("Zobrazení > Upravit panel nástrojů")
+                     && finder.restoreInstructions.contains(finder.title) && finder.restoreInstructions.contains("Hotovo"),
+                     "Czech toolbar recovery should name the Finder menu, item and Done button, got \(finder.restoreInstructions)")
         suite.expect(finder.title == "Nový soubor" && FinderNewFileKind.text.title(finder) == "Textový dokument (.txt)"
                      && FinderNewFileStrings.localized("cs").title == finder.title
                      && FinderNewFileStrings.localized("csb-PL").title == FeatureStrings.finderNewFile(.enUS).title,
@@ -315,6 +327,10 @@ enum LocalizationTests {
         suite.expect(diskEnglish == ["Disk display", "Used percentage", "Available space", "Used space"],
                      "disk picker uses a dedicated label and complete option names")
         for (language, strings) in languages {
+            if language != .cs {
+                suite.expect(Strings.editMenuTitle(language) == strings.menuEdit,
+                             "The Edit menu keeps its existing label in \(language.rawValue)")
+            }
             suite.expect(!strings.zoomControlNote.isEmpty,
                          "Pinch Zoom explains screen-zoom overlap in \(language.rawValue)")
             if language != .enUS {
