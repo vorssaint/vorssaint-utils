@@ -106,6 +106,7 @@ All notable changes to this project are documented here. The format follows
 - Scheduled cleanups can run again after you close the last Cleaner window during a cleanup.
 - The time of the last check in App Updates now uses the same language as the rest of the app.
 - Dynamic Island comes back when you finish dragging away from a menu bar item, even if the pointer stays still.
+- The recorder retries the final frame when the encoder is busy at stop time. This helps keep the picture visible through the end of a still scene.
 
 ## [3.4.6] - 2026-12-05
 
