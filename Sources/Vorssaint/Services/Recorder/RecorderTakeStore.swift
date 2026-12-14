@@ -110,14 +110,7 @@ final class RecorderTakeStore: @unchecked Sendable {
     /// A second app instance cannot sweep or discard a live audio take.
     private func lease(_ take: Take) throws -> Int32 {
         guard ownsFolder(take) else { throw CocoaError(.fileNoSuchFile) }
-        let descriptor = open(take.folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard descriptor >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
-        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
-            let error = errno
-            close(descriptor)
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(error))
-        }
-        return descriptor
+        return try RecorderDirectoryLease.acquire(take.folder)
     }
 
     private func isSymbolicLink(_ url: URL) -> Bool {
@@ -391,5 +384,20 @@ final class RecorderTakeStore: @unchecked Sendable {
                   ownsFolder(take), finishedAt(take) == finished else { continue }
             try? manager.removeItem(at: take.folder)
         }
+    }
+}
+
+/// An exclusive, nonblocking lock shared by take cleanup and project saves.
+/// The caller owns the descriptor and releases the lease by closing it.
+enum RecorderDirectoryLease {
+    static func acquire(_ folder: URL) throws -> Int32 {
+        let descriptor = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            let error = errno
+            close(descriptor)
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(error))
+        }
+        return descriptor
     }
 }

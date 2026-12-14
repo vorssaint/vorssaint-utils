@@ -25,9 +25,8 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
 
     let take: RecorderTakeStore.Take
     let player: AVPlayer
-    @Published private(set) var project: RecorderProject?
-    @Published private(set) var savingProject = false
-    @Published private(set) var projectSaveFailed = false
+    @Published var projectState: RecorderProject.State
+    var project: RecorderProject? { projectState.project }
     @Published var showingProjects = false
     @Published var importingAudio = false
     var onProjectSaved: (() -> Void)?
@@ -86,7 +85,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     }
 
     init(take: RecorderTakeStore.Take, project: RecorderProject? = nil) {
-        self.project = project
+        projectState = project.map(RecorderProject.State.saved) ?? .untitled
         self.take = take
         // A saved project can mute or replace a private original. Wait for
         // the edited composition before allowing playback.
@@ -386,6 +385,10 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         guard !suppressUndo, previous != document else { return }
         undoStack.append(previous)
         redoStack.removeAll()
+        refreshAfterEdit(from: previous)
+    }
+
+    private func refreshAfterEdit(from previous: RecorderEditDocument) {
         persist()
         if previous.replacesAudio(comparedTo: document) {
             loadAudioWaveforms()
@@ -459,17 +462,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         document = next
         suppressUndo = false
         player.isMuted = false
-        persist()
-        if previous.replacesAudio(comparedTo: next) {
-            loadAudioWaveforms()
-            rebuildComposition()
-        } else if previous.affectsTiming(next) {
-            rebuildComposition()
-        } else if previous.affectsAudio(next) {
-            applyAudioMix()
-        } else if previous.affectsPicture(next) {
-            rebuildPreview()
-        }
+        refreshAfterEdit(from: previous)
         seek(to: trim.start)
     }
 
@@ -596,52 +589,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     fileprivate func persist() {
         guard let data = document.encoded() else { return }
         try? data.write(to: take.editURL, options: .atomic)
-        if project != nil { saveProject() }
-    }
-
-    /// At most one write per editor. A drag that overtakes a write needs
-    /// just one more snapshot, even across a request to close or quit.
-    func saveProject(named name: String? = nil, announce: Bool = false) {
-        guard !savingProject, project != nil || name != nil else { return }
-        savingProject = true
-        let group = ScreenRecorderService.shared.pendingFileWork
-        group.enter()
-        let snapshot = document
-        let existing = project
-        let take = take
-        DispatchQueue.global(qos: .userInitiated).async {
-            let result = Result {
-                if let name {
-                    return try RecorderProject.create(named: name, from: take, document: snapshot)
-                }
-                guard let existing else { throw CocoaError(.fileWriteUnknown) }
-                return try existing.update(from: take, document: snapshot)
-            }
-            // The app may be in AppKit's modal quit loop. Chain any newer
-            // snapshot before leaving the barrier, even in that mode.
-            RecorderWriter.onMainRunLoop { [self] in
-                defer { group.leave() }
-                savingProject = false
-                guard case let .success(saved) = result else {
-                    projectSaveFailed = true
-                    onProjectSaved = nil
-                    QuickToolHUD.show(icon: "exclamationmark.triangle", message: RecorderProjectStrings.current.saveFailed)
-                    return
-                }
-                project = saved
-                projectSaveFailed = false
-                if snapshot != document {
-                    saveProject(announce: announce)
-                    return
-                }
-                if announce {
-                    QuickToolHUD.show(icon: "folder", message: saved.folder.lastPathComponent)
-                }
-                let completion = onProjectSaved
-                onProjectSaved = nil
-                completion?()
-            }
-        }
+        if case .saved = projectState { saveProject() }
     }
 
     func replaceAudio(_ source: RecorderAudioSource, with id: UUID?) {
@@ -1561,9 +1509,7 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
     private let model: RecorderEditorModel
     private var window: NSWindow?
     private var keyMonitor: Any?
-    /// True once at least one file has been written from this recording. A
-    /// recording that produced something can be closed without a question; one
-    /// that produced nothing asks first, because closing throws it away.
+    /// Used only to explain what survives an explicit discard.
     private var exported = false
     private var confirmedClose = false
 
@@ -1629,30 +1575,26 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
     // MARK: - Actions
 
     func saveProject() {
-        guard !model.isExporting, !model.savingProject, !model.importingAudio else { return }
-        if model.project != nil && !model.projectSaveFailed {
+        guard !model.isExporting, !model.projectState.isWriting, !model.importingAudio else { return }
+        if case .saved = model.projectState {
             model.saveProject(announce: true)
-            return
+        } else {
+            promptForProject(closing: false)
         }
-        guard let window else { return }
+    }
+
+    private func promptForProject(closing: Bool) {
+        guard let window, window.attachedSheet == nil else { return }
         model.pause()
-        let alert = NSAlert()
-        let labels = RecorderProjectStrings.current
-        alert.messageText = labels.save
-        alert.informativeText = labels.autosave + "\n" + RecorderProject.library.path
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 330, height: 24))
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        field.stringValue = strings.fileNamePrefix + " " + formatter.string(from: Date())
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        alert.addButton(withTitle: strings.saveButton)
-        alert.addButton(withTitle: strings.cancelButton)
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard response == .alertFirstButtonReturn else { return }
-            self?.model.saveProject(named: field.stringValue, announce: true)
+        RecorderProjectPrompt.present(in: window, closing: closing) { [weak self] name in
+            guard let self else { return }
+            if closing { self.closeAfterSave() }
+            self.model.saveProject(named: name, announce: true)
         }
+    }
+
+    private func closeAfterSave() {
+        model.onProjectSaved = { [weak self] in self?.window?.performClose(nil) }
     }
 
     private var selectedExport: RecorderEditorExportSelection {
@@ -1905,19 +1847,11 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
             model.cancelExport()
         }
         guard !model.importingAudio else { return false }
-        if model.savingProject {
-            model.onProjectSaved = { [weak self] in self?.window?.performClose(nil) }
-            return false
-        }
         if confirmedClose { return true }
-        if model.projectSaveFailed {
-            saveProject()
-            return false
-        }
-        guard model.project == nil, !exported else { return true }
-        askBeforeLosingTheRecording { [weak self] in
-            self?.confirmedClose = true
-            self?.window?.close()
+        switch model.projectState {
+        case .saved: return true
+        case .writing: closeAfterSave()
+        case .untitled, .failed: promptForProject(closing: true)
         }
         return false
     }
@@ -1926,7 +1860,7 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
         model.pause()
         model.cancelExport()
         // The recording lives exactly as long as its editor.
-        if model.savingProject {
+        if model.projectState.isWriting {
             let take = model.take
             ScreenRecorderService.shared.pendingFileWork.notify(queue: .main) {
                 RecorderTakeStore.shared.delete(take)

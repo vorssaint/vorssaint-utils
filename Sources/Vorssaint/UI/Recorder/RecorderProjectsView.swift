@@ -13,8 +13,6 @@ extension RecorderProjectStrings {
 struct RecorderProjectsView: View {
     let owner: AppFeature
     @Environment(\.dismiss) private var dismiss
-    @State private var entries: [RecorderProject.Entry]?
-    @State private var failed = false
     private var labels: RecorderProjectStrings { .current }
 
     var body: some View {
@@ -22,41 +20,11 @@ struct RecorderProjectsView: View {
             HStack {
                 Text(labels.projects).font(.title2.bold())
                 Spacer()
-                Button {
-                    NSWorkspace.shared.open(RecorderProject.library)
-                } label: {
-                    Label("Vorssaint Projects", systemImage: "folder")
-                }
-                .disabled(entries?.isEmpty != false)
+                RecorderLibraryFolderButton()
             }
-            if let entries, !entries.isEmpty {
-                List(entries) { entry in
-                    Button {
-                        dismiss()
-                        ScreenRecorderService.shared.openProject(entry.folder, owner: owner)
-                    } label: {
-                        HStack(spacing: 14) {
-                            RecorderProjectPreview(entry: entry)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(entry.folder.lastPathComponent).font(.headline).lineLimit(1)
-                                Text(entry.modified, format: .dateTime.year().month().day().hour().minute())
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.vertical, 4)
-                }
-                .listStyle(.inset)
-            } else if entries == nil && !failed {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ContentUnavailableView(failed ? labels.openFailed : labels.save + "  ⌘S",
-                                       systemImage: failed ? "exclamationmark.triangle" : "folder",
-                                       description: Text(RecorderProject.library.path))
+            RecorderProjectList { entry in
+                dismiss()
+                ScreenRecorderService.shared.openProject(entry.folder, owner: owner)
             }
             HStack {
                 Spacer()
@@ -66,32 +34,6 @@ struct RecorderProjectsView: View {
         }
         .padding(20)
         .frame(width: 520, height: 400)
-        .task {
-            do {
-                entries = try await Task.detached(priority: .userInitiated) {
-                    try RecorderProject.entries()
-                }.value
-            } catch { failed = true }
-        }
-    }
-}
-
-private struct RecorderProjectPreview: View {
-    let entry: RecorderProject.Entry
-    @State private var preview: CGImage?
-
-    var body: some View {
-        ZStack {
-            Color.black
-            if let preview {
-                Image(decorative: preview, scale: 1).resizable().scaledToFit()
-            } else {
-                Image(systemName: "film").foregroundStyle(.white)
-            }
-        }
-        .frame(width: 108, height: 66)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .task(id: entry.id) { preview = await RecorderProject.preview(entry) }
     }
 }
 
@@ -106,7 +48,7 @@ struct RecorderProjectMenu: View {
         Menu {
             Button(labels.save, action: controller.saveProject)
                 .keyboardShortcut("s", modifiers: .command)
-                .disabled(model.savingProject)
+                .disabled(model.projectState.isWriting)
             Button(labels.open) {
                 model.pause()
                 model.showingProjects = true
@@ -135,16 +77,16 @@ struct RecorderProjectMenu: View {
                 }
             }
         } label: {
-            if model.savingProject || model.importingAudio {
+            if model.projectState.isWriting || model.importingAudio {
                 ProgressView().controlSize(.small)
             } else {
-                Image(systemName: model.projectSaveFailed ? "exclamationmark.triangle.fill" : "folder")
+                Image(systemName: model.projectState.failedToSave ? "exclamationmark.triangle.fill" : "folder")
             }
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
         .disabled(model.isExporting || model.importingAudio || model.duration <= 0)
-        .help(model.projectSaveFailed ? labels.saveFailed : labels.projects)
+        .help(model.projectState.failedToSave ? labels.saveFailed : labels.projects)
         .accessibilityLabel(labels.projects)
         .sheet(isPresented: $voiceover) { RecorderVoiceoverSheet(model: model) }
     }

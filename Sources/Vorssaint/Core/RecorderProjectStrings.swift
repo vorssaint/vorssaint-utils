@@ -3,6 +3,10 @@
 
 struct RecorderProjectStrings {
     let projects: String
+    let refresh: String
+    let empty: String
+    let saveBeforeClosing: String
+    let closeWithoutSaving: String
     let save: String
     let open: String
     let export: String
@@ -13,12 +17,15 @@ struct RecorderProjectStrings {
     let saveFailed: String
     let openFailed: String
 
-
     static func localized(_ language: AppLanguage) -> Self {
         switch language {
         case .enUS:
             return Self(
                 projects: "Projects",
+                refresh: "Refresh",
+                empty: "Save a recording with ⌘S in the editor to see it here.",
+                saveBeforeClosing: "Save the editable project before closing?",
+                closeWithoutSaving: "Close without saving",
                 save: "Save Project",
                 open: "Open Project",
                 export: "Export",
@@ -31,6 +38,10 @@ struct RecorderProjectStrings {
         case .ru:
             return Self(
                 projects: "Проекты",
+                refresh: "Обновить",
+                empty: "Чтобы здесь появился проект, нажми ⌘S в редакторе записи.",
+                saveBeforeClosing: "Сохранить проект для дальнейшего монтажа?",
+                closeWithoutSaving: "Закрыть без сохранения",
                 save: "Сохранить проект",
                 open: "Открыть проект",
                 export: "Экспорт",
@@ -43,6 +54,10 @@ struct RecorderProjectStrings {
         case .nl:
             return Self(
                 projects: "Projecten",
+                refresh: "Vernieuwen",
+                empty: "Bewaar een opname met ⌘S in de editor om ze hier te zien.",
+                saveBeforeClosing: "Het bewerkbare project bewaren voor het sluiten?",
+                closeWithoutSaving: "Sluit zonder te bewaren",
                 save: "Project bewaren",
                 open: "Project openen",
                 export: "Exporteer",
@@ -55,6 +70,10 @@ struct RecorderProjectStrings {
         case .ptBR:
             return Self(
                 projects: "Projetos",
+                refresh: "Atualizar",
+                empty: "Salve uma gravação com ⌘S no editor para vê-la aqui.",
+                saveBeforeClosing: "Salvar o projeto editável antes de fechar?",
+                closeWithoutSaving: "Fechar sem salvar",
                 save: "Salvar projeto",
                 open: "Abrir projeto",
                 export: "Exportar",
@@ -67,6 +86,10 @@ struct RecorderProjectStrings {
         case .tr:
             return Self(
                 projects: "Projeler",
+                refresh: "Yenile",
+                empty: "Burada görmek için düzenleyicide ⌘S ile bir kayıt kaydedin.",
+                saveBeforeClosing: "Kapatmadan önce düzenlenebilir proje kaydedilsin mi?",
+                closeWithoutSaving: "Kaydetmeden kapat",
                 save: "Projeyi kaydet",
                 open: "Proje aç",
                 export: "Dışa aktar",
@@ -79,6 +102,10 @@ struct RecorderProjectStrings {
         case .es:
             return Self(
                 projects: "Proyectos",
+                refresh: "Actualizar",
+                empty: "Guarda una grabación con ⌘S en el editor para verla aquí.",
+                saveBeforeClosing: "¿Guardar el proyecto editable antes de cerrar?",
+                closeWithoutSaving: "Cerrar sin guardar",
                 save: "Guardar proyecto",
                 open: "Abrir proyecto",
                 export: "Exportar",
@@ -91,6 +118,10 @@ struct RecorderProjectStrings {
         case .sk:
             return Self(
                 projects: "Projekty",
+                refresh: "Obnoviť",
+                empty: "Uložte nahrávku v editore pomocou ⌘S a zobrazí sa tu.",
+                saveBeforeClosing: "Uložiť upraviteľný projekt pred zatvorením?",
+                closeWithoutSaving: "Zavrieť bez uloženia",
                 save: "Uložiť projekt",
                 open: "Otvoriť projekt",
                 export: "Exportovať",
@@ -103,6 +134,10 @@ struct RecorderProjectStrings {
         case .cs:
             return Self(
                 projects: "Projekty",
+                refresh: "Obnovit",
+                empty: "Uložte nahrávku v editoru pomocí ⌘S a zobrazí se zde.",
+                saveBeforeClosing: "Uložit upravitelný projekt před zavřením?",
+                closeWithoutSaving: "Zavřít bez uložení",
                 save: "Uložit projekt",
                 open: "Otevřít projekt",
                 export: "Exportovat",
@@ -115,6 +150,10 @@ struct RecorderProjectStrings {
         case .de:
             return Self(
                 projects: "Projekte",
+                refresh: "Aktualisieren",
+                empty: "Sichere eine Aufnahme im Editor mit ⌘S, damit sie hier erscheint.",
+                saveBeforeClosing: "Bearbeitbares Projekt vor dem Schließen sichern?",
+                closeWithoutSaving: "Ohne Sichern schließen",
                 save: "Projekt sichern",
                 open: "Projekt öffnen",
                 export: "Exportieren",
@@ -127,6 +166,10 @@ struct RecorderProjectStrings {
         case .fr:
             return Self(
                 projects: "Projets",
+                refresh: "Actualiser",
+                empty: "Enregistrez une vidéo avec ⌘S dans l’éditeur pour la voir ici.",
+                saveBeforeClosing: "Enregistrer le projet modifiable avant de fermer ?",
+                closeWithoutSaving: "Fermer sans enregistrer",
                 save: "Enregistrer le projet",
                 open: "Ouvrir un projet",
                 export: "Exporter",
@@ -139,6 +182,10 @@ struct RecorderProjectStrings {
         case .it:
             return Self(
                 projects: "Progetti",
+                refresh: "Aggiorna",
+                empty: "Salva una registrazione con ⌘S nell’editor per vederla qui.",
+                saveBeforeClosing: "Salvare il progetto modificabile prima di chiudere?",
+                closeWithoutSaving: "Chiudi senza salvare",
                 save: "Salva progetto",
                 open: "Apri progetto",
                 export: "Esporta",
@@ -151,6 +198,10 @@ struct RecorderProjectStrings {
         case .ja:
             return Self(
                 projects: "プロジェクト",
+                refresh: "更新",
+                empty: "エディタで⌘Sを押して収録を保存すると、ここに表示されます。",
+                saveBeforeClosing: "閉じる前に編集可能なプロジェクトを保存しますか？",
+                closeWithoutSaving: "保存せずに閉じる",
                 save: "プロジェクトを保存",
                 open: "プロジェクトを開く",
                 export: "書き出す",
@@ -163,6 +214,10 @@ struct RecorderProjectStrings {
         case .ko:
             return Self(
                 projects: "프로젝트",
+                refresh: "새로 고침",
+                empty: "편집기에서 ⌘S로 녹화를 저장하면 여기에 표시됩니다.",
+                saveBeforeClosing: "닫기 전에 편집 가능한 프로젝트를 저장할까요?",
+                closeWithoutSaving: "저장하지 않고 닫기",
                 save: "프로젝트 저장",
                 open: "프로젝트 열기",
                 export: "내보내기",
@@ -175,6 +230,10 @@ struct RecorderProjectStrings {
         case .uk:
             return Self(
                 projects: "Проєкти",
+                refresh: "Оновити",
+                empty: "Щоб побачити запис тут, збережіть його в редакторі за допомогою ⌘S.",
+                saveBeforeClosing: "Зберегти проєкт для подальшого монтажу?",
+                closeWithoutSaving: "Закрити без збереження",
                 save: "Зберегти проєкт",
                 open: "Відкрити проєкт",
                 export: "Експорт",
@@ -187,6 +246,10 @@ struct RecorderProjectStrings {
         case .zhHans:
             return Self(
                 projects: "项目",
+                refresh: "刷新",
+                empty: "在编辑器中按 ⌘S 存储录制内容，即可在此查看。",
+                saveBeforeClosing: "关闭前要存储可编辑的项目吗？",
+                closeWithoutSaving: "不存储并关闭",
                 save: "存储项目",
                 open: "打开项目",
                 export: "导出",
@@ -199,6 +262,10 @@ struct RecorderProjectStrings {
         case .zhTW:
             return Self(
                 projects: "專案",
+                refresh: "重新整理",
+                empty: "在編輯器中按 ⌘S 儲存錄製內容，即可在此查看。",
+                saveBeforeClosing: "關閉前要儲存可編輯的專案嗎？",
+                closeWithoutSaving: "不儲存並關閉",
                 save: "儲存專案",
                 open: "打開專案",
                 export: "輸出",
@@ -211,6 +278,10 @@ struct RecorderProjectStrings {
         case .zhHK:
             return Self(
                 projects: "項目",
+                refresh: "重新整理",
+                empty: "在編輯器中按 ⌘S 儲存錄製內容，即可在此查看。",
+                saveBeforeClosing: "關閉前要儲存可編輯的項目嗎？",
+                closeWithoutSaving: "不儲存並關閉",
                 save: "儲存項目",
                 open: "開啟項目",
                 export: "輸出",
@@ -223,6 +294,10 @@ struct RecorderProjectStrings {
         case .ca:
             return Self(
                 projects: "Projectes",
+                refresh: "Actualitza",
+                empty: "Desa una gravació amb ⌘S a l’editor per veure-la aquí.",
+                saveBeforeClosing: "Vols desar el projecte editable abans de tancar-lo?",
+                closeWithoutSaving: "Tanca sense desar",
                 save: "Desa el projecte",
                 open: "Obre un projecte",
                 export: "Exporta",

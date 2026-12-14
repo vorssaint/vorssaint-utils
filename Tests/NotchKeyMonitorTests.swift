@@ -132,6 +132,16 @@ enum NotchKeyMonitorTests {
         service.showsCapturePreview = false
         service.mirrors = [:]
         service.captureDismiss = nil
+        let projects = NSEvent(window: service.panel, keyCode: 38, modifierFlags: [.option, .command],
+                               charactersIgnoringModifiers: "j")
+        suite.expect(NSEvent.handler?(projects) == nil && service.selected == .projects,
+                     "Option-Command-J opens the recording projects page inside the island")
+        service.selected = .controls
+        service.modules.removeAll { $0 == .projects }
+        suite.expect(NSEvent.handler?(projects) != nil && service.selected == .controls,
+                     "a hidden projects page leaves its key to the focused control")
+        service.modules = NotchModule.allCases
+        service.showsKeyboardFocus = false
         let tab = NSEvent(window: service.panel, keyCode: 48)
         suite.expect(NSEvent.handler?(tab) != nil && service.showsKeyboardFocus,
                      "Tab restores visible focus and still reaches the controls for navigation")

@@ -2,15 +2,17 @@
 // Copyright (C) 2026 Vorssaint
 
 import AVFoundation
+import Darwin
 import Foundation
 
 enum RecorderProjectTests {
     static func run(_ suite: TestSuite) {
         for language in AppLanguage.allCases {
             let labels = RecorderProjectStrings.localized(language)
-            suite.expect(Mirror(reflecting: labels).children.allSatisfy {
-                ($0.value as? String)?.isEmpty == false
-            }, "project controls have labels in \(language)")
+            let strings = [labels.projects, labels.empty, labels.refresh, labels.saveBeforeClosing,
+                           labels.closeWithoutSaving, labels.save, labels.open, labels.export, labels.autosave,
+                           labels.replace, labels.voiceover, labels.alignment, labels.saveFailed, labels.openFailed]
+            suite.expect(strings.allSatisfy { !$0.isEmpty }, "project controls have labels in \(language)")
         }
         let done = DispatchSemaphore(value: 0)
         Task.detached {
@@ -27,6 +29,9 @@ enum RecorderProjectTests {
         defer { try? fm.removeItem(at: root) }
         let library = root.appendingPathComponent("Library")
         let store = RecorderTakeStore(root: root.appendingPathComponent("Working", isDirectory: true))
+        let empty = try RecorderProject.entries(in: library)
+        suite.expect(empty.isEmpty && !fm.fileExists(atPath: library.path),
+                     "opening an empty library does not create folders")
         let original = try await RecorderExportEndingTests.record(slots: [0, 10, 20, 30],
             seconds: 1, sound: true, in: root.appendingPathComponent("Initial"))
         let master = try Data(contentsOf: original.videoURL)
@@ -65,6 +70,10 @@ enum RecorderProjectTests {
             throw RecorderCaptureRateTests.FixtureFailure.readFailed
         }
         try await RecorderProject.importAudio(url, to: imported)
+        let lease = try RecorderDirectoryLease.acquire(first.folder)
+        let racing = try? first.update(from: original, document: edit)
+        close(lease)
+        suite.expect(racing == nil, "a second writer cannot pass the same revision check during a save")
         let saved = try first.update(from: original, document: edit)
         let stale = try? first.update(from: original, document: RecorderEditDocument())
         suite.expect(stale == nil, "a stale editor cannot overwrite a newer save")
@@ -78,6 +87,7 @@ enum RecorderProjectTests {
         let entries = try RecorderProject.entries(in: library)
         suite.expect(entries.count == 1 && entries.first?.folder.standardizedFileURL.path == moved.standardizedFileURL.path, "history finds a renamed project")
         guard let entry = entries.first else { throw RecorderCaptureRateTests.FixtureFailure.readFailed }
+        suite.expect(entry.canOpen, "the library offers a valid project for editing")
         let preview = await RecorderProject.preview(entry)
         suite.expect(preview != nil, "history has a thumbnail")
         let (_, take) = try await RecorderProject.open(moved, store: store)
@@ -109,8 +119,16 @@ enum RecorderProjectTests {
         let masterURL = moved.appendingPathComponent(RecorderSupport.takeVideoName)
         suite.expect((try? Data(contentsOf: masterURL)) == master, "closing a reopened take keeps the project intact")
         try fm.removeItem(at: masterURL)
+        let missingMaster = try RecorderProject.entries(in: library)
+        suite.expect(missingMaster.count == 1 && missingMaster.first?.canOpen == false,
+                     "a missing master stays visible for recovery in Finder")
         try fm.createSymbolicLink(at: masterURL, withDestinationURL: exportURL)
         let unsafe = try? await RecorderProject.open(moved, store: store)
         suite.expect(unsafe == nil && store.takes().isEmpty, "a symlink cannot import unrelated media or leak a take")
+        try fm.removeItem(at: masterURL)
+        try master.write(to: masterURL)
+        try Data("{}".utf8).write(to: moved.appendingPathComponent("project.json"))
+        let invalid = try RecorderProject.entries(in: library)
+        suite.expect(invalid.first?.canOpen == false, "a damaged manifest cannot be opened as a new project")
     }
 }

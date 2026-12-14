@@ -3,12 +3,52 @@
 
 import AVFoundation
 import CryptoKit
+import Darwin
 import Foundation
 
 /// Projects own permanent media. An editor always works on an independent
 /// take, so closing, undoing or sweeping a take cannot remove a saved master.
 struct RecorderProject: Equatable {
-    struct Manifest: Codable {
+    static let didSave = Notification.Name("Vorssaint.RecorderProject.didSave")
+
+    enum State {
+        case untitled
+        case writing(RecorderProject?)
+        case saved(RecorderProject)
+        case failed(RecorderProject?)
+
+        var project: RecorderProject? {
+            switch self {
+            case .untitled: return nil
+            case .writing(let previous), .failed(let previous): return previous
+            case .saved(let saved): return saved
+            }
+        }
+
+        var isWriting: Bool {
+            if case .writing = self { return true }
+            return false
+        }
+
+        var failedToSave: Bool {
+            if case .failed = self { return true }
+            return false
+        }
+    }
+
+    enum Destination {
+        case new(String)
+        case existing(RecorderProject)
+
+        func write(_ document: RecorderEditDocument, from take: RecorderTakeStore.Take) throws -> RecorderProject {
+            switch self {
+            case .new(let name): return try RecorderProject.create(named: name, from: take, document: document)
+            case .existing(let project): return try project.update(from: take, document: document)
+            }
+        }
+    }
+
+    private struct Manifest: Codable {
         var version = 1
         var revision = UUID()
         var document: RecorderEditDocument
@@ -17,6 +57,7 @@ struct RecorderProject: Equatable {
     struct Entry: Identifiable {
         let folder: URL
         let modified: Date
+        let canOpen: Bool
         var id: URL { folder }
     }
 
@@ -42,16 +83,20 @@ struct RecorderProject: Equatable {
         let children = try manager.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey],
                                                        options: .skipsHiddenFiles)
         return children.compactMap { folder in
-            guard isDirectory(folder),
-                  let url = try? file(manifestName, in: folder),
-                  let date = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-            else { return nil }
-            return Entry(folder: folder, modified: date)
-        }.sorted { $0.modified > $1.modified }
+            guard isDirectory(folder) else { return nil }
+            let url = folder.appendingPathComponent(manifestName)
+            guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isSymbolicLinkKey]),
+                  values.isSymbolicLink == false, let date = values.contentModificationDate else { return nil }
+            let canOpen = (try? file(master, in: folder)) != nil && (try? read(folder)) != nil
+            return Entry(folder: folder, modified: date, canOpen: canOpen)
+        }.sorted {
+            if $0.modified != $1.modified { return $0.modified > $1.modified }
+            return $0.folder.lastPathComponent.localizedStandardCompare($1.folder.lastPathComponent) == .orderedAscending
+        }
     }
 
     static func preview(_ entry: Entry) async -> CGImage? {
-        guard isDirectory(entry.folder), let url = try? file(master, in: entry.folder) else { return nil }
+        guard entry.canOpen, isDirectory(entry.folder), let url = try? file(master, in: entry.folder) else { return nil }
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 240, height: 150)
@@ -81,6 +126,10 @@ struct RecorderProject: Equatable {
     /// Only the manifest is mutable. Publish it last, atomically, and
     /// refuse to overwrite changes from another editor or a renamed folder.
     func update(from take: RecorderTakeStore.Take, document: RecorderEditDocument) throws -> Self {
+        // Two instances can both have the same starting revision. Check and
+        // publish under one directory lease so only one can commit.
+        let lease = try RecorderDirectoryLease.acquire(folder)
+        defer { close(lease) }
         guard try Self.read(folder).revision == revision else { throw CocoaError(.fileWriteFileExists) }
         _ = try Self.file(Self.master, in: folder)
         let revision = try Self.write(document, from: take, to: folder)
