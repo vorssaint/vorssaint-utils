@@ -438,7 +438,7 @@ enum BrightnessSupport {
     // MARK: - Display switching
 
     enum DisplayConfigurationResult: Equatable {
-        case success, closedLid, failed
+        case success, closedLid, failed, changedDisplay
     }
 
     /// An enable the closed lid denied waits here until the lid opens. Failed
@@ -447,6 +447,9 @@ enum BrightnessSupport {
     /// brings another display back instead.
     struct DeferredDisplayRestoration {
         private(set) var ids = Set<UInt32>()
+        /// A tap on an already inactive monitor owns only this retry. It
+        /// must never create a saved off choice or a restore-on-quit entry.
+        private(set) var externalRequests: [UInt32: String] = [:]
         private var headlessIDs = Set<UInt32>()
         private var keptIDs = Set<UInt32>()
         private var lastLidClosed: Bool? = true
@@ -459,15 +462,17 @@ enum BrightnessSupport {
             if result == .failed, keptIDs.contains(id) {
                 ids.insert(id)
             }
-            if result == .success {
+            if result == .success || result == .changedDisplay {
                 ids.remove(id)
                 headlessIDs.remove(id)
                 keptIDs.remove(id)
+                externalRequests[id] = nil
             }
         }
 
-        mutating func keep(_ id: UInt32) {
+        mutating func keep(_ id: UInt32, externalFingerprint: String? = nil) {
             keptIDs.insert(id)
+            externalRequests[id] = externalFingerprint
         }
 
         mutating func recordHeadless(_ id: UInt32,
