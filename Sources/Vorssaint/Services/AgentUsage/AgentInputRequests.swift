@@ -147,17 +147,21 @@ enum AgentInputSupport {
         try? FileManager.default.removeItem(at: url)
     }
 
-    /// Requests that were not there before, for the notice. The record and
-    /// the hook each see the same wait at their own moment, so a session
-    /// that only changes source is not news. A new start from the same
-    /// source is a new wait.
+    /// Requests that were not there before, for the notice. A new start
+    /// from the same source is a new wait. The record and the hook each see
+    /// one wait at their own moment, a moment apart, so a session that
+    /// changes source is news only when its start moved further than that.
     static func arrivals(_ requests: [AgentInputRequest], after previous: [AgentInputRequest]) -> [AgentInputRequest] {
         let known = Dictionary(previous.map { ($0.session, $0) }, uniquingKeysWith: { $1 })
         return requests.filter { request in
             guard let before = known[request.session] else { return true }
-            return before.since != request.since && (before.reason == .waiting) == (request.reason == .waiting)
+            if (before.reason == .waiting) == (request.reason == .waiting) { return before.since != request.since }
+            return abs(before.since.timeIntervalSince(request.since)) > sourceGap
         }
     }
+
+    /// How far apart the hook and the record may see the same wait start.
+    static let sourceGap: TimeInterval = 3
 
     /// The `sessions` folder where Claude Code keeps a record of each
     /// running session, `<pid>.json`, in the selected profile.
@@ -204,8 +208,8 @@ enum AgentInputSupport {
         return Array(oldest.values)
     }
 
-    /// When a running process started, nil when it does not run or is not
-    /// this user's.
+    /// When a running process started, nil when it does not run or cannot
+    /// be read.
     static func processStart(_ pid: Int32) -> Date? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
@@ -251,6 +255,10 @@ final class AgentInputMonitor: ObservableObject {
     /// While a folder is missing, how soon to look for it again.
     private let retryInterval: TimeInterval
     private var pendingArm: DispatchWorkItem?
+    /// Quick looks left before the minute sweep takes over, as for a profile
+    /// where Claude Code never ran.
+    private var quickArms = 0
+    static let maxQuickArms = 12
     /// Folder reads happen here, never on the main thread.
     private let queue = DispatchQueue(label: "com.vorssaint.agent-input", qos: .utility)
     /// Bumped whenever watching stops or moves, so a read that finishes
@@ -291,6 +299,7 @@ final class AgentInputMonitor: ObservableObject {
         // A hook set up by an older Vorssaint writes what this one reads.
         queue.async { [refreshHook] in refreshHook() }
         isRunning = true
+        quickArms = Self.maxQuickArms
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         sessionsFolder = currentSessionsFolder()
         arm()
@@ -321,7 +330,8 @@ final class AgentInputMonitor: ObservableObject {
         }
         // A missing folder is looked for again soon; once there, what it
         // shows is news.
-        if (source == nil || sessionsSource == nil), pendingArm == nil {
+        if (source == nil || sessionsSource == nil), pendingArm == nil, quickArms > 0 {
+            quickArms -= 1
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 self.pendingArm = nil
@@ -349,6 +359,8 @@ final class AgentInputMonitor: ObservableObject {
             if !source.data.isDisjoint(with: [.delete, .rename]), self[keyPath: slot] === source {
                 source.cancel()
                 self[keyPath: slot] = nil
+                // Made anew soon, if at all: look quickly for a while.
+                self.quickArms = Self.maxQuickArms
                 self.arm()
             }
             self.scheduleReload()

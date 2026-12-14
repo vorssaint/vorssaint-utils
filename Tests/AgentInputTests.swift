@@ -208,6 +208,11 @@ enum AgentInputContract {
                             session: session, reason: .waiting, tool: nil, cwd: "",
                             since: Date(timeIntervalSince1970: since), app: nil)]) == [recordWait],
                      "one wait seen by the record and then the hook is announced once, and a new one is news")
+        let laterHookWait = AgentInputRequest(session: session, reason: .permission, tool: "Bash", cwd: "",
+                                              since: Date(timeIntervalSince1970: since + 40), app: nil)
+        suite.expect(AgentInputSupport.arrivals([laterHookWait], after: [recordWait]) == [laterHookWait]
+                        && AgentInputSupport.arrivals([recordWait], after: [laterHookWait]) == [recordWait],
+                     "a new wait that arrives as the source changes is still news")
         suite.expect(AgentInputSupport.parse(file(["reason": "waiting", "since": since]),
                                              fileName: "\(session).\(call).json") == nil,
                      "the hook never names the record's reason")
