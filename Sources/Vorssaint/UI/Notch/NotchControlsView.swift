@@ -438,7 +438,7 @@ struct NotchActionTile: View {
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .top)
             .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: active)
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 14, hitHeight: NotchLayout.shortcutHeight))
