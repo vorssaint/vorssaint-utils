@@ -3,6 +3,7 @@
 
 import AppKit
 import Foundation
+import ImageIO
 import UniformTypeIdentifiers
 
 enum ShelfSelectionSupport {
@@ -823,7 +824,76 @@ enum ShelfPasteboardSupport {
         return supportedUTTypes.contains { utType.conforms(to: $0) }
     }
 
+    /// Only modern promises identify a single file. A legacy batch may
+    /// advertise one type even when it will deliver several files.
+    static func chromiumInlineImageType(itemTypes: [String], promisedTypes: [String]) -> String? {
+        guard itemTypes.contains("org.chromium.chromium-initiated-drag"),
+              itemTypes.contains("com.apple.pasteboard.promised-file-url"),
+              itemTypes.contains("com.apple.pasteboard.promised-file-content-type"),
+              !itemTypes.contains("Apple files promise pasteboard type"),
+              !itemTypes.contains("public.file-url"),
+              promisedTypes.count == 1, let type = promisedTypes.first,
+              imageExtensions[type] != nil, itemTypes.contains(type) else { return nil }
+        return type
+    }
 
+    private static let imageExtensions = [
+        "public.png": ["png"], "public.jpeg": ["jpeg", "jpg", "jpe"],
+        "org.webmproject.webp": ["webp"], "com.compuserve.gif": ["gif"]
+    ]
+
+    /// ImageIO can identify and even render a truncated image. Check the
+    /// container boundaries as well as the actual format and a decoded frame.
+    static func matchesInlineImage(_ data: Data, type: String) -> Bool {
+        switch type {
+        case "public.png":
+            guard data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]),
+                  data.suffix(12) == Data([0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]) else { return false }
+        case "public.jpeg":
+            guard data.starts(with: [0xff, 0xd8, 0xff]), data.suffix(2) == Data([0xff, 0xd9]) else { return false }
+        case "org.webmproject.webp":
+            guard data.starts(with: "RIFF".utf8), data.dropFirst(8).starts(with: "WEBP".utf8),
+                  data.dropFirst(4).prefix(4).reversed().reduce(0, { $0 * 256 + Int($1) }) == data.count - 8
+            else { return false }
+        case "com.compuserve.gif":
+            guard data.starts(with: "GIF87a".utf8) || data.starts(with: "GIF89a".utf8),
+                  data.last == 0x3b else { return false }
+        default: return false
+        }
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                       kCGImageSourceThumbnailMaxPixelSize: 32] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetType(source) as String? == type, CGImageSourceGetCount(source) > 0,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as NSDictionary?,
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0, width <= 40_000_000 / height,
+              CGImageSourceCreateThumbnailAtIndex(source, 0, options) != nil else { return false }
+        return CGImageSourceGetStatus(source) == .statusComplete
+            && CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete
+    }
+
+    /// Use the URL only for a display name. Split before decoding so an
+    /// encoded slash cannot turn one component into a different path.
+    static func inlineImageFileName(sourceURL: URL?, type: String, fallbackBase: String) -> String? {
+        guard let extensions = imageExtensions[type], let preferred = extensions.first else { return nil }
+        let fallback = "\(fallbackBase).\(preferred)"
+        guard let sourceURL, let parts = URLComponents(url: sourceURL, resolvingAgainstBaseURL: false),
+              ["http", "https"].contains(parts.scheme?.lowercased() ?? ""),
+              parts.host?.isEmpty == false, parts.user == nil, parts.password == nil,
+              let name = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
+                .last.flatMap({ String($0).removingPercentEncoding }),
+              !name.isEmpty, name.utf8.count <= 200, !name.contains(".."),
+              name == name.trimmingCharacters(in: CharacterSet(charactersIn: ". ")),
+              name.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0)
+                  || " ._-+()[]@,".unicodeScalars.contains($0) }) else { return fallback }
+        let suffix = (name as NSString).pathExtension.lowercased()
+        if extensions.contains(suffix) { return name }
+        let imageSuffix = imageExtensions.values.contains { $0.contains(suffix) }
+            || ["bmp", "tif", "tiff", "avif", "heif", "heic", "svg"].contains(suffix)
+        let base = imageSuffix ? (name as NSString).deletingPathExtension : name
+        return "\(base).\(preferred)"
+    }
 }
 
 /// A leaf item's kind, reduced to what the pile-breakdown tooltip needs. A

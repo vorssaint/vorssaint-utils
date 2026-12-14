@@ -167,9 +167,12 @@ def main():
     write("RecorderPreparation.swift", "import AppKit\nimport CoreFoundation\nextension RecorderPreparationTests {\n"
           + "final class Service: Fixture {\n"
           + "".join(declaration(recorder, prefix).replace("private func", "func", 1)
+                    .replace("DispatchQueue.main.asyncAfter", "ScreenshotCountdownTests.Clock.main.asyncAfter")
                     for prefix in ["    func recordAudio(", "    private func beginRecording(", "    private func pendingStartIsAuthorized(",
                                    "    private func invalidatePendingStart()", "    var hasActiveCapture:",
                                    "    func stopOrCancelActiveCapture()", "    func prepareForSelection()",
+                                   "    var countdownIsPending:", "    func record(_ region:", "    private func prepareCountdown(",
+                                   "    private func startCountdown(", "    private func tickCountdown(",
                                    "    func beginTermination()", "    func finishAudioBeforeTermination(",
                                    "    func cancelTermination()", "    private func updateAudioFile("])
           + "}\n}\nextension RecorderPreparationTests.RecorderWriter {\n"
@@ -427,6 +430,28 @@ def main():
               "    static func clipboardPayload(from export: ScreenshotRenderer.Export,",
               "    static func copyClipboardPayload("])
           + "}\n}\n")
+    write("RecentCaptureCopy.swift", "import AppKit\nimport CryptoKit\nimport ImageIO\nextension ScreenshotClipboardTests {\n"
+          + "enum ScreenshotSelectionController {\n"
+          + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotSelectionController.swift",
+                        "    struct Capture {")
+          + "}\nenum CaptureRenderer {\n"
+          + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotService.swift",
+                        "    static func flatten(")
+          + "}\nfinal class History: HistoryState {\n"
+          + "private var pendingCopy: CopyRequest?\nvar isCopying: Bool { pendingCopy != nil }\n"
+          + "var staged: URL? { pendingCopy?.output?.file }\n"
+          + "".join(declaration(recent_captures, prefix).replace(
+              "ScreenshotSupport.copiedFilesDirectory()", "ScreenshotClipboardTests.copyDirectory")
+              for prefix in [
+                  "    func prepareForCopy()", "    private final class CopyRequest {",
+                  "    private final class CopyOutput {", "    func copy(", "    private func publishCopy(",
+                  "    private func finishCopy(", "    private func loadScreenshot(",
+                  "    private static func isSafeName(", "    func recordScreenshot(",
+                  "    private static func thumbnail(", "    private func prepend(",
+                  "    private func publish()", "    private func cappedIDs(", "    func clear()",
+                  "    func remove(", "    func reload()", "    private func pruneMissingEntries()",
+                  "    private func entryExists("])
+          + "}\n}\n")
     write("ScreenshotCanvasModel.swift",
           "import AppKit\nextension ScreenshotCanvasModelTests {\nfinal class Host: Fixture {\n"
           + declaration(editor, "    @Published var editingTextID:").replace("@Published ", "", 1)
@@ -569,15 +594,20 @@ def main():
           .replace("CGDisplayIsBuiltin(", "isPanel(")
           .replace("CGDisplayIsAsleep(", "isAsleep(")
           + "}\n}\n")
-    write("DisplaySpeakerService.swift", "import CoreAudio\nimport CoreGraphics\nimport Darwin\nimport Foundation\n"
+    speaker_panel = "Sources/Vorssaint/UI/MenuPanel/BrightnessSection.swift"
+    write("DisplaySpeakerService.swift", "import CoreAudio\nimport CoreGraphics\nimport Darwin\nimport Foundation\nimport SwiftUI\n"
           + "extension DisplaySpeakerVolumeTests {\n"
+          + "typealias BrightnessService = Service\n"
+          + declaration(speaker_panel, "struct MonitorSpeakerVolumeRow:")
+          + declaration(speaker_panel, "private struct SpeakerRowVisibility:")
           + "".join(declaration(brightness, prefix).replace("private ", "", 1) for prefix in [
               "    private struct AudioRoute", "    private struct PendingAudio", "    private enum DDCProbe"])
           + "final class Service: Fixture {\nstatic var shared = Service()\n"
           + "".join(declaration(brightness, prefix).replace("private func", "func", 1) for prefix in [
               "    func syncWithPreferences(", "    func stop(",
               "    private func acceptRebuildForPublication(", "    private func invalidateSpeakerRoutes(",
-              "    private func cancelPendingAudio(",
+              "    private func cancelPendingAudio(", "    func isDisplayPending(",
+              "    func speakerRowEditing(", "    func hideSpeakerRow(", "    func refreshSpeakerVolume(",
               "    func requestSpeakers(", "    private func acceptsSpeakerTarget(", "    private func drainPendingAudio(",
               "    private func isCurrentSpeakerChange(", "    private func confirmSliderWrite(",
               "    private func writeSpeakers(", "    var sliderFeedbackOutput:",
@@ -885,25 +915,20 @@ def main():
           + "enum ClipboardImageStore { static func store(_ data: Data) -> String? { \"stored.png\" } }\n"
           + "func setEntries(_ values: [ClipboardHistoryEntry]) { entries = values }\n"
           + "}\n}\n")
+    bar = "Sources/Vorssaint/Services/CommandBar/CommandBarService.swift"
     write("CommandBarInputSource.swift", "import Foundation\n"
-          + "extension CommandBarInputSourceContract {\nfinal class Service: Fixture {\n"
-          + "".join(declaration("Sources/Vorssaint/Services/CommandBar/CommandBarService.swift", prefix)
-                    .replace("private func", "func", 1) for prefix in [
+          + "extension CommandBarInputSourceContract {\n"
+          + declaration(bar, "enum InputSourceBorrow {")
+          + "final class Service: Fixture {\n"
+          + "".join(declaration(bar, prefix).replace("private func", "func", 1) for prefix in [
                         "    private func adoptASCIIInputSource(",
-                        "    private func restoreSuspendedInputSource(",
-                        "    func restoreBorrowedInputSource(",
-                        "    var hasBorrowedInputSource:"])
+                        "    private func restoreSuspendedInputSource("])
           + "}\n}\n")
-    write("NotchInputSource.swift", "import Foundation\n"
-          + "extension CommandBarInputSourceContract {\nfinal class Island {\n"
-          + "static var shared = Island()\ntypealias InputSourceSelection = Sources\n"
-          + "var inputSourceID: String?\nvar ownInputSourceID: String?\n"
-          + "var presented: [NotchNotice] = []\n"
-          + "func show(_ notice: NotchNotice) { presented.append(notice) }\n"
+    write("NotchInputSource.swift", "import Foundation\nextension CommandBarInputSourceContract.Island {\n"
           + "".join(declaration("Sources/Vorssaint/Services/Notch/NotchService.swift", prefix)
                     .replace("    private ", "    ", 1) for prefix in [
                         "    func noteOwnInputSourceSwitch(", "    private func inputSourceChanged("])
-          + "}\n}\n")
+          + "}\n")
     write("CommandBarKillProcessOrder.swift", "import Foundation\n"
           + "extension CommandBarKillProcessOrderContract {\nfinal class Service: Fixture {\n"
           + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarService.swift",
@@ -988,7 +1013,6 @@ def main():
                         "    private func toggleCPUApps(").replace("private func", "func", 1)
           + "}\n}\n")
     uninstall = "Sources/Vorssaint/Services/Uninstall/AppUninstaller.swift"
-    bar = "Sources/Vorssaint/Services/CommandBar/CommandBarService.swift"
     for host, path in [("Settings", "Sources/Vorssaint/UI/Settings/URLCleanerSettings.swift"),
                        ("Panel", "Sources/Vorssaint/UI/MenuPanel/PanelURLCleanerView.swift")]:
         write(f"URLCleanerManual{host}.swift", "import Foundation\n"
@@ -1138,7 +1162,8 @@ def main():
           + "}\nextension CommandBarEmojiContract.Service {\n"
           + "".join(declaration(bar, prefix).replace("private func", "func", 1)
                     for prefix in ["    struct RowAction:", "    private func skinToneActions(",
-                                   "    private func recordUsage(", "    private func finish("])
+                                   "    private func recordUsage(", "    private func claimKeyboard(",
+                                   "    private func finish("])
           + "}\n")
     write("MixedStateCheckbox.swift", "import AppKit\nimport SwiftUI\n"
           + declaration("Sources/Vorssaint/UI/SharedUI.swift", "struct MixedStateCheckbox:"))
@@ -1580,11 +1605,13 @@ def main():
           + declaration(cleaner, "    private static func usesAppOwnersForLeftovers(")
           + declaration(cleaner, "    private static func hasLivingOwner(")
           + declaration(cleaner, "    private static func hasLivingLeftoverOwner(")
+          + declaration(cleaner, "    private static func isXcodeRunning(")
           + declaration(cleaner, "    private static func orphanedLaunchPlistDetail(")
           + "".join(declaration(cleaner, "    private static func " + name)
                     .replace("private static func", "static func", 1)
                     for name in ["scanLeftovers(", "appendLeftovers(", "scanCaches(", "scanLogs(",
-                                 "scanOrphanedLaunchPlists(", "directorySize(", "fileSize(", "sorted(",
+                                 "scanOrphanedLaunchPlists(", "scanDeveloperJunk(",
+                                 "directorySize(", "fileSize(", "sorted(",
                                  "scanScreenshots(", "isScreenCapture(", "extendedAttribute(",
                                  "installedAudioPluginBundleIDs(", "cachedAppLookup("])
           + declaration(cleaner, "    private static func leftoverOwner(")
@@ -2804,6 +2831,23 @@ def main():
           + declaration(editor_view, "    private func updateHoverCursor(").replace("private func", "func", 1)
           + "}\n}\n")
     capture_service = "Sources/Vorssaint/Services/QuickTools/ScreenCaptureService.swift"
+    hud = "Sources/Vorssaint/Services/QuickTools/QuickToolHUD.swift"
+    # Run the real button and panel on a simulated offscreen display.
+    write("CountdownHUD.swift", "import AppKit\nimport SwiftUI\nextension ScreenshotCountdownTests {\n"
+          + "enum LiveHUD {\nstatic var countdowns: [ScreenCaptureTool: CountdownHUD] = [:]\n"
+          + "".join(declaration(hud, prefix) for prefix in [
+              "    static var currentCountdownWindowNumbers:", "    static func showCountdown(",
+              "    static func endCountdown(", "    private static func makePanel(",
+              "    private static func configure("])
+          + "}\n"
+          + declaration(hud, "private final class CountdownHUD:")
+            .replace("private final class CountdownHUD:", "final class CountdownHUD:")
+            .replace("NSScreen.pointerVisibleFrame", "ScreenshotCountdownTests.screen")
+          + declaration(hud, "private struct CountdownHUDView:")
+          + declaration(hud, "private struct QuickToolCountdownView:")
+          + declaration(hud, "private final class FirstMouseHostingView:")
+          + "}\n")
+
     def countdown_method(path, prefix):
         return (declaration(path, prefix)
                 .replace("UserDefaults.standard", "ScreenshotCountdownTests.defaults")
@@ -2918,6 +2962,9 @@ def main():
           + "}\n")
 
     lyrics = "Sources/Vorssaint/Services/Notch/NotchLyricsService.swift"
+    lyrics_playback = (declaration(lyrics, "    private struct SpotifyStart {")
+                       + "private var spotifyStart: SpotifyStart?\n"
+                       + declaration(lyrics, "    private func isShortened("))
     write("NotchLyricsLifecycle.swift", "import Foundation\nimport UniformTypeIdentifiers\n\nextension NotchLyricsContract {\n"
           + "final class Service {\nvar memory = NotchLyricsMemory()\n"
           + "var lyrics: NotchLyrics? { memory.lyrics }\nvar track: NotchMusicIdentity? { memory.track }\n"
@@ -2927,6 +2974,7 @@ def main():
           + "var aliasWork: DispatchWorkItem?\nvar lastAliasRequest: TimeInterval = 0\n"
           + "var session: Session?\nvar importPanel: Panel?\nvar loads: [NotchMusicIdentity] = []\n"
           + "func load(_ track: NotchMusicIdentity) { loads.append(track); state = .loading; session = Session() }\n"
+          + lyrics_playback
           + declaration(lyrics, "    func update(playback:")
           + declaration(lyrics, "    func playbackChanged(")
           + declaration(lyrics, "    func hide()")
@@ -2944,6 +2992,7 @@ def main():
           + "var artistCache: [String: (identity: NotchLyricsSupport.ArtistIdentity?, failed: Bool, expires: Date)] = [:]\n"
           + "var aliasWork: DispatchWorkItem?\nvar lastAliasRequest: TimeInterval = 0\n"
           + "var session: Session?\nvar importPanel: Panel?\n"
+          + lyrics_playback
           + declaration(lyrics, "    func update(playback:")
           + declaration(lyrics, "    func playbackChanged(")
           + declaration(lyrics, "    func retry()")
