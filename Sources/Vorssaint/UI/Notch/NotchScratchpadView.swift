@@ -42,7 +42,46 @@ struct NotchScratchpadView: View {
         let selection: NSRange
         let viewport: NSRect
         let topCharacter: Int
+        let bottomCharacter: Int
+        let topOffset: CGFloat?
         let fontSize: CGFloat?
+
+        // Probe inside the text, away from the insets and the ends of
+        // wrapped lines in either writing direction.
+        static func edges(of rect: NSRect, in view: NSTextView) -> (top: Int, bottom: Int) {
+            let y = max(rect.minY, view.textContainerOrigin.y)
+            return (view.characterIndexForInsertion(at: NSPoint(x: rect.midX, y: y + 1)),
+                    view.characterIndexForInsertion(at: NSPoint(x: rect.midX, y: rect.maxY - 1)))
+        }
+
+        static func lineY(at index: Int, in view: NSTextView, relocate: Bool = false) -> CGFloat? {
+            guard let length = view.textStorage?.length, (0...length).contains(index),
+                  let layout = view.textLayoutManager,
+                  let location = layout.location(layout.documentRange.location, offsetBy: index) else { return nil }
+            if relocate {
+                _ = layout.textViewportLayoutController.relocateViewport(to: location)
+                view.layoutSubtreeIfNeeded()
+            }
+            var y: CGFloat?
+            layout.enumerateTextSegments(in: NSTextRange(location: location), type: .standard, options: []) {
+                _, rect, _, _ in
+                y = rect.minY + view.textContainerOrigin.y
+                return false
+            }
+            return y
+        }
+
+        func restoreViewport(in view: NSTextView) {
+            // Relocating a distant paragraph can be expensive. Only do it
+            // if TextKit's height estimates moved the visible lines.
+            view.scroll(viewport.origin)
+            guard let topOffset else { return }
+            view.layoutSubtreeIfNeeded()
+            let current = Self.edges(of: view.visibleRect, in: view)
+            guard current != (topCharacter, bottomCharacter),
+                  let y = Self.lineY(at: topCharacter, in: view, relocate: true) else { return }
+            view.scroll(NSPoint(x: viewport.minX, y: y - topOffset))
+        }
 
         // A reload can keep the date or have none. Hash the exact bytes only
         // on departure and return. Swift String equality normalizes Unicode,
@@ -137,7 +176,11 @@ struct NotchScratchpadView: View {
         }
         .onReceive(pad.$selectedPadID) { next in
             // Published sends before the shared editor gets the next text.
-            if next != pad.selectedPadID { rememberPosition() }
+            if next != pad.selectedPadID {
+                rememberPosition()
+                // A round trip in preview can be coalesced into one update.
+                if pad.isPreviewing { editor.padID = nil }
+            }
             Self.positions = Self.positions.filter { id, _ in pad.pads.contains { $0.id == id } }
         }
         .onReceive(pad.$isPreviewing) { previewing in
@@ -156,7 +199,7 @@ struct NotchScratchpadView: View {
                     view.window?.makeFirstResponder(nil)
                 }
             } else {
-                scheduleOpen(view, leavingPreview: true)
+                scheduleOpen(view)
             }
         }
         .onChange(of: service.scratchpadCloseSerial) { _, _ in
@@ -164,7 +207,20 @@ struct NotchScratchpadView: View {
             requestClose(selectedPad)
         }
         .onChange(of: service.scratchpadFindSerial) { _, _ in
-            pad.performFind(service.scratchpadFindAction, in: editor.view)
+            guard let view = editor.view else { return }
+            // AppKit can refuse focus while SwiftUI still hides the editor.
+            if pad.isPreviewing {
+                view.enclosingScrollView?.isHidden = false
+                view.layoutSubtreeIfNeeded()
+                // Start the search at this note's own position. Finding the
+                // same range and finding nothing can leave identical selections.
+                if let entry = selectedPad, editor.padID != entry.id,
+                   !view.hasMarkedText(), ReadingPosition.matches(view.string, entry.text) {
+                    editor.padID = entry.id
+                    restorePosition(in: view, for: entry)
+                }
+            }
+            pad.performFind(service.scratchpadFindAction, in: view)
         }
         .task(id: copied) {
             guard copied else { return }
@@ -338,13 +394,15 @@ struct NotchScratchpadView: View {
         guard !pad.isPreviewing, let entry = selectedPad, entry.id == editor.padID,
               let view = editor.view, !view.hasMarkedText(), ReadingPosition.matches(view.string, entry.text),
               let viewport = view.enclosingScrollView?.documentVisibleRect, !viewport.isEmpty else { return }
-        let top = view.characterIndexForInsertion(at: NSPoint(x: 0, y: viewport.minY + 1))
+        let (top, bottom) = ReadingPosition.edges(of: viewport, in: view)
+        let offset = ReadingPosition.lineY(at: top, in: view).map { $0 - viewport.minY }
         Self.positions[entry.id] = ReadingPosition(modifiedAt: entry.modifiedAt, textHash: ReadingPosition.hash(entry.text),
                                                    selection: view.selectedRange(), viewport: viewport,
-                                                   topCharacter: top, fontSize: view.font?.pointSize)
+                                                   topCharacter: top, bottomCharacter: bottom,
+                                                   topOffset: offset, fontSize: view.font?.pointSize)
     }
 
-    private func scheduleOpen(_ view: NSTextView, leavingPreview: Bool = false) {
+    private func scheduleOpen(_ view: NSTextView) {
         guard !pad.isPreviewing else { return }
         let id = pad.selectedPadID
         let selection = view.selectedRange()
@@ -359,9 +417,8 @@ struct NotchScratchpadView: View {
             guard !view.hasMarkedText(), view.string == entry.text,
                   !loaded || view.selectedRange() == selection,
                   view.enclosingScrollView?.isFindBarVisible != true,
-                  (window.firstResponder as? NSTextView)?.isFieldEditor != true,
-                  !leavingPreview || window.firstResponder !== view else { return }
-            focusEditor()
+                  (window.firstResponder as? NSTextView)?.isFieldEditor != true else { return }
+            if window.firstResponder !== view { focusEditor() }
             if needsPosition { restorePosition(in: view, for: entry) }
         }
     }
@@ -373,13 +430,11 @@ struct NotchScratchpadView: View {
            ReadingPosition.matches(view.string, entry.text),
            Range(position.selection, in: view.string) != nil {
             view.setSelectedRange(position.selection)
-            // Lay out the old top line even when the caret is far from it.
-            // The exact offset only applies if the text wraps as before.
-            if position.topCharacter <= view.string.utf16.count {
+            guard (0...view.string.utf16.count).contains(position.topCharacter) else { return }
+            if view.visibleRect.width != position.viewport.width || view.font?.pointSize != position.fontSize {
                 view.scrollRangeToVisible(NSRange(location: position.topCharacter, length: 0))
-            }
-            if view.visibleRect.width == position.viewport.width, view.font?.pointSize == position.fontSize {
-                view.scroll(position.viewport.origin)
+            } else {
+                position.restoreViewport(in: view)
             }
         } else if view.window?.isKeyWindow == true {
             let end = NSRange(location: view.string.utf16.count, length: 0)

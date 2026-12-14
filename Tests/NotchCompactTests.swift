@@ -89,13 +89,14 @@ enum NotchCompactTests {
         func apply(_ mark: ScratchpadMark, through editor: NSTextView? = nil) {}
         @Published var marksExpanded = false
         func toggleMarks() { marksExpanded.toggle() }
+        var findText = "Row 90"
         func performFind(_ action: NSTextFinder.Action, in editor: NSTextView? = nil) {
             // Model a match without querying the system find pasteboard.
             guard action == .nextMatch, let editor else { return }
-            let match = (editor.string as NSString).range(of: "Row 90")
-            guard match.location != NSNotFound else { return }
             isPreviewing = false
             editor.window?.makeFirstResponder(editor)
+            let match = (editor.string as NSString).range(of: findText)
+            guard match.location != NSNotFound else { return }
             editor.setSelectedRange(match)
             editor.scrollRangeToVisible(match)
         }
@@ -503,6 +504,19 @@ enum NotchCompactTests {
     /// taking the keyboard from another application.
     private final class PadWindow: NSWindow {
         override var isKeyWindow: Bool { true }
+        var deferEditorFocus = false
+
+        @discardableResult
+        override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+            if let editor = responder as? NSTextView, editor.isEditable {
+                if editor.enclosingScrollView?.isHidden == true { return false }
+                if deferEditorFocus {
+                    deferEditorFocus = false
+                    return false
+                }
+            }
+            return super.makeFirstResponder(responder)
+        }
     }
 
     private static func scratchpadUndo(_ suite: TestSuite) {
@@ -732,11 +746,14 @@ enum NotchCompactTests {
         let match = (text as NSString).range(of: "Row 90")
         let matchOffset = reopened.visibleRect.minY
         suite.expect(reopened.selectedRange() == match && window.firstResponder === reopened,
-                     "a find after switching tabs in preview keeps the active match")
+                     "a find after switching tabs in preview keeps the active match. "
+                     + "Expected \(match), got \(reopened.selectedRange()), focused \(window.firstResponder === reopened)")
         show(false)
         show(true)
         suite.expect(editor()?.selectedRange() == match && abs((editor()?.visibleRect.minY ?? 0) - matchOffset) < 1,
-                     "a find after switching tabs in preview becomes the next reading position")
+                     "a find after switching tabs in preview becomes the next reading position. "
+                     + "Expected \(match) at \(matchOffset), reopened at \(String(describing: editor()?.selectedRange())) "
+                     + "with offset \(String(describing: editor()?.visibleRect.minY))")
         show(false)
         pad.pads[0].modifiedAt = Date().addingTimeInterval(60)
         pad.pads[0].text = text.replacingOccurrences(of: "Row", with: "New")
@@ -767,6 +784,81 @@ enum NotchCompactTests {
         select(0)
         show(true)
         suite.expect(editor()?.selectedRange() == end, "an undated replacement invalidates the previous selection")
+        show(false)
+
+        // A restored offset alone cannot identify a line in a long note.
+        let long = (0..<240).map { "Row \($0) | 👨🏽‍💻 Café Ω" }.joined(separator: "\n")
+        pad.pads[0].text = long
+        window.setContentSize(NSSize(width: 440, height: 260))
+        select(0)
+        show(true)
+        guard let source = editor() else { return suite.expect(false, "the long note opens") }
+        let hidden = (long as NSString).range(of: "Café")
+        source.setSelectedRange(hidden)
+        source.scroll(NSPoint(x: 0, y: 1229))
+        settle(host)
+        func visibleLines(_ view: NSTextView) -> ClosedRange<Int> {
+            let rect = view.visibleRect
+            let x = view.textContainerOrigin.x + PlainTextEditor.lineFragmentPadding + 1
+            let top = view.characterIndexForInsertion(at: NSPoint(x: x, y: rect.minY + 1))
+            let bottom = view.characterIndexForInsertion(at: NSPoint(x: x, y: rect.maxY - 1))
+            return min(top, bottom)...max(top, bottom)
+        }
+        let lines = visibleLines(source)
+        show(false)
+        show(true)
+        guard let manual = editor() else { return suite.expect(false, "the long note reopens") }
+        suite.expect(manual.selectedRange() == hidden && lines.lowerBound > NSMaxRange(hidden)
+                     && visibleLines(manual) == lines,
+                     "manual scroll with a hidden selection moved from \(lines) to \(visibleLines(manual))")
+        // AppKit can accept focus only after the search has selected a match.
+        select(1)
+        pad.isPreviewing = true
+        settle(host)
+        select(0)
+        window.deferEditorFocus = true
+        service.scratchpadFindAction = .nextMatch
+        service.scratchpadFindSerial += 1
+        settle(host)
+        let result = (long as NSString).range(of: "Row 90")
+        let found = visibleLines(manual)
+        let context = ["Row 89", "Row 91"].map { (long as NSString).range(of: $0).location }
+            .filter { found.contains($0) }
+        suite.expect(!window.deferEditorFocus && manual.selectedRange() == result && window.firstResponder === manual
+                     && found.contains(result.location) && !context.isEmpty,
+                     "after deferred focus expected \(result), got \(manual.selectedRange()) in \(found)")
+        show(false)
+        show(true)
+        guard let restored = editor() else { return suite.expect(false, "the search result reopens") }
+        let visible = visibleLines(restored)
+        suite.expect(restored.selectedRange() == result && visible.contains(result.location)
+                     && context.allSatisfy(visible.contains),
+                     "reopened search at \(restored.selectedRange()) in \(visible), previously \(result) in \(found)")
+
+        // The hidden editor can already have the range the search will
+        // select. A miss should leave the note at its own reading position.
+        defer { pad.findText = "Row 90" }
+        for query in ["Not Found", "Row 90"] {
+            restored.setSelectedRange(hidden)
+            restored.scroll(NSPoint(x: 0, y: 420))
+            settle(host)
+            let away = visibleLines(restored)
+            pad.isPreviewing = true
+            settle(host)
+            select(1)
+            select(0)
+            restored.setSelectedRange(result)
+            window.deferEditorFocus = true
+            pad.findText = query
+            service.scratchpadFindSerial += 1
+            settle(host)
+            let current = visibleLines(restored)
+            let matched = query == "Row 90"
+            suite.expect(!away.contains(result.location) && window.firstResponder === restored
+                         && restored.selectedRange() == (matched ? result : hidden)
+                         && (matched ? current.contains(result.location) : current == away),
+                         "search for \(query) after preview selected \(restored.selectedRange()) in \(current)")
+        }
         show(false)
     }
 
