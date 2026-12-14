@@ -411,6 +411,28 @@ enum FinderNewFileTests {
               workspaceEvent: NSWorkspace.didRenameVolumeNotification, duringRead: false)
         check("kernel mount during read", before: [], after: [share], workspaceEvent: nil, duringRead: true)
         check("kernel mount during apply", before: [], after: [share], workspaceEvent: nil, duringRead: false)
+
+        // Force a synchronous delivery while the other sources are still being registered.
+        final class EarlyCenter: NotificationCenter, @unchecked Sendable {
+            private(set) var registrations = 0
+
+            override func addObserver(forName name: Notification.Name?, object obj: Any?, queue: OperationQueue?,
+                                      using block: @escaping @Sendable (Notification) -> Void) -> NSObjectProtocol {
+                let token = super.addObserver(forName: name, object: obj, queue: queue, using: block)
+                registrations += 1
+                if registrations == 1 { post(name: NSWorkspace.didMountNotification, object: nil) }
+                return token
+            }
+        }
+        let center = EarlyCenter()
+        var registrationsAtRead: [Int] = []
+        let watcher = FinderNewFileVolumeWatcher(workspace: center, kernelEvents: [], mountedVolumes: {
+            registrationsAtRead.append(center.registrations)
+            return []
+        }, apply: { _ in })
+        withExtendedLifetime(watcher) {
+            suite.expect(registrationsAtRead == [3], "a notification during registration waits for all workspace observers")
+        }
     }
 
     private static func checkVolumeWatcherThreads(_ suite: TestSuite) {
@@ -433,7 +455,7 @@ enum FinderNewFileTests {
             }
         }
 
-        DispatchQueue.global().async {
+        DispatchQueue.global().async { [state] in
             let watcher = FinderNewFileVolumeWatcher(
                 workspace: center, kernelEvents: [event],
                 mountedVolumes: { [weak state] in
