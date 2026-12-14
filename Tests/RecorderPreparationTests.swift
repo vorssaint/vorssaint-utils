@@ -418,25 +418,53 @@ enum RecorderPreparationTests {
             Quit.Recorder.shared = recorder
             Quit.Runtime.shared = runtime
             Quit.Finder.closing = closing
-            Quit.Recorder.finishingVideo = false
-            Quit.Runtime.relaunchRequested = false
         }
-        Quit.Recorder.shared = Quit.Recorder()
-        Quit.Runtime.shared = Quit.Runtime()
-        Quit.Finder.closing = false
-        Quit.Recorder.finishingVideo = true
-        for restart in [false, true, true, false] {
-            Quit.Runtime.relaunchRequested = restart
+        func beginVideoStop() -> Quit.Recorder {
+            Quit.Finder.closing = false
+            Quit.Runtime.shared = Quit.Runtime()
+            let video = Quit.Recorder()
+            video.phase = .finishingVideo
+            Quit.Recorder.shared = video
+            return video
+        }
+
+        let video = beginVideoStop()
+        let start = video.now
+        for seconds in [0, 1, 12, 19] {
+            video.now = start + .seconds(seconds)
+            Quit.Runtime.shared.relaunchRequested = seconds > 0
             suite.expect(host.applicationShouldTerminate(app) == .terminateCancel
-                         && !Quit.Runtime.relaunchRequested && Quit.Runtime.shared.preparationCount == 0
-                         && !Quit.Recorder.shared.closing && !Quit.Finder.closing
+                         && !Quit.Runtime.shared.relaunchRequested && Quit.Runtime.shared.preparationCount == 0
+                         && !video.closing && !Quit.Finder.closing
                          && !host.terminationPreparationPending && app.replies.isEmpty,
                          "quit during video delivery cancels any restart without starting shutdown")
         }
-        Quit.Recorder.finishingVideo = false
+        video.now = start + .seconds(20)
         suite.expect(host.applicationShouldTerminate(app) == .terminateNow
                      && Quit.Runtime.shared.preparationCount == 1 && app.replies.isEmpty,
+                     "a fresh quit can interrupt a stalled video at twenty awake seconds")
+
+        let next = beginVideoStop()
+        host.quittingForBundleChange = true
+        Quit.Runtime.shared.relaunchAllowed = false
+        suite.expect(host.applicationShouldTerminate(app) == .terminateCancel
+                     && Quit.Runtime.shared.preparationCount == 1 && next.videoQuitDeadline == nil
+                     && !next.closing && !Quit.Finder.closing,
+                     "a committed bundle change skips only the video delay and can still be refused")
+        Quit.Runtime.shared.relaunchAllowed = true
+        suite.expect(host.applicationShouldTerminate(app) == .terminateCancel
+                     && Quit.Runtime.shared.preparationCount == 1 && !next.closing && !Quit.Finder.closing,
+                     "a refused bundle change cannot bypass protection on a normal quit")
+        next.phase = .idle
+        suite.expect(host.applicationShouldTerminate(app) == .terminateNow
+                     && Quit.Runtime.shared.preparationCount == 2 && app.replies.isEmpty,
                      "a fresh quit after delivery proceeds normally")
+
+        let updating = beginVideoStop()
+        host.quittingForBundleChange = true
+        suite.expect(host.applicationShouldTerminate(app) == .terminateNow
+                     && updating.closing && Quit.Finder.closing && updating.videoQuitDeadline == nil,
+                     "an installer waiting for exit can proceed during video delivery")
     }
 
     private enum StartOrder: CaseIterable { case beforeRecord, duringPrompt, duringCountdown }
@@ -497,14 +525,4 @@ enum RecorderPreparationTests {
                      "only the uncancelled action reaches capture or writer preparation")
         if let reply = RecorderWriter.replies.first { reply(RecorderWriter()) }
     }
-}
-
-extension CommandBarTerminationContract.Recorder {
-    static var finishingVideo = false
-    func shouldCancelTerminationForVideo() -> Bool { Self.finishingVideo }
-}
-
-extension CommandBarTerminationContract.Runtime {
-    static var relaunchRequested = false
-    func cancelRelaunch() { Self.relaunchRequested = false }
 }

@@ -906,16 +906,9 @@ final class ScreenRecorderService: ObservableObject {
     }
 
     func shouldCancelTerminationForVideo() -> Bool {
-        guard isFinishing, session?.isAudioOnly == false else { return false }
-        // Never replay a refused quit. If a source or writer stalls, a fresh
-        // request can still quit after 20 seconds of awake time. Stop has
-        // already released the recording's sleep assertion.
-        let now = SuspendingClock.now
-        if let videoQuitDeadline {
-            guard now < videoQuitDeadline else { return false }
-        } else {
-            videoQuitDeadline = now + .seconds(20)
-        }
+        guard RecorderSupport.shouldCancelVideoQuit(isFinishing: isFinishing,
+                                                    isAudioOnly: session?.isAudioOnly,
+                                                    deadline: &videoQuitDeadline) else { return false }
         QuickToolHUD.show(icon: "record.circle", message: strings.exportingLabel)
         return true
     }
