@@ -694,10 +694,10 @@ enum SwitcherHoverSelectionTests {
                      && retrying.selectedIndex == 1 && retrying.closingItemIDs.isEmpty && Enumerator.reads == 2,
                      "a normal retry updates selection and close state within the same session")
 
-        let replaced = fresh()
+        let replacedProcess = fresh()
         SwitcherWindowCloseTests.instance += 1
-        replaced.closeSelectedWindow()
-        suite.expect(Activator.closed.isEmpty && replaced.closingItemIDs.isEmpty,
+        replacedProcess.closeSelectedWindow()
+        suite.expect(Activator.closed.isEmpty && replacedProcess.closingItemIDs.isEmpty,
                      "the first close cannot target a replacement process from after session opening")
         SwitcherWindowCloseTests.instance = 0
 
