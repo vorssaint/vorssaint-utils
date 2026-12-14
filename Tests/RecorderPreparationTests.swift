@@ -158,6 +158,8 @@ enum RecorderPreparationTests {
         }
         defer { reset() }
 
+        checkQuitDuringVideoDelivery(suite)
+
         for sources in [(true, false), (false, true), (true, true)] {
             reset()
             let audio = Service()
@@ -403,6 +405,40 @@ enum RecorderPreparationTests {
         }
     }
 
+    // Exercise the delegate's real quit decision using the same inert AppKit,
+    // Finder and restart fixtures as the audio termination tests.
+    private static func checkQuitDuringVideoDelivery(_ suite: TestSuite) {
+        typealias Quit = CommandBarTerminationContract
+        let host = Quit.Host()
+        let app = Quit.Application()
+        let recorder = Quit.Recorder.shared
+        let runtime = Quit.Runtime.shared
+        let closing = Quit.Finder.closing
+        defer {
+            Quit.Recorder.shared = recorder
+            Quit.Runtime.shared = runtime
+            Quit.Finder.closing = closing
+            Quit.Recorder.finishingVideo = false
+            Quit.Runtime.relaunchRequested = false
+        }
+        Quit.Recorder.shared = Quit.Recorder()
+        Quit.Runtime.shared = Quit.Runtime()
+        Quit.Finder.closing = false
+        Quit.Recorder.finishingVideo = true
+        for restart in [false, true, true, false] {
+            Quit.Runtime.relaunchRequested = restart
+            suite.expect(host.applicationShouldTerminate(app) == .terminateCancel
+                         && !Quit.Runtime.relaunchRequested && Quit.Runtime.shared.preparationCount == 0
+                         && !Quit.Recorder.shared.closing && !Quit.Finder.closing
+                         && !host.terminationPreparationPending && app.replies.isEmpty,
+                         "quit during video delivery cancels any restart without starting shutdown")
+        }
+        Quit.Recorder.finishingVideo = false
+        suite.expect(host.applicationShouldTerminate(app) == .terminateNow
+                     && Quit.Runtime.shared.preparationCount == 1 && app.replies.isEmpty,
+                     "a fresh quit after delivery proceeds normally")
+    }
+
     private enum StartOrder: CaseIterable { case beforeRecord, duringPrompt, duringCountdown }
 
     private static func checkOverlap(_ order: StartOrder, region: RecorderSupport.Region, suite: TestSuite) {
@@ -461,4 +497,14 @@ enum RecorderPreparationTests {
                      "only the uncancelled action reaches capture or writer preparation")
         if let reply = RecorderWriter.replies.first { reply(RecorderWriter()) }
     }
+}
+
+extension CommandBarTerminationContract.Recorder {
+    static var finishingVideo = false
+    func shouldCancelTerminationForVideo() -> Bool { Self.finishingVideo }
+}
+
+extension CommandBarTerminationContract.Runtime {
+    static var relaunchRequested = false
+    func cancelRelaunch() { Self.relaunchRequested = false }
 }

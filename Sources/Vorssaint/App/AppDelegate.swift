@@ -330,6 +330,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if terminationPreparationPending { return .terminateLater }
+        // Video delivery needs the main queue and may open an editor. Decline
+        // this quit before AppKit enters its modal wait or we close admission.
+        if ScreenRecorderService.shared.shouldCancelTerminationForVideo() {
+            FeatureRuntime.shared.cancelRelaunch()
+            return .terminateCancel
+        }
         let finderPending = FinderNewFileService.beginTermination()
         _ = ScreenCaptureService.shared.cancelCountdownIfActive()
         let audioPending = ScreenRecorderService.shared.beginTermination()
