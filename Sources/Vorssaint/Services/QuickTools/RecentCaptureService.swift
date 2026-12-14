@@ -5,6 +5,7 @@ import AppKit
 import AVFoundation
 import Carbon.HIToolbox
 import CryptoKit
+import Darwin
 import ImageIO
 import SwiftUI
 
@@ -418,8 +419,14 @@ final class RecentCaptureService: ObservableObject {
                 version = nil
             } else {
                 let name = ScreenshotSupport.fileName(prefix: prefix, date: Date())
-                guard let folder = ScreenshotSupport.copiedFilesDirectory(),
-                      let url = try? ScreenshotSupport.copiedFile(data: png, name: name, directory: folder),
+                guard let folder = ScreenshotSupport.copiedFilesDirectory() else { return nil }
+                // Rendering can outlast the original cache path. Reject redirected
+                // parents before writing a file we could neither verify nor clean up.
+                let parent = Darwin.open(folder.deletingLastPathComponent().path,
+                                         O_EVTONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+                guard parent >= 0 else { return nil }
+                close(parent)
+                guard let url = try? ScreenshotSupport.copiedFile(data: png, name: name, directory: folder),
                       let stamp = RecentCaptureFileVersion.at(url) else { return nil }
                 file = url
                 version = stamp

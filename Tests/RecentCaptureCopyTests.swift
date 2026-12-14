@@ -335,7 +335,9 @@ extension ScreenshotClipboardTests {
             history.copy(first)
             suite.expect(ready(history) && decoded(.png)?.pixelsWide == 40, "a retry works after expiry")
 
-            let restoredRoot = base.appendingPathComponent("Restored", isDirectory: true)
+            let restoredCache = base.appendingPathComponent("Restored", isDirectory: true)
+            let restoredRoot = restoredCache.appendingPathComponent("History", isDirectory: true)
+            try manager.createDirectory(at: restoredCache, withIntermediateDirectories: false)
             try manager.copyItem(at: root, to: restoredRoot)
             let restored = History(restoredRoot)
             restored.reload()
@@ -355,6 +357,27 @@ extension ScreenshotClipboardTests {
             restored.prepareForCopy()
             suite.expect(ready(restored) && contents.changeCount == beforePrune,
                          "the pruned request cannot publish after the next entry takes its place")
+
+            let redirected = base.appendingPathComponent("Redirected", isDirectory: true)
+            try manager.createDirectory(at: redirected, withIntermediateDirectories: false)
+            copyDirectory = restoredCache.appendingPathComponent("Copies", isDirectory: true)
+            UserDefaults.standard.set(false, forKey: DefaultsKey.screenshotCopyImageOnly)
+            ScreenshotService.beforeRender = {
+                do {
+                    try manager.moveItem(at: restoredCache, to: base.appendingPathComponent("Original"))
+                    try manager.createSymbolicLink(at: restoredCache, withDestinationURL: redirected)
+                } catch {
+                    suite.expect(false, "redirect the synthetic cache during rendering: \(error)")
+                }
+            }
+            restored.copy(first)
+            suite.expect(ready(restored) && contents.changeCount == beforePrune
+                         && (try? manager.destinationOfSymbolicLink(atPath: restoredCache.path)) != nil
+                         && (try? manager.contentsOfDirectory(atPath: redirected.path)) == [],
+                         "a cache redirected during rendering receives no staged screenshot")
+            ScreenshotService.beforeRender = nil
+            copyDirectory = copies
+            UserDefaults.standard.set(true, forKey: DefaultsKey.screenshotCopyImageOnly)
             let oldRoot = base.appendingPathComponent("Legacy", isDirectory: true)
             let legacyStore = RecentCaptureStore(directoryURL: oldRoot)
             var legacy = first
