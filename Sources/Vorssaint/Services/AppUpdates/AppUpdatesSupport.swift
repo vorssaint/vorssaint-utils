@@ -59,10 +59,12 @@ enum AppUpdatesSupport {
         var buildVersion: String = ""
         var storeID: String? = nil
         var updateFeed: AppUpdateFeedSupport.Feed? = nil
+        var isExcluded = false
 
-        // Incomplete copies still participate in matching, but cannot justify an update.
-        var hasUpdateMetadata: Bool {
-            !bundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        // Excluded and incomplete copies still count when identifying a package.
+        var isUpdateCandidate: Bool {
+            !isExcluded
+                && !bundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && !version.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
     }
@@ -123,9 +125,8 @@ enum AppUpdatesSupport {
         (try? JSONEncoder().encode(rules)).flatMap { String(data: $0, encoding: .utf8) }
     }
 
-    static func checkedApps(_ apps: [InstalledApp], rules: [UpdateRule]) -> [InstalledApp] {
-        let excluded = Set(rules.filter { $0.version == nil }.map(\.bundleID))
-        return apps.filter { !excluded.contains($0.bundleID) }
+    static func excludedBundleIDs(in rules: [UpdateRule]) -> Set<String> {
+        Set(rules.filter { $0.version == nil }.map(\.bundleID))
     }
 
     static func visibleItems(_ items: [Item], rules: [UpdateRule]) -> [Item] {
@@ -307,7 +308,7 @@ enum AppUpdatesSupport {
             guard !isUncomparable(update.currentVersion) else { return nil }
             guard let records = recordsByToken[update.name], records.count == 1, let record = records.first,
                   let bundle = packageBundle(for: record, apps: apps),
-                  !bundle.isFromAppStore, bundle.hasUpdateMetadata,
+                  !bundle.isFromAppStore, bundle.isUpdateCandidate,
                   claims.uniqueOwner(of: bundle) == record.token else {
                 return nil
             }
@@ -419,7 +420,7 @@ enum AppUpdatesSupport {
         var seen = Set<String>()
         return apps.filter { app in
             app.isFromAppStore
-                && app.hasUpdateMetadata
+                && app.isUpdateCandidate
                 && !coveredPaths.contains(app.path)
                 && seen.insert(app.bundleID).inserted
         }
@@ -596,7 +597,7 @@ enum AppUpdatesSupport {
                                         coveredPaths: Set<String>) -> [InstalledApp] {
         apps.filter {
             !$0.isFromAppStore
-                && $0.hasUpdateMetadata
+                && $0.isUpdateCandidate
                 && !coveredPaths.contains($0.path)
         }
     }

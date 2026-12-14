@@ -156,7 +156,7 @@ final class AppUpdatesService: ObservableObject {
             return
         }
         reloadRules()
-        let checkedRules = rules
+        let excludedBundleIDs = AppUpdatesSupport.excludedBundleIDs(in: rules)
         isChecking = true
         lastError = nil
         scanGeneration += 1
@@ -170,8 +170,8 @@ final class AppUpdatesService: ObservableObject {
 
         workQueue.async { [weak self] in
             guard let self else { return }
-            let apps = AppUpdatesSupport.checkedApps(
-                Self.scanInstalledApps(includePublisherFeeds: includeOnlineCatalog), rules: checkedRules)
+            let apps = Self.scanInstalledApps(includePublisherFeeds: includeOnlineCatalog,
+                                              excludedBundleIDs: excludedBundleIDs)
             let packageResult = includeHomebrewApps || includeOnlineCatalog
                 ? self.packageManagerFindings(apps: apps, includeUpdates: includeHomebrewApps)
                 : PackageResult(items: [], coveredPaths: [], available: true,
@@ -776,12 +776,16 @@ final class AppUpdatesService: ObservableObject {
 
     /// Reads the normal Applications folders plus shallow app results from
     /// Spotlight in the user's home, all off the main thread.
-    private static func scanInstalledApps(includePublisherFeeds: Bool) -> [AppUpdatesSupport.InstalledApp] {
+    private static func scanInstalledApps(includePublisherFeeds: Bool,
+                                          excludedBundleIDs: Set<String>) -> [AppUpdatesSupport.InstalledApp] {
         InstalledApps.applicationScanPaths(
             folderPaths: folderApplicationPaths(),
             spotlightPaths: spotlightApplicationPaths(),
             homeDirectory: NSHomeDirectory()
-        ).compactMap { scannedApp(at: URL(fileURLWithPath: $0), includePublisherFeeds: includePublisherFeeds) }
+        ).compactMap {
+            scannedApp(at: URL(fileURLWithPath: $0), includePublisherFeeds: includePublisherFeeds,
+                       excludedBundleIDs: excludedBundleIDs)
+        }
     }
 
     private static func folderApplicationPaths() -> [String] {
@@ -814,7 +818,8 @@ final class AppUpdatesService: ObservableObject {
         return result.output.split(separator: "\n").map(String.init)
     }
 
-    private static func scannedApp(at url: URL, includePublisherFeeds: Bool) -> AppUpdatesSupport.InstalledApp? {
+    private static func scannedApp(at url: URL, includePublisherFeeds: Bool,
+                                   excludedBundleIDs: Set<String> = []) -> AppUpdatesSupport.InstalledApp? {
         let infoURL = url.appendingPathComponent("Contents/Info.plist")
         guard let data = try? Data(contentsOf: infoURL),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil)
@@ -831,6 +836,11 @@ final class AppUpdatesService: ObservableObject {
         // is the only reliable marker macOS gives.
         let hasReceipt = FileManager.default.fileExists(
             atPath: url.appendingPathComponent("Contents/_MASReceipt/receipt").path)
+        // Keep the local match without looking up store metadata or reading update feeds.
+        if excludedBundleIDs.contains(bundleID) {
+            return AppUpdatesSupport.InstalledApp(name: name, bundleID: bundleID, path: url.standardizedFileURL.path,
+                                                  version: version, isFromAppStore: hasReceipt, isExcluded: true)
+        }
         let metadata = hasReceipt ? MDItemCreate(nil, url.path as CFString) : nil
         let storeID = metadata.flatMap {
             MDItemCopyAttribute($0, "kMDItemAppStoreAdamID" as CFString) as? NSNumber

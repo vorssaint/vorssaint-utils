@@ -71,10 +71,9 @@ enum AppUpdateRulesContract {
                      "rules never match another app by display name or version alone")
         suite.expect(Support.visibleItems([item("2.1.2beta"), item("2.1.20")], rules: [skip]).count == 2,
                      "version pins are exact, not prefixes or ranges")
-        suite.expect(Support.checkedApps([app], rules: [skip]) == [app],
-                     "version-skipped apps are still queried for new releases")
-        suite.expect(Support.checkedApps([app], rules: [exclude]).isEmpty,
-                     "permanent exclusions leave scan candidates before source lookups")
+        suite.expect(Support.excludedBundleIDs(in: [exclude]) == [app.bundleID]
+                     && Support.excludedBundleIDs(in: [skip]).isEmpty,
+                     "only full app exclusions stop checks for new releases")
         let raw = Support.encodedRules([skip])!
         suite.expect(Support.decodedRules(raw) == [skip] && Support.decodedRules("broken").isEmpty,
                      "rules round-trip and corrupt preferences do not hide updates")
@@ -151,10 +150,23 @@ enum AppUpdateRulesContract {
         }
         let other = Support.UpdateRule(bundleID: "com.example.other", name: "Other", version: nil)
         let excluded = Support.UpdateRule(bundleID: "com.example.picked", name: "Picked", version: nil)
-        let picked = bundle("Picked", ["CFBundleIdentifier": excluded.bundleID, "CFBundleShortVersionString": "1.0"])
+        let picked = bundle("Picked", ["CFBundleIdentifier": excluded.bundleID, "CFBundleShortVersionString": "1.0",
+                                       "SUFeedURL": "https://example.invalid/updates.xml"])
         let service = Service()
         service.addExclusion(appAt: picked)
         suite.expect(service.rules == [excluded], "a picked app bundle becomes an exclusion with its identity and name")
+        let restored = Service()
+        restored.reloadRules()
+        let excludedIDs = Support.excludedBundleIDs(in: restored.rules)
+        guard let copy = Service.scannedApp(at: picked, includePublisherFeeds: true, excludedBundleIDs: excludedIDs),
+              let eligible = Service.scannedApp(at: picked, includePublisherFeeds: true) else {
+            suite.expect(false, "the excluded bundle still participates in local matching")
+            return
+        }
+        suite.expect(copy.updateFeed == nil && eligible.updateFeed != nil
+                     && Support.onlineCatalogCandidates(apps: [copy], coveredPaths: []).isEmpty
+                     && Support.onlineCatalogCandidates(apps: [eligible], coveredPaths: []) == [eligible],
+                     "a restored exclusion skips the publisher feed and catalog until the next eligible scan")
 
         service.saveRules([Support.UpdateRule(bundleID: excluded.bundleID, name: excluded.name, version: "1.1"), other])
         service.addExclusion(appAt: picked)
