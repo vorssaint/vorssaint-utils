@@ -127,52 +127,15 @@ struct SuperKeySettings: View {
     }
 
     private func keyCap(_ title: String, symbol: String?, wide: Bool) -> some View {
-        HStack(spacing: 4) {
-            if let symbol {
-                Image(systemName: symbol)
-                    .font(.system(size: 11, weight: .semibold))
-            }
-            Text(title)
-                .font(.system(size: 12, weight: .medium))
-        }
-        .frame(minWidth: wide ? 84 : 30, minHeight: 30)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.primary.opacity(0.06))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.12))
-        )
+        KeyCapLabel(title: title, symbol: symbol, wide: wide)
     }
 
     private func modifierKeyCap(_ choice: ModifierChoice) -> some View {
         let selected = selectedModifiers.contains(choice.modifier)
-        return Button {
+        return ModifierKeyCapButton(symbol: choice.symbol, name: choice.name, selected: selected) {
             toggle(choice.modifier)
-        } label: {
-            Text(choice.symbol)
-                .font(.system(size: 12, weight: .medium))
-                .frame(minWidth: 30, minHeight: 30)
-                .foregroundStyle(selected ? Color.accentColor : Color.secondary)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(selected
-                            ? Color.accentColor.opacity(0.14)
-                            : Color.primary.opacity(0.04))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(selected
-                            ? Color.accentColor.opacity(0.45)
-                            : Color.primary.opacity(0.1))
-                )
         }
-        .buttonStyle(.plain)
         .disabled(!enabled || (selected && !canRemove(choice.modifier)))
-        .help(choice.name)
-        .accessibilityLabel(choice.name)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var selectedModifiers: GlobalShortcutModifiers {

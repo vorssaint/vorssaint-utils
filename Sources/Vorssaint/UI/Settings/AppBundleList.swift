@@ -28,6 +28,9 @@ struct AppBundleList<Accessory: View>: View {
     let onAdd: (String) -> Void
     let onRemove: (String) -> Void
     let accessory: (String) -> Accessory
+    /// False draws the rows straight into the enclosing section, always open,
+    /// for a page whose list is its own section (like Quit on close's).
+    let collapsible: Bool
 
     @State private var isExpanded: Bool
     @State private var showingAppPicker = false
@@ -41,6 +44,7 @@ struct AppBundleList<Accessory: View>: View {
          acceptsExecutables: Bool = false,
          onAdd: @escaping (String) -> Void,
          onRemove: @escaping (String) -> Void,
+         collapsible: Bool = true,
          @ViewBuilder accessory: @escaping (String) -> Accessory) {
         self.title = title
         self.caption = caption
@@ -52,80 +56,92 @@ struct AppBundleList<Accessory: View>: View {
         self.onAdd = onAdd
         self.onRemove = onRemove
         self.accessory = accessory
+        self.collapsible = collapsible
         _isExpanded = State(initialValue: !bundleIDs.isEmpty)
     }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $isExpanded) {
-            ForEach(sortedBundleIDs, id: \.self) { bundleID in
-                HStack(spacing: 9) {
-                    Image(nsImage: InstalledApps.icon(for: bundleID))
-                        .resizable()
-                        .frame(width: 18, height: 18)
-                    if let location = InstalledApps.location(for: bundleID) {
-                        // Path identities all display the file's own name —
-                        // every bundled runtime is "java" (issue #1009) — so
-                        // the directory is what tells the rows apart. Sibling
-                        // runtimes share a long common prefix and differ in
-                        // the middle or tail, so the head is what truncation
-                        // must drop: cutting the middle would hide exactly
-                        // the component that differs.
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(InstalledApps.name(for: bundleID))
-                                .lineLimit(1)
-                            Text(location)
-                                .font(.caption)
+        Group {
+            if collapsible {
+                DisclosureGroup(isExpanded: $isExpanded) {
+                    rows
+                } label: {
+                    HStack {
+                        Text(title)
+                        Spacer()
+                        if !bundleIDs.isEmpty {
+                            Text("\(bundleIDs.count)")
                                 .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.head)
+                                .monospacedDigit()
                         }
-                        .help(bundleID)
-                    } else {
-                        Text(InstalledApps.name(for: bundleID))
-                            .lineLimit(1)
                     }
-                    Spacer(minLength: 8)
-                    accessory(bundleID)
-                    Button {
-                        onRemove(bundleID)
-                    } label: {
-                        Image(systemName: "minus.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(removeLabel)
                 }
-            }
-
-            Button {
-                showingAppPicker = true
-            } label: {
-                Label(addTitle, systemImage: "plus")
-            }
-            .controlSize(.small)
-            // Rows inside a disclosure group center themselves; the button
-            // belongs under the list it adds to.
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Text(caption)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        } label: {
-            HStack {
-                Text(title)
-                Spacer()
-                if !bundleIDs.isEmpty {
-                    Text("\(bundleIDs.count)")
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
+            } else {
+                rows
             }
         }
         .sheet(isPresented: $showingAppPicker) {
             appPickerSheet
         }
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        ForEach(sortedBundleIDs, id: \.self) { bundleID in
+            HStack(spacing: 9) {
+                Image(nsImage: InstalledApps.icon(for: bundleID))
+                    .resizable()
+                    .frame(width: 18, height: 18)
+                if let location = InstalledApps.location(for: bundleID) {
+                    // Path identities all display the file's own name —
+                    // every bundled runtime is "java" (issue #1009) — so
+                    // the directory is what tells the rows apart. Sibling
+                    // runtimes share a long common prefix and differ in
+                    // the middle or tail, so the head is what truncation
+                    // must drop: cutting the middle would hide exactly
+                    // the component that differs.
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(InstalledApps.name(for: bundleID))
+                            .lineLimit(1)
+                        Text(location)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
+                    .help(bundleID)
+                } else {
+                    Text(InstalledApps.name(for: bundleID))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                accessory(bundleID)
+                Button {
+                    onRemove(bundleID)
+                } label: {
+                    Image(systemName: "minus.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(removeLabel)
+            }
+        }
+
+        Button {
+            showingAppPicker = true
+        } label: {
+            Label(addTitle, systemImage: "plus")
+        }
+        .controlSize(.small)
+        // Rows inside a disclosure group center themselves; the button
+        // belongs under the list it adds to.
+        .frame(maxWidth: .infinity, alignment: .leading)
+
+        Text(caption)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var sortedBundleIDs: [String] {
@@ -179,7 +195,8 @@ extension AppBundleList where Accessory == EmptyView {
          reachesEveryApp: Bool = false,
          acceptsExecutables: Bool = false,
          onAdd: @escaping (String) -> Void,
-         onRemove: @escaping (String) -> Void) {
+         onRemove: @escaping (String) -> Void,
+         collapsible: Bool = true) {
         self.init(title: title,
                   caption: caption,
                   addTitle: addTitle,
@@ -189,6 +206,7 @@ extension AppBundleList where Accessory == EmptyView {
                   acceptsExecutables: acceptsExecutables,
                   onAdd: onAdd,
                   onRemove: onRemove,
+                  collapsible: collapsible,
                   accessory: { _ in EmptyView() })
     }
 }
