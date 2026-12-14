@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows
 - Click the countdown to cancel a screenshot or recording before it starts. Thanks to @ismailnakkar.
 - Scratchpad remembers the selection and scroll position of each note in the Dynamic Island until you quit. Thanks to @domverity.
 - Copy a screenshot directly from Recent Captures. Thanks to @JoSsArNaUd.
+- Choose which apps show window previews in the Dock. You can include or exclude the apps on your list. Thanks to @ywu73 and @pengpoom.
 
 ### Changed
 - Clicking a reading in the combined menu bar item opens the panel again, so the panel stays within reach when the app icon is hidden. To open a reading's details instead, turn on “Click a metric to open its details” in Monitor settings. Thanks to @Memphizzz, @Valexander7 and @meng-zui.
