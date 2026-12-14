@@ -11,6 +11,7 @@ enum BrightnessReconnectTests {
     typealias DispatchQueue = BrightnessStepTests.DispatchQueue
 
     static var online: [UInt32: String] = [:]
+    static var inactive = Set<UInt32>()
     static var system: [UInt32: Float] = [:]
     static var asleep = Set<UInt32>()
 
@@ -77,6 +78,7 @@ enum BrightnessReconnectTests {
         var knownDisplayFingerprints: [UInt32: String] = [:]
         var managedDisabledDisplays: [UInt32: BrightnessDisplay] = [:]
         var managedDisabledIDs = Set<UInt32>()
+        let deferredRestoration = BrightnessSupport.DeferredDisplayRestoration()
         var displays: [BrightnessDisplay] = []
         var drawableDisplays = Set<UInt32>()
         var brightnessOSDSupported = false
@@ -107,7 +109,7 @@ enum BrightnessReconnectTests {
 
         static func displayFingerprint(_ id: UInt32) -> String { online[id] ?? "0:0:0" }
         static func topology(online: Set<UInt32>) -> BrightnessSupport.DisplayTopology {
-            .init(online: online, active: online)
+            .init(online: online, active: online.subtracting(inactive))
         }
         static func currentTopology() -> BrightnessSupport.DisplayTopology { topology(online: Set(online.keys)) }
         static func displayInfoDictionary(_ id: UInt32) -> NSDictionary? { nil }
@@ -204,6 +206,16 @@ enum BrightnessReconnectTests {
             DispatchQueue.main.drain()
         }
         defer { online = [:]; system = [:]; asleep = []; NotchService.levels = [] }
+
+        let inactiveDock = Service()
+        inactive = [2]
+        for identity in ["0:0:0", "1001:2002:0", a, b] {
+            scan(inactiveDock, [2: identity])
+            suite.expect(inactiveDock.displays.first?.isActive == false
+                         && inactiveDock.displays.first?.restorationFingerprint == identity,
+                         "an inactive row captures the raw connection seen at discovery (\(identity))")
+        }
+        inactive = []
 
         let dock = Service()
         scan(dock, [2: a, 3: b])
