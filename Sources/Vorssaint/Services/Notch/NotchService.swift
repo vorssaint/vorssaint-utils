@@ -4105,15 +4105,17 @@ final class NotchService: ObservableObject {
 
     private func statusItemPointerMoved() {
         let returnedOnRelease = awaitingStatusItemMove
-        awaitingStatusItemMove = false
+        // A second drag can start before the growing wing takes clicks.
+        // Keep checking items, but wait for an unpressed move or an exit.
+        awaitingStatusItemMove = returnedOnRelease && NSEvent.pressedMouseButtons != 0
+            && windowHost?.containsHover(NSEvent.mouseLocation) == true
         let wasAside = statusItemOverlap
         updateStatusItemOverlap()
-        guard !statusItemOverlap, !watchesHiddenHover else { return }
+        guard !awaitingStatusItemMove, !statusItemOverlap, !watchesHiddenHover else { return }
         // A window ordered out, or back in under the pointer, reports neither
         // an exit nor an entry. Where the pointer is now decides both, so the
         // island that returned opens on hover and these moves stop being read.
         let over = windowHost?.containsHover(NSEvent.mouseLocation) == true
-        if returnedOnRelease, over, NSEvent.pressedMouseButtons != 0 { return }
         if over != inside || (over && (wasAside || returnedOnRelease)) { hover(over) }
     }
 

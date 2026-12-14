@@ -566,10 +566,16 @@ enum NotchPresentationRefreshContract {
         suite.expect(openings == 0 && notched.hoverWork == nil,
                      "the entry's pending opening cannot fire over the wing that returned on release")
         let nearby = CGPoint(x: onWing.x, y: onWing.y - 3)
-        NSEvent.move(to: nearby)
+        NSEvent.pressedMouseButtons = 1
+        NSEvent.send(.leftMouseDragged, at: nearby, local: false)
+        NSEvent.pressedMouseButtons = 0
+        NSEvent.send(.leftMouseUp, at: nearby, local: false)
+        suite.expect(notched.hovers.count == heard,
+                     "another drag within the returning wing and its release do not begin a hover")
         NSEvent.move(to: onWing)
+        NSEvent.move(to: nearby)
         suite.expect(Array(notched.hovers[heard...]) == [true],
-                     "the first move within the returned wing starts one fresh hover without needing an exit")
+                     "the first unpressed move within the returned wing starts one fresh hover without an exit")
         let deliberate = DispatchWorkItem { openings += 1 }
         notched.hoverWork = deliberate
         clock.asyncAfter(deadline: .init(seconds: 0.55), execute: deliberate)
