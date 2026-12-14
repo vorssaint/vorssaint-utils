@@ -27,6 +27,76 @@ struct MixerRowIdentity: Equatable {
     let persistenceID: String?
 }
 
+/// The part of a running tap used to route a row's gain on the main thread.
+protocol MixerGainTarget: AnyObject {
+    var gain: Float { get set }
+    var gainBox: MixerGainBox { get }
+    var tappedObjects: [AudioObjectID] { get }
+    var outputDeviceUID: String { get }
+    var hasRenderedAudio: Bool { get }
+}
+
+/// A callback can straddle a format change or a cancelled request. Only a
+/// callback begun after the latest invalidation may confirm the new gain.
+/// Odd tickets await a render. The IO thread acknowledges one with a single
+/// compare-and-swap, without spinning or blocking the hardware callback.
+final class MixerGainBox {
+    private let level: AtomicFloatBox
+    private var generation: Int64 = 1
+
+    init(_ value: Float) { level = AtomicFloatBox(value) }
+
+    var value: Float {
+        get { level.value }
+        set { level.value = newValue }
+    }
+
+    var ticket: Int64 { OSAtomicAdd64Barrier(0, &generation) }
+    var confirmed: Bool { ticket & 1 == 0 }
+
+    func requireRender() {
+        while true {
+            let current = ticket
+            if OSAtomicCompareAndSwap64Barrier(current, (current &+ 1) | 1, &generation) { return }
+        }
+    }
+
+    func confirm(_ started: Int64) {
+        if started & 1 != 0 {
+            _ = OSAtomicCompareAndSwap64Barrier(started, started &+ 1, &generation)
+        }
+    }
+
+    func updatePendingGain(_ gain: Float) {
+        guard value != gain else { return }
+        value = gain
+        requireRender()
+    }
+}
+
+/// A float the audio thread reads while another thread replaces it, one
+/// whole value at a time and without a lock.
+final class AtomicFloatBox {
+    private var bits: Int32
+
+    init(_ value: Float) {
+        bits = Int32(bitPattern: value.bitPattern)
+    }
+
+    var value: Float {
+        get {
+            Float(bitPattern: UInt32(bitPattern: OSAtomicAdd32Barrier(0, &bits)))
+        }
+        set {
+            let replacement = Int32(bitPattern: newValue.bitPattern)
+            while true {
+                let current = OSAtomicAdd32Barrier(0, &bits)
+                if OSAtomicCompareAndSwap32Barrier(current, replacement, &bits) { return }
+            }
+        }
+    }
+}
+
 /// Decides which engine build may be installed when it lands.
 ///
 /// Building a tap takes tens of milliseconds off the main thread, and the
@@ -36,37 +106,46 @@ struct MixerRowIdentity: Equatable {
 /// current one, so a late build is discarded instead of leaving a second live
 /// tap on the same app rendering the sound twice.
 struct MixerEngineBuilds {
-    private var tokens: [String: Int] = [:]
+    struct Build {
+        let token: Int
+        let configuration: MixerEngineRecovery.Configuration
+        let gainBox: MixerGainBox
+    }
+
+    private(set) var pending: [String: Build] = [:]
     private var nextToken = 1
 
-    var isEmpty: Bool { tokens.isEmpty }
+    var isEmpty: Bool { pending.isEmpty }
 
-    /// Claims the row for a build. Nil when one is already in flight, so a
-    /// slider being dragged cannot queue a build per tick.
-    mutating func begin(_ id: String) -> Int? {
-        guard tokens[id] == nil else { return nil }
-        let token = nextToken
+    /// Both engines start their callbacks before delivery to the main thread.
+    /// Keep the very same gain box writable from here until installation.
+    mutating func begin(_ id: String, configuration: MixerEngineRecovery.Configuration,
+                        volume: Double) -> Build? {
+        guard pending[id] == nil else { return nil }
+        let gain = MixerRoutingSupport.gain(forVolume: volume)
+        let build = Build(token: nextToken, configuration: configuration,
+                          gainBox: MixerGainBox(MixerRoutingSupport.engineGain(gain)))
         nextToken += 1
-        tokens[id] = token
-        return token
+        pending[id] = build
+        return build
     }
 
-    func isCurrent(_ id: String, token: Int) -> Bool { tokens[id] == token }
+    func isCurrent(_ id: String, token: Int) -> Bool { pending[id]?.token == token }
 
-    /// Frees the row for the next build. A late build that no longer owns the
-    /// row leaves the current one untouched.
+    /// Delivery transfers the box to the installed engine. A late build
+    /// must never release the replacement's box.
     mutating func finish(_ id: String, token: Int) {
-        guard tokens[id] == token else { return }
-        tokens.removeValue(forKey: id)
+        if isCurrent(id, token: token) { pending.removeValue(forKey: id) }
     }
 
-    mutating func invalidate(_ id: String) { tokens.removeValue(forKey: id) }
+    mutating func invalidate(_ id: String) {
+        pending.removeValue(forKey: id)?.gainBox.value = 0
+    }
 
-    /// Marks everything in flight as stale. Tokens are never reused, so builds
-    /// already queued can no longer be installed, while a fresh build for the
-    /// same row can start right away.
-    mutating func invalidateAll() { tokens.removeAll() }
-
+    mutating func invalidateAll() {
+        for build in pending.values { build.gainBox.value = 0 }
+        pending.removeAll()
+    }
 }
 
 /// Gives one dead audio path a replacement, then keeps that exact path
@@ -171,6 +250,13 @@ enum MixerRoutingSupport {
 
     static let systemDefaultSelectionID = "__system_default__"
     static let finderBundleIdentifier = "com.apple.finder"
+    /// Row for audio whose process has no regular-app owner, such as an iOS
+    /// Simulator running under launchd_sim (issue #4024). The id is fixed so a
+    /// saved volume, route or hidden state survives a language change; the
+    /// label shown comes from `mixerOtherAudioName`.
+    static let otherAudioPersistenceID = "__other_audio__"
+    static let otherAudioRowIdentity = MixerRowIdentity(rowID: otherAudioPersistenceID,
+                                                        persistenceID: otherAudioPersistenceID)
 
     private static let forbiddenScalars = CharacterSet.controlCharacters.union(.newlines)
 
@@ -183,8 +269,23 @@ enum MixerRoutingSupport {
         return Int((min(max(volume, -1000), 1000) * 100).rounded())
     }
 
+    static func inputPercentText(forVolume volume: Double) -> String {
+        let percent = displayPercent(forVolume: volume)
+        return percent == 0 && volume.isFinite && volume > 0 ? "<1%" : "\(percent)%"
+    }
+
     static func isUnity(_ volume: Double) -> Bool {
-        abs(volume - 1) < 0.005
+        // A saved 1.006 gain moves to about 1.003 on the slider. Test the
+        // actual gain so that a small adjustment still survives a relaunch.
+        abs(volume * volume - 1) < 0.005
+    }
+
+    /// Reserve 100% for unity. A small cut or boost can still need a tap
+    /// even though its slider position rounds to 100 on the device scale.
+    static func displayPercent(forAppVolume volume: Double) -> Int {
+        let rounded = displayPercent(forVolume: volume)
+        guard rounded == 100, !isUnity(volume) else { return rounded }
+        return volume < 1 ? 99 : 101
     }
 
     /// The gain an app's slider position is played at.
@@ -193,15 +294,18 @@ enum MixerRoutingSupport {
     /// itself keeps nearly all of its audible range in the bottom fifth: 50%
     /// was only 6 dB down and hardly sounded quieter. Squaring the position
     /// puts 50% at -12 dB and 25% at -24 dB, with silence still at 0 and an
-    /// untouched level at 100%. The boost range stays linear, so 200% is the
-    /// same +6 dB it always was.
+    /// untouched level at 100%.
+    ///
+    /// The same slope continues through 100%. Equal ratios of positions
+    /// give equal dB changes. At 200% quiet audio gets 4x (+12.04 dB)
+    /// instead of 2x (+6.02 dB). The limiter still reduces loud peaks.
     static func gain(forVolume volume: Double) -> Float {
         // Squaring would turn a level below zero into a positive gain. Such a
         // level is silence, and one that is not a number plays the app
         // untouched, the same reading a saved volume gets.
-        guard volume.isFinite else { return 1 }
+        guard volume.isFinite, volume <= 2 else { return 1 }
         let level = max(volume, 0)
-        return Float(level < 1 ? level * level : level)
+        return Float(level * level)
     }
 
     /// The slider position that plays `gain`, the inverse of the curve above.
@@ -209,9 +313,27 @@ enum MixerRoutingSupport {
     /// gain itself, and move here once so the update never changes how loud
     /// an app plays, only where its slider sits.
     static func volume(forGain gain: Double) -> Double {
+        guard gain.isFinite, gain <= Double(maximumGain) else { return 1 }
+        return max(gain, 0).squareRoot()
+    }
+
+    /// The gain the top of the slider plays, `gain(forVolume: 2)`. Engines
+    /// clamp to it, so a stray value can never play an app louder than the
+    /// slider allows.
+    static let maximumGain: Float = 4
+
+    static func engineGain(_ gain: Float) -> Float {
         guard gain.isFinite else { return 1 }
-        let level = max(gain, 0)
-        return level < 1 ? level.squareRoot() : level
+        return min(max(gain, 0), maximumGain)
+    }
+
+    /// Where a slider position saved while the boost range was linear has to
+    /// sit to play exactly as loud on the current curve. Below 100% nothing
+    /// changed; above it the saved position was the gain itself.
+    static func volume(forLinearBoostPosition position: Double) -> Double {
+        guard position.isFinite, position <= 2 else { return 1 }
+        let level = max(position, 0)
+        return level > 1 ? volume(forGain: level) : level
     }
 
     /// The most a tap is ever turned back up: four channel pairs, the widest
@@ -350,12 +472,19 @@ enum MixerRoutingSupport {
     /// Whether a level asked of the output also throws its mute switch, the
     /// way the system's own volume keys and the Control Center slider do at
     /// the bottom of the range, since some outputs still play there. A level
-    /// the percent labels show as 0% counts, the same half percent `isUnity`
-    /// allows at 100%: a key steps from the level the output reports, so a
-    /// coarse step down from a hair above one step lands just above zero.
+    /// the percent labels show as 0% counts. A key steps from the level
+    /// the output reports, so a coarse step down from a hair above one
+    /// step lands just above zero.
     /// The finest key step stays audible.
     static func mutesOutput(atVolume volume: Double) -> Bool {
         volume < 0.005
+    }
+
+    /// The level a volume key steps from. Mute keeps the stored level, so a
+    /// key continues from it and unmutes, as macOS does. Only a stored level
+    /// that is already silent starts from zero.
+    static func outputKeyStart(volume: Double, muted: Bool?) -> Double {
+        muted == true && mutesOutput(atVolume: volume) ? 0 : volume
     }
 
     /// Inactive apps with a custom volume or output remain visible so hiding
@@ -543,6 +672,22 @@ enum MixerRoutingSupport {
         }
         return universalOutputRouteUID == targetOutputDeviceUID
             && targetOutputDeviceUID == defaultOutputDeviceUID
+    }
+
+    /// Whether a tap already playing an app stays up when its slider lands on
+    /// 100% and nothing else needs it.
+    ///
+    /// The tapped copy runs about 28 ms behind the app's own output, and the
+    /// system switches between the two without a ramp, so dropping the tap
+    /// while the app plays cuts the sound for a moment every time a slider
+    /// passes through 100% (issue #3536). While retained at unity, the tap
+    /// still adds its latency and peak limiting. An explicit reset releases it,
+    /// as does the next reconcile pass after the app goes quiet. A tap that
+    /// has only delivered zeros has no known playback to preserve.
+    static func keepsTapAtUnity(volume: Double, isPlaying: Bool, hasCapturedSignal: Bool,
+                                engineMatchesRoute: Bool) -> Bool {
+        isUnity(volume) && isPlaying && engineMatchesRoute
+            && hasCapturedSignal
     }
 
     /// The last gate before a tap is built: a row is tapped only when the user
@@ -775,6 +920,29 @@ enum MixerRoutingSupport {
         return nil
     }
 
+    /// The pid of the regular app an audio process is billed to: the process
+    /// itself when it is a regular app, otherwise the app responsible for it,
+    /// then the app that spawned it. Always the real pid that was checked,
+    /// never the running-application entry's own pid, which the workspace
+    /// reports as -1 for some apps (Steam, Device Hub) and which merged them
+    /// into one "pid -1" row (issue #3929). A game Steam launches is a regular
+    /// app with its own bundle even though Steam stays responsible for it, so
+    /// it gets its own row instead of being folded into Steam's.
+    static func regularAppOwnerPid(of pid: pid_t,
+                                   responsiblePid: pid_t,
+                                   preferProcessItself: Bool = true,
+                                   isRegularApp: (pid_t) -> Bool,
+                                   parentPid: (pid_t) -> pid_t) -> pid_t? {
+        guard pid > 0 else { return nil }
+        if preferProcessItself && isRegularApp(pid) { return pid }
+        return owningRegularAppPid(responsiblePid: responsiblePid,
+                                   isRegularApp: isRegularApp,
+                                   parentPid: parentPid)
+            ?? (responsiblePid != pid ? owningRegularAppPid(responsiblePid: pid,
+                                                            isRegularApp: isRegularApp,
+                                                            parentPid: parentPid) : nil)
+    }
+
     static func needsPersistentFinderRow(showFinder: Bool, hasFinderRow: Bool) -> Bool {
         showFinder && !hasFinderRow
     }
@@ -910,6 +1078,44 @@ enum MixerRoutingSupport {
         var placed = list
         placed.insert(uid, at: firstVirtual)
         return placed
+    }
+
+    /// The reported AirPlay session UIDs have the form <receiver UUID>-<session number>-Audio.
+    /// Unknown UID formats stay separate and can be removed manually.
+    private static func airPlayReceiverID(in uid: String) -> UUID? {
+        guard uid.hasSuffix("-Audio") else { return nil }
+        let session = uid.dropLast("-Audio".count)
+        guard let separator = session.lastIndex(of: "-") else { return nil }
+        let receiver = session[..<separator]
+        let number = session[session.index(after: separator)...]
+        guard receiver.utf8.count == 36, !number.isEmpty,
+              number.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+        return UUID(uuidString: String(receiver))
+    }
+
+    /// Only a currently connected AirPlay output can reclaim a saved slot. Require
+    /// the same receiver UUID and name, and leave ambiguous live sessions untouched.
+    static func rebindingAirPlayOutputs(_ list: [String],
+                                        connected: [(uid: String, name: String, isAirPlay: Bool)],
+                                        storedNames: [String: String]) -> [String] {
+        var live: [UUID: (uid: String, name: String)] = [:]
+        var ambiguous = Set<UUID>()
+        for device in connected {
+            guard let receiver = airPlayReceiverID(in: device.uid) else { continue }
+            if !device.isAirPlay || device.name.isEmpty || live[receiver] != nil {
+                ambiguous.insert(receiver)
+            } else {
+                live[receiver] = (device.uid, device.name)
+            }
+        }
+        guard !live.isEmpty else { return list }
+        var placed = Set<UUID>()
+        return list.compactMap { uid in
+            guard let receiver = airPlayReceiverID(in: uid), !ambiguous.contains(receiver),
+                  let device = live[receiver], device.uid == uid || storedNames[uid] == device.name
+            else { return uid }
+            return placed.insert(receiver).inserted ? device.uid : nil
+        }
     }
 
     /// Whether a CoreAudio write should be requested: only when the target

@@ -73,6 +73,8 @@ final class AppUninstaller: ObservableObject {
     private var homebrewRemovedApplication = false
     private var homebrewRemovalObservation: AnyCancellable?
     private var scanCancellation: UninstallerSupport.ScanCancellation?
+    private var scanHost: UUID?
+    let presentations = CleanupPresentations()
 
     private struct ScanCandidate {
         let url: URL
@@ -145,7 +147,7 @@ final class AppUninstaller: ObservableObject {
 
     /// Reads an app bundle and starts scanning for its leftovers.
     @discardableResult
-    func select(appURL: URL, trashMove: UninstallerSupport.TrashMove? = nil) -> Bool {
+    func select(appURL: URL, trashMove: UninstallerSupport.TrashMove? = nil, host: UUID? = nil) -> Bool {
         guard !isRemoving else { return false }
         let selection: UninstallerSupport.Selection
         switch UninstallerSupport.evaluate(appURL) {
@@ -186,6 +188,7 @@ final class AppUninstaller: ObservableObject {
         scanCancellation?.cancel()
         let cancellation = UninstallerSupport.ScanCancellation()
         scanCancellation = cancellation
+        scanHost = host
         phase = .scanning
 
         // Homebrew takes about as long to answer as the scan, so both start
@@ -299,8 +302,12 @@ final class AppUninstaller: ObservableObject {
     }
 
     func retryHomebrewCheck() {
+        retryHomebrewCheck(host: nil)
+    }
+
+    func retryHomebrewCheck(host: UUID?) {
         guard phase == .results, homebrewCheckFailed, let target else { return }
-        select(appURL: target.url, trashMove: targetTrashMove)
+        _ = select(appURL: target.url, trashMove: targetTrashMove, host: host)
     }
 
     /// Drops the refusal note, for an uninstaller view that opens or closes.
@@ -313,6 +320,7 @@ final class AppUninstaller: ObservableObject {
         refusal = nil
         scanCancellation?.cancel()
         scanCancellation = nil
+        scanHost = nil
         target = nil
         targetSelection = nil
         targetTrashMove = nil
@@ -325,6 +333,17 @@ final class AppUninstaller: ObservableObject {
         items = []
         allowedRemovalPaths = []
         phase = .empty
+    }
+
+    func cancelHostedScan(from host: UUID) {
+        if phase == .scanning && scanHost == host { reset() }
+    }
+
+    /// The command bar still needs the target to finish its own review.
+    func endHostedSession() {
+        guard case let .done(_, failed) = phase, failed.isEmpty,
+              !CommandBarService.shared.mode.isUninstallFlow else { return }
+        reset()
     }
 
     // MARK: - Removal
@@ -943,7 +962,6 @@ final class AppUninstaller: ObservableObject {
         for case let url as URL in enumerator {
             let values = try? url.resourceValues(forKeys: keys)
             if values?.isSymbolicLink == true {
-                enumerator.skipDescendants()
                 continue
             }
             guard values?.isDirectory == true,
@@ -1075,7 +1093,6 @@ final class AppUninstaller: ObservableObject {
         for case let url as URL in enumerator {
             let values = try? url.resourceValues(forKeys: keys)
             if values?.isSymbolicLink == true {
-                enumerator.skipDescendants()
                 continue
             }
             guard values?.isDirectory == true,
@@ -1171,7 +1188,7 @@ final class AppUninstaller: ObservableObject {
         return out
     }
 
-    private static func directorySize(of url: URL, fm: FileManager) -> Int64 {
+    static func directorySize(of url: URL, fm: FileManager) -> Int64 {
         if UninstallerSupport.isSymbolicLink(url) { return fileSize(url) }
         var isDir: ObjCBool = false
         guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { return 0 }
@@ -1183,7 +1200,6 @@ final class AppUninstaller: ObservableObject {
                                           options: [], errorHandler: nil) {
             for case let item as URL in enumerator {
                 if UninstallerSupport.isSymbolicLink(item) {
-                    enumerator.skipDescendants()
                     continue
                 }
                 total += fileSize(item)

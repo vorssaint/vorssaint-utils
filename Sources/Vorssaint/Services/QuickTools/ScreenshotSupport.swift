@@ -15,11 +15,19 @@ enum ScreenCaptureTool: String, CaseIterable {
     case text
     case color
     case scrolling
+    // Append tools. ScreenCaptureService assigns Carbon hotkey ids from this
+    // order, starting at 25, so inserting a case would renumber the rest.
+    case qr
 
     var settingsDestination: FeatureSettingsDestination {
-        self == .scrolling
-            ? FeatureSettingsDestination(.screenshot, sectionAnchor: .screenshotScrolling)
-            : feature.settingsDestination
+        switch self {
+        case .scrolling:
+            return FeatureSettingsDestination(.screenshot, sectionAnchor: .screenshotScrolling)
+        case .qr:
+            return FeatureSettingsDestination(.screenshot, sectionAnchor: .screenQR)
+        case .screenshot, .recording, .text, .color:
+            return feature.settingsDestination
+        }
     }
 
     var shortcutKey: String {
@@ -29,6 +37,7 @@ enum ScreenCaptureTool: String, CaseIterable {
         case .text: return "3"
         case .color: return "4"
         case .scrolling: return "5"
+        case .qr: return "6"
         }
     }
 
@@ -43,6 +52,7 @@ enum ScreenCaptureTool: String, CaseIterable {
         case .recording: return .screenRecorder
         case .text: return .screenOCR
         case .color: return .colorPicker
+        case .qr: return .screenOCR
         }
     }
 
@@ -74,6 +84,9 @@ enum ScreenCaptureTool: String, CaseIterable {
         case .text:
             return DedicatedShortcut(role: .screenOCR,
                                      enabledKey: DefaultsKey.screenOCRShortcutEnabled)
+        case .qr:
+            return DedicatedShortcut(role: .screenQR,
+                                     enabledKey: DefaultsKey.screenQRShortcutEnabled)
         case .color:
             return DedicatedShortcut(role: .colorPicker,
                                      enabledKey: DefaultsKey.colorPickerShortcutEnabled)
@@ -86,12 +99,34 @@ enum ScreenCaptureTool: String, CaseIterable {
         case .scrolling: return DefaultsKey.screenshotScrollingShowCaptureMenuOnShortcut
         case .recording: return DefaultsKey.recorderShowCaptureMenuOnShortcut
         case .text: return DefaultsKey.screenOCRShowCaptureMenuOnShortcut
+        case .qr: return DefaultsKey.screenQRShowCaptureMenuOnShortcut
         case .color: return DefaultsKey.colorPickerShowCaptureMenuOnShortcut
         }
     }
 
     func showsCaptureMenu(fromShortcut: Bool, defaults: UserDefaults = .standard) -> Bool {
         !fromShortcut || (defaults.object(forKey: showCaptureMenuOnShortcutKey) as? Bool ?? true)
+    }
+
+    /// How a finished text or QR selection should read the picture.
+    /// The Copy text shortcut is OCR only. Read QR codes stays the combined
+    /// mode for text captures that were not opened by that shortcut. The QR
+    /// tool never reads text, whether or not the session started on text.
+    enum TextCaptureRead: Equatable {
+        case text
+        case qr
+        case combined
+    }
+
+    func textCaptureRead(dedicatedTextShortcut: Bool) -> TextCaptureRead? {
+        switch self {
+        case .qr:
+            return .qr
+        case .text:
+            return dedicatedTextShortcut ? .text : .combined
+        case .screenshot, .recording, .color, .scrolling:
+            return nil
+        }
     }
 
     /// A running recording blocks the capture menu, because picking recording
@@ -107,6 +142,7 @@ enum ScreenCaptureTool: String, CaseIterable {
         case .scrolling: return "rectangle.stack"
         case .recording: return "record.circle"
         case .text: return "text.viewfinder"
+        case .qr: return "qrcode"
         case .color: return "eyedropper"
         }
     }
@@ -122,6 +158,7 @@ enum ScreenCaptureTool: String, CaseIterable {
         case .scrolling: return FeatureStrings.screenshot(language).scrollingCaptureTitle
         case .recording: return FeatureStrings.recorder(language).pageTitle
         case .text: return strings.ocrName
+        case .qr: return strings.qrScanName
         case .color: return strings.colorPickerName
         }
     }
@@ -362,6 +399,27 @@ enum ScreenshotSupport {
         let duration = (defaults.object(forKey: DefaultsKey.screenshotPreviewDuration) as? NSNumber)?
             .intValue ?? defaultConfirmationPreviewDuration
         return .shown(dismissInterval: confirmationPreviewDismissInterval(duration))
+    }
+
+    /// Whether `route` should start the background automatic copy. When the
+    /// default action already copies synchronously (`copy`, or `saveAndCopy`
+    /// once its save succeeds), a second background copy would encode the
+    /// capture twice and discard its temporary file once the synchronous copy
+    /// advances the pasteboard. If `saveAndCopy` fails before saving, it never
+    /// reaches `copyFile`, so background automatic copy still runs as fallback.
+    static func shouldRunBackgroundAutoCopy(autoCopyEnabled: Bool,
+                                            defaultAction: ScreenshotDefaultAction,
+                                            saved: Bool = false,
+                                            copied: Bool = false) -> Bool {
+        guard autoCopyEnabled else { return false }
+        switch defaultAction {
+        case .none, .save, .edit:
+            return true
+        case .copy:
+            return false
+        case .saveAndCopy:
+            return !saved && !copied
+        }
     }
 
     /// Captures go to the shelf on their own only while the shelf is
@@ -1972,9 +2030,24 @@ enum ScreenshotSupport {
 
     /// Immutable pixels shared by image annotations and undo snapshots.
     final class ImageAsset: Equatable {
+        /// Stable identity for saved-state comparisons after the pixels have been released.
+        let id = UUID()
         let image: CGImage
         init(image: CGImage) { self.image = image }
         static func == (lhs: ImageAsset, rhs: ImageAsset) -> Bool { lhs === rhs }
+    }
+
+    /// Dirty-state comparisons remember each image layer's identity without
+    /// keeping its potentially large image alive after it leaves history.
+    struct SavedAnnotation: Equatable {
+        private var annotation: Annotation
+        private let imageID: UUID?
+
+        init(_ source: Annotation) {
+            annotation = source
+            imageID = source.imageAsset?.id
+            annotation.imageAsset = nil
+        }
     }
 
     /// One annotation on the canvas. Geometry lives in image-point
@@ -2198,6 +2271,30 @@ enum ScreenshotSupport {
         let maxY = (rect.maxY).rounded()
         return clamp(CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY),
                      to: bounds)
+    }
+
+    /// A picture's own pixels rather than a window into another picture.
+    /// `cropping(to:)` keeps the parent frame alive, so an 800×600 crop of a
+    /// 5K capture would hold the whole display in memory. Size, colour space
+    /// and byte order stay as they were; only ownership changes. Nil when the
+    /// pixels cannot be copied, and the caller keeps what it had.
+    static func independentImage(_ image: CGImage) -> CGImage? {
+        let space = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+        let alpha: CGImageAlphaInfo
+        switch image.alphaInfo {
+        case .none, .noneSkipLast, .noneSkipFirst, .premultipliedLast, .premultipliedFirst:
+            alpha = image.alphaInfo
+        default:
+            alpha = .premultipliedLast
+        }
+        guard let context = CGContext(data: nil, width: image.width, height: image.height,
+                                      bitsPerComponent: image.bitsPerComponent, bytesPerRow: 0,
+                                      space: space, bitmapInfo: alpha.rawValue)
+        else { return nil }
+        // Straight pixels: a resize or a smoothing pass here would move them.
+        context.interpolationQuality = .none
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return context.makeImage()
     }
 
     /// A stable square of source pixels for the crop loupe. Near an image

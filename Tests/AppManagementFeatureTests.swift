@@ -256,6 +256,18 @@ enum AppManagementFeatureTests {
                "missed WhatsApp checks recover after nine without a first-enable surprise")
         let panel500 = ExtraBrightnessSupport.panelReference(model: "MacBookPro18,1")
         let panel600 = ExtraBrightnessSupport.panelReference(model: "Mac16,7")
+        func captureWindow(_ owner: String, _ layer: Int) -> Bool {
+            ExtraBrightnessSupport.isNativeCaptureWindow(owner, layer)
+        }
+        suite.expect(captureWindow("screencapture", 1498)
+                && captureWindow("screencaptureui", 1498)
+                && !captureWindow("Screenshot", 1498)
+                && !captureWindow("Vorssaint", 1498),
+               "capture window candidates belong to a native capture process")
+        suite.expect(!captureWindow("screencapture", 0)
+                && !captureWindow("screencaptureui", 25)
+                && !captureWindow("Screenshot", 1499),
+               "ordinary capture windows are outside the picker layer")
         suite.expect(panel500.referenceEDR == 3.2 && panel500.bonus == 0.58,
                "the 2021/2023 500 nit panels take the stronger curve")
         suite.expect(panel600.referenceEDR == 2.66 && panel600.bonus == 0.48,
@@ -661,7 +673,12 @@ enum AppManagementFeatureTests {
         try? FileManager.default.moveItem(at: mimoApp, to: listedRoot.appendingPathComponent("Mimo.app"))
         suite.expect(InstalledApps.installedApplications(roots: [listedRoot]).map(\.name) == ["Mimo"],
                "the application walk lists a wrapper once, not the bundle inside it")
+        let injectedApps = InstalledApps.installedApplications(includeSystemApplications: true,
+                                                               roots: [listedRoot, listedRoot])
+        suite.expect(injectedApps.map(\.identity) == ["com.vendor.mimo"],
+               "explicit roots list each app once without adding Finder or the default folders")
         try? FileManager.default.removeItem(at: selectionFixture)
+        checkCoreServicesDiscovery(suite)
         // While the Finder shows every extension, the file manager spells an
         // app's name with its ".app" ("Google Chrome.app"). The lists read it
         // without, as the application walk above already does.
@@ -684,7 +701,8 @@ enum AppManagementFeatureTests {
             let pickerSource = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
             suite.expect(pickerSource.contains("UninstallerSupport.offeredApplications()"),
                    "\(path) offers only the apps the shared selection checks accept")
-            suite.expect(pickerSource.contains("return uninstaller.select(appURL: app)"),
+            let host = path.hasSuffix("/PanelUninstallerView.swift") ? ", host: scanHost" : ""
+            suite.expect(pickerSource.contains("return uninstaller.select(appURL: app\(host))"),
                    "\(path) springs a refused drop back instead of accepting it")
             suite.expect(pickerSource.contains("UninstallRefusalNote(refusal: refusal")
                    && pickerSource.contains("emptyNote: l10n.s.uninstallerPickerHiddenNote"),
@@ -1025,30 +1043,14 @@ enum AppManagementFeatureTests {
             else { return "" }
             return String(source[start.upperBound..<end.lowerBound])
         }
-        // Building the installed-apps oracle walks the application folders, and
-        // the removal guard reads it under `.leftovers` alone — with leftover
-        // rows unchecked by default, the common clean must not pay for that
-        // walk. JunkCleaner is not part of this test binary, so pin the gate
-        // and the premise that makes an empty oracle safe at their source.
         let junkCleanerSource = (try? String(
             contentsOfFile: "Sources/Vorssaint/Services/Cleaner/JunkCleaner.swift",
             encoding: .utf8)) ?? ""
-        let cleanSelectedBody = sourceBody(of: junkCleanerSource, from: "func cleanSelected(",
-                                           to: "private static func mayRemove")
-        suite.expect(cleanSelectedBody.contains("chosen.contains { $0.category == .leftovers }")
-               && cleanSelectedBody.contains("? Self.installedBundleIDs() : []")
-               && !cleanSelectedBody.contains("let installed = Self.installedBundleIDs()"),
-               "a clean builds the installed-apps oracle only when a leftover row is selected")
-        let mayRemoveBody = sourceBody(of: junkCleanerSource, from: "private static func mayRemove",
-                                       to: "private static func trashViaFinder")
-        let leftoverBranch = mayRemoveBody.range(of: "if item.category == .leftovers")
-        suite.expect(mayRemoveBody.components(separatedBy: "installed: installed").count == 2,
-               "the removal guard consults the installed-apps oracle exactly once")
-        suite.expect(leftoverBranch.map { branch in
-                   mayRemoveBody.range(of: "installed: installed",
-                                       range: branch.upperBound..<mayRemoveBody.endIndex) != nil
-               } == true,
-               "the removal guard reads the installed-apps oracle inside its leftovers branch")
+        let removalCheck = sourceBody(of: junkCleanerSource, from: "private static func removalCheck(",
+                                      to: "func cleanSelected(")
+        suite.expect(removalCheck.contains("[.leftovers, .loginItems, .caches, .logs].contains($0.category)")
+               && removalCheck.contains("needsPluginIDs ? installedAudioPluginBundleIDs() : []"),
+               "a clean refreshes plugin ownership for selections limited to login items, caches or logs")
         // The known-application roster opens every installed app, and only the
         // shared-data claims read it. AppUninstaller is not part of this test
         // binary either, so pin the gate that keeps a removal that cannot claim
@@ -1247,11 +1249,19 @@ enum AppManagementFeatureTests {
                && cleanerViewCode.contains("cleanSelected(escalate:true)"),
                "cleanSelected has no default escalation and the manual clean still asks")
         suite.expect(schedulerCode.contains("cleaner.scan(attended:false)")
-               && cleanerViewCode.contains("cleaner.scan(attended:true)"),
+               && cleanerViewCode.contains("cleaner.scan(attended:true,host:scanHost)"),
                "only a scan someone started reads the screenshot folders")
         suite.expect(CleanerPolicy.developerJunkPaths.contains("/Library/Developer/Xcode/iOS DeviceSupport")
                && CleanerPolicy.developerJunkPaths.contains("/Library/Developer/Xcode/watchOS DeviceSupport"),
                "stale DeviceSupport symbol caches count as developer junk")
+        let xcode = "/Library/Developer/Xcode/"
+        suite.expect(!CleanerPolicy.precheckDeveloperPath(xcode + "DerivedData", xcodeRunning: true)
+               && CleanerPolicy.precheckDeveloperPath(xcode + "DerivedData", xcodeRunning: false)
+               && !CleanerPolicy.precheckDeveloperPath(xcode + "iOS DeviceSupport", xcodeRunning: false)
+               && CleanerPolicy.precheckDeveloperPath(xcode + "Other DeviceSupport", xcodeRunning: true)
+               && CleanerPolicy.precheckDeveloperPath("/Library/Other/iOS DeviceSupport", xcodeRunning: true)
+               && CleanerPolicy.precheckDeveloperPath("/Library/Other/DerivedData", xcodeRunning: true),
+               "only the exact Xcode paths change the default developer selection")
         suite.expect(CleanerSupport.looksLikeBundleID("com.vendor.editor")
                && CleanerSupport.looksLikeBundleID("com.foo.Bar-Helper_2")
                && CleanerSupport.looksLikeBundleID("test.editor")
@@ -1304,22 +1314,26 @@ enum AppManagementFeatureTests {
                ])
         suite.expect(bareCommand.isEmpty
                && !CleanerSupport.launchPlistIsRemovableOrphan(label: "local.backup", executables: bareCommand,
-                                                               executableExists: { _ in false }),
+                                                               executableIsConfirmedAbsent: { _ in true }),
                "an agent that runs a bare command from launchd's search path is never offered as an orphan")
         suite.expect(CleanerSupport.launchPlistIsRemovableOrphan(label: "com.vendor.editor.launchdaemon",
                                                            executables: ["/Applications/Gone.app/x"],
-                                                           executableExists: { _ in false }),
+                                                           executableIsConfirmedAbsent: { _ in true }),
                "a plist whose executables are all gone is a removable orphan")
         suite.expect(!CleanerSupport.launchPlistIsRemovableOrphan(label: "com.vendor.editor.launchdaemon",
                                                             executables: ["/bin/ls"],
-                                                            executableExists: { _ in true }),
+                                                            executableIsConfirmedAbsent: { _ in false }),
                "a plist with a living executable is never an orphan")
+        suite.expect(!CleanerSupport.launchPlistIsRemovableOrphan(label: "local.backup",
+                                                           executables: ["/missing", "/Volumes/Work/backup"],
+                                                           executableIsConfirmedAbsent: { _ in true }),
+               "an agent with an executable on a possibly unmounted volume remains protected")
         suite.expect(!CleanerSupport.launchPlistIsRemovableOrphan(label: "com.apple.something",
                                                             executables: ["/gone"],
-                                                            executableExists: { _ in false })
+                                                            executableIsConfirmedAbsent: { _ in true })
                && !CleanerSupport.launchPlistIsRemovableOrphan(label: nil,
                                                                executables: [],
-                                                               executableExists: { _ in false }),
+                                                               executableIsConfirmedAbsent: { _ in true }),
                "system agents and undecidable plists are never offered")
         suite.expect(registeredDefaults[DefaultsKey.mediaLastTool] as? String == MediaTool.videoCompressor.rawValue,
                "Media defaults to video compressor")
@@ -1736,7 +1750,8 @@ enum AppManagementFeatureTests {
             .components(separatedBy: "\n    }\n").first?
             .components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
         suite.expect(minimizedBody == [
-            "guard #available(macOS 26.0, *), let windows = windowTags(of: [windowID]) else { return nil }",
+            "guard #available(macOS 26.0, *) else { return false }",
+            "guard let windows = windowTags(of: [windowID]) else { return nil }",
             "guard let tags = windows[windowID] else { return false }",
             "guard tags != 0 else { return nil }",
             "return SpaceHopSupport.isMinimized(windowTags: tags)"],
@@ -1970,6 +1985,108 @@ enum AppManagementFeatureTests {
         ], windowSpaces: [7: [3], 8: [3]])
         suite.expect(!hiddenWindowsCheck.keepsApp && hiddenWindowsCheck.spaceLookups == 1,
                "windows the app hid on the Space in front let it quit, and the Spaces showing are asked once")
+        // Before macOS 26, a minimized B looks just like a surface left
+        // behind by closing A, on either display's visible Space.
+        typealias Evidence = AutoQuitSupport.WindowEvidence
+        let older = NSObject()
+        let newer = NSObject()
+        for id: CGWindowID? in [nil, 7] {
+            var tracked = AutoQuitSupport.MinimizedWindows<NSObject>()
+            tracked.record(older, id: id)
+            tracked.record(newer, id: id)
+            tracked.remove(older)
+            tracked.remove(older)
+            suite.expect(tracked.contains(newer) && !tracked.contains(older),
+                   "a delayed destroy cannot clear another minimized window with a missing or reused number")
+            tracked.record(newer, id: 8)
+            tracked.remove(newer)
+            suite.expect(tracked.entries.isEmpty,
+                   "a minimized window stays removable after its number becomes available or changes")
+        }
+        // A closes between checks. The next list omits minimized B, so the
+        // first check must have reached B even though A already vetoed it.
+        for first in [Evidence.present, .uncertain] {
+            var minimized: Set<CGWindowID> = [8]
+            let initial = Evidence.scan(status: .success, listed: [CGWindowID(8), 7],
+                                        fallback: { _, _ in nil }) { id, evidence in
+                if id == 7 { minimized.insert(id) }
+                evidence = id == 8 ? first : .present
+            }
+            minimized.remove(8)
+            suite.expect(initial.keepsAppAlive { _ in false }
+                    && !AutoQuitSupport.shouldQuitAfterWindowCheck(
+                        hadWindows: true, appIsTerminated: false, appIsExcepted: false,
+                        appIsHidden: false, hiddenByCloseRequest: false,
+                        hasKnownMinimizedWindow: !minimized.isEmpty, hasUserFacingWindow: false),
+                   "a prior veto must not hide a later minimized window from the next check")
+        }
+        var fallbacks: [Int] = []
+        let failedList = Evidence.scan(status: .cannotComplete, listed: [Int]?.none, fallback: { attribute, _ in
+            attribute == kAXMainWindowAttribute as String ? 1 : 2
+        }) { window, _ in fallbacks.append(window) }
+        suite.expect(fallbacks == [1, 2] && failedList.keepsAppAlive { _ in false },
+               "a failed list still collects both fallback windows without authorizing a quit")
+        let restored = listedWindow(id: 7)
+        func confirmsRestore(_ window: [String: Any], tag: Bool? = false) -> Bool {
+            AutoQuitSupport.confirmsRestore(windowID: 7, pid: appPID, windows: [window], minimized: tag)
+        }
+        suite.expect(confirmsRestore(restored) && !confirmsRestore(restored, tag: nil)
+                && !confirmsRestore(restored, tag: true)
+                && !confirmsRestore(listedWindow(id: 7, isOnScreen: false))
+                && !confirmsRestore(listedWindow(owner: helperPID, id: 7))
+                && !confirmsRestore(listedWindow(id: 8)),
+               "a missed restore needs the same visible window and no conflicting or unknown minimized tag")
+        let emptyList = Evidence(status: .success, decodedList: true)
+        let unsupported = Evidence(status: .attributeUnsupported, decodedList: false)
+        var serverReads = 0
+        func keepsAfterClose(_ evidence: Evidence, spaces: [UInt64], hasTags: Bool = false) -> Bool {
+            evidence.keepsAppAlive { requireTag in
+                serverReads += 1
+                return windowListCheck([listedWindow(id: 7, isOnScreen: false)],
+                                       unknownMinimizedWindows: requireTag && !hasTags ? [7] : [],
+                                       windowSpaces: [7: spaces], visibleSpaces: [3, 4]).keepsApp
+            }
+        }
+        for evidence in [Evidence(status: .cannotComplete, decodedList: false),
+                         Evidence(status: .success, decodedList: false), .present] {
+            suite.expect(keepsAfterClose(evidence, spaces: [3]) && serverReads == 0,
+                   "an incomplete read or a remaining AX window vetoes quitting before scanning the server")
+        }
+        for spaces: [UInt64] in [[3], [4], []] {
+            suite.expect(!keepsAfterClose(emptyList, spaces: spaces)
+                    && !keepsAfterClose(emptyList, spaces: spaces, hasTags: true),
+                   "a valid empty AX list permits quitting with only a hidden surface (#2696, #4580)")
+            suite.expect(keepsAfterClose(unsupported, spaces: spaces)
+                    && !keepsAfterClose(unsupported, spaces: spaces, hasTags: true),
+                   "without AXWindows only a confirmed non-minimized surface can be discarded")
+        }
+        suite.expect(keepsAfterClose(emptyList, spaces: [5]) && emptyList.keepsAppAlive { _ in nil },
+               "an empty AX list cannot rule out a window on another Space or replace a failed server query")
+        for evidence in [unsupported, Evidence(status: .notImplemented, decodedList: false)] {
+            suite.expect(!evidence.keepsAppAlive { _ in windowListCheck([]).keepsApp },
+                   "an app without AXWindows can quit when there are no server windows")
+        }
+        var missingID = listedWindow(isOnScreen: false)
+        missingID.removeValue(forKey: kCGWindowNumber as String)
+        suite.expect(windowListCheck([missingID]).keepsApp && !windowListCheck([missingID], beforeQuit: false).keepsApp,
+               "a surface without an ID cannot be confirmed closed")
+
+        func projectWindow(role: String? = "AXLayoutArea", subrole: String? = "AXDialog",
+                           minimized: Bool? = true, owner: pid_t? = appPID,
+                           bundle: String? = "com.adobe.PremierePro.26") -> Bool? {
+            AutoQuitSupport.isStandardWindow(minimized: minimized, role: role, subrole: subrole,
+                                            ownerPID: owner, appPID: appPID, bundleIdentifier: bundle)
+        }
+        suite.expect(projectWindow(role: "AXWindow", bundle: nil) == true && projectWindow() == true,
+               "both a minimized window and Premiere's minimized project keep their app running")
+        suite.expect(projectWindow(bundle: "com.example.Editor") == false
+                && projectWindow(owner: helperPID) == false && projectWindow(role: "AXGroup") == false
+                && projectWindow(minimized: false) == false,
+               "helpers, unrelated apps and ordinary dialogs do not inherit the minimized project exception")
+        suite.expect(projectWindow(role: nil) == nil && projectWindow(minimized: nil) == nil
+                && projectWindow(subrole: nil, minimized: false) == nil
+                && projectWindow(owner: nil) == nil && projectWindow(bundle: nil) == nil,
+               "unreadable window properties are not evidence that the project was closed")
         // A minimized window sits off screen on the Space in front too, so for
         // an app Accessibility cannot read, only the minimized tag keeps
         // minimizing its last window from reading as closing it (#3249).
@@ -2054,7 +2171,7 @@ enum AppManagementFeatureTests {
             // windows Accessibility listed: AXObserverAddNotification can
             // refuse, and a refused registration is exactly the state the
             // retry exists for. Only the destroyed notification decides it.
-            "if watch(window: window, observer: observer, refcon: refcon) { watchedWindows += 1 }",
+            "if watch(window: window, observer: observer, refcon: refcon, deadline: deadline) { watchedWindows += 1 }",
             "needsWindowWatchRetry(registeredWindows: watchedWindows,",
             "listedWindows: windows.count,",
             "if notification == kAXUIElementDestroyedNotification {",
@@ -2098,14 +2215,14 @@ enum AppManagementFeatureTests {
         // decision runs in `windowListHasUserWindow` (tested above); these are
         // the system lookups the service hands it.
         let shownWindowCode = [
-            "if let hasWindowServerWindow = hasWindowServerUserWindow(pid: pid, countsEverythingShown: true) {",
+            "hasWindowServerUserWindow(pid: pid, countsEverythingShown: true, requireMinimizedTag: requireMinimizedTag)",
             // The refresh's call pinned above relies on this default.
-            "private func hasWindowServerUserWindow(pid: pid_t, countsEverythingShown: Bool = false) -> Bool? {",
+            "private func hasWindowServerUserWindow(pid: pid_t, countsEverythingShown: Bool = false,",
             "guard let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements],",
             "kCGNullWindowID) as? [[String: Any]] else { return nil }",
             "countsEverythingShown: countsEverythingShown,",
             "processDrawsForApp: { Self.process($0, drawsFor: pid) },",
-            "windowIsMinimized: { SpaceWindowBridge.isMinimized($0) },",
+            "windowIsMinimized: { requireMinimizedTag ? SpaceWindowBridge.minimizedState(of: $0)",
             "visibleSpaces: { SpaceWindowBridge.topology()?.visibleSpaces },",
             "windowSpaces: { SpaceWindowBridge.resolvedSpaces(of: $0) })",
             "guard ResponsibleProcess.owner(of: processID) == appPID else { return false }",
@@ -2165,6 +2282,53 @@ enum AppManagementFeatureTests {
         runNonModalAlertChecks(suite)
     }
 
+    private static func checkCoreServicesDiscovery(_ suite: TestSuite) {
+        let folder = URL(fileURLWithPath: "/System/Library/CoreServices/Applications", isDirectory: true)
+        let ordinaryRoots = InstalledApps.applicationRoots(includeSystemApplications: false,
+                                                           homeDirectory: "/Users/tester")
+        let systemRoots = InstalledApps.applicationRoots(includeSystemApplications: true,
+                                                         homeDirectory: "/Users/tester")
+        suite.expect(ordinaryRoots.map(\.path) == ["/Applications", "/Users/tester/Applications"],
+               "ordinary discovery walks only the two Applications folders")
+        suite.expect(systemRoots.map(\.path) == ordinaryRoots.map(\.path) + ["/System/Applications", folder.path],
+               "system discovery adds only the two system Applications folders in order")
+
+        // A link in Applications may be found first. Count the target once,
+        // then check the original bundle independently of the link's name.
+        let apps = InstalledApps.installedApplications(includeSystemApplications: true,
+                                                        includeBundledApplications: true)
+        if InstalledApps.url(for: "com.apple.finder") != nil {
+            suite.expect(apps.contains { $0.identity == "com.apple.finder" },
+                   "default system discovery still includes Finder outside the application folders")
+        }
+        let keychain = folder.appendingPathComponent("Keychain Access.app", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: keychain.path) else { return }
+        let matches = apps.filter { $0.url.resolvingSymlinksInPath().path == keychain.path }
+        suite.expect(matches.count == 1, "system app search finds Keychain Access in CoreServices exactly once")
+        let tools = InstalledApps.installedApplications(includeSystemApplications: true, roots: [folder])
+        guard let app = tools.first(where: { $0.url.path == keychain.path }) else {
+            suite.expect(false, "whole-app pickers discover Keychain Access without searching inside bundles")
+            return
+        }
+        suite.expect(app.isSystem && app.identity == "com.apple.keychainaccess"
+                && app.id == app.url.standardizedFileURL.path,
+               "Keychain Access keeps its system classification, bundle identity and row path")
+        let keywords = CommandBarSearch.applicationKeywords(title: app.name,
+                                                           diskName: app.url.deletingPathExtension().lastPathComponent,
+                                                           alternateNames: app.alternateNames)
+        suite.expect(CommandBarSearch.matches(title: app.name, keywords: keywords, query: "Keychain Access"),
+               "Keychain Access is searchable by its on-disk name even when its title is localized")
+        suite.expect(InstalledApps.deduplicatedAndFiltered([app], excluding: ["com.apple.keychainaccess"]).isEmpty,
+               "bundle pickers honor exclusions for CoreServices apps")
+        suite.expect(UninstallerSupport.acceptedApplicationIDs(tools).isEmpty
+                && UninstallerSupport.selection(for: app.url) == nil,
+               "a discoverable CoreServices app cannot be uninstalled")
+        suite.expect(InstalledApps.installedApplications(roots: [folder]).isEmpty
+                && InstalledApps.applicationScanPaths(folderPaths: [keychain.path], spotlightPaths: [],
+                                                      homeDirectory: "/Users/tester").isEmpty,
+               "ordinary discovery and app updates both exclude system tools")
+    }
+
     /// The disk image installer's alerts used to run modal inside a main-queue
     /// block (the hop after the mount check and the one after the install).
     /// A modal loop started there holds back later main-queue work, such as a
@@ -2201,6 +2365,8 @@ enum AppManagementFeatureTests {
                "the alert shows its own window at the level a modal alert would use")
         suite.expect(!alert.window.hidesOnDeactivate,
                "the alert stays on screen when another app becomes active")
+        suite.expect(alert.window.collectionBehavior == [.canJoinAllSpaces, .fullScreenAuxiliary],
+               "the alert can activate and accept clicks over full-screen Spaces")
         suite.expect(alert.buttons.map(\.keyEquivalent) == ["\r", "\u{1b}"],
                "Return and Escape still answer the alert")
 

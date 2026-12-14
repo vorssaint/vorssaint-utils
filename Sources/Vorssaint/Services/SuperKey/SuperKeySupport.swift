@@ -187,6 +187,137 @@ enum SuperKeySupport {
         lhs.count == rhs.count && lhs.allSatisfy(rhs.contains)
     }
 
+    struct KeyboardMappingPlan: Equatable {
+        let existing: [SuperKeyMapping]
+        let wanted: [SuperKeyMapping]
+
+        var needsWrite: Bool {
+            !SuperKeySupport.mappingsMatch(existing, wanted)
+        }
+    }
+
+    enum PerKeyboardMappingPlan: Equatable {
+        case noKeyboard
+        case foreignMapping
+        case apply([KeyboardMappingPlan])
+    }
+
+    /// Evaluates each keyboard's table on its own, so entries that belong to
+    /// one keyboard stay on it. Activation is refused when any keyboard maps
+    /// the selected key to something else.
+    static func planPerKeyboardMappings(tables: [[SuperKeyMapping]],
+                                        enabled: Bool,
+                                        source: SuperKeySource = .capsLock,
+                                        ownedSource: SuperKeySource? = nil) -> PerKeyboardMappingPlan {
+        guard !tables.isEmpty else { return .noKeyboard }
+        if enabled, tables.contains(where: {
+            hasMappingConflict(in: $0, source: source, ownedSource: ownedSource)
+        }) {
+            return .foreignMapping
+        }
+        return .apply(tables.map { table in
+            KeyboardMappingPlan(
+                existing: table,
+                wanted: mappings(
+                    enablingSuperKey: enabled,
+                    existing: table,
+                    source: source,
+                    ownedSource: ownedSource
+                )
+            )
+        })
+    }
+
+    /// What the readback after per-keyboard writes says.
+    enum PerKeyboardReadback: Equatable {
+        /// Every planned keyboard that is still connected holds its table.
+        case confirmed
+        /// None of the planned keyboards is connected any more.
+        case noKeyboard
+        /// A planned keyboard holds something else, or cannot be read.
+        case mismatch
+    }
+
+    /// Compares the readback with the plan by registry ID, never by position:
+    /// the service list can come back in another order, and a keyboard can
+    /// leave or arrive between the write and the readback. One that left took
+    /// its table with it. One that arrived was never planned, and the next
+    /// check picks it up.
+    static func perKeyboardReadback(planned: [UInt64: [SuperKeyMapping]],
+                                    actual: [UInt64: [SuperKeyMapping]?]) -> PerKeyboardReadback {
+        var confirmedAny = false
+        for (id, wanted) in planned {
+            guard let entry = actual[id] else { continue }
+            guard let table = entry, mappingsMatch(table, wanted) else { return .mismatch }
+            confirmedAny = true
+        }
+        return confirmedAny ? .confirmed : .noKeyboard
+    }
+
+    static func parseMappings(property: Any?) -> [SuperKeyMapping]? {
+        guard let property else { return [] }
+        guard let entries = property as? [[String: Any]] else { return nil }
+        var result: [SuperKeyMapping] = []
+        for entry in entries {
+            guard let source = entry["HIDKeyboardModifierMappingSrc"] as? NSNumber,
+                  let destination = entry["HIDKeyboardModifierMappingDst"] as? NSNumber
+            else { return nil }
+            let mapping = SuperKeyMapping(
+                source: source.uint64Value,
+                destination: destination.uint64Value
+            )
+            if !result.contains(mapping) { result.append(mapping) }
+        }
+        return result
+    }
+
+    static func mappingProperty(_ mappings: [SuperKeyMapping]) -> [[String: NSNumber]] {
+        mappings.map {
+            [
+                "HIDKeyboardModifierMappingSrc": NSNumber(value: $0.source),
+                "HIDKeyboardModifierMappingDst": NSNumber(value: $0.destination),
+            ]
+        }
+    }
+
+    /// What a hidutil read of the key-mapping property means to the feature.
+    enum MappingRead: Equatable {
+        /// No keyboard is present yet: the report has no keyboard table at all.
+        /// Transient — there is nothing to read, write or refuse. Distinct from
+        /// a conflict so a Bluetooth keyboard that connects a few seconds after
+        /// launch recovers on its own instead of being refused forever.
+        case noKeyboard
+        /// Every matched keyboard carries the same external mappings.
+        case consistent([SuperKeyMapping])
+        /// Keyboards disagree: one or more carry different external mappings, so
+        /// copying a single table onto every keyboard would be wrong.
+        case foreignMapping
+        /// The command returned output, but no recognizable keyboard report.
+        case unreadable
+    }
+
+    static func reportsNoKeyboard(_ report: String) -> Bool {
+        let fields = report.split(whereSeparator: \.isWhitespace)
+        return fields.isEmpty || fields == ["RegistryID", "Key", "Value"]
+    }
+
+    /// Reads the report into a decision. The empty report means "no keyboard
+    /// yet", not "someone else mapped this key".
+    static func readMappings(_ report: String,
+                             property: String,
+                             ownedSource: SuperKeySource? = nil) -> MappingRead {
+        let tables = mappingTables(report, property: property).map { mappings in
+            mappings.filter { !isOwnedMapping($0, source: ownedSource) }
+        }
+        guard let first = tables.first else {
+            return reportsNoKeyboard(report) ? .noKeyboard : .unreadable
+        }
+        guard tables.dropFirst().allSatisfy({ mappingsMatch($0, first) }) else {
+            return .foreignMapping
+        }
+        return .consistent(first)
+    }
+
     /// Returns one safe table only when every matched keyboard has the same
     /// external mappings. A newly connected keyboard may differ solely by the
     /// entries this feature already owns; those are removed before comparison
@@ -195,12 +326,10 @@ enum SuperKeySupport {
     static func consistentMappings(_ report: String,
                                    property: String,
                                    ownedSource: SuperKeySource? = nil) -> [SuperKeyMapping]? {
-        let tables = mappingTables(report, property: property).map { mappings in
-            mappings.filter { !isOwnedMapping($0, source: ownedSource) }
-        }
-        guard let first = tables.first,
-              tables.dropFirst().allSatisfy({ mappingsMatch($0, first) }) else { return nil }
-        return first
+        guard case .consistent(let mappings) = readMappings(
+            report, property: property, ownedSource: ownedSource
+        ) else { return nil }
+        return mappings
     }
 
     static func mappingTables(_ report: String,
@@ -243,6 +372,50 @@ enum SuperKeySupport {
                                            tapIsCurrent: Bool,
                                            stopping: Bool) -> Bool {
         requestGeneration == currentGeneration && tapIsCurrent && !stopping
+    }
+
+    /// When every connected keyboard already carries the exact expected mapping
+    /// and the crash guard is watching this source, a wake or hotplug check can
+    /// skip `hidutil --set` and its second readback.
+    static func canSkipMappingWrite(enabled: Bool,
+                                    existingReport: String,
+                                    expected: [SuperKeyMapping],
+                                    guardMatchesSource: Bool) -> Bool {
+        guard enabled, guardMatchesSource else { return false }
+        return mappingReportConfirms(existingReport, expected: expected)
+    }
+
+    /// A short settling window after system wake, display wake, screen unlock,
+    /// or keyboard hotplug. Bluetooth and USB keyboards often finish attaching
+    /// to `hidd` slightly after the initial notification. Never an idle timer.
+    struct MappingReapplySchedule {
+        private var generation: UUID?
+        private var delays: ArraySlice<TimeInterval> = []
+
+        mutating func restart(delays: [TimeInterval] = [0, 0.5, 1.5, 3.0]) -> UUID {
+            let token = UUID()
+            generation = token
+            self.delays = ArraySlice(delays)
+            return token
+        }
+
+        func isCurrent(_ token: UUID) -> Bool {
+            generation == token
+        }
+
+        mutating func nextDelay(for token: UUID) -> TimeInterval? {
+            guard isCurrent(token) else { return nil }
+            guard let delay = delays.popFirst() else {
+                cancel()
+                return nil
+            }
+            return delay
+        }
+
+        mutating func cancel() {
+            generation = nil
+            delays = []
+        }
     }
 
     /// The mapping table as the command line takes it.
@@ -358,6 +531,24 @@ enum SuperKeySupport {
         private(set) var isAlone = false
         private var triggerDownTimestamp: UInt64?
         private var didRepeat = false
+        private var forwardedTriggerDown = false
+
+        /// When an app receives F18 before the mapping is armed, it also needs
+        /// the repeats and release from that press. A fresh down starts a new
+        /// press even if the old keyboard disconnected before sending its up.
+        mutating func shouldCapture(_ event: Event, enabled: Bool) -> Bool {
+            switch event {
+            case .triggerDown(let isRepeat, _, _):
+                if !enabled || !isRepeat { forwardedTriggerDown = !enabled }
+                return enabled && !forwardedTriggerDown
+            case .triggerUp:
+                let capture = enabled && !forwardedTriggerDown
+                forwardedTriggerDown = false
+                return capture
+            case .otherKey, .sourceKey, .otherModifier:
+                return enabled
+            }
+        }
 
         mutating func decide(_ event: Event) -> Decision {
             switch event {
@@ -403,8 +594,8 @@ enum SuperKeySupport {
             }
         }
 
-        /// Forgets the press in progress. Used when the tap goes away, so a key
-        /// held across a teardown cannot leave the state stuck down.
+        /// Forgets the Super Key hold. A forwarded F18 still belongs to its
+        /// recipient until release, even if the tap restarts in the meantime.
         mutating func reset() {
             isHeld = false
             isAlone = false

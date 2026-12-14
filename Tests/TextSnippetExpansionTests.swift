@@ -82,12 +82,25 @@ enum TextSnippetExpansionTests {
         }
     }
 
+    /// Stands in for plain-text paste, whose own shortcut can be Command-V.
+    final class PastePlainService {
+        static let shared = PastePlainService()
+        var holdsStandardPaste = false
+        func releaseForStandardPaste() -> Bool {
+            guard holdsStandardPaste else { return false }
+            log.append("release plain paste")
+            return true
+        }
+        func syncWithPreferences() { log.append("restore plain paste") }
+    }
+
     static func run(_ suite: TestSuite) {
         func reset() {
             log = []
             focusedSelection = nil
             textBefore = nil
             ownWindowIsKey = false
+            PastePlainService.shared.holdsStandardPaste = false
         }
         defer { reset() }
         let completion = (range: NSRange(location: 6, length: 2), textLength: 8)
@@ -154,6 +167,53 @@ enum TextSnippetExpansionTests {
                           trailingKeyCode: CGKeyCode(kVK_Space), trailingFlags: [], trailingText: " ")
         suite.expect(log == ["modifiers up", "ask", "ask text 1..<6"] + deletes(6) + ["paste first\nsecond "],
                      "a multi-line snippet asks the field only when its backspaces go out with the paste")
+
+        // A line break in the middle, at the end, or followed by a blank line
+        // (issue #4863): the whole text goes out in one paste, after the
+        // trigger's backspaces, with every line break it was saved with.
+        for text in ["Line One\nLine Two", "Line One\n\nLine Two", "A line of text,\n", "A line of text,\n\n"] {
+            reset()
+            _ = postExpansion(deleteCount: 3, typedTrigger: ";;x", text: text,
+                              trailingKeyCode: CGKeyCode(kVK_Space), trailingFlags: [], trailingText: " ")
+            suite.expect(log == ["modifiers up", "ask"] + deletes(3) + ["paste \(text) "],
+                         "a trigger completed by a space pastes \(text.debugDescription) whole, then the space")
+
+            reset()
+            _ = postExpansion(deleteCount: 3, typedTrigger: ";;x", text: text,
+                              trailingKeyCode: CGKeyCode(kVK_Return), trailingFlags: [], trailingText: "\r")
+            suite.expect(log == ["modifiers up", "ask"] + deletes(3) + ["paste \(text)\n"],
+                         "a trigger completed by Return pastes \(text.debugDescription) whole, then a line break")
+
+            reset()
+            _ = postExpansion(deleteCount: 2, typedTrigger: ";;", text: text,
+                              trailingKeyCode: nil, trailingFlags: [])
+            suite.expect(log == ["modifiers up", "ask"] + deletes(2) + ["paste \(text)"],
+                         "an immediate trigger pastes \(text.debugDescription) whole, with nothing typed")
+        }
+
+        // Plain-text paste can have Command-V as its own shortcut. It lets a
+        // snippet's paste through, or it takes that paste for a press of the
+        // shortcut when the trigger is already erased.
+        reset()
+        PastePlainService.shared.holdsStandardPaste = true
+        _ = postExpansion(deleteCount: 3, typedTrigger: ";;x", text: "Line One\nLine Two",
+                          trailingKeyCode: nil, trailingFlags: [])
+        suite.expect(log == ["modifiers up", "ask"] + deletes(3)
+                     + ["release plain paste", "paste Line One\nLine Two", "restore plain paste"],
+                     "a pasted snippet goes out with plain-text paste's Command-V released, then restored")
+
+        reset()
+        _ = postExpansion(deleteCount: 3, typedTrigger: ";;x", text: "Line One\nLine Two",
+                          trailingKeyCode: nil, trailingFlags: [])
+        suite.expect(log == ["modifiers up", "ask"] + deletes(3) + ["paste Line One\nLine Two"],
+                     "a plain-text paste shortcut other than Command-V stays registered")
+
+        reset()
+        PastePlainService.shared.holdsStandardPaste = true
+        _ = postExpansion(deleteCount: 3, typedTrigger: ";;x", text: "one line",
+                          trailingKeyCode: nil, trailingFlags: [])
+        suite.expect(log == ["ask"] + deletes(3) + ["one line"],
+                     "a typed snippet never touches the plain-text paste shortcut")
 
         reset()
         focusedSelection = completion
