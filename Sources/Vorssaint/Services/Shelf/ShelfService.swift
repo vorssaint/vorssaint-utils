@@ -1375,7 +1375,7 @@ final class ShelfService: ObservableObject {
             guard case let .file(url) = item.payload else {
                 return ShelfActionLeaf(id: item.id, path: nil)
             }
-            return ShelfActionLeaf(id: item.id, path: url.path)
+            return ShelfActionLeaf(id: item.id, path: url.path, bookmark: item.bookmark)
         }
     }
 
@@ -1428,30 +1428,38 @@ final class ShelfService: ObservableObject {
     /// Pin acts on the clicked tile even when Open acts on the whole selection.
     /// Keep that tile and its window until the menu returns, then apply any heal.
     func resolveTileMenu(startingAt item: Item, from origin: ShelfActionOrigin, event: NSEvent,
-                         present: @escaping ([URL], [ShelfMenuApplication], NSEvent) -> Void) {
+                         present: @escaping (ShelfMenuFiles, [ShelfMenuApplication], NSEvent) -> Void) {
         let leaves = dragItems(for: selection.contains(item.id) ? selectedItems() : [item])
-        let key = ShelfActionRequest(presentation: .contextMenu, leaves: Self.actionLeaves(leaves), origin: origin)
+        let key = ShelfActionRequest(presentation: .contextMenu, leaves: Self.actionLeaves(leaves),
+                                     origin: origin, selection: selection)
         guard let ticket = menuRequests.begin(event, for: key) else { return }
+        let isCurrent = { [weak self, id = item.id] in
+            // Switching from A to B leaves A as the sole target of a click
+            // on an unselected tile until SwiftUI replaces the old view.
+            guard let self, origin.isCurrent, self.selection == key.selection else { return false }
+            return Self.actionLeaves(self.dragItemsForTile(id)) == key.leaves
+        }
         menuResolution?.cancel()
         menuApplications?.cancel()
-        menuResolution = ShelfFileResolution.resolve(Self.resolutionCandidates(leaves), on: Self.fileResolutionQueue) {
+        menuResolution = ShelfFileResolution.resolve(Self.resolutionCandidates(leaves), on: Self.fileResolutionQueue,
+                                                     bindMenuFiles: true) {
             [weak self] result in
+            let files = ShelfMenuFiles(result, isCurrent: isCurrent)
             DispatchQueue.main.async {
                 guard let self, self.menuRequests.owns(ticket) else { return }
                 self.menuResolution = nil
-                guard origin.isCurrent, !result.cancelled else {
+                guard isCurrent(), !result.cancelled else {
                     _ = self.menuRequests.finish(ticket)
                     return
                 }
-                let urls = result.livingURLs
-                self.menuApplications = ShelfMenuSupport.prepare(for: urls, on: Self.menuPreparationQueue) {
+                self.menuApplications = ShelfMenuSupport.prepare(for: files.urls, on: Self.menuPreparationQueue) {
                     [weak self] applications in
                     DispatchQueue.main.async {
                         guard let self, let event = self.menuRequests.finish(ticket) else { return }
                         self.menuApplications = nil
-                        guard origin.isCurrent else { return }
-                        present(urls, applications, event)
-                        self.applyHealedFiles(result, to: leaves)
+                        guard isCurrent() else { return }
+                        present(files, applications, event)
+                        if isCurrent() { self.applyHealedFiles(result, to: leaves) }
                     }
                 }
             }

@@ -314,6 +314,10 @@ enum ShelfInteractionSupport {
 @objc protocol ShelfWorkspaceOpening {
     func openURL(_ reference: NSURL, configuration: NSWorkspace.OpenConfiguration,
                  completionHandler: ((NSRunningApplication?, Error?) -> Void)?)
+    func openURLs(_ references: NSArray, withApplicationAtURL application: NSURL,
+                  configuration: NSWorkspace.OpenConfiguration,
+                  completionHandler: ((NSRunningApplication?, Error?) -> Void)?)
+    func activateFileViewerSelectingURLs(_ references: NSArray)
 }
 
 /// The one answer to "is this shelf file still there?", shared by the drag
@@ -345,12 +349,11 @@ enum ShelfFileResolution {
 
         /// A saved path can be reused before the next gesture, including
         /// after a successful rename. Keep path-only items usable for drags.
-        fileprivate var canUseCurrentPath: Bool {
+        fileprivate var hasSavedIdentity: Bool {
             guard let bookmark,
                   let saved = URL.resourceValues(forKeys: [.volumeUUIDStringKey, .creationDateKey],
-                                                 fromBookmarkData: bookmark),
-                  saved.volumeUUIDString != nil, saved.creationDate != nil else { return true }
-            return verifiedReference(to: url) != nil
+                                                 fromBookmarkData: bookmark) else { return false }
+            return saved.volumeUUIDString != nil && saved.creationDate != nil
         }
 
         /// Every consumer that can update the tile must verify the move,
@@ -437,6 +440,8 @@ enum ShelfFileResolution {
         let healed: Bool
         /// Fresh bookmark for a healed file; nil when the path never moved.
         let bookmark: Data?
+        /// Bound while resolving this leaf, before the next provider can stall.
+        var reference: NSURL?
     }
 
     struct Result {
@@ -498,6 +503,7 @@ enum ShelfFileResolution {
     /// and returns an empty result no caller may act on.
     static func resolve(_ candidates: [Candidate],
                         wantsPackageContent: Bool = false,
+                        bindMenuFiles: Bool = false,
                         presence: (String) -> Presence = presence(ofPath:),
                         isPackageAt: (URL) -> Bool = isPackage,
                         resolveBookmark: (Data) -> String? = ShelfPersistenceSupport.resolvedBookmarkPath,
@@ -520,11 +526,21 @@ enum ShelfFileResolution {
         for candidate in candidates {
             if isCancelled() { return Result(cancelled: true) }
             guard isLocalFile(candidate.url) else { continue }
+            // With no bookmark the first lookup defines the gesture's file.
+            // Even the presence check can outlive a rename on a slow provider.
+            let pathOnlyReference = bindMenuFiles && candidate.bookmark == nil
+                ? fileReference(to: candidate.url) : nil
             let current = presence(candidate.url.path)
             if current == .present {
-                guard candidate.canUseCurrentPath else { continue }
+                let reference: NSURL?
+                if bindMenuFiles || candidate.hasSavedIdentity {
+                    reference = pathOnlyReference ?? candidate.verifiedReference(to: candidate.url)
+                    guard reference != nil else { continue }
+                } else {
+                    reference = nil
+                }
                 result.living.append(File(id: candidate.id, url: candidate.url,
-                                          healed: false, bookmark: nil))
+                                          healed: false, bookmark: nil, reference: reference))
                 notePackageContent(candidate.url)
                 continue
             }
@@ -543,9 +559,9 @@ enum ShelfFileResolution {
                 let healed = URL(fileURLWithPath: path)
                 let refreshed = Self.bookmark(for: healed)
                 // A replacement or an unverifiable move is not proof of deletion.
-                guard candidate.verifiedReference(to: healed, refreshed: refreshed) != nil else { continue }
+                guard let reference = candidate.verifiedReference(to: healed, refreshed: refreshed) else { continue }
                 result.living.append(File(id: candidate.id, url: healed, healed: true,
-                                          bookmark: refreshed ?? bookmark))
+                                          bookmark: refreshed ?? bookmark, reference: reference))
                 notePackageContent(healed)
             case .unknown:
                 // The bookmark names a file the process cannot read right
@@ -564,6 +580,7 @@ enum ShelfFileResolution {
     @discardableResult
     static func resolve(_ candidates: [Candidate], on queue: DispatchQueue,
                         wantsPackageContent: Bool = false,
+                        bindMenuFiles: Bool = false,
                         presence: @escaping (String) -> Presence = presence(ofPath:),
                         isPackageAt: @escaping (URL) -> Bool = isPackage,
                         resolveBookmark: @escaping (Data) -> String? = ShelfPersistenceSupport.resolvedBookmarkPath,
@@ -571,7 +588,7 @@ enum ShelfFileResolution {
                         completion: @escaping (Result) -> Void) -> Cancellation {
         let cancellation = Cancellation()
         queue.async {
-            completion(resolve(candidates, wantsPackageContent: wantsPackageContent,
+            completion(resolve(candidates, wantsPackageContent: wantsPackageContent, bindMenuFiles: bindMenuFiles,
                                presence: presence, isPackageAt: isPackageAt,
                                resolveBookmark: resolveBookmark,
                                isCancelled: { isCancelled() || cancellation.isCancelled }))
@@ -628,6 +645,7 @@ enum ShelfActionPresentation: Hashable {
 struct ShelfActionLeaf: Hashable {
     let id: UUID
     let path: String?
+    var bookmark: Data? = nil
 }
 
 /// The complete identity of a pending action request. A right-click on one
@@ -640,12 +658,15 @@ struct ShelfActionRequest: Hashable {
 
     let source: ObjectIdentifier
     let generation: UUID?
+    let selection: Set<UUID>
 
-    init(presentation: ShelfActionPresentation, leaves: [ShelfActionLeaf], origin: ShelfActionOrigin) {
+    init(presentation: ShelfActionPresentation, leaves: [ShelfActionLeaf], origin: ShelfActionOrigin,
+         selection: Set<UUID> = []) {
         self.presentation = presentation
         self.leaves = leaves
         self.source = origin.identity
         self.generation = origin.generation
+        self.selection = selection
     }
 }
 
@@ -710,6 +731,40 @@ enum ShelfTilePresentation {
     static func isStillOnScreen(view: NSView, in window: NSWindow?) -> Bool {
         guard let window, view.window === window, window.isVisible else { return false }
         return !view.isHiddenOrHasHiddenAncestor
+    }
+}
+
+/// Paths describe the menu. Only the references captured before looking up
+/// applications may be handed to a destination while the menu is tracking.
+struct ShelfMenuFiles {
+    let urls: [URL]
+    private let references: [NSURL]
+    let isCurrent: () -> Bool
+
+    init(_ result: ShelfFileResolution.Result, isCurrent: @escaping () -> Bool) {
+        let files = result.living.compactMap { file in file.reference.map { (file.url, $0) } }
+        urls = files.map { $0.0 }
+        references = files.map { $0.1 }
+        self.isCurrent = isCurrent
+    }
+
+    var currentReferences: [NSURL] { isCurrent() ? references : [] }
+
+    func open(using workspace: AnyObject, with application: URL? = nil) {
+        guard isCurrent(), !references.isEmpty else { return }
+        if let application {
+            workspace.openURLs?(references as NSArray, withApplicationAtURL: application as NSURL,
+                                configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+        } else {
+            for reference in references {
+                workspace.openURL?(reference, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+            }
+        }
+    }
+
+    func reveal(using workspace: AnyObject) {
+        guard isCurrent(), !references.isEmpty else { return }
+        workspace.activateFileViewerSelectingURLs?(references as NSArray)
     }
 }
 
