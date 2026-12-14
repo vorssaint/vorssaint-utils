@@ -2869,12 +2869,13 @@ enum PointerInputFeatureTests {
                          id: keyboard.id)
                     }
                 },
-                table: { $0.readable ? $0.table : nil },
+                table: { $0.readable ? .value($0.table) : nil },
                 write: { keyboard, mappings in
                     keyboard.writes += 1
                     if !keyboard.keepsItsTable { keyboard.table = mappings }
                     return !keyboard.keepsItsTable
-                }
+                },
+                departed: { _ in true }
             )
         }
         let remoteOnly = SuperKeyMapping(source: 0x70000003E, destination: 0)

@@ -267,6 +267,7 @@ final class SuperKeyService: ObservableObject {
             }
         }
         forgetHeldKey()
+        ShortcutRecordingTap.resetSuperKey()
         Self.isEngaged = false
         stopSystemAndDeviceObservation()
         clearLeftoverMapping(synchronously: synchronously)
@@ -612,6 +613,7 @@ final class SuperKeyService: ObservableObject {
     private func performMapping(_ enabled: Bool, source: SuperKeySource,
                                 generation: UInt?) -> SuperKeyMappingResult {
         if !enabled || mappingGuard?.source != source {
+            stateLock.withLock { capturesMappedKeys = false }
             let cleared = SuperKeyMappingGuard.clear(
                 store: mappingStore, token: mappingGuard?.token, source: mappingGuard?.source,
                 access: keyboardAccess
@@ -624,37 +626,39 @@ final class SuperKeyService: ObservableObject {
         }
 
         let hadGuard = mappingGuard != nil
+        var hasConfirmedMapping = false
         let result: SuperKeyMappingResult = mappingStore.withLock(forActivation: true) { boot, previous, save in
-            // A broadcast write can hit a different set of keyboards from
-            // the read. Retry enumeration with a fresh client instead.
-            var access = keyboardAccess(nil)
-            var listed = access.listed(confirming: previous?.ids ?? [])
-            if listed == nil {
-                access = keyboardAccess(nil)
-                listed = access.listed(confirming: previous?.ids ?? [])
-            }
-            guard let keyboards = listed else { return .failed(.systemRefused) }
             if let previous, previous.token != mappingGuard?.token || previous.source != source {
                 return .failed(.systemRefused)
             }
+            var owned = previous?.ids ?? []
             let pair = SuperKeyMapping(source: source.usage, destination: SuperKeySupport.triggerUsage)
+            func retire(_ id: UInt64) -> Bool {
+                guard owned.remove(id) != nil, let mappingGuard else { return true }
+                return save(.init(boot: boot, token: mappingGuard.token, source: source, ids: owned))
+            }
+
+            var access = keyboardAccess(nil)
+            var listed = access.listed(confirming: owned)
+            if listed == nil {
+                access = keyboardAccess(nil)
+                listed = access.listed(confirming: owned)
+            }
+            guard let keyboards = listed else { return .failed(.systemRefused) }
+            let rechecking = keyboards.contains { owned.contains($0.id) }
+            func retireDeparted(from listed: [UInt64]) -> Bool {
+                owned.subtracting(listed).filter(access.departed).allSatisfy(retire)
+            }
+            guard retireDeparted(from: keyboards.map(\.id)) else { return .failed(.systemRefused) }
             var tables: [[SuperKeyMapping]] = []
             for entry in keyboards {
-                guard let table = access.confirmedTable(entry.keyboard) else { return .failed(.systemRefused) }
-                tables.append(table)
+                guard let table = access.confirmedTable(entry.keyboard) else { continue }
+                if case .value(let mappings) = table, !mappings.contains(pair), !retire(entry.id) {
+                    return .failed(.systemRefused)
+                }
+                tables.append(table.mappings)
             }
-            // Retire departed services and rules that disappeared, including
-            // when a conflict on another keyboard prevents a repair.
-            var owned = previous?.ids ?? []
-            owned.formIntersection(keyboards.map(\.id))
-            let rechecking = !owned.isEmpty
-            for (entry, table) in zip(keyboards, tables) where !table.contains(pair) {
-                owned.remove(entry.id)
-            }
-            if var saved = previous, saved.ids != owned {
-                saved.ids = owned
-                guard save(saved) else { return .failed(.systemRefused) }
-            }
+            guard tables.count == keyboards.count else { return .failed(.systemRefused) }
             let plans: [SuperKeySupport.KeyboardMappingPlan]
             switch SuperKeySupport.planPerKeyboardMappings(
                 tables: tables, source: source, rechecking: rechecking
@@ -666,64 +670,92 @@ final class SuperKeyService: ObservableObject {
 
             if mappingGuard == nil { mappingGuard = SuperKeyMappingGuard.start(source: source) }
             guard let mappingGuard else { return .failed(.systemRefused) }
-            var saved = SuperKeyMappingGuard.Ownership(boot: boot, token: mappingGuard.token,
-                                                        source: source, ids: owned)
             if source == .capsLock, plans.contains(where: \.needsWrite) {
                 clearUnmappedCapsLock(reportedOn: false)
             }
-            let armed = lifecycleLock.withLock {
-                guard generation == mappingGeneration, !shouldStopTapThread else { return false }
-                stateLock.withLock { capturesMappedKeys = true }
-                return true
+            func arm() -> Bool {
+                lifecycleLock.withLock {
+                    guard generation == mappingGeneration, !shouldStopTapThread else { return false }
+                    stateLock.withLock { capturesMappedKeys = true }
+                    return true
+                }
             }
-            guard armed else { return .failed(.systemRefused) }
 
+            var failed = false
             for (entry, plan) in zip(keyboards, plans) where plan.needsWrite {
-                // Check again immediately before each write. Never claim an
-                // entry another writer installed while the guard was starting.
-                guard access.table(entry.keyboard) == plan.existing,
-                      lifecycleLock.withLock({ generation == mappingGeneration && !shouldStopTapThread })
-                else { return .failed(.systemRefused) }
-                saved.ids.insert(entry.id)
-                guard save(saved) else { return .failed(.systemRefused) }
-                guard access.table(entry.keyboard) == plan.existing else {
-                    saved.ids.remove(entry.id)
-                    _ = save(saved)
-                    return .failed(.systemRefused)
+                // A missing property can be transient. A valid table
+                // without the pair retires the claim even if plans changed.
+                func unchanged() -> Bool {
+                    guard let current = access.table(entry.keyboard) else { return false }
+                    if case .value(let table) = current, !table.contains(pair), !retire(entry.id) {
+                        return false
+                    }
+                    return current.mappings == plan.existing
                 }
-                if !access.write(entry.keyboard, plan.wanted) {
-                    // A refused setter cannot grant ownership, even when
-                    // another writer made the readback look successful.
-                    saved.ids.remove(entry.id)
-                    guard save(saved) else { return .failed(.systemRefused) }
+                guard unchanged() else { failed = true; break }
+
+                // Stage the journal before touching the device. The guard
+                // reads only the committed file, never the proposed IDs.
+                let next = owned.union([entry.id])
+                var installed = false
+                let committed = save(.init(boot: boot, token: mappingGuard.token, source: source, ids: next)) {
+                    guard unchanged(), retire(entry.id), arm() else { return false }
+                    let accepted = access.write(entry.keyboard, plan.wanted)
+                    guard case .value(let actual) = access.confirmedTable(entry.keyboard), accepted,
+                          SuperKeySupport.mappingsMatch(actual, plan.wanted) else { return false }
+                    installed = true
+                    return true
                 }
+                guard committed else {
+                    if installed, case .value(let actual) = access.table(entry.keyboard),
+                       SuperKeySupport.mappingsMatch(actual, plan.wanted) {
+                        _ = access.write(entry.keyboard, plan.existing)
+                    }
+                    failed = true
+                    break
+                }
+                owned = next
             }
 
-            guard let present = access.listed(confirming: saved.ids) else { return .failed(.systemRefused) }
+            guard let present = access.listed(confirming: owned),
+                  retireDeparted(from: present.map(\.id)) else { return .failed(.systemRefused) }
             let planned = Dictionary(uniqueKeysWithValues: zip(keyboards, plans).map { ($0.id, $1.wanted) })
-            let actual = Dictionary(uniqueKeysWithValues: present.map { ($0.id, access.confirmedTable($0.keyboard)) })
-            var confirmed = saved.ids.intersection(actual.keys)
-            // A nil property reads as an empty table. If the setter accepted
-            // a write but readback missed it, let cleanup check it again.
-            for (id, table) in actual where owned.contains(id) && table?.contains(pair) == false {
-                confirmed.remove(id)
+            var actual: [UInt64: [SuperKeyMapping]?] = [:]
+            var confirmed = false
+            var conflict = false
+            for entry in present {
+                let observation = access.confirmedTable(entry.keyboard)
+                actual.updateValue(observation?.mappings, forKey: entry.id)
+                guard case .value(let table) = observation else { continue }
+                if table.contains(pair) {
+                    if owned.contains(entry.id) { confirmed = true }
+                } else if !retire(entry.id) { return .failed(.systemRefused) }
+                if table.contains(where: { $0.source == source.usage && $0 != pair }) { conflict = true }
             }
-            if saved.ids != confirmed {
-                saved.ids = confirmed
-                guard save(saved) else { return .failed(.systemRefused) }
-            }
+            guard !conflict else { return .failed(.foreignMapping) }
+            hasConfirmedMapping = confirmed && actual.values.allSatisfy { $0 != nil }
+            guard !failed else { return .failed(.systemRefused) }
             switch SuperKeySupport.perKeyboardReadback(planned: planned, actual: actual) {
-            case .confirmed: return confirmed.isEmpty ? .failed(.foreignMapping) : .applied
+            case .confirmed:
+                guard confirmed else { return .failed(.foreignMapping) }
+                return arm() ? .applied : .failed(.systemRefused)
             case .noKeyboard: return .noKeyboard
             case .mismatch: return .failed(.systemRefused)
             }
         } ?? .failed(.systemRefused)
         // Never wait for a child that needs the journal lock while holding it.
-        if !hadGuard, result != .applied {
+        if result != .applied && (!hadGuard || !hasConfirmedMapping) {
             stateLock.withLock { capturesMappedKeys = false }
-            mappingStore.endActivation()
-            _ = mappingGuard?.stop()
-            mappingGuard = nil
+            forgetHeldKey()
+            if let mappingGuard {
+                _ = SuperKeyMappingGuard.clear(store: mappingStore, token: mappingGuard.token,
+                                               source: source, access: keyboardAccess)
+            }
+            if !hadGuard {
+                mappingStore.endActivation()
+                _ = mappingGuard?.stop()
+                mappingGuard = nil
+            }
         }
         return result
     }
@@ -766,7 +798,10 @@ final class SuperKeyService: ObservableObject {
             if publishingRunState || keyboardRetry != nil {
                 stop()
             } else {
-                // Other keyboards can still be using a previously confirmed mapping.
+                if !stateLock.withLock({ capturesMappedKeys }) {
+                    ShortcutRecordingTap.resetSuperKey()
+                    Self.isEngaged = false
+                }
                 isRunning = false
             }
             setMappingFailure(failure)
