@@ -28,6 +28,7 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsPriceUpdates) private var priceUpdates = true
     @State private var dragging: NotchAgentCard?
     @State private var roots: [AgentProvider: Bool] = [:]
+    @State private var rootsReadID = UUID()
     @State private var claudeApp: URL?
     /// Read from the file while the section is off and the service is idle.
     @State private var claudeAppFileCheck: Date?
@@ -159,6 +160,7 @@ struct NotchAgentsSettingsControls: View {
             findClaudeApp()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if claude && !claudeProfile.isEmpty { findRoots() }
             if !usage.snapshot.loaded { findClaudeApp() }
         }
         .onChange(of: claudeProfile) { _, _ in
@@ -274,10 +276,18 @@ struct NotchAgentsSettingsControls: View {
         }
     }
 
-    /// Where the logs live is checked when the page opens, not on every draw.
+    /// A saved profile can require several directory and permission checks.
     private func findRoots() {
-        let found = AgentLogRoot.all(claudeProfile: ClaudeAccountProfile(directory: claudeProfile)).filter(\.exists).map(\.provider)
-        roots = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
+        let id = UUID()
+        rootsReadID = id
+        let profile = ClaudeAccountProfile(directory: claudeProfile)
+        DispatchQueue.global(qos: .utility).async {
+            let found = AgentLogRoot.all(claudeProfile: profile).filter(\.exists).map(\.provider)
+            DispatchQueue.main.async {
+                guard rootsReadID == id, claudeProfile == profile.directory else { return }
+                roots = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
+            }
+        }
     }
 
     private func switchRow(_ symbol: String, _ title: String, isOn: Binding<Bool>) -> some View {

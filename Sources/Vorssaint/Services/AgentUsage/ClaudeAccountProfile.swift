@@ -150,6 +150,11 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
             return Reading(rejected: true, version: version)
         }
         let account = json["oauthAccount"] as? [String: Any]
+        // Only an absent or null account means signed out. An unknown
+        // account format cannot authorize another organization's history.
+        if let value = json["oauthAccount"], !(value is NSNull), account == nil {
+            return Reading(rejected: true, version: version)
+        }
         let identity = account.map {
             Identity(account: Self.text($0["accountUuid"]), email: Self.text($0["emailAddress"]),
                      organization: Self.text($0["organizationUuid"]))

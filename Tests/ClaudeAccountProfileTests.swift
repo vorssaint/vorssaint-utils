@@ -60,6 +60,7 @@ enum ClaudeAccountProfileTests {
             try conversations(suite, home: home, work: work)
             try sourceChanges(suite, home: home, work: work)
             try desktopRecovery(suite, home: home.appending(path: "desktop"))
+            try desktopAlerts(suite, home: home.appending(path: "alerts"))
             try boundaries(suite, home: home, work: work)
         } catch { suite.expect(false, "Claude account profiles: \(error)") }
         for language in AppLanguage.allCases {
@@ -351,6 +352,14 @@ enum ClaudeAccountProfileTests {
         try (partial + Data(repeating: 32, count: (4 << 20) + 1 - partial.count)).write(to: metadata)
         suite.expect(refresh(host).isEmpty && host.claudeIdentity == nil && AgentClaudeAppUsage.lastCheck(home: home) == nil,
                      "oversized metadata cannot authorize a previous allowance or an unscoped history")
+        for bad in [#"{"oauthAccount":"unknown"}"#, #"{"oauthAccount":[{}]}"#] {
+            try Data(bad.utf8).write(to: metadata)
+            suite.expect(refresh(host).isEmpty && AgentClaudeAppUsage.lastCheck(home: home) == nil,
+                         "malformed account data cannot be mistaken for a signed-out profile")
+        }
+        try Data(#"{"oauthAccount":null}"#.utf8).write(to: metadata)
+        suite.expect(refresh(host) == [90, 95] && AgentClaudeAppUsage.lastCheck(home: home) != nil,
+                     "an explicit null account leaves Desktop available")
         try Data("{}".utf8).write(to: metadata)
         suite.expect(refresh(host) == [90, 95] && host.claudeIdentity == nil
                         && AgentClaudeAppUsage.lastCheck(home: home) == host.store.limits[.claude]?.observedAt,
@@ -365,6 +374,35 @@ enum ClaudeAccountProfileTests {
         try JSONSerialization.data(withJSONObject: ["version": 1, "samples": [["t": time, "fh": 42]]]).write(to: desktop)
         suite.expect(refresh(host) == [42] && AgentClaudeAppUsage.lastCheck(home: home) != nil,
                      "a partial login remains compatible with untagged legacy history")
+    }
+
+    private static func desktopAlerts(_ suite: TestSuite, home: URL) throws {
+        let host = AgentClaudeServerTests.Host()
+        host.home = home
+        host.store.reportsTransitions = true
+        let desktop = AgentClaudeAppUsage.historyURL(home: home)
+        try FileManager.default.createDirectory(at: desktop.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let now = Date()
+        func update(_ organization: String, _ used: Int, after seconds: TimeInterval) throws {
+            host.clock = now.addingTimeInterval(seconds)
+            let sample: [String: Any] = ["org": organization, "u": ["fh": used],
+                                         "t": host.clock.timeIntervalSince1970 * 1_000]
+            try JSONSerialization.data(withJSONObject: ["version": 2, "samples": [sample]]).write(to: desktop, options: .atomic)
+            host.readClaudePlan()
+            host.readClaudeApp(now: host.clock)
+            host.checkLimits()
+        }
+        try update("a", 20, after: 0)
+        try update("b", 95, after: 1)
+        suite.expect(host.events.isEmpty && host.store.limits[.claude]?.windows.first?.usedPercent == 95,
+                     "a new Desktop organization starts with its own baseline")
+        try update("b", 10, after: 2)
+        try update("b", 90, after: 3)
+        suite.expect(host.events.count == 1 && host.warned["claude.fh"] != nil,
+                     "a real crossing in the new organization still warns")
+        try update("a", 25, after: 4)
+        suite.expect(host.events.count == 1 && host.warned.isEmpty,
+                     "a different organization's lower usage cannot reset the previous warning")
     }
 
     private static func boundaries(_ suite: TestSuite, home: URL, work: ClaudeAccountProfile) throws {

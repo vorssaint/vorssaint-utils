@@ -832,7 +832,15 @@ final class AgentUsageService: ObservableObject {
             }
             return
         }
+        let previous = claudeAppSamples.last
         claudeAppHistory = AgentClaudeAppUsage.history(home: home, profile: claudeProfileReading, reusing: claudeAppHistory)
+        // With Desktop alone, the history is the only sign of an account
+        // switch. Comparing two organizations would invent alerts or resets.
+        if claudeIdentity == nil, previousLimits[.claude]?.source == .claudeApp,
+           let previous, previous.organization != claudeAppSamples.last?.organization {
+            previousLimits[.claude] = nil
+            warned = warned.filter { $0.value.provider != .claude }
+        }
         // Claude Code's own first request can place the session's start.
         let start = AgentClaudeAppUsage.sessionStart(store.records, samples: claudeAppSamples)
         let desktop = AgentClaudeAppUsage.limits(from: claudeAppSamples, now: now, sessionStart: start)
