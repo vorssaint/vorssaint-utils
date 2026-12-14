@@ -682,6 +682,7 @@ final class SuperKeyService: ObservableObject {
             }
 
             var failed = false
+            var awaitingConfirmation: UInt64?
             for (entry, plan) in zip(keyboards, plans) where plan.needsWrite {
                 // A missing property can be transient. A valid table
                 // without the pair retires the claim even if plans changed.
@@ -700,24 +701,30 @@ final class SuperKeyService: ObservableObject {
                 var installed = false
                 let committed = save(.init(boot: boot, token: mappingGuard.token, source: source, ids: next)) {
                     guard unchanged(), retire(entry.id), arm() else { return false }
-                    let accepted = access.write(entry.keyboard, plan.wanted)
-                    guard case .value(let actual) = access.confirmedTable(entry.keyboard), accepted,
-                          SuperKeySupport.mappingsMatch(actual, plan.wanted) else { return false }
-                    installed = true
-                    return true
+                    guard access.write(entry.keyboard, plan.wanted) else { return false }
+                    guard case .value(let actual) = access.confirmedTable(entry.keyboard, afterWrite: true) else {
+                        // Only an accepted write with no readable result can
+                        // still be confirmed by the final service snapshot.
+                        awaitingConfirmation = entry.id
+                        return false
+                    }
+                    installed = SuperKeySupport.mappingsMatch(actual, plan.wanted)
+                    return installed
                 }
                 guard committed else {
                     if installed, case .value(let actual) = access.table(entry.keyboard),
                        SuperKeySupport.mappingsMatch(actual, plan.wanted) {
                         _ = access.write(entry.keyboard, plan.existing)
                     }
-                    failed = true
+                    failed = awaitingConfirmation == nil
                     break
                 }
                 owned = next
             }
 
-            guard let present = access.listed(confirming: owned),
+            var expected = owned
+            if let awaitingConfirmation { expected.insert(awaitingConfirmation) }
+            guard let present = access.listed(confirming: expected),
                   retireDeparted(from: present.map(\.id)) else { return .failed(.systemRefused) }
             let planned = Dictionary(uniqueKeysWithValues: zip(keyboards, plans).map { ($0.id, $1.wanted) })
             var actual: [UInt64: [SuperKeyMapping]?] = [:]
@@ -727,6 +734,17 @@ final class SuperKeyService: ObservableObject {
                 let observation = access.confirmedTable(entry.keyboard)
                 actual.updateValue(observation?.mappings, forKey: entry.id)
                 guard case .value(let table) = observation else { continue }
+                if awaitingConfirmation == entry.id, let wanted = planned[entry.id],
+                   SuperKeySupport.mappingsMatch(table, wanted) {
+                    let next = owned.union([entry.id])
+                    if save(.init(boot: boot, token: mappingGuard.token, source: source, ids: next)) {
+                        owned = next
+                        awaitingConfirmation = nil
+                    } else if case .value(let current) = access.table(entry.keyboard),
+                              SuperKeySupport.mappingsMatch(current, wanted) {
+                        _ = access.write(entry.keyboard, current.filter { $0 != pair })
+                    }
+                }
                 if table.contains(pair) {
                     if owned.contains(entry.id) { confirmed = true }
                 } else if !retire(entry.id) { return .failed(.systemRefused) }
@@ -734,7 +752,7 @@ final class SuperKeyService: ObservableObject {
             }
             guard !conflict else { return .failed(.foreignMapping) }
             hasConfirmedMapping = confirmed && actual.values.allSatisfy { $0 != nil }
-            guard !failed else { return .failed(.systemRefused) }
+            guard !failed, awaitingConfirmation == nil else { return .failed(.systemRefused) }
             switch SuperKeySupport.perKeyboardReadback(planned: planned, actual: actual) {
             case .confirmed:
                 guard confirmed else { return .failed(.foreignMapping) }

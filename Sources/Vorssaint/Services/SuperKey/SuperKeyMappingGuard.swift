@@ -267,10 +267,13 @@ enum SuperKeyMappingGuard {
         let write: (Keyboard, [SuperKeyMapping]) -> Bool
         let departed: (UInt64) -> Bool
 
-        func confirmedTable(_ keyboard: Keyboard) -> Table? {
+        func confirmedTable(_ keyboard: Keyboard, afterWrite: Bool = false) -> Table? {
             let current = table(keyboard)
-            if case .absent = current { return table(keyboard) }
-            return current
+            switch current {
+            case .absent: return table(keyboard)
+            case nil where afterWrite: return table(keyboard)
+            default: return current
+            }
         }
 
         // A second enumeration replaces the entire snapshot. It may

@@ -81,6 +81,7 @@ enum SuperKeyTapContract {
         var unreadable = false
         var emptyPropertyOnRead: Int?
         var absentReads = 0
+        var unreadableReads = 0
         var afterWrite: (() -> Void)?
         init(mapped: Bool, id: UInt64? = nil) {
             Self.lastRegistryID += 1
@@ -194,6 +195,10 @@ enum SuperKeyTapContract {
                     }
                 },
                 table: { keyboard in
+                    if keyboard.unreadableReads > 0 {
+                        keyboard.unreadableReads -= 1
+                        return nil
+                    }
                     if keyboard.absentReads > 0 {
                         keyboard.absentReads -= 1
                         return .absent
@@ -1219,6 +1224,36 @@ enum SuperKeyTapContract {
             interrupted.applyMapping(false, synchronously: true)
             suite.expect(pending && board.mapping == nil && !interrupted.mappingStore.hasPending,
                          "a missing property or list cannot retire a service still in the registry")
+        }
+
+        for repair in [false, true] {
+            for absent in [false, true] {
+                let first = Keyboard(mapped: false)
+                let service = makeService([first])
+                let target = repair ? Keyboard(mapped: false) : first
+                if repair {
+                    enable(service)
+                    target.mapping = [external]
+                    service.keyboards.append(target)
+                }
+                target.afterWrite = {
+                    target.afterWrite = nil
+                    if absent { target.absentReads = 2 } else { target.unreadableReads = 2 }
+                    if !repair && !absent { service.partialLists = 1 }
+                }
+                enable(service)
+                let active = service.capturesMappedKeys && service.mappingStore.withLock { _, saved, _ in
+                    saved?.ids.contains(target.registryID.uint64Value) == true
+                } == true
+                if repair, let handle = service.mappingGuard {
+                    _ = recover(service, handle)
+                } else {
+                    service.applyMapping(false, synchronously: true)
+                }
+                suite.expect(active && first.mapping == nil && target.mapping == (repair ? [external] : nil)
+                             && !service.mappingStore.hasPending,
+                             "the final readback can confirm a write after two unavailable reads and restore each keyboard")
+            }
         }
 
         for refused in [true, false] {
