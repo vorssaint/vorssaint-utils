@@ -49,6 +49,7 @@ enum RecorderZoomAimingTests {
         func commitZoomEdit() {}
         func persist() {}
         func rebuildComposition() {}
+        func loadAudioWaveforms() {}
         func applyAudioMix() {}
         func seek(to seconds: Double) {}
     }

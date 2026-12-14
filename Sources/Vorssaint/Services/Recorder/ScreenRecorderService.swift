@@ -367,7 +367,8 @@ final class ScreenRecorderService: ObservableObject {
     private var pendingStartGeneration = 0
     private var isPendingAudioStart = false
     private var isTerminating = false
-    private let pendingAudioWork = DispatchGroup()
+    // Audio finalization and editor saves share the same quit barrier.
+    let pendingFileWork = DispatchGroup()
     @Published private var isAwaitingMicrophone = false
     @Published private var isPreparingRecording = false
     private var sleepActivity: NSObjectProtocol?
@@ -412,12 +413,38 @@ final class ScreenRecorderService: ObservableObject {
 
     // MARK: - Editor
 
+    private var openingProjects = Set<URL>()
+
+    func openProject(_ folder: URL, owner: AppFeature = .screenRecorder) {
+        guard !isTerminating, owner.isAvailable, openingProjects.insert(folder).inserted else { return }
+        if let editor = editors.first(where: { $0.projectFolder?.standardizedFileURL.path == folder.standardizedFileURL.path }) {
+            openingProjects.remove(folder)
+            editor.bringForward()
+            return
+        }
+        Task { @MainActor in
+            defer { openingProjects.remove(folder) }
+            do {
+                let (project, take) = try await Task.detached(priority: .userInitiated) {
+                    try await RecorderProject.open(folder)
+                }.value
+                if isTerminating || !openEditor(with: take, project: project, owner: owner) {
+                    RecorderTakeStore.shared.delete(take)
+                }
+            } catch {
+                QuickToolHUD.show(icon: "exclamationmark.triangle",
+                                  message: RecorderProjectStrings.current.openFailed)
+            }
+        }
+    }
+
     @discardableResult
     func openEditor(with take: RecorderTakeStore.Take,
+                    project: RecorderProject? = nil,
                     owner: AppFeature = .screenRecorder) -> Bool {
         guard owner.isAvailable else { return false }
         WindowActivationPolicy.retain()
-        let editor = RecorderEditorController(take: take)
+        let editor = RecorderEditorController(take: take, project: project, owner: owner)
         editors.append(editor)
         if owner == .mediaTools { mediaOwnedEditorIDs.insert(ObjectIdentifier(editor)) }
         editor.show()
@@ -480,10 +507,10 @@ final class ScreenRecorderService: ObservableObject {
         let url = take.videoURL
         isPreparingRecording = true
         isPendingAudioStart = true
-        pendingAudioWork.enter()
+        pendingFileWork.enter()
         RecorderWriter.prepare(url: url, pixelSize: .zero, audioOnly: true, frameRate: 1,
-            capturesSystemAudio: systemAudio, capturesMicrophone: microphone, pauseClock: clock) { [weak self, pendingAudioWork] writer in
-            defer { pendingAudioWork.leave() }
+            capturesSystemAudio: systemAudio, capturesMicrophone: microphone, pauseClock: clock) { [weak self, pendingFileWork] writer in
+            defer { pendingFileWork.leave() }
             guard let self, self.pendingStartIsAuthorized(generation), self.session == nil,
                   !self.isFinishing else {
                 writer?.cancel()
@@ -845,13 +872,13 @@ final class ScreenRecorderService: ObservableObject {
         endRecordingSurfaces()
 
         if session.isAudioOnly {
-            pendingAudioWork.enter()
+            pendingFileWork.enter()
             // Quit may already be in an AppKit modal loop nested in a main-queue
             // callback, including when the user pressed Stop just before Quit.
-            Task.detached(priority: .userInitiated) { [weak self, pendingAudioWork] in
+            Task.detached(priority: .userInitiated) { [weak self, pendingFileWork] in
                 let written = await session.stop()
                 RecorderWriter.onMainRunLoop {
-                    defer { pendingAudioWork.leave() }
+                    defer { pendingFileWork.leave() }
                     self?.finishStop(session, written: written, cancelsAudioStartup: cancelsAudioStartup, reason: reason)
                 }
             }
@@ -899,15 +926,15 @@ final class ScreenRecorderService: ObservableObject {
         isTerminating = true
         if isPendingAudioStart || countdownIsPending { invalidatePendingStart() }
         if session?.isAudioOnly == true { stop() }
-        return pendingAudioWork.wait(timeout: .now()) != .success
+        return pendingFileWork.wait(timeout: .now()) != .success
     }
 
     func finishAudioBeforeTermination(_ completion: @escaping () -> Void) {
-        guard pendingAudioWork.wait(timeout: .now()) != .success else {
+        guard pendingFileWork.wait(timeout: .now()) != .success else {
             completion()
             return
         }
-        pendingAudioWork.notify(queue: .global(qos: .userInitiated)) {
+        pendingFileWork.notify(queue: .global(qos: .userInitiated)) {
             RecorderWriter.onMainRunLoop(completion)
         }
     }
@@ -986,8 +1013,8 @@ final class ScreenRecorderService: ObservableObject {
     private func updateAudioFile(_ work: @escaping () async throws -> Void,
                                  completion: @escaping (Bool) -> Void) {
         guard !isTerminating else { return }
-        pendingAudioWork.enter()
-        Task.detached(priority: .utility) { [weak self, pendingAudioWork] in
+        pendingFileWork.enter()
+        Task.detached(priority: .utility) { [weak self, pendingFileWork] in
             let succeeded: Bool
             do {
                 try await work()
@@ -996,7 +1023,7 @@ final class ScreenRecorderService: ObservableObject {
                 succeeded = false
             }
             RecorderWriter.onMainRunLoop {
-                defer { pendingAudioWork.leave() }
+                defer { pendingFileWork.leave() }
                 guard let self, !self.isTerminating else { return }
                 completion(succeeded)
                 self.refreshRecoverableAudio()

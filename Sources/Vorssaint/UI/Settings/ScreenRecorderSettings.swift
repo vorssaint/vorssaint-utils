@@ -23,6 +23,7 @@ struct ScreenRecordingCaptureSettings: View {
     @AppStorage(DefaultsKey.recorderGIFFrameRate) private var gifFrameRate = 12
     @AppStorage(DefaultsKey.recorderSharingEnabled) private var sharingEnabled = true
     @State private var showsMoreOptions = false
+    @State private var showingProjects = false
     @State private var showingSharedLinks = false
     @State private var showingSharePrivacy = false
     @State private var pendingDiscard: RecorderTakeStore.Take?
@@ -54,6 +55,13 @@ struct ScreenRecordingCaptureSettings: View {
                     Label(strings.audioRecordButton, systemImage: "waveform")
                 }
                 .disabled(service.hasActiveCapture || (!systemAudio && !microphone))
+                Button {
+                    showingProjects = true
+                } label: {
+                    Label(RecorderProjectStrings.current.open, systemImage: "folder")
+                }
+                .keyboardShortcut("o", modifiers: .command)
+                .sheet(isPresented: $showingProjects) { RecorderProjectsView(owner: .screenRecorder) }
                 if service.isRecording {
                     Button(service.isPaused ? strings.resumeButton : strings.pauseButton) {
                         service.togglePause()

@@ -197,7 +197,8 @@ final class RecorderExporter {
         guard let result = await RecorderComposition.build(from: asset,
                                                            ranges: ranges,
                                                            includesAudio: keepsAnyAudio,
-                                                           playbackSpeed: document.exportTiming.speed),
+                                                           playbackSpeed: document.exportTiming.speed,
+                                                           replacements: document.audioFiles(in: asset.url.deletingLastPathComponent())),
               let timelineVideo = try? await result.asset.loadTracks(withMediaType: .video).first
         else { return .readFailed }
         let timeline = result.asset

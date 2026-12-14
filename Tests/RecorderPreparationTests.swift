@@ -114,7 +114,7 @@ enum RecorderPreparationTests {
         var isFinishing = false
         var isTerminating = false
         var isPendingAudioStart = false
-        let pendingAudioWork = DispatchGroup()
+        let pendingFileWork = DispatchGroup()
         var isAwaitingMicrophone = false
         var isPreparingRecording = false
         var countdown: DispatchWorkItem?

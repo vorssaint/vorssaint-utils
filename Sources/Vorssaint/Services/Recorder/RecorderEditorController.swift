@@ -25,6 +25,12 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
 
     let take: RecorderTakeStore.Take
     let player: AVPlayer
+    @Published private(set) var project: RecorderProject?
+    @Published private(set) var savingProject = false
+    @Published private(set) var projectSaveFailed = false
+    @Published var showingProjects = false
+    @Published var importingAudio = false
+    var onProjectSaved: (() -> Void)?
 
     @Published private(set) var duration: Double = 0
     @Published private(set) var currentTime: Double = 0
@@ -79,10 +85,12 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         document.trim(duration: duration)
     }
 
-    init(take: RecorderTakeStore.Take) {
+    init(take: RecorderTakeStore.Take, project: RecorderProject? = nil) {
+        self.project = project
         self.take = take
-        let item = AVPlayerItem(url: take.videoURL)
-        player = AVPlayer(playerItem: item)
+        // A saved project can mute or replace a private original. Wait for
+        // the edited composition before allowing playback.
+        player = project == nil ? AVPlayer(url: take.videoURL) : AVPlayer()
         player.actionAtItemEnd = .pause
         // A recording opened for the first time starts from the person's own
         // preferences; after that the edit next to the master wins, so
@@ -136,9 +144,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
                     preferredTransform: preferredTransform).size
                 self.sourceFrameRate = await RecorderCaptureRate.frameRate(of: track)
             }
-            let audioTracks = await RecorderAudioSource.tracks(in: self.sourceAsset)
-            self.audioSources = Set(audioTracks.keys)
-            self.loadAudioWaveforms(audioTracks)
+            self.loadAudioWaveforms()
             self.document = self.document.sanitized(duration: self.duration)
             self.generateZoomsIfNeeded()
             self.loadThumbnails()
@@ -154,12 +160,18 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         guard duration > 0 else { return }
         let ranges = document.keptRanges(duration: duration)
         let asset = sourceAsset
+        let files = document.audioFiles(in: take.folder)
         compositionTask = Task { @MainActor [weak self] in
-            guard let result = await RecorderComposition.build(from: asset,
-                                                               ranges: ranges,
-                                                               includesAudio: true),
-                  let self, !Task.isCancelled
-            else { return }
+            let result = await RecorderComposition.build(from: asset,
+                                                         ranges: ranges,
+                                                         includesAudio: true,
+                                                         replacements: files)
+            guard let self, !Task.isCancelled else { return }
+            guard let result else {
+                self.player.replaceCurrentItem(with: nil)
+                QuickToolHUD.show(icon: "exclamationmark.triangle", message: RecorderProjectStrings.current.openFailed)
+                return
+            }
             let item = AVPlayerItem(asset: result.asset)
             self.audioTrackIDs = result.audioTrackIDs
             item.audioMix = RecorderComposition.audioMix(trackIDs: result.audioTrackIDs,
@@ -171,22 +183,33 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         }
     }
 
-    private func loadAudioWaveforms(_ tracks: [RecorderAudioSource: AVAssetTrack]) {
+    private func loadAudioWaveforms() {
         waveformTask?.cancel()
         let duration = duration
         let asset = sourceAsset
+        let files = document.audioFiles(in: take.folder)
         waveformTask = Task.detached(priority: .utility) { [weak self] in
+            guard let inputs = try? await RecorderAudioSource.inputs(in: asset, replacing: files) else { return }
+            let sources = Set(inputs.keys)
+            await MainActor.run { [weak self] in
+                guard !Task.isCancelled else { return }
+                self?.audioSources = sources
+                self?.audioWaveforms = [:]
+            }
             var waveforms: [RecorderAudioSource: [Float]] = [:]
             for source in RecorderAudioSource.allCases {
-                guard let track = tracks[source], !Task.isCancelled else { continue }
-                waveforms[source] = RecorderAudioWaveform.load(asset: asset,
-                                                               track: track,
+                guard let input = inputs[source], !Task.isCancelled else { continue }
+                waveforms[source] = RecorderAudioWaveform.load(asset: input.asset,
+                                                               track: input.track,
                                                                duration: duration,
                                                                count: 220)
             }
             guard !Task.isCancelled else { return }
             let result = waveforms
-            await MainActor.run { [weak self] in self?.audioWaveforms = result }
+            await MainActor.run { [weak self] in
+                guard !Task.isCancelled else { return }
+                self?.audioWaveforms = result
+            }
         }
     }
 
@@ -364,7 +387,10 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         undoStack.append(previous)
         redoStack.removeAll()
         persist()
-        if previous.affectsTiming(document) {
+        if previous.replacesAudio(comparedTo: document) {
+            loadAudioWaveforms()
+            rebuildComposition()
+        } else if previous.affectsTiming(document) {
             rebuildComposition()
         } else if previous.affectsAudio(document) {
             applyAudioMix()
@@ -434,7 +460,10 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         suppressUndo = false
         player.isMuted = false
         persist()
-        if previous.affectsTiming(next) {
+        if previous.replacesAudio(comparedTo: next) {
+            loadAudioWaveforms()
+            rebuildComposition()
+        } else if previous.affectsTiming(next) {
             rebuildComposition()
         } else if previous.affectsAudio(next) {
             applyAudioMix()
@@ -567,6 +596,65 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     fileprivate func persist() {
         guard let data = document.encoded() else { return }
         try? data.write(to: take.editURL, options: .atomic)
+        if project != nil { saveProject() }
+    }
+
+    /// At most one write per editor. A drag that overtakes a write needs
+    /// just one more snapshot, even across a request to close or quit.
+    func saveProject(named name: String? = nil, announce: Bool = false) {
+        guard !savingProject, project != nil || name != nil else { return }
+        savingProject = true
+        let group = ScreenRecorderService.shared.pendingFileWork
+        group.enter()
+        let snapshot = document
+        let existing = project
+        let take = take
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result {
+                if let name {
+                    return try RecorderProject.create(named: name, from: take, document: snapshot)
+                }
+                guard let existing else { throw CocoaError(.fileWriteUnknown) }
+                return try existing.update(from: take, document: snapshot)
+            }
+            // The app may be in AppKit's modal quit loop. Chain any newer
+            // snapshot before leaving the barrier, even in that mode.
+            RecorderWriter.onMainRunLoop { [self] in
+                defer { group.leave() }
+                savingProject = false
+                guard case let .success(saved) = result else {
+                    projectSaveFailed = true
+                    onProjectSaved = nil
+                    QuickToolHUD.show(icon: "exclamationmark.triangle", message: RecorderProjectStrings.current.saveFailed)
+                    return
+                }
+                project = saved
+                projectSaveFailed = false
+                if snapshot != document {
+                    saveProject(announce: announce)
+                    return
+                }
+                if announce {
+                    QuickToolHUD.show(icon: "folder", message: saved.folder.lastPathComponent)
+                }
+                let completion = onProjectSaved
+                onProjectSaved = nil
+                completion?()
+            }
+        }
+    }
+
+    func replaceAudio(_ source: RecorderAudioSource, with id: UUID?) {
+        var next = document
+        switch source {
+        case .system:
+            next.systemReplacement = id
+            next.keepsSystemAudio = true
+        case .microphone:
+            next.microphoneReplacement = id
+            next.keepsMicrophone = true
+        }
+        document = next
     }
 
     /// The size the current preset will write, for THIS recording.
@@ -1491,8 +1579,17 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
         FeatureStrings.recorderShare(L10n.shared.language)
     }
 
-    init(take: RecorderTakeStore.Take) {
-        model = RecorderEditorModel(take: take)
+    let owner: AppFeature
+    var projectFolder: URL? { model.project?.folder }
+
+    func bringForward() {
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    init(take: RecorderTakeStore.Take, project: RecorderProject?, owner: AppFeature) {
+        self.owner = owner
+        model = RecorderEditorModel(take: take, project: project)
         super.init()
     }
 
@@ -1530,6 +1627,33 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
     }
 
     // MARK: - Actions
+
+    func saveProject() {
+        guard !model.isExporting, !model.savingProject, !model.importingAudio else { return }
+        if model.project != nil && !model.projectSaveFailed {
+            model.saveProject(announce: true)
+            return
+        }
+        guard let window else { return }
+        model.pause()
+        let alert = NSAlert()
+        let labels = RecorderProjectStrings.current
+        alert.messageText = labels.save
+        alert.informativeText = labels.autosave + "\n" + RecorderProject.library.path
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 330, height: 24))
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        field.stringValue = strings.fileNamePrefix + " " + formatter.string(from: Date())
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.addButton(withTitle: strings.saveButton)
+        alert.addButton(withTitle: strings.cancelButton)
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            self?.model.saveProject(named: field.stringValue, announce: true)
+        }
+    }
 
     private var selectedExport: RecorderEditorExportSelection {
         RecorderEditorExportSelection(format: model.document.resolvedExportFormat)
@@ -1762,7 +1886,7 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
         model.pause()
         let alert = NSAlert()
         alert.messageText = strings.discardTitle
-        alert.informativeText = exported ? strings.discardSavedMessage : strings.discardMessage
+        alert.informativeText = exported || model.project != nil ? strings.discardSavedMessage : strings.discardMessage
         alert.alertStyle = .warning
         alert.addButton(withTitle: strings.discardButton)
         alert.addButton(withTitle: strings.cancelButton)
@@ -1774,14 +1898,23 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
 
     // MARK: - Window
 
-    /// A recording that was never saved asks before it disappears. One that
-    /// was saved closes straight away: the file it produced is what matters,
-    /// and the master behind it has no life of its own.
+    /// Wait for an in-flight save before disposing of the working take.
+    /// A failed save can be retried under a new name or discarded explicitly.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if model.isExporting {
             model.cancelExport()
         }
-        guard !exported, !confirmedClose else { return true }
+        guard !model.importingAudio else { return false }
+        if model.savingProject {
+            model.onProjectSaved = { [weak self] in self?.window?.performClose(nil) }
+            return false
+        }
+        if confirmedClose { return true }
+        if model.projectSaveFailed {
+            saveProject()
+            return false
+        }
+        guard model.project == nil, !exported else { return true }
         askBeforeLosingTheRecording { [weak self] in
             self?.confirmedClose = true
             self?.window?.close()
@@ -1793,7 +1926,14 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
         model.pause()
         model.cancelExport()
         // The recording lives exactly as long as its editor.
-        RecorderTakeStore.shared.delete(model.take)
+        if model.savingProject {
+            let take = model.take
+            ScreenRecorderService.shared.pendingFileWork.notify(queue: .main) {
+                RecorderTakeStore.shared.delete(take)
+            }
+        } else {
+            RecorderTakeStore.shared.delete(model.take)
+        }
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
@@ -1811,6 +1951,7 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
                     editorIsKey: window.isKeyWindow)
             else { return event }
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if self.model.importingAudio || window.attachedSheet != nil { return event }
             if self.model.isExporting, Int(event.keyCode) != kVK_Escape { return event }
             let editsText = window.firstResponder is NSTextView
             if editsText,
@@ -1821,6 +1962,13 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
             if flags == .command {
                 switch Int(event.keyCode) {
                 case kVK_ANSI_S:
+                    self.saveProject()
+                    return nil
+                case kVK_ANSI_O:
+                    self.model.pause()
+                    self.model.showingProjects = true
+                    return nil
+                case kVK_ANSI_E:
                     self.save()
                     return nil
                 case kVK_ANSI_Z:

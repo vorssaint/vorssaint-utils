@@ -21,6 +21,25 @@ enum RecorderAudioSource: String, CaseIterable, Hashable {
         return [item]
     }
 
+    struct Input {
+        let asset: AVAsset
+        let track: AVAssetTrack
+    }
+
+    /// Keep the owning asset alive for each track. A missing replacement
+    /// must never silently put a removed voice back into an export.
+    static func inputs(in asset: AVAsset, replacing files: [Self: URL]) async throws -> [Self: Input] {
+        var inputs = await tracks(in: asset).mapValues { Input(asset: asset, track: $0) }
+        for (source, url) in files {
+            let audio = AVURLAsset(url: url)
+            guard let track = try await audio.loadTracks(withMediaType: .audio).first else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            inputs[source] = Input(asset: audio, track: track)
+        }
+        return inputs
+    }
+
     static func tracks(in asset: AVAsset) async -> [RecorderAudioSource: AVAssetTrack] {
         let tracks = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
         var result: [RecorderAudioSource: AVAssetTrack] = [:]
@@ -143,7 +162,8 @@ enum RecorderComposition {
     static func build(from asset: AVAsset,
                       ranges: [ClosedRange<Double>],
                       includesAudio: Bool,
-                      playbackSpeed: Double = 1) async -> Result? {
+                      playbackSpeed: Double = 1,
+                      replacements: [RecorderAudioSource: URL] = [:]) async -> Result? {
         guard !ranges.isEmpty else { return nil }
         let composition = AVMutableComposition()
         guard let sourceVideo = try? await asset.loadTracks(withMediaType: .video).first,
@@ -152,14 +172,19 @@ enum RecorderComposition {
         else { return nil }
         video.preferredTransform = (try? await sourceVideo.load(.preferredTransform)) ?? .identity
 
-        let sourceAudio = includesAudio ? await RecorderAudioSource.tracks(in: asset) : [:]
+        var sourceAudio: [RecorderAudioSource: RecorderAudioSource.Input] = [:]
+        if includesAudio {
+            guard let inputs = try? await RecorderAudioSource.inputs(in: asset, replacing: replacements) else { return nil }
+            sourceAudio = inputs
+        }
+        defer { withExtendedLifetime(sourceAudio) {} }
         var audio: [(source: RecorderAudioSource, from: AVAssetTrack,
                      sourceRange: CMTimeRange, to: AVMutableCompositionTrack)] = []
         for source in RecorderAudioSource.allCases {
-            guard let from = sourceAudio[source] else { continue }
+            guard let from = sourceAudio[source]?.track else { continue }
             guard let track = composition.addMutableTrack(
                 withMediaType: .audio,
-                preferredTrackID: kCMPersistentTrackID_Invalid) else { continue }
+                preferredTrackID: kCMPersistentTrackID_Invalid) else { return nil }
             let sourceRange = (try? await from.load(.timeRange)) ?? .invalid
             audio.append((source, from, sourceRange, track))
         }
@@ -184,9 +209,11 @@ enum RecorderComposition {
                                                          otherRange: pair.sourceRange)
                 guard overlap.isValid, !overlap.isEmpty else { continue }
                 let offset = CMTimeSubtract(overlap.start, window.start)
-                try? pair.to.insertTimeRange(overlap,
-                                             of: pair.from,
-                                             at: CMTimeAdd(cursor, offset))
+                do {
+                    try pair.to.insertTimeRange(overlap, of: pair.from, at: CMTimeAdd(cursor, offset))
+                } catch {
+                    return nil
+                }
             }
             cursor = CMTimeAdd(cursor, duration)
         }
