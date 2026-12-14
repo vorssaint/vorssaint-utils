@@ -90,6 +90,7 @@ enum MainThreadGateTests {
         suite.run("main thread gate answers") { checkAnswered(suite) }
         suite.run("main thread gate stall") { checkStall(suite) }
         suite.run("main thread gate overrun") { checkOverrun(suite) }
+        suite.run("main thread gate key decisions") { checkDecisions(suite) }
         suite.run("main thread gate caution") { checkCaution(suite) }
         suite.run("main thread gate on the main queue") { checkMainQueue(suite) }
         suite.run("main thread gate marker retry") { checkMarkerRetry(suite) }
@@ -273,6 +274,79 @@ enum MainThreadGateTests {
         suite.expect(late == [7], "the late result is handed to the discard handler instead of the asker")
         suite.expect(recovered.count == 1 && recovered.first?.first === owner && !gate.isStalled,
                      "an overrun is a stall that ends when the main thread gets past the work")
+    }
+
+    private static func decide(_ gate: MainThreadGate,
+                               _ work: @escaping (() -> Bool, (Bool) -> Bool) -> Void,
+                               then report: @escaping (Bool) -> Void) {
+        Thread.detachNewThread { report(gate.runDeciding(work)) }
+    }
+
+    private static func checkDecisions(_ suite: TestSuite) {
+        let main = HeldMainThread()
+        let gate = MainThreadGate(schedule: main.schedule,
+                                  limits: .init(start: 30, startAfterStall: 30, run: 0.05))
+        for commitFirst in [false, true] {
+            let done = DispatchSemaphore(value: 0)
+            var consumed = false
+            var actions = 0
+            var returned = false
+            var stillPending = true
+            decide(gate, { pending, commit in
+                // Hold either the last read or the first effect until the
+                // tap returns. Neither can keep the ticket lock held.
+                if !commitFirst { returned = done.wait(timeout: .now() + 5) == .success }
+                if commit(true) { actions += 1 }
+                if commit(true) { actions += 1 }
+                if commitFirst { returned = done.wait(timeout: .now() + 5) == .success }
+                stillPending = pending()
+            }, then: {
+                consumed = $0
+                done.signal()
+            })
+            guard main.waitForPending(1) else {
+                suite.expect(false, "the key decision never reached the main thread")
+                return
+            }
+            main.drain()
+            suite.expect(returned && !stillPending && consumed == commitFirst && actions == (commitFirst ? 1 : 0),
+                         "only a key claimed before expiry can act, once, even if the action stalls")
+            suite.expect(!gate.isStalled, "the gate recovers after either kind of delay")
+        }
+
+        // A nested loop delivers the outer answer while another key is
+        // innermost. Taking the last running ticket would claim the wrong key.
+        let nested = MainThreadGate(schedule: main.schedule, limits: patient)
+        let outerDone = DispatchSemaphore(value: 0)
+        let innerDone = DispatchSemaphore(value: 0)
+        var answerOuter: (() -> Bool)?
+        var outer = false
+        var inner = true
+        var outerCommitted = false
+        var innerCommitted = false
+        decide(nested, { _, commit in
+            withoutActuallyEscaping(commit) { claim in
+                answerOuter = { claim(true) }
+                main.runNewest()
+                answerOuter = nil
+            }
+        }, then: { outer = $0; outerDone.signal() })
+        guard main.waitForPending(1) else {
+            suite.expect(false, "missing outer key")
+            return
+        }
+        decide(nested, { _, commit in
+            outerCommitted = answerOuter?() == true
+            innerCommitted = commit(false)
+        }, then: { inner = $0; innerDone.signal() })
+        guard main.waitForPending(2) else {
+            suite.expect(false, "missing inner key")
+            return
+        }
+        main.drain()
+        suite.expect(outerDone.wait(timeout: .now() + 5) == .success
+                     && innerDone.wait(timeout: .now() + 5) == .success && outer && !inner && outerCommitted && innerCommitted,
+                     "nested decisions keep distinct key verdicts")
     }
 
     private static func checkCaution(_ suite: TestSuite) {
