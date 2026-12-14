@@ -1248,7 +1248,7 @@ enum AppManagementFeatureTests {
                && cleanerViewCode.components(separatedBy: "cleanSelected(").count == 2
                && cleanerViewCode.contains("cleanSelected(escalate:true)"),
                "cleanSelected has no default escalation and the manual clean still asks")
-        suite.expect(schedulerCode.contains("cleaner.scan(attended:false)")
+        suite.expect(schedulerCode.contains("cleaner.scan(attended:false,token:token)")
                && cleanerViewCode.contains("cleaner.scan(attended:true,host:scanHost)"),
                "only a scan someone started reads the screenshot folders")
         suite.expect(CleanerPolicy.developerJunkPaths.contains("/Library/Developer/Xcode/iOS DeviceSupport")
