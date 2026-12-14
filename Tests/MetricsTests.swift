@@ -27,6 +27,9 @@ struct MetricsTests {
                 SystemMonitorPlanTests.run(suite)
                 SystemSectionBreakdownTests.run(suite)
             }),
+            ("menu-bar-hide", {
+                MenuBarHideSupportTests.run(suite)
+            }),
             ("clipboard", {
                 ClipboardFeatureTests.run(suite)
                 PastePlainTests.run(suite)
