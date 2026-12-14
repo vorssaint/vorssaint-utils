@@ -244,6 +244,8 @@ extension ClipboardFeatureStrings {
         historyLayoutCards: "카드",
         historyLayoutList: "목록",
         showSourceAppIconsInList: "목록 보기에 원본 앱 아이콘 표시",
+        pasteOnSelect: "선택 시 붙여넣기",
+        pasteOnSelectCaption: "항목을 선택하면 이전 앱에 붙여넣습니다. 끄면 복사만 되며 ⌘V로 직접 붙여넣을 수 있습니다. ⇧Return은 항상 복사만 합니다.",
         addNote: "설명 추가…",
         editNote: "설명 편집…",
         noteTitle: "설명"
@@ -604,6 +606,8 @@ struct ClipboardFeatureStrings {
     let historyLayoutCards: String
     let historyLayoutList: String
     let showSourceAppIconsInList: String
+    let pasteOnSelect: String
+    let pasteOnSelectCaption: String
     let addNote: String
     let editNote: String
     let noteTitle: String
@@ -677,6 +681,8 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Cards",
         historyLayoutList: "List",
         showSourceAppIconsInList: "Show source app icons in list view",
+        pasteOnSelect: "Paste on selection",
+        pasteOnSelectCaption: "Selecting an entry pastes it into the previous app. Turn this off to only copy it and paste with ⌘V yourself. ⇧Return always copies.",
         addNote: "Add Description…",
         editNote: "Edit Description…",
         noteTitle: "Description"
@@ -751,6 +757,8 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Kaarten",
         historyLayoutList: "Lijst",
         showSourceAppIconsInList: "Toon symbolen van bronapps in lijstweergave",
+        pasteOnSelect: "Plakken bij selectie",
+        pasteOnSelectCaption: "Een onderdeel selecteren plakt het in de vorige app. Zet dit uit om het alleen te kopiëren en zelf met ⌘V te plakken. ⇧Return kopieert altijd.",
         addNote: "Voeg beschrijving toe…",
         editNote: "Wijzig beschrijving…",
         noteTitle: "Beschrijving"
@@ -825,6 +833,8 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Cartões",
         historyLayoutList: "Lista",
         showSourceAppIconsInList: "Mostrar ícones dos apps de origem na lista",
+        pasteOnSelect: "Colar ao selecionar",
+        pasteOnSelectCaption: "Selecionar um item o cola no app anterior. Desative para só copiar e colar você mesmo com ⌘V. ⇧Return sempre copia.",
         addNote: "Adicionar descrição…",
         editNote: "Editar descrição…",
         noteTitle: "Descrição"
@@ -899,6 +909,8 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Kartlar",
         historyLayoutList: "Liste",
         showSourceAppIconsInList: "Liste görünümünde kaynak uygulama simgelerini göster",
+        pasteOnSelect: "Seçince yapıştır",
+        pasteOnSelectCaption: "Bir öğeyi seçmek onu önceki uygulamaya yapıştırır. Yalnızca kopyalamak ve ⌘V ile kendiniz yapıştırmak için bunu kapatın. ⇧Return her zaman kopyalar.",
         addNote: "Açıklama Ekle…",
         editNote: "Açıklamayı Düzenle…",
         noteTitle: "Açıklama"
@@ -973,6 +985,8 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Карточки",
         historyLayoutList: "Список",
         showSourceAppIconsInList: "Показывать значки исходных приложений в списке",
+        pasteOnSelect: "Вставлять при выборе",
+        pasteOnSelectCaption: "Выбор элемента вставляет его в предыдущее приложение. Выключите, чтобы элемент только копировался, а вставляли вы сами через ⌘V. ⇧Return всегда только копирует.",
         addNote: "Добавить описание…",
         editNote: "Изменить описание…",
         noteTitle: "Описание"
@@ -1047,6 +1061,8 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Tarjetas",
         historyLayoutList: "Lista",
         showSourceAppIconsInList: "Mostrar iconos de las apps de origen en la lista",
+        pasteOnSelect: "Pegar al seleccionar",
+        pasteOnSelectCaption: "Seleccionar un elemento lo pega en la app anterior. Desactívalo para que solo se copie y lo pegues tú con ⌘V. ⇧Return siempre copia.",
         addNote: "Añadir descripción…",
         editNote: "Editar descripción…",
         noteTitle: "Descripción"
@@ -1121,6 +1137,8 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Targetes",
         historyLayoutList: "Llista",
         showSourceAppIconsInList: "Mostra les icones de les apps d’origen a la vista de llista",
+        pasteOnSelect: "Enganxa en seleccionar",
+        pasteOnSelectCaption: "Seleccionar un ítem l’enganxa a l’app anterior. Desactiva-ho perquè només es copiï i l’enganxis tu amb ⌘V. ⇧Return sempre copia.",
         addNote: "Afegeix una descripció…",
         editNote: "Edita la descripció…",
         noteTitle: "Descripció"
@@ -1195,6 +1213,8 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Karty",
         historyLayoutList: "Zoznam",
         showSourceAppIconsInList: "Zobraziť ikony zdrojových aplikácií v zozname",
+        pasteOnSelect: "Prilepiť po výbere",
+        pasteOnSelectCaption: "Výber položky ju prilepí do predchádzajúcej aplikácie. Vypnite, ak ju chcete iba skopírovať a prilepiť sami pomocou ⌘V. ⇧Return vždy iba kopíruje.",
         addNote: "Pridať popis…",
         editNote: "Upraviť popis…",
         noteTitle: "Popis"
@@ -1269,6 +1289,8 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Karty",
         historyLayoutList: "Seznam",
         showSourceAppIconsInList: "Zobrazit ikony zdrojových aplikací v seznamu",
+        pasteOnSelect: "Vložit po výběru",
+        pasteOnSelectCaption: "Výběr položky ji vloží do předchozí aplikace. Vypněte, pokud ji chcete jen zkopírovat a vložit sami pomocí ⌘V. ⇧Return vždy jen kopíruje.",
         addNote: "Přidat popis…",
         editNote: "Upravit popis…",
         noteTitle: "Popis"
@@ -1343,6 +1365,8 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Karten",
         historyLayoutList: "Liste",
         showSourceAppIconsInList: "Symbole der Quell-Apps in der Liste anzeigen",
+        pasteOnSelect: "Beim Auswählen einfügen",
+        pasteOnSelectCaption: "Das Auswählen eines Eintrags fügt ihn in die vorherige App ein. Schalte die Option aus, um ihn nur zu kopieren und selbst mit ⌘V einzufügen. ⇧Return kopiert immer.",
         addNote: "Beschreibung hinzufügen…",
         editNote: "Beschreibung bearbeiten…",
         noteTitle: "Beschreibung"
@@ -1417,6 +1441,8 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Cartes",
         historyLayoutList: "Liste",
         showSourceAppIconsInList: "Afficher les icônes des apps sources dans la liste",
+        pasteOnSelect: "Coller à la sélection",
+        pasteOnSelectCaption: "Sélectionner un élément le colle dans l’app précédente. Désactivez l’option pour le copier seulement et le coller vous-même avec ⌘V. ⇧Return copie toujours.",
         addNote: "Ajouter une description…",
         editNote: "Modifier la description…",
         noteTitle: "Description"
@@ -1491,6 +1517,8 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Schede",
         historyLayoutList: "Elenco",
         showSourceAppIconsInList: "Mostra le icone delle app di origine nell’elenco",
+        pasteOnSelect: "Incolla alla selezione",
+        pasteOnSelectCaption: "Selezionare un elemento lo incolla nell’app precedente. Disattiva l’opzione per copiarlo soltanto e incollarlo tu con ⌘V. ⇧Return copia sempre.",
         addNote: "Aggiungi descrizione…",
         editNote: "Modifica descrizione…",
         noteTitle: "Descrizione"
@@ -1565,6 +1593,8 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "カード",
         historyLayoutList: "リスト",
         showSourceAppIconsInList: "リストにコピー元のアプリのアイコンを表示",
+        pasteOnSelect: "選択時に貼り付け",
+        pasteOnSelectCaption: "項目を選ぶと前のアプリに貼り付けます。オフにするとコピーのみ行い、貼り付けは ⌘V で自分で行います。⇧Return は常にコピーのみ行います。",
         addNote: "説明を追加…",
         editNote: "説明を編集…",
         noteTitle: "説明"
@@ -1639,6 +1669,8 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "卡片",
         historyLayoutList: "列表",
         showSourceAppIconsInList: "在列表中显示来源应用图标",
+        pasteOnSelect: "选择时粘贴",
+        pasteOnSelectCaption: "选择项目后会粘贴到上一个 App。关闭后仅拷贝，需要时用 ⌘V 自行粘贴。⇧Return 始终仅拷贝。",
         addNote: "添加说明…",
         editNote: "编辑说明…",
         noteTitle: "说明"
@@ -1713,6 +1745,8 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "卡片",
         historyLayoutList: "列表",
         showSourceAppIconsInList: "在列表中顯示來源 App 圖示",
+        pasteOnSelect: "選取時貼上",
+        pasteOnSelectCaption: "選取項目後會貼到上一個 App。關閉後只會複製，需要時用 ⌘V 自行貼上。⇧Return 一律只會複製。",
         addNote: "新增說明…",
         editNote: "編輯說明…",
         noteTitle: "說明"
@@ -1787,6 +1821,8 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "卡片",
         historyLayoutList: "列表",
         showSourceAppIconsInList: "在列表中顯示來源 App 圖示",
+        pasteOnSelect: "選取時貼上",
+        pasteOnSelectCaption: "選取項目後會貼到上一個 App。關閉後只會複製，需要時用 ⌘V 自行貼上。⇧Return 一律只會複製。",
         addNote: "新增說明…",
         editNote: "編輯說明…",
         noteTitle: "說明"
@@ -4052,6 +4088,8 @@ extension ClipboardFeatureStrings {
         historyLayoutCards: "Картки",
         historyLayoutList: "Список",
         showSourceAppIconsInList: "Показувати значки вихідних програм у списку",
+        pasteOnSelect: "Вставляти під час вибору",
+        pasteOnSelectCaption: "Вибір елемента вставляє його в попередню програму. Вимкніть, щоб елемент лише копіювався, а вставляли ви самі через ⌘V. ⇧Return завжди лише копіює.",
         addNote: "Додати опис…",
         editNote: "Змінити опис…",
         noteTitle: "Опис"

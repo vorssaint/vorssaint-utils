@@ -1024,6 +1024,8 @@ def main():
           + "extension ClipboardFeatureTests.QuickPasteHost {\n"
           + "".join(declaration(clipboard, prefix) for prefix in [
               "    func activateQuickCard(", "    private func selectQuickEntry(",
+              "    static var pastesOnSelect:", "    func pickQuickEntries(", "    func pickQuickEntry(_ entry:",
+              "    func copyOnlyQuickEntries(",
               "    func copyQuickEntry(_ entry:", "    func copyQuickEntries(",
               "    func canPastePlainText(", "    func pasteQuickEntryAsPlainText(",
               "    private func invalidatePlainPaste("]).replace("private func invalidatePlainPaste", "func invalidatePlainPaste")
