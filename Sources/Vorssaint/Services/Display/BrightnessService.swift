@@ -164,7 +164,7 @@ final class BrightnessService: ObservableObject {
         var chipAddress: UInt32
     }
 
-    private var deferredRestoration = BrightnessSupport.DeferredDisplayRestoration()
+    private let deferredRestoration = BrightnessSupport.DeferredDisplayRestoration()
     private var lidNotificationPort: IONotificationPortRef?
     private var lidNotification: io_object_t = 0
     private var screenObserver: NSObjectProtocol?
@@ -962,33 +962,43 @@ final class BrightnessService: ObservableObject {
                 return
             }
         }
-        if enabled, discardReplacedDisplay(display.id) {
-            finishDisplayToggle(id: display.id, enabled: enabled, failure: .failed)
-            refresh(force: true)
-            return
-        }
         // The built-in's number never passes to another monitor, so it keeps
         // no identity that could later retire its row.
         let fingerprint = display.isBuiltIn ? nil : Self.restorationDisplayFingerprint(display.id)
         let unmanaged = enabled && !display.isBuiltIn
             && !stateLock.withLock { managedDisabledIDs.contains(display.id) }
-        let requested = unmanaged ? (display.restorationFingerprint ?? fingerprint) : nil
+        let requested = unmanaged ? display.restorationFingerprint : nil
         if !enabled { Self.rememberDisplaySwitchedOff(display.id, fingerprint: fingerprint) }
-        let result = Self.configureDisplay(display.id, enabled: enabled, matching: requested)
+        var retryable = false
+        let result = Self.configureDisplay(display.id, enabled: enabled) {
+            guard enabled else { return .success }
+            guard unmanaged else { return discardReplacedDisplay(display.id) ? .changedDisplay : .success }
+            // The tap belongs to the row, never to an identity first read
+            // after the work queue drained. Only a retry needs a unique serial.
+            let online = Self.currentTopology().online
+            guard online.contains(display.id) else { return .changedDisplay }
+            if let requested {
+                retryable = canRestoreDisplay(display.id, matching: requested, online: online)
+                guard Self.displayFingerprint(display.id) == requested else { return .changedDisplay }
+            } else if Self.restorationDisplayFingerprint(display.id) != nil {
+                return .changedDisplay
+            }
+            return .success
+        }
         guard result == .success else {
             if !enabled { Self.forgetDisplaySwitchedOff(display.id) }
             if enabled {
                 // A refused enable supersedes our saved off choice (#4425).
                 // For a monitor we never disabled, only a direct tap may
                 // target a connection without a unique identity.
-                if !unmanaged || requested.map({ canRestoreDisplay(display.id, matching: $0) }) == true {
+                if result != .changedDisplay && (!unmanaged || retryable) {
                     deferredRestoration.keep(display.id, externalFingerprint: requested)
                     deferredRestoration.record(display.id, result: result)
                 } else {
                     deferredRestoration.record(display.id, result: .changedDisplay)
+                    if result == .changedDisplay { refresh(force: true) }
                 }
                 syncLidObserver()
-                if result == .changedDisplay { refresh(force: true) }
             }
             finishDisplayToggle(id: display.id, enabled: enabled,
                                 failure: result == .closedLid ? .closedLid : .failed)
@@ -1023,7 +1033,7 @@ final class BrightnessService: ObservableObject {
         // lock should have to depend on.
         deferredRestoration.record(display.id, result: .success)
         syncLidObserver()
-        if enabled { Self.forgetDisplaySwitchedOff(display.id) }
+        if enabled && !unmanaged { Self.forgetDisplaySwitchedOff(display.id) }
         finishDisplayToggle(id: display.id, enabled: enabled, failure: nil)
     }
 
@@ -1068,8 +1078,8 @@ final class BrightnessService: ObservableObject {
     /// nothing left that can end it (issue #747). A caller on the wrong
     /// thread is refused and logged rather than allowed to hang.
     private static func configureDisplay(
-        _ id: CGDirectDisplayID, enabled: Bool, matching fingerprint: String? = nil,
-        retry: Bool = false
+        _ id: CGDirectDisplayID, enabled: Bool,
+        validate: () -> BrightnessSupport.DisplayConfigurationResult = { .success }
     ) -> BrightnessSupport.DisplayConfigurationResult {
         guard Thread.isMainThread else {
             log.error("refused to reconfigure display \(id) off the main thread")
@@ -1081,17 +1091,8 @@ final class BrightnessService: ObservableObject {
             lidClosed: enabled ? lidClosed() : nil) else { return .closedLid }
         // The lid read can itself outlast a connection change. Validate the
         // target here, including the immediate recheck after subscribing.
-        if let fingerprint {
-            if retry {
-                let online = currentTopology().online
-                guard online.contains(id) else { return .failed }
-                guard !online.contains(where: {
-                    $0 != id && restorationDisplayFingerprint($0) == fingerprint
-                }) else { return .changedDisplay }
-            }
-            guard let current = restorationDisplayFingerprint(id) else { return .failed }
-            guard current == fingerprint else { return .changedDisplay }
-        }
+        let validation = validate()
+        guard validation == .success else { return validation }
         // Each refusal names its step and code: the panel can only say that
         // the display did not change, and the step is what tells a display
         // number macOS no longer knows from a transaction it would not finish.
@@ -1126,14 +1127,19 @@ final class BrightnessService: ObservableObject {
 
     /// These requests outlive the brightness feature, but never the app.
     private func restoreDisplay(_ id: CGDirectDisplayID) -> BrightnessSupport.DisplayConfigurationResult {
-        let result: BrightnessSupport.DisplayConfigurationResult
-        if let fingerprint = deferredRestoration.externalRequests[id] {
-            result = canRestoreDisplay(id, matching: fingerprint)
-                ? Self.configureDisplay(id, enabled: true, matching: fingerprint, retry: true)
-                : .changedDisplay
-        } else {
-            guard !discardReplacedDisplay(id) else { return .failed }
-            result = canRestoreDisplay(id) ? Self.configureDisplay(id, enabled: true) : .failed
+        let result = Self.configureDisplay(id, enabled: true) {
+            guard let request = deferredRestoration.externalRequest(for: id) else {
+                // Only a known replacement vetoes recovery of a display we
+                // switched off. It can report no identity while disabled.
+                return discardReplacedDisplay(id) ? .changedDisplay : .success
+            }
+            let online = Self.currentTopology().online
+            guard case .waiting(let fingerprint) = request,
+                  canRestoreDisplay(id, matching: fingerprint, online: online) else { return .changedDisplay }
+            guard online.contains(id), let current = Self.restorationDisplayFingerprint(id),
+                  !BrightnessSupport.DeferredDisplayRestoration.missingSerial(current, for: fingerprint)
+            else { return .failed }
+            return current == fingerprint ? .success : .changedDisplay
         }
         deferredRestoration.record(id, result: result)
         syncLidObserver()
@@ -1141,23 +1147,17 @@ final class BrightnessService: ObservableObject {
         return result
     }
 
-    private func canRestoreDisplay(_ id: CGDirectDisplayID, matching requested: String? = nil) -> Bool {
-        if let requested {
-            // Discovery may already have seen a replacement or a serial
-            // collision that isn't visible at the time of the transaction.
-            return stateLock.withLock {
-                backlights.canReconnect(requested) && !knownDisplayFingerprints.contains { other, key in
-                    other == id ? key != requested : key == requested
-                }
-            }
+    private func canRestoreDisplay(_ id: CGDirectDisplayID, matching requested: String,
+                                   online: Set<CGDirectDisplayID>) -> Bool {
+        // Check both the live connections and conflicts seen by discovery.
+        guard !online.contains(where: {
+            $0 != id && Self.restorationDisplayFingerprint($0) == requested
+        }) else { return false }
+        return stateLock.withLock {
+            backlights.canReconnect(requested)
+                && !BrightnessSupport.DeferredDisplayRestoration.conflicts(
+                    id, with: requested, in: knownDisplayFingerprints)
         }
-        // A display we switched off may report no identity at all, and
-        // old recovery records carry none. Only a known replacement vetoes it.
-        guard let current = Self.restorationDisplayFingerprint(id) else { return true }
-        stateLock.lock()
-        let original = managedDisabledDisplays[id]?.restorationFingerprint
-        stateLock.unlock()
-        return original == nil || original == current
     }
 
     private func syncLidObserver() {
@@ -1204,7 +1204,7 @@ final class BrightnessService: ObservableObject {
         guard !displayPowerIsSuspended else { return }
         for id in deferredRestoration.candidates(lidClosed: Self.lidClosed(),
                                                  retryFailures: retryFailures) {
-            let unmanaged = deferredRestoration.externalRequests[id] != nil
+            let unmanaged = deferredRestoration.externalRequest(for: id) != nil
             guard restoreDisplay(id) == .success else { continue }
             if !unmanaged {
                 stateLock.lock()
@@ -1261,6 +1261,7 @@ final class BrightnessService: ObservableObject {
             online.contains($0.key) || managedDisabledIDs.contains($0.key)
         }
         knownDisplayFingerprints.merge(fingerprints) { _, discovered in discovered }
+        deferredRestoration.observe(fingerprints)
         let replaced = fingerprints.keys.filter { id in
             guard let original = managedDisabledDisplays[id]?.restorationFingerprint else { return false }
             return original != fingerprints[id]
@@ -2166,12 +2167,13 @@ final class BrightnessService: ObservableObject {
             let stillDisabled = managedDisabledIDs.contains(id)
             stateLock.unlock()
             guard stillDisabled else { continue }
-            if discardReplacedDisplay(id) {
+            let result = Self.configureDisplay(id, enabled: true) {
+                discardReplacedDisplay(id) ? .changedDisplay : .success
+            }
+            if result == .changedDisplay {
                 failure = .failed
                 continue
             }
-            let result: BrightnessSupport.DisplayConfigurationResult = canRestoreDisplay(id)
-                ? Self.configureDisplay(id, enabled: true) : .failed
             deferredRestoration.recordHeadless(id, result: result)
             syncLidObserver()
             if result == .success { displayControlFailure = nil }
@@ -2422,7 +2424,7 @@ final class BrightnessService: ObservableObject {
                 built.append(BrightnessDisplay(id: id, name: name, isBuiltIn: isBuiltIn,
                                                method: nil, isActive: false,
                                                brightness: level, readable: false,
-                                               restorationFingerprint: isBuiltIn ? nil : fingerprints[id]))
+                                               restorationFingerprint: isBuiltIn ? nil : fingerprint))
                 continue
             }
 
