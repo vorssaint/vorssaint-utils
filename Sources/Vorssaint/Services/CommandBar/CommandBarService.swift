@@ -43,6 +43,12 @@ final class CommandBarService: ObservableObject {
             }
         }
 
+        // A press that opened a prompt must not confirm it on auto-repeat.
+        func consumesRepeatedReturn(_ keyCode: Int, isRepeat: Bool) -> Bool {
+            guard isRepeat, keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter else { return false }
+            if case .confirm = self { return true }
+            return isUninstallFlow
+        }
     }
 
     /// One line in the actions list.
@@ -3787,15 +3793,12 @@ final class CommandBarService: ObservableObject {
                     return nil
                 }
             }
+            if self.mode.consumesRepeatedReturn(Int(event.keyCode), isRepeat: event.isARepeat) {
+                return nil
+            }
             // In a checklist, native controls own Tab, Space and arrows.
-            // Only Return in the search field means the flow's primary action,
-            // and only a fresh press: a Return still held from the app list
-            // must not confirm the review the moment its scan finishes.
+            // Only Return in the search field means the flow's primary action.
             if self.mode.isUninstallFlow {
-                if event.isARepeat,
-                   Int(event.keyCode) == kVK_Return || Int(event.keyCode) == kVK_ANSI_KeypadEnter {
-                    return nil
-                }
                 return self.handleUninstallKey(Int(event.keyCode),
                                                searchFieldFocused: panel.firstResponder is NSTextView)
                     ? nil : event

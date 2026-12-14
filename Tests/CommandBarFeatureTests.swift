@@ -178,8 +178,35 @@ enum CommandBarFeatureTests {
         suite.expect(PowerAction.sleep.appleScript == nil, "sleep does not use AppleScript")
     }
 
+    private static func checkConfirmationKeys(_ suite: TestSuite) {
+        // The uninstaller fixture already extracts CommandBarService.Mode.
+        typealias Mode = UninstallerFlowTests.Mode
+        let ids = ["action.power.restart", "action.power.shutDown", "action.power.logOut",
+                   "action.clipboardClearRecent", "action.emptyTrash", "quit.example", "kill.42"]
+        let prompts = ids.map { Mode.confirm(entryID: $0) }
+            + [.uninstallReview(entryID: "app"), .uninstallHomebrewConfirm(entryID: "app")]
+        for mode in prompts {
+            for key in [kVK_Return, kVK_ANSI_KeypadEnter] {
+                suite.expect(mode.consumesRepeatedReturn(key, isRepeat: true)
+                             && !mode.consumesRepeatedReturn(key, isRepeat: false),
+                             "\(mode) requires a fresh press of key \(key)")
+            }
+            for key in [kVK_Escape, kVK_UpArrow, kVK_DownArrow, kVK_Tab, kVK_ANSI_A] {
+                suite.expect(!mode.consumesRepeatedReturn(key, isRepeat: true),
+                             "\(mode) leaves key \(key) to its normal handler")
+            }
+        }
+        for mode in [Mode.search, .argument(entryID: "volume"), .actions(entryID: "app"),
+                     .naming(entryID: "app"), .capturingShortcut(entryID: "app")] {
+            suite.expect(!mode.consumesRepeatedReturn(kVK_Return, isRepeat: true)
+                         && !mode.consumesRepeatedReturn(kVK_ANSI_KeypadEnter, isRepeat: true),
+                         "the confirmation guard does not intercept Return in \(mode)")
+        }
+    }
+
     static func run(_ suite: TestSuite) {
         checkPowerActions(suite)
+        checkConfirmationKeys(suite)
         CommandBarMicMuteTests.run(suite)
         CommandBarInputSourceContract.run(suite)
         CommandBarTerminationContract.run(suite)
