@@ -24,7 +24,7 @@ struct RecorderFeatureStrings {
     let qualityFast: String
     let qualityBalanced: String
     let qualityHigh: String
-    let qualitySmallHint: String
+    let qualitySmallHintFormat: String
     let qualityFastHintFormat: String
     let qualityBalancedHint: String
     let qualityHighHint: String
@@ -191,7 +191,7 @@ extension RecorderFeatureStrings {
     /// What a preset gives up and what it gets for it, in a few words.
     func qualityHint(_ quality: RecorderSupport.Quality) -> String {
         switch quality {
-        case .small: return qualitySmallHint
+        case .small: return String(format: qualitySmallHintFormat, Int(RecorderSupport.minimumSide))
         case .fast: return String(format: qualityFastHintFormat, RecorderSupport.fastFrameRate)
         case .balanced: return qualityBalancedHint
         case .high: return qualityHighHint
@@ -223,7 +223,7 @@ extension RecorderFeatureStrings {
         qualityFast: "Fast",
         qualityBalanced: "Balanced",
         qualityHigh: "High",
-        qualitySmallHint: "half the width and height",
+        qualitySmallHintFormat: "half the width and height, min. %d px",
         qualityFastHintFormat: "up to %d fps",
         qualityBalancedHint: "quality and speed",
         qualityHighHint: "prioritizes detail",
@@ -372,7 +372,7 @@ extension RecorderFeatureStrings {
         qualityFast: "Snel",
         qualityBalanced: "Evenwichtig",
         qualityHigh: "Hoog",
-        qualitySmallHint: "halve afmetingen",
+        qualitySmallHintFormat: "halve afmetingen, min. %d px",
         qualityFastHintFormat: "tot %d fps",
         qualityBalancedHint: "kwaliteit en snelheid",
         qualityHighHint: "nadruk op details",
@@ -521,7 +521,7 @@ extension RecorderFeatureStrings {
         qualityFast: "Rápida",
         qualityBalanced: "Equilibrada",
         qualityHigh: "Alta",
-        qualitySmallHint: "largura e altura pela metade",
+        qualitySmallHintFormat: "largura e altura ÷ 2, mín. %d px",
         qualityFastHintFormat: "até %d qps",
         qualityBalancedHint: "qualidade e velocidade",
         qualityHighHint: "prioriza os detalhes",
@@ -670,7 +670,7 @@ extension RecorderFeatureStrings {
         qualityFast: "Hızlı",
         qualityBalanced: "Dengeli",
         qualityHigh: "Yüksek",
-        qualitySmallHint: "en ve boy yarıya iner",
+        qualitySmallHintFormat: "en ve boy yarıya iner, en az %d px",
         qualityFastHintFormat: "en fazla %d fps",
         qualityBalancedHint: "kalite ve hız",
         qualityHighHint: "ayrıntılara öncelik verir",
@@ -819,7 +819,7 @@ extension RecorderFeatureStrings {
         qualityFast: "Быстрое",
         qualityBalanced: "Сбалансированное",
         qualityHigh: "Высокое",
-        qualitySmallHint: "половина ширины и высоты",
+        qualitySmallHintFormat: "½ ширины и высоты, от %d пикс.",
         qualityFastHintFormat: "до %d кадр/с",
         qualityBalancedHint: "качество и скорость",
         qualityHighHint: "приоритет детализации",
@@ -968,7 +968,7 @@ extension RecorderFeatureStrings {
         qualityFast: "Rápida",
         qualityBalanced: "Equilibrada",
         qualityHigh: "Alta",
-        qualitySmallHint: "ancho y alto a la mitad",
+        qualitySmallHintFormat: "ancho y alto ÷ 2, mín. %d px",
         qualityFastHintFormat: "hasta %d fps",
         qualityBalancedHint: "calidad y velocidad",
         qualityHighHint: "prioriza el detalle",
@@ -1117,7 +1117,7 @@ extension RecorderFeatureStrings {
         qualityFast: "Ràpida",
         qualityBalanced: "Equilibrada",
         qualityHigh: "Alta",
-        qualitySmallHint: "dimensions a la meitat",
+        qualitySmallHintFormat: "dimensions a la meitat, mín. %d px",
         qualityFastHintFormat: "fins a %d fps",
         qualityBalancedHint: "qualitat i velocitat",
         qualityHighHint: "prioritza els detalls",
@@ -1266,7 +1266,7 @@ extension RecorderFeatureStrings {
         qualityFast: "Rýchla",
         qualityBalanced: "Vyvážená",
         qualityHigh: "Vysoká",
-        qualitySmallHint: "polovičné rozmery",
+        qualitySmallHintFormat: "polovičné rozmery, min. %d px",
         qualityFastHintFormat: "najviac %d fps",
         qualityBalancedHint: "kvalita a rýchlosť",
         qualityHighHint: "uprednostní detaily",
@@ -1415,7 +1415,7 @@ extension RecorderFeatureStrings {
         qualityFast: "Rychlá",
         qualityBalanced: "Vyvážená",
         qualityHigh: "Vysoká",
-        qualitySmallHint: "poloviční rozměry",
+        qualitySmallHintFormat: "poloviční rozměry, min. %d px",
         qualityFastHintFormat: "až %d fps",
         qualityBalancedHint: "kvalita a rychlost",
         qualityHighHint: "upřednostní detaily",
@@ -1564,7 +1564,7 @@ extension RecorderFeatureStrings {
         qualityFast: "Schnell",
         qualityBalanced: "Ausgewogen",
         qualityHigh: "Hoch",
-        qualitySmallHint: "halbe Breite und Höhe",
+        qualitySmallHintFormat: "halbe Breite und Höhe, mind. %d px",
         qualityFastHintFormat: "bis zu %d fps",
         qualityBalancedHint: "Qualität und Tempo",
         qualityHighHint: "Vorrang für Details",
@@ -1713,7 +1713,7 @@ extension RecorderFeatureStrings {
         qualityFast: "Rapide",
         qualityBalanced: "Équilibrée",
         qualityHigh: "Élevée",
-        qualitySmallHint: "dimensions divisées par deux",
+        qualitySmallHintFormat: "dimensions ÷ 2, min. %d px",
         qualityFastHintFormat: "jusqu’à %d i/s",
         qualityBalancedHint: "qualité et rapidité",
         qualityHighHint: "priorité aux détails",
@@ -1862,7 +1862,7 @@ extension RecorderFeatureStrings {
         qualityFast: "Veloce",
         qualityBalanced: "Bilanciata",
         qualityHigh: "Alta",
-        qualitySmallHint: "larghezza e altezza dimezzate",
+        qualitySmallHintFormat: "dimensioni dimezzate, min. %d px",
         qualityFastHintFormat: "fino a %d fps",
         qualityBalancedHint: "qualità e velocità",
         qualityHighHint: "dà priorità ai dettagli",
@@ -2011,7 +2011,7 @@ extension RecorderFeatureStrings {
         qualityFast: "高速",
         qualityBalanced: "バランス",
         qualityHigh: "高品質",
-        qualitySmallHint: "幅と高さを半分に",
+        qualitySmallHintFormat: "幅と高さを半分に、最小%d px",
         qualityFastHintFormat: "最大%d fps",
         qualityBalancedHint: "画質と速度を両立",
         qualityHighHint: "細部の描写を優先",
@@ -2160,7 +2160,7 @@ extension RecorderFeatureStrings {
         qualityFast: "빠름",
         qualityBalanced: "균형",
         qualityHigh: "높음",
-        qualitySmallHint: "가로와 세로를 절반으로",
+        qualitySmallHintFormat: "가로와 세로를 절반으로, 최소 %dpx",
         qualityFastHintFormat: "최대 %d fps",
         qualityBalancedHint: "화질과 속도",
         qualityHighHint: "세부 묘사 우선",
@@ -2309,7 +2309,7 @@ extension RecorderFeatureStrings {
         qualityFast: "快速",
         qualityBalanced: "均衡",
         qualityHigh: "高",
-        qualitySmallHint: "尺寸减半",
+        qualitySmallHintFormat: "宽高减半，最小 %d 像素",
         qualityFastHintFormat: "最高 %d fps",
         qualityBalancedHint: "兼顾画质和速度",
         qualityHighHint: "优先保留细节",
@@ -2458,7 +2458,7 @@ extension RecorderFeatureStrings {
         qualityFast: "快速",
         qualityBalanced: "平衡",
         qualityHigh: "高",
-        qualitySmallHint: "尺寸減半",
+        qualitySmallHintFormat: "寬高減半，最小 %d 像素",
         qualityFastHintFormat: "最高 %d fps",
         qualityBalancedHint: "兼顧畫質與速度",
         qualityHighHint: "優先保留細節",
@@ -2607,7 +2607,7 @@ extension RecorderFeatureStrings {
         qualityFast: "快速",
         qualityBalanced: "平衡",
         qualityHigh: "高",
-        qualitySmallHint: "尺寸減半",
+        qualitySmallHintFormat: "闊度和高度減半，最小 %d 像素",
         qualityFastHintFormat: "最高 %d fps",
         qualityBalancedHint: "兼顧畫質和速度",
         qualityHighHint: "優先保留細節",
@@ -2755,7 +2755,7 @@ extension RecorderFeatureStrings {
         qualityFast: "Швидка",
         qualityBalanced: "Збалансована",
         qualityHigh: "Висока",
-        qualitySmallHint: "половина ширини й висоти",
+        qualitySmallHintFormat: "½ ширини й висоти, від %d пікс.",
         qualityFastHintFormat: "до %d к/с",
         qualityBalancedHint: "якість і швидкість",
         qualityHighHint: "пріоритет деталізації",
