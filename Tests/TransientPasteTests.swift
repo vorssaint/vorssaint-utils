@@ -12,6 +12,11 @@ private let historyBackgroundLane = GeneralPasteboardAccess(label: "VorssaintTes
 enum TransientPasteTests {
     static let pasteboard = NSPasteboard(name: NSPasteboard.Name("VorssaintTransientPasteTests-" + UUID().uuidString))
 
+    static var secureInput = false
+    // Carbon cannot safely answer off main. A misplaced check must fail
+    // the background-lane success case rather than silently authorize it.
+    static func IsSecureEventInputEnabled() -> Bool { !Thread.isMainThread || secureInput }
+
     struct CGEventSource {
         init?(stateID: CGEventSourceStateID) {}
         static var held: CGEventFlags = []
@@ -151,6 +156,12 @@ enum TransientPasteTests {
 
     private static func historyPaste(_ suite: TestSuite) {
         let host = TransientPaste.shared
+        guard let us = layoutData(for: "com.apple.keylayout.US"),
+              let turkish = layoutData(for: "com.apple.keylayout.Turkish") else {
+            suite.expect(false, "US and Turkish F must be available for the layout switch")
+            return
+        }
+        defer { GlobalShortcut.refreshLayoutLabels() }
         let original = Data("{\\rtf1 original}".utf8)
         let image = Data([137, 80, 78, 71, 1, 2, 3])
         let text = "Selected 🧪\n\n"
@@ -177,8 +188,10 @@ enum TransientPasteTests {
         for scenario in ["paste", "empty board", "early copy", "later copy", "before write copy",
                          "during write copy", "failure with copy", "after paste copy", "write refused",
                          "reopen", "lose focus", "reuse PID", "alert", "key failure", "last instant",
+                         "secure input", "layout change", "layout change and copy",
                          "last instant copy", "background", "quit during write", "modifier returns"] + markers + accessCases {
             access = scenario
+            GlobalShortcut.refreshLayoutLabels(layoutData: us)
             lane.background = scenario == "background"
             lane.finalCheckFinished = false
             let provider = PromisedImage()
@@ -223,6 +236,12 @@ enum TransientPasteTests {
                 if scenario == "quit during write" { center.post(name: NSApplication.willTerminateNotification, object: nil) }
             }
             CGEvent.onCreation = {
+                if scenario.hasPrefix("layout change") {
+                    // The prepared US key would send Command-C on Turkish F.
+                    GlobalShortcut.refreshLayoutLabels(layoutData: turkish)
+                    if scenario.hasSuffix("copy") { copy() }
+                }
+                if scenario == "secure input" { secureInput = true }
                 if scenario == "modifier returns" { CGEventSource.held = .maskCommand }
                 if scenario == "last instant" { current = false }
                 if scenario == "last instant copy" { copy() }
@@ -239,6 +258,7 @@ enum TransientPasteTests {
             CGEventSource.held = []
             pump { failed > 0 || (lane.background ? lane.finalCheckFinished : CGEvent.keyUps > 0) }
             CGEvent.onCreation = nil
+            secureInput = false
             CGEvent.rejectCreation = false
             duringWrite = nil
             refuseWrite = false
