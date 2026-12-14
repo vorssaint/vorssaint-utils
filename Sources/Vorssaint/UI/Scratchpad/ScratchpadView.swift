@@ -318,10 +318,13 @@ struct ScratchpadView: View {
                 }
 
             if service.isPreviewing {
-                MarkdownPreview(blocks: ScratchpadSupport.markdownPreview(service.text),
+                MarkdownPreview(source: service.text,
                                 baseSize: textSize,
                                 taskStates: (done: text.taskDone, notDone: text.taskNotDone),
-                                documentUndo: { [service] in service.editorUndoManager },
+                                document: { [service] in service.previewDocument },
+                                isCurrent: { [service, id = service.selectedPadID] in
+                                    service.isPreviewing && service.selectedPadID == id
+                                },
                                 onToggleTask: { service.toggleTask(box: $0) })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -581,11 +584,13 @@ private struct ScratchpadResizeOverlay: NSViewRepresentable {
 /// not receive clicks reliably.
 /// Shared with the island's page, which shows the same formatted reading.
 struct MarkdownPreview: NSViewRepresentable {
-    let blocks: [ScratchpadMarkdownBlock]
+    let source: String
+    private var blocks: [ScratchpadMarkdownBlock] { ScratchpadSupport.markdownPreview(source) }
     var baseSize: CGFloat = PlainTextEditor.defaultFontSize
     /// How a task's checkbox tells VoiceOver it is done or not.
     let taskStates: (done: String, notDone: String)
-    var documentUndo: () -> UndoManager?
+    var document: () -> (text: String, editor: NSTextView?)
+    let isCurrent: () -> Bool
     /// Called with the text offset of the box whose checkbox is clicked; the
     /// owner edits the text, and the preview follows from it.
     var onToggleTask: ((Int) -> Void)?
@@ -628,9 +633,17 @@ struct MarkdownPreview: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     private func connect(_ view: TaskPreviewTextView, to coordinator: Coordinator) {
-        coordinator.documentUndo = documentUndo
-        view.onToggleTask = { [weak view, onToggleTask] box in
-            view?.focusForUndo()
+        coordinator.documentUndo = { [document] in document().editor?.undoManager }
+        view.onToggleTask = { [weak view, source, document, isCurrent, onToggleTask] box in
+            // Different tabs can have identical text. A pending click belongs
+            // only to the note whose preview is still open.
+            guard let view, view.window != nil, isCurrent() else { return }
+            view.focusForUndo()
+            // A tab change or undo can reach the editor before the preview
+            // redraws. Only apply offsets to the exact source we rendered.
+            let (text, editor) = document()
+            guard (source as NSString).isEqual(to: text),
+                  (source as NSString).isEqual(to: editor?.string ?? text) else { return }
             onToggleTask?(box)
         }
         coordinator.onToggleTask = view.onToggleTask
