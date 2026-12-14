@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AVFoundation
+import Darwin
 
 enum RecorderWriterTests {
     static func run(_ suite: TestSuite) {
@@ -11,6 +12,7 @@ enum RecorderWriterTests {
         let finished = DispatchSemaphore(value: 0)
         Task.detached {
             do {
+                try await checkAudioOnly(suite)
                 try await check(suite)
                 try await check(suite, delayedVideo: true)
                 try await check(suite, delayedVideo: true, capturesAudio: false)
@@ -28,6 +30,250 @@ enum RecorderWriterTests {
         }
         suite.expect(finished.wait(timeout: .now() + 90) == .success,
                      "recorder writer scenarios finish within their bounded fixture deadline")
+    }
+
+    private static func checkAudioOnly(_ suite: TestSuite) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let recordings = root.appendingPathComponent("Recordings", isDirectory: true)
+        for sources in [(true, false, 0.0), (false, true, 0.0), (true, true, 0.0),
+                        (true, false, 0.5), (false, true, 0.5), (true, true, 0.5)] {
+            let dual = sources.0 && sources.1
+            let expectedExtension = dual ? "mov" : "m4a"
+            let mode = RecorderTakeStore.AudioContainer(systemAudio: sources.0, microphone: sources.1)
+            var recordingStore: RecorderTakeStore? = RecorderTakeStore(root: recordings)
+            guard let take = recordingStore?.makeTake(audioContainer: mode) else {
+                suite.expect(false, "audio-only take can be allocated")
+                continue
+            }
+            let clock = RecorderPauseClock()
+            guard let writer = RecorderWriter(url: take.videoURL, pixelSize: .zero, audioOnly: true,
+                frameRate: 60, capturesSystemAudio: sources.0, capturesMicrophone: sources.1,
+                pauseClock: clock) else {
+                suite.expect(false, "audio-only writer prepares without video dimensions")
+                continue
+            }
+            suite.expect(writer.start(), "audio-only writer starts")
+            writer.beginSession(at: time(100))
+            suite.expect(!writer.hasRequiredMedia, "an empty writer cannot succeed")
+            for index in 0..<100 {
+                if index == 40 {
+                    _ = clock.pause(at: 100.4 + sources.2)
+                    _ = clock.resume(at: 100.9 + sources.2)
+                }
+                let source = 100 + sources.2 + Double(index) / 100 + (index >= 40 ? 0.5 : 0)
+                let sample = RecorderSampleTimingTests.audio(count: 480, time: time(source))
+                // Silent samples are still real media. No video samples are supplied.
+                if sources.0 { try await feed(sample, kind: .systemAudio, to: writer) }
+                if sources.1 { try await feed(sample, kind: .microphone, to: writer) }
+            }
+            let finished = await writer.finish(at: time(101.5 + sources.2))
+            suite.expect(finished, "silent audio-only recording finalizes")
+            suite.expect(writer.videoFrameCount == 0, "audio-only does not encode video")
+            guard finished else { continue }
+
+            if sources.2 > 0 {
+                let otherProcess = RecorderTakeStore(root: recordings)
+                await otherProcess.sweep(now: Date().addingTimeInterval(25 * 3600))
+                let whileLeased = await otherProcess.recoverableAudioTakes()
+                suite.expect(!whileLeased.contains(take) && otherProcess.owns(take),
+                             "another store cannot sweep or offer a recording still owned by a session")
+                do {
+                    try await otherProcess.discardAudio(take)
+                    suite.expect(false, "discard may not race a live recording")
+                } catch {
+                    suite.expect(otherProcess.owns(take), "busy discard leaves the media intact")
+                }
+            }
+            let destination = root.appendingPathComponent(UUID().uuidString)
+                .appendingPathExtension(take.videoURL.pathExtension)
+            suite.expect(destination.pathExtension == expectedExtension, "take sets the final audio extension")
+
+            // Simulate a quit immediately after the writer finalized and before
+            // any in-process finalization or save bookkeeping could run.
+            recordingStore = nil
+            let relaunched = RecorderTakeStore(root: recordings)
+            let recovered = await relaunched.recoverableAudioTakes()
+            suite.expect(recovered.contains(take), "a finalized audio take survives relaunch")
+
+            if sources.2 > 0 {
+                try Data("existing".utf8).write(to: destination)
+                for _ in 0..<2 {
+                    do {
+                        try await relaunched.saveAudio(take, to: destination)
+                        suite.expect(false, "an existing destination must not be overwritten")
+                    } catch {
+                        let original = try Data(contentsOf: destination)
+                        suite.expect(original == Data("existing".utf8), "failed save preserves the existing destination")
+                    }
+                }
+                await relaunched.sweep(now: Date().addingTimeInterval(25 * 3600))
+                let retained = await RecorderTakeStore(root: recordings).recoverableAudioTakes()
+                suite.expect(retained.contains(take), "recoverable audio outlives the ordinary orphan threshold")
+                try FileManager.default.removeItem(at: destination)
+            }
+
+            try await relaunched.saveAudio(take, to: destination)
+            let savedRecovery = await relaunched.recoverableAudioTakes()
+            suite.expect(!savedRecovery.contains(take) && !FileManager.default.fileExists(atPath: take.folder.path),
+                         "successful save clears recovery and removes the private take")
+            let file = try FileHandle(forReadingFrom: destination)
+            let header = try file.read(upToCount: 12)
+            try file.close()
+            let actualBrand = header.flatMap { String(bytes: $0.dropFirst(8), encoding: .ascii) }
+            suite.expect(actualBrand == (dual ? "qt  " : "M4A "), "saved container brand is independent of the extension")
+
+            let asset = AVURLAsset(url: destination)
+            let tracks = try await asset.load(.tracks)
+            if dual {
+                let named = await RecorderAudioSource.tracks(in: asset)
+                suite.expect(Set(named.keys) == [.system, .microphone], "dual-source MOV identifies both tracks")
+                for track in tracks {
+                    let metadata = try await track.load(.metadata)
+                    suite.expect(metadata.contains { $0.identifier == .quickTimeMetadataContentIdentifier },
+                                 "source identification uses stored metadata")
+                }
+            }
+            suite.expect(tracks.count == (sources.0 && sources.1 ? 2 : 1)
+                && tracks.allSatisfy { $0.mediaType == .audio }, "output has only the selected audio tracks")
+            for track in tracks {
+                let range = try await track.load(.timeRange)
+                suite.expect(abs(range.end.seconds - (1 + sources.2)) < 0.05,
+                             "audio duration excludes pause and preserves delayed source timing")
+                let reader = try AVAssetReader(asset: asset)
+                let output = AVAssetReaderTrackOutput(track: track, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM])
+                reader.add(output)
+                suite.expect(reader.startReading(), "each audio track can be opened independently")
+                var count = 0
+                while output.copyNextSampleBuffer() != nil { count += 1 }
+                suite.expect(count > 0 && reader.status == .completed, "each audio track decodes independently")
+            }
+            if sources.0 && !sources.1 && sources.2 > 0 {
+                try await checkRecoveryCleanup(suite, root: root, recordings: recordings, audio: destination)
+            }
+            if dual && sources.2 > 0 {
+                try await checkUnreadableLegacyAudio(suite, recordings: recordings, audio: destination)
+            }
+        }
+        let invalid = RecorderWriter(url: root.appendingPathComponent("missing/out.m4a"),
+            pixelSize: .zero, audioOnly: true, frameRate: 1, capturesSystemAudio: true,
+            capturesMicrophone: false, pauseClock: RecorderPauseClock())
+        suite.expect(invalid?.start() != true, "an unwritable output cannot start successfully")
+        suite.expect(invalid == nil || invalid?.didFail == true,
+                     "write failure remains distinct from a source delivering no media")
+        suite.expect(RecorderWriter(url: root.appendingPathComponent("none.m4a"), pixelSize: .zero,
+            audioOnly: true, frameRate: 1, capturesSystemAudio: false, capturesMicrophone: false,
+            pauseClock: RecorderPauseClock()) == nil, "audio-only writer rejects a take without sources")
+        for missingMicrophone in [false, true] {
+            let url = root.appendingPathComponent(UUID().uuidString).appendingPathExtension("mov")
+            let writer = RecorderWriter(url: url, pixelSize: .zero, audioOnly: true, frameRate: 60,
+                capturesSystemAudio: true, capturesMicrophone: missingMicrophone, pauseClock: RecorderPauseClock())!
+            suite.expect(writer.start(), "empty-source fixture starts")
+            writer.beginSession(at: time(100))
+            if missingMicrophone {
+                try await feed(RecorderSampleTimingTests.audio(count: 480, time: time(100)), kind: .systemAudio, to: writer)
+            }
+            suite.expect(!writer.hasRequiredMedia, "a missing selected source remains observable")
+            let finished = await writer.finish(at: time(101))
+            suite.expect(finished == missingMicrophone,
+                         "available partial audio is preserved while a completely empty take fails")
+            if finished {
+                let asset = AVURLAsset(url: url)
+                let tracks = try await asset.loadTracks(withMediaType: .audio)
+                let named = await RecorderAudioSource.tracks(in: asset)
+                suite.expect(tracks.count == 1 && Set(named.keys) == [.system],
+                             "partial audio keeps the available source identity without an empty track")
+                let reader = try AVAssetReader(asset: asset)
+                let output = AVAssetReaderTrackOutput(track: tracks[0],
+                    outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM])
+                reader.add(output)
+                suite.expect(reader.startReading(), "partial audio can be opened")
+                var buffers = 0
+                while output.copyNextSampleBuffer() != nil { buffers += 1 }
+                suite.expect(buffers > 0 && reader.status == .completed, "partial audio decodes")
+            }
+        }
+    }
+
+    private static func checkRecoveryCleanup(_ suite: TestSuite, root: URL,
+                                             recordings: URL, audio: URL) async throws {
+        let manager = FileManager.default
+        let store = RecorderTakeStore(root: recordings)
+        let aged = Date().addingTimeInterval(25 * 3600)
+        let early = Date()
+        guard let finished = store.makeTake(audioContainer: .m4a),
+              let incomplete = store.makeTake(audioContainer: .m4a),
+              let abandoned = store.makeTake(),
+              let unsafe = store.makeTake(audioContainer: .m4a) else {
+            suite.expect(false, "allocate recovery cleanup fixtures")
+            return
+        }
+        try manager.copyItem(at: audio, to: finished.videoURL)
+        store.finishAudioCapture(finished, written: true)
+        store.finishAudioCapture(incomplete, written: false)
+        try manager.createSymbolicLink(at: unsafe.videoURL, withDestinationURL: audio)
+        store.finishAudioCapture(unsafe, written: false)
+
+        let relaunched = RecorderTakeStore(root: recordings)
+        await relaunched.sweep(now: early)
+        suite.expect([finished, incomplete, abandoned, unsafe].allSatisfy {
+            manager.fileExists(atPath: $0.folder.path)
+        }, "normal grace periods remain in effect")
+        await relaunched.sweep(now: aged)
+        let discovered = await relaunched.recoverableAudioTakes()
+        suite.expect(discovered == [finished], "only the recoverable recording is listed")
+        suite.expect([incomplete, abandoned, unsafe].allSatisfy {
+            !manager.fileExists(atPath: $0.folder.path)
+        }, "missing media, abandoned takes and unsafe entries expire")
+        suite.expect(manager.fileExists(atPath: audio.path), "cleanup never follows a media symlink")
+
+        let destination = root.appendingPathComponent("discard-race.m4a")
+        let descriptor = open(finished.folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        guard descriptor >= 0 else {
+            suite.expect(false, "can open the private take to simulate a concurrent owner")
+            return
+        }
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            close(descriptor)
+            suite.expect(false, "can hold a competing take lease")
+            return
+        }
+        do {
+            try await relaunched.saveAudio(finished, to: destination)
+            suite.expect(false, "a concurrent exclusive owner prevents saving")
+        } catch {
+            suite.expect(relaunched.owns(finished) && !manager.fileExists(atPath: destination.path),
+                         "a blocked save leaves both paths unchanged")
+        }
+        close(descriptor)
+
+        try await relaunched.discardAudio(finished)
+        let remaining = await relaunched.recoverableAudioTakes()
+        suite.expect(remaining.isEmpty && !manager.fileExists(atPath: finished.folder.path),
+                     "explicit discard clears the recovery record")
+        suite.expect(manager.fileExists(atPath: audio.path), "discard cannot remove an independent saved copy")
+    }
+
+    private static func checkUnreadableLegacyAudio(_ suite: TestSuite,
+                                                    recordings: URL, audio: URL) async throws {
+        let manager = FileManager.default
+        let store = RecorderTakeStore(root: recordings)
+        guard let take = store.makeTake() else {
+            suite.expect(false, "allocate legacy audio recovery fixture")
+            return
+        }
+        try manager.copyItem(at: audio, to: take.videoURL)
+        try manager.setAttributes([.posixPermissions: 0], ofItemAtPath: take.videoURL.path)
+        defer { try? manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: take.videoURL.path) }
+        await store.sweep(now: Date().addingTimeInterval(25 * 3600))
+        let preserved = manager.fileExists(atPath: take.videoURL.path)
+        suite.expect(preserved, "an inaccessible legacy recording survives the orphan sweep")
+        guard preserved else { return }
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: take.videoURL.path)
+        let recovered = await store.recoverableAudioTakes()
+        suite.expect(recovered.contains(take), "legacy MOV is discoverable once access is restored")
+        try await store.discardAudio(take)
     }
 
     private static func checkAudioNormalization(_ suite: TestSuite) {

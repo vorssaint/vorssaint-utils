@@ -143,11 +143,17 @@ enum SettingsBackupSupport {
         // A Bluetooth restore owed by one sleeping Mac means nothing on another.
         DefaultsKey.bluetoothSleepRestorePending,
         DefaultsKey.micMuteActive,
+        DefaultsKey.micMuteReleasePending,
+        DefaultsKey.micMuteReleasedUIDs,
         DefaultsKey.micMuteSavedVolume,
         // Levels and device ids belong to the microphones of one Mac.
         DefaultsKey.micMuteSavedVolumes,
         DefaultsKey.micMuteSavedChannelVolumes,
         DefaultsKey.micMuteSavedControls,
+        DefaultsKey.micMuteProtectedChannels,
+        DefaultsKey.micMutePendingLegacyControls,
+        DefaultsKey.micMuteMixerHandoffUID,
+        DefaultsKey.micMuteManualCheckNeeded,
         DefaultsKey.micMuteMutedDevices,
         DefaultsKey.cleanerLastAutoRun,
         // When the last check ran and what it found belong to one Mac.
@@ -209,6 +215,9 @@ enum SettingsBackupSupport {
         // grant this Mac gave, not a setting.
         DefaultsKey.recorderSystemAudioTapVerified,
         DefaultsKey.fanControlRecoveryNeeded,
+        DefaultsKey.fanControlUnregisterPending,
+        DefaultsKey.fanControlInterruptedStop,
+        DefaultsKey.fanControlDismissedStop,
         DefaultsKey.fanControlHelperVersion,
         // Control left running on one Mac must not start fans on another.
         DefaultsKey.fanControlResumeConfiguration,
@@ -222,6 +231,7 @@ enum SettingsBackupSupport {
         // a Mac that still holds its own stale verdicts.
         DefaultsKey.brightnessDDCWriteOnlyPathsRechecked,
         DefaultsKey.brightnessDDCReadChecksumRechecked,
+        DefaultsKey.brightnessDDCHDMIConverterRechecked,
         DefaultsKey.brightnessForcedSoftwarePaths,
         DefaultsKey.brightnessExtendedDimmingPaths,
         // A fit measured against one Mac's camera housing would misfit another's.
@@ -249,7 +259,7 @@ enum SettingsBackupSupport {
     static func portableSettings(_ settings: [String: Any]) -> [String: Any] {
         let media = portableMediaSettings(portableNotchDisplay(settings))
         let exceptions = portableWindowLayoutIgnoredApps(portableMouseExceptions(media))
-        return exportedAppVolumes(portableThumbnailPauseLists(exceptions))
+        return exportedAppVolumes(portableDockPreviewRules(portableThumbnailPauseLists(exceptions)))
     }
 
     /// Validates an incoming file and returns only the keys this build knows
@@ -262,23 +272,42 @@ enum SettingsBackupSupport {
         else { return nil }
         let allowed = exportKeys()
         let filtered = settings.filter { allowed.contains($0.key) && valueLooksRight($0.key, $0.value) }
-        return portableNotchDisplay(portableThumbnailPauseLists(portableWindowLayoutIgnoredApps(
-            portableMouseExceptions(portableMediaSettings(filtered)))))
+        let exceptions = portableWindowLayoutIgnoredApps(portableMouseExceptions(portableMediaSettings(filtered)))
+        return portableNotchDisplay(portableDockPreviewRules(portableThumbnailPauseLists(exceptions)))
     }
 
-    /// 3.4.1 and earlier play a saved app volume as the gain itself. A backup
-    /// keeps that format, so an older version restores the same loudness, and
-    /// leaves the marker out, so the relaunch after an import here converts
-    /// the levels back to slider positions.
-    private static func exportedAppVolumes(_ settings: [String: Any]) -> [String: Any] {
-        guard settings[DefaultsKey.appVolumesArePositions] as? Bool == true,
-              let positions = settings[DefaultsKey.appVolumes] as? [String: Any] else { return settings }
-        var result = settings
-        result[DefaultsKey.appVolumes] = positions.compactMapValues { value -> Double? in
-            guard let position = (value as? NSNumber)?.doubleValue, position.isFinite else { return nil }
-            return Double(MixerRoutingSupport.gain(forVolume: position))
+    private static func portableDockPreviewRules(_ source: [String: Any]) -> [String: Any] {
+        var settings = source
+        let scope = DefaultsKey.dockPreviewAppScope
+        let apps = DefaultsKey.dockPreviewSelectedApps
+        if (settings[scope] as? String).flatMap(DockPreviewAppFilter.Scope.init(rawValue:)) == nil {
+            settings.removeValue(forKey: scope)
         }
-        result.removeValue(forKey: DefaultsKey.appVolumesArePositions)
+        if let stored = settings[apps] {
+            settings[apps] = (stored as? [String]).map(DockPreviewAppFilter.sanitizedSelection)
+        }
+        return settings
+    }
+
+    /// An explicit position in an older or hand-written file used a linear
+    /// boost. Unmarked values are gains, including exports above 2x.
+    static func importedAppVolumePositions(_ settings: [String: Any]) -> [String: Double]? {
+        guard let levels = settings[DefaultsKey.appVolumes] as? [String: Any],
+              settings[DefaultsKey.appVolumesArePositions].map(isBoolean) ?? true else { return nil }
+        let positions = settings[DefaultsKey.appVolumesArePositions] as? Bool == true
+        return Defaults.appVolumePositions(levels, from: positions ? .linearBoostPosition : .gain)
+    }
+
+    /// Official backups carry gains, without either installation marker.
+    /// Also validate here so a damaged preference cannot overflow on export.
+    private static func exportedAppVolumes(_ settings: [String: Any]) -> [String: Any] {
+        var result = settings
+        let positions = result.removeValue(forKey: DefaultsKey.appVolumesArePositions) as? Bool == true
+        guard let levels = result.removeValue(forKey: DefaultsKey.appVolumes) as? [String: Any] else { return result }
+        result[DefaultsKey.appVolumes] = levels.compactMapValues { value -> Double? in
+            guard let level = Defaults.validAppLevel(value, maximum: 2) else { return nil }
+            return positions ? Double(MixerRoutingSupport.gain(forVolume: level)) : level
+        }
         return result
     }
 
@@ -317,6 +346,29 @@ enum SettingsBackupSupport {
         !arguments.dropFirst().contains { $0.hasPrefix("--") }
     }
 
+    /// These portable values contain JSON re-encoded by both export and import.
+    /// Object key order can change even when the user has changed no setting.
+    static func matchesPortableValue(_ value: Any, local: Any?, key: String) -> Bool {
+        if value as? NSObject == local as? NSObject { return true }
+        let incoming: Data
+        let current: Data
+        switch key {
+        case DefaultsKey.screenshotWatermarkStyle, DefaultsKey.screenshotWatermarkPresets,
+             DefaultsKey.mediaImageProfiles:
+            guard let lhs = value as? String, let rhs = local as? String else { return false }
+            incoming = Data(lhs.utf8)
+            current = Data(rhs.utf8)
+        case DefaultsKey.recorderEditorPresets:
+            guard let lhs = value as? Data, let rhs = local as? Data else { return false }
+            incoming = lhs
+            current = rhs
+        default: return false
+        }
+        guard let lhs = try? JSONSerialization.jsonObject(with: incoming) as? NSObject,
+              let rhs = try? JSONSerialization.jsonObject(with: current) as? NSObject else { return false }
+        return lhs == rhs
+    }
+
     /// These keys have no registered type for the ordinary backup validator
     /// to inspect. A damaged declaration must leave the local choice intact.
     static func configOverrides(from settings: [String: Any]) -> [String: Any] {
@@ -338,7 +390,9 @@ enum SettingsBackupSupport {
             case DefaultsKey.appVolumes:
                 guard let levels = value as? [String: Any] else { return false }
                 let validUnit = settings[DefaultsKey.appVolumesArePositions].map(isBoolean) ?? true
-                return validUnit && levels.values.allSatisfy(isNumber)
+                let positions = settings[DefaultsKey.appVolumesArePositions] as? Bool == true
+                let maximum = positions ? 2 : Double(MixerRoutingSupport.maximumGain)
+                return validUnit && levels.values.allSatisfy { Defaults.validAppLevel($0, maximum: maximum) != nil }
             default: return true
             }
         }

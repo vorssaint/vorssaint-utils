@@ -27,11 +27,14 @@ extension FeatureStrings {
     static func permissionGuide(_ language: AppLanguage) -> PermissionGuideStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -86,6 +89,19 @@ extension PermissionGuideStrings {
         relaunch: "Relaunch to apply"
     )
 
+    static let nl = PermissionGuideStrings(
+        title: "Nog één stap",
+        stepOpen: "macOS heeft Systeeminstellingen bij de juiste lijst geopend.",
+        stepToggle: "Schakel Vorssaint in die lijst in.",
+        stepReturn: "Kom terug. Deze kaart merkt het vanzelf.",
+        waiting: "Wachten op toestemming…",
+        granted: "Toestemming verleend!",
+        closeHelp: "Sluit",
+        staleHint: "Staat Vorssaint al aan in die lijst? Die vermelding hoort bij een eerdere kopie van de app. Begin opnieuw om deze te vervangen.",
+        startOver: "Begin opnieuw",
+        relaunch: "Herstart om toe te passen"
+    )
+
     static let ptBR = PermissionGuideStrings(
         title: "Falta um passo",
         stepOpen: "O macOS abriu os Ajustes do Sistema na lista certa.",
@@ -138,6 +154,19 @@ extension PermissionGuideStrings {
         relaunch: "Reabrir para aplicar"
     )
 
+    static let ca = PermissionGuideStrings(
+        title: "Queda un pas",
+        stepOpen: "El macOS ha obert l’app Configuració del Sistema a la llista correcta.",
+        stepToggle: "Activa el Vorssaint en aquesta llista.",
+        stepReturn: "Torna aquí. Aquesta targeta ho detecta automàticament.",
+        waiting: "S’està esperant el permís…",
+        granted: "Permís concedit!",
+        closeHelp: "Tanca",
+        staleHint: "Ja està activat en aquesta llista? Aquesta entrada és d’una còpia anterior de l’app. Torna a començar per substituir-la.",
+        startOver: "Torna a començar",
+        relaunch: "Torna a obrir per aplicar-ho"
+    )
+
     static let sk = PermissionGuideStrings(
         title: "Ostáva jeden krok",
         stepOpen: "macOS otvoril Systémové nastavenia na správnom zozname.",
@@ -149,6 +178,19 @@ extension PermissionGuideStrings {
         staleHint: "Je to v zozname už zapnuté? Táto položka patrí staršej kópii aplikácie. Začnite znova, aby ste ju nahradili.",
         startOver: "Začať znova",
         relaunch: "Reštartovať na použitie"
+    )
+
+    static let cs = PermissionGuideStrings(
+        title: "Zbývá jeden krok",
+        stepOpen: "macOS otevřel Nastavení systému na správném seznamu.",
+        stepToggle: "V tomto seznamu zapněte Vorssaint.",
+        stepReturn: "Vraťte se sem. Tato karta si toho všimne sama.",
+        waiting: "Čeká se na oprávnění…",
+        granted: "Oprávnění uděleno!",
+        closeHelp: "Zavřít",
+        staleHint: "Je to v seznamu už zapnuté? Tato položka patří starší kopii aplikace. Začněte znovu, abyste ji nahradili.",
+        startOver: "Začít znovu",
+        relaunch: "Restartovat pro použití"
     )
 
     static let de = PermissionGuideStrings(

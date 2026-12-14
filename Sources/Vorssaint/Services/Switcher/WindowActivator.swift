@@ -58,7 +58,7 @@ final class SwitcherActivationWriteGuard {
 /// owning app. The initial exact-window path fronts the window synchronously,
 /// then performs remote Accessibility focus off the keyboard callback.
 enum WindowActivator {
-    private static let focusRetryDelay: TimeInterval = 0.12
+    private static let focusRetryDelay = WindowFocusHistory.switchConfirmationInterval
     private static let fullscreenFocusRetryDelays: [TimeInterval] = [0.18, 0.38, 0.68]
     fileprivate static let activationAXQueue = DispatchQueue(label: "com.vorssaint.switcher-activation-ax",
                                                                qos: .userInitiated)
@@ -381,6 +381,35 @@ enum WindowActivator {
             return FocusedWindowReading(windowID: nil, axError: result, outcome: .noWindowID)
         }
         return FocusedWindowReading(windowID: windowID, axError: result, outcome: .focusedWindow)
+    }
+
+    /// A window can still be under the pointer and even be reported as
+    /// focused after its app has removed it from the window list. Read the
+    /// list without the resolver's main-window or remote-element fallbacks.
+    static func readFocusWindows(for ownerPID: pid_t,
+                                 completion: @escaping (CGWindowID?, Set<CGWindowID>) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard ownerPID > 0, ownerPID != ProcessInfo.processInfo.processIdentifier,
+                  AXIsProcessTrusted() else {
+                DispatchQueue.main.async { completion(nil, []) }
+                return
+            }
+            let app = AXUIElementCreateApplication(ownerPID)
+            var value: CFTypeRef?
+            guard AXUIElementSetMessagingTimeout(app, 0.25) == .success,
+                  AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+                  let windows = value as? [AXUIElement] else {
+                DispatchQueue.main.async { completion(nil, []) }
+                return
+            }
+            let listed = Set(windows.compactMap { AXWindowResolver.windowID(for: $0) })
+            let focus = focusedWindowReading(for: ownerPID)
+            // The lost-focus record can leave the app with no key window.
+            // An unreadable focus is not evidence of that transition.
+            let known = focus.outcome == .focusedWindow || focus.outcome == .noFocusedWindow
+                || focus.axError == .noValue
+            DispatchQueue.main.async { completion(focus.windowID, known ? listed : []) }
+        }
     }
 
     static func windowIsMinimized(windowID: CGWindowID,
