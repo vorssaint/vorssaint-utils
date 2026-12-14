@@ -662,8 +662,10 @@ final class StatusItemController {
                                   value: -0.4,
                                   range: NSRange(location: 0, length: full.length))
             }
-            if !full.isEqual(to: button.attributedTitle) {
+            if button.font?.isEqual(font) != true {
                 button.font = font
+            }
+            if !MenuBarSpacingSupport.metricTitleMatches(full, current: button.attributedTitle) {
                 button.attributedTitle = full
             }
             if button.imagePosition != .imageLeading {
@@ -747,7 +749,7 @@ final class StatusItemController {
             if button.font?.isEqual(font) != true {
                 button.font = font
             }
-            if !full.isEqual(to: button.attributedTitle) {
+            if !MenuBarSpacingSupport.metricTitleMatches(full, current: button.attributedTitle) {
                 button.attributedTitle = full
             }
             if button.image !== Self.emptyStatusImage {

@@ -1875,7 +1875,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     func copySelectedText() {
         let text = model.selectedText
         guard !text.isEmpty else { return }
-        ScreenTextService.copyAndConfirm(text)
+        ScreenTextService.copyRecognizedText(text)
     }
 
     /// Shows the detected code's content in the shared result panel; the

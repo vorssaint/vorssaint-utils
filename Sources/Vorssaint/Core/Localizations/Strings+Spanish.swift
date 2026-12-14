@@ -1046,6 +1046,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "El ítem de inicio está registrado, pero macOS aún necesita tu autorización. En Ajustes del Sistema, permite que Vorssaint se abra al iniciar sesión y funcione en segundo plano.",
         ocrRemoveLineBreaksToggle: "Eliminar saltos de línea",
         ocrRemoveLineBreaksCaption: "Elimina los saltos de línea para que el texto copiado se pegue como un solo párrafo.",
+        ocrShowCopyConfirmationToggle: "Mostrar una confirmación al copiar texto",
         ocrQRToggle: "Leer códigos QR",
         ocrQRCaption: "Si el área tiene un código QR, se muestra su contenido para copiar o abrir.",
         ocrQRCopied: "Código QR copiado",
