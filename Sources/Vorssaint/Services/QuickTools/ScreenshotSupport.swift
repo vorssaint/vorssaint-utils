@@ -1398,7 +1398,7 @@ enum ScreenshotSupport {
                   saved.st_nlink == 1, saved.st_mode & 0o777 == 0o600,
                   saved.st_size == data.count else { throw CocoaError(.fileWriteUnknown) }
             let version = CopyVersion(saved)
-            try recordCopy(uniqueName, version: version, in: folder)
+            recordCopy(uniqueName, version: version, in: folder, directory: info)
 
             // A rename of an ancestor must not hand the caller a redirected URL.
             let check = open(path + "/" + uniqueName, O_EVTONLY | O_NOFOLLOW_ANY | O_CLOEXEC)
@@ -1456,20 +1456,28 @@ enum ScreenshotSupport {
 
     private static let copyIndexAttribute = "com.vorssaint.utils.copiedScreenshots"
     private static let copyIndexLimit = 64 * 1024
+    // Accessed only under copiedFileLock. A volume without extended attributes
+    // can still retain this session's copies in the same opened directory.
+    private static var sessionCopyIndex: (device: dev_t, inode: ino_t, files: [String: CopyVersion])?
 
-    private static func copyIndex(in folder: Int32) throws -> [String: CopyVersion] {
+    private static func copyIndex(in folder: Int32) -> [String: CopyVersion] {
+        if let session = sessionCopyIndex {
+            var directory = stat()
+            if fstat(folder, &directory) == 0, directory.st_dev == session.device,
+               directory.st_ino == session.inode { return session.files }
+        }
         var data = Data(count: copyIndexLimit)
         let count = data.withUnsafeMutableBytes {
             fgetxattr(folder, copyIndexAttribute, $0.baseAddress, $0.count, 0, 0)
         }
-        if count < 0 && errno == ENOATTR { return [:] }
-        guard count > 0 else { throw CocoaError(.fileReadUnknown) }
+        // Old or unreadable indexes give us no authority to delete existing files.
+        guard count > 0 else { return [:] }
         data.count = count
-        return try PropertyListDecoder().decode([String: CopyVersion].self, from: data)
+        return (try? PropertyListDecoder().decode([String: CopyVersion].self, from: data)) ?? [:]
     }
 
-    private static func recordCopy(_ name: String, version: CopyVersion, in folder: Int32) throws {
-        var index = try copyIndex(in: folder)
+    private static func recordCopy(_ name: String, version: CopyVersion, in folder: Int32, directory: stat) {
+        var index = copyIndex(in: folder)
         // Reclaim records for pruned, cancelled or moved copies in batches.
         if index.count >= 2 * copiedFileMaximumCount {
             index = index.filter { name, version in
@@ -1477,10 +1485,12 @@ enum ScreenshotSupport {
             }
         }
         index[name] = version
-        let data = try PropertyListEncoder().encode(index)
-        guard data.count <= copyIndexLimit, data.withUnsafeBytes({
-            fsetxattr(folder, copyIndexAttribute, $0.baseAddress, $0.count, 0, 0)
-        }) == 0 else { throw CocoaError(.fileWriteUnknown) }
+        if let data = try? PropertyListEncoder().encode(index), data.count <= copyIndexLimit,
+           data.withUnsafeBytes({ fsetxattr(folder, copyIndexAttribute, $0.baseAddress, $0.count, 0, 0) }) == 0 {
+            sessionCopyIndex = nil
+        } else {
+            sessionCopyIndex = (directory.st_dev, directory.st_ino, index)
+        }
     }
 
     private static func copiedCachePath(_ directory: URL) -> String? {
@@ -1564,8 +1574,8 @@ enum ScreenshotSupport {
             guard folder >= 0 else { return }
             guard let stream = fdopendir(folder) else { close(folder); return }
             defer { closedir(stream) }
-            guard let index = try? copyIndex(in: folder),
-                  let published = copyInfo(current.lastPathComponent, in: folder),
+            let index = copyIndex(in: folder)
+            guard let published = copyInfo(current.lastPathComponent, in: folder),
                   index[current.lastPathComponent] == CopyVersion(published) else { return }
             var files: [CopiedFilePruneCandidate] = []
             while let entry = readdir(stream) {

@@ -4385,6 +4385,10 @@ enum ScreenshotFeatureTests {
                 try ScreenshotSupport.copiedFile(data: png, name: name, directory: cache)
             }
             func intact(_ url: URL) -> Bool { (try? Data(contentsOf: url)) == png }
+            try manager.createDirectory(at: cache, withIntermediateDirectories: true)
+            let legacy = cache.appendingPathComponent("Screenshot.png")
+            try png.write(to: legacy)
+            let migrated = try copy(legacy.lastPathComponent)
             let first = try copy("Cópia 📷.png")
             let renamed = cache.appendingPathComponent("Saved.png")
             try manager.moveItem(at: first, to: renamed)
@@ -4414,6 +4418,8 @@ enum ScreenshotFeatureTests {
             suite.expect(intact(reused), "a copy is kept through exactly 24 hours")
             let future = Date().addingTimeInterval(25 * 3600)
             ScreenshotSupport.pruneCopiedFiles(in: cache, preserving: current, now: future)
+            suite.expect(intact(legacy) && !manager.fileExists(atPath: migrated.path),
+                         "an old cache keeps untracked images and expires only newly recorded copies")
             suite.expect(intact(foreign) && intact(renamed) && intact(replaced),
                          "expiry leaves foreign, renamed and replaced PNGs alone")
             suite.expect((try? Data(contentsOf: edited)) == replacement,
@@ -4429,9 +4435,14 @@ enum ScreenshotFeatureTests {
                          "recreating a renamed cache keeps both files at the reused name")
             let outsider = cache.appendingPathComponent("Unrelated.png")
             try manager.copyItem(at: fresh, to: outsider)
+            let prefixes = AppLanguage.allCases.map { FeatureStrings.screenshot($0).fileNamePrefix }
+            let date = Date(timeIntervalSince1970: 1_752_486_065)
+            var latest = fresh
             for index in 1...201 {
-                let next = try copy("Copy \(index).png")
-                ScreenshotSupport.pruneCopiedFiles(in: cache, preserving: next)
+                let prefix = prefixes[index % prefixes.count]
+                let name = ScreenshotSupport.fileName(prefix: prefix, date: date.addingTimeInterval(Double(index)))
+                latest = try copy(name)
+                ScreenshotSupport.pruneCopiedFiles(in: cache, preserving: latest)
                 if index == 99 {
                     let names = try manager.contentsOfDirectory(atPath: cache.path)
                     suite.expect(names.count == 101 && intact(outsider) && intact(fresh),
@@ -4444,8 +4455,19 @@ enum ScreenshotFeatureTests {
             let other = cache.appendingPathComponent("Other.png")
             try png.write(to: other)
             ScreenshotSupport.pruneCopiedFiles(in: cache, preserving: other, now: future)
-            suite.expect(intact(cache.appendingPathComponent("Copy 201.png")),
-                         "a foreign current item cannot trigger pruning")
+            suite.expect(intact(latest), "a foreign current item cannot trigger pruning")
+
+            let partial = Data("bplist00".utf8)
+            let result = partial.withUnsafeBytes {
+                setxattr(cache.path, "com.vorssaint.utils.copiedScreenshots",
+                         $0.baseAddress, $0.count, 0, 0)
+            }
+            suite.expect(result == 0, "the disposable directory accepts an incomplete index")
+            let recovered = try copy("Recovered.png")
+            let next = try copy("Recovered.png")
+            ScreenshotSupport.pruneCopiedFiles(in: cache, preserving: next, now: future)
+            suite.expect(intact(latest) && intact(outsider) && intact(next) && !manager.fileExists(atPath: recovered.path),
+                         "an incomplete index preserves unknown files and resumes retention on new copies")
         } catch {
             suite.expect(false, "copied screenshot retention checks failed: \(error)")
         }
