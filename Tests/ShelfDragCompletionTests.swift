@@ -556,6 +556,7 @@ enum ShelfDragCompletionTests {
             try restoredPathOnlyFile(suite, in: root)
             try fileIdentityChecks(suite, in: root)
             try menuFileIdentity(suite, in: root)
+            try menuBatchResolution(suite, in: root)
         } catch {
             suite.expect(false, "shelf tile open fixture failed: \(error)")
         }
@@ -570,7 +571,7 @@ enum ShelfDragCompletionTests {
         }
         let fm = FileManager.default
         let app = root.appendingPathComponent("Viewer.app")
-        enum Change: CaseIterable { case lookup, tracking, deleted, bookmark, session, selection }
+        enum Change: CaseIterable { case lookup, tracking, deleted, bookmark, session, selection, switchTile }
         for change in Change.allCases {
             Context.reset()
             let service = Context.Service.shared
@@ -590,7 +591,7 @@ enum ShelfDragCompletionTests {
             let batch = Context.Service.Item(payload: .batch([missing, first]), title: "Pile",
                                              icon: NSImage(), isImage: false)
             service.items = [batch, second]
-            service.selection = [batch.id, second.id]
+            service.selection = change == .switchTile ? [batch.id] : [batch.id, second.id]
             let tile = Context.Tile(item: batch)
             guard let origin = ShelfActionOrigin(tile) else {
                 suite.expect(false, "a collapsed batch has a menu origin")
@@ -622,6 +623,7 @@ enum ShelfDragCompletionTests {
             case .bookmark: service.items[1] = file(sibling, id: second.id, bookmark: first.bookmark)
             case .session: Context.standaloneWindow.shelfPresentationID = UUID()
             case .selection: service.selection = [batch.id]
+            case .switchTile: service.selection = [second.id]
             }
             tile.openFiles()
             let opened = workspace.openedURLs
@@ -629,7 +631,7 @@ enum ShelfDragCompletionTests {
             files.open(using: workspace, with: app)
             files.reveal(using: workspace)
             let deliveries = [opened, workspace.openedURLs, workspace.revealed, files.currentReferences]
-            if [.bookmark, .session, .selection].contains(change) {
+            if [.bookmark, .session, .selection, .switchTile].contains(change) {
                 suite.expect(deliveries.allSatisfy { $0.isEmpty } && workspace.application == nil,
                              "a \(change) change invalidates the entire menu before dispatch")
                 continue
@@ -641,6 +643,46 @@ enum ShelfDragCompletionTests {
                     && targets[1].filePathURL?.resolvingSymlinksInPath() == sibling.resolvingSymlinksInPath()
             }, "a \(change) change cannot redirect a batch, shift a missing leaf or substitute a different file")
         }
+    }
+
+    private static func menuBatchResolution(_ suite: TestSuite, in root: URL) throws {
+        let first = root.appendingPathComponent("path-only.png")
+        let moved = root.appendingPathComponent("path-only-moved.png")
+        let second = root.appendingPathComponent("next.png")
+        let unavailable = root.appendingPathComponent("provider.png")
+        try Data("original".utf8).write(to: first)
+        try Data("second".utf8).write(to: second)
+        let candidates: [ShelfFileResolution.Candidate] = [
+            .init(id: UUID(), url: unavailable),
+            .init(id: UUID(), url: first),
+            .init(id: UUID(), url: second, bookmark: Data([1, 2, 3])),
+            .init(shelving: second)
+        ]
+        var swapped = false
+        let result = ShelfFileResolution.resolve(candidates, bindMenuFiles: true, presence: { path in
+            if path == second.path, !swapped {
+                do {
+                    try FileManager.default.moveItem(at: first, to: moved)
+                    try Data("replacement".utf8).write(to: first)
+                    swapped = true
+                } catch {
+                    suite.expect(false, "could not replace the first file during the batch: \(error)")
+                }
+            }
+            // A provider can report a path as present without supplying a reference.
+            return .present
+        })
+        let files = ShelfMenuFiles(result, isCurrent: { true })
+        try Data("late occupant".utf8).write(to: unavailable)
+        let references = files.currentReferences
+        suite.expect(swapped && files.urls == [first, second] && result.missingIDs.isEmpty
+                     && references.allSatisfy { $0.isFileReferenceURL() }
+                     && references.map { $0.filePathURL?.standardizedFileURL }
+                         == [moved, second].map(\.standardizedFileURL),
+                     "the menu binds each file before the next lookup and skips unverifiable identities")
+        let drag = ShelfFileResolution.resolve(candidates)
+        suite.expect(drag.living.map(\.id) == candidates.map(\.id),
+                     "a menu's reference requirement does not remove path-only files from ordinary drags")
     }
 
     private static func fileIdentityChecks(_ suite: TestSuite, in root: URL) throws {

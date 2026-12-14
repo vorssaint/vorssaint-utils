@@ -1430,15 +1430,19 @@ final class ShelfService: ObservableObject {
     func resolveTileMenu(startingAt item: Item, from origin: ShelfActionOrigin, event: NSEvent,
                          present: @escaping (ShelfMenuFiles, [ShelfMenuApplication], NSEvent) -> Void) {
         let leaves = dragItems(for: selection.contains(item.id) ? selectedItems() : [item])
-        let key = ShelfActionRequest(presentation: .contextMenu, leaves: Self.actionLeaves(leaves), origin: origin)
+        let key = ShelfActionRequest(presentation: .contextMenu, leaves: Self.actionLeaves(leaves),
+                                     origin: origin, selection: selection)
         guard let ticket = menuRequests.begin(event, for: key) else { return }
-        let isCurrent = { [weak self] in
-            guard let self, origin.isCurrent else { return false }
-            return Self.actionLeaves(self.dragItemsForTile(item.id)) == key.leaves
+        let isCurrent = { [weak self, id = item.id] in
+            // Switching from A to B leaves A as the sole target of a click
+            // on an unselected tile until SwiftUI replaces the old view.
+            guard let self, origin.isCurrent, self.selection == key.selection else { return false }
+            return Self.actionLeaves(self.dragItemsForTile(id)) == key.leaves
         }
         menuResolution?.cancel()
         menuApplications?.cancel()
-        menuResolution = ShelfFileResolution.resolve(Self.resolutionCandidates(leaves), on: Self.fileResolutionQueue) {
+        menuResolution = ShelfFileResolution.resolve(Self.resolutionCandidates(leaves), on: Self.fileResolutionQueue,
+                                                     bindMenuFiles: true) {
             [weak self] result in
             let files = ShelfMenuFiles(result, isCurrent: isCurrent)
             DispatchQueue.main.async {

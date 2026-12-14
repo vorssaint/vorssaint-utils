@@ -440,14 +440,8 @@ enum ShelfFileResolution {
         let healed: Bool
         /// Fresh bookmark for a healed file; nil when the path never moved.
         let bookmark: Data?
-        /// Keep the exact reference that passed the bookmark check.
+        /// Bound while resolving this leaf, before the next provider can stall.
         var reference: NSURL?
-
-        /// On the resolution queue, bind path-only tiles to the file present
-        /// for this gesture too. Some providers only supply path URLs.
-        func menuReference() -> NSURL {
-            reference ?? ShelfFileResolution.fileReference(to: url) ?? (url as NSURL)
-        }
     }
 
     struct Result {
@@ -509,6 +503,7 @@ enum ShelfFileResolution {
     /// and returns an empty result no caller may act on.
     static func resolve(_ candidates: [Candidate],
                         wantsPackageContent: Bool = false,
+                        bindMenuFiles: Bool = false,
                         presence: (String) -> Presence = presence(ofPath:),
                         isPackageAt: (URL) -> Bool = isPackage,
                         resolveBookmark: (Data) -> String? = ShelfPersistenceSupport.resolvedBookmarkPath,
@@ -531,12 +526,16 @@ enum ShelfFileResolution {
         for candidate in candidates {
             if isCancelled() { return Result(cancelled: true) }
             guard isLocalFile(candidate.url) else { continue }
+            // With no bookmark the first lookup defines the gesture's file.
+            // Even the presence check can outlive a rename on a slow provider.
+            let pathOnlyReference = bindMenuFiles && candidate.bookmark == nil
+                ? fileReference(to: candidate.url) : nil
             let current = presence(candidate.url.path)
             if current == .present {
                 let reference: NSURL?
-                if candidate.hasSavedIdentity {
-                    guard let verified = candidate.verifiedReference(to: candidate.url) else { continue }
-                    reference = verified
+                if bindMenuFiles || candidate.hasSavedIdentity {
+                    reference = pathOnlyReference ?? candidate.verifiedReference(to: candidate.url)
+                    guard reference != nil else { continue }
                 } else {
                     reference = nil
                 }
@@ -581,6 +580,7 @@ enum ShelfFileResolution {
     @discardableResult
     static func resolve(_ candidates: [Candidate], on queue: DispatchQueue,
                         wantsPackageContent: Bool = false,
+                        bindMenuFiles: Bool = false,
                         presence: @escaping (String) -> Presence = presence(ofPath:),
                         isPackageAt: @escaping (URL) -> Bool = isPackage,
                         resolveBookmark: @escaping (Data) -> String? = ShelfPersistenceSupport.resolvedBookmarkPath,
@@ -588,7 +588,7 @@ enum ShelfFileResolution {
                         completion: @escaping (Result) -> Void) -> Cancellation {
         let cancellation = Cancellation()
         queue.async {
-            completion(resolve(candidates, wantsPackageContent: wantsPackageContent,
+            completion(resolve(candidates, wantsPackageContent: wantsPackageContent, bindMenuFiles: bindMenuFiles,
                                presence: presence, isPackageAt: isPackageAt,
                                resolveBookmark: resolveBookmark,
                                isCancelled: { isCancelled() || cancellation.isCancelled }))
@@ -658,12 +658,15 @@ struct ShelfActionRequest: Hashable {
 
     let source: ObjectIdentifier
     let generation: UUID?
+    let selection: Set<UUID>
 
-    init(presentation: ShelfActionPresentation, leaves: [ShelfActionLeaf], origin: ShelfActionOrigin) {
+    init(presentation: ShelfActionPresentation, leaves: [ShelfActionLeaf], origin: ShelfActionOrigin,
+         selection: Set<UUID> = []) {
         self.presentation = presentation
         self.leaves = leaves
         self.source = origin.identity
         self.generation = origin.generation
+        self.selection = selection
     }
 }
 
@@ -739,8 +742,9 @@ struct ShelfMenuFiles {
     let isCurrent: () -> Bool
 
     init(_ result: ShelfFileResolution.Result, isCurrent: @escaping () -> Bool) {
-        urls = result.livingURLs
-        references = result.living.map { $0.menuReference() }
+        let files = result.living.compactMap { file in file.reference.map { (file.url, $0) } }
+        urls = files.map { $0.0 }
+        references = files.map { $0.1 }
         self.isCurrent = isCurrent
     }
 
