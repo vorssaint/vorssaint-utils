@@ -149,6 +149,7 @@ struct RecentCapturesView: View {
                         .truncationMode(.middle)
                 }
                 Text(entry.createdAt, style: .relative)
+                    .environment(\.locale, l10n.language.formattingLocale())
                     .font(.system(size: 9.5))
                     .foregroundStyle(.tertiary)
                 HStack(spacing: 6) {
