@@ -18,11 +18,12 @@ final class ScratchpadScrollView: NSScrollView {
 
     private func swipeDirection(for event: NSEvent) -> ScratchpadDirection? {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let blocked = !modifiers.isEmpty || DragSelectionWheel.isSelectingText || NSEvent.pressedMouseButtons & 1 != 0
         let phase = event.phase
         if !phase.intersection([.ended, .cancelled]).isEmpty {
-            return swipe.finish(cancelled: phase.contains(.cancelled) || !modifiers.isEmpty)
+            return swipe.finish(cancelled: blocked || phase.contains(.cancelled))
         }
-        guard modifiers.isEmpty, event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else {
+        guard !blocked, event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else {
             swipe = ScratchpadSwipe()
             return nil
         }
