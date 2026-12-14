@@ -1851,6 +1851,9 @@ enum CommandBarCatalog {
             icon: icon,
             trouble: Permissions.shared.accessibility ? nil : .needsPermission,
             countsUsage: false,
+            // The pick validates its own presentation and captures the target
+            // and clipboard count before dismissing the bar.
+            keepsBarOpen: true,
             run: { _ in
                 guard let current = ClipboardHistoryService.shared.entries.first(where: { $0.id == id }) else { return }
                 paste(current)

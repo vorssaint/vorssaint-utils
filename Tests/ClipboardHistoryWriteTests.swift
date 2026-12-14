@@ -70,6 +70,36 @@ struct ClipboardHistoryWriteTests {
             }
         }
 
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        for (name, write, _) in writes where name != "rich" {
+            let count = board.clearContents()
+            let result = write.writeForPaste(to: board, expected: count, isCurrent: { true }, isCancelled: { false })
+            suite.expect(result?.succeeded == true && result?.changeCount == board.changeCount,
+                         "the Command Bar owns its \(name) write on a private board")
+        }
+        suite.expect(board.data(forType: .png) == png && board.data(forType: .tiff) == tiff,
+                     "both image formats are part of a single Command Bar write")
+        for stage in ["queued", "checking target", "cancelled", "lost target", "claim", "write", "control"] {
+            let fake = PasteBoard()
+            let expected = fake.changeCount
+            if stage == "queued" { fake.copy() }
+            if stage == "claim" { fake.onClaim = fake.copy }
+            if stage == "write" { fake.onWrite = fake.copy }
+            let result = ClipboardHistoryWrite.text("chosen").writeForPaste(
+                to: fake, expected: expected, isCurrent: {
+                    if stage == "checking target" { fake.copy() }
+                    return stage != "lost target"
+                }, isCancelled: { stage == "cancelled" })
+            fake.onClaim = nil
+            fake.onWrite = nil
+            let original = stage == "cancelled" || stage == "lost target"
+            suite.expect(fake.text == (stage == "control" ? "chosen" : original ? "previous" : "new"),
+                         "the pending Command Bar write preserves clipboard ownership at \(stage)")
+            suite.expect((stage == "control" ? result?.changeCount == fake.changeCount : result == nil),
+                         "a lost claim never authorizes or consumes a different copy at \(stage)")
+        }
+
         let textPasteboard = FakeHistoryPasteboard()
         _ = ClipboardHistoryWrite.text("exact saved text").write(to: textPasteboard, isExpired: { false })
         suite.expect(textPasteboard.strings == ["exact saved text"], "text write preserves saved text")
@@ -77,6 +107,30 @@ struct ClipboardHistoryWriteTests {
         _ = ClipboardHistoryWrite.image(png: png, tiff: tiff).write(to: imagePasteboard, isExpired: { false })
         suite.expect(imagePasteboard.data == [png, tiff], "image write preserves PNG and TIFF payloads")
     }
+}
+
+/// The server grants a new count on clear. Writing the claimed item uses that count.
+private final class PasteBoard: ClipboardHistoryPasteboard {
+    var changeCount = 10
+    var text = "previous"
+    var onClaim: (() -> Void)?
+    var onWrite: (() -> Void)?
+    func copy() { changeCount += 1; text = "new" }
+    func clearContents() -> Int {
+        changeCount += 1
+        let owned = changeCount
+        text = ""
+        onClaim?()
+        return owned
+    }
+    func writeObjects(_ objects: [NSPasteboardWriting]) -> Bool {
+        guard let saved = objects.first as? NSString else { return false }
+        text = saved as String
+        onWrite?()
+        return true
+    }
+    func setString(_ string: String, forType type: NSPasteboard.PasteboardType) -> Bool { false }
+    func setData(_ data: Data?, forType type: NSPasteboard.PasteboardType) -> Bool { false }
 }
 
 private final class FakeHistoryPasteboard: ClipboardHistoryPasteboard {
