@@ -370,6 +370,9 @@ enum DefaultsKey {
     // Findings already announced once, so a pending update nobody installs
     // does not speak up again after every relaunch.
     static let appUpdatesNotifiedIDs = "appUpdatesNotifiedIDs"
+    static let iconChangerAutoReapply = "iconChangerAutoReapply"
+    static let iconChangerRefreshDock = "iconChangerRefreshDock"
+    static let iconChangerRules = "iconChangerRules" // JSON, machine-local app paths & stored icons
     static let panelUtilityMedia = "panelUtilityMedia"
     static let panelUtilityClipboard = "panelUtilityClipboard"
     static let panelUtilityWindowLayout = "panelUtilityWindowLayout"
@@ -1700,6 +1703,9 @@ enum Defaults {
         DefaultsKey.appUpdatesLastCheck: 0.0,
         DefaultsKey.appUpdatesLastCount: 0,
         DefaultsKey.appUpdatesNotifiedIDs: [String](),
+        DefaultsKey.iconChangerAutoReapply: true,
+        DefaultsKey.iconChangerRefreshDock: false,
+        DefaultsKey.iconChangerRules: "[]",
         DefaultsKey.panelUtilityMedia: true,
         DefaultsKey.panelUtilityClipboard: true,
         DefaultsKey.panelUtilityWindowLayout: true,
