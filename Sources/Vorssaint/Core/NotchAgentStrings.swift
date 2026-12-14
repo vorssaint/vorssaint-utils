@@ -2037,6 +2037,15 @@ extension FeatureStrings {
         case .zhTW, .zhHK: return AgentAlertStrings(questionFormat: "%@ 有一個問題",
             permissionFormat: "%@ 需要你的許可", needsYouFormat: "%@ 需要你處理",
             waiting: "正在等你", sounds: "播放聲音", hookGuide: "問題鉤子設定指南")
+        case .nl: return AgentAlertStrings(questionFormat: "%@ heeft een vraag",
+            permissionFormat: "%@ vraagt om toestemming", needsYouFormat: "%@ heeft je nodig",
+            waiting: "Wacht op jou", sounds: "Geluiden afspelen", hookGuide: "Handleiding voor de vragenhook")
+        case .cs: return AgentAlertStrings(questionFormat: "%@ má otázku",
+            permissionFormat: "%@ žádá o povolení", needsYouFormat: "%@ vás potřebuje",
+            waiting: "Čeká na vás", sounds: "Přehrávat zvuky", hookGuide: "Návod k hooku pro otázky")
+        case .ca: return AgentAlertStrings(questionFormat: "%@ té una pregunta",
+            permissionFormat: "%@ necessita el teu permís", needsYouFormat: "%@ et necessita",
+            waiting: "T'està esperant", sounds: "Reprodueix sons", hookGuide: "Guia del hook per a preguntes")
         }
     }
 }
