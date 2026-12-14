@@ -152,6 +152,8 @@ final class FinderNewFileVolumeWatcher {
     private var workspaceObservers: [NSObjectProtocol] = []
     private var kernelTokens: [Int32] = []
     private var observed: Set<URL>?
+    private enum RefreshState { case idle, refreshing, pending }
+    private var refreshState = RefreshState.idle
 
     init(workspace: NotificationCenter = NSWorkspace.shared.notificationCenter,
          kernelEvents: [String] = FinderNewFileVolumeWatcher.kernelEvents,
@@ -160,7 +162,6 @@ final class FinderNewFileVolumeWatcher {
         self.workspace = workspace
         self.mountedVolumes = mountedVolumes
         self.apply = apply
-        refresh()
         for name in Self.workspaceEvents {
             workspaceObservers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 self?.refresh()
@@ -171,6 +172,8 @@ final class FinderNewFileVolumeWatcher {
             let status = notify_register_dispatch(name, &token, .main) { [weak self] _ in self?.refresh() }
             if status == NOTIFY_STATUS_OK { kernelTokens.append(token) }
         }
+        // Subscribe to both sources before taking the first snapshot.
+        refresh()
     }
 
     deinit {
@@ -180,10 +183,21 @@ final class FinderNewFileVolumeWatcher {
 
     /// One mount is reported by both sources; Finder is told once.
     private func refresh() {
-        let urls = Self.observedDirectoryURLs(mountedVolumes: mountedVolumes())
-        guard urls != observed else { return }
-        observed = urls
-        apply(urls)
+        // A synchronous notification during a read or apply must not let
+        // the older snapshot overwrite the newer one.
+        guard refreshState == .idle else {
+            refreshState = .pending
+            return
+        }
+        repeat {
+            refreshState = .refreshing
+            let urls = Self.observedDirectoryURLs(mountedVolumes: mountedVolumes())
+            if urls != observed {
+                observed = urls
+                apply(urls)
+            }
+        } while refreshState == .pending
+        refreshState = .idle
     }
 
     static func observedDirectoryURLs(mountedVolumes: [URL]) -> Set<URL> {

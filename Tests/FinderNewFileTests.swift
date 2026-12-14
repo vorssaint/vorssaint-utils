@@ -14,6 +14,7 @@ enum FinderNewFileTests {
         checkQueuedCreation(suite)
         checkMenuDestination(suite)
         checkMenuImages(suite)
+        checkVolumeWatcherStartup(suite)
         checkVolumeWatcher(suite)
         checkAtomicPublication(suite)
         let extensionID = "com.vorssaint.utils.dev.finder-new-file"
@@ -341,6 +342,76 @@ enum FinderNewFileTests {
         return false
     }
 
+    private static func checkVolumeWatcherStartup(_ suite: TestSuite) {
+        let root = URL(fileURLWithPath: "/", isDirectory: true)
+        let volumes = URL(fileURLWithPath: "/Volumes", isDirectory: true)
+        let share = URL(fileURLWithPath: "/Volumes/Share", isDirectory: true)
+        let renamed = URL(fileURLWithPath: "/Volumes/Renamed", isDirectory: true)
+
+        func check(_ name: String, before: [URL], after: [URL], workspaceEvent: Notification.Name?,
+                   duringRead: Bool) {
+            let center = NotificationCenter()
+            let event = "self.vorssaint.tests.finder-volumes.\(UUID().uuidString)"
+            var mounted = before
+            var reads = 0
+            var applied: [Set<URL>] = []
+            func change() {
+                mounted = after
+                if let workspaceEvent {
+                    center.post(name: workspaceEvent, object: nil)
+                } else {
+                    suite.expect(notify_post(event) == NOTIFY_STATUS_OK, "post \(name)")
+                }
+            }
+            func waitForDispatch(after count: Int) {
+                guard workspaceEvent == nil else { return }
+                let deadline = ProcessInfo.processInfo.systemUptime + 2
+                while reads == count && ProcessInfo.processInfo.systemUptime < deadline {
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+                }
+            }
+
+            var watcher: FinderNewFileVolumeWatcher? = FinderNewFileVolumeWatcher(
+                workspace: center, kernelEvents: [event],
+                mountedVolumes: {
+                    reads += 1
+                    let snapshot = mounted
+                    if duringRead && reads == 1 { change() }
+                    return snapshot
+                },
+                apply: { urls in
+                    if !duringRead && reads == 1 { change() }
+                    applied.append(urls)
+                })
+
+            // Check the first event before a replay on the same channel could hide a missed update.
+            waitForDispatch(after: 1)
+            let expected = [Set(before + [root, volumes]), Set(after + [root, volumes])]
+            suite.expect(reads == 2 && applied == expected, "\(name) updates the first snapshot in order")
+            let beforeReplay = reads
+            change()
+            waitForDispatch(after: beforeReplay)
+            suite.expect(reads == beforeReplay + 1 && applied == expected, "\(name) rereads without reapplying")
+
+            let released = { [weak watcher] in watcher == nil }
+            suite.expect(notify_post(event) == NOTIFY_STATUS_OK, "queue a final event for \(name)")
+            watcher = nil
+            mounted = before
+            let finished = reads
+            center.post(name: NSWorkspace.didUnmountNotification, object: nil)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+            suite.expect(released() && reads == finished, "\(name) stops receiving events on release")
+        }
+        check("mount during read", before: [], after: [share],
+              workspaceEvent: NSWorkspace.didMountNotification, duringRead: true)
+        check("unmount during apply", before: [share], after: [],
+              workspaceEvent: NSWorkspace.didUnmountNotification, duringRead: false)
+        check("rename during apply", before: [share], after: [renamed],
+              workspaceEvent: NSWorkspace.didRenameVolumeNotification, duringRead: false)
+        check("kernel mount during read", before: [], after: [share], workspaceEvent: nil, duringRead: true)
+        check("kernel mount during apply", before: [], after: [share], workspaceEvent: nil, duringRead: false)
+    }
+
     private static func checkVolumeWatcher(_ suite: TestSuite) {
         let root = URL(fileURLWithPath: "/", isDirectory: true)
         let volumes = URL(fileURLWithPath: "/Volumes", isDirectory: true)
@@ -350,6 +421,7 @@ enum FinderNewFileTests {
         let center = NotificationCenter()
         let kernelEvent = "com.vorssaint.tests.finder-volumes.\(UUID().uuidString)"
         var mounted: [URL] = []
+        var reads = 0
         var applied: [Set<URL>] = []
         func settle(_ expected: Int) {
             let deadline = ProcessInfo.processInfo.systemUptime + 2
@@ -361,9 +433,9 @@ enum FinderNewFileTests {
 
         var watcher: FinderNewFileVolumeWatcher? = FinderNewFileVolumeWatcher(
             workspace: center, kernelEvents: [kernelEvent],
-            mountedVolumes: { mounted }, apply: { applied.append($0) })
-        suite.expect(applied == [[root, volumes]],
-                     "the startup disk and /Volumes are observed before any volume is mounted")
+            mountedVolumes: { reads += 1; return mounted }, apply: { applied.append($0) })
+        suite.expect(reads == 1 && applied == [[root, volumes]],
+                     "a quiet startup reads the volume list once and observes the startup disk and /Volumes")
 
         // A share mounted after Finder started the extension is the reported case.
         mounted = [root, share]
