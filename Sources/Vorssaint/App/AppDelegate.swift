@@ -2097,12 +2097,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             window.isReleasedWhenClosed = false
             window.isRestorable = false
             window.delegate = self
+            // Like Settings, which it usually opens from: it comes to the
+            // Space being shown, over a full-screen app too.
+            window.collectionBehavior = SettingsWindowSupport.feedbackCollectionBehavior
             window.center()
             feedbackWindow = window
         }
         feedbackWindow?.title = FeatureStrings.feedback(L10n.shared.language).windowTitle
-        NSApp.activate(ignoringOtherApps: true)
-        feedbackWindow?.makeKeyAndOrderFront(nil)
+        let screen = settingsWindow?.isVisible == true ? settingsWindow?.screen : NSScreen.withMouse
+        if isOnFullScreenSpace(screen) {
+            // Ordered in first, so activating has a window on this Space to
+            // go to instead of travelling to a desktop Space.
+            feedbackWindow?.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            feedbackWindow?.makeKeyAndOrderFront(nil)
+        }
     }
 
     private func positionSettingsWindow(_ window: NSWindow, force: Bool, on targetScreen: NSScreen? = nil) {

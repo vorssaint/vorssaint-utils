@@ -514,6 +514,10 @@ enum SettingsWindowSupport {
     /// does not take a later change to it on the Space it is on.
     static let collectionBehavior: NSWindow.CollectionBehavior =
         [.moveToActiveSpace, .fullScreenPrimary, .fullScreenAuxiliary]
+    /// The Feedback window's Space rules: Settings' without its own full
+    /// screen, since the small fixed-size window has no use for one.
+    static let feedbackCollectionBehavior: NSWindow.CollectionBehavior =
+        [.moveToActiveSpace, .fullScreenAuxiliary]
 
     /// Settings normally makes Vorssaint a regular app (Dock icon, Command
     /// Tab). Over a full-screen app it stays an accessory app instead: macOS
