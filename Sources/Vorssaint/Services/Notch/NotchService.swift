@@ -4066,9 +4066,17 @@ final class NotchService: ObservableObject {
                 self.statusItemPointerMoved()
             } else if self.statusItemOverlap {
                 // A release can finish an exit, but it isn't a new hover.
+                let pendingHover = self.hoverWork
                 self.updateStatusItemOverlap()
-                if !self.statusItemOverlap, self.inside, !self.watchesHiddenHover,
-                   self.windowHost?.containsHover(NSEvent.mouseLocation) != true { self.hover(false) }
+                guard !self.statusItemOverlap, self.inside, !self.watchesHiddenHover else { return }
+                if self.windowHost?.containsHover(NSEvent.mouseLocation) != true {
+                    self.hover(false)
+                } else if let pendingHover, self.hoverWork === pendingHover, self.restingMenuSpaceFrame != nil {
+                    // A quick drag can end on a returning wing before the
+                    // opening scheduled on entry has reached its deadline.
+                    pendingHover.cancel()
+                    self.hoverWork = nil
+                }
             }
         }
         if let token = NSEvent.addGlobalMonitorForEvents(matching: events, handler: handle) {

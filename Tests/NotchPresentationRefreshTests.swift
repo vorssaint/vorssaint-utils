@@ -547,9 +547,30 @@ enum NotchPresentationRefreshContract {
         NSEvent.send(.rightMouseUp, at: CGPoint(x: item.minX - 3, y: item.midY), local: false)
         suite.expect(notched.statusItemOverlap && notched.hovers.count == heard && notched.menuSpaceReadings == readings,
                      "releasing on the item or just beside it keeps the wings aside without a new measurement")
+        // The entry that yielded to the item can still have an opening due.
+        let clock = NotchScreenRefreshContract.Scheduler()
+        var openings = 0
+        let pending = DispatchWorkItem { openings += 1 }
+        notched.hoverWork = pending
+        clock.asyncAfter(deadline: .init(seconds: 0.25), execute: pending)
+        NSEvent.pressedMouseButtons = 4
+        NSEvent.send(.leftMouseUp, at: onWing, local: false)
+        suite.expect(notched.statusItemOverlap && !pending.isCancelled,
+                     "a release with another button down does not finish the drag")
+        NSEvent.pressedMouseButtons = 0
         NSEvent.send(.otherMouseUp, at: onWing, local: true)
+        clock.advance(0.3)
         suite.expect(!notched.statusItemOverlap && notched.windowHost?.frame == whole && notched.hovers.count == heard,
                      "the wing returns under a release without turning it into a hover opening")
+        suite.expect(openings == 0 && notched.hoverWork == nil,
+                     "the entry's pending opening cannot fire over the wing that returned on release")
+        let deliberate = DispatchWorkItem { openings += 1 }
+        notched.hoverWork = deliberate
+        clock.asyncAfter(deadline: .init(seconds: 0.55), execute: deliberate)
+        NSEvent.send(.leftMouseUp, at: onWing, local: false)
+        clock.advance(0.3)
+        suite.expect(openings == 1, "a release without a yield leaves a deliberate hover alone")
+        notched.hoverWork = nil
         NSEvent.move(to: .zero)
         // On a display stacked above this one, over the item's column.
         NSEvent.mouseLocation = CGPoint(x: onItem.x, y: notched.geometry.screen.maxY + 10)
