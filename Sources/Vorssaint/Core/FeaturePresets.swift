@@ -126,7 +126,7 @@ extension AppFeature {
         // A blink every few seconds and a visit every few minutes, both
         // drawn by Core Animation, with one timer waiting for the next visit.
         case .notchMascot: return .periodic
-        case .notchAccessories: return .periodic
+        case .notchAccessories, .airPodsStereo: return .periodic
         // Log changes arrive as file events; a timer keeps countdowns and
         // limits current while the section is on.
         case .notch, .notchCalendar, .notchLyrics, .notchLiveEqualizer, .notchAgents: return .periodic

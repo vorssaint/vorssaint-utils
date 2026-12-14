@@ -329,6 +329,7 @@ final class FeatureRuntime: ObservableObject {
         .quickToggles: { QuickTogglesService.shared.syncWithPreferences() },
         .quitApps: { QuickTogglesService.shared.syncWithPreferences() },
         .musicBlock: { MusicLaunchBlocker.shared.syncWithPreferences() },
+        .airPodsStereo: { AirPodsStereoService.shared.syncWithPreferences() },
         .keepAwake: {
             KeepAwakeManager.shared.syncWithFeatures()
             HotkeyManager.shared.syncWithPreferences()
@@ -445,6 +446,8 @@ extension AppFeature {
     /// or when the feature depends on no hardware at all.
     var hardwareUnsupportedReason: String? {
         switch self {
+        case .airPodsStereo:
+            return AirPodsStereoService.isSupported ? nil : AirPodsStereoStrings.localized(L10n.shared.language).unsupported
         case .fanControl:
             return FanControlHardware.hasControllableFan
                 ? nil : FeatureStrings.fanControl(L10n.shared.language).noFans

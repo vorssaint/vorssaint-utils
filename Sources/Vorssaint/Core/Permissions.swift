@@ -38,8 +38,7 @@ final class Permissions: ObservableObject {
                                             resolvedAt: calendarPermissionResolution,
                                             now: ProcessInfo.processInfo.systemUptime)
     }
-    /// Optional microphone access, used only while a recording that asked for
-    /// it is active.
+    /// Optional microphone access for recordings and AirPods input warm-up.
     @Published private(set) var microphone: MicrophonePermissionState = .unknown
 
     enum NotificationPermissionState {

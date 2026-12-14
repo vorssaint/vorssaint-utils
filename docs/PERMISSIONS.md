@@ -9,7 +9,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 | Accessibility | Yes | Scroll direction, Window Layout, the app and window switcher, Dock Preview, Dock click to minimize, middle click, paste as plain text, Finder cut and paste, quit on close, radial menu key actions, optional notch notification mirroring and keyboard feedback |
 | Screen Recording | Yes | Window previews, screenshots, copy text from screen, magnified color picking and screen recordings |
 | System Audio Recording | Yes | Volume mixer, optional live equalizer and system audio capture for recordings |
-| Microphone | Yes | Your voice in a screen recording, only when you turn it on |
+| Microphone | Yes | Your voice in a recording and optional AirPods microphone warm-up, only when enabled |
 | Camera | Yes | The camera preview mirror, floating or inside the notch |
 | Calendars | Yes | Upcoming appointments in the notch |
 | Bluetooth | Yes | Accessory battery levels in Monitor, optional accessory alerts in the notch and Bluetooth on sleep |
@@ -72,7 +72,9 @@ The color picker also uses this permission for Vorssaint's magnifier and keyboar
 
 **What uses it.** The screen recorder, only when you turn on microphone audio. Your voice is kept on a separate track so you can adjust or remove it in the editor.
 
-**If you say no.** Screen recording still works without your microphone. System audio remains a separate choice.
+**AirPods stereo microphone.** The optional “Keep microphone ready” switch holds the paired Bluetooth input with every audio stream disabled. It does not record or store audio. Access is requested from the switch or its permission button, never just by installing the feature.
+
+**If you say no.** Screen recording still works without your microphone. System audio remains a separate choice. AirPods stereo profile control still works; microphone warm-up stays off.
 
 **Optional.** Yes. Microphone audio stays in the recording on your Mac unless you explicitly create a temporary link for the finished video.
 

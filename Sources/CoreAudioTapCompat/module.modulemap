@@ -1,5 +1,6 @@
 module CoreAudioTapCompat {
     requires objc
     header "include/CoreAudioTapCompat.h"
+    header "include/AudioHardwareServicesCompat.h"
     export *
 }
