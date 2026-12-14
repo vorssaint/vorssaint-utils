@@ -309,6 +309,7 @@ final class CommandBarService: ObservableObject {
                                                   storageKey: DefaultsKey.commandBarShortcut)
         syncEmojiShortcut()
         reloadPreferenceCaches()
+        if !isEnabled(.clipboard) { pendingPaste?.cancel() }
         syncRowHotkeys()
         if !available {
             hide()
@@ -3133,6 +3134,7 @@ final class CommandBarService: ObservableObject {
         let target = pasteTarget
         let history = ClipboardHistoryService.shared
         let capturing = history.isRunning
+        let filterSensitive = UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryFilterSensitiveText)
         let expected = capturing ? history.observedChangeCount : savedHistoryCount
         farewell = .happy
         hide()
@@ -3163,14 +3165,12 @@ final class CommandBarService: ObservableObject {
                   !CommandBarPreferences.disabledSources(from: UserDefaults.standard.string(
                       forKey: DefaultsKey.commandBarDisabledSources) ?? "").contains(.clipboard),
                   UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryEnabled) == capturing,
+                  UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryFilterSensitiveText) == filterSensitive,
                   history.isRunning == capturing, history.canPasteFromCommandBar,
                   AXIsProcessTrusted(), !target.app.isTerminated, target.app.processIdentifier == target.pid,
-                  NSWorkspace.shared.frontmostApplication == target.app,
-                  let current = history.entries.first(where: { $0.id == entry.id })
+                  NSWorkspace.shared.frontmostApplication == target.app
             else { return false }
-            // A successful copy promotes the entry and changes its timestamp.
-            return current.kind == entry.kind && current.text.utf8.elementsEqual(entry.text.utf8)
-                && current.imageFile == entry.imageFile && current.filePaths == entry.filePaths
+            return history.containsCommandBarEntry(entry)
         }
         guard isCurrent() else { NSSound.beep(); return }
         history.copyForCommandBar(entry, expected: expected, request: request, isCurrent: isCurrent) { count in

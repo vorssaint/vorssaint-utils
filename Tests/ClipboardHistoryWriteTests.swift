@@ -78,8 +78,32 @@ struct ClipboardHistoryWriteTests {
             suite.expect(result?.succeeded == true && result?.changeCount == board.changeCount,
                          "the Command Bar owns its \(name) write on a private board")
         }
-        suite.expect(board.data(forType: .png) == png && board.data(forType: .tiff) == tiff,
+        let images = board.pasteboardItems ?? []
+        suite.expect(images.count == 1 && images.first?.data(forType: .png) == png
+                     && images.first?.data(forType: .tiff) == tiff,
                      "both image formats are part of a single Command Bar write")
+        let files = ["/tmp/first file", "/tmp/second"].map { NSURL(fileURLWithPath: $0) }
+        let fileResult = ClipboardHistoryWrite.files(files).writeForPaste(
+            to: board, expected: board.changeCount, isCurrent: { true }, isCancelled: { false })
+        let paths = board.pasteboardItems?.compactMap { $0.string(forType: .fileURL) }
+            .compactMap { URL(string: $0)?.path }
+        suite.expect(fileResult?.succeeded == true && paths == files.compactMap(\.path),
+                     "a file pick preserves every URL in order")
+
+        for stage in ["clearing", "writing", "refused"] {
+            let fake = PasteBoard()
+            var cancelled = false
+            fake.onClaim = { cancelled = stage == "clearing" }
+            fake.onWrite = { cancelled = stage == "writing" }
+            fake.refuseWrite = stage == "refused"
+            let result = ClipboardHistoryWrite.text("chosen").writeForPaste(
+                to: fake, expected: fake.changeCount, isCurrent: { true }, isCancelled: { cancelled })
+            suite.expect(result?.succeeded == false && result?.changeCount == fake.changeCount
+                         && fake.text == (stage == "writing" ? "chosen" : ""),
+                         "an owned change is recorded without sending Paste when \(stage)")
+            fake.copy()
+            suite.expect(fake.changeCount != result?.changeCount, "the next external copy remains observable")
+        }
         for stage in ["queued", "checking target", "cancelled", "lost target", "claim", "write", "control"] {
             let fake = PasteBoard()
             let expected = fake.changeCount
@@ -115,6 +139,7 @@ private final class PasteBoard: ClipboardHistoryPasteboard {
     var text = "previous"
     var onClaim: (() -> Void)?
     var onWrite: (() -> Void)?
+    var refuseWrite = false
     func copy() { changeCount += 1; text = "new" }
     func clearContents() -> Int {
         changeCount += 1
@@ -124,7 +149,7 @@ private final class PasteBoard: ClipboardHistoryPasteboard {
         return owned
     }
     func writeObjects(_ objects: [NSPasteboardWriting]) -> Bool {
-        guard let saved = objects.first as? NSString else { return false }
+        guard !refuseWrite, let saved = objects.first as? NSString else { return false }
         text = saved as String
         onWrite?()
         return true

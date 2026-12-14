@@ -46,8 +46,9 @@ enum ClipboardHistoryWrite {
         guard !isCancelled(), board.changeCount == expected, isCurrent(),
               board.changeCount == expected, !isCancelled() else { return nil }
         let owned = board.clearContents()
-        guard board.changeCount == owned, !isCancelled() else { return nil }
-        let wrote = board.writeObjects(objects)
+        guard board.changeCount == owned else { return nil }
+        // Even a cancellation during clear has already replaced the clipboard.
+        let wrote = !isCancelled() && board.writeObjects(objects)
         guard board.changeCount == owned else { return nil }
         return ClipboardHistoryWriteResult(succeeded: wrote && !isCancelled(), changeCount: owned)
     }

@@ -49,7 +49,12 @@ final class ClipboardHistoryService: ObservableObject {
     /// pinned entries always sort first there.
     @Published private(set) var latestPasteboardEntry: ClipboardHistoryEntry?
     let capturedEntry = PassthroughSubject<ClipboardHistoryEntry, Never>()
-    @Published private(set) var isRunning = false
+    @Published private(set) var isRunning = false {
+        didSet {
+            // A stop and restart can both finish before the next target check.
+            if oldValue != isRunning { pendingCommandBarPaste?.cancel() }
+        }
+    }
     @Published private(set) var shortcutRegistrationFailed = false
     @Published private(set) var quickBatchEntryIDs: Set<UUID> = []
     @Published var quickQuery = "" {
@@ -113,6 +118,7 @@ final class ClipboardHistoryService: ObservableObject {
     private var pasteTargetApp: NSRunningApplication?
     private var plainPasteTargetPID: pid_t?
     private weak var pendingPlainPaste: ClipboardHistoryPasteRequest?
+    private weak var pendingCommandBarPaste: ClipboardHistoryPasteRequest?
     private var promptedForAccessibility = false
     /// Writes coalesce per mutation cycle; the JSON encode and the disk write
     /// stay off the main thread (a full history of long texts is real work),
@@ -187,11 +193,25 @@ final class ClipboardHistoryService: ObservableObject {
         isRunning && !captureState.needsBaseline ? lastChangeCount : nil
     }
 
+    /// Edits keep the ID. Only changes to metadata, including promotion
+    /// after a successful copy, may leave a displayed row valid.
+    func containsCommandBarEntry(_ entry: ClipboardHistoryEntry) -> Bool {
+        guard let current = entries.first(where: { $0.id == entry.id }) else { return false }
+        return current.kind == entry.kind && current.text.utf8.elementsEqual(entry.text.utf8)
+            && current.imageFile == entry.imageFile && current.filePaths == entry.filePaths
+    }
+
     func copyForCommandBar(_ entry: ClipboardHistoryEntry, expected: Int,
                            request: ClipboardHistoryPasteRequest, isCurrent: @escaping () -> Bool,
                            completion: @escaping (Int?) -> Void) {
+        pendingCommandBarPaste = request
         writeToPasteboard([entry], paste: (expected, request, isCurrent)) { [weak self] count in
-            guard let count, isCurrent() else { completion(nil); return }
+            guard let count else { completion(nil); return }
+            guard isCurrent() else {
+                if self?.lastChangeCount == count { self?.latestPasteboardEntry = nil }
+                completion(nil)
+                return
+            }
             self?.touch([entry.id])
             self?.latestPasteboardEntry = entry
             completion(count)
@@ -225,6 +245,12 @@ final class ClipboardHistoryService: ObservableObject {
             // This also excludes a partial write whose required format failed.
             if let result {
                 self.lastChangeCount = max(self.lastChangeCount, result.changeCount)
+                // The poll will skip this count. A failed or expired claim
+                // must not leave the previous copy in the menu bar.
+                if let paste, self.lastChangeCount == result.changeCount,
+                   !result.succeeded || !paste.request.isValid {
+                    self.latestPasteboardEntry = nil
+                }
             }
         })
     }
@@ -1358,6 +1384,7 @@ final class ClipboardHistoryService: ObservableObject {
     /// `syncWithPreferences` takes it back.
     func suspendShortcut() {
         invalidatePlainPaste()
+        pendingCommandBarPaste?.cancel()
         unregisterHotkey()
     }
 

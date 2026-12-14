@@ -13,7 +13,9 @@ enum TransientPasteTests {
     static let pasteboard = NSPasteboard(name: NSPasteboard.Name("VorssaintTransientPasteTests-" + UUID().uuidString))
 
     static var secureInput = false
-    static func IsSecureEventInputEnabled() -> Bool { secureInput }
+    // Carbon cannot safely answer off main. A misplaced check must fail
+    // the background-lane success case rather than silently authorize it.
+    static func IsSecureEventInputEnabled() -> Bool { !Thread.isMainThread || secureInput }
 
     struct CGEventSource {
         init?(stateID: CGEventSourceStateID) {}

@@ -107,9 +107,10 @@ final class TransientPaste {
         GeneralPasteboardAccess.shared.async({
             let board = NSPasteboard.general
             guard request.isValid, DispatchTime.now() < deadline,
-                  board.changeCount == changeCount, confirmOnMain(isCurrent),
+                  board.changeCount == changeCount,
+                  confirmOnMain({ isCurrent() && !IsSecureEventInputEnabled() }),
                   board.changeCount == changeCount, GlobalShortcut.pasteKeyCode == key,
-                  !IsSecureEventInputEnabled(), !modifiersHeld, request.isValid, DispatchTime.now() < deadline
+                  !modifiersHeld, request.isValid, DispatchTime.now() < deadline
             else { return false }
             post()
             return true
