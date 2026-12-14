@@ -343,6 +343,7 @@ enum NotchPresentationRefreshContract {
         var checkedStatusItemFrame: CGRect?
         var cgStatusItems: [CGRect] = []
         var statusItemPointerMonitors: [Any] = []
+        var awaitingStatusItemMove = false
         var displayHasMenuBar = true
         var hoverOpeningEnabled = true
         var watchesHiddenHover = false
@@ -564,6 +565,11 @@ enum NotchPresentationRefreshContract {
                      "the wing returns under a release without turning it into a hover opening")
         suite.expect(openings == 0 && notched.hoverWork == nil,
                      "the entry's pending opening cannot fire over the wing that returned on release")
+        let nearby = CGPoint(x: onWing.x, y: onWing.y - 3)
+        NSEvent.move(to: nearby)
+        NSEvent.move(to: onWing)
+        suite.expect(Array(notched.hovers[heard...]) == [true],
+                     "the first move within the returned wing starts one fresh hover without needing an exit")
         let deliberate = DispatchWorkItem { openings += 1 }
         notched.hoverWork = deliberate
         clock.asyncAfter(deadline: .init(seconds: 0.55), execute: deliberate)
@@ -571,7 +577,16 @@ enum NotchPresentationRefreshContract {
         clock.advance(0.3)
         suite.expect(openings == 1, "a release without a yield leaves a deliberate hover alone")
         notched.hoverWork = nil
+        NSEvent.move(to: onItem)
+        notched.hover(false)
+        heard = notched.hovers.count
+        NSEvent.send(.rightMouseUp, at: onWing, local: false)
+        suite.expect(!notched.inside && notched.hovers.count == heard && NSEvent.monitors.count == 2,
+                     "after a tracking exit the returned wing waits for a move without opening")
+        NSEvent.send(.mouseMoved, at: nearby, local: true)
         NSEvent.move(to: .zero)
+        suite.expect(Array(notched.hovers[heard...]) == [true, false] && NSEvent.monitors.isEmpty,
+                     "moving inside the wing after a tracking exit resumes hover and leaving ends it")
         // On a display stacked above this one, over the item's column.
         NSEvent.mouseLocation = CGPoint(x: onItem.x, y: notched.geometry.screen.maxY + 10)
         slots([item.offsetBy(dx: 2, dy: 0)], on: notched)
