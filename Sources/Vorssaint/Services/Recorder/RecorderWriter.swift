@@ -478,25 +478,43 @@ final class RecorderWriter {
     /// Closes the file. The last frame is written once more at the moment the
     /// person pressed stop, otherwise a recording that ended on a still screen
     /// would be as short as its last change instead of as long as it felt.
-    func finish(at wallClockEnd: CMTime) async -> Bool {
+    func finish(at wallClockEnd: CMTime,
+                appendFinalFrameIfReady: (AVAssetWriterInput, CMSampleBuffer) -> AppendOutcome = {
+                    guard $0.isReadyForMoreMediaData else { return .notReady }
+                    return $0.append($1) ? .appended : .dropped
+                }) async -> Bool {
+        guard writer.status == .writing else { return false }
         guard started, !failed, hasAnyMedia else {
             writer.cancelWriting()
             return false
         }
+        // All sources have drained. Let the writer interleave the remaining
+        // video without waiting for more audio.
+        systemAudioInput?.markAsFinished()
+        microphoneInput?.markAsFinished()
         if let lastVideoSample, let videoInput {
+            self.lastVideoSample = nil
             let end = CMTime(
                 seconds: pauseClock.elapsed(at: wallClockEnd.seconds),
                 preferredTimescale: 600_000_000)
-            if end > lastVideoTime, videoInput.isReadyForMoreMediaData,
-               let tail = RecorderSampleTiming.retimed(lastVideoSample, to: end) {
-                videoInput.append(tail)
+            if end > lastVideoTime, let tail = RecorderSampleTiming.retimed(lastVideoSample, to: end) {
+                // The encoder can still be processing the last burst. Give it
+                // time to accept the closing frame, but keep the recorded media
+                // even if the wait expires or the task is cancelled.
+                let deadline = ContinuousClock.now + .milliseconds(250)
+                while writer.status == .writing, ContinuousClock.now < deadline {
+                    // Only backpressure is retryable. An append failure
+                    // can precede a change in the writer's status.
+                    if appendFinalFrameIfReady(videoInput, tail) != .notReady { break }
+                    do { try await Task.sleep(for: .milliseconds(5)) }
+                    catch { break }
+                }
             }
+            guard writer.status == .writing else { return false }
             writer.endSession(atSourceTime: end)
         }
-        lastVideoSample = nil
         videoInput?.markAsFinished()
-        systemAudioInput?.markAsFinished()
-        microphoneInput?.markAsFinished()
+        guard writer.status == .writing else { return false }
         await writer.finishWriting()
         return writer.status == .completed
     }
