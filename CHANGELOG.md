@@ -115,6 +115,7 @@ All notable changes to this project are documented here. The format follows
 - Clipboard History and the Command Bar cancel a pending paste if the destination changes or the shortcut would send a different command.
 - Excluding an app no longer makes an update appear to belong to another app with a similar name. App Updates checks your preferences again before sending more requests.
 - Scheduled scans can run again after you turn Cleaner off and back on during an unattended scan.
+- A slow response in the App Switcher no longer lets one key close windows in two apps.
 
 ## [3.4.6] - 2026-12-05
 
