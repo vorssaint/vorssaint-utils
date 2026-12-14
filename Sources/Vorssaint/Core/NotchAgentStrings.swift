@@ -2003,7 +2003,7 @@ extension FeatureStrings {
             waiting: "Aguardando você", sounds: "Tocar sons", hookGuide: "Guia do hook para perguntas")
         case .tr: return AgentAlertStrings(questionFormat: "%@ bir soru soruyor",
             permissionFormat: "%@ izninizi istiyor", needsYouFormat: "%@ size ihtiyaç duyuyor",
-            waiting: "Sizi bekliyor", sounds: "Ses çal", hookGuide: "Soru hook'u kurulum kılavuzu")
+            waiting: "Sizi bekliyor", sounds: "Ses çal", hookGuide: "Soru hook’u kurulum kılavuzu")
         case .ru: return AgentAlertStrings(questionFormat: "У %@ есть вопрос",
             permissionFormat: "%@ запрашивает разрешение", needsYouFormat: "%@ ждёт вашего ответа",
             waiting: "Ждёт вас", sounds: "Воспроизводить звуки", hookGuide: "Как настроить хук для вопросов")
@@ -2021,7 +2021,7 @@ extension FeatureStrings {
             waiting: "En attente de réponse", sounds: "Jouer des sons", hookGuide: "Guide du hook pour les questions")
         case .it: return AgentAlertStrings(questionFormat: "%@ ha una domanda",
             permissionFormat: "%@ chiede il permesso", needsYouFormat: "%@ ha bisogno di te",
-            waiting: "Ti sta aspettando", sounds: "Riproduci suoni", hookGuide: "Guida all'hook per le domande")
+            waiting: "Ti sta aspettando", sounds: "Riproduci suoni", hookGuide: "Guida all’hook per le domande")
         case .ja: return AgentAlertStrings(questionFormat: "%@から質問があります",
             permissionFormat: "%@が許可を求めています", needsYouFormat: "%@があなたを待っています",
             waiting: "入力を待っています", sounds: "サウンドを再生", hookGuide: "質問用フックの設定ガイド")
@@ -2045,7 +2045,7 @@ extension FeatureStrings {
             waiting: "Čeká na vás", sounds: "Přehrávat zvuky", hookGuide: "Návod k hooku pro otázky")
         case .ca: return AgentAlertStrings(questionFormat: "%@ té una pregunta",
             permissionFormat: "%@ necessita el teu permís", needsYouFormat: "%@ et necessita",
-            waiting: "T'està esperant", sounds: "Reprodueix sons", hookGuide: "Guia del hook per a preguntes")
+            waiting: "T’està esperant", sounds: "Reprodueix sons", hookGuide: "Guia del hook per a preguntes")
         }
     }
 }
