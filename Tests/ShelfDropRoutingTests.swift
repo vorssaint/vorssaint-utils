@@ -179,6 +179,25 @@ enum ShelfDropRoutingTests {
         Context.UserDefaults.standard.enabled = true
         dropHold(suite, board: board)
         mediaDrops(suite)
+        fileURLIntake(suite)
+    }
+
+    private static func fileURLIntake(_ suite: TestSuite) {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let root = FileManager.default.temporaryDirectory
+        let file = root.appendingPathComponent("Café %2F #? \(UUID()).txt")
+        let path = file.path(percentEncoded: true)
+        let urls = ["file://example.invalid" + path, "file://localhost:12" + path,
+                    file.absoluteString + "?query", file.absoluteString + "#fragment", file.absoluteString]
+        let items = urls.map { raw -> NSPasteboardItem in
+            let item = NSPasteboardItem()
+            item.setString(raw, forType: .fileURL)
+            return item
+        }
+        suite.expect(board.writeObjects(items), "private file pasteboard accepts mixed URLs")
+        let files = Context.ShelfService.shared.fileURLs(from: board)
+        suite.expect(files == [file], "only the local URL with literal filename characters survives a mixed paste")
     }
 
     /// The host keeps the island over Mission Control while a file it accepted

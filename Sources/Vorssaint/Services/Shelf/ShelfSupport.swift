@@ -332,12 +332,22 @@ enum ShelfFileResolution {
             self.bookmark = bookmark
         }
 
+        init(shelving url: URL) {
+            self.init(id: UUID(), url: url, bookmark: ShelfFileResolution.bookmark(for: url))
+        }
+
         /// Run on the resolution queue. A path can be occupied again even
         /// when the tile and its bookmark haven't changed.
         func openingURL(in result: Result) -> NSURL? {
+            guard let file = result.file(for: id) else { return nil }
+            return verifiedReference(to: file.url, refreshed: file.bookmark)
+        }
+
+        /// Every consumer that can update the tile must verify the move,
+        /// including actions that never open the file themselves.
+        fileprivate func verifiedReference(to target: URL, refreshed: Data? = nil) -> NSURL? {
             let keys: Set<URLResourceKey> = [.fileIdentifierKey, .volumeUUIDStringKey, .creationDateKey]
-            guard let file = result.file(for: id), let bookmark,
-                  let reference = ShelfFileResolution.fileReference(to: file.url),
+            guard let bookmark, let reference = ShelfFileResolution.fileReference(to: target),
                   let current = try? reference.resourceValues(forKeys: Array(keys)) else { return nil }
 
             func matches(_ data: Data) -> Bool {
@@ -363,10 +373,14 @@ enum ShelfFileResolution {
 
             guard matches(bookmark) else { return nil }
             // A temporary replacement may have occupied the new path when
-            // resolution made the bookmark that will be saved after opening.
-            if let refreshed = file.bookmark, refreshed != bookmark, !matches(refreshed) { return nil }
+            // resolution made the bookmark that will be saved with the tile.
+            if let refreshed, refreshed != bookmark, !matches(refreshed) { return nil }
             return reference
         }
+    }
+
+    static func isAbsolutePath(_ path: String) -> Bool {
+        path.hasPrefix("/") && !path.utf8.contains(0)
     }
 
     /// A remote URL can have the same path as a local document. Mounted
@@ -400,6 +414,7 @@ enum ShelfFileResolution {
     /// Include the file ID in the existing bookmark read at intake. A
     /// provider without these keys can still supply a normal drag bookmark.
     static func bookmark(for url: URL) -> Data? {
+        guard isLocalFile(url) else { return nil }
         let keys: Set<URLResourceKey> = [.fileIdentifierKey, .volumeUUIDStringKey, .creationDateKey]
         return (try? url.bookmarkData(includingResourceValuesForKeys: keys)) ?? (try? url.bookmarkData())
     }
@@ -494,6 +509,7 @@ enum ShelfFileResolution {
         }
         for candidate in candidates {
             if isCancelled() { return Result(cancelled: true) }
+            guard isLocalFile(candidate.url) else { continue }
             let current = presence(candidate.url.path)
             if current == .present {
                 result.living.append(File(id: candidate.id, url: candidate.url,
@@ -514,8 +530,11 @@ enum ShelfFileResolution {
             switch presence(path) {
             case .present:
                 let healed = URL(fileURLWithPath: path)
+                let refreshed = Self.bookmark(for: healed)
+                // A replacement or an unverifiable move is not proof of deletion.
+                guard candidate.verifiedReference(to: healed, refreshed: refreshed) != nil else { continue }
                 result.living.append(File(id: candidate.id, url: healed, healed: true,
-                                          bookmark: Self.bookmark(for: healed) ?? bookmark))
+                                          bookmark: refreshed ?? bookmark))
                 notePackageContent(healed)
             case .unknown:
                 // The bookmark names a file the process cannot read right
@@ -1266,9 +1285,16 @@ struct ShelfPersistedItem: Codable, Equatable {
     /// and older app versions simply ignore it.
     var bookmark: Data?
     var children: [ShelfPersistedItem]?
+
     /// Kept after a drag-out and a Clear all. Nil rather than false when
     /// unpinned, so the common case adds nothing to the saved blob.
     var pinned: Bool?
+
+    /// A path-only record must remain path-only across every save and restore.
+    var restoredFile: ShelfFileResolution.Candidate? {
+        guard kind == .file, let path, ShelfFileResolution.isAbsolutePath(path) else { return nil }
+        return .init(id: id, url: URL(fileURLWithPath: path), bookmark: bookmark)
+    }
 
     init(id: UUID,
          kind: Kind,
@@ -1484,15 +1510,19 @@ enum ShelfPersistenceSupport {
             guard remainingLeaves > 0 else { break }
             switch item.kind {
             case .file:
-                guard let path = item.path, !path.isEmpty else { continue }
+                guard let path = item.path, ShelfFileResolution.isAbsolutePath(path) else { continue }
                 var keptPath = path
                 var keptTitle = item.title
                 if !fileExists(path) {
                     guard let bookmark = item.bookmark,
                           let healed = resolveBookmark(bookmark),
                           fileExists(healed) else { continue }
-                    keptPath = healed
-                    keptTitle = (healed as NSString).lastPathComponent
+                    // A race at the new path must leave the original record
+                    // available for a later retry, including its pin and title.
+                    if item.restoredFile?.verifiedReference(to: URL(fileURLWithPath: healed)) != nil {
+                        keptPath = healed
+                        keptTitle = (healed as NSString).lastPathComponent
+                    }
                 }
                 remainingLeaves -= 1
                 result.append(ShelfPersistedItem(id: item.id, kind: .file, title: keptTitle,

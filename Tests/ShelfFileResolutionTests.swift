@@ -84,15 +84,22 @@ enum ShelfFileResolutionTests {
 
         // MARK: Healed bookmark
 
-        let healedID = UUID()
-        let moved = root.appendingPathComponent("renamed.jpeg")
-        try? Data("renamed".utf8).write(to: moved)
-        let healed = ShelfFileResolution.resolve(
-            [.init(id: healedID, url: plain.appendingPathExtension("old"), bookmark: Data([4, 5]))],
-            resolveBookmark: { _ in moved.path })
-        suite.expect(healed.living.count == 1 && healed.living.first?.url == moved
-                && healed.living.first?.healed == true && healed.missingIDs.isEmpty,
-               "a bookmark that finds the file again resolves it under its new path")
+        do {
+            let original = root.appendingPathComponent("original.txt")
+            let moved = root.appendingPathComponent("renamed.txt")
+            try Data("original".utf8).write(to: original)
+            let saved = ShelfFileResolution.Candidate(shelving: original)
+            try fm.moveItem(at: original, to: moved)
+            let healed = ShelfFileResolution.resolve([saved])
+            suite.expect(healed.livingURLs.map(\.standardizedFileURL) == [moved.standardizedFileURL]
+                         && healed.living.first?.healed == true && healed.missingIDs.isEmpty,
+                         "a bookmark that finds the file again resolves it under its new path")
+            let renewed = ShelfFileResolution.Candidate(id: saved.id, url: moved, bookmark: healed.living.first?.bookmark)
+            suite.expect(renewed.openingURL(in: ShelfFileResolution.resolve([renewed]))?.isFileReferenceURL() == true,
+                         "a verified move supplies a usable bookmark for the next double click")
+        } catch {
+            suite.expect(false, "shelf rename fixture failed: \(error)")
+        }
 
         // MARK: Package directory
 
