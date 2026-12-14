@@ -21,6 +21,7 @@ enum NotchActivityTests {
         accessoryContracts(suite)
         NotchAccessoryConnectionTests.run(suite)
         PeripheralBatteryLifecycleTests.run(suite)
+        LogitechHIDPPTests.run(suite)
         gateContracts(suite)
     }
 

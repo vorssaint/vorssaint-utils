@@ -169,6 +169,8 @@ final class PeripheralBatterySampler {
     private static func readFastDevices() -> [PeripheralBatteryDevice] {
         let devices = readMatchingServices(named: "AppleDeviceManagementHIDEventService")
             + readMatchingServices(named: "IOHIDDevice")
+            // Receiver-connected Logitech devices report only over HID++.
+            + LogitechBatteryReader.shared.devices()
         return uniqueDevices(from: devices)
     }
 
