@@ -15,6 +15,7 @@ enum FinderNewFileTests {
         checkMenuDestination(suite)
         checkMenuImages(suite)
         checkVolumeWatcherStartup(suite)
+        checkVolumeWatcherThreads(suite)
         checkVolumeWatcher(suite)
         checkAtomicPublication(suite)
         let extensionID = "com.vorssaint.utils.dev.finder-new-file"
@@ -410,6 +411,51 @@ enum FinderNewFileTests {
               workspaceEvent: NSWorkspace.didRenameVolumeNotification, duringRead: false)
         check("kernel mount during read", before: [], after: [share], workspaceEvent: nil, duringRead: true)
         check("kernel mount during apply", before: [], after: [share], workspaceEvent: nil, duringRead: false)
+    }
+
+    private static func checkVolumeWatcherThreads(_ suite: TestSuite) {
+        final class State {
+            var watcher: FinderNewFileVolumeWatcher?
+            var mounted: [URL] = []
+            var applied: [Set<URL>] = []
+        }
+        let state = State()
+        let center = NotificationCenter()
+        let event = "self.vorssaint.tests.finder-volumes.\(UUID().uuidString)"
+        let share = URL(fileURLWithPath: "/Volumes/Share", isDirectory: true)
+        let roots: Set<URL> = [URL(fileURLWithPath: "/", isDirectory: true),
+                               URL(fileURLWithPath: "/Volumes", isDirectory: true)]
+
+        func settle(_ count: Int) {
+            let deadline = ProcessInfo.processInfo.systemUptime + 2
+            while (state.watcher == nil || state.applied.count < count) && ProcessInfo.processInfo.systemUptime < deadline {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+            }
+        }
+
+        DispatchQueue.global().async {
+            let watcher = FinderNewFileVolumeWatcher(
+                workspace: center, kernelEvents: [event],
+                mountedVolumes: { [weak state] in
+                    suite.expect(Thread.isMainThread, "volume reads run on the main thread")
+                    return state?.mounted ?? []
+                },
+                apply: { [weak state] urls in
+                    suite.expect(Thread.isMainThread, "Finder receives directories on the main thread")
+                    state?.applied.append(urls)
+                })
+            DispatchQueue.main.async { state.watcher = watcher }
+        }
+        settle(1)
+        suite.expect(state.applied == [roots], "background startup delivers the initial directories")
+        state.mounted = [share]
+        DispatchQueue.global().async { center.post(name: NSWorkspace.didMountNotification, object: nil) }
+        settle(2)
+        suite.expect(state.applied == [roots, roots.union([share])], "a background workspace event adds the share")
+        state.mounted = []
+        DispatchQueue.global().async { notify_post(event) }
+        settle(3)
+        suite.expect(state.applied == [roots, roots.union([share]), roots], "a background kernel event removes the share")
     }
 
     private static func checkVolumeWatcher(_ suite: TestSuite) {

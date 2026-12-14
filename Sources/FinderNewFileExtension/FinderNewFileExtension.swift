@@ -146,38 +146,53 @@ final class FinderNewFileVolumeWatcher {
     // mount, unmount and mount point rename.
     static let kernelEvents = [kNotifyVFSMount, kNotifyVFSUnmount, kNotifyVFSUpdate]
 
-    private let workspace: NotificationCenter
+    private var workspace: NotificationCenter?
     private let mountedVolumes: () -> [URL]
     private let apply: (Set<URL>) -> Void
     private var workspaceObservers: [NSObjectProtocol] = []
     private var kernelTokens: [Int32] = []
     private var observed: Set<URL>?
     private enum RefreshState { case idle, refreshing, pending }
-    private var refreshState = RefreshState.idle
+    // A notification during registration is covered by the first snapshot.
+    private var refreshState = RefreshState.refreshing
 
-    init(workspace: NotificationCenter = NSWorkspace.shared.notificationCenter,
+    init(workspace: NotificationCenter? = nil,
          kernelEvents: [String] = FinderNewFileVolumeWatcher.kernelEvents,
          mountedVolumes: @escaping () -> [URL] = FinderNewFileVolumeWatcher.visibleMountPoints,
          apply: @escaping (Set<URL>) -> Void) {
-        self.workspace = workspace
         self.mountedVolumes = mountedVolumes
         self.apply = apply
+        Self.onMain { [weak self] in
+            self?.start(workspace: workspace ?? NSWorkspace.shared.notificationCenter, kernelEvents: kernelEvents)
+        }
+    }
+
+    // Keep startup and updates on the same thread without making a posting
+    // thread wait for Finder. Preserve synchronous delivery on main.
+    private static func onMain(_ work: @escaping () -> Void) {
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+
+    private func start(workspace: NotificationCenter, kernelEvents: [String]) {
+        self.workspace = workspace
+        let update: () -> Void = { [weak self] in self?.refresh() }
         for name in Self.workspaceEvents {
-            workspaceObservers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                self?.refresh()
+            workspaceObservers.append(workspace.addObserver(forName: name, object: nil, queue: nil) { _ in
+                Self.onMain(update)
             })
         }
         for name in kernelEvents {
             var token = NOTIFY_TOKEN_INVALID
-            let status = notify_register_dispatch(name, &token, .main) { [weak self] _ in self?.refresh() }
+            let status = notify_register_dispatch(name, &token, .main) { _ in update() }
             if status == NOTIFY_STATUS_OK { kernelTokens.append(token) }
         }
         // Subscribe to both sources before taking the first snapshot.
+        refreshState = .idle
         refresh()
     }
 
     deinit {
-        workspaceObservers.forEach(workspace.removeObserver)
+        if let workspace { workspaceObservers.forEach(workspace.removeObserver) }
         kernelTokens.forEach { notify_cancel($0) }
     }
 
