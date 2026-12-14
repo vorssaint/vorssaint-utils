@@ -190,6 +190,8 @@ extension Strings {
         ocrCopied: "Tekst gekopieerd",
         copiedToClipboard: "Gekopieerd naar klembord",
         ocrNoText: "Geen tekst gevonden",
+        ocrRestartNeeded: "Tekstherkenning is mislukt. Start Vorssaint opnieuw en probeer het nog eens.",
+        ocrBasicReadingNote: "Gekopieerd met eenvoudige herkenning. Start Vorssaint opnieuw om accenten te lezen.",
         qrScanName: "Scan QR-code",
         qrScanCaption: "Selecteer een gebied op het scherm. Als dit een QR-code bevat, wordt deze getoond zodat je de inhoud kunt kopiëren of de link kunt openen.",
         qrScanNone: "Geen QR-code gevonden",

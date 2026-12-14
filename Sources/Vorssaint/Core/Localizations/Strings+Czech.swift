@@ -192,6 +192,8 @@ extension Strings {
         ocrCopied: "Text zkopírován",
         copiedToClipboard: "Zkopírováno do schránky",
         ocrNoText: "Nebyl nalezen žádný text",
+        ocrRestartNeeded: "Rozpoznávání textu selhalo. Restartujte Vorssaint a zkuste to znovu.",
+        ocrBasicReadingNote: "Zkopírováno základním rozpoznáváním. Pro čtení diakritiky restartujte Vorssaint.",
         qrScanName: "Skenovat QR kód",
         qrScanCaption: "Vyberte oblast obrazovky. QR kód v ní se zobrazí, abyste ho mohli zkopírovat nebo otevřít odkaz.",
         qrScanNone: "Nebyl nalezen žádný QR kód",

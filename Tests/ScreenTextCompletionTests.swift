@@ -55,6 +55,8 @@ enum ScreenTextCompletionTests {
         struct Strings {
             let ocrCopied = "copied"
             let ocrNoText = "empty"
+            let ocrRestartNeeded = "restart"
+            let ocrBasicReadingNote = "basic"
             let copiedToClipboard = "copied"
             let qrScanNone = "none"
         }
@@ -312,6 +314,33 @@ enum ScreenTextCompletionTests {
                      && QuickToolHUD.details == [plainCode.payload] && QuickToolHUD.openURLs == [nil],
                      "the result panel confirms a plain QR copy independently of the text setting")
 
+        // A failed recovery is neither "no text" nor a silent downgrade.
+        reset()
+        State.outcomes[1] = .recognitionFailed
+        let failedService = ScreenTextService()
+        failedService.copyText(from: 1)
+        finish()
+        suite.expect(NSPasteboard.general.value == "original" && QuickToolHUD.messages == ["restart"],
+                     "a failed recovery asks for a restart and leaves the clipboard intact")
+
+        reset()
+        State.outcomes[1] = .basicText("basic text")
+        let basicService = ScreenTextService()
+        basicService.copyText(from: 1)
+        finish()
+        suite.expect(NSPasteboard.general.value == "basic text" && QuickToolHUD.messages == ["basic"]
+                     && QuickToolHUD.details == ["basic text"],
+                     "fast-model text after a failed recovery is copied with a visible note")
+
+        reset()
+        UserDefaults.values[DefaultsKey.screenOCRShowCopyConfirmation] = false
+        State.outcomes[1] = .basicText("basic text")
+        let quietBasicService = ScreenTextService()
+        quietBasicService.copyText(from: 1)
+        finish()
+        suite.expect(NSPasteboard.general.value == "basic text" && QuickToolHUD.messages == ["basic"],
+                     "the basic reading note shows even when copy confirmations are off")
+
         let paragraph = "selected paragraph"
         let code = BarcodeDetector.Reading(payload: "https://qr.example/payload",
                                            url: URL(string: "https://qr.example/payload"))
@@ -478,5 +507,19 @@ enum ScreenTextCompletionTests {
         suite.expect(history.recognizingEntryID == nil && NSPasteboard.general.value == "newer copy"
                      && QuickToolHUD.messages == ["empty"],
                      "late history and screen results preserve a newer copy and existing feedback")
+
+        reset()
+        let failedPreview = ClipboardPreview()
+        let failedID = UUID()
+        failedPreview.recognizingEntryID = failedID
+        failedPreview.finishCopyText(.recognitionFailed, entryID: failedID, pasteboardChangeCount: 0)
+        suite.expect(QuickToolHUD.messages == ["restart"] && NSPasteboard.general.value == "original",
+                     "clipboard history asks for a restart after a failed recovery")
+        let basicPreview = ClipboardPreview()
+        let basicID = UUID()
+        basicPreview.recognizingEntryID = basicID
+        basicPreview.finishCopyText(.basicText("basic text"), entryID: basicID, pasteboardChangeCount: 0)
+        suite.expect(QuickToolHUD.messages.last == "basic" && NSPasteboard.general.value == "basic text",
+                     "clipboard history notes the basic reading it copied")
     }
 }

@@ -96,6 +96,8 @@ enum MediaFailure: Equatable {
     case gifTooLong(maxSeconds: Int)
     case targetTooSmall
     case watermarkUnavailable
+    /// Accurate recognition failed here and in a fresh process (issue #3844).
+    case recognitionNeedsRestart
     case cancelled
     case failed(String)
 }
@@ -194,6 +196,7 @@ final class MediaService: ObservableObject {
     private var token: MediaCancellationToken?
     private var activeProcess: Process?
     private var activeVisionRequest: VNRequest?
+    private var activeRecognitionHelper: BoundedProcessCancellation?
 
     private let replacesExistingOutputs: Bool
 
@@ -222,12 +225,14 @@ final class MediaService: ObservableObject {
             else { activeProcess.terminate() }
         }
         activeVisionRequest?.cancel()
+        activeRecognitionHelper?.cancel()
         // A queued progress update or stop must never replace a newer job.
         let id = UUID()
         operationID = id
         token = nil
         activeProcess = nil
         activeVisionRequest = nil
+        activeRecognitionHelper = nil
         lock.unlock()
         publish(state, operationID: id)
     }
@@ -766,20 +771,25 @@ final class MediaService: ObservableObject {
         }
         try checkCancellation(token)
         publish(.running(progress: 0.2, message: "ocr"), operationID: operationID)
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = options.accurate ? .accurate : .fast
-        request.usesLanguageCorrection = options.languageCorrection
-        if let supported = try? request.supportedRecognitionLanguages(), !supported.isEmpty {
-            let desired = options.recognitionLanguages.filter { supported.contains($0) }
-            if !desired.isEmpty { request.recognitionLanguages = desired }
+        let helper = BoundedProcessCancellation()
+        let settings = TextRecognitionSettings(accurate: options.accurate,
+                                               languageCorrection: options.languageCorrection,
+                                               automaticallyDetectsLanguage: false,
+                                               languages: options.recognitionLanguages)
+        let lines: [TextRecognitionLine]
+        do {
+            lines = try TextRecognitionRecovery.recognize(image,
+                                                          settings: settings,
+                                                          attach: { [weak self] request in
+                try self?.setActiveVisionRequest(request, operationID: operationID, token: token,
+                                                 helper: helper)
+            }, cancellation: helper)
+        } catch TextRecognitionFailure.restartNeeded {
+            try checkCancellation(token)
+            throw MediaFailureBox(.recognitionNeedsRestart)
         }
-        try setActiveVisionRequest(request, operationID: operationID, token: token)
-        let handler = VNImageRequestHandler(cgImage: image, options: [:])
-        try handler.perform([request])
         try checkCancellation(token)
-        let text = (request.results ?? [])
-            .compactMap { $0.topCandidates(1).first?.string }
-            .joined(separator: "\n")
+        let text = lines.map(\.text).joined(separator: "\n")
         if let outputURL {
             let stagedOutputURL = try stagedOutput(inputURL: inputURL, outputURL: outputURL)
             defer { MediaSupport.discardStagedOutput(stagedOutputURL) }
@@ -1208,13 +1218,15 @@ final class MediaService: ObservableObject {
 
     private func setActiveVisionRequest(_ request: VNRequest,
                                         operationID: UUID,
-                                        token: MediaCancellationToken) throws {
+                                        token: MediaCancellationToken,
+                                        helper: BoundedProcessCancellation) throws {
         lock.lock()
         defer { lock.unlock() }
         guard self.operationID == operationID, !token.isCancelled else {
             throw MediaFailureBox(.cancelled)
         }
         activeVisionRequest = request
+        activeRecognitionHelper = helper
     }
 
     private func publish(_ state: MediaServiceState, operationID id: UUID) {
@@ -1228,6 +1240,7 @@ final class MediaService: ObservableObject {
                 self.token = nil
                 self.activeProcess = nil
                 self.activeVisionRequest = nil
+                self.activeRecognitionHelper = nil
                 self.workspace = nil
             }
             self.lock.unlock()
