@@ -94,11 +94,11 @@ private extension AgentInputStrings {
         settingTitle: "Mostrar quando o Claude precisar de você",
         settingCaption: "Um ponto de interrogação e “Precisa de você” enquanto o Claude Code aguarda uma resposta ou uma permissão.",
         connected: "Conectado ao Claude Code",
-        notConnected: "O Claude Code não está conectado",
+        notConnected: "Funcionando sem o hook",
         unreadable: "Não foi possível ler os ajustes do Claude Code",
         setUp: "Configurar",
         remove: "Remover",
-        setupCaption: "Configurar adiciona um pequeno hook aos ajustes do Claude Code para que ele avise o Vorssaint quando estiver aguardando. Só compartilha a sessão, o motivo e a hora, nunca suas mensagens. Uma cópia de segurança dos ajustes é mantida.",
+        setupCaption: "O Vorssaint já vê quando o Claude Code está aguardando. Configurar adiciona um pequeno hook para os detalhes: se é uma pergunta ou uma permissão, e perguntas que encerram uma resposta. Só compartilha a sessão, o motivo e a hora, nunca suas mensagens. Uma cópia de segurança dos ajustes é mantida.",
         setupFailed: "Não foi possível alterar os ajustes do Claude Code.",
         alertTitle: "Quando o Claude precisar de você"
     )
@@ -113,11 +113,11 @@ private extension AgentInputStrings {
         settingTitle: "Claude seni beklediğinde göster",
         settingCaption: "Claude Code bir yanıt veya izin beklerken bir soru işareti ve “Seni bekliyor”.",
         connected: "Claude Code’a bağlı",
-        notConnected: "Claude Code bağlı değil",
+        notConnected: "Hook olmadan çalışıyor",
         unreadable: "Claude Code ayar dosyası okunamadı",
         setUp: "Kur",
         remove: "Kaldır",
-        setupCaption: "Kur, Claude Code ayarlarına küçük bir hook ekler; böylece beklerken Vorssaint’e haber verir. Yalnızca oturumu, nedeni ve saati paylaşır, mesajlarını asla. Ayarların bir yedeği saklanır.",
+        setupCaption: "Vorssaint, Claude Code beklediğinde bunu zaten görür. Kur, ayrıntılar için küçük bir hook ekler: bunun bir soru mu yoksa izin mi olduğu ve bir yanıtı bitiren sorular. Yalnızca oturumu, nedeni ve saati paylaşır, mesajlarını asla. Ayarların bir yedeği saklanır.",
         setupFailed: "Claude Code ayarları değiştirilemedi.",
         alertTitle: "Claude seni beklediğinde"
     )
@@ -132,11 +132,11 @@ private extension AgentInputStrings {
         settingTitle: "Показывать, когда Claude ждёт вас",
         settingCaption: "Вопросительный знак и «Ждёт вас», пока Claude Code ждёт ответа или разрешения.",
         connected: "Подключено к Claude Code",
-        notConnected: "Claude Code не подключён",
+        notConnected: "Работает без хука",
         unreadable: "Не удалось прочитать настройки Claude Code",
         setUp: "Настроить",
         remove: "Удалить",
-        setupCaption: "«Настроить» добавляет в настройки Claude Code небольшой хук, чтобы он сообщал Vorssaint, когда ждёт. Передаются только сеанс, причина и время, но не ваши сообщения. Резервная копия настроек сохраняется.",
+        setupCaption: "Vorssaint и так видит, когда Claude Code ждёт. «Настроить» добавляет небольшой хук для подробностей: вопрос это или разрешение, а также вопросы в конце ответа. Передаются только сеанс, причина и время, но не ваши сообщения. Резервная копия настроек сохраняется.",
         setupFailed: "Не удалось изменить настройки Claude Code.",
         alertTitle: "Когда Claude ждёт вас"
     )
@@ -151,11 +151,11 @@ private extension AgentInputStrings {
         settingTitle: "Mostrar cuando Claude te necesite",
         settingCaption: "Un signo de interrogación y «Te necesita» mientras Claude Code espera una respuesta o un permiso.",
         connected: "Conectado a Claude Code",
-        notConnected: "Claude Code no está conectado",
+        notConnected: "Funciona sin el hook",
         unreadable: "No se pudo leer el archivo de ajustes de Claude Code",
         setUp: "Configurar",
         remove: "Quitar",
-        setupCaption: "Configurar añade un pequeño hook a los ajustes de Claude Code para que avise a Vorssaint cuando esté esperando. Solo comparte la sesión, el motivo y la hora, nunca tus mensajes. Se guarda una copia de seguridad de los ajustes.",
+        setupCaption: "Vorssaint ya ve cuándo Claude Code está esperando. Configurar añade un pequeño hook para los detalles: si es una pregunta o un permiso, y las preguntas que cierran una respuesta. Solo comparte la sesión, el motivo y la hora, nunca tus mensajes. Se guarda una copia de seguridad de los ajustes.",
         setupFailed: "No se pudieron cambiar los ajustes de Claude Code.",
         alertTitle: "Cuando Claude te necesite"
     )
@@ -170,11 +170,11 @@ private extension AgentInputStrings {
         settingTitle: "Zobraziť, keď vás Claude potrebuje",
         settingCaption: "Otáznik a „Potrebuje vás“, kým Claude Code čaká na odpoveď alebo povolenie.",
         connected: "Pripojené ku Claude Code",
-        notConnected: "Claude Code nie je pripojený",
+        notConnected: "Funguje bez hooku",
         unreadable: "Nastavenia Claude Code sa nepodarilo prečítať",
         setUp: "Nastaviť",
         remove: "Odstrániť",
-        setupCaption: "Nastaviť pridá do nastavení Claude Code malý hook, aby dal Vorssaintu vedieť, keď čaká. Zdieľa len reláciu, dôvod a čas, nikdy vaše správy. Záloha nastavení sa uchová.",
+        setupCaption: "Vorssaint už vidí, keď Claude Code čaká. Nastaviť pridá malý hook pre podrobnosti: či ide o otázku alebo povolenie a otázky na konci odpovede. Zdieľa len reláciu, dôvod a čas, nikdy vaše správy. Záloha nastavení sa uchová.",
         setupFailed: "Nastavenia Claude Code sa nepodarilo zmeniť.",
         alertTitle: "Keď vás Claude potrebuje"
     )
@@ -189,11 +189,11 @@ private extension AgentInputStrings {
         settingTitle: "Zeigen, wenn Claude dich braucht",
         settingCaption: "Ein Fragezeichen und „Braucht dich“, während Claude Code auf eine Antwort oder eine Erlaubnis wartet.",
         connected: "Mit Claude Code verbunden",
-        notConnected: "Claude Code ist nicht verbunden",
+        notConnected: "Funktioniert ohne Hook",
         unreadable: "Die Einstellungen von Claude Code konnten nicht gelesen werden",
         setUp: "Einrichten",
         remove: "Entfernen",
-        setupCaption: "Einrichten fügt den Einstellungen von Claude Code einen kleinen Hook hinzu, damit es Vorssaint mitteilt, wenn es wartet. Geteilt werden nur Sitzung, Grund und Uhrzeit, nie deine Nachrichten. Eine Sicherung der Einstellungen wird behalten.",
+        setupCaption: "Vorssaint sieht bereits, wenn Claude Code wartet. Einrichten fügt einen kleinen Hook für die Details hinzu: ob es eine Frage oder eine Berechtigung ist, und Fragen am Ende einer Antwort. Geteilt werden nur Sitzung, Grund und Uhrzeit, nie deine Nachrichten. Eine Sicherung der Einstellungen wird behalten.",
         setupFailed: "Die Einstellungen von Claude Code konnten nicht geändert werden.",
         alertTitle: "Wenn Claude dich braucht"
     )
@@ -208,11 +208,11 @@ private extension AgentInputStrings {
         settingTitle: "Afficher quand Claude a besoin de vous",
         settingCaption: "Un point d’interrogation et «\u{00A0}A besoin de vous\u{00A0}» pendant que Claude Code attend une réponse ou une autorisation.",
         connected: "Connecté à Claude Code",
-        notConnected: "Claude Code n’est pas connecté",
+        notConnected: "Fonctionne sans le hook",
         unreadable: "Impossible de lire les réglages de Claude Code",
         setUp: "Configurer",
         remove: "Retirer",
-        setupCaption: "Configurer ajoute un petit hook aux réglages de Claude Code pour qu’il prévienne Vorssaint quand il attend. Seuls la session, le motif et l’heure sont partagés, jamais vos messages. Une copie de sauvegarde des réglages est conservée.",
+        setupCaption: "Vorssaint voit déjà quand Claude Code attend. Configurer ajoute un petit hook pour les détails : s’il s’agit d’une question ou d’une autorisation, et les questions en fin de réponse. Seuls la session, le motif et l’heure sont partagés, jamais vos messages. Une copie de sauvegarde des réglages est conservée.",
         setupFailed: "Impossible de modifier les réglages de Claude Code.",
         alertTitle: "Quand Claude a besoin de vous"
     )
@@ -227,11 +227,11 @@ private extension AgentInputStrings {
         settingTitle: "Mostra quando Claude ha bisogno di te",
         settingCaption: "Un punto interrogativo e «Ha bisogno di te» mentre Claude Code attende una risposta o un’autorizzazione.",
         connected: "Collegato a Claude Code",
-        notConnected: "Claude Code non è collegato",
+        notConnected: "Funziona senza hook",
         unreadable: "Impossibile leggere le impostazioni di Claude Code",
         setUp: "Configura",
         remove: "Rimuovi",
-        setupCaption: "Configura aggiunge un piccolo hook alle impostazioni di Claude Code perché avvisi Vorssaint quando è in attesa. Condivide solo la sessione, il motivo e l’ora, mai i tuoi messaggi. Viene conservata una copia di sicurezza delle impostazioni.",
+        setupCaption: "Vorssaint vede già quando Claude Code è in attesa. Configura aggiunge un piccolo hook per i dettagli: se si tratta di una domanda o di un permesso, e le domande a fine risposta. Condivide solo la sessione, il motivo e l’ora, mai i tuoi messaggi. Viene conservata una copia di sicurezza delle impostazioni.",
         setupFailed: "Impossibile modificare le impostazioni di Claude Code.",
         alertTitle: "Quando Claude ha bisogno di te"
     )
@@ -246,11 +246,11 @@ private extension AgentInputStrings {
         settingTitle: "Claudeが対応を待っているときに表示",
         settingCaption: "Claude Codeが回答や許可を待っている間、疑問符と「対応待ち」を表示します。",
         connected: "Claude Codeに接続済み",
-        notConnected: "Claude Codeに接続されていません",
+        notConnected: "フックなしで動作中",
         unreadable: "Claude Codeの設定ファイルを読み込めませんでした",
         setUp: "設定",
         remove: "削除",
-        setupCaption: "設定すると、待機中であることをVorssaintに知らせる小さなフックをClaude Codeの設定に追加します。共有するのはセッション、理由、時刻のみで、メッセージは共有しません。設定のバックアップを保存します。",
+        setupCaption: "VorssaintはClaude Codeが待機中であることをすでに把握できます。設定すると、詳細を知らせる小さなフックを追加します：質問か許可か、そして返答の最後の質問。共有するのはセッション、理由、時刻のみで、メッセージは共有しません。設定のバックアップを保存します。",
         setupFailed: "Claude Codeの設定を変更できませんでした。",
         alertTitle: "Claudeが対応を待っているとき"
     )
@@ -265,11 +265,11 @@ private extension AgentInputStrings {
         settingTitle: "Claude가 응답을 기다릴 때 표시",
         settingCaption: "Claude Code가 답변이나 권한을 기다리는 동안 물음표와 “응답 필요”를 표시합니다.",
         connected: "Claude Code에 연결됨",
-        notConnected: "Claude Code가 연결되지 않음",
+        notConnected: "훅 없이 작동 중",
         unreadable: "Claude Code 설정 파일을 읽을 수 없음",
         setUp: "설정",
         remove: "제거",
-        setupCaption: "설정하면 Claude Code 설정에 작은 훅을 추가해 대기 중일 때 Vorssaint에 알립니다. 세션, 이유, 시간만 공유하며 메시지는 공유하지 않습니다. 설정 백업이 보관됩니다.",
+        setupCaption: "Vorssaint는 Claude Code가 대기 중인 것을 이미 알 수 있습니다. 설정하면 세부 정보를 위한 작은 훅을 추가합니다: 질문인지 권한 요청인지, 그리고 응답 끝의 질문까지. 세션, 이유, 시간만 공유하며 메시지는 공유하지 않습니다. 설정 백업이 보관됩니다.",
         setupFailed: "Claude Code 설정을 변경할 수 없습니다.",
         alertTitle: "Claude가 응답을 기다릴 때"
     )
@@ -284,11 +284,11 @@ private extension AgentInputStrings {
         settingTitle: "Показувати, коли Claude чекає на вас",
         settingCaption: "Знак питання і «Чекає на вас», поки Claude Code чекає на відповідь або дозвіл.",
         connected: "Під’єднано до Claude Code",
-        notConnected: "Claude Code не під’єднано",
+        notConnected: "Працює без хука",
         unreadable: "Не вдалося прочитати налаштування Claude Code",
         setUp: "Налаштувати",
         remove: "Вилучити",
-        setupCaption: "«Налаштувати» додає до налаштувань Claude Code невеликий хук, щоб він повідомляв Vorssaint, коли чекає. Передаються лише сеанс, причина й час, але не ваші повідомлення. Резервна копія налаштувань зберігається.",
+        setupCaption: "Vorssaint і так бачить, коли Claude Code чекає. «Налаштувати» додає невеликий хук для подробиць: питання це чи дозвіл, а також питання в кінці відповіді. Передаються лише сеанс, причина й час, але не ваші повідомлення. Резервна копія налаштувань зберігається.",
         setupFailed: "Не вдалося змінити налаштування Claude Code.",
         alertTitle: "Коли Claude чекає на вас"
     )
@@ -303,11 +303,11 @@ private extension AgentInputStrings {
         settingTitle: "Claude 需要你时显示",
         settingCaption: "Claude Code 等待回复或权限时，显示问号和“需要你”。",
         connected: "已连接 Claude Code",
-        notConnected: "未连接 Claude Code",
+        notConnected: "无需钩子即可工作",
         unreadable: "无法读取 Claude Code 的设置文件",
         setUp: "设置",
         remove: "移除",
-        setupCaption: "设置会在 Claude Code 的设置中添加一个小钩子，让它在等待时通知 Vorssaint。只共享会话、原因和时间，绝不共享你的消息。会保留一份设置备份。",
+        setupCaption: "Vorssaint 已经能看到 Claude Code 何时在等待。设置会添加一个小钩子来提供详情：是提问还是权限请求，以及回复末尾的提问。只共享会话、原因和时间，绝不共享你的消息。会保留一份设置备份。",
         setupFailed: "无法更改 Claude Code 的设置。",
         alertTitle: "Claude 需要你时"
     )
@@ -322,11 +322,11 @@ private extension AgentInputStrings {
         settingTitle: "Claude 需要你時顯示",
         settingCaption: "Claude Code 等候回覆或權限時，顯示問號和「需要你」。",
         connected: "已連接 Claude Code",
-        notConnected: "未連接 Claude Code",
+        notConnected: "無需鈎子亦可運作",
         unreadable: "無法讀取 Claude Code 的設定檔",
         setUp: "設定",
         remove: "移除",
-        setupCaption: "設定會在 Claude Code 的設定中加入一個小鈎子，讓它在等候時通知 Vorssaint。只分享工作階段、原因和時間，絕不分享你的訊息。會保留一份設定備份。",
+        setupCaption: "Vorssaint 已經能看到 Claude Code 何時在等候。設定會加入一個小鈎子提供詳情：是提問還是權限請求，以及回覆末尾的提問。只分享工作階段、原因和時間，絕不分享你的訊息。會保留一份設定備份。",
         setupFailed: "無法更改 Claude Code 的設定。",
         alertTitle: "Claude 需要你時"
     )
@@ -341,11 +341,11 @@ private extension AgentInputStrings {
         settingTitle: "Claude 需要你時顯示",
         settingCaption: "Claude Code 等待回覆或權限時，顯示問號和「需要你」。",
         connected: "已連線 Claude Code",
-        notConnected: "未連線 Claude Code",
+        notConnected: "無需掛鉤也能運作",
         unreadable: "無法讀取 Claude Code 的設定檔",
         setUp: "設定",
         remove: "移除",
-        setupCaption: "設定會在 Claude Code 的設定中加入一個小掛鉤，讓它在等待時通知 Vorssaint。只分享工作階段、原因和時間，絕不分享你的訊息。會保留一份設定備份。",
+        setupCaption: "Vorssaint 已能看到 Claude Code 何時在等待。設定會加入一個小掛鉤提供詳細資訊：是提問還是權限請求，以及回覆結尾的提問。只分享工作階段、原因和時間，絕不分享你的訊息。會保留一份設定備份。",
         setupFailed: "無法變更 Claude Code 的設定。",
         alertTitle: "Claude 需要你時"
     )
