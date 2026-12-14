@@ -94,6 +94,7 @@ All notable changes to this project are documented here. The format follows
 - After a pause in input handling, Cleaning Mode, shortcut recording and the green window button ignore unfinished gestures.
 - Keep Awake respects the Power rule delay even if you unplug the Mac just after starting an open-ended session.
 - New File appears in Finder even when a disk connects while the extension starts.
+- When macOS refuses to turn on an inactive monitor, the app checks its identity before trying again. If the connection is ambiguous, click again to turn it on.
 
 ## [3.4.6] - 2026-12-05
 
