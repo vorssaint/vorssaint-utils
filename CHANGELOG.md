@@ -103,6 +103,7 @@ All notable changes to this project are documented here. The format follows
 - Copying a recent screenshot stops if the image or its temporary file changes while the clipboard is busy.
 - App Updates skips package updates when it cannot tell which copy is installed or which package owns it.
 - Usage limits, alerts and the last update time follow the selected account after you restore access to its profile.
+- Scheduled cleanups can run again after you close the last Cleaner window during a cleanup.
 
 ## [3.4.6] - 2026-12-05
 
