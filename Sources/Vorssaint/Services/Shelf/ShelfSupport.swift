@@ -343,6 +343,16 @@ enum ShelfFileResolution {
             return verifiedReference(to: file.url, refreshed: file.bookmark)
         }
 
+        /// A saved path can be reused before the next gesture, including
+        /// after a successful rename. Keep path-only items usable for drags.
+        fileprivate var canUseCurrentPath: Bool {
+            guard let bookmark,
+                  let saved = URL.resourceValues(forKeys: [.volumeUUIDStringKey, .creationDateKey],
+                                                 fromBookmarkData: bookmark),
+                  saved.volumeUUIDString != nil, saved.creationDate != nil else { return true }
+            return verifiedReference(to: url) != nil
+        }
+
         /// Every consumer that can update the tile must verify the move,
         /// including actions that never open the file themselves.
         fileprivate func verifiedReference(to target: URL, refreshed: Data? = nil) -> NSURL? {
@@ -512,6 +522,7 @@ enum ShelfFileResolution {
             guard isLocalFile(candidate.url) else { continue }
             let current = presence(candidate.url.path)
             if current == .present {
+                guard candidate.canUseCurrentPath else { continue }
                 result.living.append(File(id: candidate.id, url: candidate.url,
                                           healed: false, bookmark: nil))
                 notePackageContent(candidate.url)
@@ -841,6 +852,22 @@ enum ShelfPasteboardSupport {
         if directDroppableTypes.contains(rawValue) { return true }
         guard let utType = UTType(rawValue) else { return false }
         return supportedUTTypes.contains { utType.conforms(to: $0) }
+    }
+
+    /// A file wins over its alternate representations. Asking the source
+    /// for a TIFF or text as well can block the drop on the main thread.
+    static func copyForDrop(_ item: NSPasteboardItem) -> NSPasteboardItem {
+        let copy = NSPasteboardItem()
+        if item.types.contains(.fileURL), let raw = item.string(forType: .fileURL),
+           let url = URL(string: raw, encodingInvalidCharacters: false),
+           ShelfFileResolution.isLocalFile(url), copy.setString(raw, forType: .fileURL) {
+            return copy
+        }
+        for type in item.types where isDroppablePasteboardType(type.rawValue)
+            && !isFilePromiseType(type.rawValue) {
+            if let data = item.data(forType: type) { copy.setData(data, forType: type) }
+        }
+        return copy
     }
 
     /// Only modern promises identify a single file. A legacy batch may

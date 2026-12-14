@@ -2099,11 +2099,7 @@ final class ShelfService: ObservableObject {
     private func items(from item: NSPasteboardItem) -> [Item] {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
-        let copy = NSPasteboardItem()
-        for type in item.types where ShelfPasteboardSupport.isDroppablePasteboardType(type.rawValue)
-            && !ShelfPasteboardSupport.isFilePromiseType(type.rawValue) {
-            if let data = item.data(forType: type) { copy.setData(data, forType: type) }
-        }
+        let copy = ShelfPasteboardSupport.copyForDrop(item)
         guard !copy.types.isEmpty, board.writeObjects([copy]) else { return [] }
         return singlePasteboardItems(from: board)
     }

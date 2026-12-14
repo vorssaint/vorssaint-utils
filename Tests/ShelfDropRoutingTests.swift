@@ -198,6 +198,30 @@ enum ShelfDropRoutingTests {
         suite.expect(board.writeObjects(items), "private file pasteboard accepts mixed URLs")
         let files = Context.ShelfService.shared.fileURLs(from: board)
         suite.expect(files == [file], "only the local URL with literal filename characters survives a mixed paste")
+
+        let source = NSPasteboardItem()
+        let alternatives = AlternateData()
+        source.setString(file.absoluteString, forType: .fileURL)
+        suite.expect(source.setDataProvider(alternatives, forTypes: [.tiff, .string]),
+                     "a mixed file item advertises alternate data on demand")
+        let copy = ShelfPasteboardSupport.copyForDrop(source)
+        suite.expect(copy.string(forType: .fileURL) == file.absoluteString && alternatives.reads == 0,
+                     "a file companion can be copied without asking for its other representations")
+
+        let note = NSPasteboardItem()
+        note.setString(file.absoluteString + "#fragment", forType: .fileURL)
+        note.setString("fallback", forType: .string)
+        suite.expect(ShelfPasteboardSupport.copyForDrop(note).string(forType: .string) == "fallback",
+                     "an invalid file representation does not discard the item's usable text")
+    }
+
+    private final class AlternateData: NSObject, NSPasteboardItemDataProvider {
+        var reads = 0
+        func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem,
+                        provideDataForType type: NSPasteboard.PasteboardType) {
+            reads += 1
+            item.setData(Data(), forType: type)
+        }
     }
 
     /// The host keeps the island over Mission Control while a file it accepted

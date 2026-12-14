@@ -97,6 +97,22 @@ enum ShelfFileResolutionTests {
             let renewed = ShelfFileResolution.Candidate(id: saved.id, url: moved, bookmark: healed.living.first?.bookmark)
             suite.expect(renewed.openingURL(in: ShelfFileResolution.resolve([renewed]))?.isFileReferenceURL() == true,
                          "a verified move supplies a usable bookmark for the next double click")
+            let legacy = ShelfFileResolution.Candidate(id: UUID(), url: moved, bookmark: try moved.bookmarkData())
+            let pathOnly = ShelfFileResolution.Candidate(id: UUID(), url: moved)
+            try fm.moveItem(at: moved, to: original)
+            try Data("replacement".utf8).write(to: moved)
+            for candidate in [renewed, legacy] {
+                let menu = ShelfFileResolution.resolve([candidate])
+                let drag = ShelfFileResolution.resolve([candidate, pathOnly], wantsPackageContent: true)
+                suite.expect(menu.living.isEmpty && menu.missingIDs.isEmpty
+                             && drag.living.map(\.id) == [pathOnly.id] && drag.missingIDs.isEmpty,
+                             "a reused path cannot supply a replacement to a verified tile or retire it")
+            }
+            try fm.removeItem(at: moved)
+            let retried = ShelfFileResolution.resolve([renewed, legacy])
+            suite.expect(retried.living.map(\.id) == [renewed.id, legacy.id]
+                         && retried.livingURLs.map(\.standardizedFileURL) == Array(repeating: original.standardizedFileURL, count: 2),
+                         "a later gesture can still follow the original after the replacement leaves")
         } catch {
             suite.expect(false, "shelf rename fixture failed: \(error)")
         }
