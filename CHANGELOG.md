@@ -112,6 +112,7 @@ All notable changes to this project are documented here. The format follows
 - Finder no longer starts a second file operation when a slow check has already let Paste through.
 - Copied screenshots use the same verified folder for saving and cleanup. Cleanup skips files the app cannot identify as its own.
 - Long microphone and recording labels fit on the controls in Dynamic Island.
+- Clipboard History and the Command Bar cancel a pending paste if the destination changes or the shortcut would send a different command.
 
 ## [3.4.6] - 2026-12-05
 
