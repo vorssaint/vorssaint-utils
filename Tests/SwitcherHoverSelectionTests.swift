@@ -148,8 +148,13 @@ enum SwitcherHoverSelectionTests {
     }
     struct SwitcherCloseTarget {
         let item: SwitcherItem
-        init?(_ item: SwitcherItem) { self.item = item }
-        var isCurrent: Bool { true }
+        let instance: Int
+        static func targets(for items: [SwitcherItem]) -> [String: Self] {
+            Dictionary(uniqueKeysWithValues: items.map {
+                ($0.id, Self(item: $0, instance: SwitcherWindowCloseTests.instance))
+            })
+        }
+        var isCurrent: Bool { instance == SwitcherWindowCloseTests.instance }
         func matches(_ other: SwitcherItem) -> Bool {
             other.id == item.id && other.pid == item.pid && other.windowOwnerPID == item.windowOwnerPID
         }
@@ -189,9 +194,12 @@ enum SwitcherHoverSelectionTests {
         typealias DisplayScope = SwitcherFullscreenScopeTests.Enumerator.DisplayScope
         static var listed: [SwitcherItem] = []
         static var reads = 0
+        static var onList: (() -> Void)?
         static func listWindows(for pid: pid_t, maximumCount: Int) -> [SwitcherItem] {
             reads += 1
-            return listed.filter { $0.pid == pid }
+            let result = listed.filter { $0.pid == pid }
+            onList?()
+            return result
         }
     }
     struct Grid {
@@ -335,6 +343,7 @@ enum SwitcherHoverSelectionTests {
         var sessionScope: SwitcherSessionScope = .allApps
         var windows: [SwitcherItem] = []
         var sessionItems: [SwitcherItem] = []
+        var sessionCloseTargets: [String: SwitcherCloseTarget] = [:]
         var previews: [CGWindowID: CGImage] = [:]
         var previewCaptureTask: Task<Void, Never>?
         var pendingPreviewUpdates: [CGWindowID: CGImage] = [:]
@@ -569,16 +578,21 @@ enum SwitcherHoverSelectionTests {
                            mouseCursorPosition: Pointer.mouseLocation, mouseButton: .center)!
         let up = CGEvent(mouseEventSource: nil, mouseType: .otherMouseUp,
                          mouseCursorPosition: Pointer.mouseLocation, mouseButton: .center)!
-        suite.expect(middle.handle(type: .otherMouseDown, event: down) == nil
+        suite.expect(middle.route(type: .otherMouseDown, event: down) == nil
                      && Activator.closed.map(\.item.id) == [underPointer.id] && middle.selectedIndex == 1,
                      "middle click closes the hovered window without selecting it")
-        suite.expect(middle.handle(type: .otherMouseUp, event: up) == nil,
+        suite.expect(middle.route(type: .otherMouseUp, event: up) == nil,
                      "the matching middle release is swallowed")
         Activator.closed[0].completion(false)
         middle.hoverSelect(index: 2)
         middle.hoverSelectEnded(index: 2)
-        suite.expect(middle.handle(type: .otherMouseDown, event: down) != nil && Activator.closed.count == 1,
+        suite.expect(middle.route(type: .otherMouseDown, event: down) != nil && Activator.closed.count == 1,
                      "middle click on panel chrome cannot close the selected window")
+        middle.hoveredWindowIndex = 2
+        let removed = middle.windows[2]
+        middle.applyClosedWindowRemoval(itemID: removed.id, windowID: removed.windowID!)
+        suite.expect(middle.route(type: .otherMouseDown, event: down) != nil && Activator.closed.count == 1,
+                     "an old hover cannot close the card that moved into a removed window's position")
         var card = Card(window: underPointer)
         var preview = Preview(window: underPointer)
         card.isHovering = true
@@ -679,6 +693,26 @@ enum SwitcherHoverSelectionTests {
         suite.expect(retrying.sessionActive && retrying.windows.count == 5
                      && retrying.selectedIndex == 1 && retrying.closingItemIDs.isEmpty && Enumerator.reads == 2,
                      "a normal retry updates selection and close state within the same session")
+
+        let replaced = fresh()
+        SwitcherWindowCloseTests.instance += 1
+        replaced.closeSelectedWindow()
+        suite.expect(Activator.closed.isEmpty && replaced.closingItemIDs.isEmpty,
+                     "the first close cannot target a replacement process from after session opening")
+        SwitcherWindowCloseTests.instance = 0
+
+        let restarted = fresh()
+        restarted.closeSelectedWindow()
+        Activator.closed[0].completion(true)
+        Enumerator.listed = []
+        Enumerator.onList = {
+            Enumerator.onList = nil
+            restarted.cancelSession()
+            restarted.open()
+        }
+        Queue.advance(to: 0.2)
+        suite.expect(restarted.sessionActive && restarted.windows == Inventory.sampleWindows,
+                     "a list read that outlives the session cannot remove a new session's window")
 
         for result in [false, true] {
             let service = fresh()
@@ -2516,7 +2550,7 @@ enum SwitcherHoverSelectionTests {
                              "\(label) event and action have one owner during \(phase)")
                 if event === middle {
                     let swallowed = service.route(type: .otherMouseUp, event: up) == nil
-                    suite.expect(swallowed == !slow, "middle click release follows its down during \(phase)")
+                    suite.expect(swallowed == !passed, "middle click release follows its down during \(phase)")
                 }
             }
         }
@@ -2767,6 +2801,7 @@ extension SwitcherHoverSelectionTests.Service {
         panel = SwitcherHoverSelectionTests.Panel()
         windows = SwitcherHoverSelectionTests.Inventory.sampleWindows
         sessionItems = windows
+        sessionCloseTargets = SwitcherHoverSelectionTests.SwitcherCloseTarget.targets(for: windows)
         totalWindowCount = windows.count
         SwitcherHoverSelectionTests.Enumerator.listed = windows
         iconRowLayout = SwitcherHoverSelectionTests.Row()

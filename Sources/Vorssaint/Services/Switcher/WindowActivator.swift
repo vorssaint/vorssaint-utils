@@ -60,12 +60,20 @@ struct SwitcherCloseTarget {
     let app: NSRunningApplication
     private let owner: NSRunningApplication
 
-    init?(_ item: SwitcherItem) {
-        guard let app = NSRunningApplication(processIdentifier: item.pid),
-              let owner = NSRunningApplication(processIdentifier: item.windowOwnerPID) else { return nil }
-        self.item = item
-        self.app = app
-        self.owner = owner
+    static func targets(for items: [SwitcherItem]) -> [String: Self] {
+        var processes: [pid_t: NSRunningApplication] = [:]
+        func process(_ pid: pid_t) -> NSRunningApplication? {
+            if let existing = processes[pid] { return existing }
+            let app = NSRunningApplication(processIdentifier: pid)
+            processes[pid] = app
+            return app
+        }
+        var targets: [String: Self] = [:]
+        for item in items {
+            guard let app = process(item.pid), let owner = process(item.windowOwnerPID) else { continue }
+            targets[item.id] = Self(item: item, app: app, owner: owner)
+        }
+        return targets
     }
 
     func matches(_ other: SwitcherItem) -> Bool {
@@ -78,14 +86,17 @@ struct SwitcherCloseTarget {
     }
 
     var isCurrent: Bool {
-        func running(_ app: NSRunningApplication) -> Bool {
-            guard !app.isTerminated, let current = NSRunningApplication(processIdentifier: app.processIdentifier)
+        func running(_ app: NSRunningApplication, at pid: pid_t) -> Bool {
+            guard app.processIdentifier == pid, !app.isTerminated,
+                  let current = NSRunningApplication(processIdentifier: pid)
             else { return false }
-            return !current.isTerminated && app.isEqual(current)
+            return current.processIdentifier == pid && !current.isTerminated && app.isEqual(current)
         }
         if let windowID = item.windowID,
-           WindowActivator.windowExistsForClose(windowID: windowID, ownerPID: item.windowOwnerPID) != true { return false }
-        return running(app) && running(owner)
+           WindowActivator.windowExistsForClose(windowID: windowID, ownerPID: item.windowOwnerPID,
+                                                verifyPublished: true) != true { return false }
+        return running(app, at: item.pid)
+            && (item.pid == item.windowOwnerPID || running(owner, at: item.windowOwnerPID))
     }
 }
 
@@ -115,7 +126,7 @@ enum WindowActivator {
     private static let activationMainQueue = DispatchQueue.main
     private static var pendingMinimizeRestore: SwitcherWindowMinimizeRestore?
     private static var pendingWindowClose: SwitcherPendingWindowClose?
-    private static var windowCloseGeneration: UInt64 = 0
+    fileprivate static var windowCloseGeneration: UInt64 = 0
     private static let activationLock = NSLock()
     private static var activationGeneration: UInt64 = 0
     private static var activationGenerationsByPID: [pid_t: UInt64] = [:]
@@ -766,7 +777,7 @@ enum WindowActivator {
         guard pendingWindowClose === pending else { return false }
         let requestGeneration = windowCloseGeneration
         pendingWindowClose = nil
-        if pending.usesSpaceHop {
+        if pending.ownsSpaceHop {
             SpaceHop.cancelPending()
         }
         pending.finish(success: success)
@@ -774,13 +785,24 @@ enum WindowActivator {
         return pendingWindowClose == nil && windowCloseGeneration == requestGeneration
     }
 
-    fileprivate static func windowExistsForClose(windowID: CGWindowID, ownerPID: pid_t) -> Bool? {
-        guard let raw = CGWindowListCopyWindowInfo(.optionIncludingWindow, windowID) as? [[String: Any]]
-        else { return nil }
-        return raw.contains {
-            ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value == windowID
-                && ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == ownerPID
+    fileprivate static func windowExistsForClose(windowID: CGWindowID, ownerPID: pid_t,
+                                                verifyPublished: Bool = false) -> Bool? {
+        let raw = CGWindowListCopyWindowInfo(.optionIncludingWindow, windowID) as? [[String: Any]]
+        if let raw, !raw.isEmpty {
+            let matches = raw.filter { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value == windowID }
+            return !matches.isEmpty && matches.allSatisfy {
+                ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == ownerPID
+            }
         }
+        // The enumerator also lists AX-only windows. Only a published, exact
+        // window can authorize a request without a WindowServer record.
+        guard verifyPublished else { return raw == nil ? nil : false }
+        guard Permissions.shared.accessibility, ownerPID > 0, ownerPID != ProcessInfo.processInfo.processIdentifier,
+              let window = AXWindowResolver.publishedElement(
+                for: windowID, in: AXUIElementCreateApplication(ownerPID),
+                deadline: ProcessInfo.processInfo.systemUptime + 0.1) else { return nil }
+        var pid: pid_t = 0
+        return AXUIElementGetPid(window, &pid) == .success && pid == ownerPID
     }
 
     private static func activateOwnWindow(_ item: SwitcherItem) {
@@ -1911,7 +1933,10 @@ fileprivate final class SwitcherPendingWindowClose {
 
     private let item: SwitcherItem
     private let restoresHiddenApp: Bool
-    fileprivate let usesSpaceHop: Bool
+    private let usesSpaceHop: Bool
+    fileprivate var ownsSpaceHop: Bool {
+        usesSpaceHop && revealGeneration != nil && WindowActivator.isCurrentActivation(generation)
+    }
     private let leavesFullscreen: Bool
     private let observesCloseResult: Bool
     private let isCurrent: (() -> Bool)?
@@ -1959,7 +1984,7 @@ fileprivate final class SwitcherPendingWindowClose {
     }
 
     func start() {
-        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+        let observer = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil,
             queue: .main
@@ -1979,10 +2004,16 @@ fileprivate final class SwitcherPendingWindowClose {
                 self.observedExpectedActivation = true
             }
         }
+        // A nested close may have finished this request before registration returned.
+        guard !completed else {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            return
+        }
+        activationObserver = observer
         if restoresHiddenApp {
             revealedApp = NSRunningApplication(processIdentifier: item.pid)
         }
-        guard closeWasRequested || isCurrent?() != false, !completed else { cancel(); return }
+        guard closeWasRequested || canClose() else { cancel(); return }
         if usesSpaceHop {
             WindowActivator.activate(item, retry: false)
             generation = WindowActivator.currentActivationGeneration()
@@ -2011,12 +2042,21 @@ fileprivate final class SwitcherPendingWindowClose {
                currentGeneration: WindowActivator.activationGeneration(for: item.pid),
                appWasReactivated: appWasReactivated
            ),
-           let app = revealedApp, !app.isTerminated,
+           let app = revealedApp, app.processIdentifier == item.pid, !app.isTerminated,
            app.isEqual(NSRunningApplication(processIdentifier: item.pid)),
            usesSpaceHop || !app.isActive {
             app.hide()
         }
         completion(success)
+    }
+
+    private func canClose() -> Bool {
+        guard !completed, DispatchTime.now() < deadline else { return false }
+        if let isCurrent {
+            guard isCurrent(), WindowActivator.isCurrentActivation(generation),
+                  !focusWasSuperseded else { return false }
+        }
+        return !completed && DispatchTime.now() < deadline
     }
 
     private func poll() {
@@ -2039,14 +2079,7 @@ fileprivate final class SwitcherPendingWindowClose {
                 }
                 return
             }
-            func canClose() -> Bool {
-                if let isCurrent = self.isCurrent {
-                    guard isCurrent(), WindowActivator.isCurrentActivation(self.generation),
-                          !self.focusWasSuperseded else { return false }
-                }
-                return !self.completed && DispatchTime.now() < self.deadline
-            }
-            guard canClose() else {
+            guard self.canClose() else {
                 WindowActivator.finishPendingWindowClose(self, success: false)
                 return
             }
@@ -2056,7 +2089,7 @@ fileprivate final class SwitcherPendingWindowClose {
                WindowActivator.closeWindow(windowID: windowID,
                                            appPID: self.item.pid,
                                            windowOwnerPID: self.item.windowOwnerPID,
-                                           authorize: canClose) {
+                                           authorize: self.canClose) {
                 self.closeWasRequested = true
                 if self.observesCloseResult {
                     self.closeResultDeadline = .now() + Self.closeResultGrace
@@ -2076,7 +2109,10 @@ fileprivate final class SwitcherPendingWindowClose {
               NSWorkspace.shared.frontmostApplication?.processIdentifier == foregroundPID else { return false }
         // Native selection of another window in the same app does not change
         // our activation generation or send an app activation notification.
-        return WindowActivator.focusedWindowID(for: foregroundPID) == foregroundWindowID && isCurrent?() != false
+        let request = WindowActivator.windowCloseGeneration
+        return WindowActivator.focusedWindowID(for: foregroundPID) == foregroundWindowID
+            && isCurrent?() != false && !focusWasSuperseded && !appWasReactivated
+            && WindowActivator.isCurrentActivation(generation) && request == WindowActivator.windowCloseGeneration
     }
 }
 
