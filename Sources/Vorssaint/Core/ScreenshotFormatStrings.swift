@@ -14,11 +14,14 @@ extension FeatureStrings {
     static func screenshotFormat(_ language: AppLanguage) -> ScreenshotFormatStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -37,6 +40,12 @@ extension ScreenshotFormatStrings {
         saveFormatLabel: "File format",
         saveFormatAutomatic: "Automatic",
         saveFormatCaption: "Automatic keeps text and interface captures as PNG and saves photos and gradients as JPEG. Copying always uses PNG."
+    )
+
+    static let nl = ScreenshotFormatStrings(
+        saveFormatLabel: "Bestandsformaat",
+        saveFormatAutomatic: "Automatisch",
+        saveFormatCaption: "Automatisch bewaart opnamen van tekst en interfaces als PNG, en foto’s en kleurverlopen als JPEG. Kopiëren gebruikt altijd PNG."
     )
 
     static let ptBR = ScreenshotFormatStrings(
@@ -63,10 +72,22 @@ extension ScreenshotFormatStrings {
         saveFormatCaption: "Automático guarda las capturas de texto e interfaz en PNG y las fotos y degradados en JPEG. Copiar siempre usa PNG."
     )
 
+    static let ca = ScreenshotFormatStrings(
+        saveFormatLabel: "Format de l’arxiu",
+        saveFormatAutomatic: "Automàtic",
+        saveFormatCaption: "Automàtic desa les captures de text i d’interfície en PNG, i les fotos i els degradats en JPEG. Copiar sempre fa servir PNG."
+    )
+
     static let sk = ScreenshotFormatStrings(
         saveFormatLabel: "Formát súboru",
         saveFormatAutomatic: "Automaticky",
         saveFormatCaption: "Automaticky ukladá snímky textu a rozhrania ako PNG a fotografie a prechody ako JPEG. Kopírovanie vždy používa PNG."
+    )
+
+    static let cs = ScreenshotFormatStrings(
+        saveFormatLabel: "Formát souboru",
+        saveFormatAutomatic: "Automaticky",
+        saveFormatCaption: "Automaticky ukládá snímky textu a rozhraní jako PNG a fotografie a přechody jako JPEG. Kopírování vždy používá PNG."
     )
 
     static let de = ScreenshotFormatStrings(
