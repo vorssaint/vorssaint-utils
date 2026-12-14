@@ -535,14 +535,16 @@ enum ScreenTextCompletionTests {
         reset()
         State.outcomes[3] = .text("copied text", toggled: "other text")
         UserDefaults.values[DefaultsKey.screenOCRShowCopyConfirmation] = false
-        ScreenTextService().copyText(from: 3)
+        let unconfirmed = ScreenTextService()
+        unconfirmed.copyText(from: 3)
         finish()
         suite.expect(NSPasteboard.general.value == "copied text" && QuickToolHUD.messages.isEmpty,
                      "with the confirmation off the text is copied and nothing is offered")
 
         reset()
         State.outcomes[3] = .text("copied text")
-        ScreenTextService().copyText(from: 3)
+        let oneChoice = ScreenTextService()
+        oneChoice.copyText(from: 3)
         finish()
         suite.expect(QuickToolHUD.details == ["copied text"]
                      && QuickToolHUD.actions.count == 1 && QuickToolHUD.actions[0] == nil,

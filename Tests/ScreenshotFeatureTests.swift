@@ -1169,13 +1169,16 @@ enum ScreenshotFeatureTests {
                "a long copy stops at the small cap and scrolls the rest")
         suite.expect(narrowScreen.cardSize.width <= 180,
                "a narrow display keeps the card on screen")
-        let offering = CopiedCardLayout.measure(title: "Copied to clipboard",
+        // A short title and value leave the card at its narrowest, so only
+        // the button can widen it.
+        let plain = CopiedCardLayout.measure(title: "OK", detail: "Hi", showsOpen: false, screenWidth: 1400)
+        let offering = CopiedCardLayout.measure(title: "OK",
                                                 detail: "Hi",
                                                 showsOpen: true,
                                                 actionTitle: "Remove line breaks",
                                                 screenWidth: 1400)
-        suite.expect(offering.contentWidth > shortCopy.contentWidth
-                && offering.cardSize.height == shortCopy.cardSize.height + CopiedCardLayout.openRowHeight,
+        suite.expect(offering.contentWidth > plain.contentWidth
+                && offering.cardSize.height == plain.cardSize.height + CopiedCardLayout.openRowHeight,
                "a card that offers a button is wide and tall enough to hold it")
         let recordingOnly: Set<AppFeature> = [.screenRecorder]
         suite.expect(ScreenCaptureTool.available(isAvailable: recordingOnly.contains) == [.recording],
