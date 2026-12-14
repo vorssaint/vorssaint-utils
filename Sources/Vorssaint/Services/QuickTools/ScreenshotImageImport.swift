@@ -47,12 +47,24 @@ struct ScreenshotImageImport {
     }
 
     init?(url: URL) {
-        if let source = CGImageSourceCreateWithURL(url as CFURL,
+        self.init(file: url as NSURL)
+    }
+
+    init?(file: NSURL) {
+        if let source = CGImageSourceCreateWithURL(file as CFURL,
             [kCGImageSourceShouldCache: false] as CFDictionary),
            let input = Self(source: source) {
             self = input
         } else {
-            guard let data = NSImage(contentsOf: url)?.tiffRepresentation else { return nil }
+            let image: NSImage?
+            if file.isFileReferenceURL() {
+                // NSImage's URL initializer would resolve a reference to a path.
+                guard let data = CGDataProvider(url: file as CFURL)?.data else { return nil }
+                image = NSImage(data: data as Data)
+            } else {
+                image = NSImage(contentsOf: file as URL)
+            }
+            guard let data = image?.tiffRepresentation else { return nil }
             self.init(data: data)
         }
     }
