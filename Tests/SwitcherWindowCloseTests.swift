@@ -26,7 +26,9 @@ enum SwitcherWindowCloseTests {
     static var hasCloseButton = true
     static var pressResult = AXError.success
     static var rawWindows: [[String: Any]]? = []
+    static var onButtonRead: (() -> Void)?
     static var nextPress: (() -> Void)?
+    static var instance = 0
     static let appElement = Element("app")
     static let windowElement = Element("window")
     static let buttonElement = Element("button")
@@ -38,6 +40,10 @@ enum SwitcherWindowCloseTests {
     }
     final class App {
         let processIdentifier: pid_t
+        let incarnation = instance
+        func isEqual(_ other: App?) -> Bool {
+            other?.processIdentifier == processIdentifier && other?.incarnation == incarnation
+        }
         var isHidden: Bool { hidden }
         var isTerminated = false
         var isActive: Bool { foregroundPID == processIdentifier }
@@ -171,6 +177,7 @@ enum SwitcherWindowCloseTests {
         }
         static func elementAttribute(_ element: Element, _ attribute: String) -> Element? {
             events.append("button-read")
+            onButtonRead?()
             return hasCloseButton ? buttonElement : nil
         }
         static func boolAttribute(_ element: Element, _ attribute: String, default value: Bool) -> Bool {
@@ -221,12 +228,15 @@ enum SwitcherWindowCloseTests {
         hasCloseButton = true
         pressResult = .success
         rawWindows = [windowInfo()]
+        onButtonRead = nil
         nextPress = nil
+        instance = 0
         Bridge.parked = true
         Permissions.shared.accessibility = true
         [appElement, windowElement, buttonElement].forEach { $0.timeout = 0 }
     }
     static func run(_ suite: TestSuite) {
+        checkDelayedClose(suite)
         reset()
         windowPublished = false
         pressResult = .cannotComplete
@@ -404,6 +414,55 @@ enum SwitcherWindowCloseTests {
         suite.expect(results == [false] && !events.contains("press")
                      && Activator.pendingWindowClose == nil,
                      "a fullscreen window whose close button never becomes enabled stops retrying")
+        reset()
+    }
+
+    private static func checkDelayedClose(_ suite: TestSuite) {
+        for path in ["visible", "fullscreen", "hidden", "space"] {
+            reset()
+            Bridge.parked = path == "space"
+            hidden = path == "hidden"
+            fullscreen = path == "fullscreen"
+            buttonEnabled = path == "visible"
+            var results: [Bool] = []
+            var decisions = 0
+            Activator.closeWindowIncludingHiddenState(item(), isCurrent: { true }, claim: {
+                decisions += 1
+                return false
+            }) { results.append($0) }
+            Clock.advance(to: 5)
+            suite.expect(results == [false] && decisions == 1 && Activator.pendingWindowClose == nil
+                         && events.allSatisfy { !["intent:20", "press", "unhide", "leave-fullscreen", "activate:77"].contains($0) },
+                         "a lost \(path) event cannot trigger even the first side effect")
+        }
+
+        for change in ["none", "cancel", "during lookup", "replace app", "activation", "deadline"] {
+            reset()
+            hidden = true
+            Bridge.parked = false
+            windowPublished = false
+            remoteAvailable = false
+            var current = true
+            var results: [Bool] = []
+            var decisions = 0
+            Activator.closeWindowIncludingHiddenState(item(isHidden: true), isCurrent: { current }, claim: {
+                decisions += 1
+                return true
+            }) { results.append($0) }
+            if change == "cancel" { current = false }
+            if change == "replace app" { instance += 1; current = false }
+            if change == "activation" { generation += 1 }
+            if change == "during lookup" { onButtonRead = { current = false } }
+            if change == "deadline" { onButtonRead = { Clock.time = 5 } }
+            windowPublished = true
+            Clock.advance(to: 6)
+            let delivered = change == "none"
+            suite.expect(results == [delivered] && decisions == 1 && events.contains("unhide")
+                         && events.contains("intent:20") == delivered && events.contains("press") == delivered
+                         && !events.contains("leave-fullscreen") && (change != "replace app" || !events.contains("hide"))
+                         && Activator.pendingWindowClose == nil && Workspace.shared.notificationCenter.observers.isEmpty,
+                         "a delayed hidden close rechecks its target and deadline after AX reads (\(change))")
+        }
         reset()
     }
 }
