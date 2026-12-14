@@ -119,6 +119,27 @@ enum UpdateFeatureTests {
         suite.expect(AppUpdatesSupport.reconciledSelection(previous: oldIDs, knownIDs: oldIDs, items: merged).isEmpty,
                      "a rescan drops the previous package selection when a second copy makes it ambiguous")
 
+        var excluded = app(spaced.path, id: "com.example.other")
+        excluded.isExcluded = true
+        let pair = [installed, excluded]
+        let both = cask(installer.token, names: [], paths: pair.map(\.path))
+        for receipt in [installer, both] {
+            let inventory = AppUpdatesSupport.PackageInventory(installed: [receipt], apps: pair)
+            let updates = inventory.updates(outdated: [update])
+            suite.expect(inventory.coveredPaths.isEmpty && updates.isEmpty
+                         && AppUpdatesSupport.onlineCatalogCandidates(apps: pair, coveredPaths: inventory.coveredPaths) == [installed]
+                         && AppUpdatesSupport.tokens(in: updates, selection: oldIDs).isEmpty,
+                         "excluding a second matching bundle cannot resolve a package or retain its upgrade token")
+        }
+        let excludedTarget = cask(installer.token, names: [], paths: [excluded.path])
+        suite.expect(AppUpdatesSupport.packageUpdates(outdated: [update], installed: [excludedTarget], apps: pair).isEmpty
+                     && AppUpdatesSupport.packageUpdates(outdated: [update], installed: exact.installed, apps: pair) == rows,
+                     "an exact target can update the eligible copy only")
+        var excludedStore = app(id: excluded.bundleID, store: true)
+        excludedStore.isExcluded = true
+        suite.expect(AppUpdatesSupport.appStoreCandidates(apps: [excludedStore, storeCopy], coveredPaths: []) == [storeCopy],
+                     "a store exclusion stays local without hiding a different app")
+
         let declared = cask(installer.token, names: ["Renamed.app"])
         let targeted = cask(installer.token, names: [], paths: ["/Applications/Renamed.app"])
         suite.expect(match([installed], for: declared) == nil && match([installed], for: targeted) == nil
