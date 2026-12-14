@@ -29,8 +29,14 @@ struct AgentInputStrings {
 
     func noticeTitle(_ agent: String) -> String { String(format: noticeTitleFormat, agent) }
 
+    /// Empty when only Claude Code's record said it waits, which names no
+    /// reason.
     func reason(_ reason: AgentInputRequest.Reason) -> String {
-        reason == .permission ? permission : question
+        switch reason {
+        case .permission: return permission
+        case .question: return question
+        case .waiting: return ""
+        }
     }
 
     func waitingFor(_ duration: String) -> String { String(format: waitingFormat, duration) }
@@ -69,11 +75,11 @@ private extension AgentInputStrings {
         settingTitle: "Show when Claude needs you",
         settingCaption: "A question mark and \"Needs you\" while Claude Code waits for an answer or a permission.",
         connected: "Connected to Claude Code",
-        notConnected: "Claude Code isn’t connected",
+        notConnected: "Working without the hook",
         unreadable: "Claude Code’s settings file couldn’t be read",
         setUp: "Set up",
         remove: "Remove",
-        setupCaption: "Set up adds a small hook to Claude Code’s settings so it can tell Vorssaint when it’s waiting. It only shares the session, the reason and the time, never your messages. A backup of the settings is kept.",
+        setupCaption: "Vorssaint already sees when Claude Code waits. Set up adds a small hook for the details: whether it’s a question or a permission, and questions that end a turn. It only shares the session, the reason and the time, never your messages. A backup of the settings is kept.",
         setupFailed: "Couldn’t change Claude Code’s settings.",
         alertTitle: "When Claude needs you"
     )

@@ -293,11 +293,15 @@ struct NotchAgentsSettingsControls: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     let connected = hookStatus == .connected
-                    Label(hookStatus == .unreadable ? inputText.unreadable
+                    // Without the hook the record still shows waits, so only
+                    // an unreadable settings file is a warning.
+                    let unreadable = hookStatus == .unreadable
+                    Label(unreadable ? inputText.unreadable
                           : connected ? inputText.connected : inputText.notConnected,
-                          systemImage: connected ? "checkmark.circle.fill" : "exclamationmark.circle")
+                          systemImage: connected ? "checkmark.circle.fill"
+                            : unreadable ? "exclamationmark.circle" : "info.circle")
                         .font(.callout)
-                        .foregroundStyle(connected ? Color.green : Color.orange)
+                        .foregroundStyle(connected ? Color.green : unreadable ? Color.orange : Color.secondary)
                     Spacer(minLength: 12)
                     Button(connected ? inputText.remove : inputText.setUp) {
                         changeHook(connect: !connected)

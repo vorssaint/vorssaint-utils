@@ -691,7 +691,7 @@ private struct NotchAgentLiveCard: View {
     private func waitingLine(_ request: AgentInputRequest, now: Date) -> some View {
         Text([inputText.reason(request.reason),
               inputText.waitingFor(AgentFormat.clock(max(0, now.timeIntervalSince(request.since))))]
-                .joined(separator: " · "))
+                .filter { !$0.isEmpty }.joined(separator: " · "))
             .font(.system(size: 9.5))
             .foregroundStyle(.secondary)
             .lineLimit(1)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Combine
 import Foundation
 
 enum AgentInputContract {
@@ -108,7 +109,7 @@ enum AgentInputContract {
         // A pipe where the folder should be never blocks watching
         let pipeFolder = folder.appending(path: "not-a-folder")
         mkfifo(pipeFolder.path, 0o600)
-        let pipeMonitor = AgentInputMonitor(folder: { pipeFolder }, refreshHook: {})
+        let pipeMonitor = AgentInputMonitor(folder: { pipeFolder }, sessionsFolder: { pipeFolder }, refreshHook: {})
         let watchStarted = Date()
         pipeMonitor.start()
         let watchTook = Date().timeIntervalSince(watchStarted)
@@ -131,13 +132,80 @@ enum AgentInputContract {
         try? FileManager.default.removeItem(at: folder.appending(path: "\(session).\(otherCall).json"))
         try? FileManager.default.removeItem(at: folder.appending(path: "\(session).notice.json"))
 
+        // Claude Code's own session records, with no hook
+        let records = folder.deletingLastPathComponent()
+            .appending(path: "vorssaint-agent-sessions-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: records, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: records) }
+        let other = "1a2b3c4d-5e6f-4a5b-8c7d-9e0f1a2b3c4d"
+        func record(_ pid: Int, _ json: [String: Any]) {
+            try? file(["pid": pid, "cwd": "/Users/me/Projects/overvu", "entrypoint": "claude-desktop",
+                       "statusUpdatedAt": (since + 10) * 1000].merging(json) { $1 })
+                .write(to: records.appending(path: "\(pid).json"))
+        }
+        record(101, ["sessionId": session, "status": "waiting", "waitingFor": "input needed"])
+        record(102, ["sessionId": other, "status": "busy"])
+        record(103, ["sessionId": "not-a-session", "status": "waiting"])
+        record(104, ["sessionId": other, "status": "waiting", "pidDomain": "linux"])
+        record(105, ["sessionId": other, "status": "waiting"])
+        try? Data("{".utf8).write(to: records.appending(path: "106.json"))
+        try? file(["pid": 107, "sessionId": other, "status": "waiting", "statusUpdatedAt": since * 1000])
+            .write(to: records.appending(path: "notes.json"))
+        let recordNow = Date(timeIntervalSince1970: since + 60)
+        let fromRecords = AgentInputSupport.statusWaits(folder: records, now: recordNow) { $0 == 101 }
+        suite.expect(fromRecords.count == 1 && fromRecords.first?.session == session
+                        && fromRecords.first?.reason == .waiting && fromRecords.first?.project == "overvu"
+                        && fromRecords.first?.app == AgentInputSupport.claudeAppBundleID
+                        && fromRecords.first?.since == Date(timeIntervalSince1970: since + 10),
+                     "a running session whose record says waiting waits, with no hook and no reason")
+        let everyPid = AgentInputSupport.statusWaits(folder: records, now: recordNow) { _ in true }
+        suite.expect(Set(everyPid.map(\.session)) == [session, other],
+                     "busy, foreign, malformed and misnamed records never wait")
+        suite.expect(AgentInputSupport.statusWaits(folder: records,
+                                                   now: Date(timeIntervalSince1970: since + 7 * 3600)) { _ in true }.isEmpty,
+                     "a record that has said waiting for hours is stale")
+        record(101, ["sessionId": session, "status": "waiting", "entrypoint": "cli"])
+        suite.expect(AgentInputSupport.statusWaits(folder: records, now: recordNow) { $0 == 101 }.first?.app == nil,
+                     "a session outside the Claude app names no app")
+        try? Data(count: AgentInputSupport.maxRecordSize + 1).write(to: records.appending(path: "108.json"))
+        suite.expect(AgentInputSupport.statusWaits(folder: records, now: recordNow) { $0 == 108 }.isEmpty,
+                     "an oversized record is never read")
+        let missingRecords = records.appending(path: "missing", directoryHint: .isDirectory)
+        suite.expect(AgentInputSupport.statusWaits(folder: missingRecords, now: recordNow).isEmpty,
+                     "no sessions folder means no waits")
+
+        let hookWait = AgentInputRequest(session: session, reason: .permission, tool: "Bash", cwd: "",
+                                         since: Date(timeIntervalSince1970: since + 12), app: nil)
+        let recordWait = AgentInputRequest(session: session, reason: .waiting, tool: nil, cwd: "",
+                                           since: Date(timeIntervalSince1970: since + 10), app: nil)
+        let otherWait = AgentInputRequest(session: other, reason: .waiting, tool: nil, cwd: "",
+                                          since: Date(timeIntervalSince1970: since + 5), app: nil)
+        let both = AgentInputSupport.merged(hook: [hookWait], status: [recordWait, otherWait])
+        suite.expect(both.map(\.session) == [other, session] && both.last?.reason == .permission,
+                     "the hook's reason wins for its session, and the record fills in the rest, oldest first")
+        suite.expect(AgentInputSupport.arrivals([hookWait], after: [recordWait]).isEmpty
+                        && AgentInputSupport.arrivals([recordWait], after: [hookWait]).isEmpty
+                        && AgentInputSupport.arrivals([recordWait], after: []) == [recordWait]
+                        && AgentInputSupport.arrivals([hookWait], after: [AgentInputRequest(
+                            session: session, reason: .question, tool: nil, cwd: "",
+                            since: Date(timeIntervalSince1970: since), app: nil)]) == [hookWait],
+                     "one wait seen by the record and then the hook is announced once")
+        suite.expect(AgentInputSupport.parse(file(["reason": "waiting", "since": since]),
+                                             fileName: "\(session).\(call).json") == nil,
+                     "the hook never names the record's reason")
+        suite.expect(FeatureStrings.agentInput(.enUS).reason(.waiting).isEmpty,
+                     "a wait only the record saw names no reason")
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: records.path)) ?? [] {
+            try? FileManager.default.removeItem(at: records.appending(path: name))
+        }
+
         // Watching follows the folder of the selected profile
         let otherFolder = folder.deletingLastPathComponent()
             .appending(path: "vorssaint-agent-input-other-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: otherFolder) }
         var watched = folder
         var refreshed = false
-        let monitor = AgentInputMonitor(folder: { watched }, refreshHook: { refreshed = true })
+        let monitor = AgentInputMonitor(folder: { watched }, sessionsFolder: { records }, refreshHook: { refreshed = true })
         func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.4)) }
         let fresh = file(["session_id": session, "reason": "question", "since": Date().timeIntervalSince1970])
         try? fresh.write(to: folder.appending(path: "\(session).\(call).json"))
@@ -152,6 +220,28 @@ enum AgentInputContract {
                         && monitor.isRunning && monitor.folder == otherFolder && refreshed,
                      "switching profiles drops the old profile's waits at once and watches the new folder")
         monitor.stop()
+
+        // A record saying waiting shows through the monitor, with no hook
+        let recordedMonitor = AgentInputMonitor(folder: { otherFolder }, sessionsFolder: { records }, refreshHook: {})
+        recordedMonitor.start()
+        settle()
+        let noneYet = recordedMonitor.requests.isEmpty
+        var announced: [String] = []
+        let listening = recordedMonitor.arrived.sink { announced.append($0.session) }
+        let ownPid = Int(getpid())
+        try? file(["pid": ownPid, "sessionId": other, "status": "waiting", "cwd": "/tmp/overvu",
+                   "statusUpdatedAt": Date().timeIntervalSince1970 * 1000])
+            .write(to: records.appending(path: "\(ownPid).json.tmp"))
+        try? FileManager.default.moveItem(at: records.appending(path: "\(ownPid).json.tmp"),
+                                          to: records.appending(path: "\(ownPid).json"))
+        settle()
+        let shown = recordedMonitor.requests.map(\.session)
+        try? FileManager.default.removeItem(at: records.appending(path: "\(ownPid).json"))
+        settle()
+        suite.expect(noneYet && shown == [other] && announced == [other] && recordedMonitor.requests.isEmpty,
+                     "a record that starts waiting shows and is announced, and goes when the record does")
+        listening.cancel()
+        recordedMonitor.stop()
 
         ClaudeHookSetupContract.run(suite)
 

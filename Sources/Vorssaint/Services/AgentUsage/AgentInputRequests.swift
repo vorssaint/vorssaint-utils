@@ -7,13 +7,17 @@ import Foundation
 
 /// A Claude Code session waiting for its person: it asked a question or needs
 /// a permission. Claude Code's session logs cannot tell this apart from work
-/// going on, so a hook Claude Code runs on those moments drops one small file
-/// per waiting call in `AgentInputSupport.folder` and removes it when the call
-/// finishes, the person answers or the turn ends. A session waits while any of
-/// its files is there.
+/// going on. Two sources can: the record Claude Code keeps of each running
+/// session says when it waits, with no setup, and a hook Claude Code runs on
+/// those moments says why. The hook drops one small file per waiting call in
+/// `AgentInputSupport.folder` and removes it when the call finishes, the
+/// person answers or the turn ends. A session waits while any of its files is
+/// there, or while its record says so.
 struct AgentInputRequest: Equatable, Identifiable {
     enum Reason: String, Equatable {
         case question, permission
+        /// Only Claude Code's record said so, which names no reason.
+        case waiting
     }
 
     /// Claude's session id, which is also its log's file name.
@@ -54,6 +58,7 @@ enum AgentInputSupport {
         guard let session = session(ofFile: fileName),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let reason = (json["reason"] as? String).flatMap(AgentInputRequest.Reason.init(rawValue:)),
+              reason != .waiting,
               let seconds = (json["since"] as? NSNumber)?.doubleValue, seconds.isFinite, seconds > 0 else { return nil }
         let tool = (json["tool"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let app = (json["app"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -121,15 +126,15 @@ enum AgentInputSupport {
     /// file actually opened and bounded while reading, so a leftover never
     /// loads whole. Links are not followed, and a pipe or device swapped in
     /// is never read, so nothing can block the reads.
-    static func boundedContents(of url: URL) -> Data? {
+    static func boundedContents(of url: URL, limit: Int = maxFileSize) -> Data? {
         let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else { return nil }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         defer { try? handle.close() }
         var info = stat()
         guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
-              info.st_size <= maxFileSize,
-              let data = try? handle.read(upToCount: maxFileSize + 1), data.count <= maxFileSize else { return nil }
+              info.st_size <= limit,
+              let data = try? handle.read(upToCount: limit + 1), data.count <= limit else { return nil }
         return data
     }
 
@@ -142,15 +147,70 @@ enum AgentInputSupport {
         try? FileManager.default.removeItem(at: url)
     }
 
-    /// Requests that were not there before, for the notice.
+    /// Requests that were not there before, for the notice. The record and
+    /// the hook each see the same wait at their own moment, so a session
+    /// that only changes source is not news.
     static func arrivals(_ requests: [AgentInputRequest], after previous: [AgentInputRequest]) -> [AgentInputRequest] {
-        let known = Dictionary(previous.map { ($0.session, $0.since) }, uniquingKeysWith: { $1 })
-        return requests.filter { known[$0.session] != $0.since }
+        let known = Dictionary(previous.map { ($0.session, $0) }, uniquingKeysWith: { $1 })
+        return requests.filter { request in
+            guard let before = known[request.session] else { return true }
+            return before.since != request.since && before.reason != .waiting && request.reason != .waiting
+        }
+    }
+
+    /// The `sessions` folder where Claude Code keeps a record of each
+    /// running session, `<pid>.json`, in the selected profile.
+    static func sessionsFolder(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                               profile: ClaudeAccountProfile = .selected()) -> URL {
+        profile.configurationURL(home: home).appending(path: "sessions", directoryHint: .isDirectory)
+    }
+
+    /// A record is about a kilobyte; anything much bigger is not one.
+    static let maxRecordSize = 1 << 16
+
+    /// The sessions whose record says they wait on their person, as Claude
+    /// Code writes it while a permission, a question or another prompt is
+    /// open: `status` is `waiting`, with `statusUpdatedAt` in milliseconds.
+    /// The format is Claude Code's own and undocumented, so anything
+    /// unexpected is skipped. A record left by a process that is gone, or
+    /// one from a container or virtual machine sharing the folder, says
+    /// nothing about this Mac.
+    static func statusWaits(folder: URL, now: Date, fileManager: FileManager = .default,
+                            isRunning: (Int32) -> Bool = AgentSessionRegistry.isRunning) -> [AgentInputRequest] {
+        guard let names = try? fileManager.contentsOfDirectory(atPath: folder.path) else { return [] }
+        var oldest: [String: AgentInputRequest] = [:]
+        for name in names where name.hasSuffix(".json") && Int32(name.dropLast(5)) != nil {
+            guard let data = boundedContents(of: folder.appending(path: name), limit: maxRecordSize),
+                  let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  json["status"] as? String == "waiting",
+                  let session = json["sessionId"] as? String, isSessionID(session),
+                  let pid = (json["pid"] as? NSNumber)?.int32Value, pid > 0,
+                  (json["pidDomain"] as? String).map({ $0 == "darwin" }) ?? true,
+                  let milliseconds = (json["statusUpdatedAt"] as? NSNumber)?.doubleValue,
+                  milliseconds.isFinite, milliseconds > 0 else { continue }
+            let since = Date(timeIntervalSince1970: milliseconds / 1000)
+            let app = json["entrypoint"] as? String == "claude-desktop" ? claudeAppBundleID : nil
+            let request = AgentInputRequest(session: session, reason: .waiting, tool: nil,
+                                            cwd: json["cwd"] as? String ?? "", since: since, app: app)
+            guard !isStale(request, now: now), isRunning(pid),
+                  oldest[session].map({ $0.since > since }) ?? true else { continue }
+            oldest[session] = request
+        }
+        return Array(oldest.values)
+    }
+
+    /// The hook's waits, and the record's for sessions the hook says nothing
+    /// about, oldest first. The hook knows why a session waits.
+    static func merged(hook: [AgentInputRequest], status: [AgentInputRequest]) -> [AgentInputRequest] {
+        let told = Set(hook.map(\.session))
+        return (hook + status.filter { !told.contains($0.session) })
+            .sorted { ($0.since, $0.session) < ($1.since, $1.session) }
     }
 }
 
-/// Watches the hook's folder while the AI section shows live activity and
-/// publishes the sessions waiting for an answer.
+/// Watches the hook's folder and Claude Code's session records while the AI
+/// section shows live activity, and publishes the sessions waiting for an
+/// answer.
 final class AgentInputMonitor: ObservableObject {
     static let shared = AgentInputMonitor()
 
@@ -161,6 +221,11 @@ final class AgentInputMonitor: ObservableObject {
     private(set) var folder: URL
     /// The folder to watch now: the selected Claude profile's.
     private let currentFolder: () -> URL
+    /// Claude Code's session records, in the same profile.
+    private(set) var sessionsFolder: URL
+    private let currentSessionsFolder: () -> URL
+    /// Watched only once Claude Code has made it; the sweep looks again.
+    private var sessionsSource: DispatchSourceFileSystemObject?
     /// Brings the profile's hook script up to date, off the main thread.
     private let refreshHook: () -> Void
     private var profileObserver: NSObjectProtocol?
@@ -174,10 +239,13 @@ final class AgentInputMonitor: ObservableObject {
     private var generation = 0
 
     init(folder: @escaping () -> URL = { AgentInputSupport.folder() },
+         sessionsFolder: @escaping () -> URL = { AgentInputSupport.sessionsFolder() },
          refreshHook: @escaping () -> Void = { ClaudeHookSetup.refreshScript() }) {
         currentFolder = folder
+        currentSessionsFolder = sessionsFolder
         self.refreshHook = refreshHook
         self.folder = folder()
+        self.sessionsFolder = sessionsFolder()
     }
 
     var isRunning: Bool { source != nil }
@@ -201,23 +269,40 @@ final class AgentInputMonitor: ObservableObject {
         // A hook set up by an older Vorssaint writes what this one reads.
         queue.async { [refreshHook] in refreshHook() }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        // Only a folder is watched; anything else in its place never blocks.
+        guard let source = watchSource(folder) else { return }
+        self.source = source
+        sessionsFolder = currentSessionsFolder()
+        watchSessions()
+        // Stale requests age out with no file event to say so.
+        let sweep = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+            self?.watchSessions()
+            self?.reload(announce: false)
+        }
+        sweep.tolerance = 10
+        RunLoop.main.add(sweep, forMode: .common)
+        self.sweep = sweep
+        // What was already waiting at launch is the current state, not news.
+        reload(announce: false)
+    }
+
+    /// Only a folder is watched; anything else in its place never blocks.
+    private func watchSource(_ folder: URL) -> DispatchSourceFileSystemObject? {
         let descriptor = open(folder.path, O_EVTONLY | O_NONBLOCK | O_DIRECTORY)
-        guard descriptor >= 0 else { return }
+        guard descriptor >= 0 else { return nil }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor,
                                                                eventMask: [.write, .delete, .rename],
                                                                queue: .main)
         source.setEventHandler { [weak self] in self?.scheduleReload() }
         source.setCancelHandler { close(descriptor) }
         source.resume()
-        self.source = source
-        // Stale requests age out with no file event to say so.
-        let sweep = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.reload(announce: false) }
-        sweep.tolerance = 10
-        RunLoop.main.add(sweep, forMode: .common)
-        self.sweep = sweep
-        // What was already waiting at launch is the current state, not news.
-        reload(announce: false)
+        return source
+    }
+
+    /// Claude Code replaces a record to change it, which the folder hears.
+    /// The folder is Claude Code's, so it is never made here.
+    private func watchSessions() {
+        guard source != nil, sessionsSource == nil else { return }
+        sessionsSource = watchSource(sessionsFolder)
     }
 
     func stop() {
@@ -230,6 +315,8 @@ final class AgentInputMonitor: ObservableObject {
         generation += 1
         source?.cancel()
         source = nil
+        sessionsSource?.cancel()
+        sessionsSource = nil
         sweep?.invalidate()
         sweep = nil
         pendingReload?.cancel()
@@ -256,10 +343,14 @@ final class AgentInputMonitor: ObservableObject {
 
     private func reload(announce: Bool) {
         let folder = folder
+        let sessionsFolder = sessionsFolder
         let generation = generation
         queue.async { [weak self] in
-            let (current, stale) = AgentInputSupport.read(folder: folder, now: Date())
-            for url in stale { AgentInputSupport.removeIfStale(url, now: Date()) }
+            let now = Date()
+            let (hook, stale) = AgentInputSupport.read(folder: folder, now: now)
+            for url in stale { AgentInputSupport.removeIfStale(url, now: now) }
+            let current = AgentInputSupport.merged(hook: hook,
+                                                   status: AgentInputSupport.statusWaits(folder: sessionsFolder, now: now))
             DispatchQueue.main.async {
                 guard let self, self.generation == generation, self.isRunning else { return }
                 let arrivals = announce ? AgentInputSupport.arrivals(current, after: self.requests) : []
