@@ -258,20 +258,56 @@ extension ScreenshotClipboardTests {
                 replacementGate.signal()
             }
 
-            let reading = DispatchSemaphore(value: 0)
-            let resume = DispatchSemaphore(value: 0)
-            board.beforeCount = {
-                board.beforeCount = nil
-                reading.signal()
-                _ = resume.wait(timeout: .now() + 4)
+            func duringCount(_ service: History, _ entry: RecentCaptureEntry,
+                             _ change: () throws -> Void) rethrows {
+                let reading = DispatchGroup()
+                reading.enter()
+                let resume = DispatchSemaphore(value: 0)
+                defer { resume.signal() }
+                board.beforeCount = {
+                    board.beforeCount = nil
+                    reading.leave()
+                    _ = resume.wait(timeout: .now() + 4)
+                }
+                service.copy(entry)
+                guard wait(until: { reading.wait(timeout: .now()) == .success }) else {
+                    suite.expect(false, "the copy reaches its final count check")
+                    return
+                }
+                try change()
             }
-            history.copy(first)
-            suite.expect(wait { history.staged != nil } && reading.wait(timeout: .now() + 1) == .success,
-                         "the first write reaches its final count check")
+
+            let priorCount = contents.changeCount
             let beforeRace = QuickToolHUD.messages.count
-            UserDefaults.standard.set(true, forKey: DefaultsKey.screenshotCopyImageOnly)
-            history.copy(second)
-            resume.signal()
+            var replaced: URL?
+            try duringCount(history, first) {
+                guard let staged = history.staged else { throw CocoaError(.fileNoSuchFile) }
+                replaced = staged
+                try otherPNG.write(to: staged, options: .atomic)
+            }
+            suite.expect(ready(history) && contents.changeCount == priorCount
+                         && replaced.flatMap { try? Data(contentsOf: $0) } == otherPNG,
+                         "a file replaced during the count read is neither published nor deleted")
+            if let replaced { try manager.removeItem(at: replaced) }
+            try duringCount(history, first) {
+                guard let staged = history.staged else { throw CocoaError(.fileNoSuchFile) }
+                try manager.removeItem(at: staged)
+            }
+            suite.expect(ready(history) && contents.changeCount == priorCount && files() == published,
+                         "cleanup during the count read cannot publish a missing URL")
+            duringCount(history, first) { AppFeature.available = false }
+            suite.expect(ready(history) && contents.changeCount == priorCount && wait { files() == published },
+                         "disabling screenshots during the count read discards the prepared copy")
+            AppFeature.available = true
+            duringCount(history, first) { replaceClipboard("external during count") }
+            suite.expect(ready(history) && contents.string(forType: .string) == "external during count"
+                         && QuickToolHUD.messages.count == beforeRace && wait { files() == published },
+                         "a newer clipboard survives the count read without a success HUD")
+            duringCount(history, first) {
+                UserDefaults.standard.set(true, forKey: DefaultsKey.screenshotCopyImageOnly)
+                history.copy(second)
+                suite.expect(wait { files() == published }, "cancellation releases the file while the read stalls")
+            }
             suite.expect(ready(history) && decoded(.png)?.pixelsWide == 64
                          && contents.string(forType: .fileURL) == nil
                          && QuickToolHUD.messages.count == beforeRace + 1 && wait { files() == published },
@@ -309,6 +345,16 @@ extension ScreenshotClipboardTests {
             restored.copy(second)
             suite.expect(ready(restored) && decoded(.png)?.pixelsWide == 64,
                          "a restored capture remains copyable without its previous device or inode")
+            let beforePrune = contents.changeCount
+            try duringCount(restored, second) {
+                try manager.removeItem(at: restoredRoot.appendingPathComponent(secondURL.lastPathComponent))
+                restored.reload()
+                suite.expect(wait { restored.entries == [first] && !restored.isCopying },
+                             "pruning the selected entry cancels the copy during the count read")
+            }
+            restored.prepareForCopy()
+            suite.expect(ready(restored) && contents.changeCount == beforePrune,
+                         "the pruned request cannot publish after the next entry takes its place")
             let oldRoot = base.appendingPathComponent("Legacy", isDirectory: true)
             let legacyStore = RecentCaptureStore(directoryURL: oldRoot)
             var legacy = first
@@ -326,8 +372,12 @@ extension ScreenshotClipboardTests {
             suite.expect(wait { old.entries == [legacy] } && ready(old), "older history loads without migration")
             old.copy(legacy)
             suite.expect(ready(old) && decoded(.png)?.pixelsWide == 40, "an older capture is still copyable")
-            try otherPNG.write(to: oldRoot.appendingPathComponent(firstURL.lastPathComponent), options: .atomic)
             let unchanged = contents.changeCount
+            try duringCount(old, legacy) {
+                try otherPNG.write(to: oldRoot.appendingPathComponent(firstURL.lastPathComponent), options: .atomic)
+            }
+            suite.expect(ready(old) && contents.changeCount == unchanged && files() == published,
+                         "an image-only copy rejects a legacy source replaced during the count read")
             old.copy(legacy)
             suite.expect(ready(old) && contents.changeCount == unchanged,
                          "legacy captures reject a substituted file that no longer matches the thumbnail")

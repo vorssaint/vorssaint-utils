@@ -486,10 +486,14 @@ final class RecentCaptureService: ObservableObject {
         let file = request.output?.file
         let stagedVersion = request.output?.version
         GeneralPasteboardAccess.shared.async({ [weak request] in
-            // Hold no request or payload across a potentially stalled read.
-            guard request != nil, RecentCaptureFileVersion.at(source) == version,
-                  file.flatMap(RecentCaptureFileVersion.at) == stagedVersion,
-                  AppFeature.screenshot.isAvailable, NSPasteboard.general.changeCount == count,
+            func isCurrent() -> Bool {
+                request != nil && AppFeature.screenshot.isAvailable
+                    && RecentCaptureFileVersion.at(source) == version
+                    && file.flatMap(RecentCaptureFileVersion.at) == stagedVersion
+            }
+            // Either file can change while the pasteboard stalls. Recheck both
+            // without retaining the request or payload across the read.
+            guard isCurrent(), NSPasteboard.general.changeCount == count, isCurrent(),
                   let request, DispatchTime.now() < request.deadline else { return false }
             return request.output?.publish() == true
         }) { [weak self, weak request] copied in
