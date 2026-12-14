@@ -89,13 +89,14 @@ enum NotchCompactTests {
         func apply(_ mark: ScratchpadMark, through editor: NSTextView? = nil) {}
         @Published var marksExpanded = false
         func toggleMarks() { marksExpanded.toggle() }
+        var findText = "Row 90"
         func performFind(_ action: NSTextFinder.Action, in editor: NSTextView? = nil) {
             // Model a match without querying the system find pasteboard.
             guard action == .nextMatch, let editor else { return }
-            let match = (editor.string as NSString).range(of: "Row 90")
-            guard match.location != NSNotFound else { return }
             isPreviewing = false
             editor.window?.makeFirstResponder(editor)
+            let match = (editor.string as NSString).range(of: findText)
+            guard match.location != NSNotFound else { return }
             editor.setSelectedRange(match)
             editor.scrollRangeToVisible(match)
         }
@@ -507,9 +508,12 @@ enum NotchCompactTests {
 
         @discardableResult
         override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
-            if deferEditorFocus, let editor = responder as? NSTextView, editor.isEditable {
-                deferEditorFocus = false
-                return false
+            if let editor = responder as? NSTextView, editor.isEditable {
+                if editor.enclosingScrollView?.isHidden == true { return false }
+                if deferEditorFocus {
+                    deferEditorFocus = false
+                    return false
+                }
             }
             return super.makeFirstResponder(responder)
         }
@@ -830,6 +834,31 @@ enum NotchCompactTests {
         suite.expect(restored.selectedRange() == result && visible.contains(result.location)
                      && context.allSatisfy(visible.contains),
                      "reopened search at \(restored.selectedRange()) in \(visible), previously \(result) in \(found)")
+
+        // The hidden editor can already have the range the search will
+        // select. A miss should leave the note at its own reading position.
+        defer { pad.findText = "Row 90" }
+        for query in ["Not Found", "Row 90"] {
+            restored.setSelectedRange(hidden)
+            restored.scroll(NSPoint(x: 0, y: 420))
+            settle(host)
+            let away = visibleLines(restored)
+            pad.isPreviewing = true
+            settle(host)
+            select(1)
+            select(0)
+            restored.setSelectedRange(result)
+            window.deferEditorFocus = true
+            pad.findText = query
+            service.scratchpadFindSerial += 1
+            settle(host)
+            let current = visibleLines(restored)
+            let matched = query == "Row 90"
+            suite.expect(!away.contains(result.location) && window.firstResponder === restored
+                         && restored.selectedRange() == (matched ? result : hidden)
+                         && (matched ? current.contains(result.location) : current == away),
+                         "search for \(query) after preview selected \(restored.selectedRange()) in \(current)")
+        }
         show(false)
     }
 

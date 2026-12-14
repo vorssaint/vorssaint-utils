@@ -46,37 +46,41 @@ struct NotchScratchpadView: View {
         let topOffset: CGFloat?
         let fontSize: CGFloat?
 
-        // TextKit estimates the height of distant paragraphs. Measure just
-        // the line at this UTF-16 position, in the text view's coordinates.
-        static func line(at index: Int, in view: NSTextView, anchor: Bool = false) -> NSRect? {
+        // Probe inside the text, away from the insets and the ends of
+        // wrapped lines in either writing direction.
+        static func edges(of rect: NSRect, in view: NSTextView) -> (top: Int, bottom: Int) {
+            let y = max(rect.minY, view.textContainerOrigin.y)
+            return (view.characterIndexForInsertion(at: NSPoint(x: rect.midX, y: y + 1)),
+                    view.characterIndexForInsertion(at: NSPoint(x: rect.midX, y: rect.maxY - 1)))
+        }
+
+        static func lineY(at index: Int, in view: NSTextView, relocate: Bool = false) -> CGFloat? {
             guard let length = view.textStorage?.length, (0...length).contains(index),
                   let layout = view.textLayoutManager,
                   let location = layout.location(layout.documentRange.location, offsetBy: index) else { return nil }
-            if anchor {
-                // Resolve estimates around the saved passage before measuring it.
+            if relocate {
                 _ = layout.textViewportLayoutController.relocateViewport(to: location)
                 view.layoutSubtreeIfNeeded()
             }
-            var line: NSRect?
+            var y: CGFloat?
             layout.enumerateTextSegments(in: NSTextRange(location: location), type: .standard, options: []) {
                 _, rect, _, _ in
-                line = rect.offsetBy(dx: 0, dy: view.textContainerOrigin.y)
+                y = rect.minY + view.textContainerOrigin.y
                 return false
             }
-            return line
+            return y
         }
 
-        func origin(in view: NSTextView) -> NSPoint {
-            guard let topOffset, let first = Self.line(at: topCharacter, in: view, anchor: true) else {
-                return viewport.origin
-            }
-            // Keep the exact offset if both edges still show the saved lines.
-            if first.minY <= viewport.minY + 1, first.maxY > viewport.minY + 1,
-               let last = Self.line(at: bottomCharacter, in: view),
-               last.minY <= viewport.maxY - 1, last.maxY > viewport.maxY - 1 {
-                return viewport.origin
-            }
-            return NSPoint(x: viewport.minX, y: first.minY - topOffset)
+        func restoreViewport(in view: NSTextView) {
+            // Relocating a distant paragraph can be expensive. Only do it
+            // if TextKit's height estimates moved the visible lines.
+            view.scroll(viewport.origin)
+            guard let topOffset else { return }
+            view.layoutSubtreeIfNeeded()
+            let current = Self.edges(of: view.visibleRect, in: view)
+            guard current != (topCharacter, bottomCharacter),
+                  let y = Self.lineY(at: topCharacter, in: view, relocate: true) else { return }
+            view.scroll(NSPoint(x: viewport.minX, y: y - topOffset))
         }
 
         // A reload can keep the date or have none. Hash the exact bytes only
@@ -172,7 +176,11 @@ struct NotchScratchpadView: View {
         }
         .onReceive(pad.$selectedPadID) { next in
             // Published sends before the shared editor gets the next text.
-            if next != pad.selectedPadID { rememberPosition() }
+            if next != pad.selectedPadID {
+                rememberPosition()
+                // A round trip in preview can be coalesced into one update.
+                if pad.isPreviewing { editor.padID = nil }
+            }
             Self.positions = Self.positions.filter { id, _ in pad.pads.contains { $0.id == id } }
         }
         .onReceive(pad.$isPreviewing) { previewing in
@@ -191,7 +199,7 @@ struct NotchScratchpadView: View {
                     view.window?.makeFirstResponder(nil)
                 }
             } else {
-                scheduleOpen(view, leavingPreview: true)
+                scheduleOpen(view)
             }
         }
         .onChange(of: service.scratchpadCloseSerial) { _, _ in
@@ -204,15 +212,15 @@ struct NotchScratchpadView: View {
             if pad.isPreviewing {
                 view.enclosingScrollView?.isHidden = false
                 view.layoutSubtreeIfNeeded()
+                // Start the search at this note's own position. Finding the
+                // same range and finding nothing can leave identical selections.
+                if let entry = selectedPad, editor.padID != entry.id,
+                   !view.hasMarkedText(), ReadingPosition.matches(view.string, entry.text) {
+                    editor.padID = entry.id
+                    restorePosition(in: view, for: entry)
+                }
             }
-            let previous = view.selectedRange()
-            let action = service.scratchpadFindAction
-            pad.performFind(action, in: view)
-            // Only a new match supersedes the saved position. Focus can arrive later.
-            let match = view.selectedRange()
-            if action != .showFindInterface, match.length > 0, match != previous {
-                editor.padID = pad.selectedPadID
-            }
+            pad.performFind(service.scratchpadFindAction, in: view)
         }
         .task(id: copied) {
             guard copied else { return }
@@ -386,19 +394,15 @@ struct NotchScratchpadView: View {
         guard !pad.isPreviewing, let entry = selectedPad, entry.id == editor.padID,
               let view = editor.view, !view.hasMarkedText(), ReadingPosition.matches(view.string, entry.text),
               let viewport = view.enclosingScrollView?.documentVisibleRect, !viewport.isEmpty else { return }
-        // Probe inside the text. The inset can return the end of the note
-        // at the very top, or the start of a paragraph on a wrapped line.
-        let x = view.textContainerOrigin.x + PlainTextEditor.lineFragmentPadding + 1
-        let top = view.characterIndexForInsertion(at: NSPoint(x: x, y: max(viewport.minY, view.textContainerOrigin.y) + 1))
-        let bottom = view.characterIndexForInsertion(at: NSPoint(x: x, y: viewport.maxY - 1))
-        let offset = ReadingPosition.line(at: top, in: view).map { $0.minY - viewport.minY }
+        let (top, bottom) = ReadingPosition.edges(of: viewport, in: view)
+        let offset = ReadingPosition.lineY(at: top, in: view).map { $0 - viewport.minY }
         Self.positions[entry.id] = ReadingPosition(modifiedAt: entry.modifiedAt, textHash: ReadingPosition.hash(entry.text),
                                                    selection: view.selectedRange(), viewport: viewport,
                                                    topCharacter: top, bottomCharacter: bottom,
                                                    topOffset: offset, fontSize: view.font?.pointSize)
     }
 
-    private func scheduleOpen(_ view: NSTextView, leavingPreview: Bool = false) {
+    private func scheduleOpen(_ view: NSTextView) {
         guard !pad.isPreviewing else { return }
         let id = pad.selectedPadID
         let selection = view.selectedRange()
@@ -411,14 +415,10 @@ struct NotchScratchpadView: View {
             let needsPosition = editor.padID != id
             editor.padID = id
             guard !view.hasMarkedText(), view.string == entry.text,
-                  !loaded || view.selectedRange() == selection else { return }
-            if view.enclosingScrollView?.isFindBarVisible == true {
-                // Opening the bar from preview keeps the keyboard in the field.
-                guard leavingPreview else { return }
-            } else {
-                guard (window.firstResponder as? NSTextView)?.isFieldEditor != true else { return }
-                if window.firstResponder !== view { focusEditor() }
-            }
+                  !loaded || view.selectedRange() == selection,
+                  view.enclosingScrollView?.isFindBarVisible != true,
+                  (window.firstResponder as? NSTextView)?.isFieldEditor != true else { return }
+            if window.firstResponder !== view { focusEditor() }
             if needsPosition { restorePosition(in: view, for: entry) }
         }
     }
@@ -434,8 +434,7 @@ struct NotchScratchpadView: View {
             if view.visibleRect.width != position.viewport.width || view.font?.pointSize != position.fontSize {
                 view.scrollRangeToVisible(NSRange(location: position.topCharacter, length: 0))
             } else {
-                // Scrolling a range first can recenter it after an explicit scroll.
-                view.scroll(position.origin(in: view))
+                position.restoreViewport(in: view)
             }
         } else if view.window?.isKeyWindow == true {
             let end = NSRange(location: view.string.utf16.count, length: 0)
