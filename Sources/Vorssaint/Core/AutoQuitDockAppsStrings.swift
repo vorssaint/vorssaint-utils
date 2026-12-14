@@ -20,7 +20,9 @@ extension FeatureStrings {
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -83,12 +85,28 @@ extension AutoQuitDockAppsStrings {
         emptyNote: "No hay apps de la barra de menús disponibles para añadir."
     )
 
+    static let ca = AutoQuitDockAppsStrings(
+        listTitle: "Apps de la barra de menús per tancar",
+        caption: "Les apps de la barra de menús es mantenen obertes per omissió. Les apps que seleccionis aquí es poden tancar quan se’n tanca l’última finestra, mentre són al Dock. Les excepcions continuen mantenint-les obertes.",
+        addButton: "Afegeix una app…",
+        removeButton: "Elimina",
+        emptyNote: "No hi ha cap app de la barra de menús disponible per afegir."
+    )
+
     static let sk = AutoQuitDockAppsStrings(
         listTitle: "Ukončovať aplikácie v lište s ponukami",
         caption: "Aplikácie v lište s ponukami predvolene zostávajú otvorené. Vybrané aplikácie sa môžu ukončiť po zatvorení posledného okna, ak sa zobrazujú v Docku. Aplikácie v zozname výnimiek zostávajú otvorené.",
         addButton: "Pridať aplikáciu…",
         removeButton: "Odstrániť",
         emptyNote: "Nie sú k dispozícii žiadne aplikácie v lište s ponukami na pridanie."
+    )
+
+    static let cs = AutoQuitDockAppsStrings(
+        listTitle: "Ukončovat aplikace na řádku nabídek",
+        caption: "Aplikace na řádku nabídek ve výchozím stavu zůstávají otevřené. Vybrané aplikace se mohou ukončit po zavření posledního okna, pokud se zobrazují v Docku. Aplikace v seznamu výjimek zůstávají otevřené.",
+        addButton: "Přidat aplikaci…",
+        removeButton: "Odstranit",
+        emptyNote: "Nejsou k dispozici žádné aplikace na řádku nabídek k přidání."
     )
 
     static let de = AutoQuitDockAppsStrings(

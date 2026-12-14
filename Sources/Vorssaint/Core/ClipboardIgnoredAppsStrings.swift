@@ -19,7 +19,9 @@ extension FeatureStrings {
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -76,11 +78,25 @@ extension ClipboardIgnoredAppsStrings {
         caption: "Nada de lo que copies en estas apps se guarda en el historial."
     )
 
+    static let ca = ClipboardIgnoredAppsStrings(
+        listTitle: "Apps per ometre",
+        addButton: "Afegeix una app…",
+        removeButton: "Elimina",
+        caption: "Res del que copiïs en aquestes apps no es desa a l’historial."
+    )
+
     static let sk = ClipboardIgnoredAppsStrings(
         listTitle: "Apky, ktoré preskočiť",
         addButton: "Pridať aplikáciu…",
         removeButton: "Odstrániť",
         caption: "Nič, čo skopírujete v týchto aplikáciách, sa neukladá do histórie."
+    )
+
+    static let cs = ClipboardIgnoredAppsStrings(
+        listTitle: "Aplikace, které přeskočit",
+        addButton: "Přidat aplikaci…",
+        removeButton: "Odstranit",
+        caption: "Nic, co zkopírujete v těchto aplikacích, se neukládá do historie."
     )
 
     static let de = ClipboardIgnoredAppsStrings(

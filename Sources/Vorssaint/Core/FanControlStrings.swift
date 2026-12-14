@@ -63,7 +63,9 @@ extension FeatureStrings {
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -384,6 +386,57 @@ extension FanControlFeatureStrings {
         resumeAfterRestart: "Reanudar tras reiniciar o salir del reposo"
     )
 
+    static let ca = FanControlFeatureStrings(
+        title: "Ventiladors",
+        hubDescription: "Controla els ventiladors manualment o amb corbes de temperatura i mostra les RPM reals i objectiu",
+        showInPanel: "Mostra el control dels ventiladors al tauler",
+        settingsCaption: "Afegeix velocitats manuals dels ventiladors i corbes de temperatura al tauler de la barra de menús.",
+        fanNameFormat: "Ventilador %d",
+        rpmFormat: "%d RPM",
+        allowControl: "Permet el control dels ventiladors",
+        approvalCaption: "Permet el Vorssaint a “Ítems d’inici de sessió” per fer servir el controlador protegit dels ventiladors.",
+        openSettings: "Obre la configuració del sistema",
+        noFans: "Aquest Mac no té cap ventilador controlable.",
+        unsupported: "El control dels ventiladors no està disponible en aquest Mac.",
+        alreadyControlled: "Un altre procés controla els ventiladors. Torna’ls primer al control del sistema.",
+        failed: "Els ventiladors han tornat al control del sistema perquè no s’ha pogut verificar el control demanat.",
+        controlStopped: "El sistema controla els ventiladors. Per reprendre el control personalitzat, aplica la configuració dels ventiladors.",
+        applyFailed: "No s’ha pogut aplicar la configuració demanada dels ventiladors. Els ventiladors han tornat al control del sistema.",
+        controlUnconfirmed: "Control no confirmat",
+        awaitingSystemControl: "El controlador dels ventiladors encara no ha confirmat el retorn al control del sistema.",
+        safetyCaption: "El control continua actiu fins que tornis a “Sistema”. Torna automàticament al sistema si l’app es desconnecta, el Mac entra en repòs, les lectures dels sensors fallen o la pressió tèrmica augmenta.",
+        safetyStopped: "S’ha tornat al control del sistema perquè s’ha interromput el control dels ventiladors.",
+        menuBarTitle: "Velocitat dels ventiladors",
+        systemControl: "Sistema",
+        manualControl: "Manual",
+        customCurve: "Corba",
+        mode: "Mode de control",
+        coolingIntensity: "Velocitat dels ventiladors",
+        currentRPMFormat: "Actual: %d RPM",
+        targetRPMFormat: "Objectiu: %d RPM",
+        applyManual: "Aplica el control manual",
+        applyCurve: "Aplica la corba",
+        returnToSystem: "Utilitza el control del sistema",
+        temperatureUnavailable: "El sensor de temperatura seleccionat ha deixat de respondre. El control dels ventiladors ha tornat a “Sistema”.",
+        curveUnavailable: "Un sensor de temperatura seleccionat no està disponible en aquest Mac.",
+        sensor: "Sensor de temperatura",
+        temperature: "Temperatura",
+        fanSpeed: "Velocitat",
+        addPoint: "Afegeix un punt",
+        addSensor: "Afegeix un sensor",
+        removePoint: "Elimina el punt",
+        removeSensor: "Elimina el sensor",
+        curveGraph: "Corba de temperatura i velocitat dels ventiladors",
+        averageSoC: "Mitjana del SoC",
+        hottestSoC: "SoC més calent",
+        averageCPU: "Mitjana de la CPU",
+        hottestCPU: "CPU més calenta",
+        hottestGPU: "GPU més calenta",
+        gpuIdle: "GPU en repòs",
+        helperUnavailable: "El controlador protegit dels ventiladors no està disponible. Permet el Vorssaint a “Ítems d’inici de sessió” i torna-ho a provar.",
+        resumeAfterRestart: "Reprèn després de reiniciar o de sortir del repòs"
+    )
+
     static let sk = FanControlFeatureStrings(
         title: "Ovládanie ventilátorov",
         hubDescription: "Ovládajte ventilátory ručne alebo pomocou teplotných kriviek a sledujte aktuálne a cieľové otáčky",
@@ -433,6 +486,57 @@ extension FanControlFeatureStrings {
         gpuIdle: "GPU v pokoji",
         helperUnavailable: "Chránený ovládač ventilátorov nie je dostupný. Povoľte Vorssaint v časti Položky a rozšírenia spúšťané pri prihlásení a skúste to znova.",
         resumeAfterRestart: "Pokračovať po reštarte alebo spánku"
+    )
+
+    static let cs = FanControlFeatureStrings(
+        title: "Ovládání ventilátorů",
+        hubDescription: "Ovládejte ventilátory ručně nebo pomocí teplotních křivek a sledujte aktuální a cílové otáčky",
+        showInPanel: "Zobrazit ovládání ventilátorů v panelu",
+        settingsCaption: "Přidá do panelu na liště ruční otáčky ventilátorů a teplotní křivky.",
+        fanNameFormat: "Ventilátor %d",
+        rpmFormat: "%d ot./min",
+        allowControl: "Povolit ovládání ventilátorů",
+        approvalCaption: "Povolte Vorssaint v části Položky otevírané při přihlášení a rozšíření, aby mohl používat chráněné ovládání ventilátorů.",
+        openSettings: "Otevřít Nastavení systému",
+        noFans: "Tento Mac nemá ovladatelný ventilátor.",
+        unsupported: "Ovládání ventilátorů není na tomto Macu dostupné.",
+        alreadyControlled: "Ventilátory ovládá jiný proces. Nejprve ho vraťte na systémové ovládání.",
+        failed: "Ventilátory se vrátily na systémové ovládání, protože požadované ovládání se nepodařilo ověřit.",
+        controlStopped: "Ventilátory ovládá systém. Pokud chcete obnovit vlastní ovládání, použijte svá nastavení.",
+        applyFailed: "Požadovaná nastavení ventilátorů se nepodařilo použít. Ventilátory opět ovládá systém.",
+        controlUnconfirmed: "Ovládání nepotvrzeno",
+        awaitingSystemControl: "Ovladač ventilátorů zatím nepotvrdil, že systém opět převzal jejich ovládání.",
+        safetyCaption: "Ovládání zůstává aktivní, dokud se nevrátíte na Systém. Automaticky se vrátí, pokud se aplikace odpojí, Mac usne, selžou senzory nebo stoupne tepelné zatížení.",
+        safetyStopped: "Ovládání se vrátilo systému, protože bylo ovládání ventilátorů přerušeno.",
+        menuBarTitle: "Otáčky ventilátoru",
+        systemControl: "Systém",
+        manualControl: "Ručně",
+        customCurve: "Křivka",
+        mode: "Režim ovládání",
+        coolingIntensity: "Otáčky ventilátoru",
+        currentRPMFormat: "Aktuálně %d ot./min",
+        targetRPMFormat: "Cíl %d ot./min",
+        applyManual: "Použít ruční ovládání",
+        applyCurve: "Použít křivku ventilátoru",
+        returnToSystem: "Použít systémové ovládání",
+        temperatureUnavailable: "Vybraný teplotní senzor přestal reagovat. Ovládání se vrátilo na Systém.",
+        curveUnavailable: "Vybraný teplotní senzor není na tomto Macu dostupný.",
+        sensor: "Teplotní senzor",
+        temperature: "Teplota",
+        fanSpeed: "Otáčky ventilátoru",
+        addPoint: "Přidat bod",
+        addSensor: "Přidat senzor",
+        removePoint: "Odstranit bod",
+        removeSensor: "Odstranit senzor",
+        curveGraph: "Křivka teploty a otáček ventilátoru",
+        averageSoC: "Průměr SoC",
+        hottestSoC: "Nejteplejší SoC",
+        averageCPU: "Průměr CPU",
+        hottestCPU: "Nejteplejší CPU",
+        hottestGPU: "Nejteplejší GPU",
+        gpuIdle: "GPU v klidu",
+        helperUnavailable: "Chráněný ovladač ventilátorů není dostupný. Povolte Vorssaint v části Položky otevírané při přihlášení a rozšíření a zkuste to znovu.",
+        resumeAfterRestart: "Pokračovat po restartu nebo spánku"
     )
 
     static let de = FanControlFeatureStrings(

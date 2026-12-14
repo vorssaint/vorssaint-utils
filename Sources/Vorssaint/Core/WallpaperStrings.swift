@@ -40,7 +40,9 @@ extension FeatureStrings {
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -210,6 +212,31 @@ extension WallpaperFeatureStrings {
         previousPage: "Anterior",
         nextPage: "Siguiente"
     )
+    static let ca = WallpaperFeatureStrings(
+        pageTitle: "Fons de pantalla",
+        hubDescription: "Tria un fons de pantalla estàtic sense obrir l’app Configuració del Sistema",
+        panelDescription: "Tria un fons de pantalla estàtic sense obrir l’app Configuració del Sistema.",
+        filterAll: "Tots",
+        filterOwn: "Imatges pròpies",
+        filterApple: "Apple",
+        applyAllDisplays: "Mostra en tots els Spaces",
+        addImage: "Afegeix una imatge",
+        addFolder: "Afegeix una carpeta",
+        removeAdded: "Elimina",
+        doneRemoving: "Fet",
+        sourceUnavailable: "No disponible",
+        addImagePrompt: "Tria imatges per conservar-les a la llista de fons de pantalla del Vorssaint",
+        addFolderPrompt: "Tria una carpeta d’imatges per conservar-la a la llista de fons de pantalla del Vorssaint",
+        openSystemSettings: "Obre la configuració de Fons de pantalla",
+        emptyAll: "No s’ha trobat cap fons de pantalla",
+        emptyOwn: "Encara no s’ha afegit cap imatge",
+        emptyApple: "No s’ha trobat cap fons estàtic d’Apple",
+        downloading: "S’està descarregant…",
+        downloadFailed: "No s’ha pogut descarregar el fons de pantalla",
+        applyFailed: "No s’ha pogut definir el fons de pantalla",
+        previousPage: "Anterior",
+        nextPage: "Següent"
+    )
     static let sk = WallpaperFeatureStrings(
         pageTitle: "Pozadie",
         hubDescription: "Vyberte statické pozadie bez otvárania Systémových nastavení",
@@ -234,6 +261,32 @@ extension WallpaperFeatureStrings {
         applyFailed: "Pozadie sa nepodarilo nastaviť",
         previousPage: "Predchádzajúca",
         nextPage: "Ďalšia"
+    )
+
+    static let cs = WallpaperFeatureStrings(
+        pageTitle: "Pozadí",
+        hubDescription: "Vyberte statické pozadí bez otevírání Nastavení systému",
+        panelDescription: "Vyberte statické pozadí bez otevírání Nastavení systému.",
+        filterAll: "Všechny",
+        filterOwn: "Vaše obrázky",
+        filterApple: "Apple",
+        applyAllDisplays: "Zobrazit na všech plochách",
+        addImage: "Přidat obrázek",
+        addFolder: "Přidat složku",
+        removeAdded: "Odstranit",
+        doneRemoving: "Hotovo",
+        sourceUnavailable: "Nedostupné",
+        addImagePrompt: "Vyberte obrázky, které se mají ponechat v seznamu pozadí Vorssaintu",
+        addFolderPrompt: "Vyberte složku s obrázky, která se má ponechat v seznamu pozadí Vorssaintu",
+        openSystemSettings: "Otevřít nastavení pozadí",
+        emptyAll: "Nebyla nalezena žádná pozadí",
+        emptyOwn: "Zatím jste nepřidali žádné obrázky",
+        emptyApple: "Nebyla nalezena žádná statická pozadí od Apple",
+        downloading: "Stahuje se…",
+        downloadFailed: "Pozadí se nepodařilo stáhnout",
+        applyFailed: "Pozadí se nepodařilo nastavit",
+        previousPage: "Předchozí",
+        nextPage: "Další"
     )
 
     static let de = WallpaperFeatureStrings(

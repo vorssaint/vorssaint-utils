@@ -42,11 +42,21 @@ struct NotchLowBatteryStrings {
                          threshold: "Nivel rojo", early: "Poner en ámbar antes",
                          earlyCaption: "Muestra la carga en ámbar en un nivel más alto o por debajo, como primer aviso.",
                          earlyThreshold: "Nivel ámbar", menuBar: "También en la barra de menús")
+        case .ca:
+            return .init(title: "Vermell amb poca bateria", caption: "Mostra la càrrega en vermell quan és igual o inferior a aquest nivell mentre el Mac funciona amb la bateria.",
+                         threshold: "Nivell vermell", early: "Avís previ en ambre",
+                         earlyCaption: "Mostra la càrrega en ambre quan és igual o inferior a un nivell més alt, com a primer avís.",
+                         earlyThreshold: "Nivell ambre", menuBar: "També a la barra de menús")
         case .sk:
             return .init(title: "Sčervenať pri nízkej batérii", caption: "Pri napájaní z batérie zobrazí nabitie červenou na tejto úrovni alebo pod ňou.",
                          threshold: "Červená úroveň", early: "Najprv jantárová",
                          earlyCaption: "Ako včasné upozornenie zobrazí nabitie jantárovou na vyššej úrovni alebo pod ňou.",
                          earlyThreshold: "Jantárová úroveň", menuBar: "Aj na lište ponúk")
+        case .cs:
+            return .init(title: "Zčervenat při slabé baterii", caption: "Při napájení z baterie zobrazí nabití červeně na této úrovni nebo pod ní.",
+                         threshold: "Červená úroveň", early: "Nejprve jantarová",
+                         earlyCaption: "Jako včasné upozornění zobrazí nabití jantarově na vyšší úrovni nebo pod ní.",
+                         earlyThreshold: "Jantarová úroveň", menuBar: "I na řádku nabídek")
         case .de:
             return .init(title: "Bei niedrigem Akku rot färben", caption: "Zeigt die Ladung im Akkubetrieb ab dieser Stufe und darunter in Rot.",
                          threshold: "Rote Stufe", early: "Zuerst bernsteinfarben",

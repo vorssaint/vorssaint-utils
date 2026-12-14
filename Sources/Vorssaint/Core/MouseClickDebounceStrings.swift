@@ -20,7 +20,9 @@ extension FeatureStrings {
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -83,12 +85,28 @@ extension MouseClickDebounceStrings {
         windowCaption: "Un clic repetido dentro de este intervalo se considera una repetición accidental."
     )
 
+    static let ca = MouseClickDebounceStrings(
+        title: "Filtre de clics",
+        caption: "Ignora els clics addicionals ràpids dels botons gastats sense alentir els clics normals.",
+        moreOptions: "Més opcions",
+        windowLabel: "Interval del filtre",
+        windowCaption: "Un clic repetit dins d’aquest interval es considera un duplicat accidental."
+    )
+
     static let sk = MouseClickDebounceStrings(
         title: "Filter dvojitých klikov",
         caption: "Ignoruje rýchle nadbytočné kliknutia z opotrebovaných tlačidiel myši bez spomalenia bežných kliknutí.",
         moreOptions: "Ďalšie možnosti",
         windowLabel: "Interval filtra",
         windowCaption: "Opakované kliknutie v tomto intervale sa považuje za náhodné zduplikovanie."
+    )
+
+    static let cs = MouseClickDebounceStrings(
+        title: "Filtr dvojitých kliknutí",
+        caption: "Ignoruje rychlá nadbytečná kliknutí z opotřebovaných tlačítek myši bez zpomalení běžných kliknutí.",
+        moreOptions: "Další možnosti",
+        windowLabel: "Interval filtru",
+        windowCaption: "Opakované kliknutí v tomto intervalu se považuje za náhodné zdvojení."
     )
 
     static let de = MouseClickDebounceStrings(

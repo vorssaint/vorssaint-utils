@@ -542,7 +542,7 @@ private struct NotchAppFader: View {
                                  valueLabel: "\(percent)%")
                     .frame(width: 40, height: NotchMixerFaderLayout.trackHeight(in: height))
                 NotchEditablePercent(percent: percent, maximum: Int(AppVolumeMixer.maxVolume * 100),
-                                     editorID: "notch-app:\(app.id)", editingID: $editingVolumeID,
+                                     editorID: "notch-app:\(app.volumeEditorID)", editingID: $editingVolumeID,
                                      label: app.name, inputVolume: app.volume, tint: boosting ? .orange : .secondary,
                                      boosting: boosting, height: 28) {
                     mixer.setVolume($0, for: app, keepingUnityTap: false)

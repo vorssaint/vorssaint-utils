@@ -296,6 +296,10 @@ final class JunkCleaner: ObservableObject {
               UninstallerSupport.fileIdentity(at: url) == expectedIdentity,
               !UninstallerSupport.isSymbolicLink(url),
               url.resolvingSymlinksInPath().standardizedFileURL.path == path else { return false }
+        // Xcode may have opened since the scan. A folder offered unchecked
+        // was explicitly selected by the user and stays eligible.
+        if item.category == .developer, item.recommended,
+           path == home + CleanerPolicy.derivedDataPath, isXcodeRunning() { return false }
         let parent = url.deletingLastPathComponent()
         let isLeftoverCache = item.category == .leftovers && parent.lastPathComponent == "Caches"
         if item.category == .caches || isLeftoverCache {
@@ -655,9 +659,15 @@ final class JunkCleaner: ObservableObject {
         return sorted(found)
     }
 
+    private static func isXcodeRunning() -> Bool {
+        NSWorkspace.shared.runningApplications
+            .contains { $0.bundleIdentifier == "com.apple.dt.Xcode" }
+    }
+
     private static func scanDeveloperJunk() -> [Item] {
         let fm = FileManager.default
         var found: [Item] = []
+        let xcodeRunning = isXcodeRunning()
         for path in CleanerPolicy.developerJunkPaths {
             let url = URL(fileURLWithPath: NSHomeDirectory() + path)
             guard fm.fileExists(atPath: url.path) else { continue }
@@ -665,7 +675,7 @@ final class JunkCleaner: ObservableObject {
             guard size > 0 else { continue }
             found.append(Item(url: url, category: .developer, size: size,
                               detail: url.lastPathComponent,
-                              recommended: CleanerPolicy.precheckDeveloper))
+                              recommended: CleanerPolicy.precheckDeveloperPath(path, xcodeRunning: xcodeRunning)))
         }
         return sorted(found)
     }

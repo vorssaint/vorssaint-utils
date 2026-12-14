@@ -201,14 +201,14 @@ struct CleanerView: View {
     /// judgment calls under optional, unchecked and collapsed.
     private enum DisplayGroup: Int, CaseIterable, Identifiable {
         case loginItems, safeCaches, logs, developer
-        case leftovers, otherCaches, deviceBackups, screenshots, trash
+        case leftovers, otherCaches, optionalDeveloper, deviceBackups, screenshots, trash
 
         var id: Int { rawValue }
 
         var isSafe: Bool {
             switch self {
             case .loginItems, .safeCaches, .logs, .developer: return true
-            case .leftovers, .otherCaches, .deviceBackups, .screenshots, .trash: return false
+            case .leftovers, .otherCaches, .optionalDeveloper, .deviceBackups, .screenshots, .trash: return false
             }
         }
 
@@ -217,7 +217,7 @@ struct CleanerView: View {
             case .loginItems: return [.loginItems]
             case .safeCaches, .otherCaches: return [.caches]
             case .logs: return [.logs]
-            case .developer: return [.developer]
+            case .developer, .optionalDeveloper: return [.developer]
             case .leftovers: return [.leftovers]
             case .deviceBackups: return [.deviceBackups]
             case .screenshots: return [.screenshots]
@@ -230,7 +230,7 @@ struct CleanerView: View {
             case .loginItems: return "power"
             case .safeCaches: return "archivebox"
             case .logs: return "doc.text"
-            case .developer: return "hammer"
+            case .developer, .optionalDeveloper: return "hammer"
             case .leftovers: return "puzzlepiece"
             case .otherCaches: return "internaldrive"
             case .deviceBackups: return "iphone"
@@ -244,6 +244,8 @@ struct CleanerView: View {
         switch group {
         case .safeCaches: return cleaner.items.filter { $0.category == .caches && $0.recommended }
         case .otherCaches: return cleaner.items.filter { $0.category == .caches && !$0.recommended }
+        case .developer, .optionalDeveloper:
+            return cleaner.items.filter { $0.category == .developer && $0.recommended == group.isSafe }
         default: return cleaner.items.filter { group.categories.contains($0.category) }
         }
     }
@@ -253,7 +255,7 @@ struct CleanerView: View {
         case .loginItems: return l10n.s.cleanerCatLoginItems
         case .safeCaches: return l10n.s.cleanerCatCaches
         case .logs: return l10n.s.cleanerCatLogs
-        case .developer: return l10n.s.cleanerCatDeveloper
+        case .developer, .optionalDeveloper: return l10n.s.cleanerCatDeveloper
         case .leftovers: return l10n.s.cleanerCatLeftovers
         case .otherCaches: return l10n.s.cleanerCatOtherCaches
         case .deviceBackups: return l10n.s.cleanerCatDeviceBackups
@@ -268,6 +270,7 @@ struct CleanerView: View {
         case .safeCaches: return l10n.s.cleanerCachesCaption
         case .logs: return l10n.s.cleanerLogsCaption
         case .developer: return l10n.s.cleanerDeveloperCaption
+        case .optionalDeveloper: return items(for: group).map(\.name).joined(separator: ", ")
         case .leftovers: return l10n.s.cleanerLeftoversCaption
         case .otherCaches: return l10n.s.cleanerOtherCachesCaption
         case .deviceBackups: return l10n.s.cleanerDeviceBackupsCaption

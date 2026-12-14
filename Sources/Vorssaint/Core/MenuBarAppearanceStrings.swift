@@ -25,7 +25,9 @@ extension FeatureStrings {
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -118,6 +120,19 @@ extension MenuBarAppearanceStrings {
         highFrom: "Alto desde"
     )
 
+    static let ca = MenuBarAppearanceStrings(
+        label: "Visualització de l’ús",
+        values: "Valors",
+        bars: "Barres",
+        caption: "Les barres s’apliquen a l’ús de la CPU, la GPU, la memòria i el disc. Les altres lectures continuen sent numèriques.",
+        customize: "Colors i límits de les barres",
+        normalColor: "Color normal",
+        mediumColor: "Color mitjà",
+        highColor: "Color alt",
+        mediumFrom: "Mitjà a partir de",
+        highFrom: "Alt a partir de"
+    )
+
     static let sk = MenuBarAppearanceStrings(
         label: "Zobrazenie vyťaženia",
         values: "Hodnoty",
@@ -128,6 +143,19 @@ extension MenuBarAppearanceStrings {
         mediumColor: "Stredná farba",
         highColor: "Vysoká farba",
         mediumFrom: "Stredná od",
+        highFrom: "Vysoká od"
+    )
+
+    static let cs = MenuBarAppearanceStrings(
+        label: "Zobrazení vytížení",
+        values: "Hodnoty",
+        bars: "Pruhy",
+        caption: "Pruhy platí pro vytížení CPU, GPU, paměti a disku. Ostatní hodnoty zůstávají číselné.",
+        customize: "Barvy a limity pruhů",
+        normalColor: "Běžná barva",
+        mediumColor: "Střední barva",
+        highColor: "Vysoká barva",
+        mediumFrom: "Střední od",
         highFrom: "Vysoká od"
     )
 

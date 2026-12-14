@@ -28,10 +28,18 @@ extension FeatureStrings {
             title: "Gestos del Dynamic Island",
             description: "Abre y cierra el Dynamic Island al desplazarte y desliza para cambiar de canción o de página.",
             hint: "Desplázate hacia abajo para abrir. Hacia arriba sobre la fila superior para cerrar. Desliza a los lados sobre la música para cambiar de pista. Desliza a los lados sobre la fila superior u otra página para cambiar de página. Las listas conservan su desplazamiento.")
+        case .ca: return NotchGestureStrings(
+            title: "Gestos de la Dynamic Island",
+            description: "Obre i tanca la Dynamic Island amb el desplaçament i fes lliscar els dits per canviar de pista o de pàgina.",
+            hint: "Desplaça’t cap avall per obrir. Desplaça’t cap amunt sobre la fila superior per tancar. Fes lliscar els dits cap a l’esquerra o cap a la dreta sobre la música per canviar de pista. Fes lliscar els dits cap als costats sobre la fila superior o sobre una altra pàgina per canviar de pàgina. Les llistes conserven el seu desplaçament.")
         case .sk: return NotchGestureStrings(
             title: "Gestá Dynamic Island",
             description: "Otvorte a zatvorte Dynamic Island posúvaním a potiahnutím zmeňte skladbu alebo stránku.",
             hint: "Posunutím nadol otvoríte. Posunutím nahor nad horným riadkom zatvoríte. Potiahnutím doľava alebo doprava nad hudbou zmeníte skladbu. Potiahnutím do strán nad horným riadkom alebo inou stránkou prejdete na susednú stránku. Zoznamy si zachovávajú vlastné posúvanie.")
+        case .cs: return NotchGestureStrings(
+            title: "Gesta Dynamic Island",
+            description: "Otevírejte a zavírejte Dynamic Island posouváním a přejetím změňte skladbu nebo stránku.",
+            hint: "Posunutím dolů otevřete. Posunutím nahoru nad horním řádkem zavřete. Přejetím doleva nebo doprava nad hudbou změníte skladbu. Přejetím do stran nad horním řádkem nebo jinou stránkou přejdete na sousední stránku. Seznamy si zachovávají vlastní posouvání.")
         case .de: return NotchGestureStrings(
             title: "Dynamic Island-Gesten",
             description: "Öffne und schließe den Dynamic Island durch Scrollen und wechsle Titel oder Seiten durch Wischen.",

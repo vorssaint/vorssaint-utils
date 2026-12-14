@@ -29,9 +29,15 @@ struct SettingsNavigationStrings {
         case .es:
             return Self(go: "Ir", back: "Atrás", forward: "Adelante",
                         showSidebar: "Mostrar barra lateral", hideSidebar: "Ocultar barra lateral")
+        case .ca:
+            return Self(go: "Ves‑hi", back: "Enrere", forward: "Endavant",
+                        showSidebar: "Mostra la barra lateral", hideSidebar: "Oculta la barra lateral")
         case .sk:
             return Self(go: "Prejsť", back: "Späť", forward: "Vpred",
                         showSidebar: "Zobraziť postranný panel", hideSidebar: "Skryť postranný panel")
+        case .cs:
+            return Self(go: "Přejít", back: "Zpět", forward: "Vpřed",
+                        showSidebar: "Zobrazit boční panel", hideSidebar: "Skrýt boční panel")
         case .de:
             return Self(go: "Gehe zu", back: "Zurück", forward: "Vorwärts",
                         showSidebar: "Seitenleiste einblenden", hideSidebar: "Seitenleiste ausblenden")

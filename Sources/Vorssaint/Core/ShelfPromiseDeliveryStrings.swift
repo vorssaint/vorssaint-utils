@@ -54,12 +54,26 @@ struct ShelfPromiseDeliveryStrings {
                 fullTitle: "Bandeja llena",
                 fullBody: "El adjunto terminó de guardarse, pero no queda sitio en la bandeja.",
                 okButton: "OK")
+        case .ca:
+            return .init(
+                failedTitle: "No s’ha pogut afegir l’adjunt",
+                failedBody: "L’arxiu no s’ha acabat de desar al prestatge.",
+                fullTitle: "El prestatge és ple",
+                fullBody: "L’adjunt s’ha acabat de desar, però no queda espai al prestatge.",
+                okButton: "D’acord")
         case .sk:
             return .init(
                 failedTitle: "Nepodarilo sa pridať prílohu",
                 failedBody: "Ukladanie súboru na policu sa nedokončilo.",
                 fullTitle: "Polica je plná",
                 fullBody: "Príloha sa uložila, no na polici už nie je miesto.",
+                okButton: "OK")
+        case .cs:
+            return .init(
+                failedTitle: "Nepodařilo se přidat přílohu",
+                failedBody: "Ukládání souboru na polici se nedokončilo.",
+                fullTitle: "Police je plná",
+                fullBody: "Příloha se uložila, ale na polici už není místo.",
                 okButton: "OK")
         case .de:
             return .init(

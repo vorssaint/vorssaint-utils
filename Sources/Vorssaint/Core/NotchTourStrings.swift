@@ -19,8 +19,12 @@ extension FeatureStrings {
             caption: "Controle música, temporizadores, volume e brilho. Escolha os atalhos flutuantes que você mais usa.")
         case .es: return NotchTourStrings(preview: "Vista previa de 3.4",
             caption: "Controla la música, los temporizadores, el volumen y el brillo. Elige los accesos flotantes que más usas.")
+        case .ca: return NotchTourStrings(preview: "Previsualització de la 3.4",
+            caption: "Controla la música, els temporitzadors, el volum i la brillantor. Tria les dreceres flotants que més fas servir.")
         case .sk: return NotchTourStrings(preview: "Ukážka verzie 3.4",
             caption: "Ovládajte hudbu, časovače, hlasitosť a jas. Vyberte plávajúce skratky, ktoré používate najčastejšie.")
+        case .cs: return NotchTourStrings(preview: "Ukázka verze 3.4",
+            caption: "Ovládejte hudbu, časovače, hlasitost a jas. Vyberte plovoucí zkratky, které používáte nejčastěji.")
         case .de: return NotchTourStrings(preview: "Vorschau auf 3.4",
             caption: "Steuere Musik, Timer, Lautstärke und Helligkeit. Wähle die schwebenden Kurzbefehle, die du am häufigsten nutzt.")
         case .fr: return NotchTourStrings(preview: "Aperçu de la version 3.4",

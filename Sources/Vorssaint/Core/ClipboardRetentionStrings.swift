@@ -28,7 +28,9 @@ extension FeatureStrings {
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -91,12 +93,28 @@ extension ClipboardRetentionStrings {
         caption: "Los elementos más antiguos se eliminan aunque no se alcance el límite. Los fijados se conservan siempre."
     )
 
+    static let ca = ClipboardRetentionStrings(
+        title: "Conserva els ítems",
+        forever: "Sempre",
+        oneDay: "1 dia",
+        daysFormat: "%d dies",
+        caption: "Els ítems més antics s’eliminen encara que no s’arribi al límit. Els fixats es conserven sempre."
+    )
+
     static let sk = ClipboardRetentionStrings(
         title: "Uchovávať položky",
         forever: "Navždy",
         oneDay: "1 deň",
         daysFormat: "%d dní",
         caption: "Staršie položky sa odstránia, aj keď limit nie je dosiahnutý. Pripnuté položky sa uchovajú vždy."
+    )
+
+    static let cs = ClipboardRetentionStrings(
+        title: "Uchovávat položky",
+        forever: "Navždy",
+        oneDay: "1 den",
+        daysFormat: "%d dní",
+        caption: "Starší položky se odstraní, i když limit není dosažen. Připnuté položky se uchovají vždy."
     )
 
     static let de = ClipboardRetentionStrings(

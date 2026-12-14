@@ -1724,10 +1724,15 @@ final class ShelfService: ObservableObject {
             as? [NSFilePromiseReceiver] ?? []
     }
 
+    private typealias DropCompanions = (items: [Item], positions: [Int],
+                                        promises: [(position: Int, item: NSPasteboardItem)])
+
     private func beginPromisedFileReceive(_ receivers: [NSFilePromiseReceiver],
-                                          additions companions: (items: [Item], positions: [Int], promises: [Int]),
+                                          additions companions: DropCompanions,
                                           mergeInto targetID: UUID?) -> Bool {
         let additions = companions.items
+        let positions = companions.positions
+        let promisePositions = companions.promises.map(\.position)
         // Each receiver promises at least one file. Some legacy receivers
         // promise more, so the actual count is checked again before adding.
         let available = ShelfPersistenceSupport.maxLeaves - itemCount - additions.reduce(0) { $0 + $1.leafCount }
@@ -1767,8 +1772,8 @@ final class ShelfService: ObservableObject {
             }
             let combined = additions + result.urls.map { self.fileItem(for: $0, deferImageThumbnail: true) }
             let receivedItems = ShelfPasteboardSupport.mergedItemIndices(
-                companionPositions: companions.positions, receiverIndices: result.receiverIndices,
-                promisePositions: companions.promises).map { combined[$0] }
+                companionPositions: positions, receiverIndices: result.receiverIndices,
+                promisePositions: promisePositions).map { combined[$0] }
             let added: Bool
             if receivedItems.isEmpty {
                 added = true
@@ -1791,7 +1796,8 @@ final class ShelfService: ObservableObject {
             return false
         }
         promiseTransfers[id] = (targetID, transfer, additions)
-        guard transfer.receive(receivers) else {
+        guard transfer.receive(receivers, promisedItems: companions.promises.map(\.item),
+                               imageName: L10n.shared.s.shelfItemImage) else {
             promiseTransfers.removeValue(forKey: id)
             discardOwnedPayloads(in: additions)
             return false
@@ -2073,11 +2079,11 @@ final class ShelfService: ObservableObject {
 
     /// Positions are pasteboard item indexes, so promised files can be put
     /// back between the plain items they were dropped with.
-    private func nonPromisedItems(from pasteboard: NSPasteboard) -> (items: [Item], positions: [Int], promises: [Int]) {
-        var result: (items: [Item], positions: [Int], promises: [Int]) = ([], [], [])
+    private func nonPromisedItems(from pasteboard: NSPasteboard) -> DropCompanions {
+        var result: DropCompanions = ([], [], [])
         for (index, entry) in (pasteboard.pasteboardItems ?? []).enumerated() {
             if entry.types.contains(where: { ShelfPasteboardSupport.isFilePromiseType($0.rawValue) }) {
-                result.promises.append(index)
+                result.promises.append((index, entry))
             } else {
                 let found = items(from: entry)
                 result.items += found

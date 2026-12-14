@@ -20,7 +20,9 @@ extension FeatureStrings {
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -83,10 +85,26 @@ extension AppearanceStrings {
         liquidGlass: "Liquid Glass"
     )
 
+    static let ca = AppearanceStrings(
+        label: "Aspecte",
+        system: "Sistema",
+        light: "Clar",
+        dark: "Fosc",
+        liquidGlass: "Liquid Glass"
+    )
+
     static let sk = AppearanceStrings(
         label: "Vzhľad",
         system: "Systémový",
         light: "Svetlý",
+        dark: "Tmavý",
+        liquidGlass: "Liquid Glass"
+    )
+
+    static let cs = AppearanceStrings(
+        label: "Vzhled",
+        system: "Systémový",
+        light: "Světlý",
         dark: "Tmavý",
         liquidGlass: "Liquid Glass"
     )

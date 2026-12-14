@@ -56,7 +56,9 @@ extension FeatureStrings {
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -77,7 +79,9 @@ extension FeatureStrings {
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -122,9 +126,19 @@ extension KeepAwakeDisplaySleepStrings {
         allowDisplaySleepCaption: "Mantiene el Mac activo mientras la pantalla sigue su temporizador de reposo habitual."
     )
 
+    static let ca = KeepAwakeDisplaySleepStrings(
+        allowDisplaySleep: "Permet que la pantalla entri en repòs",
+        allowDisplaySleepCaption: "Manté el Mac actiu mentre la pantalla segueix el temporitzador de repòs habitual."
+    )
+
     static let sk = KeepAwakeDisplaySleepStrings(
         allowDisplaySleep: "Povoliť uspatie displeja",
         allowDisplaySleepCaption: "Udržiava Mac v bdelom stave, zatiaľ čo displej sa riadi bežným časovačom uspávania."
+    )
+
+    static let cs = KeepAwakeDisplaySleepStrings(
+        allowDisplaySleep: "Povolit uspání displeje",
+        allowDisplaySleepCaption: "Udržuje Mac v bdělém stavu, zatímco displej se řídí běžným časovačem uspání."
     )
 
     static let de = KeepAwakeDisplaySleepStrings(
@@ -317,6 +331,30 @@ extension KeepAwakeAutomationStrings {
         automationCaptionAll: "Se activa solo cuando todas las condiciones seleccionadas están activas."
     )
 
+    static let ca = KeepAwakeAutomationStrings(
+        automationSection: "Automatització",
+        automationCaption: "S’inicia quan es compleix alguna de les condicions seleccionades.",
+        automationOff: "Desactivat",
+        externalDisplayToggle: "Pantalla externa",
+        externalDisplayActive: "Actiu mentre hi hagi una pantalla externa connectada",
+        powerToggle: "Corrent",
+        powerActive: "Actiu mentre estigui connectat al corrent",
+        powerDisconnectDelay: "Espera després de desconnectar el corrent",
+        waitingForPower: "S’està esperant que torni el corrent…",
+        runningAppsToggle: "Apps",
+        runningAppsActive: "Actiu mentre s’executi una app seleccionada",
+        runningAppsListTitle: "Apps seleccionades",
+        runningAppsAddButton: "Afegeix una app…",
+        runningAppsRemoveButton: "Elimina",
+        runningAppsListCaption: "“Mantenir actiu” s’inicia mentre alguna d’aquestes apps estigui oberta, fins i tot en segon pla.",
+        automationActive: "Actiu perquè es compleix una condició automàtica",
+        pauseWhenLockedToggle: "Posa en pausa mentre el Mac estigui bloquejat",
+        pauseWhenLockedCaption: "Segueix les regles de repòs habituals mentre està bloquejat i reprèn el que queda de sessió quan el desbloqueges.",
+        matchAny: "Qualsevol",
+        matchAll: "Totes",
+        automationCaptionAll: "S’inicia només quan es compleixen totes les condicions seleccionades."
+    )
+
     static let sk = KeepAwakeAutomationStrings(
         automationSection: "Automatizácia",
         automationCaption: "Spustí sa, keď je aktívna ktorákoľvek vybraná podmienka.",
@@ -339,6 +377,30 @@ extension KeepAwakeAutomationStrings {
         matchAny: "Ktorákoľvek",
         matchAll: "Všetky",
         automationCaptionAll: "Spustí sa iba vtedy, keď sú aktívne všetky vybrané podmienky."
+    )
+
+    static let cs = KeepAwakeAutomationStrings(
+        automationSection: "Automatizace",
+        automationCaption: "Spustí se, když je aktivní kterákoli vybraná podmínka.",
+        automationOff: "Vypnuto",
+        externalDisplayToggle: "Externí displej",
+        externalDisplayActive: "Aktivní, dokud je připojen externí displej",
+        powerToggle: "Napájení",
+        powerActive: "Aktivní, dokud je připojeno napájení",
+        powerDisconnectDelay: "Zpoždění po odpojení napájení",
+        waitingForPower: "Čeká se na obnovení napájení…",
+        runningAppsToggle: "Aplikace",
+        runningAppsActive: "Aktivní, dokud běží vybraná aplikace",
+        runningAppsListTitle: "Vybrané aplikace",
+        runningAppsAddButton: "Přidat aplikaci…",
+        runningAppsRemoveButton: "Odstranit",
+        runningAppsListCaption: "Bdělý režim je aktivní, dokud je otevřená kterákoli z těchto aplikací, i na pozadí.",
+        automationActive: "Aktivní, protože je splněna automatická podmínka",
+        pauseWhenLockedToggle: "Pozastavit, když je Mac zamčený",
+        pauseWhenLockedCaption: "Během zamčení se řídí běžnými pravidly uspání a po odemčení pokračuje zbývající část relace.",
+        matchAny: "Kterákoli",
+        matchAll: "Všechny",
+        automationCaptionAll: "Spustí se pouze tehdy, když jsou aktivní všechny vybrané podmínky."
     )
 
     static let de = KeepAwakeAutomationStrings(

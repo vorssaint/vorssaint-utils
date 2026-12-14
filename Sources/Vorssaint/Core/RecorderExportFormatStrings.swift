@@ -61,6 +61,13 @@ extension FeatureStrings {
                 gifSize: "Veľkosť GIF",
                 customSize: "Vlastná veľkosť",
                 frameRate: "Snímková frekvencia")
+        case .cs:
+            return RecorderExportFormatStrings(
+                format: "Formát exportu",
+                video: "Video",
+                gifSize: "Velikost GIF",
+                customSize: "Vlastní velikost",
+                frameRate: "Snímková frekvence")
         case .de:
             return RecorderExportFormatStrings(
                 format: "Exportformat",
@@ -124,6 +131,13 @@ extension FeatureStrings {
                 gifSize: "GIF 大小",
                 customSize: "自訂大小",
                 frameRate: "影格率")
+        case .ca:
+            return RecorderExportFormatStrings(
+                format: "Format d’exportació",
+                video: "Vídeo",
+                gifSize: "Mida del GIF",
+                customSize: "Mida personalitzada",
+                frameRate: "Freqüència de fotogrames")
         }
     }
 }

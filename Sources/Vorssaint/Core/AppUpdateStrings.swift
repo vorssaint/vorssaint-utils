@@ -67,7 +67,9 @@ extension FeatureStrings {
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -406,6 +408,60 @@ extension AppUpdateStrings {
         uncomparableVersionsNote: "No se muestra ninguna actualización cuando la versión que indica la app no se puede comparar con el catálogo. Busca actualizaciones en la propia app."
     )
 
+    static let ca = AppUpdateStrings(
+        pageTitle: "Actualitza les apps",
+        hubDescription: "Cerca i instal·la actualitzacions de les apps que tens",
+        caption: "Cerca versions més recents de les apps d’aquest Mac i t’ajuda a acabar cada actualització des de la font original.",
+        panelCaption: "Mira quines apps tenen una versió més recent",
+        checkNow: "Comprova ara",
+        checking: "S’està comprovant",
+        lastCheckFormat: "Darrera comprovació: %@",
+        neverChecked: "Encara no s’ha comprovat",
+        upToDate: "No s’ha trobat cap actualització",
+        partialUpToDate: "No s’ha trobat cap actualització en aquesta comprovació parcial",
+        coverageNote: "Comprova les fonts originals de les apps instal·lades i un catàleg públic. Les actualitzacions s’instal·len des de la font original.",
+        selectAll: "Selecciona-ho tot",
+        clearSelection: "Desselecciona",
+        updateSelectedFormat: "Actualitza %d",
+        updateOne: "Actualitza",
+        openAppStore: "Obre l’App Store",
+        appStoreBadge: "App Store",
+        storeHint: "Obre l’App Store, on s’instal·la aquesta actualització",
+        frequencyLabel: "Comprova en segon pla",
+        frequencyOff: "Desactivat",
+        frequencyDaily: "Cada dia",
+        frequencyWeekly: "Cada setmana",
+        nextCheckFormat: "Propera comprovació: %@",
+        notifyToggle: "Avisa’m quan una app tingui una actualització",
+        includeStoreToggle: "Inclou les apps de l’App Store",
+        includeStoreCaption: "Comprova les versions de la botiga segons la regió d’aquest Mac. Apple instal·la aquestes actualitzacions.",
+        packageMissing: "El Homebrew no està instal·lat, de manera que encara no es poden actualitzar apps des d’aquí.",
+        notificationBodyFormat: "%@ apps tenen una versió més recent.",
+        notificationBodyOne: "Una app té una versió més recent.",
+        showInPanel: "Mostra al tauler",
+        homebrewBadge: "Homebrew",
+        sourcesTitle: "Fonts",
+        includeHomebrewToggle: "Inclou les apps del Homebrew",
+        onlineBadge: "En línia",
+        openApp: "Obre",
+        openAppHint: "Obre l’app perquè el seu actualitzador pugui acabar",
+        includeOnlineToggle: "Inclou altres apps instal·lades",
+        includeOnlineCaption: "Consulta directament els desenvolupadors de les apps quan és possible i després fa servir un catàleg públic. L’app instal·la l’actualització amb el seu propi actualitzador.",
+        incompleteCheck: "Comprovació incompleta",
+        onlineUnavailable: "No s’ha pogut completar la comprovació en línia. Els altres resultats continuen visibles.",
+        skipVersionFormat: "Omet la versió %@",
+        excludeApp: "No comprovis aquesta app",
+        rulesTitle: "Excepcions d’actualització",
+        addException: "Afegeix una app que no s’hagi de comprovar",
+        skippedVersionFormat: "Versió %@ omesa",
+        excludedApp: "No es comprova fins que s’elimini aquesta regla",
+        removeRule: "Elimina",
+        rulesHint: "Si omets una versió, les posteriors es continuen mostrant. Després d’eliminar l’exclusió d’una app, fes clic a “Comprova ara” per actualitzar-ne l’estat.",
+        noVisibleUpdates: "Cap actualització fora de les regles",
+        uncomparableVersions: "Versions sense comparar",
+        uncomparableVersionsNote: "No es mostra cap actualització quan la versió de l’app no es pot comparar amb la del catàleg. Cerca actualitzacions a l’app mateixa."
+    )
+
     static let sk = AppUpdateStrings(
         pageTitle: "Aktualizácie aplikácií",
         hubDescription: "Vyhľadajte a nainštalujte aktualizácie svojich aplikácií",
@@ -458,6 +514,60 @@ extension AppUpdateStrings {
         noVisibleUpdates: "Žiadne aktualizácie mimo vašich pravidiel",
         uncomparableVersions: "Verzie neboli porovnané",
         uncomparableVersionsNote: "Aktualizácia sa nezobrazí, keď verziu, ktorú aplikácia uvádza, nemožno porovnať s katalógom. Aktualizácie skontrolujte priamo v aplikácii."
+    )
+
+    static let cs = AppUpdateStrings(
+        pageTitle: "Aktualizace aplikací",
+        hubDescription: "Vyhledejte a nainstalujte aktualizace svých aplikací",
+        caption: "Hledá novější verze aplikací na tomto Macu a pomůže vám dokončit každou aktualizaci z jejího původního zdroje.",
+        panelCaption: "Zjistěte, které aplikace mají novější verzi",
+        checkNow: "Zkontrolovat nyní",
+        checking: "Probíhá kontrola",
+        lastCheckFormat: "Poslední kontrola %@",
+        neverChecked: "Zatím nezkontrolováno",
+        upToDate: "Nebyly nalezeny žádné aktualizace",
+        partialUpToDate: "Při této částečné kontrole nebyly nalezeny žádné aktualizace",
+        coverageNote: "Kontroluje původní zdroje nainstalovaných aplikací a veřejný katalog. Aktualizace se instalují přes původní zdroj.",
+        selectAll: "Vybrat vše",
+        clearSelection: "Zrušit výběr",
+        updateSelectedFormat: "Aktualizovat %d",
+        updateOne: "Aktualizovat",
+        openAppStore: "Otevřít App Store",
+        appStoreBadge: "App Store",
+        storeHint: "Otevře App Store, kde se tato aktualizace nainstaluje",
+        frequencyLabel: "Kontrolovat na pozadí",
+        frequencyOff: "Vypnuto",
+        frequencyDaily: "Každý den",
+        frequencyWeekly: "Každý týden",
+        nextCheckFormat: "Další kontrola %@",
+        notifyToggle: "Upozornit mě, když má aplikace aktualizaci",
+        includeStoreToggle: "Zahrnout aplikace z App Storu",
+        includeStoreCaption: "Kontroluje verze v obchodě podle regionu tohoto Macu. Tyto aktualizace instaluje Apple.",
+        packageMissing: "Homebrew není nainstalovaný, takže aplikace odsud zatím nelze aktualizovat.",
+        notificationBodyFormat: "Počet aplikací s novější verzí: %@.",
+        notificationBodyOne: "Jedna aplikace má novější verzi.",
+        showInPanel: "Zobrazit v panelu",
+        homebrewBadge: "Homebrew",
+        sourcesTitle: "Zdroje",
+        includeHomebrewToggle: "Zahrnout aplikace Homebrew",
+        onlineBadge: "Online",
+        openApp: "Otevřít",
+        openAppHint: "Otevře aplikaci, aby její vlastní aktualizátor mohl dokončit aktualizaci",
+        includeOnlineToggle: "Zahrnout ostatní nainstalované aplikace",
+        includeOnlineCaption: "Kde je to podporováno, kontroluje přímo u vývojářů a doplňuje to veřejným katalogem. Aktualizaci instaluje samotná aplikace.",
+        incompleteCheck: "Kontrola nedokončena",
+        onlineUnavailable: "Online kontrolu se nepodařilo dokončit. Ostatní výsledky se i tak zobrazují.",
+        skipVersionFormat: "Přeskočit verzi %@",
+        excludeApp: "Nekontrolovat tuto aplikaci",
+        rulesTitle: "Výjimky aktualizací",
+        addException: "Přidat aplikaci, která se nemá kontrolovat",
+        skippedVersionFormat: "Přeskočená verze %@",
+        excludedApp: "Nekontroluje se do odstranění pravidla",
+        removeRule: "Odstranit",
+        rulesHint: "Přeskočení verze neskryje novější vydání. Po odstranění výjimky obnovte seznam přes Zkontrolovat nyní.",
+        noVisibleUpdates: "Žádné aktualizace mimo vaše pravidla",
+        uncomparableVersions: "Verze nebyly porovnány",
+        uncomparableVersionsNote: "Aktualizace se nezobrazí, když verzi, kterou aplikace uvádí, nelze porovnat s katalogem. Aktualizace zkontrolujte přímo v aplikaci."
     )
 
     static let de = AppUpdateStrings(

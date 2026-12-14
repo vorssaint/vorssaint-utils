@@ -41,7 +41,9 @@ struct WhatsAppOrganizerStrings {
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .tr: return .tr
         case .ru: return .ru
         case .de: return .de
@@ -157,6 +159,39 @@ extension WhatsAppOrganizerStrings {
         privacyNote: "Para reconocer duplicados exactos, los bytes del archivo solo se leen localmente mientras se calcula una huella criptográfica. El contenido y los chats nunca se guardan ni se envían."
     )
 
+    static let ca = WhatsAppOrganizerStrings(
+        title: "Organització automàtica",
+        experimental: "Experimental",
+        description: "Mou les descàrregues estables del WhatsApp a una carpeta específica i detecta les descàrregues repetides idèntiques.",
+        enabled: "Organitza automàticament",
+        enabledCaption: "El WhatsApp pot tornar a descarregar un arxiu mogut. El Vorssaint no pot impedir la descàrrega per la xarxa, però pot detectar i descartar una còpia addicional idèntica.",
+        destination: "Carpeta de destinació",
+        chooseFolder: "Tria…",
+        useDefault: "Utilitza Descàrregues/WhatsApp",
+        invalidDestination: "Tria una carpeta diferent de Descàrregues.",
+        organization: "Estructura de carpetes",
+        flat: "Sense subcarpetes",
+        byType: "Per tipus d’arxiu",
+        byMonth: "Per any i mes",
+        delay: "Espera abans de moure",
+        minutesFormat: "%d min",
+        duplicateAction: "Quan el mateix arxiu es torna a descarregar",
+        trashDuplicate: "Trasllada la còpia nova a la paperera",
+        keepBoth: "Conserva totes dues còpies",
+        replaceExisting: "Substitueix la còpia organitzada",
+        duplicateCaption: "Els duplicats es confirmen amb un resum SHA-256 privat. La còpia organitzada es torna a comprovar abans de descartar-ne una altra.",
+        organizeNow: "Organitza ara els arxius aptes",
+        undo: "Desfés l’última organització",
+        waiting: "S’està supervisant Descàrregues",
+        working: "S’estan organitzant els arxius del WhatsApp…",
+        resultFormat: "Moguts: %1$d · Duplicats: %2$d · Errors: %3$d",
+        lastRunFormat: "Última organització (%@) · Moguts: %d · Duplicats: %d · Errors: %d",
+        neverRun: "Encara no s’ha fet cap organització.",
+        notificationTitle: "Organització del WhatsApp",
+        notificationFormat: "Arxius organitzats: %1$d. Descàrregues duplicades gestionades: %2$d. Errors: %3$d.",
+        privacyNote: "Per identificar duplicats exactes, els bytes dels arxius només es llegeixen localment mentre es calcula un resum criptogràfic. El contingut i els xats no es desen ni es pugen mai."
+    )
+
     static let sk = WhatsAppOrganizerStrings(
         title: "Automatická organizácia",
         experimental: "Experimentálne",
@@ -188,6 +223,39 @@ extension WhatsAppOrganizerStrings {
         notificationTitle: "Organizácia WhatsAppu",
         notificationFormat: "Usporiadané súbory: %1$d. Vybavené duplicitné stiahnutia: %2$d. Zlyhalo: %3$d.",
         privacyNote: "Na rozpoznanie presných duplikátov sa bajty súboru čítajú iba lokálne počas výpočtu kryptografického odtlačku. Obsah a konverzácie sa nikdy neukladajú ani neodosielajú."
+    )
+
+    static let cs = WhatsAppOrganizerStrings(
+        title: "Automatická organizace",
+        experimental: "Experimentální",
+        description: "Přesouvá stabilní stažené soubory z WhatsAppu do vyhrazené složky a rozpoznává přesně opakovaná stahování.",
+        enabled: "Organizovat automaticky",
+        enabledCaption: "WhatsApp může přesunutý soubor stáhnout znovu. Vorssaint nedokáže zabránit síťovému stahování, ale dokáže rozpoznat a odstranit identickou další kopii.",
+        destination: "Cílová složka",
+        chooseFolder: "Vybrat…",
+        useDefault: "Použít Stažené soubory/WhatsApp",
+        invalidDestination: "Vyberte jinou složku než samotné Stažené soubory.",
+        organization: "Struktura složek",
+        flat: "Bez podsložek",
+        byType: "Podle typu souboru",
+        byMonth: "Podle roku a měsíce",
+        delay: "Počkat před přesunutím",
+        minutesFormat: "%d min",
+        duplicateAction: "Když se stejný soubor stáhne znovu",
+        trashDuplicate: "Přesunout novou kopii do Koše",
+        keepBoth: "Ponechat obě kopie",
+        replaceExisting: "Nahradit uspořádanou kopii",
+        duplicateCaption: "Duplikáty se ověřují soukromým otiskem SHA-256. Uspořádaná kopie se před odstraněním další kopie znovu zkontroluje.",
+        organizeNow: "Uspořádat vhodné soubory nyní",
+        undo: "Vrátit poslední organizaci",
+        waiting: "Sledování Stažených souborů",
+        working: "Organizování souborů WhatsApp…",
+        resultFormat: "Přesunuto: %1$d · Duplikáty: %2$d · Selhalo: %3$d",
+        lastRunFormat: "Poslední organizace %@ · přesunuto: %d · duplikáty: %d · selhalo: %d",
+        neverRun: "Zatím neproběhla žádná organizace.",
+        notificationTitle: "Organizace WhatsAppu",
+        notificationFormat: "Uspořádané soubory: %1$d. Vyřízená duplicitní stažení: %2$d. Selhalo: %3$d.",
+        privacyNote: "K rozpoznání přesných duplikátů se bajty souboru čtou pouze místně během výpočtu kryptografického otisku. Obsah a konverzace se nikdy neukládají ani neodesílají."
     )
 
     static let ptBR = WhatsAppOrganizerStrings(

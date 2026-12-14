@@ -81,8 +81,14 @@ enum AlertSoundStrings {
         case .es:
             return spanish
 
+        case .ca:
+            return catalan
+
         case .sk:
             return slovak
+
+        case .cs:
+            return czech
 
         case .de:
             return german
@@ -217,6 +223,25 @@ enum AlertSoundStrings {
         "Tink": "Boop",
     ]
 
+    // MARK: - Catalan
+
+    private static let catalan: [String: String] = [
+        "Basso": "Mezzo",
+        "Blow": "Brisa",
+        "Bottle": "Còdol",
+        "Frog": "Salt",
+        "Funk": "Funk",
+        "Glass": "Vidre",
+        "Hero": "Heroïna",
+        "Morse": "Pong",
+        "Ping": "Sonar",
+        "Pop": "Bombolla",
+        "Purr": "Estrebada",
+        "Sosumi": "Sonumi",
+        "Submarine": "Immersió",
+        "Tink": "Destapar",
+    ]
+
     // MARK: - Slovak
 
     private static let slovak: [String: String] = [
@@ -234,6 +259,25 @@ enum AlertSoundStrings {
         "Sosumi": "Sonumi",
         "Submarine": "Ponorenie",
         "Tink": "Pípnutie",
+    ]
+
+    // MARK: - Czech
+
+    private static let czech: [String: String] = [
+        "Basso": "Mezzo",
+        "Blow": "Vítr",
+        "Bottle": "Oblázky",
+        "Frog": "Skok",
+        "Funk": "Funky",
+        "Glass": "Krystal",
+        "Hero": "Hrdinka",
+        "Morse": "Pong",
+        "Ping": "Sonar",
+        "Pop": "Bublina",
+        "Purr": "Vyškubnutí",
+        "Sosumi": "Sonumi",
+        "Submarine": "Ponoření",
+        "Tink": "Pípnutí",
     ]
 
     // MARK: - German
