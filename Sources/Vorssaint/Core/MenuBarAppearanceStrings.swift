@@ -20,11 +20,14 @@ extension FeatureStrings {
     static func menuBarAppearance(_ language: AppLanguage) -> MenuBarAppearanceStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -50,6 +53,19 @@ extension MenuBarAppearanceStrings {
         highColor: "High color",
         mediumFrom: "Medium from",
         highFrom: "High from"
+    )
+
+    static let nl = MenuBarAppearanceStrings(
+        label: "Gebruiksweergave",
+        values: "Waarden",
+        bars: "Balken",
+        caption: "Balken gelden voor CPU-, GPU-, geheugen- en schijfgebruik, en voor de batterij als je dat op de kaart ervan kiest. De batterij gebruikt dezelfde kleuren omgekeerd: de kleur voor gemiddeld onder 40%, de kleur voor hoog onder 20% en groen aan de oplader. Andere metingen blijven numeriek.",
+        customize: "Balkkleuren en limieten",
+        normalColor: "Normale kleur",
+        mediumColor: "Kleur gemiddeld",
+        highColor: "Kleur hoog",
+        mediumFrom: "Gemiddeld vanaf",
+        highFrom: "Hoog vanaf"
     )
 
     static let ptBR = MenuBarAppearanceStrings(
@@ -104,6 +120,19 @@ extension MenuBarAppearanceStrings {
         highFrom: "Alto desde"
     )
 
+    static let ca = MenuBarAppearanceStrings(
+        label: "Visualització de l’ús",
+        values: "Valors",
+        bars: "Barres",
+        caption: "Les barres s’apliquen a l’ús de la CPU, la GPU, la memòria i el disc, i a la bateria si ho tries a la seva targeta. La bateria fa servir els mateixos colors a l’inrevés: el color mitjà per sota del 40 %, el color alt per sota del 20 % i verd mentre està connectada. Les altres lectures continuen sent numèriques.",
+        customize: "Colors i límits de les barres",
+        normalColor: "Color normal",
+        mediumColor: "Color mitjà",
+        highColor: "Color alt",
+        mediumFrom: "Mitjà a partir de",
+        highFrom: "Alt a partir de"
+    )
+
     static let sk = MenuBarAppearanceStrings(
         label: "Zobrazenie vyťaženia",
         values: "Hodnoty",
@@ -114,6 +143,19 @@ extension MenuBarAppearanceStrings {
         mediumColor: "Stredná farba",
         highColor: "Vysoká farba",
         mediumFrom: "Stredná od",
+        highFrom: "Vysoká od"
+    )
+
+    static let cs = MenuBarAppearanceStrings(
+        label: "Zobrazení vytížení",
+        values: "Hodnoty",
+        bars: "Pruhy",
+        caption: "Pruhy platí pro vytížení CPU, GPU, paměti a disku a pro baterii, pokud to zvolíte na její kartě. Baterie používá stejné barvy obráceně: střední barvu pod 40 %, vysokou barvu pod 20 % a po připojení k napájení zelenou. Ostatní hodnoty zůstávají číselné.",
+        customize: "Barvy a limity pruhů",
+        normalColor: "Běžná barva",
+        mediumColor: "Střední barva",
+        highColor: "Vysoká barva",
+        mediumFrom: "Střední od",
         highFrom: "Vysoká od"
     )
 

@@ -41,6 +41,8 @@ enum ClipboardCaptureRestoreTests {
         }
         typealias GeneralPasteboardAccess = Lane
         var isRunning = true
+        var plainPasteTargetPID: pid_t?
+        var pendingPlainPaste: ClipboardHistoryPasteRequest?
         var lastChangeCount = 0
         var captureState = ClipboardHistoryCaptureState()
         var panel: NSPanel?
@@ -91,6 +93,15 @@ enum ClipboardCaptureRestoreTests {
             if let mark { board.setString("1", forType: AppKit.NSPasteboard.PasteboardType(mark)) }
             service.captureIfChanged()
         }
+        let restarted = start()
+        let center = NotificationCenter()
+        let pending = ClipboardHistoryPasteRequest(workspace: center, local: center, distributed: center)
+        restarted.pendingPlainPaste = pending
+        restarted.plainPasteTargetPID = 501
+        restarted.stop()
+        restarted.isRunning = true
+        suite.expect(!pending.isValid && restarted.plainPasteTargetPID == nil,
+                     "restarting history cannot resume a pick from before stop")
         let ordinary = start()
         var ordinaryNotices: [String] = []
         let ordinarySubscription = ordinary.capturedEntry.sink { ordinaryNotices.append($0.text) }

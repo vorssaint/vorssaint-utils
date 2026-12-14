@@ -45,8 +45,8 @@ final class MouseAppExceptions: ObservableObject {
     /// program's path is read (issue #1009).
     private var listsNamePath = false
 
-    /// Source process ids are resolved outside the event tap. The scroll taps
-    /// only ask these sets, never AppKit or the workspace, for each wheel event.
+    /// The same running apps can post a wheel event or receive one. Resolve
+    /// their IDs outside the tap so either check is a set lookup.
     private var sourceProcessIDs: [MouseExceptionScope: Set<Int32>] = [:]
     private var trackedSourceScopes: Set<MouseExceptionScope> = []
     private var runningApplicationsObservation: NSKeyValueObservation?
@@ -65,15 +65,18 @@ final class MouseAppExceptions: ObservableObject {
     private let onScreenWindows: () -> [MouseAppExceptionSupport.Window]
     private let receivingWindow: (CGPoint) -> CGWindowID?
     private let identitiesForProcess: ((Int32) -> [String])?
+    private let runningApplications: (() -> [NSRunningApplication])?
 
     init(uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          onScreenWindows: @escaping () -> [MouseAppExceptionSupport.Window] = WindowServerSupport.onScreenWindows,
          receivingWindow: @escaping (CGPoint) -> CGWindowID? = WindowServerSupport.receivingWindow(at:),
-         identitiesForProcess: ((Int32) -> [String])? = nil) {
+         identitiesForProcess: ((Int32) -> [String])? = nil,
+         runningApplications: (() -> [NSRunningApplication])? = nil) {
         self.uptime = uptime
         self.onScreenWindows = onScreenWindows
         self.receivingWindow = receivingWindow
         self.identitiesForProcess = identitiesForProcess
+        self.runningApplications = runningApplications
         reload()
     }
 
@@ -130,15 +133,20 @@ final class MouseAppExceptions: ObservableObject {
 
     // MARK: - The question the taps ask
 
-    /// True when the app under the pointer or the app that posted the event is
-    /// on this feature's list. Source ids are used only by the two scroll taps;
-    /// hardware wheel events have no app source and keep the original path.
+    /// Check both ends of a wheel event before falling back to the pointer.
+    /// Hardware events have no posting app, but smooth scrolling knows the
+    /// receiver from the window server's annotation.
     func excludesPointerTarget(_ scope: MouseExceptionScope,
                                at point: CGPoint,
-                               sourceProcessID: Int64 = 0) -> Bool {
+                               sourceProcessID: Int64 = 0,
+                               targetProcessID: Int64 = 0) -> Bool {
         let (exceptions, sources) = lookup(scope)
         guard !exceptions.isEmpty else { return false }
         if let pid = MouseAppExceptionSupport.sourceProcessID(sourceProcessID),
+           sources.contains(pid) {
+            return true
+        }
+        if let pid = MouseAppExceptionSupport.sourceProcessID(targetProcessID),
            sources.contains(pid) {
             return true
         }
@@ -195,6 +203,10 @@ final class MouseAppExceptions: ObservableObject {
             return
         }
 
+        if let runningApplications {
+            rebuildSourceProcesses(runningApplications())
+            return
+        }
         if runningApplicationsObservation == nil {
             runningApplicationsObservation = NSWorkspace.shared.observe(
                 \.runningApplications, options: [.initial, .new]) { [weak self] workspace, _ in
