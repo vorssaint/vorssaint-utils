@@ -14,11 +14,14 @@ extension FeatureStrings {
     static func screenText(_ language: AppLanguage) -> ScreenTextStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -37,6 +40,12 @@ extension ScreenTextStrings {
         ocrCopiedWithoutBreaks: "Text copied without line breaks",
         ocrRemoveBreaks: "Remove line breaks",
         ocrKeepBreaks: "Keep line breaks"
+    )
+
+    static let nl = ScreenTextStrings(
+        ocrCopiedWithoutBreaks: "Tekst gekopieerd zonder regeleinden",
+        ocrRemoveBreaks: "Verwijder regeleinden",
+        ocrKeepBreaks: "Behoud regeleinden"
     )
 
     static let ptBR = ScreenTextStrings(
@@ -63,10 +72,22 @@ extension ScreenTextStrings {
         ocrKeepBreaks: "Mantener saltos de línea"
     )
 
+    static let ca = ScreenTextStrings(
+        ocrCopiedWithoutBreaks: "Text copiat sense salts de línia",
+        ocrRemoveBreaks: "Elimina els salts de línia",
+        ocrKeepBreaks: "Mantén els salts de línia"
+    )
+
     static let sk = ScreenTextStrings(
         ocrCopiedWithoutBreaks: "Text skopírovaný bez zalomení riadkov",
         ocrRemoveBreaks: "Odstrániť zalomenia riadkov",
         ocrKeepBreaks: "Ponechať zalomenia riadkov"
+    )
+
+    static let cs = ScreenTextStrings(
+        ocrCopiedWithoutBreaks: "Text zkopírován bez zalomení řádků",
+        ocrRemoveBreaks: "Odstranit zalomení řádků",
+        ocrKeepBreaks: "Zachovat zalomení řádků"
     )
 
     static let de = ScreenTextStrings(

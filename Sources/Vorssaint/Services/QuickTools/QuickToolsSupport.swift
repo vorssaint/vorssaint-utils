@@ -90,36 +90,6 @@ enum QuickToolsSupport {
         let y: Double
     }
 
-    /// What a confirmation shows of copied text: its first lines with
-    /// anything in them, each trimmed, within about `rows` rows of
-    /// `rowLength` characters. A line that runs past the rows left, or text
-    /// that goes on after them, ends in an ellipsis. Nil when only
-    /// whitespace was copied, so an empty result never shows a preview.
-    static func copiedTextPreview(_ text: String, rows: Int = 3, rowLength: Int = 60) -> String? {
-        let lines = text.components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-        guard !lines.isEmpty, rows > 0, rowLength > 1 else { return nil }
-        var remaining = rows
-        var shown: [String] = []
-        for line in lines {
-            guard remaining > 0 else { break }
-            let needed = (line.count + rowLength - 1) / rowLength
-            if needed <= remaining {
-                shown.append(line)
-                remaining -= needed
-            } else {
-                let kept = String(line.prefix(remaining * rowLength - 1))
-                shown.append(kept.trimmingCharacters(in: .whitespaces) + "…")
-                remaining = 0
-            }
-        }
-        if shown.count < lines.count, let last = shown.last, !last.hasSuffix("…") {
-            shown[shown.count - 1] = last + "…"
-        }
-        return shown.joined(separator: "\n")
-    }
-
     /// The text a capture copies, and the other line-break choice when it
     /// would copy something different, which the confirmation then offers.
     static func recognizedTextVariants(_ lines: [RecognizedLine],
@@ -249,5 +219,67 @@ enum QuickToolsSupport {
               let host = url.host, !host.isEmpty
         else { return nil }
         return url
+    }
+}
+
+/// How big the copy card may get. Short values stay small. Longer values
+/// grow only until this cap, and anything past it scrolls inside the card.
+enum CopiedCardLayout {
+    static let maxCardWidth: CGFloat = 360
+    static let maxDetailHeight: CGFloat = 84
+    static let horizontalPadding: CGFloat = 28
+    static let verticalPadding: CGFloat = 20
+    static let titleRowHeight: CGFloat = 18
+    static let spacing: CGFloat = 6
+    static let openRowHeight: CGFloat = 26
+    /// A small button's padding around its title.
+    static let actionPadding: CGFloat = 24
+
+    struct Measurement: Equatable {
+        let cardSize: CGSize
+        let contentWidth: CGFloat
+        let detailHeight: CGFloat
+        let scrolls: Bool
+    }
+
+    /// `actionTitle` names a button the card offers beside Open, which the
+    /// card is made wide enough to hold.
+    static func measure(title: String,
+                        detail: String,
+                        showsOpen: Bool,
+                        actionTitle: String? = nil,
+                        screenWidth: CGFloat) -> Measurement {
+        let cap = min(maxCardWidth, max(180, screenWidth - 48))
+        let contentCap = cap - horizontalPadding
+        let titleWidth = min(contentCap, measuredWidth(title, semibold: true) + 28)
+        let detailWidth = min(contentCap, measuredWidth(detail, semibold: false))
+        let actionWidth = min(contentCap, actionTitle.map { measuredWidth($0, semibold: false) + actionPadding } ?? 0)
+        let contentWidth = min(contentCap, max(titleWidth, detailWidth, actionWidth, 120))
+        let naturalDetailHeight = measuredHeight(detail, width: contentWidth)
+        let detailHeight = min(max(naturalDetailHeight, 16), maxDetailHeight)
+        let width = min(cap, contentWidth + horizontalPadding)
+        var height = verticalPadding + titleRowHeight + spacing + detailHeight
+        if showsOpen { height += openRowHeight }
+        return Measurement(cardSize: CGSize(width: width, height: height),
+                           contentWidth: contentWidth,
+                           detailHeight: detailHeight,
+                           scrolls: naturalDetailHeight > maxDetailHeight + 1)
+    }
+
+    private static func measuredWidth(_ text: String, semibold: Bool) -> CGFloat {
+        ceil(textRect(text, semibold: semibold,
+                      width: .greatestFiniteMagnitude).width)
+    }
+
+    private static func measuredHeight(_ text: String, width: CGFloat) -> CGFloat {
+        ceil(textRect(text, semibold: false, width: width).height)
+    }
+
+    private static func textRect(_ text: String, semibold: Bool, width: CGFloat) -> CGRect {
+        let font = NSFont.systemFont(ofSize: 12, weight: semibold ? .semibold : .regular)
+        return (text as NSString).boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font])
     }
 }

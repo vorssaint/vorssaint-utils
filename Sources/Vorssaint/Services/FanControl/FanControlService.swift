@@ -447,12 +447,16 @@ final class FanControlService: ObservableObject {
     @discardableResult
     static func restoreAndUnregisterForRemoval() -> Bool {
         let service = appService
-        guard service.status == .enabled else {
-            guard service.status != .notRegistered else { return true }
+        let status = service.status
+        guard status == .enabled else {
+            guard status != .notRegistered else { return true }
             // A pending recovery keeps the daemon deliberately: it is the only
             // thing that can put the fans back. Still not a clean detach.
             guard !UserDefaults.standard.bool(forKey: DefaultsKey.fanControlRecoveryNeeded)
             else { return false }
+            // A fresh install can report notFound before its first registration.
+            // Only skip unregistering once pending recovery has been ruled out.
+            if status == .notFound { return true }
             return unregisterForRemoval(service)
         }
         let connection = NSXPCConnection(machServiceName: FanControlIdentifiers.helperID,

@@ -39,10 +39,28 @@ final class ScreenTextService: ObservableObject {
         ScreenCaptureService.shared.capture(initial: .text)
     }
 
+    /// The QR shortcut. It uses the same selection surface as screen text,
+    /// then reads codes only, so a region of text is never sent through OCR.
+    func captureQR() {
+        ScreenCaptureService.shared.capture(initial: .qr)
+    }
+
+    /// Text capture opened any way other than the Copy text shortcut.
+    /// Read QR codes is the combined mode, and only this path consults it.
     func receiveUnifiedCapture(_ capture: ScreenshotSelectionController.Capture) {
         recognize(capture.image,
                   detectQRCodes: UserDefaults.standard.bool(
                     forKey: DefaultsKey.screenOCRDetectQRCodes))
+    }
+
+    /// The Copy text shortcut. OCR only, so a code beside the paragraph
+    /// cannot replace the text even when Read QR codes is on.
+    func receiveDedicatedTextCapture(_ capture: ScreenshotSelectionController.Capture) {
+        recognize(capture.image, detectQRCodes: false)
+    }
+
+    func receiveQRCapture(_ capture: ScreenshotSelectionController.Capture) {
+        recognizeQR(capture.image)
     }
 
     /// Copies text from an image that has already been captured. Screenshot
@@ -58,6 +76,28 @@ final class ScreenTextService: ObservableObject {
         /// The copied text, and the other line-break choice when it differs.
         case text(String, toggled: String? = nil)
         case empty
+    }
+
+    /// A QR-only pass. A code is copied and shown at the top of the screen.
+    /// A single web address can also be opened from that card.
+    private func recognizeQR(_ image: CGImage) {
+        guard AppFeature.screenOCR.isAvailable else { return }
+        recognitionGeneration += 1
+        let generation = recognitionGeneration
+        let pasteboardChangeCount = NSPasteboard.general.changeCount
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let reading = BarcodeDetector.read(Self.recognitionImage(image))
+            DispatchQueue.main.async { [weak self] in
+                guard self?.recognitionGeneration == generation,
+                      AppFeature.screenOCR.isAvailable,
+                      NSPasteboard.general.changeCount == pasteboardChangeCount else { return }
+                if let reading {
+                    Self.copyAndConfirm(reading.payload, openURL: reading.url)
+                } else {
+                    QuickToolHUD.show(icon: "qrcode", message: L10n.shared.s.qrScanNone)
+                }
+            }
+        }
     }
 
     private func recognize(_ image: CGImage, detectQRCodes: Bool) {
@@ -82,17 +122,13 @@ final class ScreenTextService: ObservableObject {
                 let strings = L10n.shared.s
                 switch outcome {
                 case .qr(let reading):
-                    // Show what the code holds instead of copying it blindly;
-                    // the panel offers copy and, for a link, open.
                     QRResultController.shared.show(reading: reading)
                 case .text(let text, let toggled):
-                    Self.copyToPasteboard(text)
-                    if let toggled {
-                        self?.offerLineBreakChoice(copied: text, toggled: toggled,
-                                                   removedBreaks: removeLineBreaks, generation: generation)
+                    if let toggled, let self {
+                        self.copyOfferingLineBreakChoice(text, toggled: toggled,
+                                                         removedBreaks: removeLineBreaks, generation: generation)
                     } else {
-                        QuickToolHUD.show(icon: "text.viewfinder", message: strings.ocrCopied,
-                                          detail: QuickToolsSupport.copiedTextPreview(text))
+                        Self.copyRecognizedText(text)
                     }
                 case .empty:
                     QuickToolHUD.show(icon: "text.viewfinder", message: strings.ocrNoText)
@@ -150,30 +186,31 @@ final class ScreenTextService: ObservableObject {
         return variants.text.isEmpty ? .empty : .text(variants.text, toggled: variants.toggled)
     }
 
-    /// The confirmation shows what was copied and offers the other
-    /// line-break choice (issue #1794). Choosing it copies that text instead,
-    /// shows it in place of the first, and keeps the choice for the next
+    /// Copies recognized text, and the confirmation that shows it offers the
+    /// other line-break choice (issue #1794). Choosing it copies that text
+    /// instead, shows it in its place, and keeps the choice for the next
     /// capture, as the setting does. Like the first copy, it answers only
-    /// while screen OCR is still on, no newer capture has started and
-    /// nothing was copied since.
-    private func offerLineBreakChoice(copied text: String, toggled: String, removedBreaks: Bool,
-                                      generation: Int) {
+    /// while screen OCR is still on, no newer capture has started and nothing
+    /// was copied since. With the confirmation turned off the text is copied
+    /// as usual, and there is no card to offer the choice on.
+    private func copyOfferingLineBreakChoice(_ text: String, toggled: String, removedBreaks: Bool,
+                                             generation: Int) {
+        guard Self.copyAndConfirm(text, showConfirmation: false),
+              UserDefaults.standard.bool(forKey: DefaultsKey.screenOCRShowCopyConfirmation) else { return }
         let strings = FeatureStrings.screenText(L10n.shared.language)
         let changeCount = NSPasteboard.general.changeCount
-        QuickToolHUD.showAction(
-            icon: "text.viewfinder",
-            message: removedBreaks ? strings.ocrCopiedWithoutBreaks : L10n.shared.s.ocrCopied,
-            detail: QuickToolsSupport.copiedTextPreview(text),
-            actionTitle: removedBreaks ? strings.ocrKeepBreaks : strings.ocrRemoveBreaks
+        let choice = QuickToolHUD.CopiedAction(
+            title: removedBreaks ? strings.ocrKeepBreaks : strings.ocrRemoveBreaks
         ) { [weak self] in
             guard let self, self.recognitionGeneration == generation,
                   AppFeature.screenOCR.isAvailable,
                   NSPasteboard.general.changeCount == changeCount else { return }
             UserDefaults.standard.set(!removedBreaks, forKey: DefaultsKey.screenOCRRemoveLineBreaks)
-            Self.copyToPasteboard(toggled)
-            self.offerLineBreakChoice(copied: toggled, toggled: text, removedBreaks: !removedBreaks,
-                                      generation: generation)
+            self.copyOfferingLineBreakChoice(toggled, toggled: text, removedBreaks: !removedBreaks,
+                                             generation: generation)
         }
+        QuickToolHUD.showCopied(title: removedBreaks ? strings.ocrCopiedWithoutBreaks : L10n.shared.s.copiedToClipboard,
+                                detail: text, action: choice)
     }
 
     private static func recognizedLines(
@@ -203,10 +240,26 @@ final class ScreenTextService: ObservableObject {
         }
     }
 
-    static func copyToPasteboard(_ value: String) {
+    /// Only OCR text follows this preference. A QR code can have no URL
+    /// and still needs its own confirmation.
+    static func copyRecognizedText(_ text: String) {
+        let showConfirmation = UserDefaults.standard.bool(forKey: DefaultsKey.screenOCRShowCopyConfirmation)
+        copyAndConfirm(text, showConfirmation: showConfirmation)
+    }
+
+    /// Shows the copied value only after the pasteboard accepts it. A QR
+    /// result panel uses the return value to stay open when copying fails.
+    @discardableResult
+    static func copyAndConfirm(_ value: String, openURL: URL? = nil, showConfirmation: Bool = true) -> Bool {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.declareVorssaintSource()
-        pasteboard.setString(value, forType: .string)
+        guard pasteboard.setString(value, forType: .string) else { return false }
+        if showConfirmation {
+            QuickToolHUD.showCopied(title: L10n.shared.s.copiedToClipboard,
+                                    detail: value,
+                                    openURL: openURL)
+        }
+        return true
     }
 }
