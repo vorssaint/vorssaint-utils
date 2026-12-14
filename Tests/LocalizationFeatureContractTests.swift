@@ -228,6 +228,10 @@ enum LocalizationFeatureContractTests {
                    && !strings.dockPreviewBackgroundOpacityGlassCaption.contains("—")
                    && strings.dockPreviewBackgroundOpacityGlassCaption != strings.dockPreviewBackgroundOpacityCaption,
                    "\(prefix) Dock Preview background explains why Liquid Glass turns it off")
+            let previewApps = FeatureStrings.windowPreviewExclusions(language)
+            suite.expect(!previewApps.dockAppScopeCaption.isEmpty
+                   && previewApps.dockAppScopeCaption != previewApps.caption,
+                   "\(prefix) Dock icon filtering and pausing thumbnail capture have distinct explanations")
             suite.expect(!strings.dockPreviewCurrentSpaceOnlyCaption.isEmpty
                    && !strings.dockPreviewCurrentSpaceOnlyCaption.contains("—")
                    && strings.dockPreviewCurrentSpaceOnlyCaption != strings.switcherCurrentSpaceOnlyCaption,
