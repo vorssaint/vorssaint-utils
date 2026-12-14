@@ -87,6 +87,7 @@ All notable changes to this project are documented here. The format follows
 - Undo in Scratchpad no longer brings back text from another note when both notes have the same contents.
 - Reopening a long note in the Dynamic Island keeps the lines you were reading in view, including search results. Thanks to @domverity.
 - The speaker slider can now pick up volume changes made on the monitor when you return to the panel or move the pointer over the control. Thanks to @nailfaker.
+- Muting an app or turning it down now works while switching audio outputs. A failed switch no longer applies a volume increase to the previous output.
 
 ## [3.4.6] - 2026-12-05
 
