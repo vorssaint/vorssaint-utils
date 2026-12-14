@@ -93,6 +93,7 @@ All notable changes to this project are documented here. The format follows
 - Holding Return in the Command Bar no longer confirms an action by itself. Press Return again or click to confirm.
 - After a pause in input handling, Cleaning Mode, shortcut recording and the green window button ignore unfinished gestures.
 - Keep Awake respects the Power rule delay even if you unplug the Mac just after starting an open-ended session.
+- New File appears in Finder even when a disk connects while the extension starts.
 
 ## [3.4.6] - 2026-12-05
 
