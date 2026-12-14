@@ -82,6 +82,7 @@ final class JunkCleaner: ObservableObject {
     /// guards what reaches the main thread.
     private var scanCancellation: CleanerSupport.ScanCancellation?
     private var scanHost: UUID?
+    private var scanWasViewed = false
     let presentations = CleanupPresentations()
 
     var selectedSize: Int64 { items.filter(\.include).reduce(0) { $0 + $1.size } }
@@ -130,8 +131,18 @@ final class JunkCleaner: ObservableObject {
         if phase == .scanning && scanHost == host { reset() }
     }
 
+    /// Stopping the schedule can discard only its own unseen, unedited work.
+    func discardUnseenScan(_ token: UUID) {
+        guard scanToken == token, phase == .scanning || phase == .results,
+              !scanWasViewed, !presentations.hasViewers,
+              items.allSatisfy({ $0.include == $0.recommended }) else { return }
+        reset()
+    }
+
     /// The scheduler must get its own completion before it resets the model.
     func endHostedSession() {
+        // Remember even a brief visit in case the schedule is switched off.
+        if presentations.hasViewers { scanWasViewed = true }
         guard case .done(_, failed: 0) = phase, !CleanerScheduler.shared.isRunning else { return }
         reset()
     }
@@ -140,10 +151,10 @@ final class JunkCleaner: ObservableObject {
 
     /// `attended: false` is a pass nobody watches: it skips the screenshot
     /// search, which reads the user's own folders and can ask for access.
-    func scan(attended: Bool, host: UUID? = nil) {
+    func scan(attended: Bool, host: UUID? = nil, token: UUID = UUID()) {
         guard phase != .scanning else { return }
         scanHost = attended ? host : nil
-        let token = UUID()
+        scanWasViewed = attended || presentations.hasViewers
         scanToken = token
         scanCancellation?.cancel()
         let cancellation = CleanerSupport.ScanCancellation()

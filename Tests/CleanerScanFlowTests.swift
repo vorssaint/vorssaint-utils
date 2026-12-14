@@ -42,6 +42,7 @@ enum CleanerScanFlowTests {
         var scanningCategory: CleanerSupport.Category?
         var scanToken = UUID()
         var scanHost: UUID?
+        var scanWasViewed = false
         let presentations = CleanupPresentations()
         var scanCancellation: CleanerSupport.ScanCancellation?
         static var scanned: [CleanerSupport.Category] = []
@@ -314,6 +315,22 @@ enum CleanerScanFlowTests {
         func dismissUnseenSuccess() {
             cleaner.presentations.dismissUnseenSuccess(cleaner.endHostedSession)
         }
+        let scheduled = UUID()
+        cleaner.scan(attended: false, token: scheduled)
+        dismissUnseenSuccess()
+        suite.expect(cleaner.scanToken == scheduled && !cleaner.scanWasViewed,
+                     "a second timer check leaves the scheduled scan unattended")
+        show(panel, true)
+        show(panel, false)
+        Queue.drain()
+        suite.expect(cleaner.phase == .results && cleaner.scanWasViewed && !cleaner.presentations.hasViewers,
+                     "stopping the schedule must account for a viewer who closed without edits")
+        cleaner.reset()
+        cleaner.scan(attended: false)
+        Queue.drain()
+        suite.expect(cleaner.scanToken != scheduled && !cleaner.scanWasViewed && cleaner.phase == .results,
+                     "the next scheduled scan has its own token and starts unattended again")
+        cleaner.reset()
         show(panel, true)
         cleaner.scan(attended: true, host: panel)
         cleaner.cancelHostedScan(from: UUID())
