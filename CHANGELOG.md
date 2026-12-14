@@ -110,6 +110,7 @@ All notable changes to this project are documented here. The format follows
 - The Shelf menu no longer opens a different file that takes the original file’s name while the menu is open.
 - Recent screenshots and recordings show the time since capture in the app language.
 - Finder no longer starts a second file operation when a slow check has already let Paste through.
+- Copied screenshots use the same verified folder for saving and cleanup. Cleanup skips files the app cannot identify as its own.
 
 ## [3.4.6] - 2026-12-05
 
