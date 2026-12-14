@@ -79,7 +79,7 @@ enum SuperKeyTapContract {
         var rejectsWrite = false
         var onRefusal: (() -> Void)?
         var unreadable = false
-        var missNextProperty = false
+        var emptyPropertyOnRead: Int?
         init(mapped: Bool, id: UInt64? = nil) {
             Self.lastRegistryID += 1
             registryID = NSNumber(value: id ?? Self.lastRegistryID)
@@ -152,6 +152,7 @@ enum SuperKeyTapContract {
         let kIOHIDPrimaryUsageKey = "PrimaryUsage"
         var releasedClientAccesses = 0
         var missedLists = 0
+        var omitFirstOnList: Int?
         var servicesReadable = true
         var propertyReads: [String] = []
         var lockReadable = true
@@ -180,16 +181,18 @@ enum SuperKeyTapContract {
             return SuperKeyMappingGuard.KeyboardAccess(
                 keyboards: { [self] in
                     guard let list = IOHIDEventSystemClientCopyServices(client) as? [Keyboard] else { return nil }
-                    return list.compactMap { board in
+                    let omit = omitFirstOnList == 1
+                    if let count = omitFirstOnList { omitFirstOnList = count - 1 }
+                    return list.dropFirst(omit ? 1 : 0).compactMap { board in
                         let id = board.registryID.uint64Value
                         guard ownedIDs?.contains(id) != false else { return nil }
                         return (board, id)
                     }
                 },
                 table: { keyboard in
-                    if keyboard.missNextProperty {
-                        keyboard.missNextProperty = false
-                        return SuperKeySupport.parseMappings(property: nil)
+                    if let count = keyboard.emptyPropertyOnRead {
+                        keyboard.emptyPropertyOnRead = count - 1
+                        if count == 1 { return SuperKeySupport.parseMappings(property: nil) }
                     }
                     return keyboard.unreadable ? nil : SuperKeySupport.parseMappings(property: keyboard.mapping)
                 },
@@ -1005,11 +1008,65 @@ enum SuperKeyTapContract {
 
         let transient = makeService([Keyboard(mapped: false)])
         enable(transient)
-        transient.keyboards[0].missNextProperty = true
+        transient.keyboards[0].emptyPropertyOnRead = 1
         transient.applyMapping(false, synchronously: true)
         suite.expect(transient.repairs == 2 && transient.keyboards[0].mapping == nil
                      && !transient.mappingStore.hasPending,
                      "one absent property cannot falsely confirm cleanup while the service is still mapped")
+
+        // Lose one observation, not the service. The mapping is still live
+        // at the next read, including when the other keyboard looks identical.
+        for read in [1, 2] {
+            for emptyProperty in [true, false] {
+                let first = Keyboard(mapped: false)
+                let other = Keyboard(mapped: false)
+                other.mapping = original
+                let active = makeService([first])
+                enable(active)
+                active.keyboards.append(other)
+                if emptyProperty { first.emptyPropertyOnRead = read }
+                else { active.omitFirstOnList = read }
+                enable(active)
+                let tracked = active.mappingStore.hasPending && active.repairs == 1
+                active.applyMapping(false, synchronously: true)
+                suite.expect(tracked && first.mapping == nil && other.mapping == original
+                             && active.repairs == 2 && !active.mappingStore.hasPending,
+                             "recheck retains ownership on one missing observation (property: \(emptyProperty), read: \(read))")
+            }
+
+            let clearing = makeService([Keyboard(mapped: false)])
+            enable(clearing)
+            let board = clearing.keyboards[0]
+            // On the second listing the clear has already run. Simulate
+            // refusal so a missed service would lose an outstanding retry.
+            board.rejectsWrite = read == 2
+            clearing.omitFirstOnList = read
+            clearing.applyMapping(false, synchronously: true)
+            let pendingRetry = read == 1 || clearing.mappingStore.hasPending
+            board.rejectsWrite = false
+            clearing.applyMapping(false, synchronously: true)
+            suite.expect(pendingRetry && board.mapping == nil && !clearing.mappingStore.hasPending,
+                         "cleanup retains ownership on one missing service (read: \(read))")
+        }
+
+        let starting = makeService([Keyboard(mapped: false)])
+        starting.omitFirstOnList = 2
+        enable(starting)
+        let trackedAtStartup = starting.mappingStore.hasPending && starting.repairs == 1
+        starting.applyMapping(false, synchronously: true)
+        suite.expect(trackedAtStartup && starting.keyboards[0].mapping == nil && starting.repairs == 2,
+                     "activation retains ownership when only its readback omits a service")
+
+        let newBoard = Keyboard(mapped: false)
+        newBoard.mapping = original
+        let existing = makeService([Keyboard(mapped: false)])
+        enable(existing)
+        existing.keyboards.append(newBoard)
+        newBoard.emptyPropertyOnRead = 1
+        enable(existing)
+        existing.applyMapping(false, synchronously: true)
+        suite.expect(existing.keyboards[0].mapping == nil && newBoard.mapping == original
+                     && existing.repairs == 2, "a transient empty property on a foreign keyboard never grants ownership")
 
         let unplugged = Keyboard(mapped: false)
         let reconnect = makeService([unplugged])

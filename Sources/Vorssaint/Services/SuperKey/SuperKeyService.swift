@@ -628,10 +628,10 @@ final class SuperKeyService: ObservableObject {
             // A broadcast write can hit a different set of keyboards from
             // the read. Retry enumeration with a fresh client instead.
             var access = keyboardAccess(nil)
-            var listed = access.listed()
+            var listed = access.listed(confirming: previous?.ids ?? [])
             if listed == nil {
                 access = keyboardAccess(nil)
-                listed = access.listed()
+                listed = access.listed(confirming: previous?.ids ?? [])
             }
             guard let keyboards = listed else { return .failed(.systemRefused) }
             if let previous, previous.token != mappingGuard?.token || previous.source != source {
@@ -640,7 +640,7 @@ final class SuperKeyService: ObservableObject {
             let pair = SuperKeyMapping(source: source.usage, destination: SuperKeySupport.triggerUsage)
             var tables: [[SuperKeyMapping]] = []
             for entry in keyboards {
-                guard let table = access.table(entry.keyboard) else { return .failed(.systemRefused) }
+                guard let table = access.confirmedTable(entry.keyboard) else { return .failed(.systemRefused) }
                 tables.append(table)
             }
             // Retire departed services and rules that disappeared, including
@@ -699,9 +699,9 @@ final class SuperKeyService: ObservableObject {
                 }
             }
 
-            guard let present = access.listed() else { return .failed(.systemRefused) }
+            guard let present = access.listed(confirming: saved.ids) else { return .failed(.systemRefused) }
             let planned = Dictionary(uniqueKeysWithValues: zip(keyboards, plans).map { ($0.id, $1.wanted) })
-            let actual = Dictionary(uniqueKeysWithValues: present.map { ($0.id, access.table($0.keyboard)) })
+            let actual = Dictionary(uniqueKeysWithValues: present.map { ($0.id, access.confirmedTable($0.keyboard)) })
             var confirmed = saved.ids.intersection(actual.keys)
             // A nil property reads as an empty table. If the setter accepted
             // a write but readback missed it, let cleanup check it again.

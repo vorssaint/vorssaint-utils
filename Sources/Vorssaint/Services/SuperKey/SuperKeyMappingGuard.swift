@@ -217,7 +217,24 @@ enum SuperKeyMappingGuard {
         let table: (Keyboard) -> [SuperKeyMapping]?
         let write: (Keyboard, [SuperKeyMapping]) -> Bool
 
-        func listed() -> [(keyboard: Keyboard, id: UInt64)]? {
+        // An absent property normally means an empty table. Confirm it
+        // before a plan or a readback can retire an existing claim.
+        func confirmedTable(_ keyboard: Keyboard) -> [SuperKeyMapping]? {
+            let current = table(keyboard)
+            return current?.isEmpty == true ? table(keyboard) : current
+        }
+
+        /// Only retry missing owned services. A new arrival on the second
+        /// list was never part of this operation and cannot inherit a claim.
+        func listed(confirming ownedIDs: Set<UInt64>) -> [(keyboard: Keyboard, id: UInt64)]? {
+            guard let first = snapshot() else { return nil }
+            let missing = ownedIDs.subtracting(first.map(\.id))
+            guard !missing.isEmpty else { return first }
+            guard let second = snapshot() else { return nil }
+            return first + second.filter { missing.contains($0.id) }
+        }
+
+        private func snapshot() -> [(keyboard: Keyboard, id: UInt64)]? {
             guard let entries = keyboards() else { return nil }
             var seen = Set<UInt64>()
             for entry in entries {
@@ -282,16 +299,10 @@ enum SuperKeyMappingGuard {
     /// unreadable table must never prevent a legitimate clear on this one.
     static func clearPerKeyboard<Keyboard>(source: SuperKeySource, ownedIDs: Set<UInt64>,
                                            using access: KeyboardAccess<Keyboard>) -> Set<UInt64>? {
-        guard let keyboards = access.listed() else { return nil }
-        // An absent property normally means an empty table. Confirm that
-        // observation before retiring a recorded write on a live service.
-        func read(_ keyboard: Keyboard) -> [SuperKeyMapping]? {
-            let table = access.table(keyboard)
-            return table?.isEmpty == true ? access.table(keyboard) : table
-        }
+        guard let keyboards = access.listed(confirming: ownedIDs) else { return nil }
         var pending = Set<UInt64>()
         for entry in keyboards where ownedIDs.contains(entry.id) {
-            guard let table = read(entry.keyboard) else {
+            guard let table = access.confirmedTable(entry.keyboard) else {
                 pending.insert(entry.id)
                 continue
             }
@@ -301,12 +312,12 @@ enum SuperKeyMappingGuard {
             pending.insert(entry.id)
             _ = access.write(entry.keyboard, wanted)
         }
-        guard !pending.isEmpty, let present = access.listed() else { return pending }
+        guard !pending.isEmpty, let present = access.listed(confirming: pending) else { return pending }
         // A disconnected service took its mapping with it. Recheck the exact
         // entry, so unrelated changes don't keep a stale claim alive.
         return Set(present.compactMap { entry in
             guard pending.contains(entry.id) else { return nil }
-            guard let table = read(entry.keyboard) else { return entry.id }
+            guard let table = access.confirmedTable(entry.keyboard) else { return entry.id }
             return table.contains(SuperKeyMapping(source: source.usage, destination: SuperKeySupport.triggerUsage))
                 ? entry.id : nil
         })
