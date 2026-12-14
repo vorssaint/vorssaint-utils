@@ -167,6 +167,11 @@ enum AgentAntigravityServerTests {
                                     "reset_time": "1970-01-01T00:00:00Z"
                                 ],
                                 [
+                                    "id": "3p-5h-omitted",
+                                    "window": "5h",
+                                    "remaining_fraction": 1
+                                ],
+                                [
                                     "id": "stale-5h",
                                     "window": "5h",
                                     "remaining_fraction": 0.4,
@@ -180,9 +185,9 @@ enum AgentAntigravityServerTests {
         ]
         let untouched = AgentAntigravityServer.limits(untouchedSample, observed: now)
         let untouchedPool = untouched?.windows.filter { $0.scope == "Claude/GPT" } ?? []
-        suite.expect(untouchedPool.map(\.id) == ["antigravity.3p-weekly", "antigravity.3p-5h"]
+        suite.expect(untouchedPool.map(\.id) == ["antigravity.3p-weekly", "antigravity.3p-5h", "antigravity.3p-5h-omitted"]
                         && untouchedPool.allSatisfy { $0.usedPercent == 0 && $0.resetsAt == nil },
-                     "an unused pool with the epoch placeholder reset shows zero use without a reset time")
+                     "an unused pool with an epoch or omitted reset shows zero use without a reset time")
         suite.expect(untouched?.windows.contains(where: { $0.id == "antigravity.stale-5h" }) == false,
                      "a real reset time in the past still drops the stale window")
 
@@ -205,7 +210,7 @@ enum AgentAntigravityServerTests {
                         && exhausted?.windows.first?.usedPercent == 100,
                      "an explicit zero fraction shows fully used; an amount-only bucket and a malformed fraction are skipped")
         suite.expect(AgentAntigravityServer.current(untouched, now: now.addingTimeInterval(60))?
-                        .windows.filter { $0.scope == "Claude/GPT" }.count == 2,
+                        .windows.filter { $0.scope == "Claude/GPT" }.count == 3,
                      "an unused pool survives the next refresh check instead of expiring at once")
 
         // Oversized hour/day counts that fit in Int but overflow minutes must not trap

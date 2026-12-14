@@ -237,7 +237,7 @@ extension FeatureStrings {
             cameraSummary: "Een spiegel om jezelf vóór een gesprek te bekijken.",
             downloadsSummary: "Lopende en zojuist voltooide downloads.",
             scratchpadSummary: "Snelle notities die vanzelf worden bewaard.",
-            agentsSummary: "Gebruik, limieten en kosten van Claude Code, Codex, OpenCode, GitHub Copilot en Cursor.",
+            agentsSummary: "Gebruik, limieten en kosten van Claude Code, Codex, OpenCode, GitHub Copilot, Cursor en Antigravity.",
             watchSummary: "Lees een venstergedeelte live, met een waarschuwing bij wijzigingen."
         )
         case .ptBR: return NotchEditorStrings(
@@ -444,7 +444,7 @@ extension FeatureStrings {
             cameraSummary: "Un mirall per veure’t abans d’una trucada.",
             downloadsSummary: "Les descàrregues en curs i les que acaben de finalitzar.",
             scratchpadSummary: "Notes ràpides que es desen soles.",
-            agentsSummary: "Ús, límits i costos del Claude Code, el Codex, l’OpenCode, el GitHub Copilot i el Cursor.",
+            agentsSummary: "Ús, límits i costos del Claude Code, el Codex, l’OpenCode, el GitHub Copilot, el Cursor i l’Antigravity.",
             watchSummary: "Qualsevol part d’una finestra, llegida en directe, amb un avís quan canvia."
         )
         case .sk: return NotchEditorStrings(
@@ -582,7 +582,7 @@ extension FeatureStrings {
             cameraSummary: "Zrcadlo, ve kterém se před hovorem zkontrolujete.",
             downloadsSummary: "Probíhající a právě dokončená stahování.",
             scratchpadSummary: "Rychlé poznámky, které se ukládají samy.",
-            agentsSummary: "Využití, limity a náklady Claude Code, Codexu, OpenCode, GitHub Copilot a Cursor.",
+            agentsSummary: "Využití, limity a náklady Claude Code, Codexu, OpenCode, GitHub Copilot, Cursor a Antigravity.",
             watchSummary: "Libovolná část okna čtená živě s upozorněním, když se změní."
         )
         case .de: return NotchEditorStrings(

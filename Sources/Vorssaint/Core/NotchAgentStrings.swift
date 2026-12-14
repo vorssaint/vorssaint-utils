@@ -302,8 +302,8 @@ extension NotchAgentStrings {
 
     static let nl = NotchAgentStrings(
         title: "AI-agenten",
-        hubDescription: "Volg abonnementslimieten, tokens, API-waarde en lopend werk van Claude, Codex, OpenCode, GitHub Copilot en Cursor in Dynamic Island.",
-        settingsDescription: "Leest het gebruik dat Claude Code, Codex, OpenCode, GitHub Copilot en Cursor op deze Mac vastleggen en de abonnementslimieten die de Claude-app bewaart. Prompts, antwoorden en bestanden worden nooit bewaard. Je gebruik verlaat je Mac nooit.",
+        hubDescription: "Volg abonnementslimieten, tokens, API-waarde en lopend werk van Claude, Codex, OpenCode, GitHub Copilot, Cursor en Antigravity in Dynamic Island.",
+        settingsDescription: "Leest het gebruik dat Claude Code, Codex, OpenCode, GitHub Copilot, Cursor en Antigravity op deze Mac vastleggen en de abonnementslimieten die de Claude-app bewaart. Prompts, antwoorden en bestanden worden nooit bewaard. Je gebruik verlaat je Mac nooit.",
         restingTitle: "AI-limieten",
         limitsCard: "Limieten",
         spendCard: "Uitgaven",
@@ -332,7 +332,7 @@ extension NotchAgentStrings {
         planMultipleFormat: "%1$@ de prijs van %2$@",
         idle: "Inactief",
         noActivity: "Niets in deze periode",
-        empty: "Nog geen gebruik van Claude Code, Codex, OpenCode, GitHub Copilot of Cursor. Dit verschijnt hier zodra een van deze op deze Mac werkt.",
+        empty: "Nog geen gebruik van Claude Code, Codex, OpenCode, GitHub Copilot, Cursor of Antigravity. Dit verschijnt hier zodra een van deze op deze Mac werkt.",
         loading: "Gebruik lezen…",
         noCards: "Kies in de Dynamic Island-instellingen wat deze pagina toont.",
         partialCostNote: "Ontbrekende tokenaantallen of modelprijzen kunnen tot onvolledige kosten leiden. Elk getoond bedrag is een ondergrens. Een streepje betekent dat de kosten onbekend zijn.",
@@ -710,8 +710,8 @@ extension NotchAgentStrings {
 
     static let ca = NotchAgentStrings(
         title: "Agents d’IA",
-        hubDescription: "Segueix a la Dynamic Island els límits del pla, els segments, el valor d’API i la feina en curs del Claude, el Codex, l’OpenCode, el GitHub Copilot i el Cursor.",
-        settingsDescription: "Llegeix l’ús que el Claude Code, el Codex, l’OpenCode, el GitHub Copilot i el Cursor registren en aquest Mac i els límits del pla que desa l’app Claude. No es conserven mai instruccions, respostes ni arxius, i l’ús no surt mai del Mac.",
+        hubDescription: "Segueix a la Dynamic Island els límits del pla, els segments, el valor d’API i la feina en curs del Claude, el Codex, l’OpenCode, el GitHub Copilot, el Cursor i l’Antigravity.",
+        settingsDescription: "Llegeix l’ús que el Claude Code, el Codex, l’OpenCode, el GitHub Copilot, el Cursor i l’Antigravity registren en aquest Mac i els límits del pla que desa l’app Claude. No es conserven mai instruccions, respostes ni arxius, i l’ús no surt mai del Mac.",
         restingTitle: "Límits d’IA",
         limitsCard: "Límits",
         spendCard: "Despesa",
@@ -741,7 +741,7 @@ extension NotchAgentStrings {
         planMultipleFormat: "%1$@ el preu de %2$@",
         idle: "Inactiu",
         noActivity: "Res en aquest període",
-        empty: "Encara no hi ha cap ús del Claude Code, el Codex, l’OpenCode, el GitHub Copilot ni el Cursor. Apareixerà aquí tan bon punt algun d’aquests agents treballi en aquest Mac.",
+        empty: "Encara no hi ha cap ús del Claude Code, el Codex, l’OpenCode, el GitHub Copilot, el Cursor ni l’Antigravity. Apareixerà aquí tan bon punt algun d’aquests agents treballi en aquest Mac.",
         loading: "S’està llegint l’ús…",
         noCards: "Tria què mostra aquesta pàgina a la configuració de la Dynamic Island.",
         partialCostNote: "Si falten recomptes de segments o preus de models, els costos poden quedar incomplets. Qualsevol import que es mostri és un mínim. Un guió indica que el cost és desconegut.",
@@ -915,8 +915,8 @@ extension NotchAgentStrings {
 
     static let cs = NotchAgentStrings(
         title: "AI agenti",
-        hubDescription: "Sledujte v Dynamic Island limity plánu, tokeny, hodnotu API a to, na čem právě pracují Claude, Codex, OpenCode, GitHub Copilot a Cursor.",
-        settingsDescription: "Čte využití, které si Claude Code, Codex, OpenCode, GitHub Copilot a Cursor zaznamenávají na tomto Macu, a limity plánu, které ukládá aplikace Claude. Prompty, odpovědi ani soubory se neuchovávají a vaše využití nikdy neopustí váš Mac.",
+        hubDescription: "Sledujte v Dynamic Island limity plánu, tokeny, hodnotu API a to, na čem právě pracují Claude, Codex, OpenCode, GitHub Copilot, Cursor a Antigravity.",
+        settingsDescription: "Čte využití, které si Claude Code, Codex, OpenCode, GitHub Copilot, Cursor a Antigravity zaznamenávají na tomto Macu, a limity plánu, které ukládá aplikace Claude. Prompty, odpovědi ani soubory se neuchovávají a vaše využití nikdy neopustí váš Mac.",
         restingTitle: "Limity AI",
         limitsCard: "Limity",
         spendCard: "Výdaje",
@@ -945,7 +945,7 @@ extension NotchAgentStrings {
         planMultipleFormat: "%1$@ ceny %2$@",
         idle: "Nečinné",
         noActivity: "V tomto období nic",
-        empty: "Zatím žádné využití z Claude Code, Codexu, OpenCode, GitHub Copilot ani Cursor. Zobrazí se zde, jakmile některý z nich začne na tomto Macu pracovat.",
+        empty: "Zatím žádné využití z Claude Code, Codexu, OpenCode, GitHub Copilot, Cursor ani Antigravity. Zobrazí se zde, jakmile některý z nich začne na tomto Macu pracovat.",
         loading: "Načítá se využití…",
         noCards: "V nastavení Dynamic Island vyberte, co má tato stránka zobrazovat.",
         partialCostNote: "Některé počty tokenů nebo ceny modelů mohou chybět. Zobrazená částka je dolní hranicí. Pomlčka znamená, že cena není známa.",
