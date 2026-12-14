@@ -479,8 +479,9 @@ final class RecorderWriter {
     /// person pressed stop, otherwise a recording that ended on a still screen
     /// would be as short as its last change instead of as long as it felt.
     func finish(at wallClockEnd: CMTime,
-                appendFinalFrameIfReady: (AVAssetWriterInput, CMSampleBuffer) -> Bool = {
-                    $0.isReadyForMoreMediaData && $0.append($1)
+                appendFinalFrameIfReady: (AVAssetWriterInput, CMSampleBuffer) -> AppendOutcome = {
+                    guard $0.isReadyForMoreMediaData else { return .notReady }
+                    return $0.append($1) ? .appended : .dropped
                 }) async -> Bool {
         guard writer.status == .writing else { return false }
         guard started, !failed, hasAnyMedia else {
@@ -502,7 +503,9 @@ final class RecorderWriter {
                 // even if the wait expires or the task is cancelled.
                 let deadline = ContinuousClock.now + .milliseconds(250)
                 while writer.status == .writing, ContinuousClock.now < deadline {
-                    if appendFinalFrameIfReady(videoInput, tail) { break }
+                    // Only backpressure is retryable. An append failure
+                    // can precede a change in the writer's status.
+                    if appendFinalFrameIfReady(videoInput, tail) != .notReady { break }
                     do { try await Task.sleep(for: .milliseconds(5)) }
                     catch { break }
                 }
@@ -511,6 +514,7 @@ final class RecorderWriter {
             writer.endSession(atSourceTime: end)
         }
         videoInput?.markAsFinished()
+        guard writer.status == .writing else { return false }
         await writer.finishWriting()
         return writer.status == .completed
     }

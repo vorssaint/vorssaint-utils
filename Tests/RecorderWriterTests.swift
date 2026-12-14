@@ -34,8 +34,8 @@ enum RecorderWriterTests {
     }
 
     private static func checkFinalFrame(_ suite: TestSuite) async throws {
-        enum Pressure { case transient, sustained }
-        for pressure in [Pressure.transient, .sustained] {
+        enum Pressure { case transient, sustained, rejected }
+        for pressure in [Pressure.transient, .sustained, .rejected] {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("recorder-end-\(UUID()).mov")
             defer { try? FileManager.default.removeItem(at: url) }
             let clock = RecorderPauseClock()
@@ -57,10 +57,12 @@ enum RecorderWriterTests {
             var accepted = 0
             let finished = await writer.finish(at: time(103)) { input, sample in
                 attempts.append(CMSampleBufferGetPresentationTimeStamp(sample))
-                guard pressure == .transient, attempts.count > 2, input.isReadyForMoreMediaData,
-                      input.append(sample) else { return false }
+                if pressure == .rejected { return .dropped }
+                guard pressure == .transient, attempts.count > 2, input.isReadyForMoreMediaData
+                else { return .notReady }
+                guard input.append(sample) else { return .dropped }
                 accepted += 1
-                return true
+                return .appended
             }
             suite.expect(!attempts.isEmpty && attempts.allSatisfy { $0 == time(1) },
                          "each attempt uses the same stop time with the pause removed")
@@ -70,16 +72,21 @@ enum RecorderWriterTests {
             let levels = try await RecorderExportEncoderTests.shownLevels(url)
             suite.expect(levels.count >= 12 && abs((levels.last ?? 0) - RecorderExportEncoderTests.level(11)) <= 7,
                          "the last captured image is still readable under \(pressure) pressure")
-            if pressure == .transient {
-                suite.expect(accepted == 1 && attempts.count >= 3, "the closing frame is accepted exactly once")
-                let tracks = try await AVURLAsset(url: url).load(.tracks)
-                suite.expect(tracks.count == 2, "the take keeps both tracks")
-                for track in tracks {
+            let tracks = try await AVURLAsset(url: url).load(.tracks)
+            suite.expect(tracks.count == 2, "the take keeps both tracks under \(pressure) pressure")
+            for track in tracks {
+                if pressure == .transient || track.mediaType == .audio {
                     let range = try await track.load(.timeRange)
-                    suite.expect(abs(range.end.seconds - 1) < 0.03, "picture and sound last until the pause")
+                    suite.expect(abs(range.end.seconds - 1) < 0.03, "\(track.mediaType.rawValue) lasts until the pause")
                 }
-            } else {
+            }
+            switch pressure {
+            case .transient:
+                suite.expect(accepted == 1 && attempts.count >= 3, "the closing frame is accepted exactly once")
+            case .sustained:
                 suite.expect(accepted == 0, "a timeout still closes the original recording")
+            case .rejected:
+                suite.expect(attempts.count == 1, "a rejected closing frame is never submitted again")
             }
         }
     }
