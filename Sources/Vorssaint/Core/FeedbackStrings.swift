@@ -39,11 +39,14 @@ extension FeatureStrings {
     static func feedback(_ language: AppLanguage) -> FeedbackStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -88,6 +91,38 @@ extension FeedbackStrings {
         commandFeature: "Suggest a feature",
         commandSubtitle: "Send feedback",
         diagnosticsChannelLabel: "Update channel"
+    )
+
+    static let nl = FeedbackStrings(
+        sectionTitle: "Feedback",
+        sectionCaption: "Stuur een foutrapport of functievoorstel rechtstreeks naar de beheerder van Vorssaint.",
+        openButton: "Verstuur feedback",
+        windowTitle: "Verstuur feedback",
+        bugTitle: "Fout",
+        featureTitle: "Functievoorstel",
+        messageLabel: "Wat wil je delen?",
+        bugPlaceholder: "Vertel wat er gebeurde en wat je verwachtte.",
+        featurePlaceholder: "Beschrijf het idee en hoe het zou helpen.",
+        charactersFormat: "%d van 2000 tekens",
+        includeDiagnostics: "Voeg technische gegevens toe",
+        includeDiagnosticsCaption: "Voegt alleen de hieronder getoonde technische gegevens toe, zonder logbestanden.",
+        whatSentTitle: "Wat wordt verstuurd",
+        whatSentBasic: "Je gekozen categorie en bovenstaande tekst.",
+        whatSentDiagnostics: "De onderstaande technische gegevens.",
+        privacyNote: "Naam, account, e-mailadres, apparaat-ID, logbestanden, schermafbeeldingen, bestanden en klembordinhoud worden niet meegestuurd. Je openbare IP-adres wordt tijdelijk verwerkt ter voorkoming van misbruik en wordt niet aan de feedback gekoppeld.",
+        retentionNote: "Na aflevering blijft de tekst in afgeschermde ondersteuningskanalen staan totdat de dienstbeheerder deze verwijdert. Een niet-afgeleverde kopie wordt na 7 dagen definitief verwijderd.",
+        sendButton: "Verstuur feedback",
+        sending: "Versturen…",
+        sentTitle: "Feedback verstuurd",
+        sentCaption: "Bedankt. Er zijn geen contactgegevens verstuurd, dus je ontvangt geen rechtstreeks antwoord.",
+        unavailableError: "Verbinding mislukt. Controleer je internetverbinding en probeer het opnieuw.",
+        rateLimitError: "Te veel inzendingen vanaf dit netwerk. Probeer het later opnieuw.",
+        genericError: "De feedback kan momenteel niet worden verstuurd.",
+        done: "Gereed",
+        commandBug: "Meld een fout",
+        commandFeature: "Stel een functie voor",
+        commandSubtitle: "Verstuur feedback",
+        diagnosticsChannelLabel: "Updatekanaal"
     )
 
     static let ptBR = FeedbackStrings(
@@ -218,6 +253,38 @@ extension FeedbackStrings {
         diagnosticsChannelLabel: "Canal de actualización"
     )
 
+    static let ca = FeedbackStrings(
+        sectionTitle: "Comentaris",
+        sectionCaption: "Envia un informe d’error o una idea de funció directament a la persona que manté el Vorssaint.",
+        openButton: "Envia comentaris",
+        windowTitle: "Enviament de comentaris",
+        bugTitle: "Error",
+        featureTitle: "Idea de funció",
+        messageLabel: "Què vols compartir?",
+        bugPlaceholder: "Explica’m què ha passat i què esperaves.",
+        featurePlaceholder: "Descriu la idea i de què serviria.",
+        charactersFormat: "%d de 2000 caràcters",
+        includeDiagnostics: "Inclou detalls tècnics",
+        includeDiagnosticsCaption: "Només afegeix els detalls tècnics que es mostren a sota. No inclou registres.",
+        whatSentTitle: "Què s’enviarà",
+        whatSentBasic: "La categoria que has triat i el text de dalt.",
+        whatSentDiagnostics: "Els detalls tècnics que es mostren a sota.",
+        privacyNote: "No s’hi inclou cap nom, compte, adreça electrònica, identificador de dispositiu, registre, captura de pantalla, arxiu ni contingut del porta-retalls. La IP pública es processa temporalment per protegir el servei d’abusos i no s’adjunta als comentaris.",
+        retentionNote: "Un cop lliurat, el text es manté en canals d’assistència privats fins que el responsable del servei l’elimini. Una còpia no lliurada s’elimina definitivament al cap de 7 dies.",
+        sendButton: "Envia comentaris",
+        sending: "S’està enviant…",
+        sentTitle: "Comentaris enviats",
+        sentCaption: "Gràcies. No s’ha enviat cap dada de contacte i, per això, no rebràs cap resposta directa.",
+        unavailableError: "No s’ha pogut connectar. Comprova la connexió a internet i torna-ho a provar.",
+        rateLimitError: "Hi ha massa enviaments des d’aquesta xarxa. Torna-ho a provar més tard.",
+        genericError: "Ara mateix no s’han pogut enviar els comentaris.",
+        done: "Fet",
+        commandBug: "Informa d’un error",
+        commandFeature: "Suggereix una funció",
+        commandSubtitle: "Envia comentaris",
+        diagnosticsChannelLabel: "Canal d’actualització"
+    )
+
     static let sk = FeedbackStrings(
         sectionTitle: "Spätná väzba",
         sectionCaption: "Pošlite hlásenie o chybe alebo nápad na funkciu priamo osobe, ktorá udržiava Vorssaint.",
@@ -248,6 +315,38 @@ extension FeedbackStrings {
         commandFeature: "Navrhnúť funkciu",
         commandSubtitle: "Poslať spätnú väzbu",
         diagnosticsChannelLabel: "Kanál aktualizácií"
+    )
+
+    static let cs = FeedbackStrings(
+        sectionTitle: "Zpětná vazba",
+        sectionCaption: "Pošlete hlášení o chybě nebo nápad na funkci přímo člověku, který Vorssaint udržuje.",
+        openButton: "Poslat zpětnou vazbu",
+        windowTitle: "Poslat zpětnou vazbu",
+        bugTitle: "Chyba",
+        featureTitle: "Nápad na funkci",
+        messageLabel: "Co byste chtěli sdílet?",
+        bugPlaceholder: "Napište, co se stalo a co jste očekávali.",
+        featurePlaceholder: "Popište nápad a jak by pomohl.",
+        charactersFormat: "%d z 2000 znaků",
+        includeDiagnostics: "Zahrnout technické podrobnosti",
+        includeDiagnosticsCaption: "Přidá pouze technické podrobnosti zobrazené níže. Neobsahuje záznamy.",
+        whatSentTitle: "Co se odešle",
+        whatSentBasic: "Vybraná kategorie a text výše.",
+        whatSentDiagnostics: "Technické podrobnosti uvedené níže.",
+        privacyNote: "Jméno, účet, e-mail, identifikátor zařízení, záznamy, snímky obrazovky, soubory ani obsah schránky se neodesílají. Vaše veřejná IP adresa se dočasně zpracovává kvůli ochraně před zneužitím a ke zpětné vazbě se nepřipojuje.",
+        retentionNote: "Po doručení zůstává text v soukromých kanálech podpory, dokud ho vlastník služby nesmaže. Nedoručená kopie se trvale smaže po 7 dnech.",
+        sendButton: "Poslat zpětnou vazbu",
+        sending: "Odesílá se…",
+        sentTitle: "Zpětná vazba odeslána",
+        sentCaption: "Děkujeme. Kontaktní údaje se neposlaly, takže přímou odpověď nedostanete.",
+        unavailableError: "Nepodařilo se připojit. Zkontrolujte připojení k internetu a zkuste to znovu.",
+        rateLimitError: "Příliš mnoho odeslání z této sítě. Zkuste to později.",
+        genericError: "Zpětnou vazbu se nyní nepodařilo odeslat.",
+        done: "Hotovo",
+        commandBug: "Nahlásit chybu",
+        commandFeature: "Navrhnout funkci",
+        commandSubtitle: "Poslat zpětnou vazbu",
+        diagnosticsChannelLabel: "Kanál aktualizací"
     )
 
     static let de = FeedbackStrings(

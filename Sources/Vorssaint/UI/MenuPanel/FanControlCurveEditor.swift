@@ -239,6 +239,13 @@ private struct FanControlCurveGraph: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let size = geometry.size
+            let curvePath = Path { path in
+                for (index, point) in points.enumerated() {
+                    let position = position(for: point, in: size)
+                    index == 0 ? path.move(to: position) : path.addLine(to: position)
+                }
+            }
             ZStack {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(Color.primary.opacity(0.035))
@@ -253,14 +260,8 @@ private struct FanControlCurveGraph: View {
                     .stroke(Color.secondary.opacity(0.14), lineWidth: 0.5)
                 }
 
-                Path { path in
-                    for (index, point) in points.enumerated() {
-                        let position = position(for: point, in: geometry.size)
-                        index == 0 ? path.move(to: position) : path.addLine(to: position)
-                    }
-                }
-                .stroke(Color.cyan,
-                        style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                curvePath.stroke(Color.cyan,
+                                 style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
 
                 ForEach(points.indices, id: \.self) { index in
                     Circle()
@@ -272,15 +273,28 @@ private struct FanControlCurveGraph: View {
                 }
             }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
+            .gesture(DragGesture(minimumDistance: 3)
                 .onChanged { value in
                     if draggedPoint == nil {
-                        draggedPoint = nearestPoint(to: value.location, in: geometry.size)
+                        draggedPoint = nearestPoint(to: value.startLocation, in: size)
                     }
                     guard let draggedPoint else { return }
-                    movePoint(at: draggedPoint, to: value.location, in: geometry.size)
+                    movePoint(at: draggedPoint, to: value.location, in: size)
                 }
-                .onEnded { _ in draggedPoint = nil })
+                .onEnded { _ in draggedPoint = nil }
+                .exclusively(before: SpatialTapGesture().onEnded { value in
+                    let location = value.location
+                    let hitStyle = StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round)
+                    let hitArea = curvePath.strokedPath(hitStyle)
+                    let clickedTemperature = temperature(at: location.x, in: size)
+                    guard hitArea.contains(location),
+                          !points.contains(where: {
+                              squaredDistance(position(for: $0, in: size), location) <= 36
+                          }),
+                          let updated = FanControlPolicy.addingCurvePoint(to: points,
+                                                                        at: clickedTemperature) else { return }
+                    points = updated
+                }))
             .allowsHitTesting(!disabled)
         }
         .accessibilityElement(children: .ignore)
@@ -310,16 +324,20 @@ private struct FanControlCurveGraph: View {
         return x * x + y * y
     }
 
-    private func movePoint(at index: Int, to location: CGPoint, in size: CGSize) {
-        guard points.indices.contains(index) else { return }
+    private func temperature(at x: CGFloat, in size: CGSize) -> Int {
         let width = max(1, size.width - 12)
-        let height = max(1, size.height - 12)
-        let x = min(1, max(0, (location.x - 6) / width))
-        let y = min(1, max(0, (location.y - 6) / height))
+        let fraction = min(1, max(0, (x - 6) / width))
         let temperatureRange = FanControlPolicy.maximumCurveTemperature
             - FanControlPolicy.minimumCurveTemperature
-        var temperature = FanControlPolicy.minimumCurveTemperature
-            + Int((x * CGFloat(temperatureRange)).rounded())
+        return FanControlPolicy.minimumCurveTemperature
+            + Int((fraction * CGFloat(temperatureRange)).rounded())
+    }
+
+    private func movePoint(at index: Int, to location: CGPoint, in size: CGSize) {
+        guard points.indices.contains(index) else { return }
+        let height = max(1, size.height - 12)
+        let y = min(1, max(0, (location.y - 6) / height))
+        var temperature = temperature(at: location.x, in: size)
         var level = Int(((1 - y) * CGFloat(FanControlPolicy.maximumCoolingLevel)
                          / CGFloat(FanControlPolicy.coolingLevelStep)).rounded())
             * FanControlPolicy.coolingLevelStep

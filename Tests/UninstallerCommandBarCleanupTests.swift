@@ -96,6 +96,7 @@ enum UninstallerCommandBarCleanupTests {
         var cachedApps: [App] = []
         var uninstallSelectionEntries: [Entry] = []
         let hotkey = Hotkey(id: 20)
+        let emojiHotkey = Hotkey(id: 11)
         var rowHotkeys: [String: Hotkey] = [:]
         var refusedRowShortcutKeys: Set<String> = []
         var refreshes = 0
