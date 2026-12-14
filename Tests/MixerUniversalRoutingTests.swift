@@ -76,12 +76,28 @@ enum MixerUniversalRoutingContract {
             set { Preferences.standard.savedLevels = newValue }
         }
         var lastAudibleVolume: [String: Double] = [:]
+        final class Engine: MixerGainTarget {
+            var outputDeviceUID = "speakers"
+            var gain: Float = 4
+            var tappedObjects: [AudioObjectID] = [100]
+            var hasRenderedAudio = true
+            let gainBox = MixerGainBox(4)
+            init() { render() }
+            func render() { gainBox.confirm(gainBox.ticket) }
+        }
+        var engines: [String: Engine] = [:]
+        var stopped = false
+        func beginBuild(_ id: String) -> Int? {
+            let target = MixerEngineRecovery.Configuration(objects: [100], outputDeviceUID: "airpods")
+            return builds.begin(id, configuration: target, volume: 1)?.token
+        }
         func isUnity(_ value: Double) -> Bool { MixerRoutingSupport.isUnity(value) }
         func reconcileEngines(with apps: [MixerApp]) {}
         var sessionRoutes: [String: String] = [:]
         var sessionVolumes: [String: Double] = [:]
         var refresh = MixerRefreshCoordinator()
         var builds = MixerEngineBuilds()
+        var reconcileAfterOutputSwitch = false
         var engineRecovery = MixerEngineRecovery()
         var refreshCount = 0
         var applied: [MixerApp] = []
@@ -170,8 +186,8 @@ enum MixerUniversalRoutingContract {
                          "\(id) explicit opt-in survives a new discovery pass")
 
             let staleRead = mixer.refresh.begin()!
-            let staleBuild = mixer.builds.begin(id)!
-            let unrelatedBuild = mixer.builds.begin("com.spotify.client")!
+            let staleBuild = mixer.beginBuild(id)!
+            let unrelatedBuild = mixer.beginBuild("com.spotify.client")!
             mixer.setCallAppVolumeControl(false, for: mixer.apps[0])
             let protected = mixer.apps[0]
             suite.expect(protected.isBypassed && protected.volume == 1
@@ -189,7 +205,7 @@ enum MixerUniversalRoutingContract {
                          "\(id) protection preserves settings and removes the opt-in")
 
             mixer.setCallAppVolumeControl(true, for: protected)
-            let replacement = mixer.builds.begin(id)
+            let replacement = mixer.beginBuild(id)
             mixer.builds.finish(id, token: staleBuild)
             suite.expect(mixer.apps[0].volume == 1.2 && mixer.apps[0].selectedOutputDeviceUID == "airpods"
                          && replacement.map { mixer.builds.isCurrent(id, token: $0) } == true,
@@ -365,7 +381,311 @@ enum MixerUniversalRoutingContract {
         suite.expect(tapped([105, 106]) == [105, 106], "other unowned audio is still covered")
     }
 
+    /// The replacement starts reading its gain before it reaches the main
+    /// thread. Drive that box through the production callback, keeping the
+    /// old output and the simulated preference store separate.
+    private static func outputHandoff(_ suite: TestSuite) {
+        let mixer = Mixer()
+        defer { mixer.volumes = [:] }
+        let old = Mixer.Engine()
+        var app = row(selectedUID: "speakers")
+        app.effectiveOutputDeviceUID = "speakers"
+        app.volume = 2
+        mixer.apps = [app]
+        mixer.volumes = ["Wine Game": 2]
+        mixer.engines[app.id] = old
+        mixer.setOutputDeviceUID("airpods", for: app)
+        let target = mixer.apps[0]
+        let route = MixerEngineRecovery.Configuration(objects: [100], outputDeviceUID: "airpods")
+        let build = mixer.builds.begin(app.id, configuration: route, volume: target.volume)!
+        let renderer = MixerRenderContinuityTests.Renderer(gainBox: build.gainBox)
+        let tone = Array(repeating: Float(0.0625), count: 2_048)
+        suite.expect(build.gainBox.value == 4, "a new tap starts with the bounded gain for 200%")
+        _ = renderer.render(Array(repeating: 0, count: tone.count), frames: 1_024, layout: [2])
+        mixer.setVolume(0.5, for: target)
+        let first = renderer.render(tone, frames: 1_024, layout: [2])
+        suite.expect(old.gain == 0.25 && first.dropFirst(512).allSatisfy { $0 == 0.015625 },
+                     "the old output and the first sound after silent startup both honor a cut")
+        mixer.setVolume(2, for: target)
+        suite.expect(old.gain == 0.25 && build.gainBox.value == 4 && mixer.volumes["Wine Game"] == 0.5,
+                     "a raise is limited to the requested output until playback is confirmed")
+        mixer.setVolume(0, for: target, togglingMute: true)
+        let muted = mixer.apps[0]
+        mixer.setVolume(2, for: target)
+        mixer.setVolume(2, for: app, keepingUnityTap: false)
+        _ = renderer.render(tone, frames: 1_024, layout: [2])
+        let tail = renderer.render(tone, frames: 1_024, layout: [2])
+        let silent = renderer.render(tone, frames: 1_024, layout: [2])
+        suite.expect(tail.dropFirst(2 * BoostLookaheadLimiter.lookaheadFrames).allSatisfy { $0 == 0 },
+                     "only the limiter delay can carry the end of the mute ramp")
+        suite.expect(old.gain == 0 && silent.allSatisfy { $0 == 0 } && mixer.volumes["Wine Game"] == 0,
+                     "mute reaches both callbacks and rejects delayed slider and keyboard edits")
+        for volume in [0.5, 0, 1, 0.5, 2] {
+            mixer.setVolume(volume, for: muted)
+            suite.expect(mixer.apps[0].volume == volume && old.gain == 0 && mixer.volumes["Wine Game"] == 0
+                         && build.gainBox.value == MixerRoutingSupport.gain(forVolume: volume),
+                         "one drag can cross zero and unity while only its destination receives increases")
+        }
+        let pending = mixer.applyingCurrentVolumes(to: [target])[0]
+        suite.expect(pending.volume == 2 && pending.pendingVolume?.safeVolume == 0,
+                     "a refresh preserves the pending level for the same destination")
+        var fallback = target
+        fallback.effectiveOutputDeviceUID = "speakers"
+        fallback.outputDeviceUnavailable = true
+        mixer.apps = mixer.applyingCurrentVolumes(to: [fallback])
+        let returned = mixer.apps[0]
+        suite.expect(returned.volume == 0 && mixer.appNeedsEngine(returned) && mixer.rowMayBeTapped(returned)
+                     && build.gainBox.value == 0 && mixer.builds.isEmpty,
+                     "an unavailable destination cancels its live build and publishes the safe volume")
+        let reopened = Mixer().applyingCurrentVolumes(to: [fallback])[0]
+        suite.expect(reopened.volume == 0 && reopened.pendingVolume == nil,
+                     "a new mixer restores only the confirmed level")
+        mixer.setVolume(2, for: pending)
+        old.render()
+        mixer.setVolume(0.6, for: returned)
+        suite.expect(mixer.volumes["Wine Game"] == 0.6 && mixer.apps[0].volume == 0.6,
+                     "an explicit edit on the displayed fallback regains control")
+        let next = mixer.builds.begin(app.id, configuration: route, volume: 1.5)!
+        mixer.builds.finish(app.id, token: build.token)
+        suite.expect(mixer.builds.isCurrent(app.id, token: next.token) && next.gainBox.value == 2.25,
+                     "delivery of a cancelled build cannot affect its replacement")
+        mixer.builds.invalidateAll()
+        let cancelled = MixerRenderContinuityTests.Renderer(gainBox: next.gainBox)
+        suite.expect(cancelled.render(tone, frames: 1_024, layout: [2]).allSatisfy { $0 == 0 },
+                     "cancellation before the first callback cannot play a captured boost")
+        old.gain = 4
+        for objects: [AudioObjectID] in [[101, 102], [100, 101]] {
+            old.tappedObjects = objects
+            mixer.setVolume(0, for: mixer.apps[0])
+            suite.expect(old.gain == (objects.contains(100) ? 0 : 4),
+                         "a cut follows surviving audio objects and leaves unrelated processes alone")
+        }
+        old.outputDeviceUID = "airpods"
+        old.tappedObjects = pending.audioObjects
+        old.hasRenderedAudio = false
+        for replacement in [[], [fallback]] {
+            mixer.apps = [pending]
+            old.gain = 4
+            mixer.setVolume(1.5, for: pending)
+            let rows = mixer.applyingCurrentVolumes(to: replacement)
+            suite.expect(old.gain == 0 && mixer.volumes["Wine Game"] == 0
+                         && rows.allSatisfy { $0.volume == 0 },
+                         "a suspended tap loses its pending boost even across a short discovery gap")
+        }
+        mixer.apps = [pending]
+        old.tappedObjects = [102]
+        old.gain = 4
+        _ = mixer.applyingCurrentVolumes(to: [])
+        suite.expect(old.gain == 4, "cancelling a pending raise leaves unrelated audio objects untouched")
+
+        old.tappedObjects = app.audioObjects
+        old.outputDeviceUID = "speakers"
+        old.hasRenderedAudio = true
+        for position in [0.999, 1, 1.001] {
+            mixer.apps = [target]
+            old.gain = 4
+            mixer.setVolume(position, for: target)
+            mixer.setVolume(1.7, for: target)
+            let next = mixer.applyingCurrentVolumes(to: [target])[0]
+            suite.expect(mixer.volumes["Wine Game"] == nil && next.volume == 1.7
+                         && next.pendingVolume?.safeVolume == position
+                         && old.gain == MixerRoutingSupport.gain(forVolume: position),
+                         "the unity preference preserves a precise safe level and the pending 170% request")
+        }
+    }
+
+    private static func defaultHandoff(_ suite: TestSuite) {
+        let mixer = Mixer()
+        defer { mixer.volumes = [:] }
+        let old = Mixer.Engine()
+        old.gain = 0.25
+        var app = row()
+        app.effectiveOutputDeviceUID = "speakers"
+        app.volume = 0.5
+        mixer.apps = [app]
+        mixer.volumes = ["Wine Game": 0.5]
+        mixer.engines[app.id] = old
+        let route = MixerEngineRecovery.Configuration(objects: app.audioObjects, outputDeviceUID: "speakers")
+        let build = mixer.builds.begin(app.id, configuration: route, volume: app.volume)!
+        suite.expect(mixer.setUniversalOutputDeviceUID("speakers") && mixer.builds.isCurrent(app.id, token: build.token),
+                     "repeating the default preserves an in-flight volume cut")
+        suite.expect(mixer.setUniversalOutputDeviceUID("airpods") && build.gainBox.value == 0,
+                     "a new default cancels a build for the previous device")
+        mixer.setVolume(2, for: app)
+        suite.expect(mixer.apps[0].volume == 0.5 && mixer.volumes["Wine Game"] == 0.5,
+                     "the previous slider loses authority before HAL publishes the new default")
+        mixer.setVolume(0, for: mixer.apps[0], togglingMute: true)
+        mixer.setVolume(2, for: mixer.apps[0])
+        mixer.apps = mixer.applyingCurrentVolumes(to: [app], now: 10)
+        let waiting = mixer.apps[0]
+        for _ in 0..<3 { mixer.apps = mixer.applyingCurrentVolumes(to: [app], now: 11) }
+        suite.expect(old.gain == 0 && mixer.apps[0].gain == 0 && mixer.volumes["Wine Game"] == 0,
+                     "a late read of the previous default cannot unmute it")
+        mixer.apps = mixer.applyingCurrentVolumes(to: [row()], now: 11.5)
+        suite.expect(mixer.apps[0].gain == 4 && old.gain == 0 && mixer.volumes["Wine Game"] == 0,
+                     "only the new route receives the boost while its first callback is pending")
+        mixer.apps = mixer.applyingCurrentVolumes(to: [app])
+        suite.expect(mixer.apps[0].volume == 0 && mixer.appNeedsEngine(mixer.apps[0]),
+                     "automatic return preserves the mute after a failed default change")
+        mixer.apps = [waiting]
+        mixer.apps = mixer.applyingCurrentVolumes(to: [app], now: 11.9)
+        mixer.apps = mixer.applyingCurrentVolumes(to: [app], now: 12)
+        mixer.setVolume(2, for: waiting)
+        suite.expect(mixer.apps[0].volume == 0 && mixer.apps[0].pendingVolume == nil
+                     && old.gain == 0 && mixer.volumes["Wine Game"] == 0,
+                     "repeated observations of the old default expire the request and its controls")
+        old.render()
+        mixer.setVolume(0.45, for: mixer.apps[0])
+        suite.expect(mixer.apps[0].volume == 0.45 && mixer.volumes["Wine Game"] == 0.45,
+                     "a new edit on the confirmed old default takes effect after the timeout")
+        let pinned = row(selectedUID: "airpods")
+        let unchanged = MixerApp.switchingDefault([pinned], from: "airpods", to: "speakers",
+                                                  keepingSelections: true, engines: mixer.engines,
+                                                  builds: &mixer.builds)
+        suite.expect(unchanged == [pinned], "priority only changes rows following the default")
+    }
+
+    private static func muteDuringHandoff(_ suite: TestSuite) {
+        for global in [false, true] {
+            for button in [false, true] {
+                for (initial, requested) in [(2.0, 0.2), (0.4, 2.0)] {
+                    let mixer = Mixer()
+                    defer { mixer.volumes = [:] }
+                    let old = Mixer.Engine()
+                    var original = row()
+                    original.effectiveOutputDeviceUID = "speakers"
+                    original.volume = initial
+                    mixer.apps = [original]
+                    mixer.engines[original.id] = old
+                    mixer.setVolume(0, for: original, togglingMute: true)
+                    if global {
+                        _ = mixer.setUniversalOutputDeviceUID("airpods")
+                    } else {
+                        mixer.setOutputDeviceUID("airpods", for: mixer.apps[0])
+                    }
+                    let target = mixer.apps[0]
+                    mixer.setVolume(requested, for: target)
+                    mixer.setVolume(0, for: button ? mixer.apps[0] : target, togglingMute: button)
+                    if global { mixer.apps = mixer.applyingCurrentVolumes(to: [original], now: 1) }
+                    let muted = mixer.apps[0]
+                    let destination = row(selectedUID: global ? nil : "airpods")
+                    mixer.apps = mixer.applyingCurrentVolumes(to: [destination], now: 2)
+                    mixer.setVolume(0, for: mixer.apps[0], togglingMute: true)
+                    suite.expect(mixer.apps[0].volume == requested && old.gain == 0
+                                 && mixer.volumes["Wine Game"] == 0,
+                                 "unmuting restores the destination's own request while the old output stays muted")
+                    mixer.apps = [muted]
+                    mixer.outputDevices.removeLast()
+                    mixer.apps = mixer.applyingCurrentVolumes(to: [original], now: 2)
+                    mixer.setVolume(0, for: mixer.apps[0], togglingMute: true)
+                    suite.expect(mixer.apps[0].volume == initial,
+                                 "losing a muted destination discards its request before unmuting the fallback")
+                }
+            }
+        }
+    }
+
+    private static func muteRestoredLevel(_ suite: TestSuite) {
+        for switching in [false, true] {
+            for typed in [false, true] {
+                let mixer = Mixer()
+                defer { mixer.volumes = [:] }
+                var original = row()
+                original.effectiveOutputDeviceUID = "speakers"
+                mixer.volumes = ["Wine Game": 0.4]
+                mixer.apps = mixer.applyingCurrentVolumes(to: [original])
+                mixer.engines[original.id] = Mixer.Engine()
+                if switching {
+                    mixer.setOutputDeviceUID("airpods", for: mixer.apps[0])
+                    mixer.setVolume(2, for: mixer.apps[0])
+                }
+                mixer.setVolume(0, for: mixer.apps[0], keepingUnityTap: !typed)
+                if switching {
+                    mixer.outputDevices.removeLast()
+                    mixer.apps = mixer.applyingCurrentVolumes(to: [original])
+                }
+                suite.expect(mixer.apps[0].volume == 0 && mixer.volumes["Wine Game"] == 0,
+                             "the first mute after launch survives loss of the requested output")
+                mixer.setVolume(0, for: mixer.apps[0], togglingMute: true)
+                suite.expect(mixer.apps[0].volume == 0.4,
+                             "unmuting the original output restores its saved level on the first edit after launch")
+            }
+        }
+    }
+
+    private static func returnedTap(_ suite: TestSuite) {
+        let mixer = Mixer()
+        defer { mixer.volumes = [:] }
+        let engine = Mixer.Engine()
+        var original = row()
+        original.effectiveOutputDeviceUID = "speakers"
+        original.volume = 0.5
+        mixer.apps = [original]
+        mixer.engines[original.id] = engine
+        mixer.setOutputDeviceUID("airpods", for: original)
+        mixer.setVolume(0, for: mixer.apps[0])
+        mixer.setVolume(2, for: mixer.apps[0])
+        mixer.setOutputDeviceUID(nil, for: mixer.apps[0])
+        let returned = mixer.apps[0]
+        suite.expect(returned.volume == 0 && engine.gain == 0 && !returned.canConfirm(on: engine),
+                     "a cancelled route cannot reuse a previous render on the same output")
+        mixer.setVolume(2, for: returned)
+        suite.expect(mixer.volumes["Wine Game"] == 0 && mixer.apps[0].volume == 2,
+                     "an explicit edit can play on the returned tap but awaits a fresh callback before saving")
+        engine.render()
+        suite.expect(mixer.apps[0].canConfirm(on: engine), "the next live callback restores control")
+        let next = row("next", objects: [100, 101], bypassed: true)
+        suite.expect(MixerApp.reassignedObjects(of: engine, from: original.id, in: [next])
+                     && !MixerApp.reassignedObjects(of: engine, from: original.id, in: [original, row("other", objects: [101])]),
+                     "a new owner of a tapped object ends the old tap even for a bypassed call")
+    }
+
+    private static func startingTap(_ suite: TestSuite) {
+        let mixer = Mixer()
+        defer { mixer.volumes = [:] }
+        var destination = row(selectedUID: "airpods")
+        destination.volume = 0.2
+        mixer.apps = [destination]
+        mixer.volumes = ["Wine Game": 0.2]
+        let token = mixer.beginBuild(destination.id)!
+        _ = mixer.setUniversalOutputDeviceUID("airpods")
+        mixer.apps = mixer.applyingCurrentVolumes(to: [row()])
+        suite.expect(mixer.builds.isCurrent(destination.id, token: token),
+                     "making the selected device the default preserves its pending tap")
+        let box = mixer.builds.pending[destination.id]?.gainBox
+        let started = box?.ticket
+        mixer.setVolume(2, for: mixer.apps[0])
+        if let started { box?.confirm(started) }
+        suite.expect(box?.confirmed == false && box?.value == 4 && mixer.volumes["Wine Game"] == 0.2,
+                     "a first tap on the new default cannot confirm a boost with a previous callback")
+        var fallback = row()
+        fallback.effectiveOutputDeviceUID = "speakers"
+        mixer.apps = mixer.applyingCurrentVolumes(to: [fallback])
+        suite.expect(mixer.apps[0].volume == 0.2 && box?.value == 0,
+                     "disconnect before installation cancels the boost even without a previous engine")
+
+        mixer.outputDevices.append(Device(uid: "usb", canBeDefaultOutput: true, audioObjectID: 30))
+        mixer.currentOutputDeviceUID = "speakers"
+        _ = mixer.setUniversalOutputDeviceUID("airpods")
+        _ = mixer.setUniversalOutputDeviceUID("usb")
+        mixer.setVolume(2, for: mixer.apps[0])
+        mixer.apps = mixer.applyingCurrentVolumes(to: [row()], now: 1)
+        suite.expect(mixer.apps[0].gain == MixerRoutingSupport.gain(forVolume: 0.2),
+                     "a late intermediate default plays at the last safe level")
+        var final = row()
+        final.effectiveOutputDeviceUID = "usb"
+        mixer.apps = mixer.applyingCurrentVolumes(to: [final], now: 2)
+        suite.expect(mixer.apps[0].gain == 4 && mixer.volumes["Wine Game"] == 0.2,
+                     "only the last requested default receives the pending boost")
+    }
+
     static func run(_ suite: TestSuite) {
+        startingTap(suite)
+        muteDuringHandoff(suite)
+        muteRestoredLevel(suite)
+        returnedTap(suite)
+        outputHandoff(suite)
+        defaultHandoff(suite)
         Preferences.standard.values = [:]
         Preferences.standard.arrays = [:]
         distinctProcessVolumes(suite)
@@ -394,7 +714,7 @@ enum MixerUniversalRoutingContract {
         mixer.sessionRoutes = ["process:88": "speakers"]
         mixer.volumes = ["Wine Game": 0.7]
         let generation = mixer.refresh.begin()!
-        let token = mixer.builds.begin(wine.id)!
+        let token = mixer.beginBuild(wine.id)!
         suite.expect(mixer.setDefaultOutputDeviceUID("airpods"), "the universal output change succeeds")
         suite.expect(mixer.universalOutputDeviceUID == nil && Preferences.standard.values.isEmpty
                      && mixer.savedRoutes.isEmpty && mixer.sessionRoutes.isEmpty
