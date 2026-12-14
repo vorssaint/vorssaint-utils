@@ -90,6 +90,7 @@ All notable changes to this project are documented here. The format follows
 - Muting an app or turning it down now works while switching audio outputs. A failed switch no longer applies a volume increase to the previous output.
 - Quit on Close keeps apps open if a window is minimized or the last window check fails. Thanks to @Renginiuveidrodis.
 - Holding Return in the Command Bar no longer confirms an action by itself. Press Return again or click to confirm.
+- After a pause in input handling, Cleaning Mode, shortcut recording and the green window button ignore unfinished gestures.
 
 ## [3.4.6] - 2026-12-05
 
