@@ -100,6 +100,7 @@ All notable changes to this project are documented here. The format follows
 - Long screenshot titles fit on compact cards in the island without hiding the time or the buttons.
 - Scratchpad checks the right task after you edit accented text. A click from a previous tab no longer changes a note with identical text.
 - Copying a recent screenshot stops if the image or its temporary file changes while the clipboard is busy.
+- App Updates skips package updates when it cannot tell which copy is installed or which package owns it.
 
 ## [3.4.6] - 2026-12-05
 
