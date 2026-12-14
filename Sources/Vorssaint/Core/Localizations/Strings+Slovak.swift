@@ -1046,6 +1046,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "Položka po prihlásení je zaregistrovaná, ale macOS ešte vyžaduje vaše povolenie. V Systémových nastaveniach povoľte, aby sa Vorssaint otváral po prihlásení a bežal na pozadí.",
         ocrRemoveLineBreaksToggle: "Odstrániť zalomenia riadkov",
         ocrRemoveLineBreaksCaption: "Odstráni zalomenia riadkov, takže skopírovaný text sa vloží ako jeden odsek.",
+        ocrShowCopyConfirmationToggle: "Po skopírovaní textu zobraziť potvrdenie",
         ocrQRToggle: "Čítať QR kódy",
         ocrQRCaption: "Ak je v oblasti QR kód, jeho obsah sa zobrazí na skopírovanie alebo otvorenie.",
         ocrQRCopied: "QR kód skopírovaný",

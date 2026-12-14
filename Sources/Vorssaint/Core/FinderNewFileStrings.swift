@@ -234,7 +234,7 @@ struct FinderNewFileStrings {
             description: "Vytvářejte dokumenty ze šablon ve Finderu i na iCloud Drive.",
             toolbarHint: "Nový soubor najdete na panelu nástrojů Finderu nebo v nabídce » v úzkém okně.",
             restoreToolbar: "Obnovit tlačítko na panelu",
-            restoreInstructions: "Ve Finderu vyberte Zobrazení > Přizpůsobit panel nástrojů. Přetáhněte Nový soubor na panel a klikněte na Hotovo.",
+            restoreInstructions: "Ve Finderu vyberte Zobrazení > Upravit panel nástrojů. Přetáhněte Nový soubor na panel a klikněte na Hotovo.",
             enable: "Zapnout vytváření souborů",
             extensionWarning: "Rozšíření Finderu je vypnuté.",
             create: "Vytvořit",

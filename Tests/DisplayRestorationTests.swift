@@ -393,6 +393,209 @@ enum DisplayRestorationTests {
                      && service.deferredRestoration.ids.isEmpty && UserDefaults.standard.stored.isEmpty,
                      "a second tap that succeeds clears the refusal and the owed request")
 
+        // This row came from an inactive online monitor, not from the
+        // journal of displays switched off here.
+        func refusedExternal(lid: Bool? = nil, fingerprint: String = "2:2:2",
+                             onSubscribe: (() -> Void)? = nil) -> BrightnessService {
+            let service = make()
+            service.running = true
+            Hardware.lid = lid
+            Hardware.active = [1]
+            Hardware.fingerprints[2] = fingerprint
+            Hardware.onSubscribe = onSubscribe
+            service.recordDiscoveredTopology(online: Hardware.online, active: Hardware.active,
+                                             mirrorSources: [:], fingerprints: Hardware.fingerprints)
+            let row = BrightnessDisplay(id: 2, method: nil, restorationFingerprint: fingerprint)
+            service.displays = [row]
+            Hardware.succeeds = false
+            service.commitDisplayToggle(row, enabled: true)
+            Hardware.succeeds = true
+            return service
+        }
+
+        service = refusedExternal(lid: false) { Hardware.fingerprints[2] = "2:2:3" }
+        DispatchQueue.main.drain()
+        suite.expect(Hardware.transactions == 1 && service.deferredRestoration.ids.isEmpty
+                     && Hardware.callback == nil,
+                     "the immediate open-lid recheck cannot enable another monitor with the same number")
+
+        for replacement in [false, true] {
+            service = refusedExternal()
+            DispatchQueue.main.drain()
+            service.restoreManagedDisplays()
+            suite.expect(Hardware.transactions == 1 && service.deferredRestoration.ids == [2]
+                         && service.managedDisabledIDs.isEmpty && service.managedDisabledDisplays.isEmpty
+                         && UserDefaults.standard.stored.isEmpty && UserDefaults.standard.fingerprints.isEmpty,
+                         "a refused external enable does not give stop or quit ownership of the display")
+            service.displaysWillSleep()
+            service.recordDiscoveredTopology(online: [1], active: [1], mirrorSources: [:])
+            if replacement { Hardware.fingerprints[2] = "2:2:3" }
+            service.recordDiscoveredTopology(online: Hardware.online, active: Hardware.active,
+                                             mirrorSources: [:], fingerprints: Hardware.fingerprints)
+            service.displaysWokeUp()
+            DispatchQueue.main.drain()
+            suite.expect(Hardware.transactions == (replacement ? 1 : 2)
+                         && service.deferredRestoration.ids.isEmpty && Hardware.callback == nil,
+                         "wake retries the requested monitor alone across a topology gap (replacement \(replacement))")
+        }
+
+        service = refusedExternal()
+        DispatchQueue.main.drain()
+        var wakeLidReads = 0
+        Hardware.lidRead = {
+            wakeLidReads += 1
+            if wakeLidReads == 2 { Hardware.fingerprints[2] = "2:2:3" }
+            return nil
+        }
+        service.displaysWokeUp()
+        DispatchQueue.main.drain()
+        suite.expect(Hardware.transactions == 1,
+                     "a replacement during the final lid check cannot receive the old wake request")
+
+        service = refusedExternal()
+        DispatchQueue.main.drain()
+        Hardware.fingerprints[2] = "0:0:0"
+        service.displaysWokeUp()
+        DispatchQueue.main.drain()
+        suite.expect(Hardware.transactions == 1 && service.deferredRestoration.ids == [2],
+                     "a transiently unidentified connection must wait for a positive match")
+        Hardware.fingerprints[2] = "2:2:2"
+        Hardware.succeeds = false
+        service.displaysWokeUp()
+        DispatchQueue.main.drain()
+        Hardware.succeeds = true
+        service.displaysWokeUp()
+        DispatchQueue.main.drain()
+        suite.expect(Hardware.transactions == 3 && service.deferredRestoration.ids.isEmpty,
+                     "the same identifiable monitor can recover after another refusal")
+
+        service = refusedExternal(fingerprint: "2:2:0")
+        DispatchQueue.main.drain()
+        service.displaysWokeUp()
+        DispatchQueue.main.drain()
+        suite.expect(Hardware.transactions == 1 && service.deferredRestoration.ids.isEmpty,
+                     "a serial-less monitor accepts the explicit tap only")
+
+        for previouslyManaged in [false, true] {
+            service = make()
+            Hardware.lid = nil
+            Hardware.fingerprints[2] = "0:0:0"
+            if previouslyManaged {
+                service.commitDisplayToggle(BrightnessDisplay(id: 2, isActive: true), enabled: false)
+            }
+            Hardware.active = [1]
+            let row = service.managedDisabledDisplays[2] ?? BrightnessDisplay(id: 2, method: nil)
+            service.displays = [row]
+            // The tap waits on the work queue while recovery finishes and
+            // the number is assigned to a newly identified connection.
+            service.restoreManagedDisplays()
+            let before = Hardware.transactions
+            Hardware.fingerprints[2] = "2:2:3"
+            Hardware.succeeds = false
+            service.commitDisplayToggle(row, enabled: true)
+            Hardware.succeeds = true
+            service.displaysWokeUp()
+            DispatchQueue.main.drain()
+            suite.expect(Hardware.transactions == before && service.deferredRestoration.ids.isEmpty
+                         && service.managedDisabledIDs.isEmpty && UserDefaults.standard.stored.isEmpty,
+                         "an unidentified row cannot adopt a new monitor while queued (managed \(previouslyManaged))")
+        }
+
+        for returning in ["2:2:2", "2:2:3"] {
+            service = refusedExternal()
+            DispatchQueue.main.drain()
+            Hardware.fingerprints[2] = "2:2:0"
+            service.recordDiscoveredTopology(online: Hardware.online, active: Hardware.active,
+                                             mirrorSources: [:], fingerprints: Hardware.fingerprints)
+            service.displaysWokeUp()
+            DispatchQueue.main.drain()
+            suite.expect(Hardware.transactions == 1 && service.deferredRestoration.ids == [2],
+                         "a missing serial alone cannot authorize or retire an identified request")
+            Hardware.fingerprints[2] = returning
+            service.displaysWokeUp()
+            DispatchQueue.main.drain()
+            suite.expect(Hardware.transactions == (returning == "2:2:2" ? 2 : 1)
+                         && service.deferredRestoration.ids.isEmpty && Hardware.callback == nil,
+                         "a serial returning before the next discovery must match the request (\(returning))")
+        }
+
+        for duplicateAtTap in [false, true] {
+            service = make()
+            service.running = true
+            Hardware.lid = nil
+            Hardware.active = [1]
+            let row = BrightnessDisplay(id: 2, method: nil, restorationFingerprint: "2:2:2")
+            service.displays = [row]
+            if duplicateAtTap {
+                Hardware.online.insert(3)
+                Hardware.fingerprints[3] = "2:2:2"
+            }
+            Hardware.succeeds = false
+            service.commitDisplayToggle(row, enabled: true)
+            DispatchQueue.main.drain()
+            if !duplicateAtTap {
+                // This discovery is superseded before its brightness probes finish.
+                service.recordDiscoveredTopology(online: [1, 2, 3], active: [1], mirrorSources: [:],
+                                                 fingerprints: [2: "2:2:2", 3: "2:2:2"])
+            }
+            service.recordDiscoveredTopology(online: [1, 2], active: [1], mirrorSources: [:],
+                                             fingerprints: [2: "2:2:2"])
+            Hardware.online.remove(3)
+            Hardware.fingerprints[3] = nil
+            Hardware.succeeds = true
+            service.displaysWokeUp()
+            DispatchQueue.main.drain()
+            suite.expect(Hardware.transactions == 1 && service.deferredRestoration.ids.isEmpty,
+                         "a duplicate seen only during the tap or discovery cancels retries (tap \(duplicateAtTap))")
+            service.commitDisplayToggle(row, enabled: true)
+            suite.expect(Hardware.transactions == 2 && service.displayControlFailure == nil,
+                         "a fresh explicit tap can still enable the remaining monitor")
+        }
+
+        service = refusedExternal()
+        DispatchQueue.main.drain()
+        Hardware.online.insert(3)
+        Hardware.fingerprints[3] = "2:2:2"
+        service.displaysWokeUp()
+        DispatchQueue.main.drain()
+        Hardware.online.remove(3)
+        service.displaysWokeUp()
+        DispatchQueue.main.drain()
+        suite.expect(Hardware.transactions == 1 && service.deferredRestoration.ids.isEmpty,
+                     "a shared serial cannot authorize a retry even after one monitor leaves")
+
+        service = refusedExternal()
+        DispatchQueue.main.drain()
+        service.recordDiscoveredTopology(online: [1, 2], active: [1], mirrorSources: [:],
+                                         fingerprints: [2: "2:2:3"])
+        Hardware.fingerprints[2] = "0:0:0"
+        service.displaysWokeUp()
+        DispatchQueue.main.drain()
+        suite.expect(Hardware.transactions == 1 && service.deferredRestoration.ids.isEmpty,
+                     "a discovered replacement retires the request even if its connection goes quiet")
+
+        service = refusedExternal()
+        DispatchQueue.main.drain()
+        _ = service.backlights.discover([2: "2:2:2", 3: "2:2:2"])
+        _ = service.backlights.discover([2: "2:2:2"])
+        service.displaysWokeUp()
+        DispatchQueue.main.drain()
+        suite.expect(Hardware.transactions == 1 && service.deferredRestoration.ids.isEmpty,
+                     "a previously observed serial collision still blocks an automatic enable")
+
+        service = refusedExternal()
+        DispatchQueue.main.drain()
+        Hardware.active.insert(2)
+        Hardware.fingerprints[2] = "2:2:3"
+        service.commitDisplayToggle(BrightnessDisplay(id: 2, isActive: true), enabled: false)
+        Hardware.active.remove(2)
+        service.displaysWokeUp()
+        DispatchQueue.main.drain()
+        suite.expect(Hardware.transactions == 2 && Hardware.configurations.last?.enabled == false
+                     && service.deferredRestoration.ids.isEmpty && UserDefaults.standard.stored == [2]
+                     && UserDefaults.standard.fingerprints["2"] == "2:2:3",
+                     "a new explicit disable supersedes the previous monitor's retry")
+
         service = make()
         service.managedDisabledIDs = [1, 2]
         service.managedDisabledDisplays[1] = BrightnessDisplay(id: 1)
@@ -886,6 +1089,29 @@ enum DisplayRestorationTests {
             service.recordDiscoveredTopology(online: [1], active: [1], mirrorSources: [:])
             Hardware.configurations = []
             return service
+        }
+
+        for headless in [false, true] {
+            service = externalSwitchedOff()
+            Hardware.lid = nil
+            if !headless {
+                Hardware.succeeds = false
+                service.commitDisplayToggle(service.managedDisabledDisplays[2] ?? BrightnessDisplay(id: 2), enabled: true)
+                DispatchQueue.main.drain()
+                Hardware.succeeds = true
+                Hardware.configurations = []
+            }
+            var reads = 0
+            Hardware.lidRead = {
+                reads += 1
+                if reads == (headless ? 1 : 2) { Hardware.fingerprints[2] = "2:2:3" }
+                return nil
+            }
+            if headless { recoverHeadless(service) } else { service.displaysWokeUp() }
+            DispatchQueue.main.drain()
+            suite.expect(Hardware.configurations.isEmpty && service.managedDisabledIDs.isEmpty
+                         && service.deferredRestoration.ids.isEmpty && UserDefaults.standard.stored.isEmpty,
+                         "the final lid read cannot transfer managed recovery to another monitor (headless \(headless))")
         }
 
         // Closing the lid may report an empty topology before the workspace

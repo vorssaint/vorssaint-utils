@@ -93,6 +93,8 @@ final class SwitcherWindowInventory {
     private let queue = DispatchQueue(label: "com.vorssaint.switcher.inventory", qos: .userInitiated)
     private let discoveryQueue = DispatchQueue(label: "com.vorssaint.switcher.discovery", qos: .utility)
     private let titles = SwitcherWindowTitles()
+    private var titleBursts: [CGWindowID: TitleBurst] = [:]
+    private var sessionActive = false
 
     var onReady: (([SwitcherItem]) -> Void)?
     enum Removal: Hashable {
@@ -116,8 +118,12 @@ final class SwitcherWindowInventory {
 
     func start() {
         guard lifetime == nil else { return }
-        lifetimeLock.withLock { lifetime = UUID() }
-        titles.onChange = { [weak self] pid in self?.invalidate(pid: pid) }
+        let generation = UUID()
+        lifetimeLock.withLock { lifetime = generation }
+        titles.onChange = { [weak self] owner, windowID in
+            guard let self, self.lifetime == generation else { return }
+            self.titleChanged(owner: owner, windowID: windowID)
+        }
         observesWindowEvents = SwitcherWindowEvents.shared.start { [weak self] event in self?.receive(event) }
         setFallbackPolling(!observesWindowEvents)
         _ = spaces.changed(to: SpaceWindowBridge.topology()?.visibleSpaces, notified: false)
@@ -181,6 +187,8 @@ final class SwitcherWindowInventory {
         spaces = SwitcherInventorySpaces()
         pendingRefresh?.cancel()
         pendingRefresh = nil
+        titleBursts = [:]
+        sessionActive = false
         refreshInFlight = false
         needsFullRefresh = false
         emptySelectionRefresh = nil
@@ -351,14 +359,66 @@ final class SwitcherWindowInventory {
         refresh()
     }
 
-    func invalidate(pid: pid_t? = nil) {
-        guard lifetime != nil else { return }
-        if let pid {
-            let appPID = remembered.items.first { $0.windowOwnerPID == pid }?.pid ?? pid
-            pendingPIDs.insert(appPID)
+    private final class TitleBurst {
+        let pid: pid_t
+        let owner: pid_t
+        var lastChange: TimeInterval
+        var nextRead: TimeInterval = 0
+        var trailing: DispatchWorkItem?
+
+        init(_ item: SwitcherItem, now: TimeInterval) {
+            pid = item.pid
+            owner = item.windowOwnerPID
+            lastChange = now
         }
+
+        deinit { trailing?.cancel() }
+    }
+
+    /// Keep the shortcut on the remembered path. Feed deferred changes into
+    /// the usual async refresh so an open search can follow the latest title.
+    func setSessionActive(_ active: Bool) {
+        sessionActive = active
+        guard active else { return }
+        for burst in titleBursts.values where burst.trailing != nil { invalidate(appPID: burst.pid) }
+        titleBursts = [:]
+    }
+
+    private func titleChanged(owner: pid_t, windowID: CGWindowID?) {
+        guard let windowID else { invalidate(pid: owner); return }
+        guard let item = remembered.items.first(where: {
+            $0.windowID == windowID && $0.windowOwnerPID == owner
+        }) else { return }
+        guard !sessionActive else { invalidate(appPID: item.pid); return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard let burst = titleBursts[windowID], burst.owner == owner, burst.pid == item.pid else {
+            titleBursts[windowID] = TitleBurst(item, now: now)
+            invalidate(appPID: item.pid)
+            return
+        }
+        let gap = now - burst.lastChange
+        burst.lastChange = now
+        guard !needsFullRefresh, !pendingPIDs.contains(item.pid) else { return }
+        // A quiet window starts fresh, even if a sibling window is spinning.
+        guard gap < 0.5, now < burst.nextRead else { invalidate(appPID: item.pid); return }
+        guard burst.trailing == nil else { return }
+        let work = DispatchWorkItem { [weak self, weak burst] in
+            guard let burst else { return }
+            self?.invalidate(appPID: burst.pid)
+        }
+        burst.trailing = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (burst.nextRead - now), execute: work)
+    }
+
+    func invalidate(pid: pid_t? = nil) {
+        let appPID = pid.map { owner in remembered.items.first { $0.windowOwnerPID == owner }?.pid ?? owner }
+        invalidate(appPID: appPID)
+    }
+
+    private func invalidate(appPID: pid_t?) {
+        guard lifetime != nil else { return }
+        if let appPID { pendingPIDs.insert(appPID) }
         else { needsFullRefresh = true }
-        guard !refreshInFlight else { return }
         invalidatePendingRefresh()
     }
 
@@ -372,6 +432,7 @@ final class SwitcherWindowInventory {
             invalidate()
             return
         case .destroyed(let id):
+            titleBursts.removeValue(forKey: id)
             WindowUseTracker.shared.recordDestroyedWindow(id)
             discardFocusBurst(id)
             for source in groupedSources.values where source.observedWindowID == id { source.observedWindowID = nil }
@@ -504,6 +565,7 @@ final class SwitcherWindowInventory {
     }
 
     private func remove(pid: pid_t) {
+        titleBursts = titleBursts.filter { $0.value.pid != pid && $0.value.owner != pid }
         groupedSources = groupedSources.filter { !$0.value.request.involves(pid) }
         onRemoval?(.process(pid))
         terminatedDuringRefresh.insert(pid)
@@ -538,6 +600,14 @@ final class SwitcherWindowInventory {
         let sessionRefresh = emptySelectionRefresh
         let discoveries = Set(discoveriesForRefresh.keys)
         let pids = needsFullRefresh ? nil : pendingPIDs
+        // Only a scan starting after the notification covers it. Changes
+        // during the scan must still get a follow-up, even for the same app.
+        let nextTitleRead = ProcessInfo.processInfo.systemUptime + 2
+        for burst in titleBursts.values where pids?.contains(burst.pid) != false {
+            burst.trailing?.cancel()
+            burst.trailing = nil
+            burst.nextRead = nextTitleRead
+        }
         needsFullRefresh = false
         pendingPIDs = []
         destroyedDuringRefresh = []
@@ -632,6 +702,7 @@ final class SwitcherWindowInventory {
             updated.accessibilityElements.merge(remembered.accessibilityElements.filter { retainedIDs.contains($0.key) }) { new, _ in new }
         }
         let currentIDs = Set(updated.items.compactMap(\.windowID))
+        titleBursts = titleBursts.filter { currentIDs.contains($0.key) }
         updated.accessibilityElements = updated.accessibilityElements.filter { currentIDs.contains($0.key) }
         updated.focusedWindowIDsByOwner = updated.focusedWindowIDsByOwner.filter { currentIDs.contains($0.value) }
         for (pid, source) in groupedSources {
