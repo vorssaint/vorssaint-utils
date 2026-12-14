@@ -111,6 +111,15 @@ enum SwitcherHoverSelectionTests {
                 if Queue.mainIsBusy { Queue.waitsWhileBusy += 1 }
                 else { body() }
             }
+            /// The bounded wait the tap thread uses: a busy main queue is
+            /// waited for once and then given up on.
+            func run<Value>(_ work: @escaping () -> Value) -> MainThreadGate.Outcome<Value> {
+                guard !Queue.mainIsBusy else {
+                    Queue.waitsWhileBusy += 1
+                    return .skipped
+                }
+                return .completed(work())
+            }
             func asyncAfter(deadline: Instant, execute work: DispatchWorkItem) {
                 Queue.jobs.append((deadline, work))
             }
@@ -214,6 +223,7 @@ enum SwitcherHoverSelectionTests {
             self.items = items
             onReady?(items)
         }
+        func setSessionActive(_ active: Bool) { observed?.setSessionActive(active) }
         func contains(_ item: SwitcherItem) -> Bool { observed?.contains(item) ?? !removedIDs.contains(item.id) }
         func start() {}
         func stop() {}
@@ -358,6 +368,7 @@ enum SwitcherHoverSelectionTests {
 
     static func run(_ suite: TestSuite) {
         checkSessionTitleSearch(suite)
+        checkTitleBurstsDuringSearch(suite)
         checkSessionPreviewCancellation(suite)
         checkTapRecovery(suite)
         checkPendingWindowSelection(suite)
@@ -712,6 +723,74 @@ enum SwitcherHoverSelectionTests {
         service.updateSessionTitles(from: [budget])
         suite.expect(service.sessionItems == [cover, report, notes, app] && service.windows.isEmpty,
                      "an inactive session ignores a late title update")
+    }
+
+    private static func checkTitleBurstsDuringSearch(_ suite: TestSuite) {
+        typealias Desktop = SwitcherRememberedSelectionTests.SessionOpening
+        typealias Windows = Desktop.WindowEnumerator
+        typealias Work = Desktop.DispatchQueue
+        let defaults = SwitcherRememberedSelectionTests.Preferences.standard
+        let previousDefaults = defaults.values, previousTime = Queue.time, previousJobs = Queue.jobs
+        let service = Service(), inventory = Desktop.SwitcherWindowInventory()
+        service.tap = Tap()
+        service.simpleModeEnabled = true
+        service.windowInventory.observed = inventory
+        inventory.onReady = service.windowInventory.onReady
+        Queue.time = 0
+        Queue.jobs = []
+        Work.useClock = true
+        defaults.values = [DefaultsKey.switcherMergeTabs: false]
+        defer {
+            inventory.stop()
+            defaults.values = previousDefaults
+            Work.useClock = false
+            Queue.time = previousTime
+            Queue.jobs = previousJobs
+            Windows.items = []
+            Windows.reads = []
+            Work.scans.reset()
+            Work.main.deliveries.reset()
+        }
+        func step() {
+            Queue.advance(to: Queue.time + 0.16)
+            Work.scans.drain()
+            Work.main.deliveries.drain()
+        }
+        Windows.items = Array(Inventory.sampleWindows.prefix(2))
+        inventory.start()
+        step()
+        let watcher = Desktop.SwitcherWindowTitles.current!
+        func rename(_ title: String) {
+            Windows.items[0].title = title
+            watcher.notify(Windows.items[0])
+        }
+        for round in 1...2 {
+            Windows.reads = []
+            rename("Working")
+            step()
+            rename("Budget \(round)")
+            step()
+            suite.expect(Windows.reads == [10], "after closing, only the first background rename reads immediately")
+            let generation = press(service)
+            suite.expect(service.sessionActive && service.startedGenerations.last == generation
+                         && Windows.reads == [10] && Work.scans.pending.isEmpty,
+                         "a warm shortcut never waits on or synchronously scans for a deferred title")
+            service.appendSearchText("Budget")
+            suite.expect(service.windows.isEmpty, "the query starts against the remembered titles")
+            step()
+            suite.expect(service.windows == [Windows.items[0]] && Windows.reads == [10, 10],
+                         "opening promotes the pending rename into the first ordinary refresh")
+            for title in ["Other", "Budget final", "Done"] {
+                rename(title)
+                step()
+                let expected = title == "Budget final" ? [Windows.items[0]] : []
+                suite.expect(service.searchQuery == "Budget" && service.windows == expected,
+                             "the open search follows each live rename at the ordinary cadence")
+            }
+            service.cancelSession()
+        }
+        Queue.advance(to: Queue.time + 3)
+        suite.expect(Work.scans.pending.isEmpty, "neither session leaves a delayed rescan behind")
     }
 
     private static func checkSessionPreviewCancellation(_ suite: TestSuite) {
@@ -1111,9 +1190,9 @@ enum SwitcherHoverSelectionTests {
                 Desktop.WindowActivator.responderPID = renderer
                 let path = "/Applications/Editor.app"
                 FrontAppEnumerator.apps = [
-                    .init(pid: pid, bundleIdentifier: "test.editor", localizedName: "Editor", isRegular: true,
+                    .init(pid: pid, bundleIdentifier: "test.editor", localizedName: "Editor", activationPolicy: .regular,
                           isHidden: false, bundlePath: path, executablePath: nil),
-                    .init(pid: renderer, bundleIdentifier: "test.renderer", localizedName: "Renderer", isRegular: false,
+                    .init(pid: renderer, bundleIdentifier: "test.renderer", localizedName: "Renderer", activationPolicy: .accessory,
                           isHidden: false, bundlePath: path + "/Contents/Helpers/Renderer.app", executablePath: nil)]
             }
             let newPrevious = [.observedPrevious, .onlyPreviousObserved, .unknownPrevious].contains(scenario)
@@ -2370,6 +2449,35 @@ enum SwitcherHoverSelectionTests {
             suite.expect(service.route(type: .otherMouseUp, event: middleUp)?.takeUnretainedValue() === middleUp,
                          "a new session does not swallow a release owed to the session lost during the timeout")
         }
+
+        // The system sent no notice: the main thread simply stopped answering
+        // while a session was open. The tap gives up on its own.
+        let service = Service()
+        service.open()
+        let port = Tap()
+        service.tap = port
+        var cancelledBeforeEnable = false
+        port.onEnable = { [weak service] in cancelledBeforeEnable = service?.panel?.isVisible == false }
+        Queue.jobs.removeAll()
+        Queue.waitsWhileBusy = 0
+        Queue.mainIsBusy = true
+        suite.expect(service.route(type: .keyDown, event: letter)?.takeUnretainedValue() === letter
+                     && Queue.waitsWhileBusy == 1,
+                     "a session key the main thread does not answer for goes on untouched after one limited wait")
+        for event in [letter, shortcut, click, release] {
+            suite.expect(service.route(type: event.type, event: event)?.takeUnretainedValue() === event,
+                         "input passes unchanged while the main thread stays behind")
+        }
+        suite.expect(!service.keyboardInputOwnership.isOwned && !service.scrollNavigationActive
+                     && Queue.waitsWhileBusy == 1 && port.enables == 0 && Queue.jobs.count == 1,
+                     "an unanswered session yields ownership and schedules one recovery without waiting again")
+        Queue.mainIsBusy = false
+        Queue.advance(to: Queue.time)
+        suite.expect(port.enables == 1 && cancelledBeforeEnable && !service.sessionActive,
+                     "the main thread closes the unanswered session once it is back")
+        suite.expect(service.route(type: .keyDown, event: letter)?.takeUnretainedValue() === letter
+                     && service.route(type: .keyDown, event: shortcut) == nil,
+                     "routing recovers after an unanswered session")
 
         for replacing in [true, false] {
             let service = Service()

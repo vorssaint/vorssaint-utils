@@ -338,9 +338,15 @@ final class ShelfTileView: NSView, NSDraggingSource {
     private let isExpanded: Bool
     private let isPinned: Bool
     private var mouseDownPoint: NSPoint = .zero
+    private var mouseDownModifiers: NSEvent.ModifierFlags = []
     private var pendingDragEvent: NSEvent?
     private var pendingDragID: UUID?
     private var dragPreparation: DispatchWorkItem?
+    /// URLs the open context menu acts on, resolved before it was built.
+    private var actionURLs: [URL] = []
+    private var handlingControlClick = false
+    /// The Open With rows prepared off the main thread for the next menu.
+    private var menuApplications: [ShelfMenuApplication] = []
     private var didDrag = false
     private var draggedIDs: [UUID] = []
     private var isDropTargeted = false
@@ -567,14 +573,35 @@ final class ShelfTileView: NSView, NSDraggingSource {
         return hit is NSButton ? hit : self
     }
 
-    override func menu(for event: NSEvent) -> NSMenu? {
+    override func rightMouseDown(with event: NSEvent) {
+        presentContextMenu(with: event)
+    }
+
+    // AppKit would build the menu from this and block on the disk doing it.
+    // The menu is resolved and popped up by presentContextMenu instead.
+    override func menu(for event: NSEvent) -> NSMenu? { nil }
+
+    /// The right-click menu acts on files the shelf resolves off the main
+    /// thread, and its application rows need Launch Services and the disk. A
+    /// click that arrives while either lookup runs is remembered and gets the
+    /// menu of that resolution, so it never disappears and two menus can never
+    /// race each other.
+    private func presentContextMenu(with event: NSEvent) {
         ShelfService.shared.noteInteraction()
-        let urls = ShelfService.shared.fileURLsForActions(startingAt: item)
         // A tooltip already showing (or about to show, from a hover just
         // before the right-click) has no reason to stick around once a
         // context menu covers the same corner of the tile it anchors to.
         ShelfTooltipPopover.shared.hide()
+        guard let origin = ShelfActionOrigin(self) else { return }
+        ShelfService.shared.resolveTileMenu(startingAt: item, from: origin, event: event) { [weak self] urls, apps, click in
+            guard let self else { return }
+            self.actionURLs = urls
+            self.menuApplications = apps
+            NSMenu.popUpContextMenu(self.makeMenu(urls: urls), with: click, for: self)
+        }
+    }
 
+    private func makeMenu(urls: [URL]) -> NSMenu {
         let strings = L10n.shared.s
         let menu = NSMenu()
         let pin = NSMenuItem(title: isPinned ? strings.shelfActionUnpin : strings.shelfActionPin,
@@ -596,20 +623,18 @@ final class ShelfTileView: NSView, NSDraggingSource {
         let openWith = NSMenuItem(title: strings.shelfActionOpenWith,
                                   action: nil,
                                   keyEquivalent: "")
-        let applications = commonApplications(for: urls)
+        let applications = menuApplications
         if applications.isEmpty {
             openWith.isEnabled = false
         } else {
             let submenu = NSMenu(title: strings.shelfActionOpenWith)
-            for applicationURL in applications.prefix(40) {
-                let entry = NSMenuItem(title: FileManager.default.displayName(atPath: applicationURL.path),
+            for application in applications {
+                let entry = NSMenuItem(title: application.name,
                                        action: #selector(openFilesWithApplication(_:)),
                                        keyEquivalent: "")
                 entry.target = self
-                entry.representedObject = applicationURL
-                let icon = NSWorkspace.shared.icon(forFile: applicationURL.path)
-                icon.size = NSSize(width: 16, height: 16)
-                entry.image = icon
+                entry.representedObject = application.url
+                entry.image = application.icon
                 submenu.addItem(entry)
             }
             openWith.submenu = submenu
@@ -636,15 +661,25 @@ final class ShelfTileView: NSView, NSDraggingSource {
     }
 
     override func mouseDown(with event: NSEvent) {
+        cancelDragPreparation()
+        mouseDownModifiers = event.modifierFlags
+        if event.clickCount != 2 || event.modifierFlags.contains(.control) {
+            ShelfService.shared.firstFileClick = nil
+        }
+        handlingControlClick = event.modifierFlags.contains(.control)
+        if handlingControlClick {
+            presentContextMenu(with: event)
+            return
+        }
         ShelfService.shared.noteInteraction()
         window?.makeKey()
         ShelfTooltipPopover.shared.hide()
-        cancelDragPreparation()
         mouseDownPoint = event.locationInWindow
         didDrag = false
     }
 
     override func mouseDragged(with event: NSEvent) {
+        guard !handlingControlClick else { return }
         if pendingDragID != nil { pendingDragEvent = event }
         guard !didDrag else { return }
         let point = event.locationInWindow
@@ -655,14 +690,43 @@ final class ShelfTileView: NSView, NSDraggingSource {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if handlingControlClick {
+            handlingControlClick = false
+            return
+        }
         cancelDragPreparation()
+        let shelf = ShelfService.shared
+        let first = shelf.firstFileClick
+        shelf.firstFileClick = nil
         guard !didDrag else { return }
-        if item.isBatch, event.clickCount >= 2 {
-            ShelfService.shared.toggleBatchExpansion(item.id)
-        } else if event.modifierFlags.contains(.shift) {
-            ShelfService.shared.extendSelection(to: item.id)
-        } else {
-            ShelfService.shared.toggleSelection(item.id)
+        let modifiers = mouseDownModifiers.union(event.modifierFlags)
+        switch ShelfInteractionSupport.tileClickAction(
+            clickCount: event.clickCount,
+            isBatch: item.isBatch,
+            holdsFile: item.holdsFile,
+            modifiers: modifiers
+        ) {
+        case .openFile:
+            guard let first, first.file == item.fileCandidate,
+                  let origin = ShelfActionOrigin(self), origin.sharesPresentation(with: first.origin) else { return }
+            shelf.resolveFileForOpening(first.file, from: origin) { reference in
+                // Use ShelfWorkspaceOpening's Objective-C signature to pass
+                // the verified NSURL itself, even on systems that bridge it to a path.
+                let workspace: AnyObject = NSWorkspace.shared
+                workspace.openURL?(reference, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+            }
+        case .toggleBatchExpansion:
+            shelf.toggleBatchExpansion(item.id)
+        case .extendSelection:
+            shelf.extendSelection(to: item.id)
+        case .toggleSelection:
+            if event.clickCount == 1, modifiers.isDisjoint(with: ShelfInteractionSupport.fileClickModifiers),
+               let file = item.fileCandidate, let origin = ShelfActionOrigin(self) {
+                shelf.firstFileClick = (file, origin)
+            }
+            shelf.toggleSelection(item.id)
+        case .ignore:
+            break
         }
     }
 
@@ -679,45 +743,28 @@ final class ShelfTileView: NSView, NSDraggingSource {
     }
 
     @objc private func openFiles() {
-        for url in ShelfService.shared.fileURLsForActions(startingAt: item) {
+        for url in actionURLs {
             NSWorkspace.shared.open(url)
         }
     }
 
     @objc private func openFilesWithApplication(_ sender: NSMenuItem) {
-        guard let applicationURL = sender.representedObject as? URL else { return }
-        let urls = ShelfService.shared.fileURLsForActions(startingAt: item)
-        guard !urls.isEmpty else { return }
+        guard let applicationURL = sender.representedObject as? URL,
+              !actionURLs.isEmpty else { return }
         let configuration = NSWorkspace.OpenConfiguration()
-        NSWorkspace.shared.open(urls,
+        NSWorkspace.shared.open(actionURLs,
                                 withApplicationAt: applicationURL,
                                 configuration: configuration)
     }
 
     @objc private func editImage() {
-        guard let url = ShelfInteractionSupport.editableImage(
-            in: ShelfService.shared.fileURLsForActions(startingAt: item)) else { return }
+        guard let url = ShelfInteractionSupport.editableImage(in: actionURLs) else { return }
         ScreenshotService.shared.editImage(at: url)
     }
 
     @objc private func revealFiles() {
-        let urls = ShelfService.shared.fileURLsForActions(startingAt: item)
-        guard !urls.isEmpty else { return }
-        NSWorkspace.shared.activateFileViewerSelecting(urls)
-    }
-
-    private func commonApplications(for urls: [URL]) -> [URL] {
-        guard let first = urls.first else { return [] }
-        var common = Set(NSWorkspace.shared.urlsForApplications(toOpen: first))
-        for url in urls.dropFirst() {
-            common.formIntersection(NSWorkspace.shared.urlsForApplications(toOpen: url))
-        }
-        return common.filter { FileManager.default.fileExists(atPath: $0.path) }
-            .sorted {
-                FileManager.default.displayName(atPath: $0.path)
-                    .localizedCaseInsensitiveCompare(
-                        FileManager.default.displayName(atPath: $1.path)) == .orderedAscending
-            }
+        guard !actionURLs.isEmpty else { return }
+        NSWorkspace.shared.activateFileViewerSelecting(actionURLs)
     }
 
     private func cancelDragPreparation() {
@@ -741,7 +788,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
             self.pendingDragID = nil
             self.pendingDragEvent = nil
             self.dragPreparation = nil
-            guard let source, self.window === source, source.isVisible, !self.isHiddenOrHasHiddenAncestor,
+            guard let source, ShelfTilePresentation.isStillOnScreen(view: self, in: source),
                   NSEvent.pressedMouseButtons & 1 != 0, shelf.selection == selection else { return }
             let leaves = shelf.dragItemsForTile(self.item.id)
             guard leaves.count == dragged.count,
