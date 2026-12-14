@@ -10,8 +10,9 @@ import Combine
 /// they alter computed geometry without publishing a service property.
 enum NotchPresentationRefreshContract {
     typealias DispatchQueue = NotchScreenRefreshContract.DispatchQueue
-    enum NSEvent {
-        case moved
+    final class NSEvent {
+        let type: EventTypeMask
+        init(_ type: EventTypeMask) { self.type = type }
         static var mouseLocation = CGPoint.zero
         static var pressedMouseButtons = 0
         static var monitorRemovals = 0
@@ -22,28 +23,39 @@ enum NotchPresentationRefreshContract {
         struct EventTypeMask: OptionSet {
             let rawValue: Int
             static let mouseMoved = EventTypeMask(rawValue: 1), leftMouseDragged = EventTypeMask(rawValue: 2)
+            static let leftMouseUp = EventTypeMask(rawValue: 4), rightMouseUp = EventTypeMask(rawValue: 8)
+            static let otherMouseUp = EventTypeMask(rawValue: 16)
         }
         final class Monitor {
-            let hear: () -> Void
-            init(_ hear: @escaping () -> Void) { self.hear = hear }
+            let mask: EventTypeMask
+            let local: Bool
+            let hear: (NSEvent) -> NSEvent?
+            init(_ mask: EventTypeMask, local: Bool, _ hear: @escaping (NSEvent) -> NSEvent?) {
+                self.mask = mask
+                self.local = local
+                self.hear = hear
+            }
         }
-        /// The moves being followed, wherever on screen they happen.
         static var monitors: [Monitor] = []
         static func addGlobalMonitorForEvents(matching mask: EventTypeMask, handler: @escaping (NSEvent) -> Void) -> Any? {
-            let monitor = Monitor { handler(.moved) }
+            let monitor = Monitor(mask, local: false) { handler($0); return $0 }
             monitors.append(monitor)
             return monitor
         }
         static func addLocalMonitorForEvents(matching mask: EventTypeMask, handler: @escaping (NSEvent) -> NSEvent?) -> Any? {
-            let monitor = Monitor { _ = handler(.moved) }
+            let monitor = Monitor(mask, local: true, handler)
             monitors.append(monitor)
             return monitor
         }
-        /// One move reaches one monitor: this app's own, or another app's.
-        static func move(to point: CGPoint) {
+        /// Only the matching monitor hears the event. A local event must pass through unchanged.
+        @discardableResult
+        static func send(_ type: EventTypeMask, at point: CGPoint, local: Bool) -> Bool {
             mouseLocation = point
-            monitors.first?.hear()
+            let event = NSEvent(type)
+            let monitor = monitors.first { $0.local == local && $0.mask.contains(type) }
+            return monitor?.hear(event) === event
         }
+        static func move(to point: CGPoint) { send(.mouseMoved, at: point, local: false) }
     }
     enum NSWorkspace {
         static var shared = Accessibility()
@@ -496,6 +508,9 @@ enum NotchPresentationRefreshContract {
         suite.expect(notched.inside && !notched.statusItemOverlap && notched.windowHost?.frame == whole
                      && !NSEvent.monitors.isEmpty,
                      "the pointer on the island clear of the item keeps the wings, and its moves are followed from there")
+        NSEvent.send(.leftMouseUp, at: onItem, local: true)
+        suite.expect(!notched.statusItemOverlap && notched.hovers == [true],
+                     "a release alone cannot start yielding to an item or trigger a hover")
         NSEvent.move(to: onItem)
         suite.expect(notched.statusItemOverlap && notched.geometry.compactSideRoom == nil
                      && notched.windowHost?.frame.width == bare && notched.statusItemOverlapHold == whole,
@@ -524,6 +539,18 @@ enum NotchPresentationRefreshContract {
         suite.expect(!notched.statusItemOverlap && notched.windowHost?.frame == whole && !notched.inside
                      && Array(notched.hovers[heard...]) == [false] && NSEvent.monitors.isEmpty,
                      "leaving the item away from the island returns it, tells it the pointer left and stops following moves")
+        NSEvent.mouseLocation = onItem
+        notched.hover(true)
+        heard = notched.hovers.count
+        readings = notched.menuSpaceReadings
+        NSEvent.send(.leftMouseUp, at: onItem, local: true)
+        NSEvent.send(.rightMouseUp, at: CGPoint(x: item.minX - 3, y: item.midY), local: false)
+        suite.expect(notched.statusItemOverlap && notched.hovers.count == heard && notched.menuSpaceReadings == readings,
+                     "releasing on the item or just beside it keeps the wings aside without a new measurement")
+        NSEvent.send(.otherMouseUp, at: onWing, local: true)
+        suite.expect(!notched.statusItemOverlap && notched.windowHost?.frame == whole && notched.hovers.count == heard,
+                     "the wing returns under a release without turning it into a hover opening")
+        NSEvent.move(to: .zero)
         // On a display stacked above this one, over the item's column.
         NSEvent.mouseLocation = CGPoint(x: onItem.x, y: notched.geometry.screen.maxY + 10)
         slots([item.offsetBy(dx: 2, dy: 0)], on: notched)
@@ -591,6 +618,36 @@ enum NotchPresentationRefreshContract {
         suite.expect(!simulated.statusItemOverlap && presents == 2 && simulated.windowHost?.frame == pill
                      && simulated.geometry.compactSideRoom == 64 && !simulated.inside && NSEvent.monitors.isEmpty,
                      "it returns to view once the pointer leaves the menu bar, and follows no more moves")
+
+        // The host's slots stay put. No new measurement or move follows the release.
+        let buttons: [(Int, NSEvent.EventTypeMask)] = [(1, .leftMouseUp), (2, .rightMouseUp), (4, .otherMouseUp)]
+        for local in [false, true] {
+            for (button, release) in buttons {
+                let away = CGPoint(x: pill.midX, y: local ? simulated.geometry.screen.maxY + 1 : pill.minY - 40)
+                NSEvent.mouseLocation = CGPoint(x: pill.midX, y: pill.midY)
+                simulated.hover(true)
+                let before = presents
+                let arrivals = simulated.hovers.filter { $0 }.count
+                NSEvent.pressedMouseButtons = button | 1
+                NSEvent.send(.leftMouseDragged, at: away, local: local)
+                if local { simulated.hover(false) }
+                if button != 1 {
+                    NSEvent.pressedMouseButtons = button
+                    NSEvent.send(.leftMouseUp, at: away, local: local)
+                }
+                suite.expect(simulated.statusItemOverlap && simulated.panel?.isVisible == false
+                             && NSEvent.monitors.count == 2 && presents == before,
+                             "holding any button keeps the island aside with one pair of monitors")
+                NSEvent.pressedMouseButtons = 0
+                let delivered = NSEvent.send(release, at: away, local: local)
+                suite.expect(delivered && !simulated.statusItemOverlap && simulated.statusItemOverlapHold == nil
+                             && simulated.statusItemOverlapScreen == nil && simulated.panel?.isVisible == true
+                             && simulated.panel?.ignoresMouseEvents == false && presents == before + 1
+                             && !simulated.inside && simulated.hovers.filter { $0 }.count == arrivals
+                             && NSEvent.monitors.isEmpty,
+                             "button \(button) up (local: \(local)) passes through and restores the island without a move")
+            }
+        }
     }
 
     /// The music strip naming its song eases to its width in place and keeps

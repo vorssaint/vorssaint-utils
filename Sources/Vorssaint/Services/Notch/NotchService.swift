@@ -4058,12 +4058,24 @@ final class NotchService: ObservableObject {
             return
         }
         guard statusItemPointerMonitors.isEmpty else { return }
-        let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
-        if let token = NSEvent.addGlobalMonitorForEvents(matching: moves, handler: { [weak self] _ in
-            self?.statusItemPointerMoved()
-        }) { statusItemPointerMonitors.append(token) }
-        if let token = NSEvent.addLocalMonitorForEvents(matching: moves, handler: { [weak self] event in
-            self?.statusItemPointerMoved()
+        // A drag can end without another move or any change to the host's slots.
+        let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseUp, .rightMouseUp, .otherMouseUp]
+        let handle: (NSEvent) -> Void = { [weak self] event in
+            guard let self else { return }
+            if event.type == .mouseMoved || event.type == .leftMouseDragged {
+                self.statusItemPointerMoved()
+            } else if self.statusItemOverlap {
+                // A release can finish an exit, but it isn't a new hover.
+                self.updateStatusItemOverlap()
+                if !self.statusItemOverlap, self.inside, !self.watchesHiddenHover,
+                   self.windowHost?.containsHover(NSEvent.mouseLocation) != true { self.hover(false) }
+            }
+        }
+        if let token = NSEvent.addGlobalMonitorForEvents(matching: events, handler: handle) {
+            statusItemPointerMonitors.append(token)
+        }
+        if let token = NSEvent.addLocalMonitorForEvents(matching: events, handler: { event in
+            handle(event)
             return event
         }) { statusItemPointerMonitors.append(token) }
     }
