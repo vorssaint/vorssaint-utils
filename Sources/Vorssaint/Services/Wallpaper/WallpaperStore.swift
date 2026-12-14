@@ -96,8 +96,8 @@ enum WallpaperStore {
             return false
         }
 
-        guard shouldContinue() else { return false }
-        // agent keeps the old tree until restarted
+        // Once the write commits, reload it before any queued choice runs.
+        // The agent keeps the old tree until restarted.
         _ = Shell.run("/usr/bin/killall", ["WallpaperAgent"])
         return true
     }
