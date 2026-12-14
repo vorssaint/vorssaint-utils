@@ -1985,6 +1985,108 @@ enum AppManagementFeatureTests {
         ], windowSpaces: [7: [3], 8: [3]])
         suite.expect(!hiddenWindowsCheck.keepsApp && hiddenWindowsCheck.spaceLookups == 1,
                "windows the app hid on the Space in front let it quit, and the Spaces showing are asked once")
+        // Before macOS 26, a minimized B looks just like a surface left
+        // behind by closing A, on either display's visible Space.
+        typealias Evidence = AutoQuitSupport.WindowEvidence
+        let older = NSObject()
+        let newer = NSObject()
+        for id: CGWindowID? in [nil, 7] {
+            var tracked = AutoQuitSupport.MinimizedWindows<NSObject>()
+            tracked.record(older, id: id)
+            tracked.record(newer, id: id)
+            tracked.remove(older)
+            tracked.remove(older)
+            suite.expect(tracked.contains(newer) && !tracked.contains(older),
+                   "a delayed destroy cannot clear another minimized window with a missing or reused number")
+            tracked.record(newer, id: 8)
+            tracked.remove(newer)
+            suite.expect(tracked.entries.isEmpty,
+                   "a minimized window stays removable after its number becomes available or changes")
+        }
+        // A closes between checks. The next list omits minimized B, so the
+        // first check must have reached B even though A already vetoed it.
+        for first in [Evidence.present, .uncertain] {
+            var minimized: Set<CGWindowID> = [8]
+            let initial = Evidence.scan(status: .success, listed: [CGWindowID(8), 7],
+                                        fallback: { _, _ in nil }) { id, evidence in
+                if id == 7 { minimized.insert(id) }
+                evidence = id == 8 ? first : .present
+            }
+            minimized.remove(8)
+            suite.expect(initial.keepsAppAlive { _ in false }
+                    && !AutoQuitSupport.shouldQuitAfterWindowCheck(
+                        hadWindows: true, appIsTerminated: false, appIsExcepted: false,
+                        appIsHidden: false, hiddenByCloseRequest: false,
+                        hasKnownMinimizedWindow: !minimized.isEmpty, hasUserFacingWindow: false),
+                   "a prior veto must not hide a later minimized window from the next check")
+        }
+        var fallbacks: [Int] = []
+        let failedList = Evidence.scan(status: .cannotComplete, listed: [Int]?.none, fallback: { attribute, _ in
+            attribute == kAXMainWindowAttribute as String ? 1 : 2
+        }) { window, _ in fallbacks.append(window) }
+        suite.expect(fallbacks == [1, 2] && failedList.keepsAppAlive { _ in false },
+               "a failed list still collects both fallback windows without authorizing a quit")
+        let restored = listedWindow(id: 7)
+        func confirmsRestore(_ window: [String: Any], tag: Bool? = false) -> Bool {
+            AutoQuitSupport.confirmsRestore(windowID: 7, pid: appPID, windows: [window], minimized: tag)
+        }
+        suite.expect(confirmsRestore(restored) && !confirmsRestore(restored, tag: nil)
+                && !confirmsRestore(restored, tag: true)
+                && !confirmsRestore(listedWindow(id: 7, isOnScreen: false))
+                && !confirmsRestore(listedWindow(owner: helperPID, id: 7))
+                && !confirmsRestore(listedWindow(id: 8)),
+               "a missed restore needs the same visible window and no conflicting or unknown minimized tag")
+        let emptyList = Evidence(status: .success, decodedList: true)
+        let unsupported = Evidence(status: .attributeUnsupported, decodedList: false)
+        var serverReads = 0
+        func keepsAfterClose(_ evidence: Evidence, spaces: [UInt64], hasTags: Bool = false) -> Bool {
+            evidence.keepsAppAlive { requireTag in
+                serverReads += 1
+                return windowListCheck([listedWindow(id: 7, isOnScreen: false)],
+                                       unknownMinimizedWindows: requireTag && !hasTags ? [7] : [],
+                                       windowSpaces: [7: spaces], visibleSpaces: [3, 4]).keepsApp
+            }
+        }
+        for evidence in [Evidence(status: .cannotComplete, decodedList: false),
+                         Evidence(status: .success, decodedList: false), .present] {
+            suite.expect(keepsAfterClose(evidence, spaces: [3]) && serverReads == 0,
+                   "an incomplete read or a remaining AX window vetoes quitting before scanning the server")
+        }
+        for spaces: [UInt64] in [[3], [4], []] {
+            suite.expect(!keepsAfterClose(emptyList, spaces: spaces)
+                    && !keepsAfterClose(emptyList, spaces: spaces, hasTags: true),
+                   "a valid empty AX list permits quitting with only a hidden surface (#2696, #4580)")
+            suite.expect(keepsAfterClose(unsupported, spaces: spaces)
+                    && !keepsAfterClose(unsupported, spaces: spaces, hasTags: true),
+                   "without AXWindows only a confirmed non-minimized surface can be discarded")
+        }
+        suite.expect(keepsAfterClose(emptyList, spaces: [5]) && emptyList.keepsAppAlive { _ in nil },
+               "an empty AX list cannot rule out a window on another Space or replace a failed server query")
+        for evidence in [unsupported, Evidence(status: .notImplemented, decodedList: false)] {
+            suite.expect(!evidence.keepsAppAlive { _ in windowListCheck([]).keepsApp },
+                   "an app without AXWindows can quit when there are no server windows")
+        }
+        var missingID = listedWindow(isOnScreen: false)
+        missingID.removeValue(forKey: kCGWindowNumber as String)
+        suite.expect(windowListCheck([missingID]).keepsApp && !windowListCheck([missingID], beforeQuit: false).keepsApp,
+               "a surface without an ID cannot be confirmed closed")
+
+        func projectWindow(role: String? = "AXLayoutArea", subrole: String? = "AXDialog",
+                           minimized: Bool? = true, owner: pid_t? = appPID,
+                           bundle: String? = "com.adobe.PremierePro.26") -> Bool? {
+            AutoQuitSupport.isStandardWindow(minimized: minimized, role: role, subrole: subrole,
+                                            ownerPID: owner, appPID: appPID, bundleIdentifier: bundle)
+        }
+        suite.expect(projectWindow(role: "AXWindow", bundle: nil) == true && projectWindow() == true,
+               "both a minimized window and Premiere's minimized project keep their app running")
+        suite.expect(projectWindow(bundle: "com.example.Editor") == false
+                && projectWindow(owner: helperPID) == false && projectWindow(role: "AXGroup") == false
+                && projectWindow(minimized: false) == false,
+               "helpers, unrelated apps and ordinary dialogs do not inherit the minimized project exception")
+        suite.expect(projectWindow(role: nil) == nil && projectWindow(minimized: nil) == nil
+                && projectWindow(subrole: nil, minimized: false) == nil
+                && projectWindow(owner: nil) == nil && projectWindow(bundle: nil) == nil,
+               "unreadable window properties are not evidence that the project was closed")
         // A minimized window sits off screen on the Space in front too, so for
         // an app Accessibility cannot read, only the minimized tag keeps
         // minimizing its last window from reading as closing it (#3249).
@@ -2069,7 +2171,7 @@ enum AppManagementFeatureTests {
             // windows Accessibility listed: AXObserverAddNotification can
             // refuse, and a refused registration is exactly the state the
             // retry exists for. Only the destroyed notification decides it.
-            "if watch(window: window, observer: observer, refcon: refcon) { watchedWindows += 1 }",
+            "if watch(window: window, observer: observer, refcon: refcon, deadline: deadline) { watchedWindows += 1 }",
             "needsWindowWatchRetry(registeredWindows: watchedWindows,",
             "listedWindows: windows.count,",
             "if notification == kAXUIElementDestroyedNotification {",
@@ -2113,14 +2215,14 @@ enum AppManagementFeatureTests {
         // decision runs in `windowListHasUserWindow` (tested above); these are
         // the system lookups the service hands it.
         let shownWindowCode = [
-            "if let hasWindowServerWindow = hasWindowServerUserWindow(pid: pid, countsEverythingShown: true) {",
+            "hasWindowServerUserWindow(pid: pid, countsEverythingShown: true, requireMinimizedTag: requireMinimizedTag)",
             // The refresh's call pinned above relies on this default.
-            "private func hasWindowServerUserWindow(pid: pid_t, countsEverythingShown: Bool = false) -> Bool? {",
+            "private func hasWindowServerUserWindow(pid: pid_t, countsEverythingShown: Bool = false,",
             "guard let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements],",
             "kCGNullWindowID) as? [[String: Any]] else { return nil }",
             "countsEverythingShown: countsEverythingShown,",
             "processDrawsForApp: { Self.process($0, drawsFor: pid) },",
-            "windowIsMinimized: { SpaceWindowBridge.isMinimized($0) },",
+            "windowIsMinimized: { requireMinimizedTag ? SpaceWindowBridge.minimizedState(of: $0)",
             "visibleSpaces: { SpaceWindowBridge.topology()?.visibleSpaces },",
             "windowSpaces: { SpaceWindowBridge.resolvedSpaces(of: $0) })",
             "guard ResponsibleProcess.owner(of: processID) == appPID else { return false }",
