@@ -103,6 +103,12 @@ enum FunctionKeysTests {
                      "the service types Command-F with the key of the layout in use, never a fixed key")
         suite.expect(service.contains("presses.decision(") && service.contains("presses.reset()"),
                      "the service decides every key event through the presses it remembers and forgets them when the tap stops")
+        suite.expect(service.contains("MainHandledTap.create(") && service.contains("MainHandledTap.retire(")
+                     && !service.contains("CGEvent.tapCreate(") && !service.contains("CFRunLoopGetMain()"),
+                     "the keys' tap is served by its own thread and handed back through the same helper, never served by the main run loop")
+        let notice = String(service.components(separatedBy: "tapDisabledByTimeout").dropFirst().first?.prefix(700) ?? "")
+        suite.expect(notice.contains("presses.reset()"),
+                     "a notice that the tap missed an event drops what was tracked about the keys")
 
         suite.expect(decide(f5, both) == .perform(.toggleMicrophone),
                      "F5 toggles the microphone mute when it is switched on")

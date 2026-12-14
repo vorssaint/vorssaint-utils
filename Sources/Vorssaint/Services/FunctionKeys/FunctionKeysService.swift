@@ -62,7 +62,9 @@ final class FunctionKeysService: ObservableObject {
         guard tap == nil else { return }
         let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
             | CGEventMask(1 << CGEventType.keyUp.rawValue)
-        guard let tap = CGEvent.tapCreate(
+        // An active tap holds each key it asked for until its callback returns,
+        // so it is served by its own thread and the handler runs on the main one.
+        guard let tap = MainHandledTap.create(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
@@ -75,24 +77,19 @@ final class FunctionKeysService: ObservableObject {
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else { return }
         guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
-            CFMachPortInvalidate(tap)
+            MainHandledTap.retire(tap, source: nil)
             return
         }
         self.tap = tap
         runLoopSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
         isRunning = true
     }
 
     private func stop() {
-        if let tap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-        }
-        if let runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-        }
+        if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
+        MainHandledTap.retire(tap, source: runLoopSource)
         tap = nil
         runLoopSource = nil
         presses.reset()
@@ -103,9 +100,12 @@ final class FunctionKeysService: ObservableObject {
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            // The system switched the tap off. Switch it back on only if the
-            // feature is still wanted and the session is on screen; otherwise
-            // let the next sync tear it down.
+            // The system switched the tap off, or the main thread was too slow
+            // to take an event, which then went on untouched: what was tracked
+            // about the keys no longer holds. Switch the tap back on only if
+            // the feature is still wanted and the session is on screen;
+            // otherwise let the next sync tear it down.
+            presses.reset()
             if let tap, SessionActivitySupport.tapShouldRun(featureWanted: configuration.wantsTap,
                                                             accessibilityGranted: AXIsProcessTrusted(),
                                                             sessionIsActive: SessionActivity.shared.isActive) {
