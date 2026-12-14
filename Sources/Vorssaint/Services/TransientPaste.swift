@@ -191,22 +191,34 @@ final class TransientPaste {
     /// before and after the trigger's backspaces.
     @discardableResult
     func paste(_ text: String,
+               expectedChangeCount: Int? = nil,
                admit: () -> Bool = { true },
                prepareShortcut: (() -> Bool)? = nil,
+               refreshSelectionIfNeeded: (() -> Bool)? = nil,
                canPostShortcut: (() -> Bool)? = nil,
                willPostShortcut: (() -> Void)? = nil,
                didPostShortcut: (() -> Void)? = nil,
                didFail: (() -> Void)? = nil) -> Bool {
-        guard Thread.isMainThread, !isPerforming, admit() else { return false }
+        guard Thread.isMainThread, !isPerforming else { return false }
+        // Admission can read the pasteboard and reenter this service.
         isPerforming = true
+        guard admit() else { isPerforming = false; return false }
 
         let previous = pendingRestore
+        pendingRestore = nil
         restoreWork?.cancel()
         restoreWork = nil
 
         GeneralPasteboardAccess.shared.async {
             let pasteboard = NSPasteboard.general
             let originalChangeCount = pasteboard.changeCount
+            if let expectedChangeCount, originalChangeCount != expectedChangeCount {
+                DispatchQueue.main.async {
+                    self.isPerforming = false
+                    didFail?()
+                }
+                return
+            }
             let snapshot: [NSPasteboardItem]?
             if let previous, pasteboard.changeCount == previous.changeCount {
                 snapshot = previous.snapshot
@@ -228,17 +240,20 @@ final class TransientPaste {
                 return
             }
 
-            pasteboard.clearContents()
-            guard pasteboard.setString(text, forType: .string) else {
-                if !snapshot.isEmpty { pasteboard.writeObjects(snapshot) }
+            // Do not adopt a newer owner's count after writing the payload.
+            let changeCount = pasteboard.clearContents()
+            guard pasteboard.changeCount == changeCount,
+                  pasteboard.setString(text, forType: .string),
+                  pasteboard.changeCount == changeCount else {
+                if pasteboard.changeCount == changeCount, !snapshot.isEmpty {
+                    pasteboard.writeObjects(snapshot)
+                }
                 DispatchQueue.main.async {
                     self.isPerforming = false
                     didFail?()
                 }
                 return
             }
-            let changeCount = pasteboard.changeCount
-
             DispatchQueue.main.async {
                 ClipboardHistoryService.shared.ignoreNextChange(upTo: changeCount)
                 self.pendingRestore = (snapshot, changeCount)
@@ -246,6 +261,7 @@ final class TransientPaste {
                     attempt: 0,
                     expectedChangeCount: changeCount,
                     prepare: prepareShortcut,
+                    refreshSelection: refreshSelectionIfNeeded,
                     canPost: canPostShortcut,
                     willPost: willPostShortcut,
                     didPost: didPostShortcut,
@@ -304,6 +320,7 @@ final class TransientPaste {
     private static func postPasteWhenModifiersReleased(attempt: Int,
                                                        expectedChangeCount: Int,
                                                        prepare: (() -> Bool)? = nil,
+                                                       refreshSelection: (() -> Bool)? = nil,
                                                        canPost: (() -> Bool)? = nil,
                                                        willPost: (() -> Void)?,
                                                        didPost: (() -> Void)?,
@@ -313,20 +330,8 @@ final class TransientPaste {
             .intersection([.maskCommand, .maskAlternate, .maskShift, .maskControl])
         if held.isEmpty || attempt >= 100 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-                // A snippet can be waiting on the focused field. Finish that
-                // read before checking clipboard ownership and resolving ⌘V.
-                guard prepare?() != false else {
-                    didFail?()
-                    completion()
-                    return
-                }
-                // A copy made while waiting belongs to the user, not this
-                // operation. Do not paste it or delete a snippet's trigger.
-                // Read on the shared lane: pboard can block even for its count.
-                GeneralPasteboardAccess.shared.async({
-                    NSPasteboard.general.changeCount == expectedChangeCount
-                }) { isCurrent in
-                    guard isCurrent else {
+                func send(_ owned: Bool) {
+                    guard owned else {
                         didFail?()
                         completion()
                         return
@@ -340,6 +345,28 @@ final class TransientPaste {
                         completion()
                     }
                 }
+                // Drain the shared lane before asking the field. A completion
+                // can disappear while an older pasteboard read is blocked.
+                GeneralPasteboardAccess.shared.async({
+                    NSPasteboard.general.changeCount == expectedChangeCount
+                }) { owned in
+                    guard let prepare else { send(owned); return }
+                    guard owned, !modifiersHeld, prepare() else { send(false); return }
+                    // An inline completion may need a second field read. Check
+                    // ownership after every read, sharing one short deadline.
+                    let deadline = ProcessInfo.processInfo.systemUptime + 0.05
+                    func confirm(_ refresh: (() -> Bool)?) {
+                        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+                        guard remaining > 0 else { send(false); return }
+                        GeneralPasteboardAccess.shared.async(timeout: remaining, { _ in
+                            NSPasteboard.general.changeCount == expectedChangeCount
+                        }, then: { confirmed in
+                            guard confirmed == true, !modifiersHeld else { send(false); return }
+                            if refresh?() == true { confirm(nil) } else { send(true) }
+                        })
+                    }
+                    confirm(refreshSelection)
+                }
             }
             return
         }
@@ -347,6 +374,7 @@ final class TransientPaste {
             postPasteWhenModifiersReleased(attempt: attempt + 1,
                                            expectedChangeCount: expectedChangeCount,
                                            prepare: prepare,
+                                           refreshSelection: refreshSelection,
                                            canPost: canPost,
                                            willPost: willPost,
                                            didPost: didPost,
@@ -373,11 +401,14 @@ final class TransientPaste {
         }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
-        guard canPost?() != false else { completion(false); return }
+        if let canPost, !canPost() || modifiersHeld || GlobalShortcut.pasteKeyCode != paste {
+            completion(false)
+            return
+        }
         willPost?()
         // A different layout can make that key ⌘C. A cancelled snippet
         // takes the normal failure and restore path without posting either key.
-        if let canPost, !canPost() || GlobalShortcut.pasteKeyCode != paste {
+        if let canPost, !canPost() || modifiersHeld || GlobalShortcut.pasteKeyCode != paste {
             completion(false)
             return
         }

@@ -60,12 +60,19 @@ enum TransientPasteTests {
     final class GeneralPasteboardAccess {
         static let shared = GeneralPasteboardAccess()
         var completions = 0
+        var beforeOwnerRead: (() -> Void)?
+        var expireNextRead = false
         var beforeWrite: (() -> Void)?
         var background = false
         var finalCheckFinished = false
         func async<T>(timeout: TimeInterval, _ work: @escaping (_ expired: () -> Bool) -> T?,
                       then completion: @escaping (T?) -> Void) {
             DispatchQueue.main.async {
+                if self.expireNextRead {
+                    self.expireNextRead = false
+                    completion(nil)
+                    return
+                }
                 let value = work { false }
                 completion(value)
                 self.beforeWrite?()
@@ -82,6 +89,8 @@ enum TransientPasteTests {
                 return
             }
             DispatchQueue.main.async {
+                self.beforeOwnerRead?()
+                self.beforeOwnerRead = nil
                 let value = work()
                 self.completions += 1
                 completion(value)
@@ -311,6 +320,13 @@ enum TransientPasteTests {
         let initial = pasteboard.changeCount
         suite.expect(!host.paste("expired", admit: { false }) && pasteboard.changeCount == initial,
                      "an expired key cannot reserve a paste or touch the clipboard")
+        var nested = false
+        let accepted = host.paste("outer", admit: {
+            nested = host.paste("nested")
+            return false
+        })
+        suite.expect(!accepted && !nested && pasteboard.changeCount == initial,
+                     "an admission callback cannot start a second paste while deciding the first")
         suite.expect(host.paste("requested", willPostShortcut: { before += 1 },
                                 didPostShortcut: { posted += 1 }, didFail: { failed += 1 }),
                      "the first paste is admitted")
@@ -349,7 +365,42 @@ enum TransientPasteTests {
         suite.expect(pasteboard.data(forType: .rtf) == rich,
                      "successful paste preserves the original rich-text flavor")
 
-        for stage in ["selection", "clipboard", "key creation", "before send"] {
+        reset()
+        failed = 0
+        let previous = pasteboard.changeCount
+        _ = host.paste("old variable", expectedChangeCount: previous, didFail: { failed += 1 })
+        pasteboard.clearContents()
+        pasteboard.setString("newer", forType: .string)
+        let newer = pasteboard.changeCount
+        pump { failed == 1 || pasteboard.changeCount != newer }
+        suite.expect(failed == 1 && pasteboard.changeCount == newer && CGEvent.keys.isEmpty,
+                     "a clipboard variable that changed before the lane ran never replaces the new copy")
+
+        for stage in ["ready", "timeout", "modifiers"] {
+            reset()
+            CGEventSource.held = []
+            before = 0; posted = 0; failed = 0
+            var hasCompletion = true
+            var deletes = 0
+            let lane = GeneralPasteboardAccess.shared
+            lane.beforeOwnerRead = { hasCompletion = false }
+            _ = host.paste("one\ntwo", prepareShortcut: {
+                deletes = hasCompletion ? 2 : 1
+                if stage == "timeout" { lane.expireNextRead = true }
+                if stage == "modifiers" { CGEventSource.held = .maskCommand }
+                return true
+            }, canPostShortcut: { true }, willPostShortcut: { before += deletes },
+               didPostShortcut: { posted += 1 }, didFail: { failed += 1 })
+            pump { posted + failed == 1 }
+            let sent = stage == "ready" ? 1 : 0
+            suite.expect(deletes == 1 && before == sent && posted == sent && failed == 1 - sent
+                         && CGEvent.keys.count == sent * 2,
+                         "an old completion cannot cost an extra backspace and a late \(stage) check can veto both keys")
+            pump { pasteboard.string(forType: .string) == "original" }
+            suite.expect(pasteboard.data(forType: .rtf) == rich, "the final check preserves the original clipboard")
+        }
+
+        for stage in ["selection", "clipboard", "completion", "key creation", "before send"] {
             reset()
             before = 0; posted = 0; failed = 0
             var current = true
@@ -360,6 +411,11 @@ enum TransientPasteTests {
                     pasteboard.setString("new copy", forType: .string)
                 }
                 return stage != "selection"
+            }, refreshSelectionIfNeeded: {
+                guard stage == "completion" else { return false }
+                pasteboard.clearContents()
+                pasteboard.setString("new copy", forType: .string)
+                return true
             }, canPostShortcut: { current }, willPostShortcut: {
                 before += 1
                 if stage == "before send" { current = false }
@@ -371,7 +427,7 @@ enum TransientPasteTests {
             suite.expect(admitted && failed == 1 && posted == 0 && CGEvent.keys.isEmpty
                          && before == (stage == "before send" ? 1 : 0),
                          "cancellation during \(stage) never posts a shortcut or starts a late deletion")
-            if stage == "clipboard" {
+            if stage == "clipboard" || stage == "completion" {
                 RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.6))
                 suite.expect(pasteboard.string(forType: .string) == "new copy",
                              "a copy made during selection survives cancellation")

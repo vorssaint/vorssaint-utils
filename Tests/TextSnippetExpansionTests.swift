@@ -19,6 +19,7 @@ enum TextSnippetExpansionTests {
     static var textBefore: String?
     static var ownWindowIsKey = false
     static var duringSelection: (() -> Void)?
+    static var onCreation: ((CGKeyCode, Bool) -> Bool)?
 
     final class CGEventSource {
         var userData: Int64 = 0
@@ -31,6 +32,7 @@ enum TextSnippetExpansionTests {
         var flags: CGEventFlags = []
         var text = ""
         init?(keyboardEventSource: CGEventSource?, virtualKey: CGKeyCode, keyDown: Bool) {
+            guard onCreation?(virtualKey, keyDown) != false else { return nil }
             keyCode = virtualKey
             self.keyDown = keyDown
         }
@@ -76,8 +78,10 @@ enum TextSnippetExpansionTests {
         var afterPreparation: (() -> Void)?
         var beforePaste: (() -> Void)?
         func paste(_ text: String,
+                   expectedChangeCount: Int? = nil,
                    admit: () -> Bool = { true },
                    prepareShortcut: (() -> Bool)? = nil,
+                   refreshSelectionIfNeeded: (() -> Bool)? = nil,
                    canPostShortcut: (() -> Bool)? = nil,
                    willPostShortcut: (() -> Void)? = nil,
                    didPostShortcut: (() -> Void)? = nil,
@@ -87,6 +91,7 @@ enum TextSnippetExpansionTests {
             beforePreparation?()
             guard prepareShortcut?() != false else { didFail?(); return true }
             afterPreparation?()
+            _ = refreshSelectionIfNeeded?()
             guard canPostShortcut?() != false else { didFail?(); return true }
             willPostShortcut?()
             beforePaste?()
@@ -117,6 +122,7 @@ enum TextSnippetExpansionTests {
             ownWindowIsKey = false
             NSWorkspace.shared = .init()
             duringSelection = nil
+            onCreation = nil
             TransientPaste.shared.beforePreparation = nil
             TransientPaste.shared.afterPreparation = nil
             TransientPaste.shared.beforePaste = nil
@@ -185,8 +191,19 @@ enum TextSnippetExpansionTests {
         textBefore = ";test"
         _ = postExpansion(deleteCount: 5, typedTrigger: ";test", text: "first\nsecond",
                           trailingKeyCode: CGKeyCode(kVK_Space), trailingFlags: [], trailingText: " ")
-        suite.expect(log == ["modifiers up", "ask", "ask text 1..<6"] + deletes(6) + ["paste first\nsecond "],
-                     "a multi-line snippet asks the field only when its backspaces go out with the paste")
+        suite.expect(log == ["modifiers up", "ask", "ask text 1..<6", "ask", "ask text 1..<6"]
+                     + deletes(6) + ["paste first\nsecond "],
+                     "a multi-line snippet confirms its extra backspace when the paste is ready")
+
+        reset()
+        focusedSelection = completion
+        textBefore = ";test"
+        TransientPaste.shared.afterPreparation = { focusedSelection = nil }
+        _ = postExpansion(deleteCount: 5, typedTrigger: ";test", text: "first\nsecond",
+                          trailingKeyCode: nil, trailingFlags: [])
+        suite.expect(log == ["modifiers up", "ask", "ask text 1..<6", "ask"]
+                     + deletes(5) + ["paste first\nsecond"],
+                     "a withdrawn completion never deletes a character before the trigger")
 
         // A line break in the middle, at the end, or followed by a blank line
         // (issue #4863): the whole text goes out in one paste, after the
@@ -264,6 +281,41 @@ enum TextSnippetExpansionTests {
                      "the field answers before the tap commits, and only then can the first delete go out")
 
         let switchApp = { NSWorkspace.shared.frontmostApplication = .init(processIdentifier: 87) }
+        for text in ["one line", "first\nsecond"] {
+            for switchFocus in [false, true] {
+                reset()
+                onCreation = { key, down in
+                    if key == CGKeyCode(kVK_Delete), !down {
+                        if switchFocus { switchApp() }
+                        return switchFocus
+                    }
+                    return true
+                }
+                _ = postExpansion(deleteCount: 1, typedTrigger: ";", text: text,
+                                  trailingKeyCode: nil, trailingFlags: [], failureKeyCode: 7,
+                                  didExpand: { log.append("sound") })
+                let reads = text == "one line" ? ["ask"] : ["modifiers up", "ask"]
+                suite.expect(log == reads,
+                             "a missing key-up or a switch during creation stops both halves and the replacement")
+            }
+        }
+        reset()
+        onCreation = { key, down in key != 0 || down }
+        _ = postExpansion(deleteCount: 0, typedTrigger: "", text: "value",
+                          trailingKeyCode: CGKeyCode(kVK_Return), trailingFlags: [],
+                          didExpand: { log.append("sound") })
+        suite.expect(log.isEmpty, "an incomplete text pair never sends Return or reports success")
+
+        reset()
+        onCreation = { key, down in
+            if key == CGKeyCode(kVK_Tab), down { switchApp() }
+            return true
+        }
+        _ = postExpansion(deleteCount: 0, typedTrigger: "", text: "value",
+                          trailingKeyCode: CGKeyCode(kVK_Tab), trailingFlags: [],
+                          didExpand: { log.append("sound") })
+        suite.expect(log == ["value"], "a late Tab cannot reach the next app or signal success")
+
         for stage in ["modifiers", "selection", "clipboard", "shortcut"] {
             reset()
             PastePlainService.shared.holdsStandardPaste = true
