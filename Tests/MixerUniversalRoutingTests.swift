@@ -585,6 +585,34 @@ enum MixerUniversalRoutingContract {
         }
     }
 
+    private static func muteRestoredLevel(_ suite: TestSuite) {
+        for switching in [false, true] {
+            for typed in [false, true] {
+                let mixer = Mixer()
+                defer { mixer.volumes = [:] }
+                var original = row()
+                original.effectiveOutputDeviceUID = "speakers"
+                mixer.volumes = ["Wine Game": 0.4]
+                mixer.apps = mixer.applyingCurrentVolumes(to: [original])
+                mixer.engines[original.id] = Mixer.Engine()
+                if switching {
+                    mixer.setOutputDeviceUID("airpods", for: mixer.apps[0])
+                    mixer.setVolume(2, for: mixer.apps[0])
+                }
+                mixer.setVolume(0, for: mixer.apps[0], keepingUnityTap: !typed)
+                if switching {
+                    mixer.outputDevices.removeLast()
+                    mixer.apps = mixer.applyingCurrentVolumes(to: [original])
+                }
+                suite.expect(mixer.apps[0].volume == 0 && mixer.volumes["Wine Game"] == 0,
+                             "the first mute after launch survives loss of the requested output")
+                mixer.setVolume(0, for: mixer.apps[0], togglingMute: true)
+                suite.expect(mixer.apps[0].volume == 0.4,
+                             "unmuting the original output restores its saved level on the first edit after launch")
+            }
+        }
+    }
+
     private static func returnedTap(_ suite: TestSuite) {
         let mixer = Mixer()
         defer { mixer.volumes = [:] }
@@ -654,6 +682,7 @@ enum MixerUniversalRoutingContract {
     static func run(_ suite: TestSuite) {
         startingTap(suite)
         muteDuringHandoff(suite)
+        muteRestoredLevel(suite)
         returnedTap(suite)
         outputHandoff(suite)
         defaultHandoff(suite)

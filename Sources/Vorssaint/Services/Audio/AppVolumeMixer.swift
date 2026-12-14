@@ -1338,9 +1338,6 @@ final class AppVolumeMixer: ObservableObject {
             if updated.volume <= 0.001 {
                 clamped = updated.mutedRequest ?? lastAudibleVolume[app.id] ?? 1
             }
-            if updated.volume > 0.001, updated.pendingVolume == nil {
-                lastAudibleVolume[app.id] = updated.volume
-            }
         }
         engineRecovery.clear(app.id)
         let engine = engines[app.id]
@@ -1352,8 +1349,13 @@ final class AppVolumeMixer: ObservableObject {
         let safe = updated.safeVolume
         if clamped > 0.001 {
             updated.mutedRequest = nil
-        } else if updated.volume > 0.001, updated.pendingVolume != nil {
-            updated.mutedRequest = updated.volume
+        } else {
+            // On the first edit after launch the stored level may be the
+            // only record of what was safe on the previous output.
+            if safe > 0.001 { lastAudibleVolume[app.id] = safe }
+            if updated.volume > 0.001, updated.pendingVolume != nil {
+                updated.mutedRequest = updated.volume
+            }
         }
         updated.pendingVolume = switching && clamped > safe
             ? MixerApp.PendingVolume(safeVolume: safe, keepingUnityTap: keepingUnityTap) : nil
