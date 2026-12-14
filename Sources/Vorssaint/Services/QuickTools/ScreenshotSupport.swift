@@ -1384,6 +1384,7 @@ enum ScreenshotSupport {
             }
             guard created.st_mode & 0o777 == 0o600 else { throw CocoaError(.fileWriteNoPermission) }
             try file.write(contentsOf: data)
+            try file.close()
             let uniqueName = uniqueFileName(safeName) { candidate in
                 var existing = stat()
                 return fstatat(folder, candidate, &existing, AT_SYMLINK_NOFOLLOW) == 0
@@ -1392,15 +1393,21 @@ enum ScreenshotSupport {
                 throw CocoaError(.fileWriteUnknown)
             }
             pending = uniqueName
+            guard let saved = copyInfo(uniqueName, in: folder),
+                  saved.st_dev == created.st_dev, saved.st_ino == created.st_ino,
+                  saved.st_nlink == 1, saved.st_mode & 0o777 == 0o600,
+                  saved.st_size == data.count else { throw CocoaError(.fileWriteUnknown) }
+            let version = CopyVersion(saved)
+            try recordCopy(uniqueName, version: version, in: folder)
 
             // A rename of an ancestor must not hand the caller a redirected URL.
             let check = open(path + "/" + uniqueName, O_EVTONLY | O_NOFOLLOW_ANY | O_CLOEXEC)
             guard check >= 0 else { throw CocoaError(.fileWriteUnknown) }
             defer { close(check) }
             var published = stat()
-            guard fstat(check, &published) == 0, published.st_dev == created.st_dev,
-                  published.st_ino == created.st_ino else { throw CocoaError(.fileWriteUnknown) }
-            try file.close()
+            guard fstat(check, &published) == 0, CopyVersion(published) == version else {
+                throw CocoaError(.fileWriteUnknown)
+            }
             pending = nil
             return directory.appendingPathComponent(uniqueName, isDirectory: false)
         }
@@ -1430,6 +1437,51 @@ enum ScreenshotSupport {
     private static let copiedFileLock = NSLock()
     private static let copiedFileMaximumCount = 100
     private static let copiedFileMaximumBytes: Int64 = 256 * 1024 * 1024
+
+    // Keep ownership on the private directory, never on the PNG a paste target receives.
+    // The name alone can be reused, and an edit can leave the inode unchanged.
+    private struct CopyVersion: Codable, Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let seconds: Int
+        let nanoseconds: Int
+
+        init(_ info: stat) {
+            device = info.st_dev
+            inode = info.st_ino
+            seconds = info.st_ctimespec.tv_sec
+            nanoseconds = info.st_ctimespec.tv_nsec
+        }
+    }
+
+    private static let copyIndexAttribute = "com.vorssaint.utils.copiedScreenshots"
+    private static let copyIndexLimit = 64 * 1024
+
+    private static func copyIndex(in folder: Int32) throws -> [String: CopyVersion] {
+        var data = Data(count: copyIndexLimit)
+        let count = data.withUnsafeMutableBytes {
+            fgetxattr(folder, copyIndexAttribute, $0.baseAddress, $0.count, 0, 0)
+        }
+        if count < 0 && errno == ENOATTR { return [:] }
+        guard count > 0 else { throw CocoaError(.fileReadUnknown) }
+        data.count = count
+        return try PropertyListDecoder().decode([String: CopyVersion].self, from: data)
+    }
+
+    private static func recordCopy(_ name: String, version: CopyVersion, in folder: Int32) throws {
+        var index = try copyIndex(in: folder)
+        // Reclaim records for pruned, cancelled or moved copies in batches.
+        if index.count >= 2 * copiedFileMaximumCount {
+            index = index.filter { name, version in
+                copyInfo(name, in: folder).map(CopyVersion.init) == version
+            }
+        }
+        index[name] = version
+        let data = try PropertyListEncoder().encode(index)
+        guard data.count <= copyIndexLimit, data.withUnsafeBytes({
+            fsetxattr(folder, copyIndexAttribute, $0.baseAddress, $0.count, 0, 0)
+        }) == 0 else { throw CocoaError(.fileWriteUnknown) }
+    }
 
     private static func copiedCachePath(_ directory: URL) -> String? {
         let path = directory.path
@@ -1512,21 +1564,22 @@ enum ScreenshotSupport {
             guard folder >= 0 else { return }
             guard let stream = fdopendir(folder) else { close(folder); return }
             defer { closedir(stream) }
-            guard let published = copyInfo(current.lastPathComponent, in: folder) else { return }
+            guard let index = try? copyIndex(in: folder),
+                  let published = copyInfo(current.lastPathComponent, in: folder),
+                  index[current.lastPathComponent] == CopyVersion(published) else { return }
             var files: [CopiedFilePruneCandidate] = []
-            var identities: [URL: stat] = [:]
             while let entry = readdir(stream) {
                 let length = Int(entry.pointee.d_namlen)
                 let name = withUnsafeBytes(of: &entry.pointee.d_name) {
                     String(bytes: $0.prefix(length), encoding: .utf8)
                 }
                 guard let name, (name as NSString).pathExtension.lowercased() == "png",
-                      let info = copyInfo(name, in: folder) else { continue }
+                      let version = index[name], let info = copyInfo(name, in: folder),
+                      version == CopyVersion(info) else { continue }
                 let url = directory.appendingPathComponent(name, isDirectory: false)
                 let time = info.st_mtimespec
                 let date = Date(timeIntervalSince1970: Double(time.tv_sec) + Double(time.tv_nsec) / 1e9)
                 files.append(CopiedFilePruneCandidate(url: url, date: date, bytes: info.st_size))
-                identities[url] = info
             }
             let currentPath = current.standardizedFileURL.path
             let cutoff = now.addingTimeInterval(-24 * 3600)
@@ -1542,8 +1595,10 @@ enum ScreenshotSupport {
                 maximumBytes: copiedFileMaximumBytes
             )
             for victim in expired.map(\.url) + budgetVictims {
-                guard let info = identities[victim], info.st_ino != published.st_ino else { continue }
-                removeCopy(victim.lastPathComponent, in: folder, matching: info)
+                let name = victim.lastPathComponent
+                guard let info = copyInfo(name, in: folder), info.st_ino != published.st_ino,
+                      index[name] == CopyVersion(info) else { continue }
+                unlinkat(folder, name, 0)
             }
         }
     }
