@@ -795,6 +795,13 @@ enum SettingsFeatureTests {
         suite.expect(backupKeys.contains(DefaultsKey.windowMaximizeExcludedApps)
                 && (Defaults.registeredDefaults[DefaultsKey.windowMaximizeExcludedApps] as? [String]) == [],
                "the green button exception list starts empty and travels with the settings backup")
+        suite.expect(backupKeys.contains(DefaultsKey.windowMaximizeTitleBarDoubleClick)
+                && (Defaults.registeredDefaults[DefaultsKey.windowMaximizeTitleBarDoubleClick] as? Bool) == false
+                && AppFeature.titleBarMaximize.group == .windowsDock
+                && !AppFeature.titleBarMaximize.installedByDefault
+                && AppFeature.titleBarMaximize.enabledKeys == [DefaultsKey.windowMaximizeTitleBarDoubleClick]
+                && AppFeature.titleBarMaximize.permissions == [.accessibility],
+               "title-bar double-click maximize is an opt-in Windows & Dock feature whose switch travels with settings backup")
         suite.expect(backupKeys.contains(DefaultsKey.switcherPreviewExcludedApps)
                 && (Defaults.registeredDefaults[DefaultsKey.switcherPreviewExcludedApps] as? [String]) == [],
                "the switcher's own paused apps start empty and travel with the settings backup")

@@ -18,6 +18,16 @@ enum WindowServerWindowHitTest {
     }
 }
 
+enum WindowServerTitleBarHitTest {
+    static func candidate(at point: CGPoint,
+                          pidIsEligible: (pid_t) -> Bool = { _ in true }) -> WindowServerWindowCandidate? {
+        WindowServerSupport.titleBarCandidate(in: WindowServerSupport.onScreenWindowInfo(),
+                                              at: point,
+                                              ownProcessID: getpid(),
+                                              pidIsEligible: pidIsEligible)
+    }
+}
+
 enum WindowServerTrafficLightHitTest {
     // Cheap WindowServer gate before AX hit-testing. Some apps can stall when
     // queried through Accessibility in the middle of ordinary mouse clicks.

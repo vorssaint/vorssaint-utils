@@ -189,6 +189,46 @@ enum WindowServerSupport {
         return nil
     }
 
+    /// The window whose title bar a click landed on, if any. Like
+    /// `trafficLightCandidate`, the first normal window containing `point`
+    /// settles the scan so a click on a front window's body never falls through
+    /// to a window behind it.
+    static func titleBarCandidate(in windows: [[String: Any]],
+                                  at point: CGPoint,
+                                  ownProcessID: pid_t,
+                                  pidIsEligible: (pid_t) -> Bool) -> WindowServerWindowCandidate? {
+        for window in windows {
+            guard let bounds = bounds(from: window),
+                  bounds.width >= 80,
+                  bounds.height >= 80,
+                  bounds.contains(point) else {
+                continue
+            }
+
+            guard let layer = (window[kCGWindowLayer as String] as? NSNumber)?.intValue,
+                  layer == 0,
+                  (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1 > 0,
+                  let ownerPID = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+                  let number = (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value else {
+                continue
+            }
+
+            guard ownerPID != ownProcessID,
+                  pidIsEligible(ownerPID),
+                  contains(point, inTitleBarAreaOf: bounds) else {
+                return nil
+            }
+            return WindowServerWindowCandidate(pid: ownerPID, windowID: CGWindowID(number), frame: bounds)
+        }
+        return nil
+    }
+
+    static func contains(_ point: CGPoint, inTitleBarAreaOf bounds: CGRect) -> Bool {
+        guard bounds.contains(point) else { return false }
+        let dy = point.y - bounds.minY
+        return dy >= 0 && dy <= 88
+    }
+
     static func contains(_ point: CGPoint,
                          inTrafficLightAreaOf bounds: CGRect,
                          button: TrafficLightButton) -> Bool {
