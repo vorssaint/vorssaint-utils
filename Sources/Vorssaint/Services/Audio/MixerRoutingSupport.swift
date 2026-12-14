@@ -260,25 +260,15 @@ enum MixerRoutingSupport {
 
     private static let forbiddenScalars = CharacterSet.controlCharacters.union(.newlines)
 
-    /// Which third of its fader a level is in: 1 for the lowest, 2 for the
-    /// middle and 3 for the top. On an app's fader that reaches into boost,
-    /// the top third is boost.
-    static func speakerWaves(volume: Double, maximum: Double) -> Int {
-        let fraction = maximum > 0 && volume.isFinite ? volume / maximum : 0
-        if fraction < 1.0 / 3 { return 1 }
-        return fraction < 2.0 / 3 ? 2 : 3
-    }
-
-    /// How much of a fader speaker's `wave`, 1 to 3 from the speaker out,
-    /// shows in that third of the fader. The middle third, which holds an
-    /// app's normal 100%, shows the usual two waves and no third at all; the
-    /// top third adds the third, and the lowest dims the second.
-    static func speakerWaveOpacity(_ wave: Int, third: Int) -> Double {
-        switch wave {
-        case 3...: third >= 3 ? 1 : 0
-        case 2: third >= 2 ? 1 : 0.4
-        default: 1
-        }
+    /// Split the slider's range into thirds. Unity is in the middle for
+    /// apps and at the top for the system output. Keep the usual two waves
+    /// when a device reports no level, and let its mute state take priority.
+    static func speakerSymbol(volume: Double?, maximum: Double, muted: Bool) -> String {
+        if muted { return "speaker.slash.fill" }
+        guard let volume, volume.isFinite, maximum.isFinite, maximum > 0 else { return "speaker.wave.2.fill" }
+        let fraction = volume / maximum
+        if fraction < 1.0 / 3 { return "speaker.wave.1.fill" }
+        return fraction < 2.0 / 3 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
     }
 
     /// The whole percent a slider position is shown as. A device can report a
