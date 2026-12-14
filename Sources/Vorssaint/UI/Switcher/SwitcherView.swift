@@ -308,7 +308,8 @@ struct SwitcherView: View {
     }
 
     private var shortcutHintBar: some View {
-        let shortcut = GlobalShortcut(storageValue: switcherShortcutStorage) ?? .switcherDefault
+        let shortcut = (switcher.sessionScope == .allApps ? switcher.sessionShortcut : nil)
+            ?? GlobalShortcut(storageValue: switcherShortcutStorage) ?? .switcherDefault
         let windowShortcut = GlobalShortcut(storageValue: switcherWindowShortcutStorage) ?? .switcherWindowDefault
         let hints = SwitcherSupport.shortcutHints(for: shortcut, windowShortcut: windowShortcut)
         return HStack(spacing: 12) {

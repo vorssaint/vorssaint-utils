@@ -65,4 +65,27 @@ extension FeatureStrings {
                          allWindowsCaption: "Використовуйте окреме сполучення клавіш для перемикання між вікнами всіх програм у будь-якому вигляді перемикача. Фільтри вікон діють і надалі.")
         }
     }
+
+    static func switcherSecondApps(_ language: AppLanguage) -> String {
+        switch language {
+        case .enUS: return "Second Apps shortcut"
+        case .nl: return "Tweede sneltoets voor apps"
+        case .ptBR: return "Segundo atalho de apps"
+        case .tr: return "İkinci uygulama kısayolu"
+        case .ru: return "Второе сочетание для приложений"
+        case .es: return "Segundo atajo de apps"
+        case .ca: return "Segona drecera d’apps"
+        case .sk: return "Druhá skratka pre aplikácie"
+        case .cs: return "Druhá zkratka pro aplikace"
+        case .de: return "Zweites Tastenkürzel für Apps"
+        case .fr: return "Second raccourci pour les apps"
+        case .it: return "Seconda scorciatoia per le app"
+        case .ja: return "アプリの2つ目のショートカット"
+        case .ko: return "두 번째 앱 단축키"
+        case .zhHans: return "第二个应用快捷键"
+        case .zhTW: return "第二個 App 快捷鍵"
+        case .zhHK: return "第二個 App 快捷鍵"
+        case .uk: return "Друге сполучення для програм"
+        }
+    }
 }

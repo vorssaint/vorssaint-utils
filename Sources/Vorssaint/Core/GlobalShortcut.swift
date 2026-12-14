@@ -131,6 +131,8 @@ struct GlobalShortcut: Equatable, Hashable {
     // Opt-in only: the existing app and current-app window shortcuts keep their behavior.
     static let switcherAllWindowsDefault = GlobalShortcut(keyCode: Int64(kVK_Tab),
                                                           modifiers: [.option])
+    static let switcherSecondDefault = GlobalShortcut(keyCode: Int64(kVK_Tab),
+                                                      modifiers: [.control])
     static let clipboardDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_V),
                                                  modifiers: [.control, .option, .command])
     static let soundOutputSwitcherDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_S),
@@ -741,6 +743,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     case switcher
     case switcherWindow
     case switcherAllWindows
+    case switcherSecond
     case clipboard
     case soundOutputSwitcher
     case pastePlain
@@ -782,6 +785,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .switcher: return DefaultsKey.switcherShortcut
         case .switcherWindow: return DefaultsKey.switcherWindowShortcut
         case .switcherAllWindows: return DefaultsKey.switcherAllWindowsShortcut
+        case .switcherSecond: return DefaultsKey.switcherSecondShortcut
         case .clipboard: return DefaultsKey.clipboardHistoryShortcut
         case .soundOutputSwitcher: return DefaultsKey.soundOutputSwitcherShortcut
         case .pastePlain: return DefaultsKey.pastePlainShortcut
@@ -823,6 +827,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .switcher: return .switcherDefault
         case .switcherWindow: return .switcherWindowDefault
         case .switcherAllWindows: return .switcherAllWindowsDefault
+        case .switcherSecond: return .switcherSecondDefault
         case .clipboard: return .clipboardDefault
         case .soundOutputSwitcher: return .soundOutputSwitcherDefault
         case .pastePlain: return .pastePlainDefault
@@ -881,7 +886,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     /// answers without any take-over at all, which the picker's key is not.
     var permittedSystemShortcutIDs: Set<Int32> {
         switch self {
-        case .switcher:
+        case .switcher, .switcherSecond:
             return [SwitcherNativeSymbolicHotKey.commandTab.rawValue,
                     SwitcherNativeSymbolicHotKey.commandShiftTab.rawValue]
         case .switcherWindow:
@@ -901,6 +906,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .switcher: return strings.switcherShortcutHintApps
         case .switcherWindow: return strings.switcherShortcutHintWindows
         case .switcherAllWindows: return FeatureStrings.switcherShortcuts(L10n.shared.language).allWindows
+        case .switcherSecond: return FeatureStrings.switcherSecondApps(L10n.shared.language)
         case .clipboard: return FeatureStrings.clipboard(L10n.shared.language).title
         case .soundOutputSwitcher: return strings.soundOutputSwitcherTitle
         case .pastePlain: return strings.pastePlainName
@@ -978,6 +984,8 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .switcher, .switcherWindow: return [DefaultsKey.switcherEnabled]
         case .switcherAllWindows:
             return [DefaultsKey.switcherEnabled, DefaultsKey.switcherAllWindowsShortcutEnabled]
+        case .switcherSecond:
+            return [DefaultsKey.switcherEnabled, DefaultsKey.switcherSecondShortcutEnabled]
         case .clipboard: return [DefaultsKey.clipboardHistoryEnabled,
                                  DefaultsKey.clipboardHistoryShortcutEnabled]
         case .soundOutputSwitcher: return [DefaultsKey.soundOutputSwitcherEnabled]
@@ -1020,7 +1028,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         switch self {
         case .keepAwake: return .keepAwake
         case .shelf: return .shelf
-        case .switcher, .switcherWindow, .switcherAllWindows: return .switcher
+        case .switcher, .switcherWindow, .switcherAllWindows, .switcherSecond: return .switcher
         case .clipboard: return .clipboardHistory
         case .soundOutputSwitcher: return .soundOutputSwitcher
         case .pastePlain: return .pastePlain
@@ -1065,7 +1073,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     /// promise refuses the combination instead of making it.
     var supportsTakeOver: Bool {
         switch self {
-        case .switcher, .switcherWindow, .switcherAllWindows, .radialMenu: return false
+        case .switcher, .switcherWindow, .switcherAllWindows, .switcherSecond, .radialMenu: return false
         default: return true
         }
     }

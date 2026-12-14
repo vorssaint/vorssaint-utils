@@ -161,6 +161,7 @@ final class AppSwitcher: ObservableObject {
     private var routeShortcut = GlobalShortcut.switcherDefault
     private var routeWindowShortcut = GlobalShortcut.switcherWindowDefault
     private var routeAllWindowsShortcut: GlobalShortcut?
+    private var routeSecondShortcut: GlobalShortcut?
     private var routeCapturing = false
     private var routeCanStartSession = false
     private var routeYieldsToExclusiveFullscreen = false
@@ -275,10 +276,12 @@ final class AppSwitcher: ObservableObject {
         let windowShortcut = GlobalShortcut.saved(for: DefaultsKey.switcherWindowShortcut,
                                                   fallback: .switcherWindowDefault)
         let allWindowsShortcut = Self.allWindowsShortcut
+        let secondShortcut = Self.secondShortcut
         routeLock.withLock {
             routeShortcut = shortcut
             routeWindowShortcut = windowShortcut
             routeAllWindowsShortcut = allWindowsShortcut
+            routeSecondShortcut = secondShortcut
         }
         let canStartSession = tapIsWanted
         routeLock.withLock { routeCanStartSession = canStartSession }
@@ -566,8 +569,8 @@ final class AppSwitcher: ObservableObject {
     /// and only while it can hear the keyboard, so Secure Event Input never
     /// does either.
     private func applyNativeHotkeySuppression() {
-        let (apps, windows, allWindows, capturing) = routeLock.withLock {
-            (routeShortcut, routeWindowShortcut, routeAllWindowsShortcut, routeCapturing)
+        let (apps, windows, allWindows, second, capturing) = routeLock.withLock {
+            (routeShortcut, routeWindowShortcut, routeAllWindowsShortcut, routeSecondShortcut, routeCapturing)
         }
         let takeOver = UserDefaults.standard.bool(
             forKey: DefaultsKey.switcherTakeOverSystemShortcuts)
@@ -580,6 +583,7 @@ final class AppSwitcher: ObservableObject {
                 exclusiveFullscreen: yieldsToExclusiveFullscreen,
                 appsShortcut: apps,
                 windowShortcut: windows,
+                secondAppsShortcut: second,
                 allWindowsShortcut: allWindows,
                 liveEntries: SymbolicHotKeys.entries(for: SwitcherNativeSymbolicHotKey.ids) ?? []),
             for: SystemShortcutTakeover.switcherSource)
@@ -607,6 +611,7 @@ final class AppSwitcher: ObservableObject {
                                                fallback: .switcherDefault),
             windowShortcut: GlobalShortcut.saved(for: DefaultsKey.switcherWindowShortcut,
                                                  fallback: .switcherWindowDefault),
+            secondAppsShortcut: secondShortcut,
             allWindowsShortcut: allWindowsShortcut,
             liveEntries: SymbolicHotKeys.entries(for: SwitcherNativeSymbolicHotKey.ids) ?? [])
     }
@@ -615,6 +620,12 @@ final class AppSwitcher: ObservableObject {
         guard UserDefaults.standard.bool(forKey: DefaultsKey.switcherAllWindowsShortcutEnabled) else { return nil }
         return GlobalShortcut.saved(for: DefaultsKey.switcherAllWindowsShortcut,
                                      fallback: .switcherAllWindowsDefault)
+    }
+
+    private static var secondShortcut: GlobalShortcut? {
+        guard UserDefaults.standard.bool(forKey: DefaultsKey.switcherSecondShortcutEnabled) else { return nil }
+        return GlobalShortcut.saved(for: DefaultsKey.switcherSecondShortcut,
+                                     fallback: .switcherSecondDefault)
     }
 
     private func applyNativeHotkeySuppressionIfTapLive() {
@@ -665,11 +676,12 @@ final class AppSwitcher: ObservableObject {
             unregisterSecureInputHotKeys()
             return
         }
-        let (apps, windows, allWindows) = routeLock.withLock {
-            (routeShortcut, routeWindowShortcut, routeAllWindowsShortcut)
+        let (apps, windows, allWindows, second) = routeLock.withLock {
+            (routeShortcut, routeWindowShortcut, routeAllWindowsShortcut, routeSecondShortcut)
         }
         let shortcuts = SwitcherSupport.secureInputHotKeyShortcuts(appsShortcut: apps,
                                                                    windowShortcut: windows,
+                                                                   secondAppsShortcut: second,
                                                                    allWindowsShortcut: allWindows)
         if !secureInputHotKeys.isEmpty,
            Set(secureInputHotKeys.values.map(\.shortcut)) == Set(shortcuts) { return }
@@ -787,6 +799,7 @@ final class AppSwitcher: ObservableObject {
             guard routeCanStartSession, !routeCapturing, !routeYieldsToExclusiveFullscreen, !routeTapRecoveryPending,
                   let match = SwitcherSupport.shortcutMatch(event: event, appsShortcut: routeShortcut,
                                                              windowShortcut: routeWindowShortcut,
+                                                             secondAppsShortcut: routeSecondShortcut,
                                                              allWindowsShortcut: routeAllWindowsShortcut)
             else { return nil }
             let owner = sessionShortcut ?? routePendingSessionStart?.shortcut ?? secureInputReplays.shortcut ?? match.shortcut
@@ -881,9 +894,11 @@ final class AppSwitcher: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
 
-        let (active, shortcut, windowShortcut, allWindowsShortcut, canStartSession, hasPendingStart, passThrough) = routeLock.withLock {
-            (routeHasInteractiveSession, routeShortcut, routeWindowShortcut, routeAllWindowsShortcut, routeCanStartSession,
-             routePendingSessionStart != nil, routeCapturing || routeYieldsToExclusiveFullscreen || routeTapRecoveryPending)
+        let (active, shortcut, windowShortcut, allWindowsShortcut, secondShortcut,
+             canStartSession, hasPendingStart, passThrough) = routeLock.withLock {
+            (routeHasInteractiveSession, routeShortcut, routeWindowShortcut, routeAllWindowsShortcut, routeSecondShortcut,
+             routeCanStartSession, routePendingSessionStart != nil,
+             routeCapturing || routeYieldsToExclusiveFullscreen || routeTapRecoveryPending)
         }
         if passThrough { return Unmanaged.passUnretained(event) }
         if !active {
@@ -942,6 +957,7 @@ final class AppSwitcher: ObservableObject {
             let match = SwitcherSupport.shortcutMatch(event: event,
                                                        appsShortcut: shortcut,
                                                        windowShortcut: windowShortcut,
+                                                       secondAppsShortcut: secondShortcut,
                                                        allWindowsShortcut: allWindowsShortcut)
             guard match != nil || hasPendingStart else {
                 return Unmanaged.passUnretained(event)
