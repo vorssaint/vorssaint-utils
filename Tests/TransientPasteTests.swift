@@ -308,10 +308,15 @@ enum TransientPasteTests {
 
         reset()
         var before = 0, posted = 0, failed = 0
+        let initial = pasteboard.changeCount
+        suite.expect(!host.paste("expired", admit: { false }) && pasteboard.changeCount == initial,
+                     "an expired key cannot reserve a paste or touch the clipboard")
         suite.expect(host.paste("requested", willPostShortcut: { before += 1 },
                                 didPostShortcut: { posted += 1 }, didFail: { failed += 1 }),
                      "the first paste is admitted")
-        suite.expect(!host.paste("second"), "a pending paste rejects another insertion")
+        var claimed = false
+        suite.expect(!host.paste("second", admit: { claimed = true; return true }) && !claimed,
+                     "a pending paste rejects another insertion before claiming its key")
         pump { pasteboard.string(forType: .string) == "requested" }
         pasteboard.clearContents()
         pasteboard.setString("new copy", forType: .string)
@@ -343,6 +348,40 @@ enum TransientPasteTests {
 
         suite.expect(pasteboard.data(forType: .rtf) == rich,
                      "successful paste preserves the original rich-text flavor")
+
+        for stage in ["selection", "clipboard", "key creation", "before send"] {
+            reset()
+            before = 0; posted = 0; failed = 0
+            var current = true
+            CGEvent.onCreation = { if stage == "key creation" { current = false } }
+            let admitted = host.paste("line\ntwo", prepareShortcut: {
+                if stage == "clipboard" {
+                    pasteboard.clearContents()
+                    pasteboard.setString("new copy", forType: .string)
+                }
+                return stage != "selection"
+            }, canPostShortcut: { current }, willPostShortcut: {
+                before += 1
+                if stage == "before send" { current = false }
+            }, didPostShortcut: { posted += 1 }, didFail: { failed += 1 })
+            pump { pasteboard.string(forType: .string) == "line\ntwo" }
+            CGEventSource.held = []
+            pump { posted + failed == 1 }
+            CGEvent.onCreation = nil
+            suite.expect(admitted && failed == 1 && posted == 0 && CGEvent.keys.isEmpty
+                         && before == (stage == "before send" ? 1 : 0),
+                         "cancellation during \(stage) never posts a shortcut or starts a late deletion")
+            if stage == "clipboard" {
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.6))
+                suite.expect(pasteboard.string(forType: .string) == "new copy",
+                             "a copy made during selection survives cancellation")
+            } else {
+                pump { pasteboard.string(forType: .string) == "original" }
+                suite.expect(pasteboard.string(forType: .string) == "original"
+                             && pasteboard.data(forType: .rtf) == rich,
+                             "cancellation during \(stage) restores all original flavors")
+            }
+        }
 
         historyPaste(suite)
 
@@ -432,6 +471,28 @@ enum TransientPasteTests {
         // keyboard. The QWERTY V key is another shortcut on some layouts, and
         // there the app in front never saw a paste (issue #4683).
         defer { GlobalShortcut.refreshLayoutLabels() }
+        if let us = layoutData(for: "com.apple.keylayout.US"),
+           let turkish = layoutData(for: "com.apple.keylayout.Turkish") {
+            for duringSelection in [true, false] {
+                GlobalShortcut.refreshLayoutLabels(layoutData: turkish)
+                reset()
+                posted = 0; failed = 0
+                CGEventSource.held = []
+                let accepted = host.paste("line\ntwo", prepareShortcut: {
+                    if duringSelection { GlobalShortcut.refreshLayoutLabels(layoutData: us) }
+                    return true
+                }, canPostShortcut: { true }, willPostShortcut: {
+                    if !duringSelection { GlobalShortcut.refreshLayoutLabels(layoutData: us) }
+                }, didPostShortcut: { posted += 1 }, didFail: { failed += 1 })
+                pump { posted + failed == 1 }
+                let v = CGKeyCode(kVK_ANSI_V)
+                suite.expect(accepted && CGEvent.keys == (duringSelection ? [v, v] : [])
+                             && posted == (duringSelection ? 1 : 0) && failed == (duringSelection ? 0 : 1),
+                             "a switch from Turkish F to US cannot turn the pending paste into Command-C")
+                pump { pasteboard.string(forType: .string) == "original" }
+                suite.expect(pasteboard.data(forType: .rtf) == rich, "a layout change preserves the clipboard")
+            }
+        }
         for (identifier, name, key) in [
             ("com.apple.keylayout.US", "U.S.", kVK_ANSI_V),
             ("com.apple.keylayout.Dvorak", "Dvorak", kVK_ANSI_Period),

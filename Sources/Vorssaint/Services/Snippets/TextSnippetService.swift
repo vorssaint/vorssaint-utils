@@ -28,6 +28,8 @@ final class TextSnippetService {
     private var activationObserver: NSObjectProtocol?
     private let inputLock = NSLock()
     private var buffer = ""
+    private var inputGeneration = 0
+    private var bufferTarget: Int64 = 0
     private var libraryVisible = false
     private var commandBarVisible = false
     /// Registered once when the preferences change, so no expansion pays
@@ -107,14 +109,14 @@ final class TextSnippetService {
     func setLibraryVisible(_ visible: Bool) {
         inputLock.withLock {
             libraryVisible = visible
-            if visible { buffer = "" }
+            if visible { resetBufferLocked() }
         }
     }
 
     func setCommandBarVisible(_ visible: Bool) {
         inputLock.withLock {
             commandBarVisible = visible
-            if visible { buffer = "" }
+            if visible { resetBufferLocked() }
         }
     }
 
@@ -123,6 +125,7 @@ final class TextSnippetService {
         let all = TextSnippetSupport.decode(
             UserDefaults.standard.data(forKey: DefaultsKey.textSnippets))
         inputLock.withLock {
+            inputGeneration += 1
             immediateSnippets = all.filter { $0.enabled && $0.expansion == .immediate }
             delimiterSnippets = all.filter { $0.enabled && $0.expansion == .afterDelimiter }
         }
@@ -259,13 +262,20 @@ final class TextSnippetService {
     }
 
     private func resetBuffer() {
-        inputLock.withLock { buffer = "" }
+        inputLock.withLock { resetBufferLocked() }
+    }
+
+    private func resetBufferLocked() {
+        buffer = ""
+        bufferTarget = 0
+        inputGeneration += 1
     }
 
     // MARK: - Tap
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            resetBuffer()
             // stop() switches the tap off itself, and that is reported here
             // like a disable by the system. A stop under way has nothing to
             // recover: syncing would start the tap again under a suspend().
@@ -299,10 +309,18 @@ final class TextSnippetService {
         }
         // Visibility is mirrored behind the same lock as the buffer, so this
         // callback never has to ask AppKit or wait for the main thread.
-        guard !inputLock.withLock({ libraryVisible || commandBarVisible }) else {
-            resetBuffer()
-            return Unmanaged.passUnretained(event)
+        let target = event.getIntegerValueField(.eventTargetUnixProcessID)
+        let generation = inputLock.withLock { () -> Int? in
+            guard !libraryVisible, !commandBarVisible else { return nil }
+            // App activation notifications can be stuck behind the same
+            // main-thread work as an expansion. Use the key's PID when known.
+            if target > 0 {
+                if bufferTarget > 0, target != bufferTarget { resetBufferLocked() }
+                bufferTarget = target
+            }
+            return inputGeneration
         }
+        guard let generation else { return Unmanaged.passUnretained(event) }
         // Shortcuts are commands, not text.
         if !event.flags.intersection([.maskCommand, .maskControl]).isEmpty {
             resetBuffer()
@@ -344,6 +362,7 @@ final class TextSnippetService {
             }
             if let matched {
                 return expand(matched.snippet,
+                              generation: generation, target: target,
                               deleteCount: matched.deleteCount,
                               typedTrigger: matched.typedTrigger,
                               trailingKeyCode: CGKeyCode(keyCode),
@@ -369,6 +388,7 @@ final class TextSnippetService {
             // Suppress the final trigger event once the replacement path has
             // accepted it. A busy transient paste fails open to normal typing.
             return expand(matched.snippet,
+                          generation: generation, target: target,
                           deleteCount: matched.deleteCount,
                           typedTrigger: matched.typedTrigger,
                           trailingKeyCode: nil,
@@ -386,6 +406,7 @@ final class TextSnippetService {
 
     @discardableResult
     private func expand(_ snippet: TextSnippet,
+                        generation: Int, target: Int64,
                         deleteCount: Int,
                         typedTrigger: String,
                         trailingKeyCode: CGKeyCode?,
@@ -394,14 +415,27 @@ final class TextSnippetService {
                         failureKeyCode: CGKeyCode?,
                         failureFlags: CGEventFlags = []) -> Bool {
         let didExpand = expansionSoundCue()
-        let post = { () -> Bool in
+        let post = { [self] (pending: () -> Bool, commit: (Bool) -> Bool) -> Bool in
+            guard let app = NSWorkspace.shared.frontmostApplication else { return false }
+            let window = MainActor.assumeIsolated { NSApp.keyWindow }
+            let pid = window == nil ? app.processIdentifier : getpid()
+            let isCurrent = {
+                NSWorkspace.shared.frontmostApplication == app
+                    && MainActor.assumeIsolated { NSApp.keyWindow === window }
+                    && SessionActivity.shared.isActive && !IsSecureEventInputEnabled()
+                    && self.tapLifecycleLock.withLock { self.tap != nil && !self.shouldStopTapThread }
+                    && self.inputLock.withLock { self.inputGeneration == generation }
+            }
+            guard (target <= 0 || target == Int64(pid)), isCurrent(), pending() else { return false }
             // Variable expansion is decided while the triggering event still
             // belongs to this callback. Only an explicit clipboard variable
             // pays for a synchronous read; the multiline write itself runs on
             // the shared pasteboard lane.
-            let clipboard = TextSnippetSupport.needsClipboard(snippet.replacement)
-                ? NSPasteboard.general.string(forType: .string)
-                : nil
+            let board = TextSnippetSupport.needsClipboard(snippet.replacement) ? NSPasteboard.general : nil
+            let count = board?.changeCount
+            guard pending() else { return false }
+            let clipboard = board?.string(forType: .string)
+            guard pending(), isCurrent() else { return false }
             let text = TextSnippetSupport.expand(
                 snippet.replacement,
                 date: Date(),
@@ -415,14 +449,14 @@ final class TextSnippetService {
                                       trailingText: trailingText,
                                       failureKeyCode: failureKeyCode,
                                       failureFlags: failureFlags,
+                                      commit: { pending() && board?.changeCount == count && isCurrent() && commit(true) },
+                                      isCurrent: isCurrent,
                                       didExpand: didExpand)
         }
-        if Thread.isMainThread { return post() }
-        // The main thread gets a limited time to make the replacement. One it
-        // does not start in time is not made: the trigger goes on as typed,
-        // instead of holding the keyboard of every app until it is free.
-        guard case .completed(let posted) = MainThreadGate.mainQueue.run(post) else { return false }
-        return posted
+        if Thread.isMainThread { return post({ true }, { _ in true }) }
+        return MainThreadGate.mainQueue.runDeciding { pending, commit in
+            _ = post(pending, commit)
+        }
     }
 
     /// Hung off the replacement going out rather than off `postExpansion`'s
@@ -467,7 +501,21 @@ final class TextSnippetService {
                               trailingText: String = "",
                               failureKeyCode: CGKeyCode? = nil,
                               failureFlags: CGEventFlags = [],
+                              commit: () -> Bool = { true },
+                              isCurrent checkTarget: (() -> Bool)? = nil,
                               didExpand: (() -> Void)? = nil) -> Bool {
+        // Insertions from the library have no tap ticket. Pin their target
+        // here as well, before the paste waits for the modifiers to come up.
+        let isCurrent: () -> Bool
+        if let checkTarget {
+            isCurrent = checkTarget
+        } else {
+            let own = ownWindowIsKey
+            let pid = own ? nil : NSWorkspace.shared.frontmostApplication?.processIdentifier
+            isCurrent = {
+                ownWindowIsKey == own && (own || NSWorkspace.shared.frontmostApplication?.processIdentifier == pid)
+            }
+        }
         let source = CGEventSource(stateID: .hidSystemState)
         source?.userData = syntheticMarker
 
@@ -486,28 +534,46 @@ final class TextSnippetService {
         // answers, so every question, up to five for a selection that looks
         // like a completion, shares one short time limit. Runs on the main
         // thread on the typed and the pasted path alike.
-        func postDeletes() {
-            guard deleteCount > 0 else { return }
+        func backspaceCount() -> Int {
+            guard deleteCount > 0 else { return 0 }
             let app = ownWindowIsKey ? nil : NSWorkspace.shared.frontmostApplication
             let selection = app.flatMap {
                 SelectedTextReader.focusedTextSelection(processID: $0.processIdentifier, timeout: 0.15)
             }
-            let count = TextSnippetSupport.triggerDeleteCount(
+            return TextSnippetSupport.triggerDeleteCount(
                 deleteCount, typed: typedTrigger,
                 focusedSelection: selection.map { (range: $0.range, textLength: $0.textLength) }
             ) { selection?.text(in: $0) }
-            for _ in 0..<count { postKey(CGKeyCode(kVK_Delete)) }
+        }
+
+        func postDeletes(_ count: Int) -> Bool {
+            for _ in 0..<count {
+                guard isCurrent() else { return false }
+                postKey(CGKeyCode(kVK_Delete))
+            }
+            return true
         }
 
         if TextSnippetSupport.requiresPaste(text) {
             let payload = TextSnippetSupport.pastePayload(text: text, trailingText: trailingText)
             // Plain-text paste on Command-V would take this paste for a press
             // of its own shortcut, with the trigger already erased.
+            var count = 0
+            var started = false
+            var cancelled = false
             var releasedPlainPaste = false
             return TransientPaste.shared.paste(
                 payload,
+                admit: commit,
+                prepareShortcut: {
+                    guard isCurrent() else { return false }
+                    count = backspaceCount()
+                    return isCurrent()
+                },
+                canPostShortcut: { !cancelled && isCurrent() },
                 willPostShortcut: {
-                    postDeletes()
+                    started = true
+                    guard postDeletes(count) else { cancelled = true; return }
                     releasedPlainPaste = PastePlainService.shared.releaseForStandardPaste()
                 },
                 didPostShortcut: {
@@ -515,18 +581,21 @@ final class TextSnippetService {
                     didExpand?()
                 },
                 didFail: {
-                    if let failureKeyCode { postKey(failureKeyCode, flags: failureFlags) }
+                    if releasedPlainPaste { PastePlainService.shared.syncWithPreferences() }
+                    if !started, let failureKeyCode, isCurrent() { postKey(failureKeyCode, flags: failureFlags) }
                 }
             )
         }
 
-        postDeletes()
-
         // Typed injection instead of pasting: the clipboard stays untouched.
         // Keystroke events carry at most ~20 UTF-16 units reliably.
         let units = Array(text.utf16)
+        let count = backspaceCount()
+        guard commit() else { return false }
+        guard postDeletes(count) else { return true }
         var index = 0
         while index < units.count {
+            guard isCurrent() else { return true }
             var end = min(index + 20, units.count)
             // Never split a surrogate pair across chunks: two lone halves in
             // separate events render as replacement characters in some apps.
@@ -542,7 +611,7 @@ final class TextSnippetService {
             index = end
         }
 
-        if let trailingKeyCode {
+        if let trailingKeyCode, isCurrent() {
             postKey(trailingKeyCode, flags: trailingFlags)
         }
         didExpand?()

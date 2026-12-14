@@ -186,13 +186,18 @@ final class TransientPaste {
         return true
     }
 
+    /// A snippet claims its key only when the lane can accept it. Preparation
+    /// can then read the selection, and validation can veto the shortcut both
+    /// before and after the trigger's backspaces.
     @discardableResult
     func paste(_ text: String,
+               admit: () -> Bool = { true },
+               prepareShortcut: (() -> Bool)? = nil,
+               canPostShortcut: (() -> Bool)? = nil,
                willPostShortcut: (() -> Void)? = nil,
                didPostShortcut: (() -> Void)? = nil,
                didFail: (() -> Void)? = nil) -> Bool {
-        guard Thread.isMainThread else { return false }
-        guard !isPerforming else { return false }
+        guard Thread.isMainThread, !isPerforming, admit() else { return false }
         isPerforming = true
 
         let previous = pendingRestore
@@ -240,6 +245,8 @@ final class TransientPaste {
                 Self.postPasteWhenModifiersReleased(
                     attempt: 0,
                     expectedChangeCount: changeCount,
+                    prepare: prepareShortcut,
+                    canPost: canPostShortcut,
                     willPost: willPostShortcut,
                     didPost: didPostShortcut,
                     didFail: didFail
@@ -296,6 +303,8 @@ final class TransientPaste {
 
     private static func postPasteWhenModifiersReleased(attempt: Int,
                                                        expectedChangeCount: Int,
+                                                       prepare: (() -> Bool)? = nil,
+                                                       canPost: (() -> Bool)? = nil,
                                                        willPost: (() -> Void)?,
                                                        didPost: (() -> Void)?,
                                                        didFail: (() -> Void)?,
@@ -304,6 +313,13 @@ final class TransientPaste {
             .intersection([.maskCommand, .maskAlternate, .maskShift, .maskControl])
         if held.isEmpty || attempt >= 100 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                // A snippet can be waiting on the focused field. Finish that
+                // read before checking clipboard ownership and resolving ⌘V.
+                guard prepare?() != false else {
+                    didFail?()
+                    completion()
+                    return
+                }
                 // A copy made while waiting belongs to the user, not this
                 // operation. Do not paste it or delete a snippet's trigger.
                 // Read on the shared lane: pboard can block even for its count.
@@ -315,7 +331,7 @@ final class TransientPaste {
                         completion()
                         return
                     }
-                    postPasteShortcut(willPost: willPost) { succeeded in
+                    postPasteShortcut(canPost: canPost, willPost: willPost) { succeeded in
                         if succeeded {
                             didPost?()
                         } else {
@@ -330,6 +346,8 @@ final class TransientPaste {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) {
             postPasteWhenModifiersReleased(attempt: attempt + 1,
                                            expectedChangeCount: expectedChangeCount,
+                                           prepare: prepare,
+                                           canPost: canPost,
                                            willPost: willPost,
                                            didPost: didPost,
                                            didFail: didFail,
@@ -337,7 +355,8 @@ final class TransientPaste {
         }
     }
 
-    private static func postPasteShortcut(willPost: (() -> Void)?,
+    private static func postPasteShortcut(canPost: (() -> Bool)?,
+                                          willPost: (() -> Void)?,
                                           completion: @escaping (Bool) -> Void) {
         // The key that is ⌘V on the current keyboard. The QWERTY V key is
         // another shortcut on some: ⌘K on Dvorak, ⌘C on Turkish F.
@@ -354,7 +373,14 @@ final class TransientPaste {
         }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
+        guard canPost?() != false else { completion(false); return }
         willPost?()
+        // A different layout can make that key ⌘C. A cancelled snippet
+        // takes the normal failure and restore path without posting either key.
+        if let canPost, !canPost() || GlobalShortcut.pasteKeyCode != paste {
+            completion(false)
+            return
+        }
         keyDown.post(tap: .cghidEventTap)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
             keyUp.post(tap: .cghidEventTap)

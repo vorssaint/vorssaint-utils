@@ -18,6 +18,7 @@ enum TextSnippetExpansionTests {
     static var focusedSelection: (range: NSRange, textLength: Int)?
     static var textBefore: String?
     static var ownWindowIsKey = false
+    static var duringSelection: (() -> Void)?
 
     final class CGEventSource {
         var userData: Int64 = 0
@@ -47,9 +48,9 @@ enum TextSnippetExpansionTests {
     }
 
     enum NSWorkspace {
-        static let shared = Workspace()
-        struct Workspace { let frontmostApplication: Application? = Application() }
-        struct Application { let processIdentifier: pid_t = 42 }
+        static var shared = Workspace()
+        struct Workspace { var frontmostApplication: Application? = Application() }
+        struct Application { var processIdentifier: pid_t = 42 }
     }
 
     enum SelectedTextReader {
@@ -63,6 +64,7 @@ enum TextSnippetExpansionTests {
         }
         static func focusedTextSelection(processID: pid_t, timeout: TimeInterval) -> FocusedTextSelection? {
             log.append("ask")
+            duringSelection?()
             return focusedSelection.map { FocusedTextSelection(range: $0.range, textLength: $0.textLength) }
         }
     }
@@ -70,12 +72,25 @@ enum TextSnippetExpansionTests {
     /// Posts at once what the real paste posts after the modifiers come up.
     final class TransientPaste {
         static let shared = TransientPaste()
+        var beforePreparation: (() -> Void)?
+        var afterPreparation: (() -> Void)?
+        var beforePaste: (() -> Void)?
         func paste(_ text: String,
+                   admit: () -> Bool = { true },
+                   prepareShortcut: (() -> Bool)? = nil,
+                   canPostShortcut: (() -> Bool)? = nil,
                    willPostShortcut: (() -> Void)? = nil,
                    didPostShortcut: (() -> Void)? = nil,
                    didFail: (() -> Void)? = nil) -> Bool {
+            guard admit() else { return false }
             log.append("modifiers up")
+            beforePreparation?()
+            guard prepareShortcut?() != false else { didFail?(); return true }
+            afterPreparation?()
+            guard canPostShortcut?() != false else { didFail?(); return true }
             willPostShortcut?()
+            beforePaste?()
+            guard canPostShortcut?() != false else { didFail?(); return true }
             log.append("paste \(text)")
             didPostShortcut?()
             return true
@@ -100,6 +115,11 @@ enum TextSnippetExpansionTests {
             focusedSelection = nil
             textBefore = nil
             ownWindowIsKey = false
+            NSWorkspace.shared = .init()
+            duringSelection = nil
+            TransientPaste.shared.beforePreparation = nil
+            TransientPaste.shared.afterPreparation = nil
+            TransientPaste.shared.beforePaste = nil
             PastePlainService.shared.holdsStandardPaste = false
         }
         defer { reset() }
@@ -220,5 +240,47 @@ enum TextSnippetExpansionTests {
         _ = postExpansion(deleteCount: 0, typedTrigger: "", text: "StartEnd", trailingKeyCode: nil, trailingFlags: [])
         suite.expect(log == ["StartEnd"],
                      "an insertion with no trigger to clear never asks the field or deletes")
+
+        for text in ["one line", "first\nsecond"] {
+            reset()
+            focusedSelection = completion
+            textBefore = "gitgra"
+            let consumed = postExpansion(deleteCount: 6, typedTrigger: "gitgra", text: text,
+                                         trailingKeyCode: CGKeyCode(kVK_Space), trailingFlags: [],
+                                         trailingText: " ", failureKeyCode: CGKeyCode(kVK_Space),
+                                         commit: { log.append("expired"); return false },
+                                         didExpand: { log.append("sound") })
+            let reads = text == "one line" ? ["ask", "ask text 0..<6"] : []
+            suite.expect(!consumed && log == reads + ["expired"],
+                         "expiry after preparation passes the delimiter without deletes, typing, paste or sound")
+        }
+
+        reset()
+        let consumed = postExpansion(deleteCount: 1, typedTrigger: ";", text: "expanded",
+                                     trailingKeyCode: nil, trailingFlags: [],
+                                     commit: { log.append("consume"); return true },
+                                     didExpand: { log.append("sound") })
+        suite.expect(consumed && log == ["ask", "consume", "⌫", "expanded", "sound"],
+                     "the field answers before the tap commits, and only then can the first delete go out")
+
+        let switchApp = { NSWorkspace.shared.frontmostApplication = .init(processIdentifier: 87) }
+        for stage in ["modifiers", "selection", "clipboard", "shortcut"] {
+            reset()
+            PastePlainService.shared.holdsStandardPaste = true
+            switch stage {
+            case "modifiers": TransientPaste.shared.beforePreparation = switchApp
+            case "selection": duringSelection = switchApp
+            case "clipboard": TransientPaste.shared.afterPreparation = switchApp
+            default: TransientPaste.shared.beforePaste = switchApp
+            }
+            let accepted = postExpansion(deleteCount: 1, typedTrigger: ";", text: "one\ntwo",
+                                         trailingKeyCode: nil, trailingFlags: [], failureKeyCode: 7,
+                                         didExpand: { log.append("sound") })
+            var expected = ["modifiers up"]
+            if stage != "modifiers" { expected.append("ask") }
+            if stage == "shortcut" { expected += ["⌫", "release plain paste", "restore plain paste"] }
+            suite.expect(accepted && log == expected,
+                         "a switch during \(stage) sends neither the paste nor the swallowed key to another app")
+        }
     }
 }
