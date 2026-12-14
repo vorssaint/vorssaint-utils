@@ -62,6 +62,10 @@ struct MixerApp: Identifiable, Equatable {
         }
     }
     var pendingVolume: PendingVolume?
+    /// A muted, unconfirmed choice can be resumed only on this destination.
+    /// The last confirmed audible level still belongs to the fallback.
+    var mutedRequest: Double?
+
     /// The previous device can disappear before its replacement starts,
     /// including when following the system default without a pinned output.
     var awaitingOutput = false
@@ -70,6 +74,7 @@ struct MixerApp: Identifiable, Equatable {
     struct DefaultChange: Equatable {
         let previousUID: String?
         let targetUID: String
+        var supersededUIDs: Set<String> = []
         /// Start the grace period on the first read of the old default.
         /// Repeated immediate reads neither cancel nor extend the request.
         var deadline: CFAbsoluteTime?
@@ -97,6 +102,7 @@ struct MixerApp: Identifiable, Equatable {
         volumeControlID = UUID()
         volume = safeVolume
         pendingVolume = nil
+        mutedRequest = nil
         awaitingOutput = !MixerRoutingSupport.isUnity(volume)
         defaultChange = change
     }
@@ -105,6 +111,7 @@ struct MixerApp: Identifiable, Equatable {
     /// Revoke its pending gain before changing the row or its preferences.
     func cancelHandoff(on engine: (any MixerGainTarget)?, builds: inout MixerEngineBuilds) {
         builds.invalidate(id)
+        engine?.gainBox.requireRender()
         if pendingVolume != nil, let engine, matches(engine) {
             engine.gain = min(engine.gain, MixerRoutingSupport.gain(forVolume: safeVolume))
         }
@@ -122,14 +129,26 @@ struct MixerApp: Identifiable, Equatable {
     static func switchingDefault(_ rows: [MixerApp], from previous: String?, to uid: String,
                                  keepingSelections: Bool, engines: [String: any MixerGainTarget],
                                  builds: inout MixerEngineBuilds) -> [MixerApp] {
-        if !keepingSelections, previous != uid { builds.invalidateAll() }
+        if !keepingSelections, previous != uid {
+            // A pinned tap already starting on the requested device is still
+            // the right tap when that device becomes the default.
+            for (id, build) in builds.pending where !rows.contains(where: {
+                $0.id == id && !$0.isBypassed && $0.selectedOutputDeviceUID == uid && $0.matches(build.configuration)
+            }) {
+                builds.invalidate(id)
+            }
+        }
         return rows.map { app in
             guard !app.isBypassed,
                   !keepingSelections || app.selectedOutputDeviceUID == nil || app.outputDeviceUnavailable,
                   (app.defaultChange?.targetUID ?? app.effectiveOutputDeviceUID) != uid else { return app }
             app.cancelHandoff(on: engines[app.id], builds: &builds)
             var updated = app
-            let change = DefaultChange(previousUID: app.defaultChange?.previousUID ?? previous, targetUID: uid)
+            var change = DefaultChange(previousUID: app.defaultChange?.previousUID ?? previous, targetUID: uid)
+            if let pending = app.defaultChange {
+                change.supersededUIDs = pending.supersededUIDs
+                change.supersededUIDs.insert(pending.targetUID)
+            }
             updated.changeOutput(waitingFor: uid == app.effectiveOutputDeviceUID ? nil : change)
             return updated
         }
@@ -145,6 +164,15 @@ struct MixerApp: Identifiable, Equatable {
 
     func matches(_ engine: any MixerGainTarget) -> Bool {
         engine.tappedObjects == audioObjects && engine.outputDeviceUID == effectiveOutputDeviceUID
+    }
+
+    func canConfirm(on engine: any MixerGainTarget) -> Bool {
+        matches(engine) && engine.hasRenderedAudio && engine.gainBox.confirmed
+            && (isPlaying || !MixerRoutingSupport.isAirPlaySentinel(engine.outputDeviceUID))
+    }
+
+    static func reassignedObjects(of engine: any MixerGainTarget, from id: String, in rows: [MixerApp]) -> Bool {
+        rows.contains { $0.id != id && $0.audioObjects.contains(where: engine.tappedObjects.contains) }
     }
 
     var identity: MixerRowIdentity {
@@ -403,6 +431,8 @@ final class AppVolumeMixer: ObservableObject {
                 // sequence deterministically, so a frozen engine is caught
                 // even on a quiet wake.
                 self.engineRenderProgress.removeAll()
+                for engine in self.engines.values { engine.gainBox.requireRender() }
+                for build in self.builds.pending.values { build.gainBox.requireRender() }
                 self.engineRecovery.clearAll()
                 // An output that drops away during sleep can come back under
                 // the same object ID without the volume and mute listeners
@@ -1299,23 +1329,32 @@ final class AppVolumeMixer: ObservableObject {
         guard !stopped, let index = apps.firstIndex(where: { $0.id == app.id }),
               apps[index].accepts(app) else { return }
         var updated = apps[index]
+        var clamped = Defaults.sanitizedAppVolume(volume)
         if togglingMute {
             guard (updated.volume > 0.001) == (app.volume > 0.001) else { return }
             // A drag can cross zero repeatedly with one binding. Only a
             // separate mute command ends that binding's authority.
             updated.volumeControlID = UUID()
+            if updated.volume <= 0.001 {
+                clamped = updated.mutedRequest ?? lastAudibleVolume[app.id] ?? 1
+            }
             if updated.volume > 0.001, updated.pendingVolume == nil {
                 lastAudibleVolume[app.id] = updated.volume
             }
         }
         engineRecovery.clear(app.id)
-        let clamped = Defaults.sanitizedAppVolume(volume)
         let engine = engines[app.id]
         let needsReplacement = engine.map {
-            !updated.matches($0) || !$0.hasRenderedAudio
-        } ?? (updated.awaitingOutput || (updated.selectedOutputDeviceUID != nil && !updated.outputDeviceUnavailable))
+            !updated.canConfirm(on: $0)
+        } ?? (updated.awaitingOutput || builds.pending[app.id] != nil
+              || (updated.selectedOutputDeviceUID != nil && !updated.outputDeviceUnavailable))
         let switching = needsReplacement || updated.pendingVolume != nil || updated.defaultChange != nil
         let safe = updated.safeVolume
+        if clamped > 0.001 {
+            updated.mutedRequest = nil
+        } else if updated.volume > 0.001, updated.pendingVolume != nil {
+            updated.mutedRequest = updated.volume
+        }
         updated.pendingVolume = switching && clamped > safe
             ? MixerApp.PendingVolume(safeVolume: safe, keepingUnityTap: keepingUnityTap) : nil
         updated.volume = clamped
@@ -1324,7 +1363,7 @@ final class AppVolumeMixer: ObservableObject {
         if let engine { updated.limitGain(on: engine) }
         if let build = builds.pending[app.id] {
             if updated.matches(build.configuration), appNeedsEngine(updated) {
-                build.gainBox.value = updated.gain
+                build.gainBox.updatePendingGain(updated.gain)
             } else {
                 builds.invalidate(app.id)
             }
@@ -1336,6 +1375,9 @@ final class AppVolumeMixer: ObservableObject {
         }
         apps[index] = updated
         applyRouting(for: updated, keepingUnityTap: keepingUnityTap)
+        if updated.pendingVolume != nil, let engine, updated.matches(engine) {
+            engine.gainBox.requireRender()
+        }
         // Changing gain alone cannot revive a stalled aggregate. Check the
         // render path as well, including when the HAL snapshot did not change.
         reconcileEngines(with: apps)
@@ -1514,8 +1556,7 @@ final class AppVolumeMixer: ObservableObject {
     }
 
     func toggleMute(_ app: MixerApp) {
-        let volume = app.volume > 0.001 ? 0 : (lastAudibleVolume[app.id] ?? 1)
-        setVolume(volume, for: app, togglingMute: true)
+        setVolume(0, for: app, togglingMute: true)
     }
 
     /// Main-thread only. Engine creation happens off-main (CoreAudio object
@@ -1646,6 +1687,10 @@ final class AppVolumeMixer: ObservableObject {
         }
         guard let engine else {
             if retryInvalidatedEngine(for: id) { return }
+            if engines[id] == nil, let index = apps.firstIndex(where: { $0.id == id }),
+               !apps[index].awaitingOutput {
+                apps[index].awaitingOutput = true
+            }
             // The tap could not be created: keeping the engine that is already
             // running beats leaving the app with none, unless it renders to a
             // device that is gone, in which case it can only mute the app.
@@ -1923,10 +1968,20 @@ final class AppVolumeMixer: ObservableObject {
         let audioEnvironmentChanged = currentOutputDeviceUID != nil
             && (snapshot.defaultUID != currentOutputDeviceUID || snapshot.outputDevices != outputDevices)
         if audioEnvironmentChanged {
-            // Builds aimed at the previous audio environment can no longer be
-            // installed; reconciliation below replaces the live engines one by
-            // one, each new tap running before its predecessor stops.
-            builds.invalidateAll()
+            // A change in default flags alone does not invalidate a tap.
+            // Retire changed hardware here, then check row ownership and
+            // route below. An AirPlay build also depends on its local clock.
+            for (id, build) in builds.pending {
+                let uid = build.configuration.outputDeviceUID
+                guard !MixerRoutingSupport.isAirPlaySentinel(uid),
+                      let previous = outputDevices.first(where: { $0.uid == uid }),
+                      snapshot.outputDevices.contains(where: {
+                          $0.uid == uid && $0.audioObjectID == previous.audioObjectID
+                      }) else {
+                    builds.invalidate(id)
+                    continue
+                }
+            }
             // A silent app can resume on the new default, so its correction
             // is read again now rather than whenever the pass next allows.
             var targets: [String: String] = [:]
@@ -2435,7 +2490,7 @@ final class AppVolumeMixer: ObservableObject {
             // tap has carried audio. A failed start leaves the safe level.
             if app.defaultChange == nil, app.pendingVolume != nil || app.awaitingOutput,
                let engine = engines[id], !engine.requiresRebuild,
-               app.matches(engine), engine.hasRenderedAudio {
+               app.canConfirm(on: engine) {
                 let request = app.pendingVolume
                 if request != nil {
                     persistVolume(app.volume, for: app)
@@ -2460,12 +2515,22 @@ final class AppVolumeMixer: ObservableObject {
                 builds.invalidate(id)
                 continue
             }
-            build.gainBox.value = app.gain
+            build.gainBox.updatePendingGain(app.gain)
         }
 
         for (id, engine) in Array(engines) {
             let app = byId[id]
             let hasAudioObjects = !(app?.audioObjects.isEmpty ?? true)
+
+            // A different row now owns part of this tap. Its mute or call
+            // bypass cannot wait for the ordinary missing-object grace period.
+            // Leave any replacement for the original row's new objects alone.
+            if app?.audioObjects != engine.tappedObjects,
+               MixerApp.reassignedObjects(of: engine, from: id, in: apps) {
+                engines.removeValue(forKey: id)?.stop()
+                engineRenderProgress.removeValue(forKey: id)
+                continue
+            }
 
             // The row is gone or momentarily has no audio object: an app that
             // recreates its audio unit between clips does exactly this and is
@@ -2655,6 +2720,7 @@ final class AppVolumeMixer: ObservableObject {
         refresh.discardInFlight()
         apps[index].volumeControlID = UUID()
         apps[index].pendingVolume = nil
+        apps[index].mutedRequest = nil
         apps[index].defaultChange = nil
         apps[index].awaitingOutput = false
         apps[index].isBypassed = !enabled
@@ -2780,22 +2846,34 @@ final class AppVolumeMixer: ObservableObject {
             }
             guard let old = previous[row.id], old.hasSameSource(as: row) else { return row }
             let sameControls = old.hasSameControls(as: row)
+            if !old.isPlaying, row.isPlaying, let uid = row.effectiveOutputDeviceUID,
+               MixerRoutingSupport.isAirPlaySentinel(uid) {
+                engines[row.id]?.gainBox.requireRender()
+                builds.pending[row.id]?.gainBox.requireRender()
+            }
             if var change = old.defaultChange {
                 guard outputDevices.contains(where: { $0.uid == change.targetUID }) else { return row }
                 if let deadline = change.deadline, now >= deadline { return row }
                 if row.effectiveOutputDeviceUID != change.targetUID {
-                    guard row.effectiveOutputDeviceUID == change.previousUID else { return row }
+                    guard row.effectiveOutputDeviceUID == change.previousUID
+                        || row.effectiveOutputDeviceUID.map(change.supersededUIDs.contains) == true else { return row }
                     if change.deadline == nil { change.deadline = now + 2 }
                     row.defaultChange = change
                 }
             }
-            if sameControls || old.defaultChange != nil {
+            let becameDefault = old.selectedOutputDeviceUID != nil && row.selectedOutputDeviceUID == nil
+                && old.selectedOutputDeviceUID == row.effectiveOutputDeviceUID
+                && old.effectiveOutputDeviceUID == row.effectiveOutputDeviceUID
+            if sameControls || becameDefault || old.defaultChange != nil {
                 if sameControls { row.volumeControlID = old.volumeControlID }
+                if row.volume <= 0.001 { row.mutedRequest = old.mutedRequest }
                 if let request = old.pendingVolume, request.matchesStoredVolume(row.volume) {
                     row.pendingVolume = request
                     row.volume = old.volume
                 }
-                if sameControls, old.pendingVolume == row.pendingVolume { previous.removeValue(forKey: row.id) }
+                if sameControls || becameDefault, old.pendingVolume == row.pendingVolume {
+                    previous.removeValue(forKey: row.id)
+                }
             }
             return row
         }
@@ -3648,6 +3726,7 @@ private final class MixerTapConfiguration {
     private let outputFormats: [AudioObjectID: MixerTapFormat]
     private let onInvalidated: () -> Void
     private let rendering = AtomicFloatBox(1)
+    var gainBox: MixerGainBox?
     private let invalidated = AtomicFloatBox(0)
     var canRender: Bool { rendering.value != 0 }
     var requiresRebuild: Bool { invalidated.value != 0 }
@@ -3718,7 +3797,10 @@ private final class MixerTapConfiguration {
     func refresh(immediately: Bool, suspend: Bool = false) {
         let enqueue = lock.withLock {
             guard !stopped, !requiresRebuild else { return false }
-            if suspend { rendering.value = 0 }
+            if suspend {
+                rendering.value = 0
+                gainBox?.requireRender()
+            }
             immediatePending = immediatePending || immediately || suspend
             guard !pending else { return false }
             pending = true
@@ -3858,7 +3940,7 @@ private final class TapGainEngine: GainEngine {
         }
     }
 
-    private let gainBox: AtomicFloatBox
+    let gainBox: MixerGainBox
     /// Multiplies the gain to give back what the tap took from the app's
     /// output. Same one-float exchange as the gain.
     private let compensationBox = AtomicFloatBox(1)
@@ -3872,7 +3954,7 @@ private final class TapGainEngine: GainEngine {
     private var configuration: MixerTapConfiguration?
     private var levelWatch: LevelCompensationWatch?
 
-    init?(objects: [AudioObjectID], gainBox: AtomicFloatBox, outputDeviceUID: String) {
+    init?(objects: [AudioObjectID], gainBox: MixerGainBox, outputDeviceUID: String) {
         tappedObjects = objects
         self.gainBox = gainBox
         self.outputDeviceUID = outputDeviceUID
@@ -3941,6 +4023,7 @@ private final class TapGainEngine: GainEngine {
             DispatchQueue.main.async { AppVolumeMixer.shared.reconcileAudioConfigurationChanges() }
         }
         self.configuration = configuration
+        configuration.gainBox = gainBox
         let ramp = TapLevelRamp()
         let appliedGain = MixerRender.AppliedGain()
         // A boost pushes loud samples past full scale, and clamping the
@@ -3959,6 +4042,7 @@ private final class TapGainEngine: GainEngine {
             let outputBuffers = UnsafeMutableAudioBufferListPointer(output)
             // Never drain the previous format's lookahead into a new clock
             // or reinterpret a changed stream as the old Float32 layout.
+            let ticket = box.ticket
             guard configuration.canRender else {
                 MixerRender.silence(outputBuffers)
                 limiterBox.reset()
@@ -4001,6 +4085,7 @@ private final class TapGainEngine: GainEngine {
                 }
             }
             cycles.increment()
+            box.confirm(ticket)
         }) == noErr else {
             ioProc = nil
             stop()
@@ -4176,10 +4261,12 @@ private final class AirPlayGainEngine: GainEngine {
         func increment() { _ = OSAtomicIncrement64Barrier(&bits) }
     }
 
-    private let gainBox: AtomicFloatBox
+    let gainBox: MixerGainBox
     private let capturedSignal = AtomicFloatBox(0)
     var hasCapturedSignal: Bool { capturedSignal.value != 0 }
-    var hasRenderedAudio: Bool { renderCycles > 0 && AirPlayRouteManager.isSpeakerConnected }
+    var hasRenderedAudio: Bool {
+        renderCycles > 0 && AirPlayRouteManager.isSpeakerConnected && AirPlayRouteManager.shared.hasRunningRenderer
+    }
     /// Gives back what the tap took from the app's output, as on a device engine.
     private let compensationBox: AtomicFloatBox
     private let cycleBox = AtomicCycleBox()
@@ -4200,7 +4287,7 @@ private final class AirPlayGainEngine: GainEngine {
     /// The ring, retained for the sample-rate listener while it is installed.
     private var rateListenerClient: UnsafeMutableRawPointer?
 
-    init?(appID: String, objects: [AudioObjectID], gainBox: AtomicFloatBox, clockDeviceUID: String) {
+    init?(appID: String, objects: [AudioObjectID], gainBox: MixerGainBox, clockDeviceUID: String) {
         self.appID = appID
         self.tappedObjects = objects
         self.outputDeviceUID = AirPlayRouteManager.airPlaySentinelUID
@@ -4269,14 +4356,17 @@ private final class AirPlayGainEngine: GainEngine {
             }
             cycles.increment()
 
+            let ticket = box.ticket
             let currentGain = box.value * ramp.next(toward: compensation.value, hostTime: now.pointee.mHostTime)
             guard currentGain > 0.0001 else {
                 ring.resetGain()
+                if box.value == 0 { box.confirm(ticket) }
                 return
             }
             // The buffer's own layout: the lone buffer the tap index
             // falls back to may not have the tap's two channels.
             ring.write(frames: data, frameCount: frames, channels: channels, gain: currentGain)
+            box.confirm(ticket)
             if signal.value == 0 {
                 if MixerRender.containsSignal(inputBuffers[tapIndex], frames: frames) {
                     signal.value = 1

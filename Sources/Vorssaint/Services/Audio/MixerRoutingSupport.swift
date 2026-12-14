@@ -30,9 +30,48 @@ struct MixerRowIdentity: Equatable {
 /// The part of a running tap used to route a row's gain on the main thread.
 protocol MixerGainTarget: AnyObject {
     var gain: Float { get set }
+    var gainBox: MixerGainBox { get }
     var tappedObjects: [AudioObjectID] { get }
     var outputDeviceUID: String { get }
     var hasRenderedAudio: Bool { get }
+}
+
+/// A callback can straddle a format change or a cancelled request. Only a
+/// callback begun after the latest invalidation may confirm the new gain.
+/// Odd tickets await a render. The IO thread acknowledges one with a single
+/// compare-and-swap, without spinning or blocking the hardware callback.
+final class MixerGainBox {
+    private let level: AtomicFloatBox
+    private var generation: Int64 = 1
+
+    init(_ value: Float) { level = AtomicFloatBox(value) }
+
+    var value: Float {
+        get { level.value }
+        set { level.value = newValue }
+    }
+
+    var ticket: Int64 { OSAtomicAdd64Barrier(0, &generation) }
+    var confirmed: Bool { ticket & 1 == 0 }
+
+    func requireRender() {
+        while true {
+            let current = ticket
+            if OSAtomicCompareAndSwap64Barrier(current, (current &+ 1) | 1, &generation) { return }
+        }
+    }
+
+    func confirm(_ started: Int64) {
+        if started & 1 != 0 {
+            _ = OSAtomicCompareAndSwap64Barrier(started, started &+ 1, &generation)
+        }
+    }
+
+    func updatePendingGain(_ gain: Float) {
+        guard value != gain else { return }
+        value = gain
+        requireRender()
+    }
 }
 
 /// A float the audio thread reads while another thread replaces it, one
@@ -70,7 +109,7 @@ struct MixerEngineBuilds {
     struct Build {
         let token: Int
         let configuration: MixerEngineRecovery.Configuration
-        let gainBox: AtomicFloatBox
+        let gainBox: MixerGainBox
     }
 
     private(set) var pending: [String: Build] = [:]
@@ -85,7 +124,7 @@ struct MixerEngineBuilds {
         guard pending[id] == nil else { return nil }
         let gain = MixerRoutingSupport.gain(forVolume: volume)
         let build = Build(token: nextToken, configuration: configuration,
-                          gainBox: AtomicFloatBox(MixerRoutingSupport.engineGain(gain)))
+                          gainBox: MixerGainBox(MixerRoutingSupport.engineGain(gain)))
         nextToken += 1
         pending[id] = build
         return build

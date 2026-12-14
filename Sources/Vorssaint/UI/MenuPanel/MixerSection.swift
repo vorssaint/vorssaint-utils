@@ -1308,6 +1308,9 @@ private struct AutofocusingVolumeTextField: NSViewRepresentable {
         func control(_ control: NSControl,
                      textView: NSTextView,
                      doCommandBy commandSelector: Selector) -> Bool {
+            // SwiftUI can rebind the delegate to the new row before AppKit
+            // finishes delivering a command from the retired field editor.
+            guard isActive, !isFinishing else { return false }
             if commandSelector == #selector(NSResponder.insertNewline(_:)) {
                 text.wrappedValue = (control as? NSTextField)?.stringValue ?? text.wrappedValue
                 if onSubmit() { isFinishing = true }

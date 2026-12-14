@@ -22,7 +22,7 @@ enum MixerRenderContinuityTests {
     }
 
     final class Renderer {
-        let box: AtomicFloatBox
+        let box: MixerGainBox
         let compensation = FloatBox(1)
         let release = FloatBox(BoostLimiter.release(sampleRate: 48_000))
         let ramp = TapLevelRamp()
@@ -33,7 +33,7 @@ enum MixerRenderContinuityTests {
         let tapChannels: Int
         let limiterBox: LimiterBox
 
-        init(tapChannels: Int = 2, channelCapacity: Int? = nil, gainBox: AtomicFloatBox = AtomicFloatBox(1)) {
+        init(tapChannels: Int = 2, channelCapacity: Int? = nil, gainBox: MixerGainBox = MixerGainBox(1)) {
             box = gainBox
             self.tapChannels = tapChannels
             limiterBox = LimiterBox(channelCapacity: channelCapacity ?? tapChannels)

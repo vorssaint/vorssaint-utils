@@ -912,8 +912,8 @@ enum MixerFeatureTests {
                      && levelWatch.contains("mScope: kAudioObjectPropertyScopeOutput")
                      && mixerCode.components(separatedBy: "LevelCompensationWatch.started(objects: objects").count == 3,
                      "both engines follow the app to another output, on the scope the HAL announces it")
-        let engineInits = ["init?(objects: [AudioObjectID], gainBox: AtomicFloatBox, outputDeviceUID: String)",
-                           "init?(appID: String, objects: [AudioObjectID], gainBox: AtomicFloatBox, clockDeviceUID: String)"]
+        let engineInits = ["init?(objects: [AudioObjectID], gainBox: MixerGainBox, outputDeviceUID: String)",
+                           "init?(appID: String, objects: [AudioObjectID], gainBox: MixerGainBox, clockDeviceUID: String)"]
             .map { signature in
                 mixerCode.range(of: signature).flatMap { start in
                     mixerCode.range(of: "\n    }\n", range: start.upperBound..<mixerCode.endIndex)
