@@ -266,6 +266,21 @@ enum AppUpdatesSupport {
 
     // MARK: - Package manager source
 
+    /// Coverage and update rows must match against the same bundles. A copy
+    /// without a version can still make a package match ambiguous.
+    struct PackageInventory {
+        let installed: [HomebrewCaskRecord]
+        let apps: [InstalledApp]
+
+        var coveredPaths: Set<String> {
+            Set(installed.compactMap { packageBundle(for: $0, apps: apps)?.path })
+        }
+
+        func updates(outdated: [HomebrewPackageUpdate], ignoredTokens: Set<String> = []) -> [Item] {
+            packageUpdates(outdated: outdated, installed: installed, ignoredTokens: ignoredTokens, apps: apps)
+        }
+    }
+
     /// Turns what the package manager reports into rows a person can act on.
     ///
     /// Package receipts can outlive an app that was removed by hand, and

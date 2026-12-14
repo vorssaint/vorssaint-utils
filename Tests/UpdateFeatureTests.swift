@@ -74,6 +74,35 @@ enum UpdateFeatureTests {
             HomebrewCaskRecord(token: token, displayName: installer.displayName, installedVersion: "16.3.0",
                                appFileNames: names, appPaths: paths)
         }
+
+        let missingVersion = app(spaced.path, version: "")
+        let copies = [installed, missingVersion]
+        let ambiguous = AppUpdatesSupport.PackageInventory(installed: [installer], apps: copies)
+        let candidates = AppUpdatesSupport.onlineCatalogCandidates(apps: copies, coveredPaths: ambiguous.coveredPaths)
+        let packageRows = ambiguous.updates(outdated: [update])
+        suite.expect(ambiguous.coveredPaths.isEmpty && packageRows.isEmpty && candidates == [installed],
+                     "a versionless copy prevents a package match but leaves the versioned app eligible online")
+        let entry = AppUpdatesSupport.CatalogEntry(token: installer.token, version: update.currentVersion,
+                                                   appNames: [], bundleIDs: [identifier], minimumOSVersions: [],
+                                                   exactOSVersions: [], hasUnsupportedOSConstraint: false)
+        let online = AppUpdatesSupport.onlineCatalogFindings(apps: candidates, catalog: [entry],
+                                                             operatingSystemVersion: "14.0")
+        let merged = AppUpdatesSupport.merged(packageRows, online.items)
+        let selection = AppUpdatesSupport.reconciledSelection(previous: [], knownIDs: [], items: merged)
+        suite.expect(merged.map(\.source) == [.onlineCatalog] && merged.first?.bundlePath == installed.path
+                     && selection.isEmpty,
+                     "only the online suggestion remains and no ambiguous package is preselected")
+
+        let exact = AppUpdatesSupport.PackageInventory(
+            installed: [cask(installer.token, names: [], paths: [installed.path])], apps: copies)
+        suite.expect(exact.coveredPaths == [installed.path] && exact.updates(outdated: [update]) == rows,
+                     "an explicit receipt still identifies the versioned copy")
+        suite.expect(exact.updates(outdated: [update], ignoredTokens: [installer.token]).isEmpty,
+                     "an explicit receipt still respects ignored package tokens")
+        let unversioned = AppUpdatesSupport.PackageInventory(installed: [installer], apps: [missingVersion])
+        suite.expect(unversioned.coveredPaths == [missingVersion.path] && unversioned.updates(outdated: [update]).isEmpty,
+                     "a single versionless bundle is covered but the receipt alone cannot justify an update")
+
         let declared = cask(installer.token, names: ["Renamed.app"])
         let targeted = cask(installer.token, names: [], paths: ["/Applications/Renamed.app"])
         suite.expect(match([installed], for: declared) == nil && match([installed], for: targeted) == nil
