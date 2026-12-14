@@ -43,6 +43,12 @@ final class CommandBarService: ObservableObject {
             }
         }
 
+        // A press that opened a prompt must not confirm it on auto-repeat.
+        func consumesRepeatedReturn(_ keyCode: Int, isRepeat: Bool) -> Bool {
+            guard isRepeat, keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter else { return false }
+            if case .confirm = self { return true }
+            return isUninstallFlow
+        }
     }
 
     /// One line in the actions list.
@@ -520,7 +526,8 @@ final class CommandBarService: ObservableObject {
     /// Decides where the bar shows and gives that window the keyboard,
     /// unseen until the bar is ready in it.
     private func claimKeyboard(with panel: NSPanel) {
-        CommandBarDroplet.shared.cancel()
+        // Only a previous drop can still be animating back to the island.
+        if dropSource != nil { CommandBarDroplet.shared.cancel() }
         dropSource = nil
         let style = NotchMascotSupport.commandBarStyle()
         if style == .island, let host = NotchService.shared.presentCommandBar() {
@@ -538,7 +545,7 @@ final class CommandBarService: ObservableObject {
         panel.animationBehavior = dropSource == nil ? .default : .none
         panel.hasShadow = dropSource == nil
         // Only a drop takes the companion out of the island.
-        if dropSource == nil { NotchService.shared.setMascotInBar(false) }
+        if dropSource == nil, NotchSupport.isEnabled() { NotchService.shared.setMascotInBar(false) }
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         panel.makeKey()
@@ -733,16 +740,6 @@ final class CommandBarService: ObservableObject {
 
     // MARK: - The bar's own keyboard layout
 
-    /// The input source the bar switched away from on open, put back on
-    /// close. Recorded whenever TIS accepts the switch: a switch that never
-    /// landed restores a source the bar never left — a no-op — while a
-    /// missing record would strand the typist on the borrowed layout.
-    private var suspendedInputSourceID: String?
-
-    var hasBorrowedInputSource: Bool {
-        suspendedInputSourceID != nil
-    }
-
     /// One-shot switch to the first enabled ASCII layout, read fresh on every
     /// open like every other preference on this path. TIS talks to the
     /// text-input server from the main thread, the way the Super key switch
@@ -753,19 +750,7 @@ final class CommandBarService: ObservableObject {
                 self.restoreSuspendedInputSource()
                 return
             }
-            let currentID = InputSourceSelection.currentSourceID()
-            guard let target = InputSourceSelection.asciiLayoutID(
-                currentID: currentID,
-                snapshots: InputSourceSelection.snapshots())
-            else { return }
-            // The record belongs to acceptance, not the landing: a switch
-            // that never landed only restores a source the bar never left —
-            // a no-op — while a missed record strands the typist on the
-            // borrowed layout.
-            guard InputSourceSelection.select(sourceID: target) else { return }
-            // Borrowed, not chosen: the island keeps its layout notice quiet.
-            NotchService.shared.noteOwnInputSourceSwitch(to: target)
-            self.suspendedInputSourceID = currentID
+            InputSourceBorrow.borrow(restoreTo: InputSourceSelection.currentSourceID())
         }
         if Thread.isMainThread {
             apply()
@@ -775,7 +760,7 @@ final class CommandBarService: ObservableObject {
     }
 
     private func restoreSuspendedInputSource() {
-        guard let sourceID = suspendedInputSourceID else { return }
+        guard let sourceID = InputSourceBorrow.restoreTo else { return }
         // The switch waits for the next turn of the main loop. A close reached
         // through a key (Esc, Return, ⌘,) runs inside that key event's own
         // dispatch, and TIS quietly ignores a source switch asked for there —
@@ -787,18 +772,9 @@ final class CommandBarService: ObservableObject {
         let presentationID = self.presentationID
         DispatchQueue.main.async { [weak self] in
             guard let self, self.presentationID == presentationID,
-                  self.suspendedInputSourceID == sourceID else { return }
-            self.restoreBorrowedInputSource()
+                  InputSourceBorrow.restoreTo == sourceID else { return }
+            InputSourceBorrow.restore()
         }
-    }
-
-    /// The termination path cannot wait for another main-loop turn. Keep a
-    /// refused restoration pending so a later close or termination can retry.
-    func restoreBorrowedInputSource() {
-        guard let sourceID = suspendedInputSourceID,
-              InputSourceSelection.select(sourceID: sourceID) else { return }
-        NotchService.shared.noteOwnInputSourceSwitch(to: sourceID)
-        suspendedInputSourceID = nil
     }
 
     /// Re-fits the panel to its content as the result list grows and
@@ -3115,7 +3091,7 @@ final class CommandBarService: ObservableObject {
         // Back in the island it hops for what was run, unless the command
         // gives it a reaction of its own, which takes this one's place: it
         // waits a moment for one, as Keep Awake's arrives just after.
-        NotchService.shared.reactMascot(.celebrate, after: 0.3)
+        if NotchSupport.isEnabled() { NotchService.shared.reactMascot(.celebrate, after: 0.3) }
         entry.run(value)
     }
 
@@ -3176,12 +3152,14 @@ final class CommandBarService: ObservableObject {
                 NSSound.beep()
                 return
             }
+            // The key that is ⌘V on the current keyboard, not its QWERTY spot.
+            let paste = GlobalShortcut.pasteKeyCode
             guard let source = CGEventSource(stateID: .hidSystemState),
                   let keyDown = CGEvent(keyboardEventSource: source,
-                                        virtualKey: CGKeyCode(kVK_ANSI_V),
+                                        virtualKey: paste,
                                         keyDown: true),
                   let keyUp = CGEvent(keyboardEventSource: source,
-                                      virtualKey: CGKeyCode(kVK_ANSI_V),
+                                      virtualKey: paste,
                                       keyDown: false)
             else { return }
             keyDown.flags = .maskCommand
@@ -3815,15 +3793,12 @@ final class CommandBarService: ObservableObject {
                     return nil
                 }
             }
+            if self.mode.consumesRepeatedReturn(Int(event.keyCode), isRepeat: event.isARepeat) {
+                return nil
+            }
             // In a checklist, native controls own Tab, Space and arrows.
-            // Only Return in the search field means the flow's primary action,
-            // and only a fresh press: a Return still held from the app list
-            // must not confirm the review the moment its scan finishes.
+            // Only Return in the search field means the flow's primary action.
             if self.mode.isUninstallFlow {
-                if event.isARepeat,
-                   Int(event.keyCode) == kVK_Return || Int(event.keyCode) == kVK_ANSI_KeypadEnter {
-                    return nil
-                }
                 return self.handleUninstallKey(Int(event.keyCode),
                                                searchFieldFocused: panel.firstResponder is NSTextView)
                     ? nil : event
@@ -4008,5 +3983,36 @@ final class CommandBarService: ObservableObject {
         case kVK_ANSI_9, kVK_ANSI_Keypad9: return 8
         default: return nil
         }
+    }
+}
+
+/// The main thread can return a borrowed layout on quit without creating
+/// the Command Bar or checking preferences that may have changed since open.
+enum InputSourceBorrow {
+    private(set) static var restoreTo: String?
+
+    static func borrow(restoreTo currentID: String?) {
+        guard let currentID,
+              let target = InputSourceSelection.asciiLayoutID(
+                currentID: currentID,
+                snapshots: InputSourceSelection.snapshots()),
+              InputSourceSelection.select(sourceID: target)
+        else { return }
+        restoreTo = currentID
+        reportSwitch(target)
+    }
+
+    /// A refused restoration stays pending for the next close or quit.
+    static func restore() {
+        guard let sourceID = restoreTo,
+              InputSourceSelection.select(sourceID: sourceID)
+        else { return }
+        restoreTo = nil
+        reportSwitch(sourceID)
+    }
+
+    private static func reportSwitch(_ sourceID: String) {
+        guard NotchSupport.routes(.inputSource) else { return }
+        NotchService.shared.noteOwnInputSourceSwitch(to: sourceID)
     }
 }

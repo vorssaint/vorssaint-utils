@@ -338,6 +338,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
     private let isExpanded: Bool
     private let isPinned: Bool
     private var mouseDownPoint: NSPoint = .zero
+    private var mouseDownModifiers: NSEvent.ModifierFlags = []
     private var pendingDragEvent: NSEvent?
     private var pendingDragID: UUID?
     private var dragPreparation: DispatchWorkItem?
@@ -660,6 +661,11 @@ final class ShelfTileView: NSView, NSDraggingSource {
     }
 
     override func mouseDown(with event: NSEvent) {
+        cancelDragPreparation()
+        mouseDownModifiers = event.modifierFlags
+        if event.clickCount != 2 || event.modifierFlags.contains(.control) {
+            ShelfService.shared.firstFileClick = nil
+        }
         handlingControlClick = event.modifierFlags.contains(.control)
         if handlingControlClick {
             presentContextMenu(with: event)
@@ -668,7 +674,6 @@ final class ShelfTileView: NSView, NSDraggingSource {
         ShelfService.shared.noteInteraction()
         window?.makeKey()
         ShelfTooltipPopover.shared.hide()
-        cancelDragPreparation()
         mouseDownPoint = event.locationInWindow
         didDrag = false
     }
@@ -690,13 +695,38 @@ final class ShelfTileView: NSView, NSDraggingSource {
             return
         }
         cancelDragPreparation()
+        let shelf = ShelfService.shared
+        let first = shelf.firstFileClick
+        shelf.firstFileClick = nil
         guard !didDrag else { return }
-        if item.isBatch, event.clickCount >= 2 {
-            ShelfService.shared.toggleBatchExpansion(item.id)
-        } else if event.modifierFlags.contains(.shift) {
-            ShelfService.shared.extendSelection(to: item.id)
-        } else {
-            ShelfService.shared.toggleSelection(item.id)
+        let modifiers = mouseDownModifiers.union(event.modifierFlags)
+        switch ShelfInteractionSupport.tileClickAction(
+            clickCount: event.clickCount,
+            isBatch: item.isBatch,
+            holdsFile: item.holdsFile,
+            modifiers: modifiers
+        ) {
+        case .openFile:
+            guard let first, first.file == item.fileCandidate,
+                  let origin = ShelfActionOrigin(self), origin.sharesPresentation(with: first.origin) else { return }
+            shelf.resolveFileForOpening(first.file, from: origin) { reference in
+                // Use ShelfWorkspaceOpening's Objective-C signature to pass
+                // the verified NSURL itself, even on systems that bridge it to a path.
+                let workspace: AnyObject = NSWorkspace.shared
+                workspace.openURL?(reference, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+            }
+        case .toggleBatchExpansion:
+            shelf.toggleBatchExpansion(item.id)
+        case .extendSelection:
+            shelf.extendSelection(to: item.id)
+        case .toggleSelection:
+            if event.clickCount == 1, modifiers.isDisjoint(with: ShelfInteractionSupport.fileClickModifiers),
+               let file = item.fileCandidate, let origin = ShelfActionOrigin(self) {
+                shelf.firstFileClick = (file, origin)
+            }
+            shelf.toggleSelection(item.id)
+        case .ignore:
+            break
         }
     }
 

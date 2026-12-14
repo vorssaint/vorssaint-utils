@@ -12,6 +12,9 @@ struct WindowStageManagerStrings {
         case .enUS: return .init(title: "Reserve space for Stage Manager", caption: "Keep recent apps visible when maximizing or arranging windows, while Stage Manager and Show recent apps are on.",
                                  offsetTitle: "Adjust reserved width",
                                  offsetCaption: "Negative values let windows overlap the recent apps. Positive values leave more room beside them.")
+        case .nl: return .init(title: "Reserveer ruimte voor Stage Manager", caption: "Houd recente apps zichtbaar bij maximaliseren of ordenen van vensters zolang Stage Manager en ‘Toon recente apps’ aanstaan.",
+                                 offsetTitle: "Pas gereserveerde breedte aan",
+                                 offsetCaption: "Met negatieve waarden overlappen vensters de recente apps. Positieve waarden laten er meer ruimte naast.")
         case .ptBR: return .init(title: "Reservar espaço para o Organizador Visual", caption: "Mantenha os apps recentes visíveis ao maximizar ou organizar janelas, quando o Organizador Visual e Mostrar apps recentes estiverem ativados.",
                                  offsetTitle: "Ajustar largura reservada",
                                  offsetCaption: "Valores negativos deixam as janelas cobrirem parte dos apps recentes. Valores positivos deixam mais espaço ao lado deles.")
@@ -24,9 +27,15 @@ struct WindowStageManagerStrings {
         case .es: return .init(title: "Reservar espacio para el Organizador Visual", caption: "Mantiene las apps recientes visibles al maximizar u organizar ventanas, cuando el Organizador Visual y Mostrar apps recientes están activados.",
                                  offsetTitle: "Ajustar el ancho reservado",
                                  offsetCaption: "Los valores negativos permiten que las ventanas cubran parte de las apps recientes. Los valores positivos dejan más espacio junto a ellas.")
+        case .ca: return .init(title: "Reserva espai per a l’organitzador visual", caption: "Manté visibles les apps recents en maximitzar o organitzar finestres, mentre l’organitzador visual i “Mostra les apps recents” estan activats.",
+                                 offsetTitle: "Ajusta l’amplada reservada",
+                                 offsetCaption: "Els valors negatius permeten que les finestres cobreixin part de les apps recents. Els valors positius deixen més espai al seu costat.")
         case .sk: return .init(title: "Vyhradiť miesto pre Stage Manager", caption: "Pri maximalizovaní alebo usporiadaní okien ponechá nedávne apky viditeľné, keď je zapnutý Stage Manager a zobrazovanie nedávnych apiek.",
                                  offsetTitle: "Upraviť vyhradenú šírku",
                                  offsetCaption: "Záporné hodnoty umožnia oknám prekryť nedávne apky. Kladné hodnoty nechajú vedľa nich viac miesta.")
+        case .cs: return .init(title: "Vyhradit místo pro Stage Manager", caption: "Při maximalizaci nebo uspořádání oken ponechá nedávné aplikace viditelné, když je zapnutý Stage Manager a zobrazování nedávných aplikací.",
+                                 offsetTitle: "Upravit vyhrazenou šířku",
+                                 offsetCaption: "Záporné hodnoty umožní oknům překrýt nedávné aplikace. Kladné hodnoty nechají vedle nich více místa.")
         case .de: return .init(title: "Platz für Stage Manager reservieren", caption: "Hält zuletzt verwendete Apps beim Maximieren oder Anordnen von Fenstern sichtbar, wenn Stage Manager und die Anzeige letzter Apps aktiviert sind.",
                                  offsetTitle: "Reservierte Breite anpassen",
                                  offsetCaption: "Negative Werte lassen Fenster die zuletzt verwendeten Apps überlappen. Positive Werte lassen daneben mehr Platz.")
