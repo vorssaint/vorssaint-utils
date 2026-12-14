@@ -135,9 +135,10 @@ struct RecentCapturesView: View {
     }
 
     private func row(_ entry: RecentCaptureEntry) -> some View {
-        HStack(spacing: 10) {
-            preview(entry)
-            VStack(alignment: .leading, spacing: 5) {
+        let islandScreenshot = notchSize != nil && entry.kind == .screenshot
+        return HStack(spacing: islandScreenshot ? 8 : 10) {
+            preview(entry, width: islandScreenshot ? 92 : 104)
+            VStack(alignment: .leading, spacing: islandScreenshot ? 3 : 5) {
                 Text(entry.kind == .screenshot ? text.screenshot : text.recording)
                     .font(.system(size: 11.5, weight: .semibold))
                 if entry.kind == .recording, let name = entry.recordingURL?.lastPathComponent {
@@ -155,7 +156,7 @@ struct RecentCapturesView: View {
                     Button {
                         history.open(entry)
                     } label: {
-                        if notchSize != nil && entry.kind == .screenshot {
+                        if islandScreenshot {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
                                 .font(.system(size: 10, weight: .semibold))
                         } else {
@@ -198,7 +199,7 @@ struct RecentCapturesView: View {
     }
 
     @ViewBuilder
-    private func preview(_ entry: RecentCaptureEntry) -> some View {
+    private func preview(_ entry: RecentCaptureEntry, width: CGFloat) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(Color.black.opacity(0.13))
@@ -214,7 +215,7 @@ struct RecentCapturesView: View {
                     .foregroundStyle(.tertiary)
             }
         }
-        .frame(width: 104, height: 68)
+        .frame(width: width, height: 68)
         .overlay(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
