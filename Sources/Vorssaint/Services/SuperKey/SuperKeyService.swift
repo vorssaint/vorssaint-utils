@@ -60,10 +60,6 @@ final class SuperKeyService: ObservableObject {
     var onHoldEnded: ((_ released: Bool) -> Void)?
     var isHeld: Bool { stateLock.withLock { state.isHeld } }
 
-    private let hidutilPath = "/usr/bin/hidutil"
-    /// Matches every keyboard, including one plugged in later.
-    private let keyboardMatch = "keyboard"
-
     // The active tap must answer every key before the window server can deliver
     // it. A user-interactive run loop keeps that answer independent from UI,
     // window enumeration and every other main-thread task.
@@ -120,9 +116,8 @@ final class SuperKeyService: ObservableObject {
     /// When the last mapping went in, so a keyboard that arrives without one
     /// is repaired once and not on every keystroke.
     private var lastMappingAt: TimeInterval = 0
-    /// A stop requested while an apply is queued must enqueue a clear behind
-    /// it, even though the persistent marker is not written until readback.
-    private var pendingMappingEnableCount = 0
+    private lazy var mappingStore = SuperKeyMappingGuard.Store()
+    private let keyboardAccess = SuperKeyMappingGuard.systemKeyboards
     private let mappingRepairInterval: TimeInterval = 3
     /// Main-thread only, and scheduled only while the keyboard is absent.
     private var keyboardRetry: DispatchWorkItem?
@@ -420,12 +415,9 @@ final class SuperKeyService: ObservableObject {
     /// every path that ends without a live tap takes it out, so the source is
     /// never left as a key that does nothing.
     private func clearLeftoverMapping(synchronously: Bool = false) {
-        let mappingMayBeApplied = UserDefaults.standard.bool(
-            forKey: DefaultsKey.superKeyMappingApplied
-        ) || stateLock.withLock { pendingMappingEnableCount > 0 }
-        if mappingMayBeApplied {
-            applyMapping(false, synchronously: synchronously)
-        }
+        // Queue even during an in-flight enable. The journal may not exist
+        // yet, and a synchronous quit must wait for earlier cleanup work.
+        applyMapping(false, synchronously: synchronously)
     }
 
     /// System wake, display wake, screen unlock, and keyboard hotplug can all
@@ -573,17 +565,9 @@ final class SuperKeyService: ObservableObject {
                               synchronously: Bool = false,
                               completion: ((SuperKeyMappingResult) -> Void)? = nil) {
         let source = stateLock.withLock { eventSource }
-        stateLock.withLock {
-            lastMappingAt = ProcessInfo.processInfo.systemUptime
-            if enabled { pendingMappingEnableCount += 1 }
-        }
+        stateLock.withLock { lastMappingAt = ProcessInfo.processInfo.systemUptime }
         let work = { [weak self] in
             guard let self else { return }
-            defer {
-                if enabled {
-                    self.stateLock.withLock { self.pendingMappingEnableCount -= 1 }
-                }
-            }
             if enabled {
                 guard let expectedTap, let generation,
                       self.lifecycleLock.withLock({
@@ -597,29 +581,20 @@ final class SuperKeyService: ObservableObject {
                 else { return }
             }
             let defaults = UserDefaults.standard
-            let previousMarker = defaults.bool(forKey: DefaultsKey.superKeyMappingApplied)
-            let ownedSource = previousMarker ? SuperKeySource.sanitized(
-                defaults.string(forKey: DefaultsKey.superKeyMappedSource)
-            ) : nil
+            // The old global marker cannot identify a service, even if only
+            // one keyboard is currently connected. Retire it without claiming one.
+            if defaults.bool(forKey: DefaultsKey.superKeyMappingApplied) {
+                defaults.removeObject(forKey: DefaultsKey.superKeyMappingApplied)
+                defaults.removeObject(forKey: DefaultsKey.superKeyMappedSource)
+            }
             let result: SuperKeyMappingResult
             if checkingKeyboardPresence, Self.hasKeyboardService() == false {
                 result = .noKeyboard
             } else {
-                result = self.performMapping(enabled, source: source, ownedSource: ownedSource,
-                                             generation: generation)
+                result = self.performMapping(enabled, source: source, generation: generation)
             }
             if enabled, result == .noKeyboard {
                 self.stateLock.withLock { self.capturesMappedKeys = false }
-            }
-            if !enabled {
-                let guardConfirmed = self.mappingGuard?.stop() ?? false
-                self.mappingGuard = nil
-                let marker = SuperKeySupport.mappingMarkerAfterClear(
-                    previous: previousMarker,
-                    readbackConfirmed: result == .applied || guardConfirmed
-                )
-                defaults.set(marker, forKey: DefaultsKey.superKeyMappingApplied)
-                if !marker { defaults.removeObject(forKey: DefaultsKey.superKeyMappedSource) }
             }
             if let completion {
                 DispatchQueue.main.async { completion(result) }
@@ -632,229 +607,125 @@ final class SuperKeyService: ObservableObject {
         }
     }
 
-    /// Applies or clears the mapping, and answers with what happened. A missing
-    /// keyboard is a distinct "not yet", not a refusal.
-    ///
-    /// Modifier Keys rules cannot be read here: hidd keeps
-    /// `HIDKeyboardModifierMappingPairs` per client connection, so hidutil
-    /// answers null for rules written by System Settings.
-    private func performMapping(_ enabled: Bool,
-                                source: SuperKeySource,
-                                ownedSource: SuperKeySource?,
+    /// All mapping changes run on mappingQueue. Normal teardown, recovery on
+    /// launch and the pipe guard share exactly the same scoped cleanup.
+    private func performMapping(_ enabled: Bool, source: SuperKeySource,
                                 generation: UInt?) -> SuperKeyMappingResult {
-        let client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault)
-        defer { withExtendedLifetime(client) {} }
-        /// The keyboards hidutil's own `keyboard` selector matches, each with
-        /// the registry ID that tells it apart from the others. Nil when the
-        /// services cannot be read, which sends the work to the shared table.
-        func enumeratedKeyboards() -> [(service: IOHIDServiceClient, id: UInt64)]? {
-            guard let services = IOHIDEventSystemClientCopyServices(client) as? [IOHIDServiceClient] else {
-                return nil
-            }
-            var keyboards: [(service: IOHIDServiceClient, id: UInt64)] = []
-            for service in services where IOHIDServiceClientConformsTo(
-                service, UInt32(kHIDPage_GenericDesktop), UInt32(kHIDUsage_GD_Keyboard)
-            ) != 0 {
-                guard let page = IOHIDServiceClientCopyProperty(
-                    service, kIOHIDPrimaryUsagePageKey as CFString
-                ) as? NSNumber,
-                      let usage = IOHIDServiceClientCopyProperty(
-                          service, kIOHIDPrimaryUsageKey as CFString
-                      ) as? NSNumber
-                else { return nil }
-                if page.uint32Value == UInt32(kHIDPage_GenericDesktop),
-                   usage.uint32Value == UInt32(kHIDUsage_GD_Keyboard) {
-                    guard let id = IOHIDServiceClientGetRegistryID(service) as? NSNumber else { return nil }
-                    keyboards.append((service, id.uint64Value))
-                }
-            }
-            return keyboards
-        }
-        func table(of keyboard: IOHIDServiceClient) -> [SuperKeyMapping]? {
-            SuperKeySupport.parseMappings(property: IOHIDServiceClientCopyProperty(
-                keyboard, SuperKeySupport.userMappingProperty as CFString
-            ))
+        if !enabled || mappingGuard?.source != source {
+            let cleared = SuperKeyMappingGuard.clear(
+                store: mappingStore, token: mappingGuard?.token, source: mappingGuard?.source,
+                access: keyboardAccess
+            )
+            mappingStore.endActivation()
+            let retried = mappingGuard?.stop() ?? false
+            mappingGuard = nil
+            guard cleared || retried else { return .failed(.systemRefused) }
+            if !enabled { return .applied }
         }
 
-        let perKeyboard: ([(service: IOHIDServiceClient, id: UInt64)], [SuperKeySupport.KeyboardMappingPlan])?
-        let sharedWanted: [SuperKeyMapping]
-        let needsCapsLockReset: Bool
-        if let keyboards = enumeratedKeyboards() {
-            var tables: [[SuperKeyMapping]] = []
-            for keyboard in keyboards {
-                guard let parsed = table(of: keyboard.service) else {
-                    return .failed(.systemRefused)
-                }
-                tables.append(parsed)
+        let hadGuard = mappingGuard != nil
+        let result: SuperKeyMappingResult = mappingStore.withLock(forActivation: true) { boot, previous, save in
+            // A broadcast write can hit a different set of keyboards from
+            // the read. Retry enumeration with a fresh client instead.
+            var access = keyboardAccess(nil)
+            var listed = access.listed()
+            if listed == nil {
+                access = keyboardAccess(nil)
+                listed = access.listed()
             }
-            switch SuperKeySupport.planPerKeyboardMappings(
-                tables: tables, enabled: enabled, source: source, ownedSource: ownedSource
-            ) {
-            case .noKeyboard:
-                return .noKeyboard
-            case .foreignMapping:
-                return .failed(.foreignMapping)
-            case .apply(let plans):
-                if !enabled, ownedSource == nil, !plans.contains(where: \.needsWrite) {
-                    return .applied
-                }
-                perKeyboard = (keyboards, plans)
-                sharedWanted = []
-                needsCapsLockReset = enabled && source == .capsLock && plans.contains(where: \.needsWrite)
-            }
-        } else {
-            let report = Shell.run(
-                hidutilPath,
-                ["property", "--matching", keyboardMatch,
-                 "--get", SuperKeySupport.userMappingProperty]
-            )
-            guard report.status == 0 else { return .failed(.systemRefused) }
-            let existing: [SuperKeyMapping]
-            switch SuperKeySupport.readMappings(
-                report.output,
-                property: SuperKeySupport.userMappingProperty,
-                ownedSource: ownedSource
-            ) {
-            case .noKeyboard:
-                return .noKeyboard
-            case .foreignMapping:
-                return .failed(.foreignMapping)
-            case .unreadable:
+            guard let keyboards = listed else { return .failed(.systemRefused) }
+            if let previous, previous.token != mappingGuard?.token || previous.source != source {
                 return .failed(.systemRefused)
-            case .consistent(let mappings):
-                existing = mappings
             }
-            guard !enabled || !SuperKeySupport.hasMappingConflict(
-                in: existing,
-                source: source,
-                ownedSource: ownedSource
-            )
-            else { return .failed(.foreignMapping) }
-            let wanted = SuperKeySupport.mappings(
-                enablingSuperKey: enabled,
-                existing: existing,
-                source: source,
-                ownedSource: ownedSource
-            )
-            if !enabled, ownedSource == nil,
-               SuperKeySupport.mappingsMatch(existing, wanted) { return .applied }
-            // Listed one by one, a keyboard that already holds its table is
-            // simply not written. The shared table has to skip the command.
-            if SuperKeySupport.canSkipMappingWrite(
-                enabled: enabled,
-                existingReport: report.output,
-                expected: wanted,
-                guardMatchesSource: mappingGuard?.source == source
+            let pair = SuperKeyMapping(source: source.usage, destination: SuperKeySupport.triggerUsage)
+            var tables: [[SuperKeyMapping]] = []
+            for entry in keyboards {
+                guard let table = access.table(entry.keyboard) else { return .failed(.systemRefused) }
+                tables.append(table)
+            }
+            // Retire departed services and rules that disappeared, including
+            // when a conflict on another keyboard prevents a repair.
+            var owned = previous?.ids ?? []
+            owned.formIntersection(keyboards.map(\.id))
+            let rechecking = !owned.isEmpty
+            for (entry, table) in zip(keyboards, tables) where !table.contains(pair) {
+                owned.remove(entry.id)
+            }
+            if var saved = previous, saved.ids != owned {
+                saved.ids = owned
+                guard save(saved) else { return .failed(.systemRefused) }
+            }
+            let plans: [SuperKeySupport.KeyboardMappingPlan]
+            switch SuperKeySupport.planPerKeyboardMappings(
+                tables: tables, source: source, rechecking: rechecking
             ) {
-                let armed = lifecycleLock.withLock {
-                    guard generation == mappingGeneration, !shouldStopTapThread else { return false }
-                    stateLock.withLock { capturesMappedKeys = true }
-                    return true
-                }
-                guard armed else { return .failed(.systemRefused) }
-                UserDefaults.standard.set(true, forKey: DefaultsKey.superKeyMappingApplied)
-                UserDefaults.standard.set(source.rawValue, forKey: DefaultsKey.superKeyMappedSource)
-                return .applied
+            case .noKeyboard: return .noKeyboard
+            case .foreignMapping: return .failed(.foreignMapping)
+            case .apply(let changes): plans = changes
             }
-            perKeyboard = nil
-            sharedWanted = wanted
-            needsCapsLockReset = enabled && source == .capsLock
-                && !SuperKeySupport.mappingReportConfirms(report.output, expected: wanted)
-        }
 
-        var startedGuard = false
-        var mappingConfirmed = false
-        if enabled {
-            if let mappingGuard, mappingGuard.source != source {
-                guard mappingGuard.stop() else { return .failed(.systemRefused) }
-                self.mappingGuard = nil
+            if mappingGuard == nil { mappingGuard = SuperKeyMappingGuard.start(source: source) }
+            guard let mappingGuard else { return .failed(.systemRefused) }
+            var saved = SuperKeyMappingGuard.Ownership(boot: boot, token: mappingGuard.token,
+                                                        source: source, ids: owned)
+            if source == .capsLock, plans.contains(where: \.needsWrite) {
+                clearUnmappedCapsLock(reportedOn: false)
             }
-            if mappingGuard == nil {
-                guard let guardHandle = SuperKeyMappingGuard.start(source: source) else {
-                    return .failed(.systemRefused)
-                }
-                mappingGuard = guardHandle
-                startedGuard = true
-            }
-            // Recovery is write-ahead only after every external-mapping check
-            // passed. A crash after the command starts must leave the next
-            // launch authorized to remove a possibly partial application.
-            UserDefaults.standard.set(true, forKey: DefaultsKey.superKeyMappingApplied)
-            UserDefaults.standard.set(source.rawValue, forKey: DefaultsKey.superKeyMappedSource)
-        }
-        defer {
-            if startedGuard, !mappingConfirmed {
-                stateLock.withLock { capturesMappedKeys = false }
-                let cleared = mappingGuard?.stop() ?? false
-                mappingGuard = nil
-                if cleared {
-                    UserDefaults.standard.set(false, forKey: DefaultsKey.superKeyMappingApplied)
-                    UserDefaults.standard.removeObject(forKey: DefaultsKey.superKeyMappedSource)
-                }
-            }
-        }
-        // A wake or an already queued repair can adopt a new keyboard before
-        // the work for its raw key runs. Clear its native lock while the
-        // missing mapping still identifies that keyboard.
-        if needsCapsLockReset {
-            clearUnmappedCapsLock(reportedOn: false)
-        }
-        if enabled {
             let armed = lifecycleLock.withLock {
                 guard generation == mappingGeneration, !shouldStopTapThread else { return false }
                 stateLock.withLock { capturesMappedKeys = true }
                 return true
             }
             guard armed else { return .failed(.systemRefused) }
-        }
 
-        if let (keyboards, plans) = perKeyboard {
-            // The readback is the only verdict, as it is for the shared table:
-            // a write to a keyboard that has just left is not a refusal.
-            for (keyboard, plan) in zip(keyboards, plans) where plan.needsWrite {
-                _ = IOHIDServiceClientSetProperty(
-                    keyboard.service,
-                    SuperKeySupport.userMappingProperty as CFString,
-                    SuperKeySupport.mappingProperty(plan.wanted) as CFArray
-                )
+            for (entry, plan) in zip(keyboards, plans) where plan.needsWrite {
+                // Check again immediately before each write. Never claim an
+                // entry another writer installed while the guard was starting.
+                guard access.table(entry.keyboard) == plan.existing,
+                      lifecycleLock.withLock({ generation == mappingGeneration && !shouldStopTapThread })
+                else { return .failed(.systemRefused) }
+                saved.ids.insert(entry.id)
+                guard save(saved) else { return .failed(.systemRefused) }
+                guard access.table(entry.keyboard) == plan.existing else {
+                    saved.ids.remove(entry.id)
+                    _ = save(saved)
+                    return .failed(.systemRefused)
+                }
+                if !access.write(entry.keyboard, plan.wanted) {
+                    // A refused setter cannot grant ownership, even when
+                    // another writer made the readback look successful.
+                    saved.ids.remove(entry.id)
+                    guard save(saved) else { return .failed(.systemRefused) }
+                }
             }
-            guard let present = enumeratedKeyboards() else {
-                return .failed(.systemRefused)
+
+            guard let present = access.listed() else { return .failed(.systemRefused) }
+            let planned = Dictionary(uniqueKeysWithValues: zip(keyboards, plans).map { ($0.id, $1.wanted) })
+            let actual = Dictionary(uniqueKeysWithValues: present.map { ($0.id, access.table($0.keyboard)) })
+            var confirmed = saved.ids.intersection(actual.keys)
+            // A nil property reads as an empty table. If the setter accepted
+            // a write but readback missed it, let cleanup check it again.
+            for (id, table) in actual where owned.contains(id) && table?.contains(pair) == false {
+                confirmed.remove(id)
             }
-            let planned = Dictionary(zip(keyboards, plans).map { ($0.id, $1.wanted) },
-                                     uniquingKeysWith: { first, _ in first })
-            let actual = Dictionary(present.map { ($0.id, table(of: $0.service)) },
-                                    uniquingKeysWith: { first, _ in first })
+            if saved.ids != confirmed {
+                saved.ids = confirmed
+                guard save(saved) else { return .failed(.systemRefused) }
+            }
             switch SuperKeySupport.perKeyboardReadback(planned: planned, actual: actual) {
-            case .confirmed:
-                mappingConfirmed = true
-                return .applied
-            case .noKeyboard:
-                // Every planned keyboard left. Clearing has nothing left to
-                // clear; applying waits for a keyboard to come back.
-                return enabled ? .noKeyboard : .applied
-            case .mismatch:
-                return .failed(.systemRefused)
+            case .confirmed: return confirmed.isEmpty ? .failed(.foreignMapping) : .applied
+            case .noKeyboard: return .noKeyboard
+            case .mismatch: return .failed(.systemRefused)
             }
+        } ?? .failed(.systemRefused)
+        // Never wait for a child that needs the journal lock while holding it.
+        if !hadGuard, result != .applied {
+            stateLock.withLock { capturesMappedKeys = false }
+            mappingStore.endActivation()
+            _ = mappingGuard?.stop()
+            mappingGuard = nil
         }
-
-        let write = Shell.run(
-            hidutilPath,
-            ["property", "--matching", keyboardMatch,
-             "--set", SuperKeySupport.mappingArgument(sharedWanted)]
-        )
-        guard write.status == 0 else { return .failed(.systemRefused) }
-        let readback = Shell.run(
-            hidutilPath,
-            ["property", "--matching", keyboardMatch,
-             "--get", SuperKeySupport.userMappingProperty]
-        )
-        guard readback.status == 0 else { return .failed(.systemRefused) }
-        mappingConfirmed = SuperKeySupport.mappingReportConfirms(readback.output, expected: sharedWanted)
-        if enabled, !mappingConfirmed, SuperKeySupport.reportsNoKeyboard(readback.output) {
-            return .noKeyboard
-        }
-        return mappingConfirmed ? .applied : .failed(.systemRefused)
+        return result
     }
 
     private func confirmMapping(for expectedTap: CFMachPort,
@@ -919,7 +790,7 @@ final class SuperKeyService: ObservableObject {
         keyboardRetryDelay = 0.25
     }
 
-    /// Use hidutil when enumeration fails. Only a known absence can skip it.
+    /// Only a known absence can skip the full mapping check.
     private static func hasKeyboardService() -> Bool? {
         let client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault)
         defer { withExtendedLifetime(client) {} }
@@ -928,7 +799,7 @@ final class SuperKeyService: ObservableObject {
             service, UInt32(kHIDPage_GenericDesktop), UInt32(kHIDUsage_GD_Keyboard)
         ) != 0 {
             // A mouse with keyboard buttons can also conform to Keyboard.
-            // hidutil's keyboard selector matches the primary usage.
+            // Match keyboards by primary usage.
             guard let page = IOHIDServiceClientCopyProperty(service, kIOHIDPrimaryUsagePageKey as CFString) as? NSNumber,
                   let usage = IOHIDServiceClientCopyProperty(service, kIOHIDPrimaryUsageKey as CFString) as? NSNumber
             else { return nil }
@@ -1091,7 +962,7 @@ final class SuperKeyService: ObservableObject {
 
     /// Reads whether the physical source key is down, then calls `handler` on
     /// the main thread. It queries `triggerKeyCode` (F18), not `source.keyCode`:
-    /// the key the user presses is remapped to F18 by hidutil, so that is what
+    /// the key the user presses is remapped to F18 by the keyboard service, so that is what
     /// the hardware reports as down. Two things force the read off the main
     /// thread: keyState reaches the window server over a lock the main run loop
     /// itself has to service, so calling it from a main-queue block deadlocks

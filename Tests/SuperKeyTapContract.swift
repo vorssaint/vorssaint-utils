@@ -54,8 +54,9 @@ enum SuperKeyTapContract {
     final class EventSystemClient {}
     struct MappingGuard {
         let source: SuperKeySource
+        let token = UUID()
         static func start(source: SuperKeySource) -> Self? { Self(source: source) }
-        func stop() -> Bool { true }
+        func stop() -> Bool { false }
     }
     final class MappingDefaults {
         private var values: [String: Any] = [:]
@@ -75,9 +76,13 @@ enum SuperKeyTapContract {
         static var lastRegistryID: UInt64 = 0x100000a00
         let registryID: NSNumber
 
-        init(mapped: Bool) {
+        var rejectsWrite = false
+        var onRefusal: (() -> Void)?
+        var unreadable = false
+        var missNextProperty = false
+        init(mapped: Bool, id: UInt64? = nil) {
             Self.lastRegistryID += 1
-            registryID = NSNumber(value: Self.lastRegistryID)
+            registryID = NSNumber(value: id ?? Self.lastRegistryID)
             mapping = mapped ? Self.superMapping : nil
         }
     }
@@ -123,15 +128,19 @@ enum SuperKeyTapContract {
         var soloCapsLockWrite: (generation: UInt, count: UInt, on: Bool)?
         var lastMappingAt = Clock.systemUptime
         let mappingRepairInterval: TimeInterval = 3
-        let hidutilPath = "/usr/bin/hidutil"
-        let keyboardMatch = "keyboard"
-        var hidutilReads = 0
+        var serviceReads = 0
         var repairs = 0
         var onMappingWrite: (() -> Void)?
         var presenceChecks = 0
         var presenceReadable = true
         let defaults = MappingDefaults()
-        var pendingMappingEnableCount = 0
+        var mappingStore = SuperKeyMappingGuard.Store(
+            directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),
+            boot: UUID()
+        )
+        deinit {
+            if let directory = mappingStore.directory { try? FileManager.default.removeItem(at: directory) }
+        }
         var mappingGuard: MappingGuard?
         var keyboardRetry: DispatchWorkItem?
         var keyboardRetryDelay: TimeInterval = 0.25
@@ -142,8 +151,7 @@ enum SuperKeyTapContract {
         let kIOHIDPrimaryUsagePageKey = "PrimaryUsagePage"
         let kIOHIDPrimaryUsageKey = "PrimaryUsage"
         var releasedClientAccesses = 0
-        /// False makes the service list unreadable, which is what sends the
-        /// mapping to the shared table.
+        var missedLists = 0
         var servicesReadable = true
         var propertyReads: [String] = []
         var lockReadable = true
@@ -154,7 +162,10 @@ enum SuperKeyTapContract {
         func syncWithPreferences() {}
         func clearEventTapThread() -> Bool { false }
         func startOnMain() {}
-        func clearLeftoverMapping(synchronously: Bool = false) { clearedMappings += 1 }
+        func clearLeftoverMapping(synchronously: Bool = false) {
+            clearedMappings += 1
+            (self as? SuperKeyService)?.applyMapping(false, synchronously: synchronously)
+        }
         func forgetHeldKey() { state.reset() }
         func armHeldKeyWatchdog() {}
         func cancelHeldKeyWatchdog() {}
@@ -164,38 +175,50 @@ enum SuperKeyTapContract {
             shared.presenceChecks += 1
             return shared.presenceReadable ? !shared.keyboards.isEmpty : nil
         }
-        func runHidutil(_ path: String, _ arguments: [String]) -> (status: Int32, output: String) {
-            if arguments.contains("--get") {
-                hidutilReads += 1
-                let blocks = keyboards.enumerated().map { index, keyboard in
-                    let entries = (keyboard.mapping ?? []).map { entry in
-                        "{ " + entry.map { "\($0.key) = \($0.value);" }.joined(separator: " ") + " }"
+        func keyboardAccess(_ ownedIDs: Set<UInt64>?) -> SuperKeyMappingGuard.KeyboardAccess<Keyboard> {
+            let client = EventSystemClient()
+            return SuperKeyMappingGuard.KeyboardAccess(
+                keyboards: { [self] in
+                    guard let list = IOHIDEventSystemClientCopyServices(client) as? [Keyboard] else { return nil }
+                    return list.compactMap { board in
+                        let id = board.registryID.uint64Value
+                        guard ownedIDs?.contains(id) != false else { return nil }
+                        return (board, id)
                     }
-                    return "\(index) UserKeyMapping (\(entries.joined(separator: " ")))"
+                },
+                table: { keyboard in
+                    if keyboard.missNextProperty {
+                        keyboard.missNextProperty = false
+                        return SuperKeySupport.parseMappings(property: nil)
+                    }
+                    return keyboard.unreadable ? nil : SuperKeySupport.parseMappings(property: keyboard.mapping)
+                },
+                write: { [self] keyboard, mappings in
+                    guard !keyboard.rejectsWrite else { keyboard.onRefusal?(); return false }
+                    keyboard.client = client
+                    return IOHIDServiceClientSetProperty(keyboard, SuperKeySupport.userMappingProperty as CFString,
+                                                         SuperKeySupport.mappingProperty(mappings) as CFArray)
                 }
-                return (0, blocks.joined(separator: "\n"))
+            )
+        }
+        func seedOwnership() {
+            let handle = MappingGuard(source: eventSource)
+            mappingGuard = handle
+            let saved = mappingStore.withLock { boot, _, save in
+                save(.init(boot: boot, token: handle.token, source: eventSource,
+                           ids: Set(keyboards.map { $0.registryID.uint64Value })))
             }
-            guard arguments.contains("--set"), let argument = arguments.last,
-                  let properties = (try? JSONSerialization.jsonObject(with: Data(argument.utf8)))
-                    as? [String: [[String: NSNumber]]],
-                  let mappings = properties[SuperKeySupport.userMappingProperty] else { return (1, "") }
-            repairs += 1
-            onMappingWrite?()
-            for keyboard in keyboards { keyboard.mapping = mappings }
-            return (0, "")
+            precondition(saved == true)
         }
         func IOHIDEventSystemClientCreateSimpleClient(_ allocator: CFAllocator?) -> EventSystemClient {
             EventSystemClient()
         }
         func IOHIDEventSystemClientCopyServices(_ client: EventSystemClient) -> AnyObject? {
             guard servicesReadable else { return nil }
-            hidutilReads += 1
+            if missedLists > 0 { missedLists -= 1; return nil }
+            serviceReads += 1
             for keyboard in keyboards { keyboard.client = client }
             return keyboards as NSArray
-        }
-        func IOHIDServiceClientGetRegistryID(_ keyboard: Keyboard) -> AnyObject? {
-            if keyboard.client == nil { releasedClientAccesses += 1 }
-            return keyboard.registryID
         }
         func IOHIDServiceClientConformsTo(_ keyboard: Keyboard, _ page: UInt32, _ usage: UInt32) -> Int {
             if keyboard.client == nil { releasedClientAccesses += 1 }
@@ -492,31 +515,27 @@ enum SuperKeyTapContract {
         suite.expect(heldAfterMouseTimeout && !timeoutService.state.isHeld,
                      "a mouse-tap timeout preserves keyboard hold state while a keyboard-tap timeout resets it")
 
-        // Confirming an already-mapped keyboard with a matching guard writes
-        // nothing. Listed one by one, the keyboard is left alone. With the
-        // shared table, hidutil --set and the second readback are skipped.
-        func confirmedAgain(servicesReadable: Bool) -> SuperKeyService {
+        // Confirming an already-mapped keyboard with a matching guard writes nothing.
+        func confirmedAgain(missedLists: Int) -> SuperKeyService {
             let service = SuperKeyService()
             service.tap = keyboardPort
             service.mappingGeneration = 1
             service.capturesMappedKeys = false
-            service.servicesReadable = servicesReadable
-            service.mappingGuard = MappingGuard(source: .capsLock)
-            service.defaults.set(true, forKey: DefaultsKey.superKeyMappingApplied)
-            service.defaults.set(SuperKeySource.capsLock.rawValue, forKey: DefaultsKey.superKeyMappedSource)
+            service.missedLists = missedLists
             service.keyboards = [Keyboard(mapped: true)]
+            service.seedOwnership()
             service.confirmMapping(for: keyboardPort, generation: 1, publishingRunState: false)
             service.mappingQueue.drain()
             Queue.main.drain()
             return service
         }
-        let noopService = confirmedAgain(servicesReadable: true)
+        let noopService = confirmedAgain(missedLists: 0)
         suite.expect(noopService.repairs == 0 && noopService.capturesMappedKeys && noopService.isRunning,
                      "an already-mapped keyboard with an active guard is confirmed without a write")
-        let sharedNoopService = confirmedAgain(servicesReadable: false)
-        suite.expect(sharedNoopService.hidutilReads == 1 && sharedNoopService.repairs == 0
-                     && sharedNoopService.capturesMappedKeys && sharedNoopService.isRunning,
-                     "an already-mapped keyboard with an active guard skips redundant hidutil writes")
+        let retriedService = confirmedAgain(missedLists: 1)
+        suite.expect(retriedService.serviceReads == 2 && retriedService.repairs == 0
+                     && retriedService.capturesMappedKeys && retriedService.isRunning,
+                     "a fresh client recovers an unreadable list without rewriting a confirmed keyboard")
     }
 
     /// Wake, unlock and a connecting keyboard all end in the same check. No
@@ -542,10 +561,8 @@ enum SuperKeyTapContract {
             service.tap = port
             service.mouseTap = mousePort
             service.mappingGeneration = 1
-            service.mappingGuard = MappingGuard(source: .capsLock)
-            service.defaults.set(true, forKey: DefaultsKey.superKeyMappingApplied)
-            service.defaults.set(SuperKeySource.capsLock.rawValue, forKey: DefaultsKey.superKeyMappedSource)
             service.keyboards = [Keyboard(mapped: true)]
+            service.seedOwnership()
             return service
         }
         func settle(_ service: SuperKeyService) {
@@ -579,14 +596,14 @@ enum SuperKeyTapContract {
         restarted.scheduleMappingReapply(delays: [0.25, 1.0])
         let replaced = restarted.reapplyWork
         restarted.scheduleMappingReapply(delays: [0.25])
-        let readsBefore = restarted.hidutilReads
+        let readsBefore = restarted.serviceReads
         Queue.main.advance()
         settle(restarted)
-        let readsForOneCheck = restarted.hidutilReads - readsBefore
+        let readsForOneCheck = restarted.serviceReads - readsBefore
         Queue.main.advance()
         settle(restarted)
         suite.expect(replaced?.isCancelled == true && readsForOneCheck > 0
-                     && restarted.hidutilReads - readsBefore == readsForOneCheck && Queue.main.delayed.isEmpty,
+                     && restarted.serviceReads - readsBefore == readsForOneCheck && Queue.main.delayed.isEmpty,
                      "a second keyboard event replaces the pending checks instead of adding to them")
 
         let stopping = running()
@@ -596,7 +613,8 @@ enum SuperKeyTapContract {
         stopping.stop()
         Queue.main.advance()
         settle(stopping)
-        suite.expect(pending?.isCancelled == true && stopping.reapplyWork == nil && stopping.repairs == 0,
+        suite.expect(pending?.isCancelled == true && stopping.reapplyWork == nil && stopping.repairs == 1
+                     && stopping.keyboards.allSatisfy { $0.mapping == nil },
                      "turning the key off cancels a pending mapping check")
 
         // Waking or unlocking: the taps come back first, then the mapping is
@@ -618,7 +636,7 @@ enum SuperKeyTapContract {
         Tap.enable(tap: mousePort, enable: false)
         stopped.handleSystemWakeOrUnlock()
         settle(stopped)
-        suite.expect(!Tap.isEnabled(tap: mousePort) && stopped.reapplyWork == nil && stopped.hidutilReads == 0
+        suite.expect(!Tap.isEnabled(tap: mousePort) && stopped.reapplyWork == nil && stopped.serviceReads == 0
                      && Queue.main.delayed.isEmpty,
                      "waking with the key off touches neither the taps nor the mapping")
         Queue.main.delayed = []
@@ -675,7 +693,7 @@ enum SuperKeyTapContract {
         }
         fireRetry()
         suite.expect(service.presenceChecks == 1 && service.keyboardRetry != nil
-                     && service.hidutilReads == 1 && service.repairs == 0 && !service.isRunning
+                     && service.serviceReads == 1 && service.repairs == 0 && !service.isRunning
                      && service.mappingFailure == nil,
                      "an absent HID keyboard keeps the service waiting without launching another mapping command")
         service.keyboards = [Keyboard(mapped: false)]
@@ -737,9 +755,9 @@ enum SuperKeyTapContract {
         suite.expect(!service.isRunning && service.mappingFailure == .foreignMapping
                      && service.keyboardTapForRecording == nil && service.keyboardRetry == nil,
                      "a keyboard arriving with a conflicting mapping is refused without capturing F18")
-        let reads = service.hidutilReads
+        let reads = service.serviceReads
         fireRetry()
-        suite.expect(service.hidutilReads == reads && !service.isRunning,
+        suite.expect(service.serviceReads == reads && !service.isRunning,
                      "a refused activation does not keep retrying after it stops")
 
         for alreadyQueued in [false, true] {
@@ -842,12 +860,11 @@ enum SuperKeyTapContract {
         let settled = SuperKeyService()
         State.shared = settled
         settled.tap = port
-        settled.mappingGuard = MappingGuard(source: .capsLock)
-        settled.defaults.set(true, forKey: DefaultsKey.superKeyMappingApplied)
-        settled.defaults.set(SuperKeySource.capsLock.rawValue, forKey: DefaultsKey.superKeyMappedSource)
         let alreadyMapped = Keyboard(mapped: true)
         let newcomer = Keyboard(mapped: false)
-        settled.keyboards = [alreadyMapped, newcomer]
+        settled.keyboards = [alreadyMapped]
+        settled.seedOwnership()
+        settled.keyboards.append(newcomer)
         var writtenBoards = 0
         settled.onMappingWrite = { writtenBoards += 1 }
         settled.confirmMapping(for: port, generation: 0, publishingRunState: false)
@@ -899,33 +916,248 @@ enum SuperKeyTapContract {
                         == ["\(SuperKeySource.capsLock.usage)->\(0x700000029)"],
                      "the selected key mapped elsewhere on one keyboard still refuses activation and no keyboard is written")
 
-        // When the keyboards cannot be listed one by one, the shared table
-        // still applies and clears the mapping.
-        let shared = SuperKeyService()
-        State.shared = shared
-        shared.tap = port
-        shared.isRunning = false
-        shared.servicesReadable = false
-        let sharedFirst = Keyboard(mapped: false)
-        let sharedSecond = Keyboard(mapped: false)
-        shared.keyboards = [sharedFirst, sharedSecond]
-        shared.confirmMapping(for: port, generation: 0, publishingRunState: true)
-        shared.mappingQueue.drain()
-        Queue.main.drain()
-        let sharedApplied = shared.isRunning && shared.repairs == 1
-            && mappingPairs(sharedFirst.mapping) == [ownedPair] && mappingPairs(sharedSecond.mapping) == [ownedPair]
-        shared.applyMapping(false)
-        shared.mappingQueue.drain()
-        suite.expect(sharedApplied && shared.repairs == 2
-                     && mappingPairs(sharedFirst.mapping).isEmpty && mappingPairs(sharedSecond.mapping).isEmpty,
-                     "keyboards that cannot be listed one by one still get and lose the mapping through the shared table")
+        checkMappingOwnership(suite, port: port, external: remoteF5Mapping)
+    }
+
+    private static func checkMappingOwnership(_ suite: TestSuite, port: CFMachPort,
+                                              external: [String: NSNumber]) {
+        func makeService(_ boards: [Keyboard]) -> SuperKeyService {
+            let service = SuperKeyService()
+            service.tap = port
+            service.keyboards = boards
+            service.capturesMappedKeys = false
+            return service
+        }
+        func enable(_ service: SuperKeyService) {
+            service.applyMapping(true, expectedTap: port, generation: service.mappingGeneration,
+                                 synchronously: true)
+        }
+        func recover(_ service: SuperKeyService, _ handle: MappingGuard) -> Bool {
+            SuperKeyMappingGuard.clear(store: service.mappingStore, token: handle.token,
+                                       source: handle.source, access: service.keyboardAccess)
+        }
+        let original = [external] + Keyboard.superMapping
+        for emergency in [false, true] {
+            for recheck in [false, true] {
+                let a = Keyboard(mapped: false)
+                let b = Keyboard(mapped: false)
+                b.mapping = original
+                let service = makeService([a])
+                enable(service)
+                guard let handle = service.mappingGuard else {
+                    suite.expect(false, "the first keyboard has a live guard")
+                    return
+                }
+                service.keyboards = [b, a]
+                if recheck { enable(service) }
+                let active = a.mapping == Keyboard.superMapping && b.mapping == original
+                    && service.repairs == 1 && service.capturesMappedKeys
+                if emergency {
+                    suite.expect(recover(service, handle), "the crash guard can read the service's journal")
+                } else {
+                    service.applyMapping(false, synchronously: true)
+                }
+                suite.expect(active && a.mapping == nil && b.mapping == original
+                             && service.repairs == 2 && !service.mappingStore.hasPending,
+                             "only the service we wrote loses its F18 rule (guard: \(emergency), repair: \(recheck))")
+            }
+        }
+
+        let before = Keyboard(mapped: true)
+        let legacy = makeService([before])
+        legacy.defaults.set(true, forKey: DefaultsKey.superKeyMappingApplied)
+        legacy.defaults.set("capsLock", forKey: DefaultsKey.superKeyMappedSource)
+        legacy.applyMapping(false, synchronously: true)
+        enable(legacy)
+        suite.expect(legacy.repairs == 0 && !legacy.capturesMappedKeys && before.mapping == Keyboard.superMapping
+                     && !legacy.mappingStore.hasPending,
+                     "a legacy source marker cannot clear or adopt a preexisting mapping even on one keyboard")
+
+        let a = Keyboard(mapped: false)
+        let service = makeService([a])
+        enable(service)
+        let old = service.mappingGuard!
+        let b = Keyboard(mapped: false)
+        b.mapping = [external]
+        service.keyboards.append(b)
+        enable(service)
+        a.mapping?.append(external)
+        service.applyMapping(false, synchronously: true)
+        suite.expect(a.mapping == [external] && b.mapping == [external] && !service.mappingStore.hasPending,
+                     "a repaired keyboard and the original lose their own rules while later external changes survive")
+        service.mappingGeneration += 1
+        enable(service)
+        suite.expect(recover(service, old) && a.mapping == Keyboard.superMapping + [external]
+                     && b.mapping == a.mapping && service.mappingStore.hasPending,
+                     "a delayed guard from a previous activation cannot clear the new activation")
+        service.servicesReadable = false
+        service.applyMapping(false, synchronously: true)
+        let pending = service.mappingStore.hasPending && a.mapping == Keyboard.superMapping + [external]
+        service.servicesReadable = true
+        b.unreadable = true
+        service.applyMapping(false, synchronously: true)
+        let partial = service.mappingStore.hasPending && a.mapping == [external] && b.mapping != [external]
+        a.mapping = original
+        b.unreadable = false
+        service.applyMapping(false, synchronously: true)
+        suite.expect(pending && partial && !service.mappingStore.hasPending && a.mapping == original
+                     && b.mapping == [external], "an unreadable list never causes a broadcast and only unfinished clears are retried")
+
+        let transient = makeService([Keyboard(mapped: false)])
+        enable(transient)
+        transient.keyboards[0].missNextProperty = true
+        transient.applyMapping(false, synchronously: true)
+        suite.expect(transient.repairs == 2 && transient.keyboards[0].mapping == nil
+                     && !transient.mappingStore.hasPending,
+                     "one absent property cannot falsely confirm cleanup while the service is still mapped")
+
+        let unplugged = Keyboard(mapped: false)
+        let reconnect = makeService([unplugged])
+        enable(reconnect)
+        reconnect.keyboards = []
+        enable(reconnect)
+        let replacement = Keyboard(mapped: true, id: unplugged.registryID.uint64Value)
+        reconnect.keyboards = [replacement]
+        reconnect.applyMapping(false, synchronously: true)
+        suite.expect(replacement.mapping == Keyboard.superMapping && !reconnect.mappingStore.hasPending,
+                     "a departed keyboard cannot transfer its claim to a reused ID")
+
+        let rebooted = makeService([Keyboard(mapped: false)])
+        enable(rebooted)
+        rebooted.mappingStore = .init(directory: rebooted.mappingStore.directory, boot: UUID())
+        rebooted.applyMapping(false, synchronously: true)
+        suite.expect(!rebooted.mappingStore.hasPending && rebooted.keyboards.first?.mapping == Keyboard.superMapping,
+                     "the same registry ID on a later boot provides no ownership")
+
+        let refused = Keyboard(mapped: false)
+        refused.rejectsWrite = true
+        let allowed = Keyboard(mapped: false)
+        let failed = makeService([allowed, refused])
+        enable(failed)
+        refused.mapping = original
+        failed.applyMapping(false, synchronously: true)
+        suite.expect(allowed.mapping == nil && refused.mapping == original && failed.repairs == 2,
+                     "a refused write never authorizes removing an identical entry installed later")
+
+        let otherWriter = Keyboard(mapped: false)
+        otherWriter.rejectsWrite = true
+        otherWriter.onRefusal = { [weak otherWriter] in otherWriter?.mapping = Keyboard.superMapping }
+        let concurrent = makeService([otherWriter])
+        enable(concurrent)
+        concurrent.applyMapping(false, synchronously: true)
+        suite.expect(otherWriter.mapping == Keyboard.superMapping && concurrent.repairs == 0
+                     && !concurrent.capturesMappedKeys && !concurrent.mappingStore.hasPending,
+                     "identical readback after a refused setter cannot establish ownership")
+
+        let changed = Keyboard(mapped: false)
+        let racing = makeService([Keyboard(mapped: false), changed])
+        racing.onMappingWrite = { changed.mapping = original }
+        enable(racing)
+        racing.onMappingWrite = nil
+        racing.applyMapping(false, synchronously: true)
+        suite.expect(changed.mapping == original && racing.repairs == 2 && racing.keyboards[0].mapping == nil,
+                     "a rule installed between planning and the second write is neither overwritten nor claimed")
+
+        let duplicate = makeService([Keyboard(mapped: false, id: 77), Keyboard(mapped: false, id: 77)])
+        enable(duplicate)
+        suite.expect(duplicate.repairs == 0 && !duplicate.mappingStore.hasPending,
+                     "ambiguous service IDs cannot authorize a mapping")
+
+        let switching = makeService([Keyboard(mapped: false)])
+        enable(switching)
+        switching.eventSource = .rightCommand
+        enable(switching)
+        let switched = SuperKeySupport.parseMappings(property: switching.keyboards[0].mapping)
+            == [SuperKeyMapping(source: SuperKeySource.rightCommand.usage, destination: SuperKeySupport.triggerUsage)]
+        switching.applyMapping(false)
+        switching.stop(synchronously: true)
+        suite.expect(switched && switching.keyboards[0].mapping == nil && !switching.mappingStore.hasPending,
+                     "a source change retires Caps Lock first and synchronous suspension drains a queued clear")
+
+        // Exercise the real boot lookup and directory lock on each CI host.
+        let primary = makeService([Keyboard(mapped: false)])
+        let contender = makeService(primary.keyboards)
+        primary.mappingStore = .init(directory: primary.mappingStore.directory)
+        contender.mappingStore = .init(directory: primary.mappingStore.directory)
+        primary.onMappingWrite = { enable(contender) }
+        enable(primary)
+        primary.onMappingWrite = nil
+        enable(contender)
+        contender.applyMapping(false, synchronously: true)
+        suite.expect(primary.mappingStore.boot != nil && primary.mappingStore.boot == contender.mappingStore.boot
+                     && primary.keyboards[0].mapping == Keyboard.superMapping && primary.repairs == 1
+                     && contender.repairs == 0 && !contender.capturesMappedKeys,
+                     "a second instance cannot take an in-flight or active mapping for a crash remnant")
+        primary.applyMapping(false, synchronously: true)
+        enable(contender)
+        contender.applyMapping(false, synchronously: true)
+        suite.expect(primary.repairs == 2 && contender.repairs == 2 && primary.keyboards[0].mapping == nil,
+                     "the next instance can activate and restore after the owner releases its lease")
+
+        let noBoot = makeService([Keyboard(mapped: false)])
+        noBoot.mappingStore = .init(directory: noBoot.mappingStore.directory, boot: nil)
+        enable(noBoot)
+        suite.expect(noBoot.repairs == 0 && !noBoot.capturesMappedKeys,
+                     "a missing boot session cannot leave an unrecoverable mapping")
+
+        let unavailable = makeService([Keyboard(mapped: false)])
+        unavailable.servicesReadable = false
+        enable(unavailable)
+        suite.expect(unavailable.repairs == 0 && !unavailable.capturesMappedKeys,
+                     "a persistently unavailable service list cannot direct a safe write")
+
+        let damaged = makeService([Keyboard(mapped: true)])
+        damaged.seedOwnership()
+        if let file = damaged.mappingStore.url, let data = try? Data(contentsOf: file) {
+            let manager = FileManager.default
+            let target = file.deletingLastPathComponent().appendingPathComponent("target")
+            do {
+                try manager.moveItem(at: file, to: target)
+                try manager.createSymbolicLink(at: file, withDestinationURL: target)
+                func rejected() -> Bool {
+                    !recover(damaged, damaged.mappingGuard!) && damaged.repairs == 0
+                }
+                suite.expect(rejected(), "a link to valid journal data cannot authorize a clear")
+                try manager.removeItem(at: file)
+                try manager.linkItem(at: target, to: file)
+                suite.expect(rejected(), "a hard link cannot stand in for the journal")
+                try manager.removeItem(at: file)
+                suite.expect(mkfifo(file.path, 0o600) == 0 && rejected(), "a FIFO cannot block recovery")
+                try manager.removeItem(at: file)
+                try manager.createDirectory(at: file, withIntermediateDirectories: false)
+                suite.expect(rejected(), "a directory cannot stand in for the journal")
+                try manager.removeItem(at: file)
+                try (data + Data(repeating: 32, count: 65536)).write(to: file)
+                try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+                suite.expect(rejected(), "an oversized journal fails closed")
+                try Data("invalid".utf8).write(to: file)
+                suite.expect(rejected(), "a malformed journal cannot authorize cleanup")
+                damaged.mappingStore = .init(directory: damaged.mappingStore.directory, boot: UUID())
+                damaged.keyboards = [Keyboard(mapped: false)]
+                enable(damaged)
+                let mapped = damaged.keyboards[0].mapping == Keyboard.superMapping
+                damaged.applyMapping(false, synchronously: true)
+                suite.expect(mapped && damaged.keyboards[0].mapping == nil && !damaged.mappingStore.hasPending,
+                             "a corrupt journal cannot prevent a fresh boot from applying and clearing")
+            } catch { suite.expect(false, "journal fixtures could not be created") }
+        } else { suite.expect(false, "missing isolated journal") }
+
+        let fast = makeService([Keyboard(mapped: false)])
+        fast.onMappingWrite = {
+            fast.stop()
+        }
+        enable(fast)
+        fast.onMappingWrite = nil
+        fast.mappingQueue.drain()
+        fast.applyMapping(true, expectedTap: port, generation: 0)
+        fast.mappingQueue.drain()
+        suite.expect(fast.repairs == 2 && fast.keyboards[0].mapping == nil && !fast.mappingStore.hasPending,
+                     "a stop during the first write clears it and an older queued enable cannot put it back")
     }
 
     private static func checkCapsLock(_ suite: TestSuite, request: Request) {
         let service = SuperKeyService()
         service.soloAction = .capsLock
-        service.defaults.set(true, forKey: DefaultsKey.superKeyMappingApplied)
-        service.defaults.set(SuperKeySource.capsLock.rawValue, forKey: DefaultsKey.superKeyMappedSource)
         guard let port = CFMachPortCreate(nil, { _, _, _, _ in }, nil, nil) else {
             suite.expect(false, "a local port represents the live tap in the Caps Lock contract")
             return
@@ -935,6 +1167,7 @@ enum SuperKeyTapContract {
         let first = Keyboard(mapped: true)
         let second = Keyboard(mapped: true)
         service.keyboards = [first, second]
+        service.seedOwnership()
         var pipeline = Pipeline()
         pipeline.install("super", request) { service.handle(type: $0.type, event: $0)?.takeUnretainedValue() }
         let trigger = SuperKeySupport.triggerKeyCode

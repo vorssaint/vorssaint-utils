@@ -17,6 +17,7 @@ enum SuperKeyMappingGuard {
 
     final class Handle {
         let source: SuperKeySource
+        let token = UUID()
 
         private let process: Process
         private let input: FileHandle
@@ -31,8 +32,8 @@ enum SuperKeyMappingGuard {
             process.executableURL = URL(fileURLWithPath: "/bin/sh")
             process.arguments = [
                 "-c",
-                "IFS= read -r _; exec \"$1\" \"$2\" \"$3\"",
-                "sh", executable, cleanupArgument, source.rawValue,
+                "IFS= read -r _; exec \"$1\" \"$2\" \"$3\" \"$4\"",
+                "sh", executable, cleanupArgument, source.rawValue, token.uuidString,
             ]
             process.standardInput = inputPipe
             process.standardOutput = FileHandle.nullDevice
@@ -76,85 +77,169 @@ enum SuperKeyMappingGuard {
         Handle(source: source)
     }
 
+    /// Registry entry IDs identify service instances across processes only
+    /// within one boot. Never match by model, serial number or table contents.
+    struct Ownership: Codable {
+        let boot: UUID
+        let token: UUID
+        let source: SuperKeySource
+        var ids: Set<UInt64>
+    }
+
+    /// Confined to the mapping queue, or to the standalone cleanup process.
+    final class Store {
+        let directory: URL?
+        let boot: UUID?
+        private var lease: Int32?
+
+        deinit { endActivation() }
+
+        func endActivation() {
+            if let lease { close(lease) }
+            lease = nil
+        }
+
+        init(directory: URL? = PrivateFileStore.containerURL?.appendingPathComponent("SuperKey", isDirectory: true),
+             boot: UUID? = bootSession()) {
+            self.directory = directory
+            self.boot = boot
+        }
+
+        private static func bootSession() -> UUID? {
+            var bytes = [CChar](repeating: 0, count: 37)
+            var size = bytes.count
+            guard sysctlbyname("kern.bootsessionuuid", &bytes, &size, nil, 0) == 0,
+                  size == bytes.count, bytes.last == 0 else { return nil }
+            return UUID(uuidString: String(cString: bytes))
+        }
+
+        // A malformed or inaccessible journal must never disable a later boot.
+        private var name: String? { boot.map { "SuperKeyMapping-\($0.uuidString).json" } }
+        private static let limit = 16 * 1024
+
+        var url: URL? {
+            guard let directory, let name else { return nil }
+            return directory.appendingPathComponent(name, isDirectory: false)
+        }
+
+        var hasPending: Bool {
+            guard let url else { return false }
+            var info = stat()
+            return lstat(url.path, &info) == 0 || errno != ENOENT
+        }
+
+        /// Keep the directory lease throughout an activation. A second app
+        /// instance must not mistake a live mapping for an orphan. The kernel
+        /// releases the lease on exit, including when the guard takes over.
+        func withLock<T>(forActivation: Bool = false,
+                         _ body: (UUID, Ownership?, (Ownership) -> Bool) -> T) -> T? {
+            guard let directory, let boot, let name else { return nil }
+            if !FileManager.default.fileExists(atPath: directory.path),
+               !PrivateFileStore.createDirectory(at: directory, container: directory) { return nil }
+            let folder = lease ?? open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard folder >= 0 else { return nil }
+            defer { if lease == nil { close(folder) } }
+            var info = stat()
+            guard fstat(folder, &info) == 0, info.st_uid == getuid(), info.st_mode & 0o022 == 0,
+                  lease != nil || flock(folder, LOCK_EX | LOCK_NB) == 0 else { return nil }
+            if forActivation { lease = folder }
+
+            func save(_ value: Ownership) -> Bool {
+                guard value.boot == boot else { return false }
+                if value.ids.isEmpty { return unlinkat(folder, name, 0) == 0 || errno == ENOENT }
+                guard let data = try? JSONEncoder().encode(value), data.count <= Self.limit else { return false }
+                let temporary = UUID().uuidString
+                let file = openat(folder, temporary, O_CREAT | O_WRONLY | O_EXCL | O_CLOEXEC, 0o600)
+                guard file >= 0 else { return false }
+                defer { close(file) }
+                guard data.withUnsafeBytes({ write(file, $0.baseAddress, $0.count) }) == data.count,
+                      renameat(folder, temporary, folder, name) == 0 else {
+                    unlinkat(folder, temporary, 0)
+                    return false
+                }
+                return true
+            }
+
+            let fd = openat(folder, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+            guard fd >= 0 else { return errno == ENOENT ? body(boot, nil, save) : nil }
+            defer { close(fd) }
+            guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+                  info.st_nlink == 1, info.st_uid == getuid(), info.st_mode & 0o077 == 0,
+                  info.st_size > 0, info.st_size <= Self.limit else { return nil }
+            let file = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+            guard let data = try? file.read(upToCount: Self.limit + 1), data.count == info.st_size,
+                  let saved = try? JSONDecoder().decode(Ownership.self, from: data),
+                  saved.boot == boot, !saved.ids.isEmpty,
+                  !saved.ids.contains(0), !saved.ids.contains(UInt64.max) else { return nil }
+            return body(boot, saved, save)
+        }
+    }
+
     /// Runs before NSApplication is created when the waiting guard observes
-    /// that its parent disappeared.
+    /// that its parent disappeared. Older guards only supplied a source, which
+    /// cannot authorize a write to any particular keyboard.
     static func runIfRequestedAndExit() {
         let arguments = CommandLine.arguments
         guard arguments.contains(cleanupArgument) else { return }
-        guard let source = cleanupSource(in: arguments) else { exit(EXIT_FAILURE) }
-        exit(clear(source: source) ? EXIT_SUCCESS : EXIT_FAILURE)
+        guard let request = cleanupRequest(in: arguments) else { exit(EXIT_FAILURE) }
+        exit(clear(store: Store(), token: request.token, source: request.source,
+                   access: systemKeyboards) ? EXIT_SUCCESS : EXIT_FAILURE)
     }
 
-    static func cleanupSource(in arguments: [String]) -> SuperKeySource? {
+    static func cleanupRequest(in arguments: [String]) -> (source: SuperKeySource, token: UUID)? {
         guard let index = arguments.firstIndex(of: cleanupArgument),
-              arguments.indices.contains(index + 1)
-        else { return nil }
-        return SuperKeySource(rawValue: arguments[index + 1])
+              arguments.indices.contains(index + 2),
+              let source = SuperKeySource(rawValue: arguments[index + 1]),
+              let token = UUID(uuidString: arguments[index + 2]) else { return nil }
+        return (source, token)
     }
 
-    /// The report is reduced to the table that remains after this feature's
-    /// exact source-to-F18 entry is removed. Different external tables are
-    /// refused instead of copying one keyboard's mappings onto another.
-    static func mappingsAfterCleanup(_ report: String,
-                                     source: SuperKeySource) -> [SuperKeyMapping]? {
-        SuperKeySupport.consistentMappings(
-            report,
-            property: SuperKeySupport.userMappingProperty,
-            ownedSource: source
-        )
+    static func clear<Keyboard>(store: Store, token: UUID?, source: SuperKeySource?,
+                                access: (Set<UInt64>?) -> KeyboardAccess<Keyboard>) -> Bool {
+        guard store.hasPending else { return true }
+        return store.withLock { _, saved, save in
+            guard var saved, token == nil || saved.token == token,
+                  source == nil || saved.source == source else { return true }
+            func attempt() -> Set<UInt64>? {
+                clearPerKeyboard(source: saved.source, ownedIDs: saved.ids, using: access(saved.ids))
+            }
+            guard let remaining = attempt() ?? attempt() else { return false }
+            saved.ids = remaining
+            return save(saved) && remaining.isEmpty
+        } ?? false
     }
 
-    private static func clear(source: SuperKeySource) -> Bool {
-        if let cleared = clearPerKeyboard(source: source, using: systemKeyboards()) {
-            return cleared
-        }
-        let report = runHID(
-            ["property", "--matching", "keyboard",
-             "--get", SuperKeySupport.userMappingProperty]
-        )
-        guard report.status == 0,
-              let remaining = mappingsAfterCleanup(report.output, source: source)
-        else { return false }
-        if SuperKeySupport.mappingReportConfirms(report.output, expected: remaining) {
-            return true
-        }
-
-        let write = runHID(
-            ["property", "--matching", "keyboard",
-             "--set", SuperKeySupport.mappingArgument(remaining)]
-        )
-        guard write.status == 0 else { return false }
-        let readback = runHID(
-            ["property", "--matching", "keyboard",
-             "--get", SuperKeySupport.userMappingProperty]
-        )
-        return readback.status == 0
-            && SuperKeySupport.mappingReportConfirms(readback.output, expected: remaining)
-    }
-
-    /// The system calls the per-keyboard cleanup makes, passed in so the
-    /// cleanup itself can run against simulated keyboards.
+    /// Shared by activation and both cleanup paths, including in simulations.
     struct KeyboardAccess<Keyboard> {
         /// Every keyboard with its registry ID, or nil when they cannot be listed.
         let keyboards: () -> [(keyboard: Keyboard, id: UInt64)]?
         /// The mapping table a keyboard holds, or nil when it cannot be read.
         let table: (Keyboard) -> [SuperKeyMapping]?
-        let write: (Keyboard, [SuperKeyMapping]) -> Void
+        let write: (Keyboard, [SuperKeyMapping]) -> Bool
+
+        func listed() -> [(keyboard: Keyboard, id: UInt64)]? {
+            guard let entries = keyboards() else { return nil }
+            var seen = Set<UInt64>()
+            for entry in entries {
+                guard entry.id != 0, entry.id != UInt64.max, seen.insert(entry.id).inserted else { return nil }
+            }
+            return entries
+        }
     }
 
-    private static func systemKeyboards() -> KeyboardAccess<IOHIDServiceClient> {
+    static func systemKeyboards(_ ownedIDs: Set<UInt64>?) -> KeyboardAccess<IOHIDServiceClient> {
         // The services read and write properties through their client's
         // connection, so the closures keep it alive.
         let client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault)
         return KeyboardAccess(
-            keyboards: { keyboardServices(using: client) },
+            keyboards: { keyboardServices(using: client, ownedIDs: ownedIDs) },
             table: { keyboard in
                 SuperKeySupport.parseMappings(property: IOHIDServiceClientCopyProperty(
                     keyboard, SuperKeySupport.userMappingProperty as CFString
                 ))
             },
             write: { keyboard, mappings in
-                _ = IOHIDServiceClientSetProperty(
+                IOHIDServiceClientSetProperty(
                     keyboard,
                     SuperKeySupport.userMappingProperty as CFString,
                     SuperKeySupport.mappingProperty(mappings) as CFArray
@@ -164,7 +249,7 @@ enum SuperKeyMappingGuard {
     }
 
     private static func keyboardServices(
-        using client: IOHIDEventSystemClient
+        using client: IOHIDEventSystemClient, ownedIDs: Set<UInt64>?
     ) -> [(keyboard: IOHIDServiceClient, id: UInt64)]? {
         guard let services = IOHIDEventSystemClientCopyServices(client) as? [IOHIDServiceClient] else {
             return nil
@@ -173,6 +258,14 @@ enum SuperKeyMappingGuard {
         for service in services where IOHIDServiceClientConformsTo(
             service, UInt32(kHIDPage_GenericDesktop), UInt32(kHIDUsage_GD_Keyboard)
         ) != 0 {
+            // A known service was already classified on activation. Missing
+            // primary usage metadata on a different device must not prevent
+            // restoring this one.
+            if let ownedIDs {
+                guard let id = IOHIDServiceClientGetRegistryID(service) as? NSNumber else { return nil }
+                if ownedIDs.contains(id.uint64Value) { keyboards.append((service, id.uint64Value)) }
+                continue
+            }
             guard let page = IOHIDServiceClientCopyProperty(service, kIOHIDPrimaryUsagePageKey as CFString) as? NSNumber,
                   let usage = IOHIDServiceClientCopyProperty(service, kIOHIDPrimaryUsageKey as CFString) as? NSNumber
             else { return nil }
@@ -185,44 +278,37 @@ enum SuperKeyMappingGuard {
         return keyboards
     }
 
-    /// Takes this feature's entry out of each keyboard's own table and leaves
-    /// every other entry, and every keyboard without the entry, as it is.
-    /// Nil means the keyboards could not be listed, so the shared table is
-    /// the only way left.
-    static func clearPerKeyboard<Keyboard>(source: SuperKeySource,
-                                           using access: KeyboardAccess<Keyboard>) -> Bool? {
-        guard let keyboards = access.keyboards() else { return nil }
-        guard !keyboards.isEmpty else { return true }
-
-        var tables: [[SuperKeyMapping]] = []
-        for entry in keyboards {
-            guard let table = access.table(entry.keyboard) else { return false }
-            tables.append(table)
+    /// Return only the IDs that still need recovery. A different keyboard's
+    /// unreadable table must never prevent a legitimate clear on this one.
+    static func clearPerKeyboard<Keyboard>(source: SuperKeySource, ownedIDs: Set<UInt64>,
+                                           using access: KeyboardAccess<Keyboard>) -> Set<UInt64>? {
+        guard let keyboards = access.listed() else { return nil }
+        // An absent property normally means an empty table. Confirm that
+        // observation before retiring a recorded write on a live service.
+        func read(_ keyboard: Keyboard) -> [SuperKeyMapping]? {
+            let table = access.table(keyboard)
+            return table?.isEmpty == true ? access.table(keyboard) : table
         }
-        guard case .apply(let plans) = SuperKeySupport.planPerKeyboardMappings(
-            tables: tables, enabled: false, source: source, ownedSource: source
-        ) else { return false }
-        guard plans.contains(where: \.needsWrite) else { return true }
-        for (entry, plan) in zip(keyboards, plans) where plan.needsWrite {
-            access.write(entry.keyboard, plan.wanted)
+        var pending = Set<UInt64>()
+        for entry in keyboards where ownedIDs.contains(entry.id) {
+            guard let table = read(entry.keyboard) else {
+                pending.insert(entry.id)
+                continue
+            }
+            let wanted = SuperKeySupport.mappings(enablingSuperKey: false, existing: table,
+                                                  ownedSource: source)
+            guard wanted != table else { continue }
+            pending.insert(entry.id)
+            _ = access.write(entry.keyboard, wanted)
         }
-        guard let present = access.keyboards() else { return false }
-        let planned = Dictionary(zip(keyboards, plans).map { ($0.id, $1.wanted) },
-                                 uniquingKeysWith: { first, _ in first })
-        let actual = Dictionary(present.map { ($0.id, access.table($0.keyboard)) },
-                                uniquingKeysWith: { first, _ in first })
-        // A keyboard that left took the entry with it, so only one that still
-        // holds something else counts against the cleanup.
-        return SuperKeySupport.perKeyboardReadback(planned: planned, actual: actual) != .mismatch
-    }
-
-    private static func runHID(_ arguments: [String]) -> (status: Int32, output: String) {
-        let result = BoundedProcessRunner.run(
-            "/usr/bin/hidutil",
-            arguments,
-            timeout: commandTimeout,
-            maxOutputBytes: 4 * 1024 * 1024
-        )
-        return (result.status, String(decoding: result.output, as: UTF8.self))
+        guard !pending.isEmpty, let present = access.listed() else { return pending }
+        // A disconnected service took its mapping with it. Recheck the exact
+        // entry, so unrelated changes don't keep a stale claim alive.
+        return Set(present.compactMap { entry in
+            guard pending.contains(entry.id) else { return nil }
+            guard let table = read(entry.keyboard) else { return entry.id }
+            return table.contains(SuperKeyMapping(source: source.usage, destination: SuperKeySupport.triggerUsage))
+                ? entry.id : nil
+        })
     }
 }
