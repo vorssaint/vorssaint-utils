@@ -3223,7 +3223,8 @@ def main():
         "    private func activeAutomationMatches(",
         "    private func clearPowerDisconnectGrace(",
         "    private func automationConditionsHold(",
-        "    private func automaticSessionAllowedByBatteryProtection(",
+        "    private var batteryLimit:",
+        "    private func batteryProtectionPercent(for",
         "    private func startBatteryWatch(",
         "    private func stopBatteryWatch(",
         "    private func checkBattery(",
@@ -3250,10 +3251,10 @@ def main():
     keep_awake_matches = declaration(keep_awake, "    private func currentMatchingAutomationConditions(")
     keep_awake_matches = (keep_awake_matches.replace("private func", "func", 1)
                           .replace("Self.hasExternalDisplay()", "Optional(matchingConditions.contains(.externalDisplay))")
-                          .replace("SystemInfo.batterySnapshot()", "powerSample")
                           .replace(r"NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)",
                                    "matchingConditions.contains(.runningApps) ? runningAppBundleIDs : []"))
     write("KeepAwakeLidSleep.swift", "import Foundation\nimport os\n\nextension KeepAwakeLidSleepContract {\n"
+          + declaration("Sources/Vorssaint/Services/SystemInfo.swift", "struct BatteryInfo:")
           # The extracted dimming bodies unwrap `Unmanaged<KeepAwakeManager>`
           # for the IOKit callback's context; this makes that name resolve to
           # the fixture's own class instead of leaving it undefined.
@@ -3270,7 +3271,7 @@ def main():
           + "var hasSystemAssertion = false\nvar hasDisplayAssertion = false\n"
           + "var systemAssertion = IOPMAssertionID(0)\nvar displayAssertion = IOPMAssertionID(0)\n"
           + "let powerAssertions = PowerAssertions()\nvar automationSuppressedUntilConditionsClear = false\n"
-          + "var sessionSawPower = false\n"
+          + "var sessionSawPower = false\nvar lastExternalPowerConnected = false\n"
           + "var powerDisconnectGrace = KeepAwakePowerDisconnectGrace()\n"
           + "var powerDisconnectEvaluation: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?\n"
           + "var endTimer: Timer?\nvar batteryTimer: Timer?\nvar endDate: Date?\nvar sessionTrigger: SessionTrigger?\nvar sessionMinutes: Int?\n"
@@ -3279,12 +3280,14 @@ def main():
           + "var automationEvaluationWorkItem: DispatchWorkItem?\nvar lastExternalDisplayConnected: Bool?\n"
           + "let runningAppBundleIDs = [\"com.example.selected\"]\n"
           + "var powerSample: (isOnBattery: Bool, isOnExternalPower: Bool)?\n"
+          + "var powerSamples: [BatteryInfo?] = []\nvar powerReads = 0\n"
           + "var matchingConditions = Set<KeepAwakeAutomationCondition>() { didSet {\n"
           + "let powered = matchingConditions.contains(.power)\npowerSample = (!powered, powered)\n} }\n"
           + "var enabledConditions: Set<KeepAwakeAutomationCondition> = [.power]\nvar requireAll = false\n"
           + keep_awake_matches
+          + declaration(keep_awake, "    private func batterySnapshot(")
+            .replace("SystemInfo.batterySnapshot()", "readPowerSample()")
           + "func currentEnabledAutomationConditions() -> Set<KeepAwakeAutomationCondition> { enabledConditions }\n"
-          + "var powerSourceReadable = true\nfunc powerSourceIsReadable() -> Bool { powerSourceReadable }\n"
           + "func automationRequiresAllConditions() -> Bool { requireAll }\n"
           + "var onSessionEnded: ((EndReason) -> Void)?\n"
           + "var lidDimmingNotificationPort: IONotificationPortRef?\nvar lidDimmingNotification: io_object_t = 0\n"
@@ -3314,11 +3317,13 @@ def main():
           + "var matching: Set<KeepAwakeAutomationCondition> = []\n"
           + "var requireAll = false\nvar batteryAllows = true\n"
           + "var activations: [(end: Date?, trigger: SessionTrigger)] = []\n"
-          + "func automaticSessionAllowedByBatteryProtection() -> Bool { batteryAllows }\n"
-          + "func currentMatchingAutomationConditions(enabled: Set<KeepAwakeAutomationCondition>) -> Set<KeepAwakeAutomationCondition> { matching }\n"
+          + "typealias BatteryInfo = KeepAwakeLidSleepContract.BatteryInfo\n"
+          + "func batterySnapshot(powerEnabled: Bool) -> BatteryInfo? { nil }\n"
+          + "func batteryProtectionPercent(for battery: BatteryInfo?) -> Int? { batteryAllows ? nil : 0 }\n"
+          + "func currentMatchingAutomationConditions(enabled: Set<KeepAwakeAutomationCondition>, battery: BatteryInfo?) -> Set<KeepAwakeAutomationCondition> { matching }\n"
           + "func currentEnabledAutomationConditions() -> Set<KeepAwakeAutomationCondition> { enabled }\n"
           + "func automationRequiresAllConditions() -> Bool { requireAll }\n"
-          + "func activate(end: Date?, trigger: SessionTrigger, assertionFailureReason: EndReason) { activations.append((end, trigger)) }\n"
+          + "func activate(end: Date?, trigger: SessionTrigger, assertionFailureReason: EndReason, battery: BatteryInfo?) { activations.append((end, trigger)) }\n"
           + declaration(keep_awake, "    private func continueAutomaticallyAfterTimerIfNeeded()")
             .replace("private func", "func", 1)
           + "}\n}\n")

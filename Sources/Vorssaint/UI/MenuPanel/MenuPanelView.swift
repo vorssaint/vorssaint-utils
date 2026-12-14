@@ -3020,7 +3020,7 @@ struct KeepAwakeCard: View {
     private var statusLine: some View {
         Group {
             if awake.isActive {
-                if awake.sessionTrigger == .automation {
+                if awake.sessionTrigger == .automation || awake.waitingForPower {
                     Text(automationStrings.activeStatus(for: awake.activeAutomationConditions,
                                                         waitingForPower: awake.waitingForPower))
                 } else if let end = awake.endDate {
