@@ -290,33 +290,45 @@ struct NotchAgentsSettingsControls: View {
             Toggle(inputText.settingTitle, isOn: $needsInput).labelsHidden().toggleStyle(.switch)
         }
         if needsInput {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    let connected = hookStatus == .connected
-                    // Without the hook the record still shows waits, so only
-                    // an unreadable settings file is a warning.
-                    let unreadable = hookStatus == .unreadable
-                    Label(unreadable ? inputText.unreadable
-                          : connected ? inputText.connected : inputText.notConnected,
-                          systemImage: connected ? "checkmark.circle.fill"
-                            : unreadable ? "exclamationmark.circle" : "info.circle")
-                        .font(.callout)
-                        .foregroundStyle(connected ? Color.green : unreadable ? Color.orange : Color.secondary)
-                    Spacer(minLength: 12)
-                    Button(connected ? inputText.remove : inputText.setUp) {
-                        changeHook(connect: !connected)
-                    }
-                    .disabled(hookStatus == nil || hookStatus == .unreadable)
-                }
-                Text(hookFailed ? inputText.setupFailed : inputText.setupCaption)
-                    .font(.caption)
-                    .foregroundStyle(hookFailed ? Color.red : Color.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.leading, settingsRowTextInset)
+            hookRow
             .onAppear { refreshHookStatus() }
             // Each Claude profile has its own hook.
             .onChange(of: claudeProfile) { _, _ in refreshHookStatus() }
+            if hookFailed {
+                Text(inputText.setupFailed)
+                    .font(.caption)
+                    .foregroundStyle(Color.red)
+                    .padding(.leading, settingsRowTextInset)
+            }
+        }
+    }
+
+    /// The hook's state, laid out like the rows above it: whether it is set
+    /// up, what it adds, and the button that sets it up or removes it. A
+    /// state names no setting, so it is not a row Settings search lists.
+    private var hookRow: some View {
+        let connected = hookStatus == .connected
+        return HStack(spacing: 12) {
+            Image(systemName: "powerplug")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 26, height: 26)
+                .background(Color.accentColor.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(hookStatus == .unreadable ? inputText.unreadable
+                     : connected ? inputText.connected : inputText.notConnected)
+                Text(inputText.setupCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 12)
+            Button(connected ? inputText.remove : inputText.setUp) {
+                changeHook(connect: !connected)
+            }
+            .disabled(hookStatus == nil || hookStatus == .unreadable)
         }
     }
 
