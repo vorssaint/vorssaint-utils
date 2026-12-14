@@ -61,6 +61,11 @@ final class Permissions: ObservableObject {
     private var currentPollInterval: TimeInterval?
 
     private init() {
+        ActiveEventTapGuard.shared.onLiveAccessibilityChanged = { [weak self] granted in
+            guard let self else { return }
+            if self.accessibility != granted { self.accessibility = granted }
+            self.scheduleActivePermissionPolling()
+        }
         refresh()
         // Watch Accessibility and Screen Recording only while a running
         // feature or visible permission surface can use the result. One-shot
@@ -207,9 +212,11 @@ final class Permissions: ObservableObject {
     }
 
     /// Accessibility and Screen Recording only — free, side-effect-free checks
-    /// suitable for frequent polling.
+    /// suitable for frequent polling. Accessibility also runs a live off-thread
+    /// verification through `ActiveEventTapGuard` so revocation via `tccutil`
+    /// is never masked by `AXIsProcessTrusted()`'s in-process cache.
     private func refreshActivePermissions() {
-        let ax = AXIsProcessTrusted()
+        let ax = AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps
         let sr = CGPreflightScreenCaptureAccess()
         DispatchQueue.main.async {
             if self.accessibility != ax { self.accessibility = ax }
@@ -218,6 +225,7 @@ final class Permissions: ObservableObject {
             // landed while the app was in the background).
             self.scheduleActivePermissionPolling()
         }
+        ActiveEventTapGuard.shared.verifyLiveAccess(force: true)
     }
 
     /// Protected directories safe to use both as access probes and as
@@ -288,16 +296,45 @@ final class Permissions: ObservableObject {
         guard kind == .accessibility || kind == .screenRecording,
               let bundleID = Bundle.main.bundleIdentifier else { return }
         let service = kind == .accessibility ? "Accessibility" : "ScreenCapture"
-        // Off the main thread through the bounded runner, like
-        // `SelfUninstall.resetTCC`: a stuck tccutil must not hang the UI. The
-        // hop back also lets the button's click finish before the card that
-        // holds the button is rebuilt by the new request.
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            _ = Shell.run("/usr/bin/tccutil", ["reset", service, bundleID])
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.refreshActivePermissions()
-                if kind == .accessibility { self.requestAccessibility() } else { self.requestScreenRecording() }
+        guard kind == .accessibility else {
+            // Off the main thread through the bounded runner, like
+            // `SelfUninstall.resetTCC`: a stuck tccutil must not hang the UI. The
+            // hop back also lets the button's click finish before the card that
+            // holds the button is rebuilt by the new request.
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                _ = Shell.run("/usr/bin/tccutil", ["reset", service, bundleID])
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.refreshActivePermissions()
+                    self.requestScreenRecording()
+                }
+            }
+            return
+        }
+        // Tear down and settle every active event tap BEFORE invoking tccutil.
+        // Revoking Accessibility while an active `.defaultTap` is live causes
+        // WindowServer to drop every matching click/key/scroll system-wide.
+        DispatchQueue.main.async { [weak self] in
+            let resetToken = ActiveEventTapGuard.shared.beginPermissionReset()
+            SelfUninstall.suspendActiveEventTapsForAccessibilityReset()
+            ActiveEventTapGuard.shared.emergencyDisableAllActiveTaps()
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                ActiveEventTapGuard.shared.waitForActiveTapsToSettle(timeout: 1.0)
+                let result = Shell.run("/usr/bin/tccutil", ["reset", service, bundleID])
+                let granted = ActiveEventTapGuard.shared.verifyLiveAccessAfterReset(
+                    resetSucceeded: result.status == 0
+                )
+                DispatchQueue.main.async {
+                    ActiveEventTapGuard.shared.endPermissionReset(resetToken)
+                    guard let self else { return }
+                    if self.accessibility != granted { self.accessibility = granted }
+                    self.scheduleActivePermissionPolling()
+                    if granted {
+                        SelfUninstall.resumeAvailableAccessibilityFeatures()
+                    } else {
+                        self.requestAccessibility()
+                    }
+                }
             }
         }
     }

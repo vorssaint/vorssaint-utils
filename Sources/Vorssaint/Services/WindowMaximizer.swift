@@ -34,7 +34,7 @@ final class WindowMaximizer: ObservableObject {
         let wanted = AppFeature.windowMaximizer.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.windowMaximizeEnabled)
         if SessionActivitySupport.tapShouldRun(featureWanted: wanted,
-                                               accessibilityGranted: AXIsProcessTrusted(),
+                                               accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
                                                sessionIsActive: SessionActivity.shared.isActive) {
             start()
         } else {
@@ -85,7 +85,7 @@ final class WindowMaximizer: ObservableObject {
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         runLoopSource = source
         MainHandledTap.serve(source)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
         isRunning = true
     }
 
@@ -93,8 +93,9 @@ final class WindowMaximizer: ObservableObject {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             // The next release may belong to a click that passed through during the gap.
             pendingClick = nil
-            if SessionActivity.shared.isActive, AXIsProcessTrusted(), let tap {
-                CGEvent.tapEnable(tap: tap, enable: true)
+            if SessionActivity.shared.isActive, AXIsProcessTrusted(),
+               ActiveEventTapGuard.shared.allowsActiveTaps, let tap {
+                ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
             } else {
                 DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
             }
@@ -104,7 +105,9 @@ final class WindowMaximizer: ObservableObject {
         // Never touch Accessibility from inside the tap when it is not granted:
         // a revoked permission (System Settings, or the app's own "Clear all
         // permissions") would make the AX hit-test below hang and freeze input.
-        guard AXIsProcessTrusted() else { return Unmanaged.passUnretained(event) }
+        guard AXIsProcessTrusted(), ActiveEventTapGuard.shared.allowsActiveTaps else {
+            return Unmanaged.passUnretained(event)
+        }
 
         switch type {
         case .leftMouseDown:

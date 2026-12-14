@@ -42,6 +42,38 @@ final class ScrollWheelHIDStage {
         return lock.withLock { ledger.passed(timestamp, sourceProcessID: sourceProcessID) }
     }
 
+    private static let activeFlagLock = NSLock()
+    private static var activeTapInstalled = false
+
+    /// Stops the HID wheel tap if it is currently installed without
+    /// instantiating the singleton when no wheel feature ever ran.
+    static func suspendIfActive() {
+        guard activeFlagLock.withLock({ activeTapInstalled }) else { return }
+        shared.suspend()
+    }
+
+    /// Force-stops the tap and drops all client registrations.
+    func suspend() {
+        let (port, source) = lock.withLock { () -> (CFMachPort?, CFRunLoopSource?) in
+            clients.removeAll()
+            let current = (tap, runLoopSource)
+            tap = nil
+            runLoopSource = nil
+            ledger.reset()
+            return current
+        }
+        Self.activeFlagLock.withLock { Self.activeTapInstalled = false }
+        if let port {
+            CGEvent.tapEnable(tap: port, enable: false)
+            if let source {
+                PointerTapRunLoop.remove(source, invalidating: port)
+            } else {
+                CFMachPortInvalidate(port)
+                ActiveEventTapGuard.shared.unregisterActiveTap(port)
+            }
+        }
+    }
+
     /// Main thread. Each wheel tap asks for the watch while it runs; the tap
     /// goes back with the last one, and with them when the session switches
     /// away. A failed create gets one more try half a second later, as the
@@ -61,14 +93,19 @@ final class ScrollWheelHIDStage {
             return current
         }
         if let port {
+            Self.activeFlagLock.withLock { Self.activeTapInstalled = false }
             CGEvent.tapEnable(tap: port, enable: false)
             if let source {
                 PointerTapRunLoop.remove(source, invalidating: port)
+            } else {
+                CFMachPortInvalidate(port)
+                ActiveEventTapGuard.shared.unregisterActiveTap(port)
             }
             return
         }
-        guard wanted, lock.withLock({ tap == nil }) else { return }
-        guard let created = CGEvent.tapCreate(
+        guard wanted, ActiveEventTapGuard.shared.allowsActiveTaps,
+              lock.withLock({ tap == nil }) else { return }
+        guard let created = ActiveEventTapGuard.shared.createTap(
             tap: .cghidEventTap,
             place: .tailAppendEventTap,
             options: .defaultTap,
@@ -81,6 +118,7 @@ final class ScrollWheelHIDStage {
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else {
+            guard ActiveEventTapGuard.shared.allowsActiveTaps else { return }
             // Without the watch remote scroll counts as local, so a create
             // that failed during the session handoff gets another look once
             // the switch settles.
@@ -93,15 +131,19 @@ final class ScrollWheelHIDStage {
             return
         }
         creationRetryUsed = false
-        let createdSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, created, 0)
+        guard let createdSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, created, 0) else {
+            CGEvent.tapEnable(tap: created, enable: false)
+            CFMachPortInvalidate(created)
+            ActiveEventTapGuard.shared.unregisterActiveTap(created)
+            return
+        }
         lock.withLock {
             tap = created
             runLoopSource = createdSource
         }
-        if let createdSource {
-            PointerTapRunLoop.add(createdSource)
-        }
-        CGEvent.tapEnable(tap: created, enable: true)
+        Self.activeFlagLock.withLock { Self.activeTapInstalled = true }
+        PointerTapRunLoop.add(createdSource)
+        ActiveEventTapGuard.shared.setEnabled(tap: created, enable: true)
         // Nothing is noted before the tap is on, so until then every event
         // still counts as having come through.
         lock.withLock { ledger.isWatching = true }
@@ -111,11 +153,13 @@ final class ScrollWheelHIDStage {
         // Re-armed like the wheel taps, except in a session that was switched
         // away from, where they are about to hand this tap back.
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if SessionActivity.shared.isActive, let port = lock.withLock({ tap }) {
-                CGEvent.tapEnable(tap: port, enable: true)
+            if SessionActivity.shared.isActive, ActiveEventTapGuard.shared.allowsActiveTaps,
+               let port = lock.withLock({ tap }) {
+                ActiveEventTapGuard.shared.setEnabled(tap: port, enable: true)
             }
             return
         }
+        guard ActiveEventTapGuard.shared.noteActiveTapActivity() else { return }
         guard type == .scrollWheel else { return }
         let timestamp = event.timestamp
         lock.withLock { ledger.note(timestamp) }

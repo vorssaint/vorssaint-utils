@@ -46,7 +46,7 @@ final class QuitProtectionService: ObservableObject {
             && isEnabledForAnyShortcut
         guard SessionActivitySupport.tapShouldRun(
             featureWanted: enabled,
-            accessibilityGranted: AXIsProcessTrusted(),
+            accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
             sessionIsActive: SessionActivity.shared.isActive
         ) else {
             stop()
@@ -159,7 +159,7 @@ final class QuitProtectionService: ObservableObject {
                     && (self?.isEnabledForAnyShortcut ?? false)
                 return SessionActivitySupport.tapShouldRun(
                     featureWanted: enabled,
-                    accessibilityGranted: AXIsProcessTrusted(),
+                    accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
                     sessionIsActive: SessionActivity.shared.isActive
                 )
             }

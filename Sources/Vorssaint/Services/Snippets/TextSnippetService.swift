@@ -52,7 +52,7 @@ final class TextSnippetService {
         }
         syncExpansionSound(featureEnabled: enabled)
         if SessionActivitySupport.tapShouldRun(featureWanted: enabled && hasWork,
-                                               accessibilityGranted: AXIsProcessTrusted(),
+                                               accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
                                                sessionIsActive: SessionActivity.shared.isActive) {
             let libraryIsVisible = SnippetLibraryService.shared.isVisible
             let commandBarIsVisible = AppFeature.commandBar.isAvailable
@@ -183,7 +183,7 @@ final class TextSnippetService {
             let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue)
                 | (1 << CGEventType.leftMouseDown.rawValue)
                 | (1 << CGEventType.rightMouseDown.rawValue)
-            guard let tap = CGEvent.tapCreate(
+            guard let tap = ActiveEventTapGuard.shared.createTap(
                 tap: .cgSessionEventTap,
                 place: .headInsertEventTap,
                 options: .defaultTap,
@@ -203,7 +203,7 @@ final class TextSnippetService {
             let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
             tapLifecycleLock.withLock { self.tap = tap }
             CFRunLoopAddSource(runLoop, source, .commonModes)
-            CGEvent.tapEnable(tap: tap, enable: true)
+            ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
             DispatchQueue.main.async { [weak self] in self?.tapDidStart(tap) }
 
             if tapLifecycleLock.withLock({ shouldStopTapThread }) {
@@ -215,6 +215,7 @@ final class TextSnippetService {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFRunLoopRemoveSource(runLoop, source, .commonModes)
             CFMachPortInvalidate(tap)
+            ActiveEventTapGuard.shared.unregisterActiveTap(tap)
             if clearEventTapThread() { startOnMain() }
         }
     }
@@ -270,11 +271,15 @@ final class TextSnippetService {
             // like a disable by the system. A stop under way has nothing to
             // recover: syncing would start the tap again under a suspend().
             let currentTap = tapLifecycleLock.withLock { shouldStopTapThread ? nil : tap }
-            if SessionActivity.shared.isActive, AXIsProcessTrusted(), let currentTap {
-                CGEvent.tapEnable(tap: currentTap, enable: true)
+            if SessionActivity.shared.isActive, AXIsProcessTrusted(),
+               ActiveEventTapGuard.shared.allowsActiveTaps, let currentTap {
+                ActiveEventTapGuard.shared.setEnabled(tap: currentTap, enable: true)
             } else if currentTap != nil {
                 DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
             }
+            return Unmanaged.passUnretained(event)
+        }
+        guard ActiveEventTapGuard.shared.noteActiveTapActivity() else {
             return Unmanaged.passUnretained(event)
         }
         // Clicks move the caret somewhere unknown; the half-typed trigger is

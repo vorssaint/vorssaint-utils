@@ -37,6 +37,7 @@ struct MetricsTests {
                 PointerInputFeatureTests.run(suite)
                 EventTapLifetimeTests.run(suite)
                 EventTapInstallationTests.run(suite)
+                ActiveEventTapGuardTests.run(suite)
                 MainThreadGateTests.run(suite)
                 MainHandledTapTests.run(suite)
                 MouseNavigationTapTransitionContract.MouseNavigationService.transitionChecks(suite)

@@ -37,7 +37,7 @@ final class FinderRenameService {
         let enabled = AppFeature.finderRename.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.finderRenameEnabled)
         if SessionActivitySupport.tapShouldRun(featureWanted: enabled,
-                                               accessibilityGranted: AXIsProcessTrusted(),
+                                               accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
                                                sessionIsActive: SessionActivity.shared.isActive) {
             // This tap is tail-append, so the WindowServer answers a symbolic
             // hotkey long before the key reaches it: on a taken-over key the
@@ -109,7 +109,7 @@ final class FinderRenameService {
             }
 
             let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
-            guard let tap = CGEvent.tapCreate(
+            guard let tap = ActiveEventTapGuard.shared.createTap(
                 tap: .cgSessionEventTap,
                 // The Super Key decorates shortcuts before this tap sees them.
                 place: .tailAppendEventTap,
@@ -136,7 +136,7 @@ final class FinderRenameService {
                 runLoopSource = source
             }
             CFRunLoopAddSource(runLoop, source, .commonModes)
-            CGEvent.tapEnable(tap: tap, enable: true)
+            ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
 
             if lifecycleLock.withLock({ shouldStopTapThread }) {
                 CGEvent.tapEnable(tap: tap, enable: false)
@@ -147,6 +147,7 @@ final class FinderRenameService {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFRunLoopRemoveSource(runLoop, source, .commonModes)
             CFMachPortInvalidate(tap)
+            ActiveEventTapGuard.shared.unregisterActiveTap(tap)
             if clearEventTapThread() { installTap() }
         }
     }
@@ -173,11 +174,15 @@ final class FinderRenameService {
             // here like a disable by the system. A stop under way has nothing
             // to recover: syncing would start the tap again under a suspend().
             let currentTap = lifecycleLock.withLock { shouldStopTapThread ? nil : tap }
-            if SessionActivity.shared.isActive, AXIsProcessTrusted(), let currentTap {
-                CGEvent.tapEnable(tap: currentTap, enable: true)
+            if SessionActivity.shared.isActive, AXIsProcessTrusted(),
+               ActiveEventTapGuard.shared.allowsActiveTaps, let currentTap {
+                ActiveEventTapGuard.shared.setEnabled(tap: currentTap, enable: true)
             } else if currentTap != nil {
                 DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
             }
+            return Unmanaged.passUnretained(event)
+        }
+        guard ActiveEventTapGuard.shared.noteActiveTapActivity() else {
             return Unmanaged.passUnretained(event)
         }
         guard type == .keyDown else { return Unmanaged.passUnretained(event) }

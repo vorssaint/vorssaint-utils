@@ -118,7 +118,7 @@ final class WindowLayoutService: ObservableObject {
         let available = AppFeature.windowLayout.isAvailable
         let trusted = SessionActivitySupport.tapShouldRun(
             featureWanted: available,
-            accessibilityGranted: AXIsProcessTrusted(),
+            accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
             sessionIsActive: SessionActivity.shared.isActive)
         let shortcutsEnabled = available
             && UserDefaults.standard.bool(forKey: DefaultsKey.windowLayoutShortcutsEnabled)
@@ -1120,7 +1120,7 @@ final class WindowLayoutService: ObservableObject {
         pointerTap = tap
         pointerTapSource = source
         MainHandledTap.serve(source)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
     }
 
     private func stopPointerTap() {
@@ -1138,8 +1138,9 @@ final class WindowLayoutService: ObservableObject {
                                        type: CGEventType,
                                        event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if SessionActivity.shared.isActive, AXIsProcessTrusted(), let pointerTap {
-                CGEvent.tapEnable(tap: pointerTap, enable: true)
+            if SessionActivity.shared.isActive, AXIsProcessTrusted(),
+               ActiveEventTapGuard.shared.allowsActiveTaps, let pointerTap {
+                ActiveEventTapGuard.shared.setEnabled(tap: pointerTap, enable: true)
             } else {
                 DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
             }
@@ -1306,7 +1307,7 @@ final class WindowLayoutService: ObservableObject {
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         directionalTapSource = source
         MainHandledTap.serve(source)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
         return true
     }
 
@@ -1315,12 +1316,14 @@ final class WindowLayoutService: ObservableObject {
             let cancellation: WindowDirectionalModifierCancellation = directionalModifierHold == nil
                 ? .cancelHold : .preserveHold
             cancelDirectionalGesture(modifierCancellation: cancellation)
-            if !SessionActivity.shared.isActive || !AXIsProcessTrusted() || ShortcutCapture.isCapturing {
+            if !SessionActivity.shared.isActive || !AXIsProcessTrusted()
+                || !ActiveEventTapGuard.shared.allowsActiveTaps || ShortcutCapture.isCapturing {
                 unregisterDirectionalHotkey()
             }
             return Unmanaged.passUnretained(event)
         }
-        guard !ShortcutCapture.isCapturing, SessionActivity.shared.isActive, AXIsProcessTrusted() else {
+        guard !ShortcutCapture.isCapturing, SessionActivity.shared.isActive,
+              AXIsProcessTrusted(), ActiveEventTapGuard.shared.allowsActiveTaps else {
             unregisterDirectionalHotkey()
             return Unmanaged.passUnretained(event)
         }

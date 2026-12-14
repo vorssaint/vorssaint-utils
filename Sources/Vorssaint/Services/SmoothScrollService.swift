@@ -81,7 +81,7 @@ final class SmoothScrollService: ObservableObject {
         let wanted = AppFeature.smoothScroll.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.smoothScrollEnabled)
         if SessionActivitySupport.tapShouldRun(featureWanted: wanted,
-                                               accessibilityGranted: AXIsProcessTrusted(),
+                                               accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
                                                sessionIsActive: SessionActivity.shared.isActive) {
             start()
         } else {
@@ -98,7 +98,7 @@ final class SmoothScrollService: ObservableObject {
         ScrollWheelHIDStage.shared.setWatching(true, for: .smoothScroll)
         guard tap == nil else {
             if let tap {
-                CGEvent.tapEnable(tap: tap, enable: true)
+                ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
             }
             installScreenObserver()
             installSleepObserver()
@@ -144,7 +144,7 @@ final class SmoothScrollService: ObservableObject {
         // Its isRunning is read from the tap callback, so it is built off the event path.
         _ = ScrollInverter.shared
         MainHandledTap.serve(source)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
         installScreenObserver()
         installSleepObserver()
         isRunning = true
@@ -181,11 +181,11 @@ final class SmoothScrollService: ObservableObject {
                 && UserDefaults.standard.bool(forKey: DefaultsKey.smoothScrollEnabled)
             let shouldRearm = SessionActivitySupport.tapShouldRun(
                 featureWanted: wanted,
-                accessibilityGranted: AXIsProcessTrusted(),
+                accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
                 sessionIsActive: SessionActivity.shared.isActive
             )
             if shouldRearm, let tap {
-                CGEvent.tapEnable(tap: tap, enable: true)
+                ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
             } else {
                 DispatchQueue.main.async { [weak self] in
                     self?.stop()

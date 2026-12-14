@@ -1456,7 +1456,7 @@ final class BrightnessService: ObservableObject {
         let wanted = SessionActivitySupport.tapShouldRun(
             featureWanted: (running && (wantsKeyRouting || wantsBrightnessOSD || wantsFinerSteps))
                 || wantsKeyboardLight,
-            accessibilityGranted: AXIsProcessTrusted(),
+            accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
             sessionIsActive: SessionActivity.shared.isActive)
         if wanted { installKeyTap() } else { removeKeyTap() }
         // Other keyboards send brightness as plain key presses. Their
@@ -1510,7 +1510,7 @@ final class BrightnessService: ObservableObject {
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         keyTapSource = source
         MainHandledTap.serve(source)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
     }
 
     private func removeKeyTap() {
@@ -1596,7 +1596,7 @@ final class BrightnessService: ObservableObject {
             }
             let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
                 | CGEventMask(1 << CGEventType.keyUp.rawValue)
-            guard let tap = CGEvent.tapCreate(
+            guard let tap = ActiveEventTapGuard.shared.createTap(
                 tap: .cgSessionEventTap,
                 place: .headInsertEventTap,
                 options: .defaultTap,
@@ -1615,7 +1615,7 @@ final class BrightnessService: ObservableObject {
             let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
             keyThreadLock.withLock { functionKeyTap = tap }
             CFRunLoopAddSource(runLoop, source, .commonModes)
-            CGEvent.tapEnable(tap: tap, enable: true)
+            ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
             if keyThreadLock.withLock({ shouldStopFunctionKeyThread }) {
                 CGEvent.tapEnable(tap: tap, enable: false)
             } else {
@@ -1624,6 +1624,7 @@ final class BrightnessService: ObservableObject {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFRunLoopRemoveSource(runLoop, source, .commonModes)
             CFMachPortInvalidate(tap)
+            ActiveEventTapGuard.shared.unregisterActiveTap(tap)
             if clearFunctionKeyThread() { installFunctionKeyTap() }
         }
     }
@@ -1650,13 +1651,14 @@ final class BrightnessService: ObservableObject {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             let shouldSync = keyThreadLock.withLock { () -> Bool in
                 guard SessionActivity.shared.isActive, AXIsProcessTrusted(),
+                      ActiveEventTapGuard.shared.allowsActiveTaps,
                       !shouldStopFunctionKeyThread, let tap = functionKeyTap else {
                     return true
                 }
                 guard !inputTapsSuspended else { return false }
                 // Keep the lock through the enable so a main-thread suspend
                 // cannot disable the tap and then lose a race to re-enable it.
-                CGEvent.tapEnable(tap: tap, enable: true)
+                ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
                 return false
             }
             if shouldSync {
@@ -1664,7 +1666,7 @@ final class BrightnessService: ObservableObject {
             }
             return Unmanaged.passUnretained(event)
         }
-        guard !tapsAreSuspended() else {
+        guard !tapsAreSuspended(), ActiveEventTapGuard.shared.noteActiveTapActivity() else {
             return Unmanaged.passUnretained(event)
         }
         guard type == .keyDown || type == .keyUp else {
@@ -1916,8 +1918,9 @@ final class BrightnessService: ObservableObject {
     private func handleKeyEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         guard !tapsAreSuspended() else { return Unmanaged.passUnretained(event) }
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if SessionActivity.shared.isActive, AXIsProcessTrusted(), let keyTap {
-                CGEvent.tapEnable(tap: keyTap, enable: true)
+            if SessionActivity.shared.isActive, AXIsProcessTrusted(),
+               ActiveEventTapGuard.shared.allowsActiveTaps, let keyTap {
+                ActiveEventTapGuard.shared.setEnabled(tap: keyTap, enable: true)
             } else {
                 DispatchQueue.main.async { [weak self] in self?.syncKeyTap() }
             }

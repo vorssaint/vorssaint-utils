@@ -166,8 +166,8 @@ final class SuperKeyService: ObservableObject {
         let enabled = AppFeature.superKey.isAvailable
             && defaults.bool(forKey: DefaultsKey.superKeyEnabled)
             && SessionActivity.shared.isActive
-        syncExceptionMonitoring(enabled: enabled && AXIsProcessTrusted())
-        guard enabled, !isPausedForApplication else {
+        syncExceptionMonitoring(enabled: enabled && AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps)
+        guard enabled, !isPausedForApplication, ActiveEventTapGuard.shared.allowsActiveTaps else {
             stop()
             return
         }
@@ -221,7 +221,7 @@ final class SuperKeyService: ObservableObject {
         // mapping alone would turn its source into a dead key. One left by a
         // run that was killed comes out here too: with the feature still
         // enabled, the launch-time stop() that normally clears it never runs.
-        guard AXIsProcessTrusted() else {
+        guard AXIsProcessTrusted(), ActiveEventTapGuard.shared.allowsActiveTaps else {
             clearLeftoverMapping()
             isRunning = false
             return
@@ -290,7 +290,7 @@ final class SuperKeyService: ObservableObject {
             // Transform keys before every session shortcut consumer, even one
             // that starts or restarts after us (#3556). The HID tail keeps raw
             // filters and shortcut recording ahead of the transformation.
-            guard let tap = CGEvent.tapCreate(
+            guard let tap = ActiveEventTapGuard.shared.createTap(
                 tap: .cghidEventTap,
                 place: .tailAppendEventTap,
                 options: .defaultTap,
@@ -321,7 +321,7 @@ final class SuperKeyService: ObservableObject {
             let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
             lifecycleLock.withLock { self.tap = tap }
             CFRunLoopAddSource(runLoop, source, .commonModes)
-            CGEvent.tapEnable(tap: tap, enable: true)
+            ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
 
             // Mouse button presses need the modifiers too — a drag chord like
             // "move and resize by dragging" reads them off the mouse-down, not
@@ -338,7 +338,7 @@ final class SuperKeyService: ObservableObject {
             let mouseMask = Self.mouseDownTypes.reduce(CGEventMask(0)) {
                 $0 | (CGEventMask(1) << $1.rawValue)
             }
-            let mouseTap = CGEvent.tapCreate(
+            let mouseTap = ActiveEventTapGuard.shared.createTap(
                 tap: .cghidEventTap,
                 place: .headInsertEventTap,
                 options: .defaultTap,
@@ -359,7 +359,7 @@ final class SuperKeyService: ObservableObject {
             if let mouseTap {
                 mouseSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, mouseTap, 0)
                 CFRunLoopAddSource(runLoop, mouseSource, .commonModes)
-                CGEvent.tapEnable(tap: mouseTap, enable: true)
+                ActiveEventTapGuard.shared.setEnabled(tap: mouseTap, enable: true)
             }
 
             DispatchQueue.main.async { [weak self] in self?.tapDidStart(tap) }
@@ -373,10 +373,12 @@ final class SuperKeyService: ObservableObject {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFRunLoopRemoveSource(runLoop, source, .commonModes)
             CFMachPortInvalidate(tap)
+            ActiveEventTapGuard.shared.unregisterActiveTap(tap)
             if let mouseTap {
                 CGEvent.tapEnable(tap: mouseTap, enable: false)
                 if let mouseSource { CFRunLoopRemoveSource(runLoop, mouseSource, .commonModes) }
                 CFMachPortInvalidate(mouseTap)
+                ActiveEventTapGuard.shared.unregisterActiveTap(mouseTap)
             }
             if clearEventTapThread() { startOnMain() }
         }
@@ -472,12 +474,12 @@ final class SuperKeyService: ObservableObject {
             shouldStopTapThread ? (nil, nil) : (tap, mouseTap)
         }
         guard currentTaps.0 != nil else { return }
-        if SessionActivity.shared.isActive, AXIsProcessTrusted() {
+        if SessionActivity.shared.isActive, AXIsProcessTrusted(), ActiveEventTapGuard.shared.allowsActiveTaps {
             if let currentTap = currentTaps.0, !CGEvent.tapIsEnabled(tap: currentTap) {
-                CGEvent.tapEnable(tap: currentTap, enable: true)
+                ActiveEventTapGuard.shared.setEnabled(tap: currentTap, enable: true)
             }
             if let currentMouseTap = currentTaps.1, !CGEvent.tapIsEnabled(tap: currentMouseTap) {
-                CGEvent.tapEnable(tap: currentMouseTap, enable: true)
+                ActiveEventTapGuard.shared.setEnabled(tap: currentMouseTap, enable: true)
             }
         } else {
             syncWithPreferences()
@@ -941,13 +943,16 @@ final class SuperKeyService: ObservableObject {
             let currentTaps = lifecycleLock.withLock {
                 shouldStopTapThread ? (nil, nil) : (tap, mouseTap)
             }
-            if SessionActivity.shared.isActive, AXIsProcessTrusted() {
-                if let currentTap = currentTaps.0 { CGEvent.tapEnable(tap: currentTap, enable: true) }
-                if let currentMouseTap = currentTaps.1 { CGEvent.tapEnable(tap: currentMouseTap, enable: true) }
-            } else {
+            if SessionActivity.shared.isActive, AXIsProcessTrusted(), ActiveEventTapGuard.shared.allowsActiveTaps {
+                if let currentTap = currentTaps.0 { ActiveEventTapGuard.shared.setEnabled(tap: currentTap, enable: true) }
+                if let currentMouseTap = currentTaps.1 { ActiveEventTapGuard.shared.setEnabled(tap: currentMouseTap, enable: true) }
+            } else if currentTaps.0 != nil || currentTaps.1 != nil {
                 DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
             }
             if !isMouseTap { forgetHeldKey() }
+            return Unmanaged.passUnretained(event)
+        }
+        guard ActiveEventTapGuard.shared.noteActiveTapActivity() else {
             return Unmanaged.passUnretained(event)
         }
         let source = stateLock.withLock { eventSource }

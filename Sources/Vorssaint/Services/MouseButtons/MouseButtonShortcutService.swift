@@ -108,7 +108,7 @@ final class MouseButtonShortcutService: ObservableObject {
         spacesButton = MouseButtonShortcutSupport.spacesGestureButton()
         let canOwnTap = SessionActivitySupport.tapShouldRun(
             featureWanted: true,
-            accessibilityGranted: AXIsProcessTrusted(),
+            accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
             sessionIsActive: SessionActivity.shared.isActive
         )
         guard canOwnTap else {
@@ -186,7 +186,7 @@ final class MouseButtonShortcutService: ObservableObject {
             isRunning = true
             return
         }
-        guard AXIsProcessTrusted() else {
+        guard AXIsProcessTrusted(), ActiveEventTapGuard.shared.allowsActiveTaps else {
             Self.hasActiveSideWheelInterest = false
             MouseAppExceptions.shared.setSourceTracking(false, for: .buttonShortcuts)
             isRunning = false
@@ -223,7 +223,7 @@ final class MouseButtonShortcutService: ObservableObject {
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         runLoopSource = source
         MainHandledTap.serve(source)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
         Self.hasActiveSideWheelInterest = wantsSideWheelEvents
         MouseAppExceptions.shared.setSourceTracking(wantsSideWheelEvents, for: .buttonShortcuts)
         isRunning = true
@@ -289,7 +289,7 @@ final class MouseButtonShortcutService: ObservableObject {
             let wanted = (enabled && !mappings.isEmpty) || isCapturing || spacesButton != nil
             let shouldRun = SessionActivitySupport.tapShouldRun(
                 featureWanted: wanted || !consumedButtons.isEmpty,
-                accessibilityGranted: AXIsProcessTrusted(),
+                accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
                 sessionIsActive: SessionActivity.shared.isActive
             )
             if shouldRun, let tap,
@@ -298,7 +298,7 @@ final class MouseButtonShortcutService: ObservableObject {
                     isDraining = true
                     isRunning = false
                 }
-                CGEvent.tapEnable(tap: tap, enable: true)
+                ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
             } else {
                 // Invalidating a tap from its own callback stack is unsafe.
                 DispatchQueue.main.async { [weak self] in

@@ -39,12 +39,16 @@ enum MainHandledTap {
     final class Link {
         let callback: Callback
         let userInfo: UnsafeMutableRawPointer?
+        let isActiveTap: Bool
         private let lock = NSLock()
         private var retired = false
 
-        init(callback: @escaping Callback, userInfo: UnsafeMutableRawPointer?) {
+        init(callback: @escaping Callback,
+             userInfo: UnsafeMutableRawPointer?,
+             isActiveTap: Bool = true) {
             self.callback = callback
             self.userInfo = userInfo
+            self.isActiveTap = isActiveTap
         }
 
         var isRetired: Bool { lock.withLock { retired } }
@@ -90,6 +94,10 @@ enum MainHandledTap {
                     guard !link.isRetired else { return }
                     _ = link.callback(nil, type, event, link.userInfo)
                 }
+                return Unmanaged.passUnretained(event)
+            }
+
+            if link.isActiveTap, !ActiveEventTapGuard.shared.noteActiveTapActivity() {
                 return Unmanaged.passUnretained(event)
             }
 
@@ -187,10 +195,11 @@ enum MainHandledTap {
                        callback: @escaping Callback,
                        userInfo: UnsafeMutableRawPointer?,
                        makePort: PortFactory = {
-                           CGEvent.tapCreate(tap: $0, place: $1, options: $2,
-                                             eventsOfInterest: $3, callback: $4, userInfo: $5)
+                           ActiveEventTapGuard.shared.createTap(
+                               tap: $0, place: $1, options: $2,
+                               eventsOfInterest: $3, callback: $4, userInfo: $5)
                        }) -> CFMachPort? {
-        let link = Link(callback: callback, userInfo: userInfo)
+        let link = Link(callback: callback, userInfo: userInfo, isActiveTap: options == .defaultTap)
         let retained = Unmanaged.passRetained(link)
         guard let port = makePort(
             location,
@@ -236,6 +245,7 @@ enum MainHandledTap {
             }
             if let port {
                 CFMachPortInvalidate(port)
+                ActiveEventTapGuard.shared.unregisterActiveTap(port)
             }
             // The port held the link for its callback; nothing can call it now.
             if let link {
@@ -261,28 +271,49 @@ enum MainHandledTap {
         done.wait()
     }
 
+    /// Flushes any pending retirements if the relay thread has already started,
+    /// without spawning the thread when no tap was ever served.
+    static func settleIfStarted(timeout: TimeInterval = 0.5) {
+        guard let loop = runLoopLock.withLock({ startedRunLoop }),
+              CFRunLoopGetCurrent() !== loop else { return }
+        let done = DispatchSemaphore(value: 0)
+        CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue) { done.signal() }
+        CFRunLoopWakeUp(loop)
+        _ = done.wait(timeout: .now() + max(0, timeout))
+    }
+
     private static let linksLock = NSLock()
     private static var links: [ObjectIdentifier: (port: CFMachPort, link: Link)] = [:]
+    private static let runLoopLock = NSLock()
+    private static var startedRunLoop: CFRunLoop?
 
     /// Built on first use: a setup with no such tap never starts the thread.
-    private static let runLoop: CFRunLoop = {
-        var started: CFRunLoop?
-        let ready = DispatchSemaphore(value: 0)
-        let thread = Thread {
-            started = CFRunLoopGetCurrent()
-            // A run loop with no source of its own returns immediately; this
-            // port is never signalled and exists only to keep it alive.
-            RunLoop.current.add(NSMachPort(), forMode: .common)
-            ready.signal()
-            while true {
-                CFRunLoopRunInMode(.defaultMode, .greatestFiniteMagnitude, false)
-            }
+    private static var runLoop: CFRunLoop {
+        if let existing = runLoopLock.withLock({ startedRunLoop }) {
+            return existing
         }
-        thread.name = "Vorssaint Input Relay"
-        thread.qualityOfService = .userInteractive
-        thread.start()
-        // The wait orders the write above against the read below.
-        ready.wait()
-        return started!
-    }()
+        return runLoopLock.withLock {
+            if let existing = startedRunLoop { return existing }
+            var started: CFRunLoop?
+            let ready = DispatchSemaphore(value: 0)
+            let thread = Thread {
+                started = CFRunLoopGetCurrent()
+                // A run loop with no source of its own returns immediately; this
+                // port is never signalled and exists only to keep it alive.
+                RunLoop.current.add(NSMachPort(), forMode: .common)
+                ready.signal()
+                while true {
+                    CFRunLoopRunInMode(.defaultMode, .greatestFiniteMagnitude, false)
+                }
+            }
+            thread.name = "Vorssaint Input Relay"
+            thread.qualityOfService = .userInteractive
+            thread.start()
+            // The wait orders the write above against the read below.
+            ready.wait()
+            let loop = started!
+            startedRunLoop = loop
+            return loop
+        }
+    }
 }

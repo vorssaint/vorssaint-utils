@@ -20,25 +20,27 @@ enum SelfUninstall {
     /// on the main queue with whether the rule and permissions were removed.
     /// Used by "Clear all permissions".
     static func clearPermissions(completion: @escaping (Bool) -> Void) {
-        func stop(sleepRestored: Bool = false) {
-            DispatchQueue.main.async {
-                if sleepRestored { KeepAwakeManager.shared.resumeAfterSystemTeardown() }
-                Permissions.shared.refresh()
-                FinderNewFileService.endSystemTeardown()
-                FeatureRuntime.shared.sync(AppFeature.allCases)
-                BrightnessService.shared.resumeInputTaps()
-                completion(false)
-            }
-        }
         // Stop every input interceptor FIRST (on the main thread), then revoke.
-        // Revoking Accessibility while a tap is live makes the tap callback hang
-        // on an AX call and freezes the whole machine's input — see the note on
-        // `suspendInputInterceptors`.
+        // Revoking Accessibility while an active tap is live makes WindowServer
+        // drop every matching click/key/scroll system-wide — see `ActiveEventTapGuard`.
         DispatchQueue.main.async {
+            let resetToken = ActiveEventTapGuard.shared.beginPermissionReset()
+            func stop(sleepRestored: Bool = false) {
+                DispatchQueue.main.async {
+                    ActiveEventTapGuard.shared.endPermissionReset(resetToken)
+                    if sleepRestored { KeepAwakeManager.shared.resumeAfterSystemTeardown() }
+                    Permissions.shared.refresh()
+                    FinderNewFileService.endSystemTeardown()
+                    FeatureRuntime.shared.sync(AppFeature.allCases)
+                    BrightnessService.shared.resumeInputTaps()
+                    completion(false)
+                }
+            }
             // Mouse acceleration keeps its recovery journal and guard here.
             // Only a full uninstall deletes that journal, so only it must wait
             // for a disconnected device to be restored.
             _ = suspendInputInterceptors()
+            ActiveEventTapGuard.shared.emergencyDisableAllActiveTaps()
             DispatchQueue.global(qos: .userInitiated).async {
                 FinderNewFileService.waitForPendingIO()
                 // Finder's user election is independent of TCC and the
@@ -51,9 +53,12 @@ enum SelfUninstall {
                     return
                 }
                 removeSudoersRuleIfPresent { ruleRemoved in    // may show one admin prompt
+                    ActiveEventTapGuard.shared.waitForActiveTapsToSettle(timeout: 1.0)
                     let tccReset = resetTCC()
+                    _ = ActiveEventTapGuard.shared.verifyLiveAccessAfterReset(resetSucceeded: tccReset)
                     let reset = finderReset && tccReset
                     DispatchQueue.main.async {
+                        ActiveEventTapGuard.shared.endPermissionReset(resetToken)
                         // The published permissions still say granted. Read the
                         // reset state now, or a grant made before the next poll
                         // looks unchanged and the suspended taps never resume.
@@ -77,23 +82,26 @@ enum SelfUninstall {
     /// bundle to the Trash and quits. Used by "Uninstall Vorssaint completely".
     /// A failure passes the message explaining what stopped it.
     static func uninstallCompletely(onFailure: @escaping (String) -> Void) {
-        // A failed reset may have changed some grants. Recheck them before
-        // rearming services in the app that remains installed.
-        func stop(_ body: String, sleepRestored: Bool = false) {
-            DispatchQueue.main.async {
-                if sleepRestored { KeepAwakeManager.shared.resumeAfterSystemTeardown() }
-                Permissions.shared.refresh()
-                FinderNewFileService.endSystemTeardown()
-                FeatureRuntime.shared.sync(AppFeature.allCases)
-                BrightnessService.shared.resumeInputTaps()
-                onFailure(body)
-            }
-        }
         DispatchQueue.main.async {
+            let resetToken = ActiveEventTapGuard.shared.beginPermissionReset()
+            // A failed reset may have changed some grants. Recheck them before
+            // rearming services in the app that remains installed.
+            func stop(_ body: String, sleepRestored: Bool = false) {
+                DispatchQueue.main.async {
+                    ActiveEventTapGuard.shared.endPermissionReset(resetToken)
+                    if sleepRestored { KeepAwakeManager.shared.resumeAfterSystemTeardown() }
+                    Permissions.shared.refresh()
+                    FinderNewFileService.endSystemTeardown()
+                    FeatureRuntime.shared.sync(AppFeature.allCases)
+                    BrightnessService.shared.resumeInputTaps()
+                    onFailure(body)
+                }
+            }
             guard suspendInputInterceptors() else {
                 stop(L10n.shared.s.advancedUninstallFailedBody)
                 return
             }
+            ActiveEventTapGuard.shared.emergencyDisableAllActiveTaps()
             DispatchQueue.global(qos: .userInitiated).async {
                 FinderNewFileService.waitForPendingIO()
                 // Sleep may still be restored through the rule, and a refused
@@ -117,7 +125,9 @@ enum SelfUninstall {
                         return
                     }
                     let finderReset = FinderNewFileService.clearExtensionPermission()
+                    ActiveEventTapGuard.shared.waitForActiveTapsToSettle(timeout: 1.0)
                     let tccReset = resetTCC()
+                    _ = ActiveEventTapGuard.shared.verifyLiveAccessAfterReset(resetSucceeded: tccReset)
                     guard finderReset && tccReset else {
                         // The app stays installed, so restore a helper that was
                         // registered before the attempted uninstall.
@@ -132,7 +142,8 @@ enum SelfUninstall {
                         return
                     }
                     // Do not clear the launch choice while a failed reset
-                    // could still leave this app installed.
+                    // could still leave this app installed. Keep the reset token
+                    // latched until the process exits.
                     detachLoginItem()
                     removePreferences()
                     DispatchQueue.main.async { trashOwnBundleAndQuit() }
@@ -143,11 +154,42 @@ enum SelfUninstall {
 
     // MARK: - Steps (each scoped to this app only)
 
+    /// Tears down active event taps belonging to currently available features
+    /// without instantiating uninstalled singletons or disturbing non-tap
+    /// services (mouse acceleration, Finder extension I/O, mic mute, display
+    /// gamma). Must run on the main thread while `ActiveEventTapGuard`
+    /// disallows active taps.
+    static func suspendActiveEventTapsForAccessibilityReset() {
+        CleaningModeManager.deactivateForSystemTeardownIfActive()
+        ShortcutRecordingTap.suspend()
+        FeatureRuntime.shared.sync(FeatureRuntime.accessibilityDependentFeatures)
+        syncAuxiliaryAccessibilityFeatures()
+        ScrollWheelHIDStage.suspendIfActive()
+    }
+
+    /// Re-syncs available Accessibility features after a failed reset or live
+    /// permission change, including cross-feature tap owners that can run when
+    /// their primary feature is uninstalled.
+    static func resumeAvailableAccessibilityFeatures() {
+        FeatureRuntime.shared.sync(FeatureRuntime.accessibilityDependentFeatures)
+        syncAuxiliaryAccessibilityFeatures()
+    }
+
+    private static func syncAuxiliaryAccessibilityFeatures() {
+        if AppFeature.brightness.isAvailable && !AppFeature.mixer.isAvailable
+            && BrightnessService.shared.wantsMonitorVolumeKeys {
+            PreciseVolumeRollerService.shared.syncWithPreferences()
+        }
+        if AppFeature.notch.isAvailable && !AppFeature.brightness.isAvailable
+            && NotchSupport.routes(.keyboardLight) {
+            BrightnessService.shared.syncWithPreferences()
+        }
+    }
+
     /// Tears down every Accessibility-backed input interceptor. MUST run on the
     /// main thread and BEFORE permissions are reset: otherwise revoking
-    /// Accessibility while an event tap is still live makes the tap's callback
-    /// block on an AX call, which stalls the OS input queue and freezes the
-    /// keyboard and clicks (only the mouse cursor keeps moving). Each `stop`/
+    /// Accessibility while an event tap is still live causes WindowServer to
+    /// drop matching clicks, scrolls and keys system-wide. Each `stop`/
     /// `suspend`/`deactivate` is idempotent, so calling it when a service is
     /// already off is a no-op.
     private static func suspendInputInterceptors() -> Bool {
@@ -155,9 +197,11 @@ enum SelfUninstall {
         // their preferences, so it has to happen before the suspends below,
         // or it would re-arm the very taps this teardown just stopped.
         CleaningModeManager.shared.deactivateForSystemTeardown()
+        ShortcutRecordingTap.suspend()
         ScrollInverter.shared.suspend()
         FocusFollowsMouseService.shared.stop()
         SmoothScrollService.shared.suspend()
+        ScrollWheelHIDStage.suspendIfActive()
         // Its machine-local recovery journal is deleted by a full uninstall,
         // so the uninstall cannot continue until every HID value is restored.
         let mouseAccelerationRestored = MouseAccelerationService.shared.stop()
@@ -193,6 +237,7 @@ enum SelfUninstall {
         ScratchpadService.shared.suspend()
         CommandBarService.shared.suspend()
         PreciseVolumeRollerService.shared.suspend()
+        MusicLaunchBlocker.shared.stop()
         // Leaving the mic cut after the app is gone would strand the user
         // with a silent input and no indicator anywhere.
         MicMuteService.shared.unmuteForTeardown()
