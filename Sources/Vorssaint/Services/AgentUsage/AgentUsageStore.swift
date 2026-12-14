@@ -735,6 +735,9 @@ struct AgentSessionRegistry: Equatable {
     var running: Set<String> = []
     /// Session ids whose recorded process no longer runs.
     var ended: Set<String> = []
+    /// Running sessions whose record says they wait for the person, as on a
+    /// permission prompt.
+    var waiting: Set<String> = []
     /// False when a record could not be read, as while it is being written,
     /// so a missing session proves nothing.
     var complete = true
@@ -757,7 +760,14 @@ struct AgentSessionRegistry: Equatable {
                 // A session run in a container or virtual machine that shares
                 // this folder names a process this Mac cannot see.
                 if let domain = json["pidDomain"] as? String, domain != "darwin" { continue }
-                if isRunning(Int32(clamping: pid)) { registry.running.insert(session) } else { registry.ended.insert(session) }
+                if isRunning(Int32(clamping: pid)) {
+                    registry.running.insert(session)
+                    if let status = json["status"] as? String, status == "waiting" || status == "blocked" {
+                        registry.waiting.insert(session)
+                    }
+                } else {
+                    registry.ended.insert(session)
+                }
             }
         }
         // A session resumed by a new process after an old one was killed.

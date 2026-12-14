@@ -121,6 +121,12 @@ struct NotchAgentsSettingsControls: View {
                 .padding(.leading, settingsRowTextInset)
             }
             switchRow("speaker.wave.2", FeatureStrings.agentAlerts(l10n.language).sounds, isOn: $sounds)
+            // A permission wait needs nothing installed; a question needs the
+            // hook, set up per Claude profile.
+            Link(FeatureStrings.agentAlerts(l10n.language).hookGuide,
+                 destination: AppInfo.repositoryURL.appending(path: "blob/main/docs/AGENT-INPUT-HOOK.md"))
+                .font(.caption)
+                .padding(.leading, settingsRowTextInset)
             switchRow("exclamationmark.triangle", text.limitAlert, isOn: $limitAlert)
             if limitAlert {
                 SettingsMenuRow(symbol: "gauge.with.dots.needle.67percent", title: text.limitAt, selection: $limitThreshold) {

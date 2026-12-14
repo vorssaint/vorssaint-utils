@@ -527,6 +527,17 @@ enum AgentAlertTone {
     }
 }
 
+extension NotchAgentSupport {
+    /// A hook's question and the session record turning to waiting a moment
+    /// later are one wait, announced once.
+    static let inputEcho: TimeInterval = 15
+
+    static func announcesInput(_ kind: AgentInputKind, lastAnnounced: Date?, now: Date) -> Bool {
+        guard kind == .waiting, let lastAnnounced else { return true }
+        return now.timeIntervalSince(lastAnnounced) >= inputEcho
+    }
+}
+
 /// Hears an agent that waits for you while it listens, and only for one
 /// Claude profile: a hook for another profile, or one heard while reading
 /// is paused (display asleep, Mac locked), announces nothing.

@@ -81,8 +81,12 @@ final class AgentUsageService: ObservableObject {
     /// The AI page is on the island, which asks Claude Code more often.
     private var pageVisible = false
     private lazy var input = AgentInputListener { [weak self] kind in
-        self?.events.send(.needsInput(provider: .claude, kind: kind))
+        self?.announceInput(kind)
     }
+    /// When a wait was last announced. Main thread.
+    private var inputAnnounced: Date?
+    /// Claude sessions whose record said they wait, as last read. Confined to `queue`.
+    private var waitingSessions: Set<String> = []
 
     // Confined to `queue`.
     private var readerSession = -1
@@ -158,6 +162,16 @@ final class AgentUsageService: ObservableObject {
     /// heard only while the logs are read, and only for the chosen profile.
     private func listenForInput() {
         if providers.contains(.claude) { input.listen(profile: claudeProfile) } else { input.stop() }
+    }
+
+    /// Main thread. A session record turning to waiting right after a hook's
+    /// question is the same wait, so it is announced once.
+    private func announceInput(_ kind: AgentInputKind) {
+        guard running, !paused, providers.contains(.claude) else { return }
+        let now = Date()
+        guard NotchAgentSupport.announcesInput(kind, lastAnnounced: inputAnnounced, now: now) else { return }
+        inputAnnounced = now
+        events.send(.needsInput(provider: .claude, kind: kind))
     }
 
     /// Stops reading while the island is away, as with the display asleep or
@@ -549,7 +563,13 @@ final class AgentUsageService: ObservableObject {
         guard store.showsClaudeTurn else { return false }
         let folders = roots.filter { $0.provider == .claude }
             .map { $0.url.deletingLastPathComponent().appending(path: "sessions", directoryHint: .isDirectory) }
-        return store.closeEndedTurns(AgentSessionRegistry.read(folders), atLaunch: atLaunch)
+        let registry = AgentSessionRegistry.read(folders)
+        // Claude Code's record says when a session waits for the person, with
+        // no hook to install. The first reading only learns what already waits.
+        let arrivals = registry.waiting.subtracting(waitingSessions)
+        waitingSessions = registry.complete ? registry.waiting : waitingSessions.union(registry.waiting)
+        if !atLaunch, !arrivals.isEmpty { report(.needsInput(provider: .claude, kind: .waiting)) }
+        return store.closeEndedTurns(registry, atLaunch: atLaunch)
     }
 
     /// True when the log had entries to apply, or was gone and took a
@@ -760,8 +780,9 @@ final class AgentUsageService: ObservableObject {
                 guard self.providers.contains(provider), NotchAgentSupport.limitThreshold() != nil else { return }
             case .budgetReached:
                 guard NotchAgentSupport.dailyBudget() != nil else { return }
-            case .needsInput:
-                break
+            case .needsInput(_, let kind):
+                self.announceInput(kind)
+                return
             }
             self.events.send(event)
         }

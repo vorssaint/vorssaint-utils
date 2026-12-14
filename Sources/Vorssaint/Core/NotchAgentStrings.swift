@@ -1982,44 +1982,61 @@ extension NotchAgentStrings {
 struct AgentAlertStrings {
     let questionFormat: String
     let permissionFormat: String
+    let needsYouFormat: String
     let waiting: String
     let sounds: String
+    let hookGuide: String
 
     func question(_ agent: String) -> String { String(format: questionFormat, agent) }
     func permission(_ agent: String) -> String { String(format: permissionFormat, agent) }
+    func needsYou(_ agent: String) -> String { String(format: needsYouFormat, agent) }
 }
 
 extension FeatureStrings {
     static func agentAlerts(_ language: AppLanguage) -> AgentAlertStrings {
         switch language {
         case .enUS: return AgentAlertStrings(questionFormat: "%@ has a question",
-            permissionFormat: "%@ needs your permission", waiting: "Waiting for you", sounds: "Play sounds")
+            permissionFormat: "%@ needs your permission", needsYouFormat: "%@ needs you",
+            waiting: "Waiting for you", sounds: "Play sounds", hookGuide: "Question hook setup guide")
         case .ptBR: return AgentAlertStrings(questionFormat: "%@ tem uma pergunta",
-            permissionFormat: "%@ precisa da sua permissão", waiting: "Aguardando você", sounds: "Tocar sons")
+            permissionFormat: "%@ precisa da sua permissão", needsYouFormat: "%@ precisa de você",
+            waiting: "Aguardando você", sounds: "Tocar sons", hookGuide: "Guia do hook para perguntas")
         case .tr: return AgentAlertStrings(questionFormat: "%@ bir soru soruyor",
-            permissionFormat: "%@ izninizi istiyor", waiting: "Sizi bekliyor", sounds: "Ses çal")
+            permissionFormat: "%@ izninizi istiyor", needsYouFormat: "%@ size ihtiyaç duyuyor",
+            waiting: "Sizi bekliyor", sounds: "Ses çal", hookGuide: "Soru hook'u kurulum kılavuzu")
         case .ru: return AgentAlertStrings(questionFormat: "У %@ есть вопрос",
-            permissionFormat: "%@ запрашивает разрешение", waiting: "Ждёт вас", sounds: "Воспроизводить звуки")
+            permissionFormat: "%@ запрашивает разрешение", needsYouFormat: "%@ ждёт вашего ответа",
+            waiting: "Ждёт вас", sounds: "Воспроизводить звуки", hookGuide: "Как настроить хук для вопросов")
         case .es: return AgentAlertStrings(questionFormat: "%@ tiene una pregunta",
-            permissionFormat: "%@ necesita tu permiso", waiting: "Te está esperando", sounds: "Reproducir sonidos")
+            permissionFormat: "%@ necesita tu permiso", needsYouFormat: "%@ te necesita",
+            waiting: "Te está esperando", sounds: "Reproducir sonidos", hookGuide: "Guía del hook para preguntas")
         case .sk: return AgentAlertStrings(questionFormat: "%@ má otázku",
-            permissionFormat: "%@ žiada o povolenie", waiting: "Čaká na vás", sounds: "Prehrávať zvuky")
+            permissionFormat: "%@ žiada o povolenie", needsYouFormat: "%@ vás potrebuje",
+            waiting: "Čaká na vás", sounds: "Prehrávať zvuky", hookGuide: "Návod na hook pre otázky")
         case .de: return AgentAlertStrings(questionFormat: "%@ hat eine Frage",
-            permissionFormat: "%@ bittet um Erlaubnis", waiting: "Wartet auf Eingabe", sounds: "Töne abspielen")
+            permissionFormat: "%@ bittet um Erlaubnis", needsYouFormat: "%@ braucht eine Eingabe",
+            waiting: "Wartet auf Eingabe", sounds: "Töne abspielen", hookGuide: "Anleitung zum Hook für Fragen")
         case .fr: return AgentAlertStrings(questionFormat: "%@ a une question",
-            permissionFormat: "%@ demande une autorisation", waiting: "En attente de réponse", sounds: "Jouer des sons")
+            permissionFormat: "%@ demande une autorisation", needsYouFormat: "%@ a besoin de vous",
+            waiting: "En attente de réponse", sounds: "Jouer des sons", hookGuide: "Guide du hook pour les questions")
         case .it: return AgentAlertStrings(questionFormat: "%@ ha una domanda",
-            permissionFormat: "%@ chiede il permesso", waiting: "Ti sta aspettando", sounds: "Riproduci suoni")
+            permissionFormat: "%@ chiede il permesso", needsYouFormat: "%@ ha bisogno di te",
+            waiting: "Ti sta aspettando", sounds: "Riproduci suoni", hookGuide: "Guida all'hook per le domande")
         case .ja: return AgentAlertStrings(questionFormat: "%@から質問があります",
-            permissionFormat: "%@が許可を求めています", waiting: "入力を待っています", sounds: "サウンドを再生")
+            permissionFormat: "%@が許可を求めています", needsYouFormat: "%@があなたを待っています",
+            waiting: "入力を待っています", sounds: "サウンドを再生", hookGuide: "質問用フックの設定ガイド")
         case .ko: return AgentAlertStrings(questionFormat: "%@에게 질문이 있습니다",
-            permissionFormat: "%@에서 권한을 요청합니다", waiting: "입력을 기다리는 중", sounds: "소리 재생")
+            permissionFormat: "%@에서 권한을 요청합니다", needsYouFormat: "%@에서 확인이 필요합니다",
+            waiting: "입력을 기다리는 중", sounds: "소리 재생", hookGuide: "질문 후크 설정 안내")
         case .uk: return AgentAlertStrings(questionFormat: "У %@ є запитання",
-            permissionFormat: "%@ просить дозволу", waiting: "Чекає на вас", sounds: "Відтворювати звуки")
+            permissionFormat: "%@ просить дозволу", needsYouFormat: "%@ чекає на вашу відповідь",
+            waiting: "Чекає на вас", sounds: "Відтворювати звуки", hookGuide: "Як налаштувати хук для запитань")
         case .zhHans: return AgentAlertStrings(questionFormat: "%@ 有一个问题",
-            permissionFormat: "%@ 需要你的许可", waiting: "正在等你", sounds: "播放声音")
+            permissionFormat: "%@ 需要你的许可", needsYouFormat: "%@ 需要你处理",
+            waiting: "正在等你", sounds: "播放声音", hookGuide: "问题钩子设置指南")
         case .zhTW, .zhHK: return AgentAlertStrings(questionFormat: "%@ 有一個問題",
-            permissionFormat: "%@ 需要你的許可", waiting: "正在等你", sounds: "播放聲音")
+            permissionFormat: "%@ 需要你的許可", needsYouFormat: "%@ 需要你處理",
+            waiting: "正在等你", sounds: "播放聲音", hookGuide: "問題鉤子設定指南")
         }
     }
 }

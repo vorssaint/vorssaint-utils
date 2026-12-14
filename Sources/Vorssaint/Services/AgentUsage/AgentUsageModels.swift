@@ -157,6 +157,9 @@ struct AgentLiveSession: Equatable, Identifiable {
 /// What an agent waits for you to give it.
 enum AgentInputKind: String {
     case question, permission
+    /// Claude Code's own session record says it waits, without saying for
+    /// what: a permission, a plan to approve or a question.
+    case waiting
 }
 
 /// Something worth a moment in the closed island.
