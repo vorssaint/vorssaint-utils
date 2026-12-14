@@ -153,16 +153,22 @@ enum SettingsBackup {
             }
         let windowLayoutPaths = SettingsBackupSupport.pathIdentities(
             in: defaults.stringArray(forKey: DefaultsKey.windowLayoutIgnoredApps) ?? [])
+        // Never split existing levels from their units while clearing a
+        // backup. Convert the incoming map before replacing the local one.
+        let mixerKeys: Set<String> = [DefaultsKey.appVolumes, DefaultsKey.appVolumesArePositions]
         if replacingMissing {
-            for key in SettingsBackupSupport.keysToClear(whenImporting: settings) {
+            for key in SettingsBackupSupport.keysToClear(whenImporting: settings).subtracting(mixerKeys) {
                 defaults.removeObject(forKey: key)
             }
-        } else if settings[DefaultsKey.appVolumes] != nil && settings[DefaultsKey.appVolumesArePositions] == nil {
-            // Portable volume values are gains. Let the normal migration convert
-            // just the values supplied by this file, even on an upgraded Mac.
-            defaults.removeObject(forKey: DefaultsKey.appVolumesArePositions)
         }
-        for (key, value) in settings {
+        if let positions = SettingsBackupSupport.importedAppVolumePositions(settings) {
+            defaults.set(true, forKey: DefaultsKey.appVolumesArePositions)
+            defaults.set(true, forKey: DefaultsKey.appVolumeBoostFollowsCurve)
+            defaults.set(positions, forKey: DefaultsKey.appVolumes)
+        } else if replacingMissing {
+            defaults.removeObject(forKey: DefaultsKey.appVolumes)
+        }
+        for (key, value) in settings where !mixerKeys.contains(key) {
             defaults.set(value, forKey: key)
         }
         if replacingMissing, let shared = SettingsBackupSupport.sharedSwitcherPauseList(in: settings) {
@@ -268,23 +274,23 @@ enum SettingsBackup {
         var changed = settings.filter { key, value in
             !SettingsBackupSupport.matchesPortableValue(value, local: portable[key], key: key)
         }
-        // Treat mixer values and their units as one declaration. A file that
-        // explicitly stores slider positions can compare them without a gain conversion.
-        if let positions = settings[DefaultsKey.appVolumesArePositions] as? Bool, positions,
-           local[DefaultsKey.appVolumesArePositions] as? Bool == true,
-           settings[DefaultsKey.appVolumes] as? NSDictionary == local[DefaultsKey.appVolumes] as? NSDictionary {
-            changed.removeValue(forKey: DefaultsKey.appVolumes)
-            changed.removeValue(forKey: DefaultsKey.appVolumesArePositions)
-        } else if changed[DefaultsKey.appVolumes] != nil || changed[DefaultsKey.appVolumesArePositions] != nil {
-            changed[DefaultsKey.appVolumes] = settings[DefaultsKey.appVolumes]
-            changed[DefaultsKey.appVolumesArePositions] = settings[DefaultsKey.appVolumesArePositions]
+        // Compare the same units. An old position of 2 plays at 2x even
+        // when this Mac already has a new position of 2 playing at 4x.
+        if let positions = SettingsBackupSupport.importedAppVolumePositions(settings) {
+            let samePositions = positions == local[DefaultsKey.appVolumes] as? [String: Double]
+            let sameGains = settings[DefaultsKey.appVolumesArePositions] as? Bool != true
+                && changed[DefaultsKey.appVolumes] == nil
+            if samePositions || sameGains {
+                changed.removeValue(forKey: DefaultsKey.appVolumes)
+                changed.removeValue(forKey: DefaultsKey.appVolumesArePositions)
+            } else {
+                changed[DefaultsKey.appVolumes] = settings[DefaultsKey.appVolumes]
+                changed[DefaultsKey.appVolumesArePositions] = settings[DefaultsKey.appVolumesArePositions]
+            }
         }
         if !changed.isEmpty {
             let incoming = SettingsBackupSupport.keepingLocalMediaLogos(changed, local: local)
             apply(settings: incoming, replacingMissing: false, in: defaults)
-            if incoming[DefaultsKey.appVolumes] != nil {
-                Defaults.migrateAppVolumesToPositions(in: defaults)
-            }
         }
         return managedFeatures
     }
