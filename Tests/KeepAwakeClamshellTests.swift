@@ -16,6 +16,7 @@ extension KeepAwakeLidSleepContract {
         static let keepAwakeAllowDisplaySleep = "allowDisplaySleep"
         static let keepAwakePowerDisconnectDelay = "powerDisconnectDelay"
         static let dimScreenOnLidClose = "dimScreen"
+        static let lockScreenOnLidClose = "lockScreen"
         static let dimmedDisplaySavedBrightness = "dimmedDisplaySavedBrightness"
         static let defaultDuration = "defaultDuration"
         static let batteryLimit = "batteryLimit"

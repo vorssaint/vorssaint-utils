@@ -67,6 +67,13 @@ enum KeepAwakeAutomationSupport {
         }
     }
 
+    /// The closed-lid lock's condition: a shut lid with no external display.
+    /// An unreadable display list counts as none, unlike `lidSleepIsAllowed`:
+    /// a needless lock costs one unlock, a missed one leaves the Mac open.
+    static func lidLeftUnattended(lidClosed: Bool, externalDisplayConnected: Bool?) -> Bool {
+        lidClosed && externalDisplayConnected != true
+    }
+
     static func isScreenLocked(sessionDictionary: [String: Any]?) -> Bool {
         guard let value = sessionDictionary?[screenLockedKey] else { return false }
         if let locked = value as? Bool { return locked }
