@@ -13,6 +13,9 @@ All notable changes to this project are documented here. The format follows
 - Vorssaint is now available in Catalan. Thanks to @rgrvlsk and @alarno.
 - Click the countdown to cancel a screenshot or recording before it starts. Thanks to @ismailnakkar.
 - Scratchpad remembers the selection and scroll position of each note in the Dynamic Island until you quit. Thanks to @domverity.
+- Copy a screenshot directly from Recent Captures. Thanks to @JoSsArNaUd.
+- Choose which apps show window previews in the Dock. You can include or exclude the apps on your list. Thanks to @ywu73 and @pengpoom.
+- You can turn off the pop-up after copying text from the screen. QR codes and empty results still show feedback. Thanks to @ywu73 and @EliezerDimbert.
 
 ### Changed
 - Clicking a reading in the combined menu bar item opens the panel again, so the panel stays within reach when the app icon is hidden. To open a reading's details instead, turn on “Click a metric to open its details” in Monitor settings. Thanks to @Memphizzz, @Valexander7 and @meng-zui.
@@ -80,6 +83,11 @@ All notable changes to this project are documented here. The format follows
 - On macOS 27, the idle Dynamic Island can open on hover again when it fits the camera cutout. Thanks to @vibedemos-subasi and @GorangN.
 - Lyrics stay visible when a crossfade shortens the same track just after playback starts. Thanks to @imuhammadnadeem and @tuiiis.
 - The entire “More options” row in Displays settings now expands and collapses the controls. Thanks to @nailfaker.
+- The Command Bar restores the keyboard layout on close or quit without starting disabled features. Thanks to @iva-zhu.
+- Undo in Scratchpad no longer brings back text from another note when both notes have the same contents.
+- Reopening a long note in the Dynamic Island keeps the lines you were reading in view, including search results. Thanks to @domverity.
+- The speaker slider can now pick up volume changes made on the monitor when you return to the panel or move the pointer over the control. Thanks to @nailfaker.
+- Muting an app or turning it down now works while switching audio outputs. A failed switch no longer applies a volume increase to the previous output.
 
 ## [3.4.6] - 2026-12-05
 

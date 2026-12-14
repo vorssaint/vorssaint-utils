@@ -154,6 +154,7 @@ enum PointerDisplayLookupContract {
             static func focusPlacedWindow(_ item: SwitcherItem) {}
         }
         var isDraggingWindow = true
+        var sessionIsCurrent = true
         func endSession() {}
         func axPoint(fromAppKit point: CGPoint) -> CGPoint { point }
     }

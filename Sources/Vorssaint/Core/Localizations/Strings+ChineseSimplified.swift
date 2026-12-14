@@ -1046,6 +1046,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "登录项已注册，但 macOS 仍需要批准。请在“系统设置”中允许 Vorssaint 在登录时打开并在后台运行。",
         ocrRemoveLineBreaksToggle: "移除换行",
         ocrRemoveLineBreaksCaption: "移除识别文本中的换行，使拷贝的内容粘贴为一个段落。",
+        ocrShowCopyConfirmationToggle: "拷贝文字后显示弹窗",
         ocrQRToggle: "读取二维码",
         ocrQRCaption: "如果所选区域包含二维码，会显示它的内容以便拷贝或打开。",
         ocrQRCopied: "二维码已拷贝",
