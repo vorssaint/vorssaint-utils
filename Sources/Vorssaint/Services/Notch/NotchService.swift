@@ -293,9 +293,6 @@ final class NotchService: ObservableObject {
     private var muteBaseline: Bool?
     private var volumeDeviceUID: String?
     private struct NativeVolumeKey {
-        let key: PreciseVolumeMediaKey
-        let volume: Double
-        let muted: Bool?
         let lifetime: UUID
         let generation: Int
         let expiresAt: TimeInterval
@@ -2918,12 +2915,32 @@ final class NotchService: ObservableObject {
         let access = NotchQuickAccessConfiguration.current()
         let size = surfaceSize
         let contentTransition = compactMusicTransition(transitionContent, animated: animated)
+        var checkCameraHover: (() -> Void)?
         if captureControls == nil {
+            let resting = restingMenuSpaceFrame
             // A simulated cutout yields to the menu bar when it reappears in full screen.
-            let rests = restingMenuSpaceFrame != nil
-            let level = hiddenInFullscreen && !geometry.isNotched && !NotchSupport.coversMenus()
-                ? NotchPanel.fullscreenLevel : (rests ? NotchPanel.restingLevel : NotchPanel.normalLevel)
-            panel?.setPresentationLevel(level)
+            if hiddenInFullscreen && !geometry.isNotched && !NotchSupport.coversMenus() {
+                panel?.setPresentationLevel(NotchPanel.fullscreenLevel)
+            } else if #available(macOS 27, *), let camera = geometry.physicalCamera,
+                      resting == camera, hoverOpeningEnabled, displayHasMenuBar,
+                      let displayID, let host = windowHost {
+                // A full-width menu bar host can take the camera's tracking events.
+                // A closing window still spans nearby items. Lower it before resizing
+                // and raise it only once the bare camera is all that remains.
+                if !host.panel.isVisible || !host.restsAtCamera(camera) {
+                    host.panel.setPresentationLevel(NotchPanel.restingLevel)
+                }
+                checkCameraHover = { [weak self, weak host] in
+                    guard let self, let host, self.windowHost === host,
+                          self.running, !self.suspended, self.displayID == displayID,
+                          self.hoverOpeningEnabled, !self.hiddenUntilHover, self.displayHasMenuBar,
+                          self.restingMenuSpaceFrame == camera, self.geometry.physicalCamera == camera,
+                          host.restsAtCamera(camera) else { return }
+                    host.panel.setPresentationLevel(NotchPanel.normalLevel)
+                }
+            } else {
+                panel?.setPresentationLevel(resting == nil ? NotchPanel.normalLevel : NotchPanel.restingLevel)
+            }
         }
         // Preferences can change computed dimensions without publishing a
         // service property. Update SwiftUI's layout along with the native host.
@@ -2954,6 +2971,10 @@ final class NotchService: ObservableObject {
                                     && UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover)),
                             usesGlass: !fullscreenCompact && usesGlassSurface,
                             steady: fitsInPlace)
+        if let checkCameraHover, let windowHost {
+            if windowHost.isAnimating { windowHost.whenSettled(checkCameraHover) }
+            else { checkCameraHover() }
+        }
         syncRestingMousePolicy()
         // The selector lives in a separate full-screen panel. A floating
         // capsule may sit below the display edge, so publish the island's
@@ -5038,20 +5059,23 @@ final class NotchService: ObservableObject {
             .store(in: &subscriptions)
     }
 
-    /// A native press has no level to show yet. Allow its next matching
-    /// change to announce even when the hardware reports less than a fine step.
+    /// A press handed to macOS is answered by macOS's own volume HUD, so the
+    /// island stays out of the levels it moves. A held key, quick presses and
+    /// an output that reports one step in parts publish after the key, and
+    /// not once for each press. Every reading therefore counts as the key's
+    /// until a moment after the last press.
     func noteNativeVolumeKey(_ key: PreciseVolumeMediaKey) {
         pendingNativeVolumeKey = nil
         let mixer = AppVolumeMixer.shared
         guard key != .play, volumeBaseline != nil, let device = volumeDeviceUID,
-              device == mixer.currentOutputDeviceUID, let volume = mixer.systemOutputVolume, volume.isFinite else { return }
-        pendingNativeVolumeKey = NativeVolumeKey(key: key, volume: volume, muted: mixer.systemOutputMuted,
-                                                lifetime: mixer.currentOutputControlLifetime,
+              device == mixer.currentOutputDeviceUID, mixer.systemOutputVolume?.isFinite == true else { return }
+        pendingNativeVolumeKey = NativeVolumeKey(lifetime: mixer.currentOutputControlLifetime,
                                                 generation: mixer.currentOutputKeyGeneration,
                                                 expiresAt: ProcessInfo.processInfo.systemUptime + 1)
     }
 
-    private func confirmsNativeVolumeKey(volume: Double, muted: Bool?) -> Bool {
+    /// A slider write or a reconnected output ends the press's claim at once.
+    private func followsNativeVolumeKey() -> Bool {
         guard let press = pendingNativeVolumeKey else { return false }
         let mixer = AppVolumeMixer.shared
         guard mixer.currentOutputControlLifetime == press.lifetime,
@@ -5060,18 +5084,7 @@ final class NotchService: ObservableObject {
             pendingNativeVolumeKey = nil
             return false
         }
-        // A publication already queued when the key arrived can repeat the
-        // starting level. It says nothing about the effect of this press.
-        guard volume != press.volume || muted != press.muted else { return false }
-        pendingNativeVolumeKey = nil
-        let before = press.muted == true ? 0 : press.volume
-        let after = muted == true ? 0 : volume
-        switch press.key {
-        case .volumeUp: return after > before
-        case .volumeDown: return after < before
-        case .mute: return muted != nil && press.muted != nil && muted != press.muted
-        case .play: return false
-        }
+        return true
     }
 
     private func volumeChanged(_ volume: Double?, muted: Bool?) {
@@ -5080,9 +5093,14 @@ final class NotchService: ObservableObject {
             pendingNativeVolumeKey = nil
             return
         }
-        let nativeKey = confirmsNativeVolumeKey(volume: volume, muted: muted)
-        guard nativeKey || volume != baseline || (muteBaseline != nil && muted != muteBaseline) else { return }
-        guard nativeKey || !ownsLevelAdjustment(.volume) else { return }
+        guard volume != baseline || (muteBaseline != nil && muted != muteBaseline) else { return }
+        // The level this press moved is already on screen in macOS's own HUD,
+        // and a level the island was showing before it is now out of date.
+        if followsNativeVolumeKey() {
+            if notice?.event == .volume { dismissNotice() }
+            return
+        }
+        guard !ownsLevelAdjustment(.volume) else { return }
         // A level the output set on its own carries no news: adaptive volume
         // rides the level for as long as the room is noisy, and each step
         // used to reschedule the indicator's dismissal, so it never left the
@@ -5090,7 +5108,7 @@ final class NotchService: ObservableObject {
         // brightness change raises no notice of its own. Muting always
         // reports, and so does a key step.
         let muteChanged = muteBaseline != nil && muted != muteBaseline
-        if !nativeKey && !muteChanged {
+        if !muteChanged {
             let origin = NotchSupport.volumeChangeOrigin(
                 from: baseline, to: volume,
                 sinceRide: ProcessInfo.processInfo.systemUptime - lastVolumeRide)
@@ -5099,7 +5117,7 @@ final class NotchService: ObservableObject {
                 return
             }
         }
-        if !nativeKey { lastVolumeRide = -.infinity }
+        lastVolumeRide = -.infinity
         showVolume(volume, muted: muted)
     }
 

@@ -57,6 +57,29 @@ enum SettingsFeatureTests {
                 battery: battery, notchedDisplay: true, plainDisplay: false,
                 keyboardLight: keyboardLight, bluetoothSleep: true, brightnessOSD: true))
         }
+        let dockOff = state()
+        defaults.set(true, forKey: DefaultsKey.dockPreviewEnabled)
+        let dockOn = state()
+        defaults.removeObject(forKey: DefaultsKey.dockPreviewEnabled)
+        for (language, strings) in LocalizationTests.languages {
+            let labels = FeatureStrings.quitProtection(language)
+            let queries = [labels.appScope, labels.allApps, labels.selectedOnly, labels.allExceptSelected, labels.exceptions]
+            func dockResults(_ state: SettingsSearchState, available: Bool) -> Set<String> {
+                let items = SettingsDirectory.searchItems(strings, language: language, state: state)
+                    .filter { $0.destination.page == .dock }
+                return Set(queries.filter { query in
+                    SettingsSearchSupport.groupedMatchingItems(
+                        query: query, items: items, isAvailable: { $0 != .dockPreview || available })
+                        .flatMap(\.suggestions).contains {
+                            $0.title == query && $0.item.feature == .dockPreview
+                        }
+                })
+            }
+            suite.expect(dockResults(dockOn, available: true) == Set(queries)
+                         && dockResults(dockOff, available: true).isEmpty
+                         && dockResults(dockOn, available: false).isEmpty,
+                         "Dock app filter search follows feature availability in \(language.rawValue)")
+        }
         for (language, strings) in LocalizationTests.languages {
             let mouse = SettingsDirectory.sections(strings, language: language, state: state())
                 .flatMap(\.items).first { $0.page == .mouse }!
