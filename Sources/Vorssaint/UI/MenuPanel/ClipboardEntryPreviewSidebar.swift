@@ -360,9 +360,9 @@ struct ClipboardEntryPreviewSidebar: View {
               AppFeature.screenOCR.isAvailable else { return }
         switch outcome {
         case .text(let recognized):
-            ScreenTextService.copyAndConfirm(recognized)
+            ScreenTextService.copyRecognizedText(recognized)
         case .basicText(let recognized):
-            ScreenTextService.copyAndConfirm(recognized, title: l10n.s.ocrBasicReadingNote)
+            ScreenTextService.copyRecognizedText(recognized, note: l10n.s.ocrBasicReadingNote)
         case .recognitionFailed:
             QuickToolHUD.show(icon: "text.viewfinder", message: l10n.s.ocrRestartNeeded)
         case .qr, .empty:
