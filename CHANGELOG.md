@@ -98,6 +98,7 @@ All notable changes to this project are documented here. The format follows
 - The Shelf keeps track of the original file after a move or restart. If the file cannot be verified, add it again to open it with a double click.
 - Dynamic Island shows the full percentage above 100% in the mixer. The speaker icon follows the volume and turns orange for a boost. Thanks to @stieludv.
 - Long screenshot titles fit on compact cards in the island without hiding the time or the buttons.
+- Scratchpad checks the right task after you edit accented text. A click from a previous tab no longer changes a note with identical text.
 
 ## [3.4.6] - 2026-12-05
 
