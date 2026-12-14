@@ -68,6 +68,32 @@ enum MixerFeatureTests {
         suite.expect(MixerRoutingSupport.displayPercent(forVolume: -.infinity) == 0, "negative infinity shows as 0%")
         suite.expect(MixerRoutingSupport.displayPercent(forVolume: .nan) == 0, "NaN shows as 0%")
         suite.expect(MixerRoutingSupport.displayPercent(forVolume: 1e300) == 100_000, "a huge finite volume cannot overflow")
+
+        for maximum in [1.0, 2.0] {
+            let first = maximum / 3, second = 2 * maximum / 3
+            for (level, waves) in [(0.0, 1), (first.nextDown, 1), (first, 2), (second.nextDown, 2),
+                                   (second, 3), (maximum, 3)] {
+                let symbol = MixerRoutingSupport.speakerSymbol(volume: level, maximum: maximum, muted: false)
+                suite.expect(symbol == "speaker.wave.\(waves).fill"
+                             && NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil,
+                             "a fader at \(level) of \(maximum) has a native symbol for its third")
+            }
+        }
+        for (level, percent, waves) in [(1.0, 100, 2), (1.003, 101, 2), (1.25, 125, 2),
+                                        (1.33, 133, 2), (1.34, 134, 3), (2.0, 200, 3)] {
+            let symbol = MixerRoutingSupport.speakerSymbol(volume: level, maximum: 2, muted: false)
+            suite.expect(MixerRoutingSupport.displayPercent(forAppVolume: level) == percent
+                         && symbol == "speaker.wave.\(waves).fill",
+                         "the app shows \(percent)% with \(waves) waves on its 200% scale")
+        }
+        for level: Double? in [nil, Double.nan, 0, 1] {
+            suite.expect(MixerRoutingSupport.speakerSymbol(volume: level, maximum: 1, muted: true) == "speaker.slash.fill",
+                         "mute takes precedence even if the device reports a stored or unavailable level")
+        }
+        suite.expect(MixerRoutingSupport.speakerSymbol(volume: nil, maximum: 1, muted: false) == "speaker.wave.2.fill"
+                     && MixerRoutingSupport.speakerSymbol(volume: .nan, maximum: 1, muted: false) == "speaker.wave.2.fill",
+                     "an unavailable level keeps the neutral output icon")
+
         suite.expectClose(MixerRoutingSupport.volume(forGain: 0.25), 0.5,
                     "a saved gain moves to the slider position that plays it")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.appVolumesArePositions),
