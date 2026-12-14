@@ -331,7 +331,9 @@ enum TransientPasteTests {
         suite.expect(host.paste("requested", willPostShortcut: { before += 1 },
                                 didPostShortcut: { posted += 1 }, didFail: { failed += 1 }),
                      "the first paste is admitted")
-        suite.expect(!host.paste("second"), "a pending paste rejects another insertion")
+        var decisions = 0
+        suite.expect(!host.paste("second", admit: { decisions += 1; return true }) && decisions == 0,
+                     "a busy paste cannot claim another trigger key")
         pump { pasteboard.string(forType: .string) == "requested" }
         pasteboard.clearContents()
         pasteboard.setString("new copy", forType: .string)
@@ -357,7 +359,12 @@ enum TransientPasteTests {
                      "an unchanged pasteboard delivers the requested text and a balanced key pair")
         suite.expect(before == 1 && posted == 1 && failed == 0,
                      "a successful paste invokes its callbacks once")
+        suite.expect(!host.paste("expired", admit: { decisions += 1; return false },
+                                 willPostShortcut: { before += 1 }, didFail: { failed += 1 }),
+                     "an expired trigger declines the available paste")
         pump { pasteboard.string(forType: .string) == "original" }
+        suite.expect(decisions == 1 && before == 1 && failed == 0 && CGEvent.inserted == ["requested"],
+                     "declining admission keeps the pending restore and never posts or replays the key")
         suite.expect(pasteboard.string(forType: .string) == "original",
                      "successful paste still restores the original clipboard")
 

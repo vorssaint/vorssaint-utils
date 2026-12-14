@@ -202,12 +202,16 @@ final class TransientPaste {
 
     @discardableResult
     func paste(_ text: String,
+               admit: () -> Bool = { true },
                willPostShortcut: (() -> Void)? = nil,
                didPostShortcut: (() -> Void)? = nil,
                didFail: (() -> Void)? = nil) -> Bool {
         guard Thread.isMainThread else { return false }
         guard !isPerforming else { return false }
         isPerforming = true
+        // A snippet can claim its key only once the lane is available.
+        // A refusal leaves the previous paste's restore untouched.
+        guard admit() else { isPerforming = false; return false }
 
         let previous = pendingRestore
         restoreWork?.cancel()

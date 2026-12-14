@@ -71,9 +71,11 @@ enum TextSnippetExpansionTests {
     final class TransientPaste {
         static let shared = TransientPaste()
         func paste(_ text: String,
+                   admit: () -> Bool = { true },
                    willPostShortcut: (() -> Void)? = nil,
                    didPostShortcut: (() -> Void)? = nil,
                    didFail: (() -> Void)? = nil) -> Bool {
+            guard admit() else { return false }
             log.append("modifiers up")
             willPostShortcut?()
             log.append("paste \(text)")
@@ -105,6 +107,33 @@ enum TextSnippetExpansionTests {
         defer { reset() }
         let completion = (range: NSRange(location: 6, length: 2), textLength: 8)
         let deletes = { (count: Int) in Array(repeating: "⌫", count: count) }
+
+        for accepted in [false, true] {
+            reset()
+            focusedSelection = completion
+            textBefore = "gitgra"
+            let typed = postExpansion(deleteCount: 6, typedTrigger: "gitgra", text: "StartEnd",
+                                      trailingKeyCode: CGKeyCode(kVK_Tab), trailingFlags: [],
+                                      commit: { log.append("decide"); return accepted },
+                                      didExpand: { log.append("sound") })
+            let sent = deletes(7) + ["StartEnd", "key \(kVK_Tab)", "sound"]
+            suite.expect(typed == accepted && log == ["ask", "ask text 0..<6", "decide"] + (accepted ? sent : []),
+                         "only a decision after both selection reads can start typing, including the delimiter")
+
+            reset()
+            let pasted = postExpansion(deleteCount: 1, typedTrigger: ";", text: "one\ntwo",
+                                       trailingKeyCode: nil, trailingFlags: [], failureKeyCode: CGKeyCode(kVK_ANSI_X),
+                                       commit: { log.append("decide"); return accepted },
+                                       didExpand: { log.append("sound") })
+            let paste = ["modifiers up", "ask", "⌫", "paste one\ntwo", "sound"]
+            suite.expect(pasted == accepted && log == ["decide"] + (accepted ? paste : []),
+                         "paste admission decides once and a refused key needs no synthetic fallback")
+        }
+
+        reset()
+        let expired = postExpansion(deleteCount: 0, typedTrigger: "", text: "replacement",
+                                    trailingKeyCode: nil, trailingFlags: [], commit: { false })
+        suite.expect(!expired && log.isEmpty, "an expired single-key trigger cannot insert text either")
 
         reset()
         focusedSelection = completion

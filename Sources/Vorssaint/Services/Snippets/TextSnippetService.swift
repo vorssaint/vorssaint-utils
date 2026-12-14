@@ -394,7 +394,8 @@ final class TextSnippetService {
                         failureKeyCode: CGKeyCode?,
                         failureFlags: CGEventFlags = []) -> Bool {
         let didExpand = expansionSoundCue()
-        let post = { () -> Bool in
+        func post(pending: () -> Bool, commit: () -> Bool) -> Bool {
+            guard pending() else { return false }
             // Variable expansion is decided while the triggering event still
             // belongs to this callback. Only an explicit clipboard variable
             // pays for a synchronous read; the multiline write itself runs on
@@ -402,6 +403,7 @@ final class TextSnippetService {
             let clipboard = TextSnippetSupport.needsClipboard(snippet.replacement)
                 ? NSPasteboard.general.string(forType: .string)
                 : nil
+            guard pending() else { return false }
             let text = TextSnippetSupport.expand(
                 snippet.replacement,
                 date: Date(),
@@ -415,14 +417,15 @@ final class TextSnippetService {
                                       trailingText: trailingText,
                                       failureKeyCode: failureKeyCode,
                                       failureFlags: failureFlags,
+                                      commit: commit,
                                       didExpand: didExpand)
         }
-        if Thread.isMainThread { return post() }
-        // The main thread gets a limited time to make the replacement. One it
-        // does not start in time is not made: the trigger goes on as typed,
-        // instead of holding the keyboard of every app until it is free.
-        guard case .completed(let posted) = MainThreadGate.mainQueue.run(post) else { return false }
-        return posted
+        if Thread.isMainThread { return post(pending: { true }, commit: { true }) }
+        // A late read leaves the key with the app. Once typing or a paste
+        // has been accepted, a slow send must not also release that key.
+        return MainThreadGate.mainQueue.runDeciding { pending, commit in
+            _ = post(pending: pending, commit: { commit(true) })
+        }
     }
 
     /// Hung off the replacement going out rather than off `postExpansion`'s
@@ -467,6 +470,7 @@ final class TextSnippetService {
                               trailingText: String = "",
                               failureKeyCode: CGKeyCode? = nil,
                               failureFlags: CGEventFlags = [],
+                              commit: () -> Bool = { true },
                               didExpand: (() -> Void)? = nil) -> Bool {
         let source = CGEventSource(stateID: .hidSystemState)
         source?.userData = syntheticMarker
@@ -474,20 +478,24 @@ final class TextSnippetService {
         func post(_ event: CGEvent?) {
             event?.post(tap: .cghidEventTap)
         }
-        func postKey(_ keyCode: CGKeyCode, flags: CGEventFlags = []) {
+        @discardableResult
+        func postKey(_ keyCode: CGKeyCode, flags: CGEventFlags = [], commit: () -> Bool = { true }) -> Bool {
             for down in [true, false] {
                 let event = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: down)
                 event?.flags = flags
+                if down && !commit() { return false }
                 post(event)
             }
+            return true
         }
         // Asked right before the backspaces go out, so the count covers a
         // completion the field shows by then. Typing waits while the field
         // answers, so every question, up to five for a selection that looks
         // like a completion, shares one short time limit. Runs on the main
         // thread on the typed and the pasted path alike.
-        func postDeletes() {
-            guard deleteCount > 0 else { return }
+        @discardableResult
+        func postDeletes(commit: () -> Bool = { true }) -> Bool {
+            guard deleteCount > 0 else { return commit() }
             let app = ownWindowIsKey ? nil : NSWorkspace.shared.frontmostApplication
             let selection = app.flatMap {
                 SelectedTextReader.focusedTextSelection(processID: $0.processIdentifier, timeout: 0.15)
@@ -496,7 +504,12 @@ final class TextSnippetService {
                 deleteCount, typed: typedTrigger,
                 focusedSelection: selection.map { (range: $0.range, textLength: $0.textLength) }
             ) { selection?.text(in: $0) }
-            for _ in 0..<count { postKey(CGKeyCode(kVK_Delete)) }
+            // The selection and its preceding text can both take us past
+            // the deadline. Decide once, immediately before the first post.
+            let delete = CGKeyCode(kVK_Delete)
+            guard postKey(delete, commit: commit) else { return false }
+            for _ in 1..<count { postKey(delete) }
+            return true
         }
 
         if TextSnippetSupport.requiresPaste(text) {
@@ -506,6 +519,7 @@ final class TextSnippetService {
             var releasedPlainPaste = false
             return TransientPaste.shared.paste(
                 payload,
+                admit: commit,
                 willPostShortcut: {
                     postDeletes()
                     releasedPlainPaste = PastePlainService.shared.releaseForStandardPaste()
@@ -520,7 +534,7 @@ final class TextSnippetService {
             )
         }
 
-        postDeletes()
+        guard postDeletes(commit: commit) else { return false }
 
         // Typed injection instead of pasting: the clipboard stays untouched.
         // Keystroke events carry at most ~20 UTF-16 units reliably.
