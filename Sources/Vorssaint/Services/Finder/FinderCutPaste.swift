@@ -74,7 +74,13 @@ final class FinderCutPaste: ObservableObject {
     private var moveInProgress = false
     private var cutPasteEnabled = false
     private var showHUD = true
-    private var pasteImageAsFileEnabled = false
+    private var pasteImageAsFileEnabled = false {
+        didSet {
+            // Cut may keep the same tap alive across an off/on cycle.
+            if !pasteImageAsFileEnabled { tapLifecycleLock.withLock { fallbackGeneration += 1 } }
+        }
+    }
+    private var fallbackGeneration = 0
     private var imagePasteInProgress = false
     private var appObserver: NSObjectProtocol?
 
@@ -171,6 +177,7 @@ final class FinderCutPaste: ObservableObject {
         let snapshot = tapLifecycleLock.withLock {
             () -> (runLoop: CFRunLoop?, tap: CFMachPort?, threadExists: Bool) in
             shouldStopTapThread = true
+            fallbackGeneration += 1
             pendingTapRestart = false
             return (tapRunLoop, tap, tapThread != nil)
         }
@@ -319,7 +326,7 @@ final class FinderCutPaste: ObservableObject {
             let pasteImage = canPasteImage
             guard confirm(consume: pasteImage) else { return }
             if pasteImage {
-                pasteImageAsync(targetPID: finder.processIdentifier, expectedChangeCount: count)
+                pasteImageAsync(finder: finder, expectedChangeCount: count)
             }
             // A new clipboard owner superseded the cut. Refresh the HUD only
             // after handing the same count to the image reader.
@@ -329,27 +336,37 @@ final class FinderCutPaste: ObservableObject {
 
     // MARK: - Paste image as file
 
+    private struct NormalPaste {
+        let finder: NSRunningApplication
+        let changeCount: Int
+        let generation: Int
+        // Only the deferred shortcut expires. Captured image bytes can still be saved.
+        let deadline = ContinuousClock.now + .seconds(1)
+    }
+
     /// The event tap only queues the work. Pasteboard decoding, Finder IPC and
     /// disk writes stay off the main run loop; non-image content is handed
     /// back to Finder as the same standard paste shortcut.
-    private func pasteImageAsync(targetPID: pid_t, expectedChangeCount: Int) {
+    private func pasteImageAsync(finder: NSRunningApplication, expectedChangeCount: Int) {
         imagePasteInProgress = true
+        let fallback = NormalPaste(finder: finder, changeCount: expectedChangeCount,
+                                   generation: tapLifecycleLock.withLock { fallbackGeneration })
         GeneralPasteboardAccess.shared.async { [weak self] in
             let pasteboard = NSPasteboard.general
-            guard pasteboard.changeCount == expectedChangeCount else {
-                DispatchQueue.main.async {
-                    self?.finishImagePaste(targetPID: targetPID, result: .notImage)
-                }
+            let content = FinderPasteImageSupport.read(
+                expectedChangeCount: expectedChangeCount,
+                changeCount: { pasteboard.changeCount },
+                types: { (pasteboard.types ?? []).map(\.rawValue) },
+                data: { pasteboard.data(forType: NSPasteboard.PasteboardType($0)) })
+            guard let content else {
+                DispatchQueue.main.async { self?.finishImagePaste() }
                 return
             }
-            let identifiers = (pasteboard.types ?? []).map(\.rawValue)
-            guard let identifier = FinderPasteImageSupport.preferredImageType(in: identifiers) else {
-                DispatchQueue.main.async {
-                    self?.finishImagePaste(targetPID: targetPID, result: .notImage)
-                }
+            guard case let .image(identifier, bytes) = content else {
+                DispatchQueue.main.async { self?.postNormalPaste(fallback) }
                 return
             }
-            guard let source = pasteboard.data(forType: NSPasteboard.PasteboardType(identifier)),
+            guard let source = bytes,
                   source.count <= Self.maxRawImageBytes,
                   let bitmap = NSBitmapImageRep(data: source),
                   let png = identifier == NSPasteboard.PasteboardType.png.rawValue
@@ -357,17 +374,13 @@ final class FinderCutPaste: ObservableObject {
                     : bitmap.representation(using: .png, properties: [:]),
                   png.count <= Self.maxRawImageBytes
             else {
-                DispatchQueue.main.async {
-                    self?.finishImagePaste(targetPID: targetPID, result: .failed)
-                }
+                DispatchQueue.main.async { self?.finishImagePaste(failed: true) }
                 return
             }
 
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 guard let path = FinderBridge.insertionLocationPath() else {
-                    DispatchQueue.main.async {
-                        self?.finishImagePaste(targetPID: targetPID, result: .failed)
-                    }
+                    DispatchQueue.main.async { self?.finishImagePaste(failed: true) }
                     return
                 }
                 let directory = URL(fileURLWithPath: path, isDirectory: true)
@@ -376,38 +389,26 @@ final class FinderCutPaste: ObservableObject {
                                                          fm: FileManager.default)
                 do {
                     try png.write(to: destination, options: .atomic)
-                    DispatchQueue.main.async {
-                        self?.finishImagePaste(targetPID: targetPID, result: .saved)
-                    }
+                    DispatchQueue.main.async { self?.finishImagePaste() }
                 } catch {
-                    DispatchQueue.main.async {
-                        self?.finishImagePaste(targetPID: targetPID, result: .failed)
-                    }
+                    DispatchQueue.main.async { self?.finishImagePaste(failed: true) }
                 }
             }
         }
     }
 
-    private enum ImagePasteResult {
-        case notImage, saved, failed
-    }
-
-    private func finishImagePaste(targetPID: pid_t, result: ImagePasteResult) {
+    private func finishImagePaste(failed: Bool = false) {
         imagePasteInProgress = false
-        switch result {
-        case .notImage:
-            postNormalPaste(ifStillFrontmost: targetPID)
-        case .saved:
-            break
-        case .failed:
-            NSSound.beep()
-        }
+        if failed { NSSound.beep() }
     }
 
-    private func postNormalPaste(ifStillFrontmost targetPID: pid_t) {
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID else { return }
-        let source = CGEventSource(stateID: .hidSystemState)
-        source?.userData = Self.syntheticPasteMarker
+    private func postNormalPaste(_ request: NormalPaste) {
+        finishImagePaste()
+        let pid = request.finder.processIdentifier
+        guard pid > 0, pasteImageAsFileEnabled, ContinuousClock.now < request.deadline,
+              NSWorkspace.shared.frontmostApplication == request.finder,
+              let source = CGEventSource(stateID: .hidSystemState) else { return }
+        source.userData = Self.syntheticPasteMarker
         // The key that is ⌘V on this layout: on Dvorak the QWERTY V key is ⌘K.
         let paste = CGKeyCode(FinderCutPasteKeySupport.keyCode(for: .paste))
         guard let keyDown = CGEvent(keyboardEventSource: source,
@@ -417,9 +418,21 @@ final class FinderCutPaste: ObservableObject {
         else { return }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
-        keyDown.post(tap: .cghidEventTap)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-            keyUp.post(tap: .cghidEventTap)
+        // Check the copy after preparing both events. Don't queue a verified
+        // count back to main where it could go stale behind other work.
+        GeneralPasteboardAccess.shared.async { [weak self] in
+            guard let self, ContinuousClock.now < request.deadline,
+                  NSPasteboard.general.changeCount == request.changeCount,
+                  NSWorkspace.shared.frontmostApplication == request.finder,
+                  FinderCutPasteKeySupport.keyCode(for: .paste) == Int64(paste),
+                  SessionActivity.shared.isActive,
+                  self.tapLifecycleLock.withLock({
+                      self.tap != nil && !self.shouldStopTapThread && self.fallbackGeneration == request.generation
+                  }), ContinuousClock.now < request.deadline else { return }
+            keyDown.postToPid(pid)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+                keyUp.postToPid(pid)
+            }
         }
     }
 

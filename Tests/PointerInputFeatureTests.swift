@@ -2063,6 +2063,35 @@ enum PointerInputFeatureTests {
 
         // MARK: Paste copied image as file (issue #429)
 
+        do {
+            var reads = [String]()
+            func read(_ types: [String], initial: Int = 10, changeAfterTypes: Bool = false,
+                      changeDuringRead: Bool = false) -> FinderPasteImageSupport.Content? {
+                var count = initial
+                reads = []
+                return FinderPasteImageSupport.read(expectedChangeCount: 10, changeCount: { count }, types: {
+                    if changeAfterTypes { count += 1 }
+                    return types
+                }, data: { type in
+                    reads.append(type)
+                    if changeDuringRead { count += 1 }
+                    return Data([UInt8(count)])
+                })
+            }
+            suite.expect(read(["public.file-url"], initial: 11) == nil,
+                   "a copy made before inspection is not a request to paste the new file")
+            suite.expect(read(["public.png", "public.file-url"]) == .normalPaste && reads.isEmpty,
+                   "a file with a preview returns to Finder without fetching the preview")
+            suite.expect(read(["public.png"]) == .image("public.png", Data([10])),
+                   "an unchanged image keeps the bytes from the original copy")
+            suite.expect(read(["public.png"], changeAfterTypes: true) == nil && reads.isEmpty,
+                   "a replacement between types and data is never read")
+            suite.expect(read(["public.png"], changeDuringRead: true) == nil && reads == ["public.png"],
+                   "a replacement PNG returned by the provider is discarded")
+            suite.expect(read(["public.file-url"], changeAfterTypes: true) == nil,
+                   "changing the copy during file detection cancels the ordinary paste")
+        }
+
         suite.expect(FinderPasteImageSupport.preferredImageType(in: ["public.utf8-plain-text"]) == nil,
                "text never replaces Finder's normal paste")
         suite.expect(FinderPasteImageSupport.preferredImageType(in: ["public.tiff", "public.png"])

@@ -8,6 +8,24 @@ enum FinderPasteImageSupport {
     private static let fileURLType = "public.file-url"
     private static let pngType = "public.png"
 
+    enum Content: Equatable {
+        case normalPaste
+        case image(String, Data?)
+    }
+
+    /// A different copy cancels the request, even when both copies offer PNG.
+    /// A missing representation on the original copy is still an image error.
+    static func read(expectedChangeCount: Int, changeCount: () -> Int,
+                     types: () -> [String], data: (String) -> Data?) -> Content? {
+        guard changeCount() == expectedChangeCount else { return nil }
+        let type = preferredImageType(in: types())
+        guard changeCount() == expectedChangeCount else { return nil }
+        guard let type else { return .normalPaste }
+        let bytes = data(type)
+        guard changeCount() == expectedChangeCount else { return nil }
+        return .image(type, bytes)
+    }
+
     /// A copied image file can also advertise image data. File URLs win so a
     /// normal Finder paste is never turned into a newly rendered PNG.
     static func preferredImageType(in typeIdentifiers: [String]) -> String? {
