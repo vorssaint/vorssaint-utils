@@ -232,6 +232,7 @@ final class JunkCleaner: ObservableObject {
     func cleanSelected(escalate: Bool) {
         let chosen = items.filter(\.include)
         guard !chosen.isEmpty else { return }
+        let token = scanToken
         phase = .cleaning
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -280,7 +281,7 @@ final class JunkCleaner: ObservableObject {
             }
 
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.phase == .cleaning else { return }
+                guard let self, self.scanToken == token, self.phase == .cleaning else { return }
                 self.items = []
                 self.phase = .done(freed: freed, failed: failed)
             }

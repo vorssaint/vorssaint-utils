@@ -259,6 +259,36 @@ enum CleanerScanFlowTests {
                      "Finder receives only the still-unowned preference after consent, leaving the login item in place")
     }
 
+    private static func checkLateCleanup(_ suite: TestSuite) {
+        let cleaner = Scanner()
+        defer {
+            Scanner.actions = []
+            Scanner.onAction = nil
+        }
+        func startCleanup(attended: Bool) {
+            cleaner.scan(attended: attended)
+            Queue.drain()
+            for item in cleaner.items { cleaner.setInclude(item.category == .trash, for: item.id) }
+            cleaner.cleanSelected(escalate: false)
+        }
+
+        startCleanup(attended: false)
+        // Hold the first completion while a reset and a new scan reuse the model.
+        if !Queue.pending.isEmpty { Queue.pending.removeFirst()() }
+        let delayed = Queue.pending
+        Queue.pending = []
+        cleaner.reset()
+        startCleanup(attended: true)
+        let reviewed = cleaner.items
+        delayed.forEach { $0() }
+        suite.expect(delayed.count == 1 && cleaner.phase == .cleaning && cleaner.items == reviewed,
+                     "an old cleanup cannot finish a new scan's cleanup or clear its items")
+        Scanner.onAction = { _ in false }
+        Queue.drain()
+        suite.expect(cleaner.phase == .done(freed: 0, failed: 1) && Scanner.actions == [.emptyTrash, .emptyTrash],
+                     "the current cleanup reports its own failure after an earlier success arrives late")
+    }
+
     static func run(_ suite: TestSuite) {
         let cleaner = Scanner.shared
         let all = CleanerSupport.Category.allCases
@@ -443,6 +473,7 @@ enum CleanerScanFlowTests {
             suite.expect(false, "the scan fixture must offer the Trash")
         }
 
+        checkLateCleanup(suite)
         do {
             try checkCleanupInventories(suite)
         } catch {
