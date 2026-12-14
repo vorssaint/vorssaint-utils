@@ -202,6 +202,8 @@ enum SwitcherFullscreenScopeTests {
         static var windowServerTags: [CGWindowID: UInt64] = [:]
         static var memberships: [CGWindowID: [UInt64]] = [:]
         static var orderedOut: Set<CGWindowID> = []
+        /// The window server's minimized tag; a window missing here is unanswered.
+        static var minimizedTags: [CGWindowID: Bool] = [:]
         static var hiddenWithApp: Set<CGWindowID>?
         static let canResolveSpaces = true
         static func topology(displayIDsByUUID: [String: CGDirectDisplayID]) -> Topology? {
@@ -209,6 +211,7 @@ enum SwitcherFullscreenScopeTests {
         }
         static func spaces(of id: CGWindowID) -> [UInt64] { memberships[id] ?? [] }
         static func isWindowOrderedIn(_ id: CGWindowID) -> Bool? { !orderedOut.contains(id) }
+        static func minimizedState(of id: CGWindowID) -> Bool? { minimizedTags[id] }
         static func windowsHiddenWithApp(among windowIDs: [CGWindowID]) -> Set<CGWindowID>? {
             hiddenWithApp.map { $0.intersection(windowIDs) }
         }
@@ -245,6 +248,7 @@ enum SwitcherFullscreenScopeTests {
             Bridge.windowQuery = Bridge.windowServer
             Bridge.getWindowTags = nil
             Bridge.orderedOut = []
+            Bridge.minimizedTags = [:]
             Bridge.hiddenWithApp = nil
             Resolver.titles = [:]
             Resolver.lookups = []
@@ -464,6 +468,39 @@ enum SwitcherFullscreenScopeTests {
         Bridge.hiddenWithApp = nil
         suite.expect(Set(hiddenAppItems().compactMap(\.windowID)) == [30, 31, 32, 33, 34],
                      "without the window server's answer a hidden app keeps every surface on a desktop, as before")
+
+        // MARK: Closed windows the app still lists as minimized (issue #512)
+
+        // Finder keeps listing closed windows as minimized. Beside the real
+        // minimized window (60) are one it closed (61), one the window server
+        // cannot answer for (62) and one still ordered in (63).
+        Bridge.memberships = [60: [1], 61: [1], 62: [1], 63: [1]]
+        Bridge.orderedOut = [60, 61, 62]
+        Bridge.minimizedTags = [60: true, 61: false, 63: false]
+        Enumerator.raw = (60...63).map { id -> [String: Any] in
+            [kCGWindowNumber as String: NSNumber(value: id),
+             kCGWindowOwnerPID as String: NSNumber(value: 1),
+             kCGWindowLayer as String: NSNumber(value: 0),
+             kCGWindowBounds as String: ["X": 0, "Y": 0, "Width": 600, "Height": 400],
+             kCGWindowIsOnscreen as String: NSNumber(value: false),
+             kCGWindowAlpha as String: NSNumber(value: 1),
+             kCGWindowName as String: "Window \(id)"]
+        }
+        let claimedMinimized = Enumerator.AccessibilityWindowSnapshot(
+            title: "Window", frame: windowFrame, isMinimized: true, isFullscreen: false, isNativeFullscreen: false)
+        let minimizedList = (60...63).map { (id: CGWindowID($0), snapshot: claimedMinimized) }
+        Enumerator.answers = [1: .init(ordered: minimizedList,
+                                       byID: Dictionary(uniqueKeysWithValues: minimizedList.map { ($0.id, $0.snapshot) }))]
+        let staleMinimized = enumerate(currentSpaceOnly: false).items
+        suite.expect(staleMinimized.compactMap(\.windowID) == [60, 62, 63],
+                     "a window its app lists as minimized but the window server closed is not listed, in either pass")
+        suite.expect(staleMinimized.filter { [60, 62, 63].contains($0.windowID) }.allSatisfy(\.isMinimized),
+                     "windows that really are minimized keep their minimized badge")
+        Bridge.minimizedTags = [:]
+        suite.expect(enumerate(currentSpaceOnly: false).items.compactMap(\.windowID) == [60, 61, 62, 63],
+                     "without the window server's minimized answer every minimized window stays listed")
+        Bridge.orderedOut = []
+        Bridge.minimizedTags = [:]
 
         // MARK: Another app's surface kept out of window cycling
 

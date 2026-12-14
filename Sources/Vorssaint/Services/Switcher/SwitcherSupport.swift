@@ -1492,6 +1492,23 @@ enum SwitcherSupport {
         return windowSpacesCount == 0
     }
 
+    /// Whether an app's Accessibility "minimized" answer is stale. Some apps
+    /// keep a closed window in their list with that flag set (issue #512,
+    /// Finder), and the window keeps its Space, so the leftover check cannot
+    /// see it. A window the Dock really holds carries the window server's
+    /// minimized tag. One that is off screen, ordered out and without the tag
+    /// was closed. Every missing answer, a hidden app and a visible surface
+    /// keep the window, so a real minimized window is never dropped on a
+    /// guess. The window server questions are asked only for a suspect.
+    static func minimizedClaimIsStale(isOnScreen: Bool,
+                                      isAppHidden: Bool,
+                                      isOrderedIn: () -> Bool?,
+                                      hasMinimizedTag: () -> Bool?) -> Bool {
+        guard !isOnScreen, !isAppHidden else { return false }
+        guard isOrderedIn() == false else { return false }
+        return hasMinimizedTag() == false
+    }
+
     /// Whether a failed Accessibility read means the app never answered, as
     /// opposed to answering that the attribute has no value. The per-window
     /// messaging timeout reports itself as `cannotComplete`.
