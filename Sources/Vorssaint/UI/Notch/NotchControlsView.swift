@@ -469,10 +469,17 @@ struct NotchActionTile: View {
             .minimumScaleFactor(0.85)
         } else {
             let text = Text(title).font(.system(size: 11, weight: .medium))
-            ViewThatFits(in: .horizontal) {
-                text.frame(idealWidth: titleWidth(.standard))
-                text.fontWidth(.condensed).frame(idealWidth: titleWidth(.condensed))
-                text
+            ZStack(alignment: .top) {
+                // Keep the original hover height when a long word fits on one line.
+                text.hidden()
+                ViewThatFits(in: .horizontal) {
+                    text.frame(idealWidth: titleWidth(.standard))
+                    text.fontWidth(.condensed).frame(idealWidth: titleWidth(.condensed))
+                    text.fontWidth(.compressed).frame(idealWidth: titleWidth(.compressed))
+                    text
+                }
+                // The capture row shares its width evenly across the tools.
+                .frame(minWidth: 0, maxWidth: .infinity)
             }
             .foregroundStyle(.white)
             .lineLimit(2).multilineTextAlignment(.center)
