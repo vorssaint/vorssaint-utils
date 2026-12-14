@@ -88,6 +88,7 @@ final class KeepAwakeManager: ObservableObject {
     private var powerDisconnectGrace = KeepAwakePowerDisconnectGrace()
     private var powerDisconnectEvaluation: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?
     private var lastExternalDisplayConnected: Bool?
+    private var lastExternalPowerConnected = false
     private var screenLocked = false
     private var sessionPausedForScreenLock = false
     private var automationSuppressedUntilConditionsClear = false
@@ -273,7 +274,7 @@ final class KeepAwakeManager: ObservableObject {
     }
 
     private func activate(end: Date?, trigger: SessionTrigger, minutes: Int? = nil,
-                          assertionFailureReason: EndReason = .manual) {
+                          assertionFailureReason: EndReason = .manual, battery: BatteryInfo? = nil) {
         guard !isTerminating, AppFeature.keepAwake.isAvailable else { return }
         clearPowerDisconnectGrace()
         lidSleepGeneration &+= 1
@@ -286,12 +287,15 @@ final class KeepAwakeManager: ObservableObject {
         guard sessionPausedForScreenLock || applyAssertions(orEndWith: assertionFailureReason) else { return }
         sessionTrigger = trigger
         sessionMinutes = minutes
-        // A session started on power has seen it already, even before the
-        // next evaluation.
-        sessionSawPower = currentMatchingAutomationConditions(enabled: [.power]).contains(.power)
+        let tracksPower = end == nil && trigger != .automation && currentEnabledAutomationConditions().contains(.power)
+        let initialBattery = trigger == .automation ? battery : batterySnapshot(powerEnabled: tracksPower)
         if trigger != .automation {
-            activeAutomationConditions.removeAll()
+            // The first evaluation may already be on battery. Record the
+            // connection now so that unplugging still gets the configured delay.
+            lastExternalPowerConnected = tracksPower && initialBattery?.isOnExternalPower == true
+            activeAutomationConditions = lastExternalPowerConnected ? [.power] : []
         }
+        sessionSawPower = activeAutomationConditions.contains(.power)
         isActive = true
         if let end {
             endDate = end
@@ -304,7 +308,7 @@ final class KeepAwakeManager: ObservableObject {
         } else {
             UserDefaults.standard.removeObject(forKey: DefaultsKey.keepAwakeSessionEnd)
         }
-        if !sessionPausedForScreenLock { startBatteryWatch() }
+        if !sessionPausedForScreenLock { startBatteryWatch(battery: initialBattery) }
         guard isActive else { return }
         syncMouseJiggleTimer()
         if clamshellPreferred, !sessionPausedForScreenLock {
@@ -488,7 +492,7 @@ final class KeepAwakeManager: ObservableObject {
             deactivate(reason: .manual)
             return
         }
-        startBatteryWatch()
+        startBatteryWatch(battery: batterySnapshot())
         guard isActive, applyAssertions() else { return }
         syncMouseJiggleTimer()
         if clamshellPreferred { applyClamshellPreference() }
@@ -580,7 +584,9 @@ final class KeepAwakeManager: ObservableObject {
     private func evaluateAutomation() {
         guard recoveryCompleted, !isTerminating else { return }
         let enabled = currentEnabledAutomationConditions()
-        let matches = currentMatchingAutomationConditions(enabled: enabled)
+        let powerEnabled = enabled.contains(.power)
+        let battery = powerEnabled ? batterySnapshot(powerEnabled: true) : nil
+        let matches = currentMatchingAutomationConditions(enabled: enabled, battery: battery)
         let requireAll = automationRequiresAllConditions()
         let satisfied = KeepAwakeAutomationSupport.conditionsSatisfied(
             matching: matches, enabled: enabled, requireAll: requireAll)
@@ -597,7 +603,13 @@ final class KeepAwakeManager: ObservableObject {
 
         let available = AppFeature.keepAwake.isAvailable
         let automaticSessionActive = isActive && sessionTrigger == .automation
-        if isActive, matches.contains(.power) { sessionSawPower = true }
+        if !powerEnabled, sessionSawPower {
+            sessionSawPower = false
+            if powerDisconnectEvaluation != nil { clearPowerDisconnectGrace() }
+            activeAutomationConditions.remove(.power)
+        } else if isActive, matches.contains(.power) {
+            sessionSawPower = true
+        }
         // An open-ended session that is not automatic (a manual one, or the
         // one restored on relaunch) follows the Power rule too, grace included.
         let followsPowerRule = KeepAwakeAutomationSupport.powerRuleFollowsSession(
@@ -605,8 +617,7 @@ final class KeepAwakeManager: ObservableObject {
             automatic: automaticSessionActive,
             openEnded: endDate == nil,
             sawPower: sessionSawPower,
-            powerRuleEnabled: enabled.contains(.power),
-            powerSourceReadable: enabled.contains(.power) && powerSourceIsReadable())
+            powerRuleEnabled: powerEnabled)
         let effectiveMatches = available && (automaticSessionActive || followsPowerRule)
             ? activeAutomationMatches(matches, enabled: enabled) : matches
         // Such a session ends only when the power itself is gone, so another
@@ -618,7 +629,7 @@ final class KeepAwakeManager: ObservableObject {
             waitingForPower = false
             return
         }
-        if powerDisconnectEvaluation != nil, batteryProtectionPercent() != nil {
+        if powerDisconnectEvaluation != nil, batteryProtectionPercent(for: battery) != nil {
             deactivate(reason: .battery)
             return
         }
@@ -632,21 +643,16 @@ final class KeepAwakeManager: ObservableObject {
         )
         switch action {
         case .none:
-            // An active automatic session survives unsatisfied real rules only
-            // when the power delay supplies the missing match.
-            if automaticSessionActive { waitingForPower = !satisfied }
+            // Another Any match can keep the session alive without the delay.
+            waitingForPower = powerDisconnectEvaluation != nil && !satisfied
         case .activate:
-            guard automaticSessionAllowedByBatteryProtection() else { return }
+            let initialBattery = powerEnabled ? battery : batterySnapshot()
+            guard batteryProtectionPercent(for: initialBattery) == nil else { return }
             activeAutomationConditions = matches
-            activate(end: nil, trigger: .automation)
+            activate(end: nil, trigger: .automation, battery: initialBattery)
         case .deactivate:
             deactivate(reason: .manual)
         }
-    }
-
-    /// Desktop Macs report no battery, so the Power rule can never match there.
-    private func powerSourceIsReadable() -> Bool {
-        SystemInfo.batterySnapshot() != nil
     }
 
     private var powerDisconnectDelay: Int {
@@ -706,17 +712,27 @@ final class KeepAwakeManager: ObservableObject {
     /// non-empty matching set (issue #1587).
     private func automationConditionsHold(includingPowerDelay: Bool = false) -> Bool {
         let enabled = currentEnabledAutomationConditions()
-        let matches = currentMatchingAutomationConditions(enabled: enabled)
+        let battery = enabled.contains(.power) ? batterySnapshot(powerEnabled: true) : nil
+        let matches = currentMatchingAutomationConditions(enabled: enabled, battery: battery)
         return KeepAwakeAutomationSupport.conditionsSatisfied(
             matching: includingPowerDelay ? activeAutomationMatches(matches, enabled: enabled) : matches,
             enabled: enabled,
             requireAll: automationRequiresAllConditions())
     }
 
-    private func currentMatchingAutomationConditions(enabled: Set<KeepAwakeAutomationCondition>)
+    private func currentMatchingAutomationConditions(enabled: Set<KeepAwakeAutomationCondition>,
+                                                     battery: BatteryInfo?)
         -> Set<KeepAwakeAutomationCondition> {
         let powerEnabled = enabled.contains(.power)
-        let connectedToPower = powerEnabled && SystemInfo.batterySnapshot()?.isOnExternalPower == true
+        // A missing source or state is not an unplug or a reconnect. Keep the
+        // last confirmed state only for a running session or a suppressed rule.
+        if !powerEnabled || battery?.isOnBattery == true {
+            lastExternalPowerConnected = false
+        } else if battery?.isOnExternalPower == true {
+            lastExternalPowerConnected = true
+        } else if !automationSuppressedUntilConditionsClear && (!isActive || endDate != nil) {
+            lastExternalPowerConnected = false
+        }
 
         let externalDisplayEnabled = enabled.contains(.externalDisplay)
         let externalDisplayConnected: Bool
@@ -745,7 +761,7 @@ final class KeepAwakeManager: ObservableObject {
             externalDisplayEnabled: externalDisplayEnabled,
             externalDisplayConnected: externalDisplayConnected,
             powerEnabled: powerEnabled,
-            connectedToPower: connectedToPower,
+            connectedToPower: lastExternalPowerConnected,
             runningAppsEnabled: runningAppsEnabled,
             selectedAppsRunning: selectedAppsRunning
         )
@@ -762,33 +778,24 @@ final class KeepAwakeManager: ObservableObject {
         return KeepAwakeAutomationSupport.hasExternalDisplay(builtInFlags: builtInFlags)
     }
 
-    private func automaticSessionAllowedByBatteryProtection() -> Bool {
-        let limit = Defaults.sanitizedBatteryLimit(
-            UserDefaults.standard.integer(forKey: DefaultsKey.batteryLimit)
-        )
-        guard limit > 0,
-              let battery = SystemInfo.batterySnapshot(),
-              battery.isOnBattery else { return true }
-        return battery.percent > limit
-    }
-
     private func continueAutomaticallyAfterTimerIfNeeded() -> Bool {
         guard sessionTrigger == .manual || sessionTrigger == .launch,
               AppFeature.keepAwake.isAvailable,
-              !automationSuppressedUntilConditionsClear,
-              automaticSessionAllowedByBatteryProtection() else { return false }
+              !automationSuppressedUntilConditionsClear else { return false }
         // The same full match the automation itself would need to start a
         // session: under All, a timed session must not be handed over on one
         // condition the automation would never have acted on (issue #1587).
         let enabled = currentEnabledAutomationConditions()
-        let matches = currentMatchingAutomationConditions(enabled: enabled)
+        let battery = batterySnapshot(powerEnabled: enabled.contains(.power))
+        guard batteryProtectionPercent(for: battery) == nil else { return false }
+        let matches = currentMatchingAutomationConditions(enabled: enabled, battery: battery)
         guard KeepAwakeAutomationSupport.conditionsSatisfied(
                 matching: matches,
                 enabled: enabled,
                 requireAll: automationRequiresAllConditions()) else { return false }
         activeAutomationConditions = matches
         // The timer has expired even if the automatic session cannot take over.
-        activate(end: nil, trigger: .automation, assertionFailureReason: .timer)
+        activate(end: nil, trigger: .automation, assertionFailureReason: .timer, battery: battery)
         return true
     }
 
@@ -1260,15 +1267,25 @@ final class KeepAwakeManager: ObservableObject {
 
     // MARK: - Battery protection
 
-    private func startBatteryWatch() {
+    private var batteryLimit: Int {
+        Defaults.sanitizedBatteryLimit(UserDefaults.standard.integer(forKey: DefaultsKey.batteryLimit))
+    }
+
+    private func batterySnapshot(powerEnabled: Bool = false) -> BatteryInfo? {
+        guard powerEnabled || batteryLimit > 0 else { return nil }
+        return SystemInfo.batterySnapshot()
+    }
+
+    private func startBatteryWatch(battery: BatteryInfo?) {
         stopBatteryWatch()
         let t = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
-            self?.checkBattery()
+            guard let self else { return }
+            self.checkBattery(battery: self.batterySnapshot())
         }
         t.tolerance = 5
         RunLoop.main.add(t, forMode: .common)
         batteryTimer = t
-        checkBattery()
+        checkBattery(battery: battery)
     }
 
     private func stopBatteryWatch() {
@@ -1276,17 +1293,21 @@ final class KeepAwakeManager: ObservableObject {
         batteryTimer = nil
     }
 
-    private func checkBattery() {
-        guard isActive, batteryProtectionPercent() != nil else { return }
+    private func checkBattery(battery: BatteryInfo?) {
+        guard isActive, batteryProtectionPercent(for: battery) != nil else { return }
         deactivate(reason: .battery)
     }
 
     /// The battery level while battery protection would end any session at
     /// once (on battery, at or below the limit); nil when a session can run.
     func batteryProtectionPercent() -> Int? {
-        let limit = Defaults.sanitizedBatteryLimit(UserDefaults.standard.integer(forKey: DefaultsKey.batteryLimit))
+        batteryProtectionPercent(for: batterySnapshot())
+    }
+
+    private func batteryProtectionPercent(for battery: BatteryInfo?) -> Int? {
+        let limit = batteryLimit
         guard limit > 0,
-              let battery = SystemInfo.batterySnapshot(),
+              let battery,
               battery.isOnBattery,
               battery.percent <= limit else { return nil }
         return battery.percent
