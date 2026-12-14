@@ -92,6 +92,9 @@ struct AgentPriceList: Equatable {
     let usOnlyMultiplier: Double
     /// These trailing Codex entries carry explicit tier availability. Older lists omit the section.
     var tieredModelCount: Int?
+    /// Google's Gemini models, which Antigravity runs. Optional in the file:
+    /// a list without them keeps the ones the app ships with.
+    var gemini: [Model] = []
 
     static let empty = AgentPriceList(updated: .distantPast, claude: [], codex: [], claudePlans: [], codexPlans: [],
                                       webSearch: 0, usOnlyMultiplier: 1)
@@ -110,9 +113,15 @@ struct AgentPriceList: Equatable {
         let tiered = codex["tieredModels"] as? [[String: Any]]
         guard codex["tieredModels"] == nil || tiered != nil,
               let codexModels = models(regular, prefix: nil, tiered: tiered ?? []) else { return nil }
+        var geminiModels: [Model] = []
+        if let gemini = json["gemini"] {
+            guard let section = gemini as? [String: Any],
+                  let found = models(section["models"], prefix: "gemini-") else { return nil }
+            geminiModels = found
+        }
         return AgentPriceList(updated: updated, claude: claudeModels, codex: codexModels,
                               claudePlans: claudePlans, codexPlans: codexPlans, webSearch: webSearch,
-                              usOnlyMultiplier: usOnly, tieredModelCount: tiered?.count)
+                              usOnlyMultiplier: usOnly, tieredModelCount: tiered?.count, gemini: geminiModels)
     }
 
     /// The newer of the list inside the app and the last one downloaded. On
@@ -120,7 +129,13 @@ struct AgentPriceList: Equatable {
     static func newer(_ shipped: AgentPriceList?, _ downloaded: AgentPriceList?) -> AgentPriceList? {
         guard var downloaded else { return shipped }
         guard let shipped else { return downloaded }
-        guard downloaded.updated >= shipped.updated else { return shipped }
+        guard downloaded.updated >= shipped.updated else {
+            var winner = shipped
+            if winner.gemini.isEmpty { winner.gemini = downloaded.gemini }
+            return winner
+        }
+        // A published list that has no Gemini section yet keeps the shipped one.
+        if downloaded.gemini.isEmpty { downloaded.gemini = shipped.gemini }
         // A legacy cache can carry corrections from the same day but lack the
         // new section. An explicitly empty section withdraws the tiered models.
         if downloaded.tieredModelCount == nil, let count = shipped.tieredModelCount {
@@ -265,7 +280,7 @@ enum AgentPricing {
     /// never inherits the price of the version it extends.
     static func price(for model: String, in list: AgentPriceList = AgentPricing.list) -> AgentPrice? {
         let id = normalized(model)
-        let table = id.hasPrefix("claude-") ? list.claude : list.codex
+        let table = id.hasPrefix("claude-") ? list.claude : id.hasPrefix("gemini-") ? list.gemini : list.codex
         guard let match = table.filter({ matches(id, family: $0.id) })
             .max(by: { $0.id.count < $1.id.count }) else { return nil }
         // A smaller, larger or specialized sibling the list does not name is
@@ -324,8 +339,9 @@ enum AgentPricing {
     }
 
     /// Readable model names: "claude-opus-5-5" reads "Opus 5.5" and
-    /// "gpt-6-astra" reads "GPT-6 Astra". Built from the name itself, so a
-    /// model no list knows yet still reads well.
+    /// "gpt-6-astra" reads "GPT-6 Astra" and "gemini-4-argon-b" reads
+    /// "Gemini 4 Argon B". Built from the name itself, so a model no list
+    /// knows yet still reads well.
     static func displayName(_ model: String) -> String {
         let id = normalized(model)
         guard !id.isEmpty else { return "" }
@@ -342,6 +358,15 @@ enum AgentPricing {
             let version = versions.joined(separator: ".")
             let name = [words.first?.capitalized ?? "", version] + words.dropFirst().map(\.capitalized)
             return name.filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        if id.hasPrefix("gemini-") {
+            var parts = id.dropFirst(7).split(separator: "-").map(String.init)
+            parts.removeAll { $0 == "latest" || ($0.count >= 6 && $0.allSatisfy(\.isNumber)) }
+            // A dated preview, "-preview-06-05", is the same model.
+            if parts.count >= 3, parts.suffix(2).allSatisfy({ $0.count == 2 && $0.allSatisfy(\.isNumber) }) {
+                parts.removeLast(2)
+            }
+            return (["Gemini"] + parts.map(\.capitalized)).joined(separator: " ")
         }
         guard id.hasPrefix("gpt-") else { return id }
         var parts = id.dropFirst(4).split(separator: "-").map(String.init)

@@ -1822,9 +1822,15 @@ enum RepositoryFeatureTests {
         for path in repository.swiftPaths {
             let text = repository.source(at: path)
             for marker in ["url(forResource: \"", "path(forResource: \"", "NSImage(named: \""] {
-                for piece in text.components(separatedBy: marker).dropFirst() {
+                let pieces = text.components(separatedBy: marker)
+                for (index, piece) in pieces.enumerated().dropFirst() {
                     guard let end = piece.firstIndex(of: "\"") else { continue }
                     let name = String(piece[piece.startIndex..<end])
+                    // A lookup in another app's bundle, opened by URL, path or
+                    // identifier, finds what that app ships, not Vorssaint.
+                    let receiver = String(pieces[index - 1].suffix(120))
+                    if receiver.range(of: #"Bundle\((url|path|identifier): [^()\n]*\)[?!]?\.$"#,
+                                      options: .regularExpression) != nil { continue }
                     if !name.isEmpty, !name.contains("\\") { namedResources.insert(name) }
                 }
             }

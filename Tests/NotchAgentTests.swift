@@ -21,6 +21,7 @@ enum NotchAgentTests {
         openCodeParsing(suite)
         CopilotAgentTests.run(suite)
         CursorAgentTests.run(suite)
+        AntigravityAgentTests.run(suite)
         HarnessReaderContractTests.run(suite)
         timestamps(suite)
         summary(suite)
@@ -222,7 +223,11 @@ enum NotchAgentTests {
                         && AgentPricing.displayName("gpt-5-2025-08-07") == "GPT-5"
                         && AgentPricing.displayName("claude-mythos-preview") == "Mythos Preview"
                         && AgentPricing.displayName("claude-3-5-sonnet-latest") == "Sonnet 3.5"
-                        && AgentPricing.displayName("gpt-daybreak-red-latest") == "GPT Daybreak Red",
+                        && AgentPricing.displayName("gpt-daybreak-red-latest") == "GPT Daybreak Red"
+                        && AgentPricing.displayName("gemini-4-argon-b") == "Gemini 4 Argon B"
+                        && AgentPricing.displayName("gemini-3.8-flash-lite") == "Gemini 3.8 Flash Lite"
+                        && AgentPricing.displayName("gemini-4-argon-20261013") == "Gemini 4 Argon"
+                        && AgentPricing.displayName("gemini-2.5-pro-preview-06-05") == "Gemini 2.5 Pro Preview",
                      "model names read the way people say them, without snapshot dates")
         suite.expect(AgentPricing.displayName("gpt-7") == "GPT-7" && AgentPricing.displayName("claude-opus-6") == "Opus 6"
                         && AgentPricing.displayName("gpt-7-codex") == "GPT-7 Codex",
@@ -3270,15 +3275,19 @@ enum NotchAgentTests {
                         && NotchCompactActivity.agents.module == .agents,
                      "a working agent outranks music but not a download")
 
+        suite.expect(NotchAgentCard.allCases.prefix(3) == [.limits, .live, .spend] && NotchAgentCard.spend.fullWidth
+                        && !NotchAgentCard.live.fullWidth,
+                     "Now pairs with the limits, so spending and its breakdown per agent get the full width")
         defaults.set("trend,unknown,trend,spend", forKey: DefaultsKey.notchAgentsCardOrder)
         defaults.set("activity,projects", forKey: DefaultsKey.notchAgentsHiddenCards)
         suite.expect(NotchAgentSupport.cards(in: defaults) == [.trend, .spend, .limits, .live, .models, .resets],
                      "the saved order ignores unknown and repeated cards and appends new ones")
         defaults.set(false, forKey: DefaultsKey.notchAgentsCodex)
-        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .opencode, .copilot, .cursor], "an agent can be left out")
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .opencode, .copilot, .cursor, .antigravity], "an agent can be left out")
         defaults.set(false, forKey: DefaultsKey.notchAgentsOpenCode)
-        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .copilot, .cursor], "OpenCode keeps its own preference")
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .copilot, .cursor, .antigravity], "OpenCode keeps its own preference")
         defaults.set(false, forKey: DefaultsKey.notchAgentsCopilot)
+        defaults.set(false, forKey: DefaultsKey.notchAgentsAntigravity)
         suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .cursor], "Copilot keeps its own preference")
         var installed = AgentUsageSnapshot(loaded: true)
         installed.cursorProjectsFound = true
@@ -3303,7 +3312,7 @@ enum NotchAgentTests {
                      "alerts follow their switches and a budget must be positive")
 
         let keys = [DefaultsKey.notchAgentsEnabled, DefaultsKey.notchAgentsClaude, DefaultsKey.notchAgentsCodex,
-                    DefaultsKey.notchAgentsOpenCode, DefaultsKey.notchAgentsCopilot, DefaultsKey.notchAgentsCursor,
+                    DefaultsKey.notchAgentsOpenCode, DefaultsKey.notchAgentsCopilot, DefaultsKey.notchAgentsCursor, DefaultsKey.notchAgentsAntigravity, DefaultsKey.notchAgentsSpendFilter,
                     DefaultsKey.notchAgentsCardOrder, DefaultsKey.notchAgentsHiddenCards, DefaultsKey.notchAgentsPeriod,
                     DefaultsKey.notchAgentsLimitDisplay, DefaultsKey.notchAgentsLimitFocus, DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsReadout,
                     DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsFinishMinimum, DefaultsKey.notchAgentsLimitAlert,
@@ -3345,15 +3354,16 @@ enum NotchAgentTests {
                         .map(\.card) == [.live], "another provider's usage cannot unlock Cursor history")
         cursorHistory.days[0].byProvider[.cursor] = usage
         suite.expect(NotchAgentSupport.tiles(cards: NotchAgentCard.allCases, providers: [.cursor], snapshot: cursorHistory)
-                        .map(\.card) == [.spend, .live, .trend, .models, .projects, .activity],
+                        .map(\.card) == [.live, .spend, .trend, .models, .projects, .activity],
                      "recorded Cursor tokens enable history without offering plan limits or resets")
         let allProviders = AgentProvider.allCases
         let active = AgentLiveSession(id: "active", provider: .cursor, started: .now, lastActivity: .now,
                                       model: "", project: "demo", tokens: AgentTokens(), cost: 0)
         for count in 4...5 {
             let providers = Array(allProviders.suffix(count))
-            let idle = NotchAgentSupport.tiles(cards: [.live, .spend], providers: providers)
-            let live = NotchAgentSupport.tiles(cards: [.live, .spend], providers: providers, snapshot: AgentUsageSnapshot(live: [active]))
+            // Spending takes a row of its own, so the Now card is measured alone.
+            let idle = NotchAgentSupport.tiles(cards: [.live], providers: providers)
+            let live = NotchAgentSupport.tiles(cards: [.live], providers: providers, snapshot: AgentUsageSnapshot(live: [active]))
             suite.expect(NotchAgentSupport.contentHeight([idle]) >= 44 + 15 * CGFloat(count) + 5 * CGFloat(count - 1)
                             && NotchAgentSupport.contentHeight([live]) == NotchAgentSupport.cardHeight,
                          "the Now card fits all \(count) idle rows and returns to its regular height while working")

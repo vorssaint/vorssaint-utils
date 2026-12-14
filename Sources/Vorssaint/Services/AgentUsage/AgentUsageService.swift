@@ -106,6 +106,11 @@ final class AgentUsageService: ObservableObject {
     private var claudeProfileModified: Date?
     private var claudeAppModified: Date?
     private var claudeAppSamples: [AgentClaudeAppUsage.Sample] = []
+    /// When `agy` was last asked for its limits, and whether it is still answering.
+    private var antigravityChecked = Date.distantPast
+    private var antigravityChecking = false
+    /// The limits check in flight, stopped with the reading that started it.
+    private var antigravityRequest: AgentAntigravityLimits.Request?
     private var claudeAccountLimits: AgentLimits?
     private var shippedPrices: AgentPriceList?
     private var previousLimits: [AgentProvider: AgentLimits] = [:]
@@ -166,6 +171,7 @@ final class AgentUsageService: ObservableObject {
             poller?.cancel()
             poller = nil
             watcher?.stop()
+            cancelAntigravityLimits()
             saveProgress()
         }
     }
@@ -211,6 +217,7 @@ final class AgentUsageService: ObservableObject {
         queue.async { [self] in
             readerSession = -1
             readerCancellation = nil
+            cancelAntigravityLimits()
             poller?.cancel()
             poller = nil
             watcher?.stop()
@@ -249,6 +256,45 @@ final class AgentUsageService: ObservableObject {
         }
     }
 
+    /// Antigravity keeps its limits on the account; `agy` reports them on
+    /// request, more often while one of its turns runs. Runs on `queue`.
+    private func refreshAntigravityLimits(now: Date, soon: Bool = false) {
+        guard enabled.contains(.antigravity), !antigravityChecking else { return }
+        let busy = soon || store.turns.values.contains { $0.provider == .antigravity }
+        let wait = busy ? AgentAntigravityLimits.busyInterval : AgentAntigravityLimits.interval
+        guard now.timeIntervalSince(antigravityChecked) >= wait else { return }
+        antigravityChecking = true
+        antigravityChecked = now
+        let request = AgentAntigravityLimits.Request()
+        antigravityRequest = request
+        let session = readerSession
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let reading = AgentAntigravityLimits.read(request: request)
+            guard let self else { return }
+            self.queue.async {
+                // A check from a reading since stopped, or with Antigravity
+                // turned off, publishes nothing.
+                guard self.antigravityRequest === request else { return }
+                self.antigravityRequest = nil
+                self.antigravityChecking = false
+                guard let reading, !request.isCancelled, self.readerSession == session,
+                      self.enabled.contains(.antigravity) else { return }
+                self.store.updateLimits(reading)
+                self.checkLimits()
+                self.schedulePublish()
+            }
+        }
+    }
+
+    /// Stops the limits check in flight; the next reading asks again at once.
+    /// Runs on `queue`.
+    private func cancelAntigravityLimits() {
+        antigravityRequest?.cancel()
+        antigravityRequest = nil
+        antigravityChecking = false
+        antigravityChecked = .distantPast
+    }
+
     /// Reads local fallbacks immediately and asks Claude for fresh account
     /// limits. A Settings preview reads too, without counting as the page.
     func pageDidAppear(preview: Bool = false) {
@@ -257,6 +303,7 @@ final class AgentUsageService: ObservableObject {
         refreshClaudeLimits(pageShows: true)
         queue.async { [self] in
             guard readerSession >= 0 else { return }
+            refreshAntigravityLimits(now: Date(), soon: true)
             readClaudePlan()
             readClaudeApp(now: Date())
             checkLimits()
@@ -339,6 +386,7 @@ final class AgentUsageService: ObservableObject {
             watchNetwork()
             publish()
             saveProgress()
+            refreshAntigravityLimits(now: now)
         }
     }
 
@@ -371,7 +419,7 @@ final class AgentUsageService: ObservableObject {
         // Cursor retracts the old readings when it replays a transcript.
         // Nothing from OpenCode's database is saved. Its open replies and
         // sessions live only in memory, so each launch reads it again.
-        let kept = cursors.values.filter { $0.provider == .cursor || (!$0.restarted && $0.provider != .opencode) }
+        let kept = cursors.values.filter { $0.provider == .cursor || (!$0.restarted && !$0.provider.keepsDatabase) }
         let contents = AgentUsageArchive.Contents(providers: enabled, store: store.saved, cursors: kept.map(\.saved))
         if AgentUsageArchive.save(contents) { savedMark = mark }
     }
@@ -379,9 +427,9 @@ final class AgentUsageService: ObservableObject {
     /// Changes whenever a log is read further, replaced or let go. OpenCode,
     /// which is never saved, leaves it alone.
     private var progressMark: Int {
-        let records = store.records.reduce(0) { $1.provider == .opencode ? $0 : $0 + 1 }
+        let records = store.records.reduce(0) { $1.provider.keepsDatabase ? $0 : $0 + 1 }
         return cursors.values.reduce(records) { mark, cursor in
-            guard cursor.provider != .opencode else { return mark }
+            guard !cursor.provider.keepsDatabase else { return mark }
             var hasher = Hasher()
             hasher.combine(cursor.path)
             hasher.combine(cursor.offset)
@@ -470,7 +518,7 @@ final class AgentUsageService: ObservableObject {
                 continue
             }
             guard working.contains(path) || now.timeIntervalSince(cursor.modified) < window else { continue }
-            if cursor.provider == .opencode {
+            if cursor.provider.keepsDatabase {
                 // A database changes in place: its write-ahead log grows instead.
                 if let modified = AgentOpenCodeReader.modified(path), modified <= cursor.modified { continue }
                 if read(path, provider: cursor.provider) { changed = true }
@@ -674,6 +722,7 @@ final class AgentUsageService: ObservableObject {
             readClaudePlan()
             readClaudeApp(now: now)
             checkLimits()
+            refreshAntigravityLimits(now: now)
             reportRenewals(now: now)
             if now.timeIntervalSince(lastSave) >= Self.saveInterval { saveProgress(now: now) }
             // Publish only when stored values or sliding time windows change.
