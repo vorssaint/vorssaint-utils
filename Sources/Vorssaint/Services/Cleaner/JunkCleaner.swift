@@ -77,7 +77,7 @@ final class JunkCleaner: ObservableObject {
     private init() {}
 
     /// Serializes scans so a re-scan started while one runs is ignored.
-    private var scanToken = UUID()
+    private(set) var scanToken = UUID()
     /// Lets the running scan's background loop see a cancel; the token only
     /// guards what reaches the main thread.
     private var scanCancellation: CleanerSupport.ScanCancellation?

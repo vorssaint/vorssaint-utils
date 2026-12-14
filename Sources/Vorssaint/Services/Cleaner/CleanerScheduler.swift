@@ -24,10 +24,12 @@ final class CleanerScheduler: ObservableObject {
 
     private init() {}
 
+    private var isEnabled: Bool {
+        AppFeature.cleaner.isAvailable && settings.frequency != .off
+    }
+
     func syncWithPreferences() {
-        let frequency = CleanerSchedule.Frequency.sanitized(
-            UserDefaults.standard.string(forKey: DefaultsKey.cleanerScheduleFrequency) ?? "off")
-        guard AppFeature.cleaner.isAvailable, frequency != .off else {
+        guard isEnabled else {
             stop()
             return
         }
@@ -121,8 +123,10 @@ final class CleanerScheduler: ObservableObject {
     /// One automatic pass: scan, clean exactly what the scan pre checked
     /// (the safe groups), record the outcome, leave the tool idle again.
     private func runAutomaticCleanup() {
+        guard isEnabled else { stop(); return }
         let cleaner = JunkCleaner.shared
-        guard cleaner.phase == .idle, runObserver == nil else {
+        cleaner.presentations.dismissUnseenSuccess(cleaner.endHostedSession)
+        guard !cleaner.presentations.hasViewers, cleaner.phase == .idle, runObserver == nil else {
             // The user is in the middle of a manual session: their review
             // wins. Try again in ten minutes instead of losing the day.
             schedule(at: Date().addingTimeInterval(600))
@@ -134,11 +138,22 @@ final class CleanerScheduler: ObservableObject {
         // user interrupted the pass" before the pass even started.
         runObserver = cleaner.$phase
             .dropFirst()
+            .map { ($0, cleaner.scanToken) }
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] phase in
+            .sink { [weak self] phase, token in
                 guard let self else { return }
                 switch phase {
                 case .results:
+                    // A viewer may have taken over while these results waited
+                    // on the main queue. Leave their review and choices intact.
+                    guard self.isEnabled else { self.stop(); return }
+                    guard cleaner.scanToken == token, cleaner.phase == .results,
+                          !cleaner.presentations.hasViewers,
+                          cleaner.items.allSatisfy({ $0.include == $0.recommended }) else {
+                        self.runObserver = nil
+                        self.schedule(at: Date().addingTimeInterval(600))
+                        return
+                    }
                     // The scan pre checks exactly the safe groups; an
                     // automatic run takes that selection as is.
                     if cleaner.selectedCount > 0 {
@@ -146,9 +161,9 @@ final class CleanerScheduler: ObservableObject {
                     } else {
                         self.finishRun(freed: 0, failed: 0)
                     }
-                case let .done(freed, failed):
+                case let .done(freed, failed) where cleaner.scanToken == token:
                     self.finishRun(freed: freed, failed: failed)
-                case .idle:
+                case .idle, .done:
                     // The user (or a reset) interrupted the automatic pass.
                     self.runObserver = nil
                     self.scheduleNext()
