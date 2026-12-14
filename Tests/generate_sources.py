@@ -594,15 +594,20 @@ def main():
           .replace("CGDisplayIsBuiltin(", "isPanel(")
           .replace("CGDisplayIsAsleep(", "isAsleep(")
           + "}\n}\n")
-    write("DisplaySpeakerService.swift", "import CoreAudio\nimport CoreGraphics\nimport Darwin\nimport Foundation\n"
+    speaker_panel = "Sources/Vorssaint/UI/MenuPanel/BrightnessSection.swift"
+    write("DisplaySpeakerService.swift", "import CoreAudio\nimport CoreGraphics\nimport Darwin\nimport Foundation\nimport SwiftUI\n"
           + "extension DisplaySpeakerVolumeTests {\n"
+          + "typealias BrightnessService = Service\n"
+          + declaration(speaker_panel, "struct MonitorSpeakerVolumeRow:")
+          + declaration(speaker_panel, "private struct SpeakerRowVisibility:")
           + "".join(declaration(brightness, prefix).replace("private ", "", 1) for prefix in [
               "    private struct AudioRoute", "    private struct PendingAudio", "    private enum DDCProbe"])
           + "final class Service: Fixture {\nstatic var shared = Service()\n"
           + "".join(declaration(brightness, prefix).replace("private func", "func", 1) for prefix in [
               "    func syncWithPreferences(", "    func stop(",
               "    private func acceptRebuildForPublication(", "    private func invalidateSpeakerRoutes(",
-              "    private func cancelPendingAudio(",
+              "    private func cancelPendingAudio(", "    func isDisplayPending(",
+              "    func speakerRowEditing(", "    func hideSpeakerRow(", "    func refreshSpeakerVolume(",
               "    func requestSpeakers(", "    private func acceptsSpeakerTarget(", "    private func drainPendingAudio(",
               "    private func isCurrentSpeakerChange(", "    private func confirmSliderWrite(",
               "    private func writeSpeakers(", "    var sliderFeedbackOutput:",
