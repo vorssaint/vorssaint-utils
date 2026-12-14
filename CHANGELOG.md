@@ -107,6 +107,7 @@ All notable changes to this project are documented here. The format follows
 - The time of the last check in App Updates now uses the same language as the rest of the app.
 - Dynamic Island comes back when you finish dragging away from a menu bar item, even if the pointer stays still.
 - The recorder retries the final frame when the encoder is busy at stop time. This helps keep the picture visible through the end of a still scene.
+- The Shelf menu no longer opens a different file that takes the original file’s name while the menu is open.
 
 ## [3.4.6] - 2026-12-05
 
