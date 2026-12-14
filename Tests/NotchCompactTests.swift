@@ -667,10 +667,23 @@ enum NotchCompactTests {
         suite.expect(editor.string == checked && pad.text == checked, "redo updates the task in preview")
         pad.selectedPadID = pad.pads[1].id
         pad.text = checked
+        // The first tab's preview is still on screen until the next layout.
+        preview.onToggleTask?(2)
+        suite.expect(editor.string == checked && pad.text == checked && editor.undoManager?.canUndo == false,
+                     "a pending click cannot edit another note with identical text")
         settle(host)
         _ = window.tryToPerform(Selector(("undo:")), with: nil)
         suite.expect(editor.string == checked && pad.text == checked && field.string == "other",
                      "an identical note in preview cannot undo another note or field")
+        preview.onToggleTask?(2)
+        settle(host)
+        suite.expect(editor.string == source && pad.text == source, "the new note accepts its own click after layout")
+        _ = window.tryToPerform(Selector(("undo:")), with: nil)
+        settle(host)
+        suite.expect(editor.string == checked && pad.text == checked, "undo restores the new note's own task")
+        pad.togglePreview()
+        preview.onToggleTask?(2)
+        suite.expect(editor.string == checked && pad.text == checked, "a closing preview ignores a pending click")
         window.makeFirstResponder(field)
         _ = window.tryToPerform(Selector(("undo:")), with: nil)
         suite.expect(field.string.isEmpty, "the field retains its own history")

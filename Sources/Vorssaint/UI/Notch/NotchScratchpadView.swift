@@ -143,6 +143,9 @@ struct NotchScratchpadView: View {
                                             baseSize: textSize,
                                             taskStates: (done: text.taskDone, notDone: text.taskNotDone),
                                             document: { [pad, editor] in (pad.text, editor.view) },
+                                            isCurrent: { [pad, id = pad.selectedPadID] in
+                                                pad.isPreviewing && pad.selectedPadID == id
+                                            },
                                             onToggleTask: { pad.toggleTask(box: $0, through: editor.view) })
                         } else if pad.text.isEmpty {
                             Text(text.placeholder)
