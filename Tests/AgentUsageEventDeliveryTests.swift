@@ -28,6 +28,9 @@ enum AgentUsageEventDeliveryTests {
         let events = Events()
         let store = AgentUsageStore()
         var budgetDay: Date?
+        /// `report` hands a wait to `announceInput`, which only records it here.
+        var announcedInputs: [AgentInputKind] = []
+        func announceInput(_ kind: AgentInputKind) { announcedInputs.append(kind) }
     }
 
     static func run(_ suite: TestSuite) {
