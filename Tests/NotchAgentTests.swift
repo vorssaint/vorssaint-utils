@@ -767,7 +767,7 @@ enum NotchAgentTests {
                      "a Pi user message begins a turn")
         let toolUse = entries(#"{"type":"message","id":"b1","timestamp":"\#(stamp(2))","message":{"role":"assistant","model":"mystery-pi-model","stopReason":"toolUse",\#(counts)}}"#)
         let first = usage(toolUse)
-        suite.expect(first?.key == "pi:pi-s1:b1" && first?.record.provider == .pi && first?.record.date == date(2)
+        suite.expect(first?.key == "pi:b1:\(date(2).timeIntervalSince1970)" && first?.record.provider == .pi && first?.record.date == date(2)
                         && first?.record.project == "backend" && first?.record.session == "pi-s1"
                         && first?.record.tokens == AgentTokens(input: 1000, cacheWrite: 30, cacheRead: 50, output: 200, reasoning: 50),
                      "a Pi reply keeps its counts as written, without adding reasoning to output again")
@@ -790,8 +790,21 @@ enum NotchAgentTests {
                      "a Pi tool result inside a turn only says that work goes on")
 
         let warm = entries(#"{"type":"usage","id":"w1","timestamp":"\#(stamp(5))","kind":"cache_warm","provider":"relay","model":"mystery-pi-model",\#(counts)}"#)
-        suite.expect(usage(warm)?.key == "pi:pi-s1:w1" && usage(warm)?.record.tokens.total == 1280 && warm.count == 1,
+        suite.expect(usage(warm)?.key == "pi:w1:\(date(5).timeIntervalSince1970)" && usage(warm)?.record.tokens.total == 1280 && warm.count == 1,
                      "a cache warm request is billed usage of its own without touching the turn")
+
+        var fork = AgentLogState()
+        _ = AgentLogParser.parsePi(line(#"{"type":"session","version":3,"id":"pi-fork","timestamp":"\#(stamp(9))","cwd":"/Users/me/code/backend/"}"#), state: &fork, now: now)
+        let forkCopy = AgentLogParser.parsePi(line(#"{"type":"message","id":"b1","timestamp":"\#(stamp(2))","message":{"role":"assistant","model":"mystery-pi-model","stopReason":"toolUse",\#(counts)}}"#), state: &fork, now: now)
+        suite.expect(usage(forkCopy)?.key == first?.key && usage(forkCopy)?.record.session == "pi-fork",
+                     "a forked copy of a Pi reply keeps the original's key, so it is counted once")
+        let other = entries(#"{"type":"usage","id":"k2","timestamp":"\#(stamp(10))","kind":"web_search_extension","provider":"anthropic","model":"mystery-pi-model","usage":{"input":3000,"output":500,"cacheRead":0,"cacheWrite":0,"totalTokens":3500,"cost":{"total":0.02}}}"#)
+        suite.expect(other.count == 1 && usage(other)?.record.tokens.total == 3500, "a Pi usage entry of any kind counts as usage")
+        let compacted = entries(#"{"type":"compaction","id":"c1","timestamp":"\#(stamp(11))","summary":"s","firstKeptEntryId":"k2","tokensBefore":50000,"usage":{"input":40000,"output":2000,"cacheRead":0,"cacheWrite":0,"totalTokens":42000,"cost":{"total":0.15}}}"#)
+        suite.expect(compacted.count == 1 && usage(compacted)?.record.tokens.total == 42000,
+                     "a Pi compaction's usage counts without touching the turn")
+        let branch = entries(#"{"type":"branch_summary","id":"b9","timestamp":"\#(stamp(12))","fromId":"k2","summary":"s","usage":{"input":8000,"output":400,"cacheRead":0,"cacheWrite":0,"totalTokens":8400,"cost":{"total":0.03}}}"#)
+        suite.expect(branch.count == 1 && usage(branch)?.record.tokens.total == 8400, "a Pi branch summary's usage counts too")
 
         let finished = entries(#"{"type":"message","id":"b3","timestamp":"\#(stamp(6))","message":{"role":"assistant","model":"mystery-pi-model","stopReason":"stop","usage":{"input":10,"output":5,"cacheRead":0,"cacheWrite":0,"reasoning":0,"cost":{"total":0}}}}"#)
         suite.expect(finished.last == .turnEnded(date(6), completed: true, duration: nil) && !state.turnOpen,

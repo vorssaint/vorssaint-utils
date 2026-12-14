@@ -363,9 +363,9 @@ enum AgentLogParser {
             if contains(line, #""role":"toolResult""#) { return state.turnOpen ? [.turnActive(nil)] : [] }
             guard let json = object(line), let message = json["message"] as? [String: Any] else { return [] }
             return piMessage(json, message, state: &state, now: now, provider: provider)
-        case "usage", "model_usage":
-            guard (provider == .pi && type == "usage" && contains(line, #""kind":"cache_warm""#))
-                    || (provider == .omp && type == "model_usage"),
+        // Pi counts usage entries of any kind, and the usage that compaction and branch summaries carry.
+        case "usage", "model_usage", "compaction", "branch_summary":
+            guard (provider == .pi && type != "model_usage") || (provider == .omp && type == "model_usage"),
                   let json = object(line), let usage = json["usage"] as? [String: Any] else { return [] }
             let model = native(json["model"] as? String ?? state.model)
             return piUsage(usage, model: model, json: json, state: state, now: now, provider: provider).map { [$0] } ?? []
@@ -436,8 +436,9 @@ enum AgentLogParser {
         let recorded = rawCost.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
         let cost = priced.cost ?? recorded
         let reportedCost = priced.cost == nil && (recorded ?? 0) > 0
+        // A fork copies an entry under a new session header, so the entry's own ID and time name it.
         let id = json["id"] as? String ?? "\(date.timeIntervalSince1970)"
-        return .usage(key: "\(provider.rawValue):\(state.session):\(id)", record: AgentUsageRecord(
+        return .usage(key: "\(provider.rawValue):\(id):\(date.timeIntervalSince1970)", record: AgentUsageRecord(
             provider: provider, date: date, model: model, project: state.project, session: state.session,
             tokens: tokens, cost: cost, savings: priced.savings, reportedCost: reportedCost), billable: billable)
     }

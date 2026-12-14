@@ -28,7 +28,7 @@ enum OhMyPiAgentTests {
                         == [.turnBegan(now)], "an Oh My Pi user message begins work")
         let reply = entries(#"{"type":"message","id":"a1","message":{"role":"assistant","stopReason":"toolUse","usage":{"input":1000,"output":200,"cacheRead":50,"cacheWrite":30,"reasoningTokens":50,"cttl":{"ephemeral5m":10,"ephemeral1h":20},"server":{"webSearch":2},"cost":{"total":0.0042}}}}"#)
         let first = usage(reply)
-        suite.expect(first?.0 == "omp:omp-s1:a1" && first?.1.provider == .omp
+        suite.expect(first?.0 == "omp:a1:\(now.timeIntervalSince1970)" && first?.1.provider == .omp
                         && first?.1.tokens == AgentTokens(input: 1000, cacheWrite: 30, cacheRead: 50, output: 200, reasoning: 50)
                         && first?.2.longCacheWrite == 20 && first?.2.webSearches == 2, "Oh My Pi keeps reasoning and the nested cache TTL breakdown without double counting")
         suite.expect(first?.1.cost == 0.0042 && first?.1.reportedCost == true
@@ -36,7 +36,7 @@ enum OhMyPiAgentTests {
         suite.expect(entries(#"{"type":"message","id":"t1","message":{"role":"toolResult","content":"private"}}"#)
                         == [.turnActive(nil)], "an Oh My Pi tool result keeps work active without retaining its content")
         let background = entries(#"{"type":"model_usage","id":"m1","purpose":"session-title","role":"smol","model":"auxiliary-model","stopReason":"stop","usage":{"input":10,"output":5,"cacheRead":2,"cacheWrite":0,"cost":{"total":0.001}}}"#)
-        suite.expect(background.count == 1 && usage(background)?.0 == "omp:omp-s1:m1"
+        suite.expect(background.count == 1 && usage(background)?.0 == "omp:m1:\(now.timeIntervalSince1970)"
                         && usage(background)?.1.model == "auxiliary-model" && state.model == "mystery-omp-model" && state.turnOpen,
                      "Oh My Pi auxiliary usage is billed without changing the main model or ending its turn")
         let orchestrated = usage(entries(#"{"type":"model_usage","id":"m2","purpose":"compaction","model":"auxiliary-model","usage":{"input":10,"output":5,"cacheRead":2,"cacheWrite":0,"orchestration":{"input":3,"output":4,"cacheRead":6},"cost":{"total":0.001}}}"#))
