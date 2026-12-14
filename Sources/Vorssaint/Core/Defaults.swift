@@ -641,6 +641,7 @@ enum DefaultsKey {
     static let screenQRShortcutEnabled = "screenQRShortcutEnabled"
     static let screenQRShortcut = "screenQRShortcut"
     static let screenOCRRemoveLineBreaks = "screenOCRRemoveLineBreaks"
+    static let screenOCRShowCopyConfirmation = "screenOCRShowCopyConfirmation"
     static let screenOCRDetectQRCodes = "screenOCRDetectQRCodes" // QR content wins over OCR text
     static let micMuteShortcutEnabled = "micMuteShortcutEnabled"
     static let micMuteShortcut = "micMuteShortcut"
@@ -1931,6 +1932,7 @@ enum Defaults {
         DefaultsKey.screenQRShortcutEnabled: false,
         DefaultsKey.screenQRShortcut: GlobalShortcut.screenQRDefault.storageValue,
         DefaultsKey.screenOCRRemoveLineBreaks: false,
+        DefaultsKey.screenOCRShowCopyConfirmation: true,
         DefaultsKey.screenOCRDetectQRCodes: true,
         DefaultsKey.micMuteShortcutEnabled: false,
         DefaultsKey.micMuteShortcut: GlobalShortcut.micMuteDefault.storageValue,

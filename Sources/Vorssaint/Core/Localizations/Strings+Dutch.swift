@@ -1044,6 +1044,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "Het inlogonderdeel is geregistreerd, maar macOS heeft nog je goedkeuring nodig. Sta in Systeeminstellingen toe dat Vorssaint opent bij inloggen en op de achtergrond werkt.",
         ocrRemoveLineBreaksToggle: "Verwijder regeleinden",
         ocrRemoveLineBreaksCaption: "Verwijdert regeleinden zodat gekopieerde tekst als één alinea wordt geplakt.",
+        ocrShowCopyConfirmationToggle: "Toon een bevestiging na het kopiëren van tekst",
         ocrQRToggle: "Lees QR-codes",
         ocrQRCaption: "Als het gebied een QR-code bevat, wordt de inhoud getoond om te kopiëren of te openen.",
         ocrQRCopied: "QR-code gekopieerd",

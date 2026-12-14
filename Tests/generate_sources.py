@@ -2782,6 +2782,7 @@ def main():
           + "".join(declaration(screen_text, prefix).replace("private func", "func", 1)
                     for prefix in ["    func copyText(", "    func receiveUnifiedCapture(",
                                    "    func receiveDedicatedTextCapture(",
+                                   "    static func copyRecognizedText(",
                                    "    func receiveQRCapture(",
                                    "    private func recognize(", "    private func recognizeQR(",
                                    "    func syncWithPreferences()",

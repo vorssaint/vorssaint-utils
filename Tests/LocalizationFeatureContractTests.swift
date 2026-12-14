@@ -284,6 +284,7 @@ enum LocalizationFeatureContractTests {
             suite.expect(strings.shortcutPressKeys.count <= 16,
                    "\(prefix) the waiting cap stays short enough for the field")
             let ocrStrings = [strings.ocrRemoveLineBreaksToggle, strings.ocrRemoveLineBreaksCaption,
+                              strings.ocrShowCopyConfirmationToggle,
                               strings.ocrQRToggle, strings.ocrQRCaption, strings.ocrQRCopied,
                               strings.qrResultTitle, strings.qrResultCopy, strings.qrResultOpen,
                               strings.qrScanName, strings.qrScanCaption, strings.qrScanNone,

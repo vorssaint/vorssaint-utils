@@ -137,7 +137,7 @@ enum SettingsFeatureTests {
                          "QR scan search opens its own tool or the screen text installation page")
             let captureSearchItems = SettingsDirectory.searchItems(strings, language: language,
                                                                    state: state())
-            for query in ["OCR", "recognize text", "copy text"] {
+            for query in ["OCR", "recognize text", "copy text", strings.ocrShowCopyConfirmationToggle] {
                 let opensCopyText = SettingsSearchSupport.groupedMatchingItems(
                     query: query, items: captureSearchItems, isAvailable: { _ in true })
                     .flatMap(\.suggestions)
@@ -148,6 +148,12 @@ enum SettingsFeatureTests {
                 suite.expect(opensCopyText,
                              "searching \"\(query)\" opens Copy text from screen in \(language.rawValue)")
             }
+            let hiddenConfirmation = SettingsSearchSupport.groupedMatchingItems(
+                query: strings.ocrShowCopyConfirmationToggle, items: captureSearchItems,
+                isAvailable: { $0 != .screenOCR })
+            suite.expect(hiddenConfirmation.flatMap(\.suggestions).allSatisfy {
+                $0.title != strings.ocrShowCopyConfirmationToggle
+            }, "the confirmation setting is hidden without screen OCR in \(language.rawValue)")
         }
         let captureRouter = SettingsRouter()
         captureRouter.request(ScreenCaptureTool.screenshot.settingsDestination)
