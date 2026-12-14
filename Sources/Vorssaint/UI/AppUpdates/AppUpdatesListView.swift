@@ -108,6 +108,7 @@ struct AppUpdatesListView: View {
     private var lastCheckLine: String {
         guard let last = updates.lastCheck else { return text.neverChecked }
         let formatter = RelativeDateTimeFormatter()
+        formatter.locale = Locale(identifier: l10n.language.rawValue)
         formatter.unitsStyle = .full
         // Named style so a check that just ran reads "now" instead of the
         // literal "in 0 seconds".
