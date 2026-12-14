@@ -18,11 +18,13 @@ extension FeatureStrings {
     static func screenshotInspector(_ language: AppLanguage) -> ScreenshotInspectorStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -32,6 +34,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .ca: return .ca
         }
     }
 }
@@ -45,6 +48,16 @@ extension ScreenshotInspectorStrings {
         averageColorLabel: "Average color",
         contrastLabel: "Contrast",
         contrastHelp: "Contrast of the selection’s most distinct color on its background, as a WCAG 2 ratio and APCA Lc"
+    )
+
+    static let nl = ScreenshotInspectorStrings(
+        toolRuler: "Liniaal",
+        measureHint: "Pijltjestoetsen meten de ruimte onder de aanwijzer, ⌥S en ⌥D tonen hulplijnen, een klik zet de maat op de afbeelding",
+        measureUnitLabel: "Eenheid",
+        pointerColorHint: "Tab kopieert deze kleur, ⇧Tab de kleur van tekst in de buurt",
+        averageColorLabel: "Gemiddelde kleur",
+        contrastLabel: "Contrast",
+        contrastHelp: "Contrast van de meest afwijkende kleur in de selectie op de achtergrond, als WCAG 2-verhouding en APCA Lc"
     )
 
     static let ptBR = ScreenshotInspectorStrings(
@@ -95,6 +108,16 @@ extension ScreenshotInspectorStrings {
         averageColorLabel: "Priemerná farba",
         contrastLabel: "Kontrast",
         contrastHelp: "Kontrast najvýraznejšej farby výberu voči pozadiu ako pomer WCAG 2 a APCA Lc"
+    )
+
+    static let cs = ScreenshotInspectorStrings(
+        toolRuler: "Pravítko",
+        measureHint: "Šipky změří mezeru pod kurzorem, ⌥S a ⌥D zobrazí vodítka, kliknutí vyznačí míru na snímku",
+        measureUnitLabel: "Jednotka",
+        pointerColorHint: "Tab zkopíruje tuto barvu, ⇧Tab barvu blízkého textu",
+        averageColorLabel: "Průměrná barva",
+        contrastLabel: "Kontrast",
+        contrastHelp: "Kontrast nejvýraznější barvy výběru vůči pozadí jako poměr WCAG 2 a APCA Lc"
     )
 
     static let de = ScreenshotInspectorStrings(
@@ -185,5 +208,15 @@ extension ScreenshotInspectorStrings {
         averageColorLabel: "Середній колір",
         contrastLabel: "Контраст",
         contrastHelp: "Контраст найпомітнішого кольору виділення з тлом: співвідношення WCAG 2 і APCA Lc"
+    )
+
+    static let ca = ScreenshotInspectorStrings(
+        toolRuler: "Regle",
+        measureHint: "Les fletxes mesuren l’espai sota el punter, ⌥S i ⌥D mostren guies i un clic marca la mesura a la captura",
+        measureUnitLabel: "Unitat",
+        pointerColorHint: "Tab copia aquest color, ⇧Tab el color del text proper",
+        averageColorLabel: "Color mitjà",
+        contrastLabel: "Contrast",
+        contrastHelp: "Contrast del color més diferent de la selecció sobre el fons, com a ràtio WCAG 2 i APCA Lc"
     )
 }
