@@ -503,7 +503,7 @@ private struct NotchAppFader: View {
     @ObservedObject private var mixer = AppVolumeMixer.shared
     @ObservedObject private var l10n = L10n.shared
     private var strings: MixerFeatureStrings { FeatureStrings.mixer(l10n.language) }
-    private var percent: Int { MixerRoutingSupport.displayPercent(forVolume: app.volume) }
+    private var percent: Int { MixerRoutingSupport.displayPercent(forAppVolume: app.volume) }
     private var canResetVolume: Bool { mixer.canResetVolume(for: app) }
     private var sharingStrings: MixerScreenSharingStrings { .localized(l10n.language) }
     private var boosting: Bool { percent > 100 }
@@ -542,8 +542,8 @@ private struct NotchAppFader: View {
                                  valueLabel: "\(percent)%")
                     .frame(width: 40, height: NotchMixerFaderLayout.trackHeight(in: height))
                 NotchEditablePercent(percent: percent, maximum: Int(AppVolumeMixer.maxVolume * 100),
-                                     editorID: "notch-app:\(app.id)", editingID: $editingVolumeID,
-                                     label: app.name, tint: boosting ? .orange : .secondary,
+                                     editorID: "notch-app:\(app.volumeEditorID)", editingID: $editingVolumeID,
+                                     label: app.name, inputVolume: app.volume, tint: boosting ? .orange : .secondary,
                                      boosting: boosting, height: 28) {
                     mixer.setVolume($0, for: app, keepingUnityTap: false)
                 }

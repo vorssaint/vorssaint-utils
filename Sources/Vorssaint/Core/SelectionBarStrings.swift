@@ -29,6 +29,9 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .nl: return .nl
+        case .cs: return .cs
+        case .ca: return .ca
         }
     }
 }
@@ -152,5 +155,28 @@ extension SelectionBarStrings {
         copy: "Скопіювати",
         tools: "Інструменти на панелі",
         doubleClick: "Відкривати подвійним клацанням"
+    )
+    static let nl = SelectionBarStrings(
+        title: "Selectiebalk",
+        caption: "Selecteer tekst met de muis en er verschijnt een kleine balk met acties naast. Apps die hun selectie niet met macOS delen, tonen hem niet.",
+        copy: "Kopieer",
+        tools: "Hulpmiddelen op de balk",
+        doubleClick: "Open met dubbelklik"
+    )
+
+    static let cs = SelectionBarStrings(
+        title: "Lišta výběru",
+        caption: "Vyberte text myší a vedle něj se objeví malá lišta s akcemi. Aplikace, které svůj výběr nesdílejí s macOS, ji nezobrazí.",
+        copy: "Kopírovat",
+        tools: "Nástroje na liště",
+        doubleClick: "Otevřít dvojitým kliknutím"
+    )
+
+    static let ca = SelectionBarStrings(
+        title: "Barra de selecció",
+        caption: "Selecciona text amb el ratolí i apareixerà una petita barra d’accions al costat. Les apps que no comparteixen la selecció amb el macOS no la mostren.",
+        copy: "Copia",
+        tools: "Eines de la barra",
+        doubleClick: "Obre amb un doble clic"
     )
 }

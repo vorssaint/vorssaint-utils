@@ -319,7 +319,7 @@ private struct NotchBrightnessControls: View {
             NotchLevelSlider(value: Binding(get: { display.brightness }, set: {
                 // The slider shows the level it sets, so neither a reading in
                 // the row nor the system's indicator repeats it.
-                service.setBrightness($0, for: display.id, announces: false)
+                service.setBrightness($0, for: display.id, target: display.brightnessTarget, announces: false)
             }), label: FeatureStrings.notch(l10n.language).brightness, trackThickness: 8, easesChanges: true)
                 .frame(height: 24)
         } else {
@@ -424,7 +424,9 @@ struct NotchActionTile: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            // The highlight follows the title's actual height. Keep the circles
+            // level across the row and leave room for a reading above the title.
+            VStack(spacing: 4) {
                 Image(systemName: symbol).font(.system(size: 17, weight: .medium))
                     .foregroundStyle(active ? accent.glyph : .white.opacity(0.85))
                     .contentTransition(.symbolEffect(.replace))
@@ -433,15 +435,13 @@ struct NotchActionTile: View {
                     .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: symbol)
                 label
                     .frame(maxWidth: .infinity)
-                    .frame(height: 28, alignment: .top)
             }
             .padding(.horizontal, 4)
+            .padding(.vertical, 1)
             .frame(maxWidth: .infinity)
-            .frame(height: NotchLayout.shortcutHeight)
             .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: active)
-            .contentShape(RoundedRectangle(cornerRadius: 14))
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 14))
+        .buttonStyle(NotchButtonStyle(cornerRadius: 14, hitHeight: NotchLayout.shortcutHeight))
         .accessibilityLabel(title)
         .accessibilityValue(reading ?? "")
         .accessibilityAddTraits(active ? .isSelected : [])
