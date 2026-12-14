@@ -89,14 +89,17 @@ enum BoundedProcessRunner {
                     timeout: TimeInterval,
                     maxOutputBytes: Int,
                     environment: [String: String]? = nil,
-                    cancellation: BoundedProcessCancellation? = nil) -> Result {
+                    cancellation: BoundedProcessCancellation? = nil,
+                    mergeError: Bool = true) -> Result {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
         process.environment = environment
+        process.currentDirectoryURL = URL(fileURLWithPath: "/", isDirectory: true)
+        process.standardInput = FileHandle.nullDevice
         let pipe = Pipe()
         process.standardOutput = pipe
-        process.standardError = pipe
+        process.standardError = mergeError ? pipe : FileHandle.nullDevice
 
         defer { cancellation?.release(process) }
         return collect(from: pipe, timeout: timeout, maxOutputBytes: maxOutputBytes) { finished in
@@ -171,6 +174,7 @@ enum BoundedProcessRunner {
         reader.readabilityHandler = { handle in
             let chunk = handle.availableData
             if chunk.isEmpty {
+                handle.readabilityHandler = nil
                 drained.signal()
             } else {
                 // Keep draining after the retained prefix is full so the child

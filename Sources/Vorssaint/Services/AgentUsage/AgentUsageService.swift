@@ -28,6 +28,8 @@ final class AgentUsageService: ObservableObject {
     @Published private(set) var claudeAccountFailure: AgentClaudeServer.Failure?
     @Published private(set) var claudeProfile = ClaudeAccountProfile()
     @Published private(set) var claudeAccountIdentity: ClaudeAccountProfile.Identity?
+    @Published private(set) var antigravityAccountChecking = false
+    @Published private(set) var antigravityAccountFailure: AgentAntigravityServer.Failure?
     /// The day of the price list in use.
     @Published private(set) var pricesUpdated: Date?
     let events = PassthroughSubject<AgentUsageEvent, Never>()
@@ -76,6 +78,10 @@ final class AgentUsageService: ObservableObject {
     /// Checks in a row that Claude Code did not answer, counted again from
     /// zero once the Mac is back online.
     private var claudeAccountUnreachable = 0
+    private let antigravityAccountQueue = DispatchQueue(label: "com.vorssaint.antigravity-limits", qos: .utility)
+    private var antigravityAccountRequest: AgentAntigravityServer.Request?
+    private var antigravityAccountAttempted = Date.distantPast
+    private var antigravityAccountUnreachable = 0
     /// Whether the Mac has a network, as the reading queue last heard.
     private var online = true
     /// The AI page is on the island, which asks Claude Code more often.
@@ -107,6 +113,10 @@ final class AgentUsageService: ObservableObject {
     private var claudeAppModified: Date?
     private var claudeAppSamples: [AgentClaudeAppUsage.Sample] = []
     private var claudeAccountLimits: AgentLimits?
+    private var antigravityAccountLimits: AgentLimits?
+    private var antigravityModified: Date?
+    private var antigravitySummary = AgentAntigravityReader.Summary()
+    private var antigravityInstalled = false
     private var shippedPrices: AgentPriceList?
     private var previousLimits: [AgentProvider: AgentLimits] = [:]
     /// Warned windows, each waiting for its renewal.
@@ -147,6 +157,7 @@ final class AgentUsageService: ObservableObject {
         }
         syncPrices()
         refreshClaudeLimits()
+        refreshAntigravityLimits()
     }
 
     /// Stops reading while the island is away, as with the display asleep or
@@ -160,6 +171,7 @@ final class AgentUsageService: ObservableObject {
         guard running, !paused else { return }
         paused = true
         cancelClaudeLimits()
+        cancelAntigravityLimits()
         timer?.invalidate()
         timer = nil
         queue.async { [self] in
@@ -197,6 +209,10 @@ final class AgentUsageService: ObservableObject {
         claudeAccountAttempted = .distantPast
         claudeAccountFailure = nil
         claudeAccountUnreachable = 0
+        cancelAntigravityLimits()
+        antigravityAccountAttempted = .distantPast
+        antigravityAccountFailure = nil
+        antigravityAccountUnreachable = 0
         online = true
         paused = false
         session += 1
@@ -221,6 +237,7 @@ final class AgentUsageService: ObservableObject {
             offlineSince = nil
             store = AgentUsageStore()
             cursors.removeAll()
+            publishScheduled = false
             published = AgentUsageSnapshot()
             previousLimits.removeAll()
             warned.removeAll()
@@ -232,6 +249,10 @@ final class AgentUsageService: ObservableObject {
             claudeAppModified = nil
             claudeAppSamples = []
             claudeAccountLimits = nil
+            antigravityAccountLimits = nil
+            antigravityModified = nil
+            antigravitySummary = AgentAntigravityReader.Summary()
+            antigravityInstalled = false
             savedMark = nil
             lastSave = .distantPast
         }
@@ -255,10 +276,12 @@ final class AgentUsageService: ObservableObject {
         if !preview { pageVisible = true }
         guard running else { return }
         refreshClaudeLimits(pageShows: true)
+        refreshAntigravityLimits(pageShows: true)
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             readClaudePlan()
             readClaudeApp(now: Date())
+            readAntigravityLocal(now: Date())
             checkLimits()
             publish()
         }
@@ -273,6 +296,13 @@ final class AgentUsageService: ObservableObject {
         guard running, !paused, claudeAccountRequest == nil else { return }
         claudeAccountAttempted = .distantPast
         refreshClaudeLimits(pageShows: true)
+    }
+
+    /// A deliberate retry after installing or signing in to Antigravity.
+    func checkAntigravityAccount() {
+        guard running, !paused, antigravityAccountRequest == nil else { return }
+        antigravityAccountAttempted = .distantPast
+        refreshAntigravityLimits(pageShows: true, force: true)
     }
 
     // MARK: Reading
@@ -326,6 +356,8 @@ final class AgentUsageService: ObservableObject {
             // The account Claude Code uses picks the Claude app's readings.
             readClaudePlan()
             readClaudeApp(now: now)
+            antigravityInstalled = enabled.contains(.antigravity) && AgentAntigravityReader.isInstalled(home: home)
+            readAntigravityLocal(now: now)
             store.reportsTransitions = true
             previousLimits = store.limits
             // A budget already passed before launch is history, not news.
@@ -433,6 +465,8 @@ final class AgentUsageService: ObservableObject {
     private func syncPolling(now: Date = Date()) {
         guard let poller else { return }
         let wanted = !store.turns.isEmpty || !store.waiting.isEmpty
+            || !antigravitySummary.live.isEmpty
+            || (antigravityModified.map { now.timeIntervalSince($0) < Self.pollWindow } ?? false)
             || cursors.values.contains { $0.cursorPrefix.needsVerification || now.timeIntervalSince($0.modified) < Self.pollWindow }
         guard wanted != polling else { return }
         polling = wanted
@@ -457,6 +491,13 @@ final class AgentUsageService: ObservableObject {
             if let mark = key.firstIndex(of: "#") { working.insert(String(key[..<mark])) }
         }
         var changed = false
+        if enabled.contains(.antigravity) {
+            let dbPath = AgentAntigravityReader.databaseURL(home: home).path
+            let modified = AgentAntigravityReader.modified(dbPath)
+            if modified != antigravityModified || (!antigravitySummary.live.isEmpty && antigravitySummary.live.contains { now.timeIntervalSince($0.lastActivity) >= NotchAgentSupport.idleTurn }) {
+                if readAntigravityLocal(now: now) { changed = true }
+            }
+        }
         let cursorRoot = watchedRoots.first { $0.provider == .cursor }?.url
         for (path, cursor) in cursors {
             if cursor.provider == .cursor && (cursorRoot == nil || cursor.cursorAccess?.root.path != cursorRoot?.path) {
@@ -609,6 +650,7 @@ final class AgentUsageService: ObservableObject {
         defer { syncPolling() }
         var changed = false
         if rescan {
+            if readAntigravityLocal(now: Date()) { changed = true }
             let files = AgentLogReader.discover(watchedRoots, since: Date().addingTimeInterval(-Self.horizon))
             let cursorFiles = Set(files.lazy.filter { $0.provider == .cursor }.map(\.path))
             for (path, cursor) in cursors where cursor.provider == .cursor && !cursorFiles.contains(path) {
@@ -623,6 +665,10 @@ final class AgentUsageService: ObservableObject {
             for path in Set(paths) where AgentLogReader.isLog(path) {
                 let actualPath = path.hasSuffix("-wal") ? String(path.dropLast(4)) : path
                 guard let root = watchedRoots.first(where: { $0.accepts(actualPath) }) else { continue }
+                if root.provider == .antigravity {
+                    if readAntigravityLocal(now: Date()) { changed = true }
+                    continue
+                }
                 if read(actualPath, provider: root.provider) { changed = true }
             }
         }
@@ -637,7 +683,9 @@ final class AgentUsageService: ObservableObject {
     private func schedulePublish() {
         guard !publishScheduled else { return }
         publishScheduled = true
+        let session = readerSession
         queue.asyncAfter(deadline: .now() + Self.publishDelay) { [self] in
+            guard readerSession == session else { return }
             publishScheduled = false
             publish()
         }
@@ -647,6 +695,7 @@ final class AgentUsageService: ObservableObject {
         guard running else { return }
         syncPrices()
         refreshClaudeLimits()
+        refreshAntigravityLimits()
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             let now = Date()
@@ -673,6 +722,12 @@ final class AgentUsageService: ObservableObject {
             }
             readClaudePlan()
             readClaudeApp(now: now)
+            let installed = enabled.contains(.antigravity) && AgentAntigravityReader.isInstalled(home: home)
+            if installed != antigravityInstalled {
+                antigravityInstalled = installed
+                changed = true
+            }
+            if readAntigravityLocal(now: now, refreshActive: false) { changed = true }
             checkLimits()
             reportRenewals(now: now)
             if now.timeIntervalSince(lastSave) >= Self.saveInterval { saveProgress(now: now) }
@@ -713,7 +768,10 @@ final class AgentUsageService: ObservableObject {
         let transcripts = hasCursor ? cursors.values.filter { $0.provider == .cursor } : []
         let next = store.snapshot(plans: plans, providers: enabled, now: Date(), cursorProjectsFound: hasCursor,
                                   cursorActivity: transcripts.map { $0.transcriptActivity(in: store) },
-                                  cursorLastActivity: transcripts.compactMap(\.state.cursorLastActivity).max())
+                                  cursorLastActivity: transcripts.compactMap(\.state.cursorLastActivity).max(),
+                                  antigravityFound: enabled.contains(.antigravity) && antigravityInstalled,
+                                  antigravityLive: enabled.contains(.antigravity) ? antigravitySummary.live : [],
+                                  antigravityLastActivity: enabled.contains(.antigravity) ? antigravitySummary.lastActivity : nil)
         published = next
         checkBudget(next)
         let checked = enabled.contains(.claude) ? claudeAppSamples.last(where: {
@@ -929,7 +987,7 @@ final class AgentUsageService: ObservableObject {
         guard running, !paused, online, providers.contains(.claude), claudeAccountRequest == nil,
               NotchAgentSupport.limitsInUse(pageShown: pageVisible || pageShows) else { return false }
         return now.timeIntervalSince(claudeAccountAttempted) >= AgentClaudeServer.interval(
-            after: claudeAccountFailure, repeated: claudeAccountUnreachable, pageVisible: pageVisible)
+            after: claudeAccountFailure, repeated: claudeAccountUnreachable, pageVisible: pageVisible || pageShows)
     }
 
     /// Main thread.
@@ -943,7 +1001,106 @@ final class AgentUsageService: ObservableObject {
     private func networkChanged(online: Bool) {
         guard online != self.online else { return }
         self.online = online
-        if online { claudeAccountUnreachable = 0 }
+        if online {
+            claudeAccountUnreachable = 0
+            antigravityAccountUnreachable = 0
+        }
+    }
+
+    // MARK: Antigravity
+
+    @discardableResult
+    private func readAntigravityLocal(now: Date, refreshActive: Bool = true) -> Bool {
+        let previousLimits = store.limits[.antigravity]
+        guard enabled.contains(.antigravity) else {
+            let hadSummary = antigravitySummary != AgentAntigravityReader.Summary()
+            antigravitySummary = AgentAntigravityReader.Summary()
+            antigravityModified = nil
+            store.clearLimits(.antigravity)
+            return hadSummary || previousLimits != nil
+        }
+        if let current = AgentAntigravityServer.current(antigravityAccountLimits, now: now) {
+            store.setLimits(current)
+        } else {
+            store.clearLimits(.antigravity)
+        }
+        let limitsChanged = store.limits[.antigravity] != previousLimits
+        let dbPath = AgentAntigravityReader.databaseURL(home: home).path
+        let modified = AgentAntigravityReader.modified(dbPath)
+        guard modified != antigravityModified || (refreshActive && !antigravitySummary.live.isEmpty) else { return limitsChanged }
+        antigravityModified = modified
+        let next = AgentAntigravityReader.read(at: dbPath, since: now.addingTimeInterval(-Self.horizon), now: now)
+        if store.reportsTransitions, modified != nil {
+            let activeIDs = Set(next.live.map(\.id))
+            for session in antigravitySummary.live where !activeIDs.contains(session.id) {
+                guard now.timeIntervalSince(session.lastActivity) < NotchAgentSupport.idleTurn else { continue }
+                let duration = max(0, now.timeIntervalSince(session.started))
+                report(.finished(provider: .antigravity, duration: duration, cost: 0, tokens: 0, project: session.project))
+            }
+        }
+        let changed = next != antigravitySummary
+        antigravitySummary = next
+        return changed || limitsChanged
+    }
+
+    func refreshAntigravityLimits(now: Date = Date(), pageShows: Bool = false, force: Bool = false) {
+        guard antigravityLimitsDue(at: now, pageShows: pageShows, force: force) else { return }
+        antigravityAccountAttempted = now
+        antigravityAccountChecking = true
+        let request = AgentAntigravityServer.Request()
+        antigravityAccountRequest = request
+        let session = self.session
+        let home = self.home
+        let baseEnvironment = ProcessInfo.processInfo.environment
+        let searchPath = baseEnvironment["PATH"]
+        antigravityAccountQueue.async { [weak self] in
+            let result: Result<AgentLimits, AgentAntigravityServer.Failure>
+            if let executable = AgentAntigravityServer.executable(home: home, searchPath: searchPath) {
+                result = request.run(executable, home: home, environment: baseEnvironment)
+            } else {
+                result = .failure(.missing)
+            }
+            DispatchQueue.main.async {
+                guard let self, self.running, !self.paused, self.session == session,
+                      self.antigravityAccountRequest === request else { return }
+                self.antigravityAccountRequest = nil
+                self.antigravityAccountChecking = false
+                switch result {
+                case .failure(let failure):
+                    self.noteAntigravityCheck(failure)
+                case .success(let limits):
+                    self.noteAntigravityCheck(nil)
+                    self.queue.async {
+                        guard self.readerSession == session, self.enabled.contains(.antigravity) else { return }
+                        self.antigravityAccountLimits = limits
+                        self.readAntigravityLocal(now: Date())
+                        self.checkLimits()
+                        self.schedulePublish()
+                    }
+                }
+            }
+        }
+    }
+
+    private func cancelAntigravityLimits() {
+        guard let request = antigravityAccountRequest else { return }
+        request.cancel()
+        antigravityAccountRequest = nil
+        antigravityAccountChecking = false
+        antigravityAccountAttempted = .distantPast
+    }
+
+    private func antigravityLimitsDue(at now: Date, pageShows: Bool, force: Bool = false) -> Bool {
+        guard running, !paused, online, providers.contains(.antigravity), antigravityAccountRequest == nil else { return false }
+        if force { return true }
+        guard NotchAgentSupport.limitsInUse(pageShown: pageVisible || pageShows) else { return false }
+        return now.timeIntervalSince(antigravityAccountAttempted) >= AgentAntigravityServer.interval(
+            after: antigravityAccountFailure, repeated: antigravityAccountUnreachable, pageVisible: pageVisible || pageShows)
+    }
+
+    private func noteAntigravityCheck(_ failure: AgentAntigravityServer.Failure?) {
+        antigravityAccountFailure = failure
+        antigravityAccountUnreachable = failure == .unreachable ? antigravityAccountUnreachable + 1 : 0
     }
 
     // MARK: Prices
