@@ -147,7 +147,16 @@ enum ClipboardFeatureTests {
         }
         struct UserDefaults {
             static let standard = UserDefaults()
-            func bool(forKey key: String) -> Bool { host?.filterSecrets == true }
+            func bool(forKey key: String) -> Bool {
+                key == DefaultsKey.clipboardHistoryPasteOnSelect
+                    ? host?.pastesOnSelect != false : host?.filterSecrets == true
+            }
+        }
+        var pastesOnSelect = true
+        var copiedOnlyIDs: [UUID] = []
+        func copy(_ selectedEntries: [ClipboardHistoryEntry], completion: @escaping (Bool) -> Void) {
+            copiedOnlyIDs.append(contentsOf: selectedEntries.map(\.id))
+            completion(true)
         }
         var modalWindow: Panel?
         var activeSession = true
@@ -452,6 +461,17 @@ enum ClipboardFeatureTests {
         suite.expect(host.copiedCardIDs == [clicked.id, selected.id]
                      && host.pasteTargetPIDs == [target.processIdentifier, target.processIdentifier],
                      "a new presentation accepts a fresh single-click paste")
+
+        // Paste on selection off: a pick only copies.
+        let manual = QuickPasteHost()
+        manual.pastesOnSelect = false
+        manual.pasteTargetApp = target
+        manual.frontmost = target
+        manual.activateQuickCard(clicked, selectingOnly: false)
+        manual.shelfDidLeave()
+        suite.expect(manual.copiedOnlyIDs == [clicked.id] && manual.copiedCardIDs.isEmpty
+                     && manual.pasteTargetPIDs.isEmpty,
+                     "with paste on selection off a click only copies and sends no paste")
     }
 
     static func run(_ suite: TestSuite) {
@@ -1176,6 +1196,8 @@ enum ClipboardFeatureTests {
 
         suite.expect(Defaults.registeredDefaults[DefaultsKey.clipboardHistoryShowSourceAppIcons] as? Bool == false,
                      "source app icons are opt-in, preserving the existing list by default")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.clipboardHistoryPasteOnSelect] as? Bool == true,
+                     "picking a history entry still pastes by default")
 
         // MARK: Clipboard history layout
 
@@ -1540,6 +1562,11 @@ enum ClipboardFeatureTests {
                          && (language == .enUS || clipboardStrings.showSourceAppIconsInList
                              != FeatureStrings.clipboard(.enUS).showSourceAppIconsInList),
                          "\(language.rawValue) source app icons setting is localized")
+            suite.expect(!clipboardStrings.pasteOnSelect.isEmpty
+                         && !clipboardStrings.pasteOnSelectCaption.isEmpty
+                         && (language == .enUS || clipboardStrings.pasteOnSelect
+                             != FeatureStrings.clipboard(.enUS).pasteOnSelect),
+                         "\(language.rawValue) paste on selection setting is localized")
             let layoutStrings = FeatureStrings.windowLayout(language)
             suite.expect(!layoutStrings.sixths.isEmpty
                    && !layoutStrings.topLeftSixth.isEmpty

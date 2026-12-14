@@ -567,7 +567,7 @@ struct NotchClipboardView: View {
     }
 
     private func activate(_ entry: ClipboardHistoryEntry) {
-        if permissions.accessibility { paste(entry) } else { copy(entry) }
+        if permissions.accessibility, ClipboardHistoryService.pastesOnSelect { paste(entry) } else { copy(entry) }
     }
 
     private func paste(_ entry: ClipboardHistoryEntry) {

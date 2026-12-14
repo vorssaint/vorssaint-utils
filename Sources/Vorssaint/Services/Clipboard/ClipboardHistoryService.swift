@@ -590,10 +590,34 @@ final class ClipboardHistoryService: ObservableObject {
         }
     }
 
-    func copyQuickEntry(at index: Int) {
+    /// Whether picking an entry pastes it, or only copies it for the user
+    /// to paste with ⌘V. The explicit Paste and Copy actions ignore this.
+    static var pastesOnSelect: Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryPasteOnSelect)
+    }
+
+    func pickQuickEntries(_ entries: [ClipboardHistoryEntry]) {
+        if Self.pastesOnSelect {
+            copyQuickEntries(entries)
+        } else {
+            copyOnlyQuickEntries(entries)
+        }
+    }
+
+    func pickQuickEntry(_ entry: ClipboardHistoryEntry) {
+        pickQuickEntries([entry])
+    }
+
+    func pickQuickEntry(at index: Int) {
         let matches = filteredQuickEntries
         guard matches.indices.contains(index) else { return }
-        copyQuickEntry(matches[index])
+        pickQuickEntry(matches[index])
+    }
+
+    func pickSelectedQuickEntry() {
+        let selectedEntries = quickEntriesForPrimaryAction()
+        guard !selectedEntries.isEmpty else { return }
+        pickQuickEntries(selectedEntries)
     }
 
     func copySelectedQuickEntry() {
@@ -1861,7 +1885,7 @@ final class ClipboardHistoryService: ObservableObject {
                     return nil
                 }
                 if modifiers.isEmpty {
-                    self.copySelectedQuickEntry()
+                    self.pickSelectedQuickEntry()
                     return nil
                 }
                 return event
@@ -1900,7 +1924,7 @@ final class ClipboardHistoryService: ObservableObject {
             }
             if modifiers == [.command],
                let index = Self.digitIndex(for: event.keyCode) {
-                self.copyQuickEntry(at: index)
+                self.pickQuickEntry(at: index)
                 return nil
             }
             return event
@@ -1997,7 +2021,7 @@ final class ClipboardHistoryService: ObservableObject {
         if selectingOnly {
             selectQuickEntry(entry)
         } else {
-            copyQuickEntry(entry)
+            pickQuickEntry(entry)
         }
     }
 

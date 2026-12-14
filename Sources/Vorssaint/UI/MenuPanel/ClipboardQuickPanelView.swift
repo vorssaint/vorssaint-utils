@@ -1146,9 +1146,9 @@ private struct QuickEntryView: View, Equatable {
         } else if modifiers.contains(.shift) {
             history.extendQuickBatchSelection(to: entry)
         } else if history.isQuickBatchSelected(entry) {
-            history.copySelectedQuickEntry()
+            history.pickSelectedQuickEntry()
         } else {
-            history.copyQuickEntry(entry)
+            history.pickQuickEntry(entry)
         }
     }
 
