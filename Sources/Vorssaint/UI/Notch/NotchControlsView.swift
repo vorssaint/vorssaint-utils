@@ -8,8 +8,16 @@ struct NotchControlsView: View {
     @ObservedObject var service: NotchService
     let size: CGSize
     @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var adaptiveContrast = NotchAdaptiveContrast.shared
     @AppStorage(DefaultsKey.brightnessControlEnabled) private var brightnessEnabled = false
+    @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glassEnabled = false
+    @AppStorage(DefaultsKey.notchLiquidGlassStyle) private var glassStyleRaw = ""
     @Environment(\.notchBand) private var band
+    @Environment(\.notchGlassSurface) private var glassSurface
+    @Environment(\.notchSettingsPreview) private var preview
+    @Environment(\.notchUpperLightOverride) private var upperLightOverride
+    @Environment(\.notchLowerLightOverride) private var lowerLightOverride
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let items = NotchSupport.controls()
@@ -26,12 +34,29 @@ struct NotchControlsView: View {
         if items.isEmpty {
             NotchEmptyView(symbol: "slider.horizontal.3", message: FeatureStrings.notch(l10n.language).empty)
         } else {
+            let style: NotchLiquidGlassStyle = glassSurface
+                ? NotchLiquidGlassStyle.resolved(enabled: glassEnabled, stored: glassStyleRaw)
+                : .normal
+            let upperLight = upperLightOverride ?? (!preview && style == .full && adaptiveContrast.upperBodyIsLight)
+            let lowerLight = lowerLightOverride ?? (!preview && (style == .full || style == .semi) && adaptiveContrast.lowerBodyIsLight)
             VStack(spacing: NotchLayout.rowSpacing) {
                 if layout.levelRow > 0 {
                     NotchLevelRow(levels: belowLevels) { level($0) }
+                        .environment(\.colorScheme, upperLight ? .light : .dark)
+                        .environment(\.notchLightBackground, upperLight)
+                        .foregroundStyle(upperLight ? Color.black.opacity(0.88) : .white)
+                        .tint(upperLight ? Color.black.opacity(0.88) : .white)
+                        .animation(NotchMotionTokens.adaptiveInk(reduceMotion: reduceMotion), value: upperLight)
+                        .modifier(NotchStaggeredReveal(index: 0))
                 }
                 if layout.cardRow > 0 {
                     NotchMusicControlsView(notch: service, height: layout.cardRow).frame(height: layout.cardRow)
+                        .environment(\.colorScheme, upperLight ? .light : .dark)
+                        .environment(\.notchLightBackground, upperLight)
+                        .foregroundStyle(upperLight ? Color.black.opacity(0.88) : .white)
+                        .tint(upperLight ? Color.black.opacity(0.88) : .white)
+                        .animation(NotchMotionTokens.adaptiveInk(reduceMotion: reduceMotion), value: upperLight)
+                        .modifier(NotchStaggeredReveal(index: 1))
                 }
                 if layout.shortcutRows > 0 {
                     NotchRail(items: shortcuts, rows: layout.shortcutRows, itemWidth: NotchLayout.shortcutWidth,
@@ -39,6 +64,12 @@ struct NotchControlsView: View {
                               leastSpacing: NotchLayout.shortcutLeastSpacing, rowSpacing: layout.shortcutRowSpacing) { item in
                         shortcut(item)
                     }
+                    .environment(\.colorScheme, lowerLight ? .light : .dark)
+                    .environment(\.notchLightBackground, lowerLight)
+                    .foregroundStyle(lowerLight ? Color.black.opacity(0.88) : .white)
+                    .tint(lowerLight ? Color.black.opacity(0.88) : .white)
+                    .animation(NotchMotionTokens.adaptiveInk(reduceMotion: reduceMotion), value: lowerLight)
+                    .modifier(NotchStaggeredReveal(index: 2))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -173,7 +204,7 @@ struct NotchAudioControls: View {
         } label: {
             Image(systemName: mixer.systemOutputMuted == true ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(mixer.systemOutputMuted == true ? Color.red : Color.white)
+                .foregroundStyle(mixer.systemOutputMuted == true ? Color.red : Color.primary)
                 .contentTransition(.symbolEffect(.replace))
                 .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: mixer.systemOutputMuted)
                 .frame(width: 18, height: 18)
@@ -422,23 +453,44 @@ struct NotchActionTile: View {
     var accent: NotchTileAccent = .selection
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.notchLightBackground) private var lightBackground
     var body: some View {
         Button(action: action) {
             // The highlight follows the title's actual height. Keep the circles
             // level across the row and leave room for a reading above the title.
             VStack(spacing: 4) {
                 Image(systemName: symbol).font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(active ? accent.glyph : .white.opacity(0.85))
+                    .foregroundStyle(active ? accent.glyph : (lightBackground ? Color.black.opacity(0.84) : .white.opacity(0.92)))
                     .contentTransition(.symbolEffect(.replace))
                     .frame(width: 40, height: 40)
-                    .background(active ? accent.fill : Color.white.opacity(0.075), in: Circle())
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: symbol)
+                    .background(active ? accent.fill : (lightBackground ? Color.black.opacity(0.10) : Color.black.opacity(0.22)), in: Circle())
+                    .overlay {
+                        if !active {
+                            Circle()
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: lightBackground
+                                            ? [.black.opacity(0.18), .black.opacity(0.06)]
+                                            : [.white.opacity(0.24), .white.opacity(0.08)],
+                                        startPoint: .top, endPoint: .bottom
+                                    ),
+                                    lineWidth: 0.5
+                                )
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .shadow(color: active ? accent.fill.opacity(0.35) : .clear, radius: 8, y: 2)
+                    .animation(NotchMotionTokens.controlSpring(reduceMotion: reduceMotion, bounce: 0.26), value: symbol)
                 label
+                    .shadow(color: lightBackground ? .white.opacity(0.65) : .black.opacity(0.4), radius: 2, y: 1)
                     .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
             .frame(maxWidth: .infinity)
+            .frame(height: NotchLayout.shortcutHeight)
+            .animation(NotchMotionTokens.controlSpring(reduceMotion: reduceMotion), value: active)
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: active)
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 14, hitHeight: NotchLayout.shortcutHeight))
@@ -456,7 +508,7 @@ struct NotchActionTile: View {
                 // smaller optical size spaces its letters wider, so scaling
                 // alone would still cut it off.
                 Text(reading).font(.system(size: 11, weight: .semibold)).monospacedDigit()
-                    .foregroundStyle(.white)
+                    .foregroundStyle(lightBackground ? Color.black.opacity(0.88) : .white)
                     .allowsTightening(true)
                     .minimumScaleFactor(0.7)
                     .modifier(NotchRollingDigits(value: reading, countsDown: readingCountsDown))
@@ -469,7 +521,7 @@ struct NotchActionTile: View {
             .minimumScaleFactor(0.85)
         } else {
             Text(title).font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(lightBackground ? Color.black.opacity(0.88) : .white)
                 .lineLimit(2).multilineTextAlignment(.center)
                 .minimumScaleFactor(0.85)
                 .fixedSize(horizontal: false, vertical: true)
@@ -478,7 +530,7 @@ struct NotchActionTile: View {
 
     private func readingTitle(_ text: String) -> some View {
         Text(text).font(.system(size: 11, weight: .medium))
-            .foregroundStyle(.white.opacity(0.7))
+            .foregroundStyle(lightBackground ? Color.black.opacity(0.58) : .white.opacity(0.7))
     }
 }
 
