@@ -635,6 +635,16 @@ enum MixerTapConfigurationTests {
                         && ordinary.configurationRepairs.isEmpty && ordinary.scheduledDelays.isEmpty,
                      "an ordinary failed build leaves a valid running engine to the existing failure handler")
 
+        ordinary.apps = recovery.apps
+        suite.expect(ordinary.retryInvalidatedEngine(for: id, invalidBuild: true)
+                        && ordinary.scheduledDelays == [0.5] && ordinary.engines[id] === valid,
+                     "a replacement invalidated before delivery leaves the previous tap playing")
+        suite.expect(ordinary.retryInvalidatedEngine(for: id, invalidBuild: true)
+                        && ordinary.scheduledDelays == [0.5] && valid.stops == 0
+                        && ordinary.engineRenderProgress[id] == observation
+                        && !ordinary.engineRecovery.allowsBuild(id, configuration: changed),
+                     "repeated invalid deliveries cannot bypass the repair limit")
+
         let settling = Recovery()
         settling.configurationRepairs[id] = 20
         suite.expect(settling.configurationRepairDelay(for: id, now: 19.75) == 0.25,

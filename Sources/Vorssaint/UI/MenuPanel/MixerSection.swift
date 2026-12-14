@@ -981,7 +981,7 @@ private struct MixerRow: View {
                         EditableVolumePercent(currentPercent: percent,
                                               maximumPercent: Int(AppVolumeMixer.maxVolume * 100),
                                               width: 42,
-                                              editorID: "app:\(app.id)",
+                                              editorID: "app:\(app.volumeEditorID)",
                                               editingID: $editingVolumeID,
                                               accessibilityLabel: app.name, inputVolume: app.volume) {
                             HStack(spacing: 2) {
