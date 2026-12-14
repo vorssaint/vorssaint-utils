@@ -35,11 +35,13 @@ extension FeatureStrings {
     static func captureUpload(_ language: AppLanguage) -> CaptureUploadStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -49,6 +51,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .ca: return .ca
         }
     }
 }
@@ -442,5 +445,83 @@ extension CaptureUploadStrings {
         uploadedFormat: "Завантажено на %@",
         failedHUD: "Не вдалося завантажити",
         rejectedFormat: "Сервер відхилив завантаження (HTTP %d)"
+    )
+
+    static let nl = CaptureUploadStrings(
+        sectionTitle: "Upload naar een server",
+        enabledToggle: "Sta uploaden naar een server toe",
+        screenshotCaption: "Stuur een schermafbeelding naar een server. Het bestand is de body van één HTTPS POST-verzoek, met het type in Content-Type.",
+        recordingCaption: "Stuur een opname naar een server. Het bestand is de body van één HTTPS POST-verzoek, met het type in Content-Type. De uiteindelijke video wordt op deze Mac tot minder dan 100 MB gecomprimeerd en automatisch verwijderd.",
+        fileNameCaptionFormat: "%@ in een waarde wordt vervangen door de bestandsnaam. In headers worden tekens buiten ASCII procentgecodeerd.",
+        addressLabel: "Adres",
+        addressInvalid: "Voer een volledig https://-adres in.",
+        parametersTitle: "Queryparameters",
+        headersTitle: "Headers",
+        namePlaceholder: "Naam",
+        valuePlaceholder: "Waarde",
+        addParameter: "Voeg parameter toe",
+        addHeader: "Voeg header toe",
+        removeRow: "Verwijder",
+        headerNameInvalid: "Deze naam kan niet voor een header worden gebruikt.",
+        valuesStayCaptionFormat: "Waarden blijven op deze Mac. Een reservekopie van de instellingen bevat alleen het adres, de namen en %@.",
+        copyLinkToggle: "Kopieer de link na het uploaden",
+        replyCaption: "De link wordt uit het antwoord gelezen, als JSON met een url-veld of als platte tekst.",
+        menuItemFormat: "Upload naar %@",
+        uploadingHUD: "Uploaden…",
+        uploadedFormat: "Geüpload naar %@",
+        failedHUD: "Het uploaden is mislukt",
+        rejectedFormat: "De server heeft de upload geweigerd (HTTP %d)"
+    )
+
+    static let cs = CaptureUploadStrings(
+        sectionTitle: "Nahrání na server",
+        enabledToggle: "Povolit nahrávání na server",
+        screenshotCaption: "Odešle snímek obrazovky na server. Soubor tvoří tělo jednoho požadavku HTTPS POST a jeho typ je uveden v Content-Type.",
+        recordingCaption: "Odešle nahrávku na server. Soubor tvoří tělo jednoho požadavku HTTPS POST a jeho typ je uveden v Content-Type. Finální video se na tomto Macu zkomprimuje pod 100 MB a automaticky se smaže.",
+        fileNameCaptionFormat: "%@ v hodnotě se nahradí názvem souboru. V hlavičkách se znaky mimo ASCII procentově kódují.",
+        addressLabel: "Adresa",
+        addressInvalid: "Zadejte úplnou adresu https://.",
+        parametersTitle: "Parametry dotazu",
+        headersTitle: "Hlavičky",
+        namePlaceholder: "Název",
+        valuePlaceholder: "Hodnota",
+        addParameter: "Přidat parametr",
+        addHeader: "Přidat hlavičku",
+        removeRow: "Odstranit",
+        headerNameInvalid: "Tento název nelze použít pro hlavičku.",
+        valuesStayCaptionFormat: "Hodnoty zůstávají na tomto Macu. Záloha nastavení obsahuje jen adresu, názvy a %@.",
+        copyLinkToggle: "Po nahrání zkopírovat odkaz",
+        replyCaption: "Odkaz se čte z odpovědi, jako JSON s polem url nebo jako prostý text.",
+        menuItemFormat: "Nahrát na %@",
+        uploadingHUD: "Nahrává se…",
+        uploadedFormat: "Nahráno na %@",
+        failedHUD: "Nahrání se nezdařilo",
+        rejectedFormat: "Server nahrání odmítl (HTTP %d)"
+    )
+
+    static let ca = CaptureUploadStrings(
+        sectionTitle: "Pujada a un servidor",
+        enabledToggle: "Permet pujar fitxers a un servidor",
+        screenshotCaption: "Envia una captura de pantalla a un servidor. El fitxer és el cos d’una única sol·licitud HTTPS POST, amb el tipus a Content-Type.",
+        recordingCaption: "Envia una gravació a un servidor. El fitxer és el cos d’una única sol·licitud HTTPS POST, amb el tipus a Content-Type. El vídeo final es comprimeix en aquest Mac perquè ocupi menys de 100 MB i s’elimina automàticament.",
+        fileNameCaptionFormat: "%@ en un valor se substitueix pel nom del fitxer. A les capçaleres, els caràcters fora d’ASCII es codifiquen amb percentatges.",
+        addressLabel: "Adreça",
+        addressInvalid: "Introdueix una adreça https:// completa.",
+        parametersTitle: "Paràmetres de consulta",
+        headersTitle: "Capçaleres",
+        namePlaceholder: "Nom",
+        valuePlaceholder: "Valor",
+        addParameter: "Afegeix un paràmetre",
+        addHeader: "Afegeix una capçalera",
+        removeRow: "Elimina",
+        headerNameInvalid: "Aquest nom no es pot fer servir per a una capçalera.",
+        valuesStayCaptionFormat: "Els valors es queden en aquest Mac. Una còpia de seguretat de la configuració només inclou l’adreça, els noms i %@.",
+        copyLinkToggle: "Copia l’enllaç després de la pujada",
+        replyCaption: "L’enllaç es llegeix de la resposta, com a JSON amb un camp url o com a text sense format.",
+        menuItemFormat: "Puja a %@",
+        uploadingHUD: "S’està pujant…",
+        uploadedFormat: "S’ha pujat a %@",
+        failedHUD: "No s’ha pogut pujar",
+        rejectedFormat: "El servidor ha rebutjat la pujada (HTTP %d)"
     )
 }

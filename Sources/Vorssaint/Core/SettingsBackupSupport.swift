@@ -259,7 +259,7 @@ enum SettingsBackupSupport {
     static func portableSettings(_ settings: [String: Any]) -> [String: Any] {
         let media = portableMediaSettings(portableNotchDisplay(settings))
         let exceptions = portableWindowLayoutIgnoredApps(portableMouseExceptions(media))
-        return exportedAppVolumes(portableThumbnailPauseLists(exceptions))
+        return exportedAppVolumes(portableDockPreviewRules(portableThumbnailPauseLists(exceptions)))
     }
 
     /// Validates an incoming file and returns only the keys this build knows
@@ -272,23 +272,42 @@ enum SettingsBackupSupport {
         else { return nil }
         let allowed = exportKeys()
         let filtered = settings.filter { allowed.contains($0.key) && valueLooksRight($0.key, $0.value) }
-        return portableNotchDisplay(portableThumbnailPauseLists(portableWindowLayoutIgnoredApps(
-            portableMouseExceptions(portableMediaSettings(filtered)))))
+        let exceptions = portableWindowLayoutIgnoredApps(portableMouseExceptions(portableMediaSettings(filtered)))
+        return portableNotchDisplay(portableDockPreviewRules(portableThumbnailPauseLists(exceptions)))
     }
 
-    /// 3.4.1 and earlier play a saved app volume as the gain itself. A backup
-    /// keeps that format, so an older version restores the same loudness, and
-    /// leaves the marker out, so the relaunch after an import here converts
-    /// the levels back to slider positions.
-    private static func exportedAppVolumes(_ settings: [String: Any]) -> [String: Any] {
-        guard settings[DefaultsKey.appVolumesArePositions] as? Bool == true,
-              let positions = settings[DefaultsKey.appVolumes] as? [String: Any] else { return settings }
-        var result = settings
-        result[DefaultsKey.appVolumes] = positions.compactMapValues { value -> Double? in
-            guard let position = (value as? NSNumber)?.doubleValue, position.isFinite else { return nil }
-            return Double(MixerRoutingSupport.gain(forVolume: position))
+    private static func portableDockPreviewRules(_ source: [String: Any]) -> [String: Any] {
+        var settings = source
+        let scope = DefaultsKey.dockPreviewAppScope
+        let apps = DefaultsKey.dockPreviewSelectedApps
+        if (settings[scope] as? String).flatMap(DockPreviewAppFilter.Scope.init(rawValue:)) == nil {
+            settings.removeValue(forKey: scope)
         }
-        result.removeValue(forKey: DefaultsKey.appVolumesArePositions)
+        if let stored = settings[apps] {
+            settings[apps] = (stored as? [String]).map(DockPreviewAppFilter.sanitizedSelection)
+        }
+        return settings
+    }
+
+    /// An explicit position in an older or hand-written file used a linear
+    /// boost. Unmarked values are gains, including exports above 2x.
+    static func importedAppVolumePositions(_ settings: [String: Any]) -> [String: Double]? {
+        guard let levels = settings[DefaultsKey.appVolumes] as? [String: Any],
+              settings[DefaultsKey.appVolumesArePositions].map(isBoolean) ?? true else { return nil }
+        let positions = settings[DefaultsKey.appVolumesArePositions] as? Bool == true
+        return Defaults.appVolumePositions(levels, from: positions ? .linearBoostPosition : .gain)
+    }
+
+    /// Official backups carry gains, without either installation marker.
+    /// Also validate here so a damaged preference cannot overflow on export.
+    private static func exportedAppVolumes(_ settings: [String: Any]) -> [String: Any] {
+        var result = settings
+        let positions = result.removeValue(forKey: DefaultsKey.appVolumesArePositions) as? Bool == true
+        guard let levels = result.removeValue(forKey: DefaultsKey.appVolumes) as? [String: Any] else { return result }
+        result[DefaultsKey.appVolumes] = levels.compactMapValues { value -> Double? in
+            guard let level = Defaults.validAppLevel(value, maximum: 2) else { return nil }
+            return positions ? Double(MixerRoutingSupport.gain(forVolume: level)) : level
+        }
         return result
     }
 
@@ -371,7 +390,9 @@ enum SettingsBackupSupport {
             case DefaultsKey.appVolumes:
                 guard let levels = value as? [String: Any] else { return false }
                 let validUnit = settings[DefaultsKey.appVolumesArePositions].map(isBoolean) ?? true
-                return validUnit && levels.values.allSatisfy(isNumber)
+                let positions = settings[DefaultsKey.appVolumesArePositions] as? Bool == true
+                let maximum = positions ? 2 : Double(MixerRoutingSupport.maximumGain)
+                return validUnit && levels.values.allSatisfy { Defaults.validAppLevel($0, maximum: maximum) != nil }
             default: return true
             }
         }

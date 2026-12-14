@@ -51,7 +51,7 @@ enum SwitcherFullscreenScopeTests {
             struct Info {
                 var bundleIdentifier: String? = "com.example.hosted"
                 var localizedName: String? = "Hosted"
-                var isRegular = true
+                var activationPolicy: NSApplication.ActivationPolicy = .regular
                 var isHidden = false
                 var bundlePath: String? = "/Applications/Hosted.app"
                 var executablePath: String? = "/Applications/Hosted.app/Contents/MacOS/Hosted"
@@ -67,7 +67,7 @@ enum SwitcherFullscreenScopeTests {
             }
             var bundleIdentifier: String? { info.bundleIdentifier }
             var localizedName: String? { info.localizedName }
-            var activationPolicy: NSApplication.ActivationPolicy { info.isRegular ? .regular : .accessory }
+            var activationPolicy: NSApplication.ActivationPolicy { info.activationPolicy }
             var isHidden: Bool { info.isHidden }
             var bundleURL: URL? { info.bundlePath.map { URL(fileURLWithPath: $0) } }
             var executableURL: URL? { info.executablePath.map { URL(fileURLWithPath: $0) } }
@@ -261,7 +261,7 @@ enum SwitcherFullscreenScopeTests {
         let frame = CGRect(x: 0, y: 0, width: 900, height: 600)
         let apps = (1...6).map { id in
             Enumerator.AppSnapshot(pid: pid_t(id), bundleIdentifier: "test.app.\(id)",
-                                   localizedName: "App \(id)", isRegular: true, isHidden: false,
+                                   localizedName: "App \(id)", activationPolicy: .regular, isHidden: false,
                                    bundlePath: nil, executablePath: nil)
         }
         let snapshot = Enumerator.Snapshot(accessibilityGranted: true, runningApps: apps,
@@ -432,7 +432,7 @@ enum SwitcherFullscreenScopeTests {
         // Each keeps its desktop and is ordered out. Accessibility lists only
         // the window here; the window server tags the two it hid.
         let hiddenApp = Enumerator.AppSnapshot(pid: 9, bundleIdentifier: "test.app.9",
-                                               localizedName: "App 9", isRegular: true, isHidden: true,
+                                               localizedName: "App 9", activationPolicy: .regular, isHidden: true,
                                                bundlePath: nil, executablePath: nil)
         let hiddenSnapshot = Enumerator.Snapshot(accessibilityGranted: true, runningApps: [hiddenApp],
                                                  ownWindowTitles: [:], screenFrames: [frame], displayIDsByUUID: [:])
@@ -559,7 +559,7 @@ enum SwitcherFullscreenScopeTests {
         func use(hidden: Bool = false) {
             let apps = [(pid_t(20), "com.electron.lark"), (pid_t(21), "com.example.player")].map { pid, bundle in
                 Enumerator.AppSnapshot(pid: pid, bundleIdentifier: bundle, localizedName: "App \(pid)",
-                                       isRegular: true, isHidden: hidden, bundlePath: nil, executablePath: nil)
+                                       activationPolicy: .regular, isHidden: hidden, bundlePath: nil, executablePath: nil)
             }
             Enumerator.dockSnapshot = Enumerator.Snapshot(accessibilityGranted: true, runningApps: apps,
                                                          ownWindowTitles: [:], screenFrames: [screen],
@@ -716,7 +716,7 @@ enum SwitcherFullscreenScopeTests {
         let frame = CGRect(x: 0, y: 0, width: 600, height: 400)
         let apps = (1...40).map { id in
             Enumerator.AppSnapshot(pid: pid_t(id), bundleIdentifier: "test.app.\(id)",
-                                   localizedName: "App \(id)", isRegular: true, isHidden: false,
+                                   localizedName: "App \(id)", activationPolicy: .regular, isHidden: false,
                                    bundlePath: nil, executablePath: nil)
         }
         let snapshot = Enumerator.Snapshot(accessibilityGranted: true, runningApps: apps,

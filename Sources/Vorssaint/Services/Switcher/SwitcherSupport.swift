@@ -1308,10 +1308,9 @@ enum SwitcherSupport {
             .key
     }
 
-    /// Picks the processes queried through Accessibility when the switcher
-    /// opens. Every embedded helper stays eligible because Accessibility can be
-    /// the only source for its fullscreen window on another desktop; the
-    /// enumerator overlaps these remote queries so slow helpers do not stack.
+    /// Picks Accessibility candidates before the enumerator checks activation
+    /// policy. An embedded accessory can have a fullscreen window on another
+    /// desktop that only Accessibility can see.
     static func accessibilityPIDs(regularAppPIDs: Set<pid_t>,
                                   embeddedHostPIDs: [pid_t: pid_t],
                                   ownPID: pid_t,
