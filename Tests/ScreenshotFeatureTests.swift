@@ -1927,6 +1927,7 @@ enum ScreenshotFeatureTests {
                "copied screenshots reject a symlink cache without touching its target")
         try? FileManager.default.removeItem(at: copySymlink)
         try? FileManager.default.removeItem(at: copyRoot)
+        copiedScreenshotChecks(suite)
 
         var counterList = [
             ScreenshotSupport.Annotation(tool: .counter, number: 1),
@@ -4374,6 +4375,92 @@ enum ScreenshotFeatureTests {
                 == [.screenshot, .colorPicker],
                "capture roles are reordered for display and other roles fall away")
         GlobalShortcut.refreshLayoutLabels()
+    }
+
+    private static func copiedScreenshotChecks(_ suite: TestSuite) {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let parent = root.appendingPathComponent("Caches/test.bundle", isDirectory: true)
+        let cache = parent.appendingPathComponent("Copied Screenshots", isDirectory: true)
+        let data = Data([1, 2, 3])
+        func mode(_ url: URL) -> mode_t {
+            var info = stat()
+            return lstat(url.path, &info) == 0 ? info.st_mode & 0o777 : 0
+        }
+        defer { try? manager.removeItem(at: root) }
+        do {
+            let original = try ScreenshotSupport.copiedFile(data: data, name: "Cópia.png", directory: cache)
+            suite.expect(mode(cache) == 0o700 && mode(original) == 0o600,
+                         "a missing screenshot cache and its first file are private")
+            let dangling = cache.appendingPathComponent("Cópia 2.png", isDirectory: false)
+            try manager.createSymbolicLink(at: dangling, withDestinationURL: root.appendingPathComponent("missing"))
+            let link = cache.appendingPathComponent("Link.png", isDirectory: false)
+            try manager.createSymbolicLink(at: link, withDestinationURL: original)
+            suite.expect(!ScreenshotSupport.isCopiedScreenshot(link, in: cache),
+                         "a link to a regular PNG is not a copied screenshot")
+            let next = try ScreenshotSupport.copiedFile(data: Data([4]), name: "Cópia.png", directory: cache)
+            let saved = try Data(contentsOf: original)
+            suite.expect(next.lastPathComponent == "Cópia 3.png" && saved == data
+                         && (try? manager.destinationOfSymbolicLink(atPath: dangling.path)) != nil,
+                         "numbered copies preserve existing files and dangling links")
+            try manager.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)],
+                                      ofItemAtPath: original.path)
+            try manager.setAttributes([.posixPermissions: 0o750], ofItemAtPath: cache.path)
+            let moved = root.appendingPathComponent("Moved", isDirectory: true)
+            try manager.moveItem(at: parent, to: moved)
+            try manager.createSymbolicLink(at: parent, withDestinationURL: moved)
+            let target = moved.appendingPathComponent("Copied Screenshots", isDirectory: true)
+            let redirected = try? ScreenshotSupport.copiedFile(data: data, name: "New.png", directory: cache)
+            ScreenshotSupport.pruneCopiedFiles(in: cache, preserving: next)
+            suite.expect(redirected == nil && mode(target) == 0o750
+                         && !manager.fileExists(atPath: target.appendingPathComponent("New.png").path),
+                         "a replaced cache parent cannot redirect a write or a permission change")
+            suite.expect(!ScreenshotSupport.isCopiedScreenshot(next, in: cache)
+                         && manager.fileExists(atPath: target.appendingPathComponent("Cópia.png").path),
+                         "a linked parent cannot admit another directory's files for recognition or pruning")
+            let missing = cache.appendingPathComponent("missing/subfolder", isDirectory: true)
+            let blocked = try? ScreenshotSupport.copiedFile(
+                data: data, name: "Image.png", directory: missing)
+            suite.expect(blocked == nil && !manager.fileExists(atPath: target.appendingPathComponent("missing").path),
+                         "creating missing cache components never follows an ancestor link")
+
+            let locked = root.appendingPathComponent("Locked", isDirectory: true)
+            try manager.createDirectory(at: locked, withIntermediateDirectories: false,
+                                        attributes: [.posixPermissions: 0o500])
+            let denied = try? ScreenshotSupport.copiedFile(data: data, name: "Image.png", directory: locked)
+            suite.expect(denied == nil && mode(locked) == 0o500,
+                         "copying does not grant write access to a restricted cache")
+
+            let normal = root.appendingPathComponent("Copies", isDirectory: true)
+            DispatchQueue.concurrentPerform(iterations: 8) { index in
+                _ = try? ScreenshotSupport.copiedFile(data: Data([UInt8(index)]), name: "Copy.png", directory: normal)
+            }
+            let copies = try manager.contentsOfDirectory(at: normal, includingPropertiesForKeys: nil)
+            let payloads = try copies.map { try Data(contentsOf: $0) }
+            suite.expect(copies.count == 8 && Set(payloads) == Set((0..<8).map { Data([UInt8($0)]) }),
+                         "concurrent copies with the same name retain every complete payload")
+            let tooLong = String(repeating: "a", count: 300) + ".png"
+            let failed = try? ScreenshotSupport.copiedFile(data: data, name: tooLong, directory: normal)
+            let remaining = try manager.contentsOfDirectory(at: normal, includingPropertiesForKeys: nil)
+            suite.expect(failed == nil && Set(remaining) == Set(copies),
+                         "a failed copy leaves no temporary file or overwritten payload")
+            guard let oldest = copies.first else { return }
+            try manager.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -60)],
+                                      ofItemAtPath: oldest.path)
+            for index in 8..<100 {
+                _ = try ScreenshotSupport.copiedFile(data: data, name: "\(index).png", directory: normal)
+            }
+            let latest = try ScreenshotSupport.copiedFile(data: data, name: "Última.png", directory: normal)
+            ScreenshotSupport.pruneCopiedFiles(in: normal, preserving: latest)
+            let kept = try manager.contentsOfDirectory(atPath: normal.path)
+            suite.expect(kept.count == 100 && !kept.contains(oldest.lastPathComponent)
+                         && kept.contains(latest.lastPathComponent)
+                         && ScreenshotSupport.isCopiedScreenshot(latest, in: normal),
+                         "the real cache keeps the latest published screenshot and prunes the oldest above 100 files")
+        } catch {
+            suite.expect(false, "copied screenshot cache checks failed: \(error)")
+        }
     }
 
     /// The island follows "Show in screenshots and videos" in Vorssaint's own
