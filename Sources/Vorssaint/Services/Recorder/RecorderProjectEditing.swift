@@ -4,6 +4,18 @@
 import AppKit
 
 extension RecorderEditorModel {
+    /// The edit lives next to the master, so reopening a recording finds it
+    /// exactly as it was left.
+    func persist() {
+        do {
+            try take.markForRecovery()
+            try JSONEncoder().encode(document).write(to: take.editURL, options: .atomic)
+        } catch {
+            QuickToolHUD.show(icon: "exclamationmark.triangle", message: RecorderProjectStrings.current.saveFailed)
+        }
+        if case .saved = projectState { saveProject() }
+    }
+
     /// A drag may overtake a save. Commit only its final snapshot before
     /// notifying the library or letting the editor close.
     func saveProject(named name: String? = nil, announce: Bool = false) {
@@ -38,8 +50,9 @@ extension RecorderEditorModel {
                     saveProject(announce: announce)
                     return
                 }
+                take.markSaved()
                 if announce { QuickToolHUD.show(icon: "folder", message: saved.folder.lastPathComponent) }
-                NotificationCenter.default.post(name: RecorderProject.didSave, object: saved.folder)
+                NotificationCenter.default.post(name: RecorderProject.libraryDidChange, object: saved.folder)
                 let completion = onProjectSaved
                 onProjectSaved = nil
                 completion?()

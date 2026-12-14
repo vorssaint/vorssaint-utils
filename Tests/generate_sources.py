@@ -289,7 +289,6 @@ def main():
           + "extension RecorderSystemAudioTrustTests {\n"
           + declaration(tap, "final class RecorderAudioFlag {")
           + declaration(tap, "final class RecorderAudioHostTime {")
-          + declaration(tap, "enum RecorderAudioProbe {")
           + "final class Session: Fixture {\n"
           + declaration(recorder, "    private func streamHeardSound(against").replace("private func", "func", 1)
           # The first line alone tells it from the one-line didStopWith callback.

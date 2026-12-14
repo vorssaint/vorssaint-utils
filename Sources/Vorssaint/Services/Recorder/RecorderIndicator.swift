@@ -42,6 +42,7 @@ final class RecorderIndicator {
     /// Shows the pill centered under the menu bar of the screen being
     /// recorded, so it sits where the eye already expects status.
     func show(on screen: NSScreen?,
+              levels: RecorderAudioLevels,
               tooltip: String,
               pauseTooltip: String,
               resumeTooltip: String,
@@ -50,7 +51,7 @@ final class RecorderIndicator {
         let host = screen ?? NSScreen.main ?? NSScreen.screens.first
         guard let host else { return }
 
-        let pill = PillView(frame: CGRect(origin: .zero, size: PillView.size))
+        let pill = PillView(levels: levels)
         pill.toolTip = tooltip
         pill.pauseTooltip = pauseTooltip
         pill.resumeTooltip = resumeTooltip
@@ -58,7 +59,7 @@ final class RecorderIndicator {
         pill.onPause = { [weak self] in self?.onPause() }
         pill.onStop = { [weak self] in self?.onStop() }
 
-        let panel = OverlayPanel(contentRect: CGRect(origin: .zero, size: PillView.size),
+        let panel = OverlayPanel(contentRect: pill.bounds,
                                  styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered,
                                  defer: false)
@@ -72,8 +73,8 @@ final class RecorderIndicator {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary,
                                     .stationary, .ignoresCycle]
         let frame = host.visibleFrame
-        panel.setFrameOrigin(CGPoint(x: (frame.midX - PillView.size.width / 2).rounded(),
-                                     y: (frame.maxY - PillView.size.height - 10).rounded()))
+        panel.setFrameOrigin(CGPoint(x: (frame.midX - pill.bounds.width / 2).rounded(),
+                                     y: (frame.maxY - pill.bounds.height - 10).rounded()))
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
@@ -96,6 +97,7 @@ final class RecorderIndicator {
     func hide() {
         regionGuide.hide()
         guard let panel else { return }
+        pill?.meters.stop()
         self.panel = nil
         pill = nil
         NSAnimationContext.runAnimationGroup({ context in
@@ -109,7 +111,7 @@ final class RecorderIndicator {
     // MARK: - The pill
 
     private final class PillView: NSView {
-        static let size = CGSize(width: 150, height: 32)
+        let meters: RecorderMeterView
 
         var onPause: (() -> Void)?
         var onStop: (() -> Void)?
@@ -122,13 +124,17 @@ final class RecorderIndicator {
         private let pauseButton = IndicatorButton()
         private let stopButton = IndicatorButton()
 
-        override init(frame frameRect: NSRect) {
-            super.init(frame: frameRect)
+        init(levels: RecorderAudioLevels) {
+            meters = RecorderMeterView(levels: levels)
+            let extra = meters.frame.width
+            super.init(frame: NSRect(x: 0, y: 0, width: 150 + extra, height: 32))
+            addSubview(meters)
+            meters.start()
             wantsLayer = true
 
             dot.backgroundColor = NSColor.systemRed.cgColor
             dot.cornerRadius = 4
-            dot.frame = CGRect(x: 12, y: (Self.size.height - 8) / 2, width: 8, height: 8)
+            dot.frame = CGRect(x: 12, y: (bounds.height - 8) / 2, width: 8, height: 8)
             addPulse()
             layer?.addSublayer(dot)
 
@@ -140,11 +146,11 @@ final class RecorderIndicator {
 
             configure(pauseButton,
                       symbol: "pause.fill",
-                      frame: CGRect(x: 82, y: 3, width: 30, height: 26),
+                      frame: CGRect(x: 82 + extra, y: 3, width: 30, height: 26),
                       action: #selector(pausePressed))
             configure(stopButton,
                       symbol: "stop.fill",
-                      frame: CGRect(x: 116, y: 3, width: 30, height: 26),
+                      frame: CGRect(x: 116 + extra, y: 3, width: 30, height: 26),
                       action: #selector(stopPressed))
             stopButton.contentTintColor = .systemRed
         }
@@ -158,6 +164,7 @@ final class RecorderIndicator {
         }
 
         func setPaused(_ paused: Bool) {
+            if paused { meters.stop() } else { meters.start() }
             let symbol = paused ? "play.fill" : "pause.fill"
             pauseButton.image = symbolImage(symbol)
             pauseButton.toolTip = paused ? resumeTooltip : pauseTooltip

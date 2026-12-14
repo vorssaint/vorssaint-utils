@@ -9,7 +9,7 @@ import Foundation
 /// Projects own permanent media. An editor always works on an independent
 /// take, so closing, undoing or sweeping a take cannot remove a saved master.
 struct RecorderProject: Equatable {
-    static let didSave = Notification.Name("Vorssaint.RecorderProject.didSave")
+    static let libraryDidChange = Notification.Name("Vorssaint.RecorderProject.libraryDidChange")
 
     enum State {
         case untitled
@@ -52,10 +52,48 @@ struct RecorderProject: Equatable {
         var version = 1
         var revision = UUID()
         var document: RecorderEditDocument
+        var history: [Version]?
+    }
+
+    struct Version: Codable, Identifiable {
+        let id: UUID
+        let date: Date
+    }
+
+    enum Selection: Hashable {
+        case project(URL, version: UUID? = nil)
+        case draft(RecorderTakeStore.Take)
+
+        func prepare(store: RecorderTakeStore = .shared) async throws -> (RecorderProject?, RecorderTakeStore.Take) {
+            switch self {
+            case .project(let folder, let version):
+                let (project, take) = try await RecorderProject.open(folder, version: version, store: store)
+                // A past version opens untitled so autosave cannot replace the current one.
+                return (version == nil ? project : nil, take)
+            case .draft(let take):
+                try store.claimDraft(take)
+                do {
+                    try await RecorderProject.validateDraft(take)
+                    return (nil, take)
+                } catch {
+                    store.release(take)
+                    throw error
+                }
+            }
+        }
+
+        var folder: URL {
+            switch self {
+            case .project(let url, _): return url
+            case .draft(let take): return take.folder
+            }
+        }
     }
 
     struct Entry: Identifiable {
-        let folder: URL
+        let selection: Selection
+        let versions: [Version]
+        var folder: URL { selection.folder }
         let modified: Date
         let canOpen: Bool
         var id: URL { folder }
@@ -77,6 +115,23 @@ struct RecorderProject: Equatable {
     let folder: URL
     private let revision: UUID
 
+    static func browserEntries(in root: URL = library, store: RecorderTakeStore = .shared) async throws -> [Entry] {
+        var drafts: [Entry] = []
+        for take in store.videoDrafts() {
+            let date = try? take.editURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            let valid = (try? await validateDraft(take)) != nil
+            drafts.append(Entry(selection: .draft(take), versions: [],
+                                modified: date ?? store.finishedAt(take) ?? .distantPast, canOpen: valid))
+        }
+        drafts.sort { $0.modified > $1.modified }
+        // Losing access to the library must not hide a private draft.
+        do { return try drafts + entries(in: root) }
+        catch {
+            guard !drafts.isEmpty else { throw error }
+            return drafts
+        }
+    }
+
     static func entries(in root: URL = library) throws -> [Entry] {
         guard manager.fileExists(atPath: root.path) else { return [] }
         guard isDirectory(root) else { throw invalid }
@@ -87,8 +142,9 @@ struct RecorderProject: Equatable {
             let url = folder.appendingPathComponent(manifestName)
             guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isSymbolicLinkKey]),
                   values.isSymbolicLink == false, let date = values.contentModificationDate else { return nil }
-            let canOpen = (try? file(master, in: folder)) != nil && (try? read(folder)) != nil
-            return Entry(folder: folder, modified: date, canOpen: canOpen)
+            let manifest = try? read(folder)
+            return Entry(selection: .project(folder), versions: manifest?.history ?? [], modified: date,
+                         canOpen: manifest != nil && (try? file(master, in: folder)) != nil)
         }.sorted {
             if $0.modified != $1.modified { return $0.modified > $1.modified }
             return $0.folder.lastPathComponent.localizedStandardCompare($1.folder.lastPathComponent) == .orderedAscending
@@ -130,15 +186,22 @@ struct RecorderProject: Equatable {
         // publish under one directory lease so only one can commit.
         let lease = try RecorderDirectoryLease.acquire(folder)
         defer { close(lease) }
-        guard try Self.read(folder).revision == revision else { throw CocoaError(.fileWriteFileExists) }
+        let current = try Self.read(folder)
+        guard current.revision == revision else { throw CocoaError(.fileWriteFileExists) }
         _ = try Self.file(Self.master, in: folder)
-        let revision = try Self.write(document, from: take, to: folder)
+        let revision = try Self.write(document, from: take, to: folder, replacing: current)
         return Self(folder: folder, revision: revision)
     }
 
-    static func open(_ folder: URL, store: RecorderTakeStore = .shared) async throws -> (Self, RecorderTakeStore.Take) {
-        let manifest = try read(folder)
-        guard let take = store.makeTake() else { throw CocoaError(.fileWriteUnknown) }
+    static func open(_ folder: URL, version: UUID? = nil,
+                     store: RecorderTakeStore = .shared) async throws -> (Self, RecorderTakeStore.Take) {
+        var manifest = try read(folder)
+        if let version {
+            guard manifest.history?.contains(where: { $0.id == version }) == true else { throw invalid }
+            manifest = try read(folder.appendingPathComponent("Versions"), name: version.uuidString + ".json")
+            guard manifest.revision == version else { throw invalid }
+        }
+        guard let take = store.makeVideoTake(recoverable: version != nil) else { throw CocoaError(.fileWriteUnknown) }
         do {
             try copyMaster(from: folder, to: take.folder)
             var edit = manifest.document
@@ -151,12 +214,7 @@ struct RecorderProject: Equatable {
                 return target.path
             }
             try copyAudio(edit, from: folder, to: take.folder)
-            let asset = AVURLAsset(url: take.videoURL)
-            guard try await !asset.loadTracks(withMediaType: .video).isEmpty,
-                  try await asset.load(.duration).seconds > 0 else { throw invalid }
-            for url in edit.audioFiles(in: take.folder).values {
-                guard try await !AVURLAsset(url: url).loadTracks(withMediaType: .audio).isEmpty else { throw invalid }
-            }
+            try await validateMedia(take, edit: edit)
             try JSONEncoder().encode(edit).write(to: take.editURL, options: .atomic)
             return (Self(folder: folder, revision: manifest.revision), take)
         } catch {
@@ -165,18 +223,50 @@ struct RecorderProject: Equatable {
         }
     }
 
-    private static func read(_ folder: URL) throws -> Manifest {
-        guard isDirectory(folder), isDirectory(folder.deletingLastPathComponent()) else { throw invalid }
-        let url = try file(manifestName, in: folder)
+    /// A damaged edit must not silently unmute the original soundtrack.
+    private static func validateDraft(_ take: RecorderTakeStore.Take) async throws {
+        var edit = RecorderEditDocument()
+        let names = try manager.contentsOfDirectory(atPath: take.folder.path)
+        for name in sidecars where names.contains(name) { _ = try file(name, in: take.folder) }
+        if names.contains(take.editURL.lastPathComponent) {
+            let url = try file(take.editURL.lastPathComponent, in: take.folder)
+            edit = try JSONDecoder().decode(RecorderEditDocument.self, from: boundedData(url))
+            for image in edit.images {
+                let path = URL(fileURLWithPath: image.path).resolvingSymlinksInPath().path
+                guard path.hasPrefix(take.folder.resolvingSymlinksInPath().path + "/") else { throw invalid }
+            }
+        }
+        try await validateMedia(take, edit: edit)
+    }
+
+    private static func validateMedia(_ take: RecorderTakeStore.Take, edit: RecorderEditDocument) async throws {
+        let asset = AVURLAsset(url: take.videoURL)
+        guard try await !asset.loadTracks(withMediaType: .video).isEmpty,
+              try await asset.load(.duration).seconds > 0 else { throw invalid }
+        for url in edit.audioFiles(in: take.folder).values {
+            _ = try file(url.lastPathComponent, in: take.folder)
+            guard try await !AVURLAsset(url: url).loadTracks(withMediaType: .audio).isEmpty else { throw invalid }
+        }
+    }
+
+    private static func boundedData(_ url: URL) throws -> Data {
         guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) <= 16 * 1024 * 1024
         else { throw invalid }
-        let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: url))
-        guard manifest.version == 1 else { throw invalid }
+        return try Data(contentsOf: url)
+    }
+
+    private static func read(_ folder: URL, name: String = manifestName) throws -> Manifest {
+        guard isDirectory(folder), isDirectory(folder.deletingLastPathComponent()) else { throw invalid }
+        let url = try file(name, in: folder)
+        let manifest = try JSONDecoder().decode(Manifest.self, from: boundedData(url))
+        let ids = manifest.history?.map(\.id) ?? []
+        guard manifest.version == 1, ids.count <= historyLimit, Set(ids).count == ids.count,
+              !ids.contains(manifest.revision) else { throw invalid }
         return manifest
     }
 
     private static func write(_ document: RecorderEditDocument, from take: RecorderTakeStore.Take,
-                              to folder: URL) throws -> UUID {
+                              to folder: URL, replacing current: Manifest? = nil) throws -> UUID {
         var edit = document
         try mapPictures(&edit) { path in
             let url = URL(fileURLWithPath: path)
@@ -190,10 +280,39 @@ struct RecorderProject: Equatable {
             return name
         }
         try copyAudio(edit, from: take.folder, to: folder)
-        let manifest = Manifest(document: edit)
+        if let current, current.document == edit { return current.revision }
+        return try publish(edit, in: folder, replacing: current)
+    }
+
+    static let historyLimit = 30
+
+    /// One small snapshot per changed save. All versions reference the same
+    /// immutable media. The atomic manifest is the sole index of visible versions.
+    private static func publish(_ edit: RecorderEditDocument, in folder: URL,
+                                replacing current: Manifest?) throws -> UUID {
+        let url = folder.appendingPathComponent(manifestName)
+        let versions = folder.appendingPathComponent("Versions", isDirectory: true)
+        var history = current?.history ?? []
+        if let current {
+            try manager.createDirectory(at: versions, withIntermediateDirectories: true,
+                                        attributes: [.posixPermissions: 0o700])
+            guard isDirectory(versions),
+                  let date = try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            else { throw invalid }
+            let snapshot = versions.appendingPathComponent(current.revision.uuidString + ".json")
+            var previous = current
+            previous.history = nil
+            try JSONEncoder().encode(previous).write(to: snapshot, options: .atomic)
+            history.insert(Version(id: current.revision, date: date), at: 0)
+        }
+        let manifest = Manifest(document: edit, history: Array(history.prefix(historyLimit)))
         let data = try JSONEncoder().encode(manifest)
         guard data.count <= 16 * 1024 * 1024 else { throw CocoaError(.fileWriteUnknown) }
-        try data.write(to: folder.appendingPathComponent(manifestName), options: .atomic)
+        try data.write(to: url, options: .atomic)
+        for expired in history.dropFirst(historyLimit) {
+            let name = expired.id.uuidString + ".json"
+            if let file = try? file(name, in: versions) { try? manager.removeItem(at: file) }
+        }
         return manifest.revision
     }
 

@@ -7,9 +7,9 @@ struct NotchProjectsView: View {
     let service: NotchService
 
     var body: some View {
-        RecorderProjectList { entry in
+        RecorderProjectList { selection in
             service.perform {
-                ScreenRecorderService.shared.openProject(entry.folder)
+                ScreenRecorderService.shared.openProject(selection)
             }
         }
         .notchBand(trailing: {

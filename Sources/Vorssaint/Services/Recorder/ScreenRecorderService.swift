@@ -63,6 +63,7 @@ private final class RecorderSession: NSObject, RecorderCaptureEngineDelegate, @u
     /// Immutable for the whole session, which is what makes it safe to touch
     /// from the capture queue while the main thread watches the clock.
     private let writer: RecorderWriter
+    var levels: RecorderAudioLevels { writer.levels }
 
     private(set) var finalizationFailure: RecorderFailure?
 
@@ -393,6 +394,22 @@ final class ScreenRecorderService: ObservableObject {
             return
         }
         sweepTakes()
+        announceDraftsOnce()
+    }
+
+    private var checkedDrafts = false
+
+    private func announceDraftsOnce() {
+        guard !checkedDrafts else { return }
+        checkedDrafts = true
+        Task { @MainActor in
+            let count = await Task.detached(priority: .utility) {
+                RecorderTakeStore.shared.videoDrafts().count
+            }.value
+            guard count > 0, AppFeature.screenRecorder.isAvailable else { return }
+            let labels = RecorderProjectStrings.current
+            QuickToolHUD.show(icon: "arrow.counterclockwise", message: labels.projects + " · " + labels.recovered + " (\(count))")
+        }
     }
 
     /// Uninstalling the feature in the hub has to take everything off the
@@ -413,22 +430,28 @@ final class ScreenRecorderService: ObservableObject {
 
     // MARK: - Editor
 
-    private var openingProjects = Set<URL>()
+    private var openingProjects = Set<RecorderProject.Selection>()
 
-    func openProject(_ folder: URL, owner: AppFeature = .screenRecorder) {
-        guard !isTerminating, owner.isAvailable, openingProjects.insert(folder).inserted else { return }
-        if let editor = editors.first(where: { $0.projectFolder?.standardizedFileURL.path == folder.standardizedFileURL.path }) {
-            openingProjects.remove(folder)
+    func openProject(_ selection: RecorderProject.Selection, owner: AppFeature = .screenRecorder) {
+        guard !isTerminating, owner.isAvailable, openingProjects.insert(selection).inserted else { return }
+        if case .project(let folder, nil) = selection,
+           let editor = editors.first(where: { $0.projectFolder?.standardizedFileURL.path == folder.standardizedFileURL.path }) {
+            openingProjects.remove(selection)
             editor.bringForward()
             return
         }
         Task { @MainActor in
-            defer { openingProjects.remove(folder) }
+            defer { openingProjects.remove(selection) }
             do {
-                let (project, take) = try await Task.detached(priority: .userInitiated) {
-                    try await RecorderProject.open(folder)
-                }.value
-                if isTerminating || !openEditor(with: take, project: project, owner: owner) {
+                let (project, take) = try await selection.prepare()
+                let opened = !isTerminating && openEditor(with: take, project: project, owner: owner)
+                if case .draft = selection {
+                    if opened {
+                        NotificationCenter.default.post(name: RecorderProject.libraryDidChange, object: nil)
+                    } else {
+                        RecorderTakeStore.shared.release(take)
+                    }
+                } else if !opened {
                     RecorderTakeStore.shared.delete(take)
                 }
             } catch {
@@ -663,7 +686,7 @@ final class ScreenRecorderService: ObservableObject {
 
     private func beginRecording(region: RecorderSupport.Region, generation: Int) {
         guard pendingStartIsAuthorized(generation), session == nil,
-              !isFinishing, let take = RecorderTakeStore.shared.makeTake() else {
+              !isFinishing, let take = RecorderTakeStore.shared.makeVideoTake() else {
             indicator?.hide()
             indicator = nil
             QuickToolHUD.show(icon: "record.circle", message: strings.recordFailed)
@@ -729,6 +752,7 @@ final class ScreenRecorderService: ObservableObject {
             onPause: { [weak self] in self?.togglePause() },
             onStop: { [weak self] in self?.stop() })
         indicator.show(on: region.flatMap { region in NSScreen.screens.first { $0.displayID == region.displayID } },
+                       levels: session.levels,
                        tooltip: strings.indicatorTooltip,
                        pauseTooltip: strings.pauseButton,
                        resumeTooltip: strings.resumeButton,
@@ -914,6 +938,10 @@ final class ScreenRecorderService: ObservableObject {
             if session.isAudioOnly {
                 RecorderTakeStore.shared.finishAudioCapture(session.take, written: false)
                 refreshRecoverableAudio()
+            } else if RecorderTakeStore.shared.owns(session.take) {
+                // A failed finalization can still leave readable movie fragments.
+                RecorderTakeStore.shared.release(session.take)
+                NotificationCenter.default.post(name: RecorderProject.libraryDidChange, object: nil)
             } else {
                 RecorderTakeStore.shared.delete(session.take)
             }

@@ -7,7 +7,7 @@ import SwiftUI
 /// Only visible browsers enumerate the library. The island, settings and
 /// editor share loading, refresh, preview and recovery behavior.
 struct RecorderProjectList: View {
-    let open: (RecorderProject.Entry) -> Void
+    let open: (RecorderProject.Selection) -> Void
     @Environment(\.notchPresentation) private var island
     @ObservedObject private var l10n = L10n.shared
     @State private var result: Result<[RecorderProject.Entry], Error>?
@@ -37,13 +37,15 @@ struct RecorderProjectList: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refresh += 1
         }
-        .onReceive(NotificationCenter.default.publisher(for: RecorderProject.didSave)
+        .onReceive(NotificationCenter.default.publisher(for: RecorderProject.libraryDidChange)
             .debounce(for: .milliseconds(250), scheduler: RunLoop.main)) { _ in refresh += 1 }
         .task(id: refresh) {
-            let loaded = await Task.detached(priority: .userInitiated) {
-                Result { try RecorderProject.entries() }
-            }.value
-            if !Task.isCancelled { result = loaded }
+            do {
+                let entries = try await RecorderProject.browserEntries()
+                if !Task.isCancelled { result = .success(entries) }
+            } catch {
+                if !Task.isCancelled { result = .failure(error) }
+            }
         }
     }
 
@@ -61,13 +63,17 @@ struct RecorderProjectList: View {
     }
 
     private func row(_ entry: RecorderProject.Entry) -> some View {
-        HStack(spacing: 6) {
-            Button { open(entry) } label: {
+        let title: String = {
+            if case .draft = entry.selection { return RecorderProjectStrings.current.recovered }
+            return entry.folder.lastPathComponent
+        }()
+        return HStack(spacing: 6) {
+            Button { open(entry.selection) } label: {
                 HStack(spacing: 10) {
                     RecorderProjectPreview(entry: entry)
                         .frame(width: island ? 76 : 104, height: island ? 46 : 62)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(entry.folder.lastPathComponent).font(.headline).lineLimit(1).truncationMode(.middle)
+                        Text(title).font(.headline).lineLimit(1).truncationMode(.middle)
                         if entry.canOpen {
                             Text(entry.modified, format: .dateTime.year().month().day().hour().minute())
                                 .font(.caption).foregroundStyle(.secondary)
@@ -82,9 +88,26 @@ struct RecorderProjectList: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(entry.folder.lastPathComponent)
+            .help(title)
             .disabled(!entry.canOpen)
             .accessibilityHint(entry.canOpen ? RecorderProjectStrings.current.open : RecorderProjectStrings.current.openFailed)
+            if entry.canOpen && !entry.versions.isEmpty {
+                Menu {
+                    ForEach(Array(entry.versions.enumerated()), id: \.element.id) { index, version in
+                        Button {
+                            open(.project(entry.folder, version: version.id))
+                        } label: {
+                            Text("\(index + 1) · \(version.date.formatted(date: .abbreviated, time: .standard))")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "clock.arrow.circlepath")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help(RecorderProjectStrings.current.versions)
+                .accessibilityLabel(RecorderProjectStrings.current.versions)
+            }
             RecorderLibraryFolderButton(project: entry.folder)
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain)

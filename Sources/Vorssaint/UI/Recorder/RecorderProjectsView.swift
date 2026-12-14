@@ -22,9 +22,9 @@ struct RecorderProjectsView: View {
                 Spacer()
                 RecorderLibraryFolderButton()
             }
-            RecorderProjectList { entry in
+            RecorderProjectList { selection in
                 dismiss()
-                ScreenRecorderService.shared.openProject(entry.folder, owner: owner)
+                ScreenRecorderService.shared.openProject(selection, owner: owner)
             }
             HStack {
                 Spacer()

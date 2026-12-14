@@ -89,7 +89,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         self.take = take
         // A saved project can mute or replace a private original. Wait for
         // the edited composition before allowing playback.
-        player = project == nil ? AVPlayer(url: take.videoURL) : AVPlayer()
+        player = AVPlayer()
         player.actionAtItemEnd = .pause
         // A recording opened for the first time starts from the person's own
         // preferences; after that the edit next to the master wins, so
@@ -582,14 +582,6 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     private func reportPresetImageFailure() {
         QuickToolHUD.show(icon: "photo",
                          message: FeatureStrings.recorder(L10n.shared.language).imageImportFailed)
-    }
-
-    /// The edit lives next to the master, so reopening a recording finds it
-    /// exactly as it was left.
-    fileprivate func persist() {
-        guard let data = document.encoded() else { return }
-        try? data.write(to: take.editURL, options: .atomic)
-        if case .saved = projectState { saveProject() }
     }
 
     func replaceAudio(_ source: RecorderAudioSource, with id: UUID?) {

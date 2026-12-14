@@ -76,6 +76,7 @@ enum RecorderPreparationTests {
         static let shared = RecorderTakeStore()
         var made: [Take] = []
         var deleted: [Take] = []
+        func makeVideoTake() -> Take? { makeTake() }
         func makeTake(audioContainer: AudioContainer? = nil) -> Take? {
             let path = "/fixture/\(UUID())." + (audioContainer?.rawValue ?? "mov")
             let take = Take(videoURL: URL(fileURLWithPath: path))

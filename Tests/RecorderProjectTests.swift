@@ -9,7 +9,8 @@ enum RecorderProjectTests {
     static func run(_ suite: TestSuite) {
         for language in AppLanguage.allCases {
             let labels = RecorderProjectStrings.localized(language)
-            let strings = [labels.projects, labels.empty, labels.refresh, labels.saveBeforeClosing,
+            let strings = [labels.versions, labels.recovered, labels.noSignal, labels.silence,
+                           labels.projects, labels.empty, labels.refresh, labels.saveBeforeClosing,
                            labels.closeWithoutSaving, labels.save, labels.open, labels.export, labels.autosave,
                            labels.replace, labels.voiceover, labels.alignment, labels.saveFailed, labels.openFailed]
             suite.expect(strings.allSatisfy { !$0.isEmpty }, "project controls have labels in \(language)")
@@ -35,6 +36,8 @@ enum RecorderProjectTests {
         let original = try await RecorderExportEndingTests.record(slots: [0, 10, 20, 30],
             seconds: 1, sound: true, in: root.appendingPathComponent("Initial"))
         let master = try Data(contentsOf: original.videoURL)
+        try await recovery(suite, root: root, movie: original.videoURL)
+        try await versions(suite, root: root, original: original)
         let pointer = Data([1, 2, 3])
         try pointer.write(to: original.pointerURL)
         try Data("[]".utf8).write(to: original.typingURL)
@@ -88,6 +91,13 @@ enum RecorderProjectTests {
         suite.expect(entries.count == 1 && entries.first?.folder.standardizedFileURL.path == moved.standardizedFileURL.path, "history finds a renamed project")
         guard let entry = entries.first else { throw RecorderCaptureRateTests.FixtureFailure.readFailed }
         suite.expect(entry.canOpen, "the library offers a valid project for editing")
+        guard let previous = entry.versions.first else { throw CocoaError(.fileReadUnknown) }
+        let selection = RecorderProject.Selection.project(moved, version: previous.id)
+        let (parent, copy) = try await selection.prepare(store: store)
+        let old = try JSONDecoder().decode(RecorderEditDocument.self, from: Data(contentsOf: copy.editURL))
+        suite.expect(parent == nil && old.microphoneReplacement == nil && old.systemReplacement == nil
+                     && old.images.count == 1 && copy.needsRecovery, "historical edits open as an independent draft")
+        store.delete(copy)
         let preview = await RecorderProject.preview(entry)
         suite.expect(preview != nil, "history has a thumbnail")
         let (_, take) = try await RecorderProject.open(moved, store: store)
@@ -130,5 +140,78 @@ enum RecorderProjectTests {
         try Data("{}".utf8).write(to: moved.appendingPathComponent("project.json"))
         let invalid = try RecorderProject.entries(in: library)
         suite.expect(invalid.first?.canOpen == false, "a damaged manifest cannot be opened as a new project")
+    }
+
+    private static func recovery(_ suite: TestSuite, root: URL, movie: URL) async throws {
+        let folder = root.appendingPathComponent("Recovery", isDirectory: true)
+        let store = RecorderTakeStore(root: folder)
+        var recording: RecorderTakeStore? = RecorderTakeStore(root: folder)
+        guard let take = recording?.importVideo(at: movie) else { throw CocoaError(.fileWriteUnknown) }
+        let edit = RecorderEditDocument(trimStart: 0.12, keepsMicrophone: false)
+        try JSONEncoder().encode(edit).write(to: take.editURL)
+        suite.expect(store.videoDrafts().isEmpty, "a live take is never offered for recovery")
+        recording = nil
+        let aged = Date().addingTimeInterval(48 * 3600)
+        await store.sweep(now: aged)
+        let drafts = try await RecorderProject.browserEntries(in: root.appendingPathComponent("Absent"), store: store)
+        suite.expect(drafts.count == 1 && drafts.first?.selection == .draft(take),
+                     "a crashed editor survives orphan cleanup")
+        let (project, draft) = try await RecorderProject.Selection.draft(take).prepare(store: store)
+        suite.expect(project == nil && draft == take && store.videoDrafts().isEmpty,
+                     "opening a draft takes exclusive ownership")
+        let restored = try JSONDecoder().decode(RecorderEditDocument.self, from: Data(contentsOf: draft.editURL))
+        suite.expect(restored == edit, "recovery preserves trim and a muted microphone")
+        let other = RecorderTakeStore(root: folder)
+        let busy = try? await RecorderProject.Selection.draft(take).prepare(store: other)
+        suite.expect(busy == nil, "a competing editor cannot claim the same draft")
+        store.release(take)
+        try Data("invalid".utf8).write(to: take.editURL)
+        let invalid = try? await RecorderProject.Selection.draft(take).prepare(store: store)
+        let damaged = try await RecorderProject.browserEntries(in: movie, store: store)
+        suite.expect(damaged.first?.canOpen == false, "damaged drafts stay visible even if the library is unavailable")
+        suite.expect(invalid == nil && store.videoDrafts().count == 1,
+                     "a damaged edit never silently exposes original audio or loses the draft")
+        try FileManager.default.removeItem(at: take.editURL)
+        _ = try await RecorderProject.Selection.draft(take).prepare(store: store)
+        suite.expect(store.owns(take), "a playable recording can be recovered before the first edit")
+        take.markSaved()
+        store.release(take)
+        suite.expect(store.videoDrafts().isEmpty, "a successful save leaves no duplicate recovery entry")
+        await store.sweep(now: aged)
+        suite.expect(!store.owns(take), "an unmodified project copy expires normally")
+    }
+
+    private static func versions(_ suite: TestSuite, root: URL, original: RecorderTakeStore.Take) async throws {
+        let library = root.appendingPathComponent("History", isDirectory: true)
+        let store = RecorderTakeStore(root: root.appendingPathComponent("Copies", isDirectory: true))
+        var edit = RecorderEditDocument()
+        var project = try RecorderProject.create(named: "History", from: original, document: edit, in: library)
+        let unchanged = try project.update(from: original, document: edit)
+        suite.expect(unchanged == project, "a no-op save consumes no history slot")
+        for index in 1...(RecorderProject.historyLimit + 2) {
+            edit.trimStart = Double(index) / 100
+            project = try project.update(from: original, document: edit)
+        }
+        let entries = try RecorderProject.entries(in: library)
+        guard let versions = entries.first?.versions, let newest = versions.first else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        let directory = project.folder.appendingPathComponent("Versions")
+        let snapshots = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        suite.expect(versions.count == RecorderProject.historyLimit && snapshots.count == versions.count
+                     && snapshots.allSatisfy { $0.hasSuffix(".json") }, "history is bounded and shares immutable media")
+        let (_, copy) = try await RecorderProject.open(project.folder, version: newest.id, store: store)
+        let previous = try JSONDecoder().decode(RecorderEditDocument.self, from: Data(contentsOf: copy.editURL))
+        suite.expect(abs(edit.trimStart - previous.trimStart - 0.01) < 0.0001, "newest version precedes the current edit")
+        store.delete(copy)
+        let url = directory.appendingPathComponent(newest.id.uuidString + ".json")
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.createSymbolicLink(at: url, withDestinationURL: original.videoURL)
+        let unsafe = try? await RecorderProject.open(project.folder, version: newest.id, store: store)
+        suite.expect(unsafe == nil && store.takes().isEmpty, "a symlinked version cannot leak media or working copies")
+        let (_, current) = try await RecorderProject.open(project.folder, store: store)
+        let latest = try JSONDecoder().decode(RecorderEditDocument.self, from: Data(contentsOf: current.editURL))
+        suite.expect(latest == edit && !current.needsRecovery, "damaged history leaves today's edit intact")
+        store.delete(current)
     }
 }

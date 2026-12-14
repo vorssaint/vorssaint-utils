@@ -5,14 +5,8 @@ import AVFoundation
 import Darwin
 import Foundation
 
-/// Where recordings live before they become a file the person keeps.
-///
-/// A recording is a small folder holding the untouched master, so the editor
-/// can always start over from the original pixels instead of from an already
-/// rendered result. The person never sees the folder: they see a recording,
-/// and then a video file wherever they chose to save it. The folder lives
-/// exactly as long as the editor that owns it, so there is never a pile of
-/// intermediates nobody asked for.
+/// Private working media. A live recording or editor owns a directory
+/// lease. A crash releases the lease but leaves its recovery marker behind.
 final class RecorderTakeStore: @unchecked Sendable {
     static let shared = RecorderTakeStore()
 
@@ -24,7 +18,7 @@ final class RecorderTakeStore: @unchecked Sendable {
         }
     }
 
-    struct Take: Equatable, Sendable {
+    struct Take: Hashable, Sendable {
         let id: UUID
         let folder: URL
         let audioContainer: AudioContainer?
@@ -42,12 +36,26 @@ final class RecorderTakeStore: @unchecked Sendable {
         var pointerURL: URL { folder.appendingPathComponent(RecorderSupport.takePointerName) }
         var typingURL: URL { folder.appendingPathComponent(RecorderSupport.takeTypingName) }
         var editURL: URL { folder.appendingPathComponent(RecorderSupport.takeEditName) }
+        private var recoveryURL: URL { folder.appendingPathComponent("recover-video") }
+
+        var needsRecovery: Bool {
+            let values = try? recoveryURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            return values?.isRegularFile == true && values?.isSymbolicLink == false
+        }
+
+        func markForRecovery() throws {
+            if !needsRecovery { try Data([1]).write(to: recoveryURL, options: .atomic) }
+        }
+
+        func markSaved() {
+            try? FileManager.default.removeItem(at: recoveryURL)
+        }
     }
 
     private let manager = FileManager.default
     private let root: URL?
     private let lock = NSLock()
-    private var audioLeases: [UUID: Int32] = [:]
+    private var leases: [UUID: Int32] = [:]
 
     init(root: URL? = PrivateFileStore.containerURL?
         .appendingPathComponent("Recordings", isDirectory: true)) {
@@ -55,7 +63,7 @@ final class RecorderTakeStore: @unchecked Sendable {
     }
 
     deinit {
-        for descriptor in audioLeases.values { close(descriptor) }
+        for descriptor in leases.values { close(descriptor) }
     }
 
     // MARK: - Location
@@ -88,15 +96,34 @@ final class RecorderTakeStore: @unchecked Sendable {
                     try? manager.removeItem(at: folder)
                     return nil
                 }
-                audioLeases[id] = descriptor
+                leases[id] = descriptor
             }
             return take
         }
     }
 
+    func makeVideoTake(recoverable: Bool = true) -> Take? {
+        guard let take = makeTake() else { return nil }
+        do {
+            let descriptor = try lease(take)
+            lock.withLock { leases[take.id] = descriptor }
+            if recoverable { try take.markForRecovery() }
+            return take
+        } catch {
+            delete(take)
+            return nil
+        }
+    }
+
+    func release(_ take: Take) {
+        lock.withLock {
+            if let descriptor = leases.removeValue(forKey: take.id) { close(descriptor) }
+        }
+    }
+
     func finishAudioCapture(_ take: Take, written: Bool) {
         lock.withLock {
-            guard let descriptor = audioLeases.removeValue(forKey: take.id) else { return }
+            guard let descriptor = leases.removeValue(forKey: take.id) else { return }
             defer { close(descriptor) }
             if written, owns(take) {
                 // Discovery can still recover a readable master if the app
@@ -107,7 +134,7 @@ final class RecorderTakeStore: @unchecked Sendable {
     }
 
     /// A directory lease needs no mutable lockfile and dies with the process.
-    /// A second app instance cannot sweep or discard a live audio take.
+    /// A second app instance cannot sweep or discard a live take.
     private func lease(_ take: Take) throws -> Int32 {
         guard ownsFolder(take) else { throw CocoaError(.fileNoSuchFile) }
         return try RecorderDirectoryLease.acquire(take.folder)
@@ -121,7 +148,7 @@ final class RecorderTakeStore: @unchecked Sendable {
     /// recording gets. The copy is intentionally independent: edits or
     /// external changes to either file can never affect the other one.
     func importVideo(at sourceURL: URL) -> Take? {
-        guard let take = makeTake() else { return nil }
+        guard let take = makeVideoTake() else { return nil }
         guard importVideo(at: sourceURL, into: take) else {
             delete(take)
             return nil
@@ -222,7 +249,7 @@ final class RecorderTakeStore: @unchecked Sendable {
     func delete(_ take: Take) {
         lock.withLock {
             try? manager.removeItem(at: take.folder)
-            if let descriptor = audioLeases.removeValue(forKey: take.id) { close(descriptor) }
+            if let descriptor = leases.removeValue(forKey: take.id) { close(descriptor) }
         }
     }
 
@@ -232,10 +259,31 @@ final class RecorderTakeStore: @unchecked Sendable {
         try manager.copyItem(at: take.videoURL, to: destination)
         do {
             try manager.removeItem(at: take.folder)
+            release(take)
         } catch {
             try? manager.removeItem(at: destination)
             throw error
         }
+    }
+
+    /// Discover only unlocked video drafts. Never preview another instance's
+    /// live capture or duplicate a project whose last edit reached disk.
+    func videoDrafts() -> [Take] {
+        takes().filter { take in
+            guard take.audioContainer == nil, take.needsRecovery, owns(take),
+                  let descriptor = try? lease(take) else { return false }
+            close(descriptor)
+            return true
+        }
+    }
+
+    func claimDraft(_ take: Take) throws {
+        let descriptor = try lease(take)
+        guard take.audioContainer == nil, take.needsRecovery, owns(take) else {
+            close(descriptor)
+            throw CocoaError(.fileNoSuchFile)
+        }
+        lock.withLock { leases[take.id] = descriptor }
     }
 
     /// A completed audio file is its own recovery record. This also finds
@@ -380,7 +428,8 @@ final class RecorderTakeStore: @unchecked Sendable {
             guard !RecorderSupport.orphanTakeIDs([(take.id, finished, created)], now: now).isEmpty,
                   let descriptor = try? lease(take) else { continue }
             defer { close(descriptor) }
-            guard finishedAt(take) == finished, await audioStatus(take) == .other,
+            guard finishedAt(take) == finished, !(take.needsRecovery && owns(take)),
+                  await audioStatus(take) == .other,
                   ownsFolder(take), finishedAt(take) == finished else { continue }
             try? manager.removeItem(at: take.folder)
         }
