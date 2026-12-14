@@ -284,7 +284,9 @@ final class KeepAwakeManager: ObservableObject {
         syncScreenLockMonitoring()
         sessionPausedForScreenLock = screenLocked
             && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
-        guard sessionPausedForScreenLock || applyAssertions(orEndWith: assertionFailureReason) else { return }
+        guard sessionPausedForScreenLock || applyAssertions(orEndWith: assertionFailureReason,
+                                                            automationMatched: trigger == .automation ? true : nil)
+        else { return }
         sessionTrigger = trigger
         sessionMinutes = minutes
         let tracksPower = end == nil && trigger != .automation && currentEnabledAutomationConditions().contains(.power)
@@ -466,36 +468,15 @@ final class KeepAwakeManager: ObservableObject {
     }
 
     private func syncSessionWithScreenLock() {
-        guard isActive else {
-            sessionPausedForScreenLock = false
-            return
-        }
-        let shouldPause = screenLocked
-            && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
-        guard shouldPause != sessionPausedForScreenLock else { return }
-
-        if shouldPause {
-            sessionPausedForScreenLock = true
-            releaseAssertions()
-            if clamshellNeedsRestore { disableClamshell(synchronous: false) }
-            stopBatteryWatch()
-            stopMouseJiggleTimer()
-            return
-        }
-
-        sessionPausedForScreenLock = false
-        if let endDate, endDate <= Date() {
-            if !continueAutomaticallyAfterTimerIfNeeded() { deactivate(reason: .timer) }
-            return
-        }
-        if sessionTrigger == .automation, !automationConditionsHold(includingPowerDelay: true) {
-            deactivate(reason: .manual)
-            return
-        }
-        startBatteryWatch(battery: batterySnapshot())
-        guard isActive, applyAssertions() else { return }
-        syncMouseJiggleTimer()
-        if clamshellPreferred { applyClamshellPreference() }
+        // Pause immediately. The next evaluation decides whether to resume
+        // before reacquiring assertions or enabling closed-lid mode.
+        guard isActive, !sessionPausedForScreenLock, screenLocked,
+              UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked) else { return }
+        sessionPausedForScreenLock = true
+        releaseAssertions()
+        if clamshellNeedsRestore { disableClamshell(synchronous: false) }
+        stopBatteryWatch()
+        stopMouseJiggleTimer()
     }
 
     private func setScreenMonitoringEnabled(_ enabled: Bool) {
@@ -583,9 +564,19 @@ final class KeepAwakeManager: ObservableObject {
 
     private func evaluateAutomation() {
         guard recoveryCompleted, !isTerminating else { return }
+        let paused = screenLocked && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
+        let resuming = sessionPausedForScreenLock && !paused
+        if resuming {
+            sessionPausedForScreenLock = false
+            if let endDate, endDate <= Date() {
+                // The handoff already checks the rules and battery together.
+                if !continueAutomaticallyAfterTimerIfNeeded() { deactivate(reason: .timer) }
+                return
+            }
+        }
         let enabled = currentEnabledAutomationConditions()
         let powerEnabled = enabled.contains(.power)
-        let battery = powerEnabled ? batterySnapshot(powerEnabled: true) : nil
+        let battery = powerEnabled || resuming ? batterySnapshot(powerEnabled: powerEnabled) : nil
         let matches = currentMatchingAutomationConditions(enabled: enabled, battery: battery)
         let requireAll = automationRequiresAllConditions()
         let satisfied = KeepAwakeAutomationSupport.conditionsSatisfied(
@@ -624,12 +615,11 @@ final class KeepAwakeManager: ObservableObject {
         // enabled condition that is missing (All mode) cannot end it on AC.
         let sessionEndsWithRules = automaticSessionActive
             || (followsPowerRule && !effectiveMatches.contains(.power))
-        if screenLocked,
-           UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked) {
+        if paused {
             waitingForPower = false
             return
         }
-        if powerDisconnectEvaluation != nil, batteryProtectionPercent(for: battery) != nil {
+        if resuming || powerDisconnectEvaluation != nil, batteryProtectionPercent(for: battery) != nil {
             deactivate(reason: .battery)
             return
         }
@@ -645,6 +635,12 @@ final class KeepAwakeManager: ObservableObject {
         case .none:
             // Another Any match can keep the session alive without the delay.
             waitingForPower = powerDisconnectEvaluation != nil && !satisfied
+            if resuming {
+                startBatteryWatch(battery: battery)
+                guard isActive, applyAssertions(automationMatched: satisfied) else { return }
+                syncMouseJiggleTimer()
+                if clamshellPreferred { applyClamshellPreference() }
+            }
         case .activate:
             let initialBattery = powerEnabled ? battery : batterySnapshot()
             guard batteryProtectionPercent(for: initialBattery) == nil else { return }
@@ -710,12 +706,12 @@ final class KeepAwakeManager: ObservableObject {
     /// mode. Every caller that used to read "any condition matches" has to ask
     /// this instead: under All, a session that stops being wanted still has a
     /// non-empty matching set (issue #1587).
-    private func automationConditionsHold(includingPowerDelay: Bool = false) -> Bool {
+    private func automationConditionsHold() -> Bool {
         let enabled = currentEnabledAutomationConditions()
         let battery = enabled.contains(.power) ? batterySnapshot(powerEnabled: true) : nil
         let matches = currentMatchingAutomationConditions(enabled: enabled, battery: battery)
         return KeepAwakeAutomationSupport.conditionsSatisfied(
-            matching: includingPowerDelay ? activeAutomationMatches(matches, enabled: enabled) : matches,
+            matching: matches,
             enabled: enabled,
             requireAll: automationRequiresAllConditions())
     }
@@ -813,7 +809,7 @@ final class KeepAwakeManager: ObservableObject {
 
     // MARK: - IOKit assertions
 
-    private func applyAssertions(orEndWith reason: EndReason = .manual) -> Bool {
+    private func applyAssertions(orEndWith reason: EndReason = .manual, automationMatched: Bool? = nil) -> Bool {
         if !hasSystemAssertion {
             var id = IOPMAssertionID(0)
             let ok = IOPMAssertionCreateWithName("PreventUserIdleSystemSleep" as CFString,
@@ -848,7 +844,8 @@ final class KeepAwakeManager: ObservableObject {
         }
         guard hasSystemAssertion, allowDisplaySleep || hasDisplayAssertion else {
             // Ending the session writes preferences and schedules another automation evaluation.
-            automationSuppressedUntilConditionsClear = automationConditionsHold()
+            // A second power reading here could undo suppression and retry immediately.
+            automationSuppressedUntilConditionsClear = automationMatched ?? automationConditionsHold()
             deactivate(reason: reason)
             return false
         }
