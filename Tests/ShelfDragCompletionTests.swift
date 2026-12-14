@@ -527,6 +527,7 @@ enum ShelfDragCompletionTests {
             finishClicks(suite)
             suite.expect(workspace.openedURLs.isEmpty, "a second click sequence rejects the replacement at the saved path")
             try restoredFileClicks(suite, in: root)
+            try restoredPathOnlyFile(suite, in: root)
             try fileIdentityChecks(suite, in: root)
         } catch {
             suite.expect(false, "shelf tile open fixture failed: \(error)")
@@ -588,14 +589,56 @@ enum ShelfDragCompletionTests {
         try fm.moveItem(at: moved, to: parked)
         try Data("replacement".utf8).write(to: moved)
         let raced = ShelfFileResolution.resolve([candidate], resolveBookmark: { _ in found })
+        suite.expect(found != nil && raced.living.isEmpty && raced.missingIDs.isEmpty,
+                     "a menu, share or drag cannot use or save a replacement and does not retire the tile")
+        let saved = ShelfPersistedItem(id: candidate.id, kind: .file, title: "Original", path: original.path,
+                                       bookmark: candidate.bookmark, pinned: true)
+        let restored = ShelfPersistenceSupport.sanitized([saved], fileExists: fm.fileExists(atPath:),
+                                                          resolveBookmark: { _ in found })
+        suite.expect(restored == [saved], "restore preserves the original path and pin when the destination is replaced")
+        let replacement = ShelfFileResolution.bookmark(for: URL(fileURLWithPath: moved.path))
+        let stale = ShelfFileResolution.Result(living: [
+            .init(id: candidate.id, url: moved, healed: true, bookmark: replacement)
+        ])
         try fm.removeItem(at: moved)
         try fm.moveItem(at: parked, to: moved)
-        suite.expect(raced.living.first?.healed == true && raced.living.first?.bookmark != nil
-                     && candidate.openingURL(in: raced) == nil,
+        suite.expect(replacement != nil && candidate.openingURL(in: stale) == nil,
                      "opening must not commit a replacement's bookmark after the original returns")
         let retry = ShelfFileResolution.resolve([candidate])
         suite.expect(candidate.openingURL(in: retry)?.filePathURL?.resolvingSymlinksInPath() == moved.resolvingSymlinksInPath(),
                      "a fresh resolution still opens the renamed original")
+        let recovered = ShelfPersistenceSupport.sanitized(restored, fileExists: fm.fileExists(atPath:),
+                                                          resolveBookmark: ShelfPersistenceSupport.resolvedBookmarkPath)
+        suite.expect(recovered.first?.restoredFile?.url.standardizedFileURL == moved.standardizedFileURL
+                     && recovered.first?.title == moved.lastPathComponent && recovered.first?.id == saved.id
+                     && recovered.first?.bookmark == saved.bookmark && recovered.first?.pinned == true,
+                     "restore can follow a verified rename without changing the saved identity")
+    }
+
+    private static func restoredPathOnlyFile(_ suite: TestSuite, in root: URL) throws {
+        let url = root.appendingPathComponent("late.txt")
+        let missing = ShelfFileResolution.Candidate(shelving: url)
+        var child = Context.Service.Item(id: missing.id, payload: .file(url), title: "Late", icon: NSImage(),
+                                         isImage: false, bookmark: missing.bookmark)
+        let note = Context.Service.Item(payload: .text("note"), title: "Note", icon: NSImage(), isImage: false)
+        for cycle in 1...2 {
+            let batch = Context.Service.Item(payload: .batch([child, note]), title: "Pile", icon: NSImage(), isImage: false)
+            let data = try JSONEncoder().encode([Context.Service.persistedItem(from: batch, pinnedIDs: [child.id])])
+            if cycle == 1 { try Data("new occupant".utf8).write(to: url) }
+            guard case let .items(decoded) = ShelfPersistenceSupport.load(data),
+                  let children = ShelfPersistenceSupport.sanitized(decoded, fileExists: FileManager.default.fileExists(atPath:),
+                      resolveBookmark: ShelfPersistenceSupport.resolvedBookmarkPath).first?.children,
+                  children.count == 2, let file = children[0].restoredFile else {
+                suite.expect(false, "a path-only item and its sibling survive restore")
+                return
+            }
+            let result = ShelfFileResolution.resolve([file])
+            suite.expect(file.id == missing.id && children[0].pinned == true && children[1].id == note.id
+                         && file.bookmark == nil && result.livingURLs == [url] && file.openingURL(in: result) == nil,
+                         "a path-only file stays draggable without acquiring an opening identity on restore \(cycle)")
+            child = Context.Service.Item(id: file.id, payload: .file(file.url), title: children[0].title,
+                                         icon: NSImage(), isImage: false, bookmark: file.bookmark)
+        }
     }
 
     private static func restoredFileClicks(_ suite: TestSuite, in root: URL) throws {
