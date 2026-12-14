@@ -1249,12 +1249,30 @@ def main():
           + declaration("Sources/Vorssaint/UI/Switcher/DockPreviewPanelView.swift",
                         "private struct DockPreviewPanelContent:").replace("private struct", "struct", 1)
           + "}\n")
-    write("DockPreviewPosition.swift", "import AppKit\nimport Foundation\n"
+    write("DockPreviewPosition.swift", "import AppKit\nimport Combine\nimport Foundation\n"
+          + declaration(dock, "private func requestDockPreviewApplicationQuit(")
+              .replace("NSRunningApplication", "DockPreviewPositionTests.App")
           + declaration(dock, "private extension CGRect {")
           + "extension DockPreviewPositionTests {\n"
           + declaration(dock, "private final class DockPreviewHoverPanel:").replace("private final", "final", 1)
+          + declaration(dock, "fileprivate final class DockPreviewTarget")
+              .replace("fileprivate final", "final")
+              .replace("NSRunningApplication(processIdentifier: pid)", "App.lookup(pid)")
+              .replace("NSRunningApplication", "App")
+          + declaration(dock, "private struct PendingHover").replace("private struct", "struct", 1)
+          + declaration(dock, "private enum DockPreviewMinimizeConfirmation")
+          + declaration(dock, "final class DockPreviewPinnedPanel:")
+              .replace("UserDefaults.standard.bool(forKey: DefaultsKey.dockPreviewQuitAppOnClose)",
+                       "DockPreviewPositionTests.quitAppOnClose")
+              .replace("private var refreshTimer:", "var refreshTimer:")
+              .replace("private func refreshWindows()", "func refreshWindows()")
           + "}\n"
           + "extension DockPreviewPositionTests.Service {\n"
+          + declaration(dock, "    func syncWithPreferences()", scope="final class DockPreviewService:")
+              .replace("UserDefaults.standard", "defaults")
+              .replace("DockPreviewAppFilter()", "DockPreviewAppFilter(defaults: defaults)")
+              .replace("AppFeature.dockPreview.isAvailable", "featureAvailable")
+              .replace("Permissions.shared.", "permissions.")
           + "".join(declaration(dock, prefix, scope="final class DockPreviewService:")
                     .replace("private func", "func", 1)
                     .replace("NotificationCenter.default", "menuCenter")
@@ -1263,14 +1281,27 @@ def main():
                     .replace("NSApp.mainMenu", "self.mainMenu")
                     .replace("NSEvent.mouseLocation", "self.mouseLocation")
                     .replace("WindowActivator.closeWindowIncludingHiddenState", "closeWindowIncludingHiddenState")
+                    .replace("UserDefaults.standard.bool(forKey: DefaultsKey.dockPreviewQuitAppOnClose)",
+                             "DockPreviewPositionTests.quitAppOnClose")
                     .replace("UserDefaults.standard.bool(forKey: DefaultsKey.dockPreviewKeepDockVisible)",
                              "keepDockVisible")
                     for prefix in ["    private func updateAppFilter(",
                                    "    private func observePanelMenu()",
                                    "    private func stopMenuObservation()",
                                    "    func stop()",
+                                   "    func sessionOwner()",
                                    "    func togglePinned()",
+                                   "    private func createPinnedPanel(",
+                                   "    private func closePinnedPanel(",
+                                   "    private func closeAllPinnedPanels()",
+                                   "    private static func previewableWindows(",
+                                   "    private func finishClosing(",
+                                   "    private func applyClosedWindowRemoval(",
+                                   "    func beginWindowDrag(",
+                                   "    func endWindowDrag(",
                                    "    func dockClickWasHandled()",
+                                   "    func closeWindow(",
+                                   "    func close(_ item:",
                                    "    private func close(_ item:",
                                    "    private func handle(type:",
                                    "    private func discardFarMouseMove(",

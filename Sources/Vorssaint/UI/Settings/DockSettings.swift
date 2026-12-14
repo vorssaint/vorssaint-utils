@@ -157,14 +157,19 @@ struct DockSettings: View {
         let labels = FeatureStrings.quitProtection(l10n.language)
         let previews = FeatureStrings.windowPreviewExclusions(l10n.language)
         SettingsRow(symbol: "app.dashed", title: labels.appScope) {
-            Picker(labels.appScope, selection: $dockPreviewAppScope) {
+            Picker(labels.appScope, selection: Binding(
+                get: { dockPreviewAppScope },
+                set: { scope in
+                    dockPreviewAppScope = scope
+                    dockPreview.syncWithPreferences()
+                }
+            )) {
                 Text(labels.allApps).tag(DockPreviewAppFilter.Scope.all)
                 Text(labels.selectedOnly).tag(DockPreviewAppFilter.Scope.selectedOnly)
                 Text(labels.allExceptSelected).tag(DockPreviewAppFilter.Scope.allExceptSelected)
             }
             .labelsHidden()
             .fixedSize()
-            .onChange(of: dockPreviewAppScope) { _, _ in dockPreview.syncWithPreferences() }
         }
         if dockPreviewAppScope != .all {
             let apps = Array(dockPreview.appFilter.bundleIDs)
@@ -174,15 +179,14 @@ struct DockSettings: View {
                           removeLabel: previews.removeButton,
                           bundleIDs: apps,
                           reachesEveryApp: true,
-                          onAdd: { savePreviewApps(apps + [$0]) },
-                          onRemove: { id in savePreviewApps(apps.filter { $0 != id }) })
+                          onAdd: { selectPreviewApp($0, selected: true) },
+                          onRemove: { selectPreviewApp($0, selected: false) })
                 .padding(.leading, settingsRowTextInset)
         }
     }
 
-    private func savePreviewApps(_ apps: [String]) {
-        UserDefaults.standard.set(Defaults.sanitizedBundleIdentifierList(apps).sorted(),
-                                  forKey: DefaultsKey.dockPreviewSelectedApps)
+    private func selectPreviewApp(_ bundleID: String, selected: Bool) {
+        DockPreviewAppFilter.setSelected(selected, bundleID: bundleID)
         dockPreview.syncWithPreferences()
     }
 
