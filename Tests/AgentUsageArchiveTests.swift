@@ -331,6 +331,7 @@ enum AgentUsageArchiveTests {
             ("AgentUsageArchive.Contents", labels(contents), ["providers", "store", "cursors"]),
             ("AgentUsageStore", labels(first),
              ["records", "billables", "sources", "index", "cursorCopies", "cursorUsageRevisions", "cursorUsageGeneration",
+              "cursorAccountRecords", "reconciledRecords",
               "summary", "limits", "codexPlan", "codexPlanObserved", "turns", "waiting", "registered", "settled", "replies", "reportsTransitions"]),
             ("AgentUsageStore.Saved", labels(sample),
              ["records", "limits", "codexPlan", "codexPlanObserved", "turns", "waiting"]),

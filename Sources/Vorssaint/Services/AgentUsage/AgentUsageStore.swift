@@ -10,6 +10,7 @@ import Foundation
 final class AgentUsageStore {
     private(set) var records: [AgentUsageRecord] = []
     private var billables: [AgentBillable] = []
+
     /// The logs each response was read from: most in one, a resumed or
     /// archived session's again in another.
     private var sources: [[String]] = []
@@ -18,6 +19,10 @@ final class AgentUsageStore {
     private var cursorCopies: [Int: [String: AgentUsageRecord]] = [:]
     private var cursorUsageRevisions: [String: (count: Int, revision: UInt64)] = [:]
     private var cursorUsageGeneration: UInt64 = 0
+    /// Complete Cursor account export kept in memory only, never saved to the log archive.
+    private var cursorAccountRecords: [AgentUsageRecord] = []
+    /// Cached view of `records` reconciled with `cursorAccountRecords`.
+    private var reconciledRecords: [AgentUsageRecord]?
     private let summary = AgentUsageSummaryCache()
     private(set) var limits: [AgentProvider: AgentLimits] = [:]
     private(set) var codexPlan: String?
@@ -78,10 +83,39 @@ final class AgentUsageStore {
         cursorUsageRevisions[session] = count == 0 ? nil : (count, cursorUsageGeneration)
     }
 
+    /// Maximum difference between a local Cursor transcript timestamp and Cursor's
+    /// account export timestamp for the same response.
+    static let cursorReconciliationWindow: TimeInterval = 120
+
+    var cursorAccountUsage: [AgentUsageRecord] { cursorAccountRecords }
+
+    /// Local log records reconciled with any in-memory Cursor account export.
+    var effectiveRecords: [AgentUsageRecord] {
+        guard !cursorAccountRecords.isEmpty else { return records }
+        if reconciledRecords == nil {
+            reconciledRecords = Self.reconcileCursorUsage(local: records, account: cursorAccountRecords)
+        }
+        return reconciledRecords!
+    }
+
+    /// Cursor exports replace a complete account history in memory without
+    /// altering local Cursor transcripts, turns, project attribution or archive state.
+    func replaceCursorAccountUsage(_ usage: [AgentUsageRecord]) {
+        let filtered = usage.filter { $0.provider == .cursor }
+        guard filtered != cursorAccountRecords else { return }
+        cursorAccountRecords = filtered
+        invalidateCursorReconciliation()
+    }
+
+    private func invalidateCursorReconciliation() {
+        reconciledRecords = nil
+        summary.invalidate()
+    }
+
     func snapshot(plans: [AgentProvider: AgentPlan], providers: Set<AgentProvider>, now: Date,
                   calendar: Calendar = .current, cursorProjectsFound: Bool = false,
                   cursorActivity: [CursorTranscriptActivity] = [], cursorLastActivity: Date? = nil) -> AgentUsageSnapshot {
-        var result = summary.snapshot(records: records, limits: limits, live: live, plans: plans,
+        var result = summary.snapshot(records: effectiveRecords, limits: limits, live: live, plans: plans,
                                       providers: providers, now: now, calendar: calendar)
         if providers.contains(.cursor) {
             result.cursorProjectsFound = cursorProjectsFound
@@ -123,7 +157,7 @@ final class AgentUsageStore {
                 records[position].model = model
                 // Incremental token updates keep the same model; attribution
                 // changes instead rebuild model buckets from the records.
-                summary.invalidate()
+                if cursorAccountRecords.isEmpty { summary.invalidate() } else { invalidateCursorReconciliation() }
             case .limits(let reading):
                 updateLimits(reading)
             case .plan(let plan, let date):
@@ -251,7 +285,8 @@ final class AgentUsageStore {
                         isReported = false
                     }
                     if newCost != old.cost || isReported != old.reportedCost {
-                        summary.recordChanged(at: position, previous: old)
+                        if cursorAccountRecords.isEmpty { summary.recordChanged(at: position, previous: old) }
+                        else { invalidateCursorReconciliation() }
                         let extra = (newCost ?? 0) - (old.cost ?? 0)
                         records[position].cost = newCost
                         records[position].reportedCost = isReported
@@ -265,7 +300,13 @@ final class AgentUsageStore {
                 }
                 return
             }
-            if date == old.date { summary.recordChanged(at: position, previous: old) } else { summary.invalidate() }
+            if !cursorAccountRecords.isEmpty {
+                invalidateCursorReconciliation()
+            } else if date == old.date {
+                summary.recordChanged(at: position, previous: old)
+            } else {
+                summary.invalidate()
+            }
             var combined = previous
             combined.tokens = merged
             combined.longCacheWrite = max(combined.longCacheWrite, billable.longCacheWrite)
@@ -306,7 +347,8 @@ final class AgentUsageStore {
             records[position].savings = priced.savings
             records[position].reportedCost = isReported
         } else {
-            summary.recordChanged(at: records.count, previous: nil)
+            if cursorAccountRecords.isEmpty { summary.recordChanged(at: records.count, previous: nil) }
+            else { invalidateCursorReconciliation() }
             index[key] = records.count
             records.append(record)
             billables.append(billable)
@@ -380,7 +422,13 @@ final class AgentUsageStore {
         let old = records[position]
         let newBucket = old.date != reading.date || old.project != reading.project || old.model != reading.model
         guard newBucket || old.tokens != reading.tokens else { return false }
-        if newBucket { summary.invalidate() } else { summary.recordChanged(at: position, previous: old) }
+        if !cursorAccountRecords.isEmpty {
+            invalidateCursorReconciliation()
+        } else if newBucket {
+            summary.invalidate()
+        } else {
+            summary.recordChanged(at: position, previous: old)
+        }
         let billable = AgentBillable(tokens: reading.tokens)
         let priced = AgentPricing.cost(billable, model: reading.model, at: reading.date)
         var selected = reading
@@ -394,6 +442,7 @@ final class AgentUsageStore {
     /// Prices every response again, after a newer list arrives. List-derived
     /// rows recalculate against the new prices, while reported provider charges stay intact.
     func reprice() {
+        reconciledRecords = nil
         summary.invalidate()
         for position in records.indices {
             guard !records[position].reportedCost else { continue }
@@ -530,7 +579,7 @@ final class AgentUsageStore {
             Saved.Record(key: keys[$0], record: records[$0], billable: billables[$0], sources: sources[$0])
         }
         return Saved(records: kept,
-                     limits: limits.values.sorted { $0.provider.rawValue < $1.provider.rawValue },
+                     limits: limits.values.filter { $0.provider != .cursor }.sorted { $0.provider.rawValue < $1.provider.rawValue },
                      codexPlan: codexPlan, codexPlanObserved: codexPlanObserved,
                      turns: turns.values.filter { $0.provider != .opencode }.sorted { $0.id < $1.id },
                      waiting: waiting.values.filter { $0.provider != .opencode }.sorted { $0.id < $1.id })
@@ -554,8 +603,13 @@ final class AgentUsageStore {
 
     /// Keeps memory bounded to the history the island can show.
     func dropRecords(before date: Date) {
-        guard records.contains(where: { $0.date < date }) else { return }
-        keepRecords { records[$0].date >= date }
+        if records.contains(where: { $0.date < date }) {
+            keepRecords { records[$0].date >= date }
+        }
+        if cursorAccountRecords.contains(where: { $0.date < date }) {
+            cursorAccountRecords.removeAll { $0.date < date }
+            invalidateCursorReconciliation()
+        }
     }
 
     /// Takes back what logs gone or rewritten since they were read gave, as
@@ -601,6 +655,7 @@ final class AgentUsageStore {
     }
 
     private func keepRecords(where keep: (Int) -> Bool) {
+        reconciledRecords = nil
         summary.invalidate()
         var kept: [AgentUsageRecord] = []
         var keptBillables: [AgentBillable] = []
@@ -623,6 +678,113 @@ final class AgentUsageStore {
         records = kept
         billables = keptBillables
         sources = keptSources
+    }
+
+    private struct CursorTokenKey: Hashable {
+        let input: Int
+        let cacheWrite: Int
+        let cacheRead: Int
+        let output: Int
+
+        init(_ tokens: AgentTokens) {
+            input = tokens.input
+            cacheWrite = tokens.cacheWrite
+            cacheRead = tokens.cacheRead
+            output = tokens.output
+        }
+    }
+
+    /// Reconciles local Cursor transcript records with an in-memory account export.
+    /// Overlapping responses are matched 1:1 by exact token counters, compatible model
+    /// and timestamp proximity so neither tokens nor cost are counted twice, while
+    /// preserving local project/session attribution, reasoning tokens and cache savings.
+    static func reconcileCursorUsage(local: [AgentUsageRecord], account: [AgentUsageRecord]) -> [AgentUsageRecord] {
+        guard !account.isEmpty else { return local }
+        var output = local
+        var localByTokens: [CursorTokenKey: [Int]] = [:]
+        for (position, record) in local.enumerated() where record.provider == .cursor {
+            localByTokens[CursorTokenKey(record.tokens), default: []].append(position)
+        }
+        var accountByTokens: [CursorTokenKey: [Int]] = [:]
+        for (position, record) in account.enumerated() where record.provider == .cursor {
+            accountByTokens[CursorTokenKey(record.tokens), default: []].append(position)
+        }
+        var matchedLocal = Set<Int>()
+        var matchedAccount = Set<Int>()
+        var displayNames: [String: String] = [:]
+        func displayName(_ model: String) -> String {
+            if let cached = displayNames[model] { return cached }
+            let name = AgentPricing.displayName(model)
+            displayNames[model] = name
+            return name
+        }
+        func exactModel(_ lhs: String, _ rhs: String) -> Bool {
+            lhs.caseInsensitiveCompare(rhs) == .orderedSame
+        }
+        func compatibleModel(_ lhs: String, _ rhs: String) -> Bool {
+            lhs.isEmpty || rhs.isEmpty || exactModel(lhs, rhs) || displayName(lhs) == displayName(rhs)
+        }
+        for (key, accountIndices) in accountByTokens {
+            guard let localIndices = localByTokens[key], !localIndices.isEmpty else { continue }
+            let sortedLocal = localIndices.sorted {
+                let lhs = local[$0].date, rhs = local[$1].date
+                return lhs != rhs ? lhs < rhs : $0 < $1
+            }
+            let sortedAccount = accountIndices.sorted {
+                let lhs = account[$0].date, rhs = account[$1].date
+                return lhs != rhs ? lhs < rhs : $0 < $1
+            }
+            func runPass(window: TimeInterval, matches: (String, String) -> Bool) {
+                var start = 0
+                for accountIndex in sortedAccount where !matchedAccount.contains(accountIndex) {
+                    let accountRecord = account[accountIndex]
+                    let earliest = accountRecord.date.addingTimeInterval(-window)
+                    let latest = accountRecord.date.addingTimeInterval(window)
+                    while start < sortedLocal.count && local[sortedLocal[start]].date < earliest {
+                        start += 1
+                    }
+                    var cursor = start
+                    while cursor < sortedLocal.count {
+                        let localIndex = sortedLocal[cursor]
+                        let localRecord = local[localIndex]
+                        if localRecord.date > latest { break }
+                        if !matchedLocal.contains(localIndex), matches(localRecord.model, accountRecord.model) {
+                            matchedLocal.insert(localIndex)
+                            matchedAccount.insert(accountIndex)
+                            output[localIndex] = mergeCursorRecord(local: localRecord, account: accountRecord)
+                            break
+                        }
+                        cursor += 1
+                    }
+                }
+            }
+            for window: TimeInterval in [1, 10, cursorReconciliationWindow] {
+                runPass(window: window, matches: exactModel)
+            }
+            for window: TimeInterval in [1, 10, cursorReconciliationWindow] {
+                runPass(window: window, matches: compatibleModel)
+            }
+        }
+        for (position, record) in account.enumerated() where record.provider == .cursor && !matchedAccount.contains(position) {
+            output.append(record)
+        }
+        return output
+    }
+
+    private static func mergeCursorRecord(local: AgentUsageRecord, account: AgentUsageRecord) -> AgentUsageRecord {
+        let model = local.model.isEmpty ? account.model : local.model
+        let cost: Double?
+        let reportedCost: Bool
+        if account.reportedCost, let accountCost = account.cost {
+            cost = accountCost
+            reportedCost = true
+        } else {
+            cost = local.cost ?? account.cost
+            reportedCost = local.reportedCost
+        }
+        return AgentUsageRecord(provider: .cursor, date: local.date, model: model, project: local.project,
+                                session: local.session, requests: local.requests, tokens: local.tokens,
+                                cost: cost, savings: local.savings, reportedCost: reportedCost)
     }
 }
 

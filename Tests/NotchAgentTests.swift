@@ -21,6 +21,9 @@ enum NotchAgentTests {
         openCodeParsing(suite)
         CopilotAgentTests.run(suite)
         CursorAgentTests.run(suite)
+        AgentCursorUsageTests.run(suite)
+        AgentCursorAccountTests.run(suite)
+        AgentCursorServiceTests.run(suite)
         HarnessReaderContractTests.run(suite)
         timestamps(suite)
         summary(suite)
@@ -46,6 +49,7 @@ enum NotchAgentTests {
         formatting(suite)
         AgentUsageEventDeliveryTests.run(suite)
         NotchAgentAnimationTests.run { suite.expect($0, $1) }
+        NotchAgentLayoutTests.run(suite)
     }
 
     private static func line(_ json: String) -> Data { Data(json.utf8) }
@@ -3280,16 +3284,26 @@ enum NotchAgentTests {
         suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .copilot, .cursor], "OpenCode keeps its own preference")
         defaults.set(false, forKey: DefaultsKey.notchAgentsCopilot)
         suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .cursor], "Copilot keeps its own preference")
+        suite.expect(!NotchAgentSupport.cursorAccountEnabled(in: defaults),
+                     "signed-in Cursor account lookup stays off by default even when local Cursor tracking is enabled")
+        defaults.set(true, forKey: DefaultsKey.notchAgentsCursorAccount)
+        suite.expect(NotchAgentSupport.cursorAccountEnabled(in: defaults),
+                     "opting into signed-in Cursor account lookup enables it while Cursor is enabled")
         var installed = AgentUsageSnapshot(loaded: true)
+        suite.expect(NotchAgentSupport.pageProviders(snapshot: installed, hasCodexAccounts: false, hasClaudeAccount: false,
+                                                     hasCursorAccount: true, in: defaults) == [.cursor],
+                     "opting into Cursor account lookup can show Cursor before local transcripts appear")
         installed.cursorProjectsFound = true
         suite.expect(NotchAgentSupport.pageProviders(snapshot: installed, hasCodexAccounts: false, hasClaudeAccount: false,
                                                      in: defaults) == [.cursor],
                      "the grid and its window can show Cursor before the first recorded turn")
         defaults.set(false, forKey: DefaultsKey.notchAgentsCursor)
+        suite.expect(!NotchAgentSupport.cursorAccountEnabled(in: defaults),
+                     "turning Cursor off disables signed-in account lookup even if its opt-in remains set")
         installed.seen.insert(.cursor)
         suite.expect(NotchAgentSupport.pageProviders(snapshot: installed, hasCodexAccounts: false, hasClaudeAccount: true,
-                                                     in: defaults) == [.claude],
-                     "an existing directory or prior activity cannot bring a disabled Cursor back onto the page")
+                                                     hasCursorAccount: true, in: defaults) == [.claude],
+                     "an existing directory, account opt-in or prior activity cannot bring a disabled Cursor back onto the page")
         suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude], "multiple agents can be left out")
         defaults.set("unknown", forKey: DefaultsKey.notchAgentsLimitFocus)
         suite.expect(NotchAgentSupport.limitFocus(in: defaults) == .mostUsed, "an unknown limit choice shows the most used")
@@ -3304,14 +3318,16 @@ enum NotchAgentTests {
 
         let keys = [DefaultsKey.notchAgentsEnabled, DefaultsKey.notchAgentsClaude, DefaultsKey.notchAgentsCodex,
                     DefaultsKey.notchAgentsOpenCode, DefaultsKey.notchAgentsCopilot, DefaultsKey.notchAgentsCursor,
+                    DefaultsKey.notchAgentsCursorAccount,
                     DefaultsKey.notchAgentsCardOrder, DefaultsKey.notchAgentsHiddenCards, DefaultsKey.notchAgentsPeriod,
                     DefaultsKey.notchAgentsLimitDisplay, DefaultsKey.notchAgentsLimitFocus, DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsReadout,
                     DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsFinishMinimum, DefaultsKey.notchAgentsLimitAlert,
                     DefaultsKey.notchAgentsLimitThreshold, DefaultsKey.notchAgentsDailyBudget, DefaultsKey.notchAgentsPriceUpdates]
         suite.expect(keys.allSatisfy { Defaults.registeredDefaults[$0] != nil } && SettingsBackupSupport.exportKeys().isSuperset(of: keys)
                         && Defaults.registeredDefaults[DefaultsKey.notchAgentsEnabled] as? Bool == false
+                        && Defaults.registeredDefaults[DefaultsKey.notchAgentsCursorAccount] as? Bool == false
                         && Defaults.registeredDefaults[DefaultsKey.notchAgentsPriceUpdates] as? Bool == true,
-                     "AI preferences travel in backups, with Agents opt-in and prices kept current when enabled")
+                     "AI preferences travel in backups, with Agents and Cursor account lookup opt-in and prices kept current when enabled")
         suite.expect(NotchAgentSupport.updatesPrices(in: defaults), "prices stay current unless turned off")
         defaults.set(false, forKey: DefaultsKey.notchAgentsPriceUpdates)
         suite.expect(!NotchAgentSupport.updatesPrices(in: defaults), "turning price updates off stops the download")
@@ -3347,6 +3363,9 @@ enum NotchAgentTests {
         suite.expect(NotchAgentSupport.tiles(cards: NotchAgentCard.allCases, providers: [.cursor], snapshot: cursorHistory)
                         .map(\.card) == [.spend, .live, .trend, .models, .projects, .activity],
                      "recorded Cursor tokens enable history without offering plan limits or resets")
+        suite.expect(NotchAgentSupport.tiles(cards: NotchAgentCard.allCases, providers: [.cursor], cursorAccount: true)
+                        .map(\.card) == [.limits, .spend, .live, .trend, .models, .projects, .activity],
+                     "opting into signed-in Cursor account lookup adds Cursor's limits card")
         let allProviders = AgentProvider.allCases
         let active = AgentLiveSession(id: "active", provider: .cursor, started: .now, lastActivity: .now,
                                       model: "", project: "demo", tokens: AgentTokens(), cost: 0)
