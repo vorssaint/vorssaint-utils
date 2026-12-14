@@ -38,11 +38,14 @@ extension FeatureStrings {
     static func clipboardSync(_ language: AppLanguage) -> ClipboardSyncStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -83,6 +86,34 @@ extension ClipboardSyncStrings {
         statusUnavailable: "Can’t reach iCloud",
         statusStorageFull: "iCloud storage is full",
         statusHelp: "Syncs a few seconds after each change on this Mac and at least once a minute, picking up the other Macs’ changes each time. Click to sync now."
+    )
+
+    static let nl = ClipboardSyncStrings(
+        enable: "Synchroniseer de geschiedenis met je andere Macs via iCloud",
+        content: "Synchronisatie",
+        textOnly: "Alleen tekst",
+        textAndImages: "Tekst en afbeeldingen",
+        caption: "Onderdelen die je op deze Mac kopieert, verschijnen via je eigen iCloud-account ook op je andere Macs die met hetzelfde Apple Account zijn ingelogd. Als je onderdelen verwijdert of wist, verdwijnen ze op elke Mac. Wat de geschiedenis overslaat, wordt nooit gesynchroniseerd, en gekopieerde bestanden en zeer grote onderdelen blijven op deze Mac.",
+        privacyNote: "Gesynchroniseerde tekst wordt op deze Mac versleuteld voordat hij iCloud bereikt, met sleutels uit je iCloud-sleutelhanger; afbeeldingen worden beschermd zoals de rest van je iCloud-gegevens. Als je synchronisatie uitzet, wordt de kopie van deze Mac uit iCloud verwijderd; je andere Macs houden wat ze al hebben ontvangen.",
+        historyCaption: "Bewaart gekopieerde tekst voor later gebruik, op deze Mac en je andere Macs. De geschiedenis kan op elk moment worden gewist.",
+        localNote: "Bewaarde onderdelen worden ook naar je iCloud-account gekopieerd zolang synchronisatie aanstaat. Zeer grote onderdelen worden genegeerd.",
+        checking: "iCloud controleren…",
+        noAccount: "Log in bij iCloud in Systeeminstellingen om te synchroniseren.",
+        otherAccount: "De synchronisatie is gepauzeerd omdat iCloud is ingelogd met een ander Apple Account dan waarmee de synchronisatie is aangezet. Log weer in met dat account, of zet de synchronisatie uit en weer aan om deze geschiedenis met het nieuwe account te synchroniseren.",
+        unavailable: "iCloud is nu niet bereikbaar. Vorssaint probeert het opnieuw.",
+        storageFull: "Je iCloud-opslag is vol, dus nieuwe onderdelen kunnen niet worden gesynchroniseerd.",
+        syncedFormat: "Laatst gesynchroniseerd om %@",
+        otherMacsFormat: "Andere Macs: %d",
+        statusLabel: "iCloud-synchronisatie",
+        statusSyncedFormat: "Gesynchroniseerd %@",
+        statusJustNow: "Zojuist gesynchroniseerd",
+        statusSyncing: "Synchroniseren…",
+        statusChecking: "Controleren…",
+        statusNoAccount: "Niet ingelogd bij iCloud",
+        statusOtherAccount: "Gepauzeerd: ander Apple Account",
+        statusUnavailable: "iCloud niet bereikbaar",
+        statusStorageFull: "iCloud-opslag is vol",
+        statusHelp: "Synchroniseert een paar seconden na elke wijziging op deze Mac en minstens eens per minuut, en haalt daarbij telkens de wijzigingen van de andere Macs op. Klik om nu te synchroniseren."
     )
 
     static let ptBR = ClipboardSyncStrings(
@@ -197,6 +228,34 @@ extension ClipboardSyncStrings {
         statusHelp: "Sincroniza unos segundos después de cada cambio en este Mac y al menos una vez por minuto, recogiendo cada vez los cambios de los otros Mac. Haz clic para sincronizar ahora."
     )
 
+    static let ca = ClipboardSyncStrings(
+        enable: "Sincronitza l’historial amb els teus altres Mac a través d’iCloud",
+        content: "Sincronització",
+        textOnly: "Només text",
+        textAndImages: "Text i imatges",
+        caption: "Els ítems que copiïs en aquest Mac també apareixen als teus altres Mac amb la sessió iniciada al mateix compte d’Apple, a través del teu propi compte d’iCloud. Si elimines o esborres ítems, desapareixen de tots els Mac. El que l’historial omet no se sincronitza mai, i els arxius copiats i els ítems molt grans es queden en aquest Mac.",
+        privacyNote: "El text sincronitzat s’encripta en aquest Mac abans d’arribar a iCloud, amb claus del teu Clauer d’iCloud; les imatges es protegeixen com la resta de les teves dades d’iCloud. Si desactives la sincronització, la còpia d’aquest Mac s’elimina d’iCloud; els teus altres Mac conserven el que ja han rebut.",
+        historyCaption: "Desa el text copiat perquè el puguis reutilitzar més tard, en aquest Mac i en els teus altres Mac. Ho pots esborrar quan vulguis.",
+        localNote: "Mentre la sincronització està activada, els ítems desats també es copien al teu compte d’iCloud. Els ítems molt grans s’ignoren.",
+        checking: "S’està comprovant iCloud…",
+        noAccount: "Inicia la sessió a iCloud a Configuració del Sistema per sincronitzar.",
+        otherAccount: "La sincronització està en pausa perquè iCloud té la sessió iniciada amb un compte d’Apple diferent del que es va fer servir per activar-la. Torna a iniciar la sessió amb aquell compte, o desactiva i torna a activar la sincronització per sincronitzar aquest historial amb el compte nou.",
+        unavailable: "Ara mateix no es pot accedir a iCloud. El Vorssaint ho tornarà a provar.",
+        storageFull: "L’emmagatzematge d’iCloud és ple i els ítems nous no es poden sincronitzar.",
+        syncedFormat: "Última sincronització a les %@",
+        otherMacsFormat: "Altres Mac: %d",
+        statusLabel: "Sincronització d’iCloud",
+        statusSyncedFormat: "Sincronitzat %@",
+        statusJustNow: "Sincronitzat ara mateix",
+        statusSyncing: "S’està sincronitzant…",
+        statusChecking: "S’està comprovant…",
+        statusNoAccount: "No has iniciat la sessió a iCloud",
+        statusOtherAccount: "En pausa: un altre compte d’Apple",
+        statusUnavailable: "No es pot accedir a iCloud",
+        statusStorageFull: "L’emmagatzematge d’iCloud és ple",
+        statusHelp: "Se sincronitza uns segons després de cada canvi en aquest Mac i almenys un cop per minut, i cada vegada recull els canvis dels altres Mac. Fes clic per sincronitzar ara."
+    )
+
     static let sk = ClipboardSyncStrings(
         enable: "Synchronizovať históriu s ostatnými Macmi cez iCloud",
         content: "Synchronizovať",
@@ -223,6 +282,34 @@ extension ClipboardSyncStrings {
         statusUnavailable: "iCloud nie je dostupný",
         statusStorageFull: "Úložisko iCloud je plné",
         statusHelp: "Synchronizuje pár sekúnd po každej zmene na tomto Macu a aspoň raz za minútu, pričom zakaždým prevezme zmeny z ostatných Macov. Kliknutím synchronizujete hneď."
+    )
+
+    static let cs = ClipboardSyncStrings(
+        enable: "Synchronizovat historii s ostatními Macy přes iCloud",
+        content: "Synchronizace",
+        textOnly: "Pouze text",
+        textAndImages: "Text a obrázky",
+        caption: "Položky zkopírované na tomto Macu se přes váš vlastní účet iCloud zobrazí také na ostatních Macích přihlášených ke stejnému Apple účtu. Smazání nebo vymazání položek je odstraní na každém Macu. Nic, co historie vynechává, se nesynchronizuje a zkopírované soubory a příliš velké položky zůstávají na tomto Macu.",
+        privacyNote: "Synchronizovaný text se na tomto Macu zašifruje dřív, než se dostane do iCloudu, pomocí klíčů z vaší Klíčenky na iCloudu; obrázky jsou chráněné stejně jako ostatní data na iCloudu. Vypnutím synchronizace se kopie tohoto Macu z iCloudu odstraní; ostatní Macy si ponechají, co už dostaly.",
+        historyCaption: "Ukládá zkopírovaný text, abyste ho mohli později znovu použít, na tomto Macu i na ostatních Macích. Historii můžete kdykoli vymazat.",
+        localNote: "Dokud je synchronizace zapnutá, ukládané položky se kopírují i do vašeho účtu iCloud. Příliš velké položky se ignorují.",
+        checking: "Kontroluje se iCloud…",
+        noAccount: "Pro synchronizaci se přihlaste k iCloudu v Nastavení systému.",
+        otherAccount: "Synchronizace je pozastavená, protože iCloud je přihlášený k jinému Apple účtu, než se kterým byla zapnuta. Znovu se přihlaste k tomuto účtu, nebo synchronizaci vypněte a zapněte, aby se tato historie synchronizovala s novým účtem.",
+        unavailable: "iCloud teď není dostupný. Vorssaint to zkusí znovu.",
+        storageFull: "Úložiště na iCloudu je plné, takže nové položky se nemohou synchronizovat.",
+        syncedFormat: "Naposledy synchronizováno v %@",
+        otherMacsFormat: "Další Macy: %d",
+        statusLabel: "Synchronizace přes iCloud",
+        statusSyncedFormat: "Synchronizováno %@",
+        statusJustNow: "Synchronizováno právě teď",
+        statusSyncing: "Synchronizuje se…",
+        statusChecking: "Kontroluje se…",
+        statusNoAccount: "Nepřihlášeno k iCloudu",
+        statusOtherAccount: "Pozastaveno: jiný Apple účet",
+        statusUnavailable: "iCloud není dostupný",
+        statusStorageFull: "Úložiště na iCloudu je plné",
+        statusHelp: "Synchronizuje pár sekund po každé změně na tomto Macu a alespoň jednou za minutu a pokaždé převezme změny z ostatních Maců. Kliknutím synchronizujete hned."
     )
 
     static let de = ClipboardSyncStrings(

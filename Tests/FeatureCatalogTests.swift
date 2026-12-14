@@ -384,16 +384,48 @@ enum FeatureCatalogTests {
         }
         MusicLaunchBlockerContract.run(suite)
 
+        // The switch is named after the one launch the blocker can prove, and
+        // its caption names the one it cannot: a wireless headphone's command
+        // reaches the system without a key.
+        let musicBlockWording: [AppLanguage: (keys: String, wireless: String)] = [
+            .enUS: ("media keys", "Wireless headphones"),
+            .nl: ("mediatoetsen", "draadloze koptelefoon"),
+            .ptBR: ("teclas de mídia", "Fones sem fio"),
+            .tr: ("Medya tuşlarının", "Kablosuz kulaklıklar"),
+            .ru: ("медиаклавишам", "Беспроводные наушники"),
+            .es: ("teclas multimedia", "auriculares inalámbricos"),
+            .ca: ("tecles multimèdia", "auriculars sense fil"),
+            .sk: ("multimediálnymi klávesmi", "Bezdrôtové slúchadlá"),
+            .cs: ("multimediální klávesy", "Bezdrátová sluchátka"),
+            .de: ("Medientasten", "Kabellose Kopfhörer"),
+            .fr: ("touches multimédias", "casque sans fil"),
+            .it: ("tasti multimediali", "cuffie wireless"),
+            .ja: ("メディアキー", "ワイヤレスヘッドフォン"),
+            .ko: ("미디어 키", "무선 헤드폰"),
+            .uk: ("медіаклавішам", "Бездротові навушники"),
+            .zhHans: ("媒体键", "无线耳机"),
+            .zhTW: ("媒體鍵", "無線耳機"),
+            .zhHK: ("媒體鍵", "無線耳機"),
+        ]
+        for language in AppLanguage.allCases {
+            let strings = Strings.localized(language)
+            let wording = musicBlockWording[language]
+            suite.expect(wording.map { strings.musicBlockTitle.contains($0.keys) } == true,
+                         "the music blocker's switch promises media keys, not every launch (\(language.rawValue))")
+            suite.expect(wording.map { strings.musicBlockCaption.contains($0.wireless) } == true,
+                         "the music blocker's caption says wireless headphones can still open the app (\(language.rawValue))")
+        }
+
         // MARK: Features hub catalog
 
-        suite.expect(AppFeature.allCases.count == 80, "feature catalog has 80 features")
+        suite.expect(AppFeature.allCases.count == 81, "feature catalog has 81 features")
         suite.expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         suite.expect(AppFeature.allCases.map(\.rawValue) == [
             "switcher", "dockPreview", "dockClick", "windowMaximizer", "windowLayout", "autoQuit", "spacesOrder",
             "scrollInverter", "scrollHorizontal", "scrollZoom", "focusFollowsMouse", "smoothScroll", "linearScroll", "scrollSpeed", "mouseAcceleration", "mouseNavigation", "mouseButtonShortcuts", "middleClick",
             "mouseClickDebounce", "keyboardDebounce", "textSnippets", "superKey", "quitWindowProtection",
-            "clipboardHistory", "pastePlain", "finderCutPaste", "finderRename", "shelf", "urlCleaner",
+            "clipboardHistory", "pastePlain", "finderCutPaste", "finderRename", "finderNewFile", "shelf", "urlCleaner",
             "diskImageInstaller",
             "mixer", "soundOutputSwitcher", "audioPriority", "micMute", "musicBlock",
             "keepAwake", "brightness", "extraBrightness", "bluetoothSleep",
@@ -1197,6 +1229,22 @@ enum FeatureCatalogTests {
                 && FanControlPolicy.nextCurvePoint(for: iterativePoints) == nil
                 && FanControlPolicy.addingCurvePoint(to: iterativePoints) == nil,
                "adding fan curve points fills up to the maximum point limit with strictly valid curves")
+        let angledPoints: [FanControlCurvePoint] = [
+            .init(temperature: 40, coolingLevel: 20),
+            .init(temperature: 60, coolingLevel: 20),
+            .init(temperature: 80, coolingLevel: 90),
+        ]
+        let clickedPoints = FanControlPolicy.addingCurvePoint(to: angledPoints, at: 64)
+        suite.expect(clickedPoints == [angledPoints[0], angledPoints[1],
+                                       .init(temperature: 64, coolingLevel: 35), angledPoints[2]]
+                && FanControlPolicy.addingCurvePoint(to: angledPoints, at: 50) == [
+                    angledPoints[0], .init(temperature: 50, coolingLevel: 20), angledPoints[1], angledPoints[2],
+                ],
+               "clicking the curve inserts a point at the chosen temperature and follows the segment's slope")
+        suite.expect([39, 40, 60, 80, 81].allSatisfy {
+            FanControlPolicy.addingCurvePoint(to: angledPoints, at: $0) == nil
+        } && FanControlPolicy.addingCurvePoint(to: iterativePoints, at: 51) == nil,
+               "clicking the curve cannot duplicate a point, extend an endpoint or exceed the point limit")
         let secondCurve = FanControlCurve(sensor: .averageCPU,
                                           points: defaultCurve.points)
         var updatedCurves = [defaultCurve, secondCurve]
@@ -2096,11 +2144,13 @@ enum FeatureCatalogTests {
             let strings: Strings = {
                 switch language {
                 case .enUS: return .enUS
+                case .nl: return .nl
                 case .ptBR: return .ptBR
                 case .tr: return .tr
                 case .ru: return .ru
                 case .es: return .es
                 case .sk: return .sk
+                case .cs: return .cs
                 case .de: return .de
                 case .fr: return .fr
                 case .it: return .it
@@ -2110,6 +2160,7 @@ enum FeatureCatalogTests {
                 case .zhHans: return .zhHans
                 case .zhTW: return .zhTW
                 case .zhHK: return .zhHK
+                case .ca: return .ca
                 }
             }()
             suite.expect(!strings.obPurposeTitle.isEmpty && !strings.obPurposeBody.isEmpty
@@ -2346,6 +2397,7 @@ enum FeatureCatalogTests {
                "single-feature pages follow their feature")
         suite.expect(pageVisible(.cutPaste, available: [.finderRename])
                 && pageVisible(.cutPaste, available: [.finderCutPaste])
+                 && pageVisible(.cutPaste, available: [.finderNewFile])
                 && !pageVisible(.cutPaste, available: []),
                "either Finder shortcut keeps their shared page visible")
         suite.expect(!pageVisible(.cleaner,
@@ -2367,10 +2419,12 @@ enum FeatureCatalogTests {
         suite.expect(Set(AppFeature.allCases.compactMap(\.settingsDestination.sectionAnchor))
                 == Set(SettingsSectionAnchor.allCases).subtracting([
                     .panelConfiguration, .keyboardBrightnessShortcuts, .monitorAlerts, .screenshotScrolling,
+                    .screenQR,
                 ])
                 && SettingsSectionAnchor.panelConfiguration.page == .general
                 && SettingsSectionAnchor.keyboardBrightnessShortcuts.page == .shortcuts
                 && SettingsSectionAnchor.screenshotScrolling.page == .screenshot
+                && SettingsSectionAnchor.screenQR.page == .screenshot
                 && SettingsSectionAnchor.monitorAlerts.page == .monitor,
                "feature anchors and standalone Settings anchors reach their pages")
         suite.expect(AppFeature.dockPreview.settingsDestination
@@ -2801,6 +2855,18 @@ enum FeatureCatalogTests {
                 && BrightnessSupport.ddcProbeWriteCycles(classifyingChannel: false)
                 == BrightnessSupport.writeCycles,
                "answering channels retain their field-proven read and write retries")
+        let hardware: [UInt32: String] = [1: "7:8:10", 2: "7:8:11", 3: "7:9:0",
+                                          4: "7:9:12", 5: "7:9:12"]
+        suite.expect(BrightnessSupport.renameableDisplays(hardware) == [1: "7:8:10", 2: "7:8:11"],
+                     "monitor aliases distinguish serials and skip missing or duplicated identities")
+        let online: [UInt32: String] = [1: "7:8:10", 2: "7:8:11"]
+        suite.expect(BrightnessSupport.renameableDisplays(online, offline: [3: "7:8:12"])
+                     == [1: "7:8:10", 2: "7:8:11", 3: "7:8:12"],
+                     "a switched-off monitor keeps its label beside the connected monitors")
+        suite.expect(BrightnessSupport.renameableDisplays(online, offline: [3: "7:8:11", 4: "7:9:0"])
+                     == [1: "7:8:10"],
+                     "an offline row cannot share an alias with a live monitor or claim a missing serial")
+
         let ddcPath = BrightnessSupport.ddcPathKey(
             displayFingerprint: "1507:9218:245",
             ioDisplayLocation: "IOService:/port/1")
