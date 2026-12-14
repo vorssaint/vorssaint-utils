@@ -21,9 +21,11 @@
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>en</string>
+		<string>nl</string>
 		<string>pt-BR</string>
 		<string>es</string>
 		<string>sk</string>
+		<string>cs</string>
 		<string>de</string>
 		<string>fr</string>
 		<string>it</string>
@@ -35,6 +37,7 @@
 		<string>uk</string>
 		<string>zh-TW</string>
 		<string>zh-HK</string>
+		<string>ca</string>
 	</array>
 	<key>CFBundleName</key>
 	<string>Vorssaint</string>
