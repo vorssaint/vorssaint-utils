@@ -109,6 +109,7 @@ All notable changes to this project are documented here. The format follows
 - The recorder retries the final frame when the encoder is busy at stop time. This helps keep the picture visible through the end of a still scene.
 - The Shelf menu no longer opens a different file that takes the original file’s name while the menu is open.
 - Recent screenshots and recordings show the time since capture in the app language.
+- Finder no longer starts a second file operation when a slow check has already let Paste through.
 
 ## [3.4.6] - 2026-12-05
 
