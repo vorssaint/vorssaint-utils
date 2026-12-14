@@ -83,6 +83,7 @@ All notable changes to this project are documented here. The format follows
 - The entire “More options” row in Displays settings now expands and collapses the controls. Thanks to @nailfaker.
 - The Command Bar restores the keyboard layout on close or quit without starting disabled features. Thanks to @iva-zhu.
 - Undo in Scratchpad no longer brings back text from another note when both notes have the same contents.
+- Reopening a long note in the Dynamic Island keeps the lines you were reading in view, including search results. Thanks to @domverity.
 
 ## [3.4.6] - 2026-12-05
 
