@@ -237,8 +237,8 @@ enum ScreenTextCompletionTests {
             for joinLines in [false, true] {
                 for preview in [false, true] {
                     reset()
-                    UserDefaults.values = [DefaultsKey.screenOCRDetectQRCodes: detectQR,
-                                           DefaultsKey.screenOCRRemoveLineBreaks: joinLines]
+                    UserDefaults.values[DefaultsKey.screenOCRDetectQRCodes] = detectQR
+                    UserDefaults.values[DefaultsKey.screenOCRRemoveLineBreaks] = joinLines
                     let service = ScreenTextService()
                     if preview { service.copyText(from: 7) }
                     else { service.receiveUnifiedCapture(.init(image: 7)) }
@@ -247,8 +247,8 @@ enum ScreenTextCompletionTests {
                                  && State.requests[0].qr == (preview ? false : detectQR)
                                  && State.requests[0].joinLines == joinLines,
                                  "OCR respects QR=\(detectQR), joinLines=\(joinLines), preview=\(preview)")
-                    suite.expect(NSPasteboard.general.value == "capture 7",
-                                 "both entry points still copy text with each preference combination")
+                    suite.expect(NSPasteboard.general.value == "capture 7" && QuickToolHUD.details == ["capture 7"],
+                                 "both entry points copy and confirm text with each recognition preference")
                 }
             }
         }
@@ -275,13 +275,42 @@ enum ScreenTextCompletionTests {
         suite.expect(QuickToolHUD.details == ["capture 4"],
                      "turning confirmation back on takes effect on the next copy")
 
+        for preview in [false, true] {
+            reset()
+            if preview { silent.copyText(from: 6) }
+            else { silent.receiveUnifiedCapture(.init(image: 6)) }
+            DispatchQueue.background.drain()
+            UserDefaults.values[DefaultsKey.screenOCRShowCopyConfirmation] = false
+            DispatchQueue.main.drain()
+            suite.expect(NSPasteboard.general.value == "capture 6" && QuickToolHUD.messages.isEmpty,
+                         "the confirmation follows the setting at copy time, preview=\(preview)")
+        }
+
         reset()
         UserDefaults.values[DefaultsKey.screenOCRShowCopyConfirmation] = false
-        BarcodeDetector.readings[5] = .init(payload: "plain QR", url: nil)
+        let plainCode = BarcodeDetector.Reading(payload: "plain QR", url: nil)
+        BarcodeDetector.readings[5] = plainCode
         silent.receiveQRCapture(.init(image: 5))
         finish()
-        suite.expect(NSPasteboard.general.value == "plain QR" && QuickToolHUD.details == ["plain QR"],
+        suite.expect(NSPasteboard.general.value == plainCode.payload && QuickToolHUD.details == [plainCode.payload]
+                     && QuickToolHUD.openURLs == [nil],
                      "QR codes without a link still show a card when text confirmations are off")
+        silent.receiveDedicatedTextCapture(.init(image: 6))
+        finish()
+        suite.expect(NSPasteboard.general.value == "capture 6" && QuickToolHUD.details == [plainCode.payload],
+                     "a silent text copy does not replace an earlier QR confirmation")
+
+        reset()
+        UserDefaults.values[DefaultsKey.screenOCRShowCopyConfirmation] = false
+        BarcodeDetector.readings[5] = plainCode
+        silent.receiveUnifiedCapture(.init(image: 5))
+        finish()
+        suite.expect(QRResultController.shared.reading == plainCode && NSPasteboard.general.changeCount == 0,
+                     "a plain QR result in combined mode waits for an explicit copy")
+        QRResultController.shared.copy(plainCode)
+        suite.expect(QRResultController.shared.reading == nil && NSPasteboard.general.value == plainCode.payload
+                     && QuickToolHUD.details == [plainCode.payload] && QuickToolHUD.openURLs == [nil],
+                     "the result panel confirms a plain QR copy independently of the text setting")
 
         let paragraph = "selected paragraph"
         let code = BarcodeDetector.Reading(payload: "https://qr.example/payload",
@@ -364,6 +393,7 @@ enum ScreenTextCompletionTests {
         reset()
         State.outcomes[9] = .text(paragraph)
         let textWithoutCode = ScreenTextService()
+        UserDefaults.values[DefaultsKey.screenOCRShowCopyConfirmation] = false
         textWithoutCode.receiveQRCapture(.init(image: 9))
         finish()
         suite.expect(State.requests.isEmpty && BarcodeDetector.reads == [9]
@@ -404,7 +434,7 @@ enum ScreenTextCompletionTests {
                      && QuickToolHUD.details == [paragraph],
                      "combined capture still returns the paragraph when Read QR codes is off")
 
-        for (acceptsWrite, showsConfirmation) in [(false, true), (true, true), (true, false)] {
+        for (acceptsWrite, showsConfirmation) in [(false, true), (true, true), (true, false), (false, false)] {
             reset()
             UserDefaults.values[DefaultsKey.screenOCRShowCopyConfirmation] = showsConfirmation
             NSPasteboard.general.acceptsWrite = acceptsWrite
@@ -427,5 +457,26 @@ enum ScreenTextCompletionTests {
                          && preview.recognizingEntryID == nil,
                          "clipboard history confirms recognized text only after copying it")
         }
+
+        reset()
+        UserDefaults.values[DefaultsKey.screenOCRShowCopyConfirmation] = false
+        let history = ClipboardPreview()
+        let entry = UUID()
+        history.recognizingEntryID = entry
+        history.finishCopyText(.text(paragraph), entryID: UUID(), pasteboardChangeCount: 0)
+        suite.expect(history.recognizingEntryID == entry && NSPasteboard.general.changeCount == 0
+                     && QuickToolHUD.messages.isEmpty, "an obsolete result cannot finish another history request")
+        history.finishCopyText(.empty, entryID: entry, pasteboardChangeCount: 0)
+        suite.expect(history.recognizingEntryID == nil && NSPasteboard.general.changeCount == 0
+                     && QuickToolHUD.messages == ["empty"], "empty history OCR still reports no text")
+
+        history.recognizingEntryID = entry
+        silent.receiveDedicatedTextCapture(.init(image: 8))
+        NSPasteboard.general.write("newer copy")
+        history.finishCopyText(.text(paragraph), entryID: entry, pasteboardChangeCount: 0)
+        finish()
+        suite.expect(history.recognizingEntryID == nil && NSPasteboard.general.value == "newer copy"
+                     && QuickToolHUD.messages == ["empty"],
+                     "late history and screen results preserve a newer copy and existing feedback")
     }
 }

@@ -148,6 +148,12 @@ enum SettingsFeatureTests {
                 suite.expect(opensCopyText,
                              "searching \"\(query)\" opens Copy text from screen in \(language.rawValue)")
             }
+            let hiddenConfirmation = SettingsSearchSupport.groupedMatchingItems(
+                query: strings.ocrShowCopyConfirmationToggle, items: captureSearchItems,
+                isAvailable: { $0 != .screenOCR })
+            suite.expect(hiddenConfirmation.flatMap(\.suggestions).allSatisfy {
+                $0.title != strings.ocrShowCopyConfirmationToggle
+            }, "the confirmation setting is hidden without screen OCR in \(language.rawValue)")
         }
         let captureRouter = SettingsRouter()
         captureRouter.request(ScreenCaptureTool.screenshot.settingsDestination)

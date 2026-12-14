@@ -38,6 +38,9 @@ enum PreferencesFeatureTests {
         let ocrBackup = SettingsBackupSupport.payload(appVersion: "test") { $0 == ocrConfirmationKey ? false : nil }
         suite.expect(SettingsBackupSupport.sanitizedSettings(from: ocrBackup)?[ocrConfirmationKey] as? Bool == false,
                "settings backups preserve a disabled screen text copy confirmation")
+        let invalidOCRBackup = SettingsBackupSupport.payload(appVersion: "test") { $0 == ocrConfirmationKey ? "false" : nil }
+        suite.expect(SettingsBackupSupport.sanitizedSettings(from: invalidOCRBackup)?[ocrConfirmationKey] == nil,
+               "a malformed confirmation preference cannot disable the default")
         suite.expect(!SettingsBackupSupport.exportKeys().contains(DefaultsKey.commandBarFileScopes)
             && !SettingsBackupSupport.exportKeys().contains(DefaultsKey.whatsAppOrganizerDestinationPath)
             && !SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchDownloadsFolderBookmark)
