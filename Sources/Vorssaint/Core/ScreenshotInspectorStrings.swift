@@ -14,11 +14,13 @@ extension FeatureStrings {
     static func screenshotInspector(_ language: AppLanguage) -> ScreenshotInspectorStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -28,6 +30,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .ca: return .ca
         }
     }
 }
@@ -37,6 +40,12 @@ extension ScreenshotInspectorStrings {
         toolRuler: "Ruler",
         measureHint: "Arrow keys measure the gap under the pointer, ⌥S and ⌥D show guides, a click marks it on the capture",
         measureUnitLabel: "Unit"
+    )
+
+    static let nl = ScreenshotInspectorStrings(
+        toolRuler: "Liniaal",
+        measureHint: "Pijltjestoetsen meten de ruimte onder de aanwijzer, ⌥S en ⌥D tonen hulplijnen, een klik zet de maat op de afbeelding",
+        measureUnitLabel: "Eenheid"
     )
 
     static let ptBR = ScreenshotInspectorStrings(
@@ -66,6 +75,12 @@ extension ScreenshotInspectorStrings {
     static let sk = ScreenshotInspectorStrings(
         toolRuler: "Pravítko",
         measureHint: "Šípky zmerajú medzeru pod ukazovateľom, ⌥S a ⌥D zobrazia vodiace čiary, kliknutie vyznačí mieru na snímke",
+        measureUnitLabel: "Jednotka"
+    )
+
+    static let cs = ScreenshotInspectorStrings(
+        toolRuler: "Pravítko",
+        measureHint: "Šipky změří mezeru pod kurzorem, ⌥S a ⌥D zobrazí vodítka, kliknutí vyznačí míru na snímku",
         measureUnitLabel: "Jednotka"
     )
 
@@ -121,5 +136,11 @@ extension ScreenshotInspectorStrings {
         toolRuler: "Лінійка",
         measureHint: "Стрілки вимірюють проміжок під вказівником, ⌥S і ⌥D показують напрямні, клацання наносить розмір на знімок",
         measureUnitLabel: "Одиниці"
+    )
+
+    static let ca = ScreenshotInspectorStrings(
+        toolRuler: "Regle",
+        measureHint: "Les fletxes mesuren l’espai sota el punter, ⌥S i ⌥D mostren guies i un clic marca la mesura a la captura",
+        measureUnitLabel: "Unitat"
     )
 }
