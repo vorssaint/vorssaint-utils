@@ -26,6 +26,7 @@ All notable changes to this project are documented here. The format follows
 - App Switcher skips unnecessary accessibility requests for background helpers while keeping their windows grouped with the right app. Thanks to @jJup0.
 - Menu bar metrics skip redundant updates when the displayed values and layout stay the same. Thanks to @Stooovie and @T-Tonic.
 - App Switcher checks windows less often when a title changes rapidly in the background. Thanks to @signingoff-dubey.
+- The microphone and system audio prompts and the permissions guide explain audio-only recordings, streaming and sharing.
 
 ### Fixed
 - With “Hide content in full screen” on, Dynamic Island no longer hides in the middle of a file drag, so the place to drop the file stays put. App Switcher also keeps Command-Tab while you drag. Thanks to @Valexander7 and @yusrmuttaqien.
