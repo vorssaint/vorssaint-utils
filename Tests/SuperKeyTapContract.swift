@@ -215,7 +215,8 @@ enum SuperKeyTapContract {
                     return IOHIDServiceClientSetProperty(keyboard, SuperKeySupport.userMappingProperty as CFString,
                                                          SuperKeySupport.mappingProperty(mappings) as CFArray)
                 },
-                departed: { [self] id in !keyboards.contains { $0.registryID.uint64Value == id } }
+                departed: { [self] id in !keyboards.contains { $0.registryID.uint64Value == id } },
+                isKeyboard: { _ in true }
             )
         }
         func seedOwnership() {
@@ -1220,11 +1221,64 @@ enum SuperKeyTapContract {
             enable(interrupted)
             if missingProperty { board.absentReads = 2 } else { interrupted.partialLists = 2 }
             interrupted.applyMapping(false, synchronously: true)
-            let pending = interrupted.mappingStore.hasPending
+            let firstPass = missingProperty
+                ? board.mapping == nil && !interrupted.mappingStore.hasPending
+                : board.mapping == Keyboard.superMapping && interrupted.mappingStore.hasPending
             interrupted.applyMapping(false, synchronously: true)
-            suite.expect(pending && board.mapping == nil && !interrupted.mappingStore.hasPending,
-                         "a missing property or list cannot retire a service still in the registry")
+            suite.expect(firstPass && interrupted.repairs == 2 && board.mapping == nil && !interrupted.mappingStore.hasPending,
+                         "a fresh client restores a hidden rule immediately, but a missing service waits for a retry")
         }
+
+        for guardFirst in [false, true] {
+            let board = Keyboard(mapped: false)
+            let owner = makeService([board])
+            enable(owner)
+            let handle = owner.mappingGuard!
+            board.mapping = nil
+            if guardFirst {
+                owner.mappingStore.endActivation()
+                suite.expect(recover(owner, handle), "the guard retires an absent rule on the same service")
+            } else {
+                owner.applyMapping(false, synchronously: true)
+            }
+            let retired = !owner.mappingStore.hasPending && owner.repairs == 1
+            let foreign = guardFirst ? Keyboard.superMapping : original
+            board.mapping = foreign
+            let late = recover(owner, handle)
+            let restarted = makeService([board])
+            restarted.mappingStore = .init(directory: owner.mappingStore.directory, boot: owner.mappingStore.boot)
+            enable(restarted)
+            restarted.applyMapping(false, synchronously: true)
+            suite.expect(retired && late && owner.repairs == 1 && restarted.repairs == 0 && board.mapping == foreign,
+                         "a later rule on the same ID survives both a delayed guard and a new session")
+        }
+
+        for source in [SuperKeySource.capsLock, .rightCommand] {
+            let board = Keyboard(mapped: false)
+            let restarted = makeService([board])
+            enable(restarted)
+            board.mapping = nil
+            restarted.applyMapping(false, synchronously: true)
+            restarted.eventSource = source
+            enable(restarted)
+            let active = restarted.capturesMappedKeys && SuperKeySupport.parseMappings(property: board.mapping)
+                == [SuperKeyMapping(source: source.usage, destination: SuperKeySupport.triggerUsage)]
+            restarted.applyMapping(false, synchronously: true)
+            suite.expect(active && board.mapping == nil && restarted.repairs == 3 && !restarted.mappingStore.hasPending,
+                         "a lost property permits reactivation and a new source without a device reset")
+        }
+
+        let hidden = Keyboard(mapped: false)
+        let uncertain = makeService([hidden])
+        enable(uncertain)
+        hidden.absentReads = 2
+        hidden.unreadable = true
+        uncertain.applyMapping(false, synchronously: true)
+        let awaitingRetry = uncertain.mappingStore.hasPending && hidden.mapping == Keyboard.superMapping
+        hidden.unreadable = false
+        uncertain.applyMapping(false, synchronously: true)
+        suite.expect(awaitingRetry && hidden.mapping == nil && !uncertain.mappingStore.hasPending,
+                     "a malformed independent observation cannot confirm absence")
 
         for repair in [false, true] {
             for absent in [false, true] {

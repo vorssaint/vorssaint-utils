@@ -235,7 +235,8 @@ enum SuperKeyMappingGuard {
             guard var saved, token == nil || saved.token == token,
                   source == nil || saved.source == source else { return true }
             func attempt() -> Set<UInt64>? {
-                clearPerKeyboard(source: saved.source, ownedIDs: saved.ids, using: access(saved.ids)) { ids in
+                clearPerKeyboard(source: saved.source, ownedIDs: saved.ids, using: access(saved.ids),
+                                 refresh: { access([$0]) }) { ids in
                     saved.ids = ids
                     return save(saved)
                 }
@@ -266,6 +267,7 @@ enum SuperKeyMappingGuard {
         let table: (Keyboard) -> Table?
         let write: (Keyboard, [SuperKeyMapping]) -> Bool
         let departed: (UInt64) -> Bool
+        var isKeyboard: (Keyboard) -> Bool = { _ in false }
 
         func confirmedTable(_ keyboard: Keyboard, afterWrite: Bool = false) -> Table? {
             let current = table(keyboard)
@@ -283,7 +285,7 @@ enum SuperKeyMappingGuard {
             return ownedIDs.isSubset(of: first.map(\.id)) ? first : snapshot()
         }
 
-        private func snapshot() -> [(keyboard: Keyboard, id: UInt64)]? {
+        fileprivate func snapshot() -> [(keyboard: Keyboard, id: UInt64)]? {
             guard let entries = keyboards() else { return nil }
             var seen = Set<UInt64>()
             for entry in entries {
@@ -309,7 +311,8 @@ enum SuperKeyMappingGuard {
                     SuperKeySupport.mappingProperty(mappings) as CFArray
                 )
             },
-            departed: serviceDeparted
+            departed: serviceDeparted,
+            isKeyboard: { primaryKeyboard($0) == true }
         )
     }
 
@@ -324,6 +327,16 @@ enum SuperKeyMappingGuard {
         if service == 0 { return IOIteratorIsValid(iterator) != 0 }
         IOObjectRelease(service)
         return false
+    }
+
+    private static func primaryKeyboard(_ service: IOHIDServiceClient) -> Bool? {
+        guard IOHIDServiceClientConformsTo(
+            service, UInt32(kHIDPage_GenericDesktop), UInt32(kHIDUsage_GD_Keyboard)
+        ) != 0 else { return false }
+        guard let page = IOHIDServiceClientCopyProperty(service, kIOHIDPrimaryUsagePageKey as CFString) as? NSNumber,
+              let usage = IOHIDServiceClientCopyProperty(service, kIOHIDPrimaryUsageKey as CFString) as? NSNumber
+        else { return nil }
+        return page.uint32Value == UInt32(kHIDPage_GenericDesktop) && usage.uint32Value == UInt32(kHIDUsage_GD_Keyboard)
     }
 
     private static func keyboardServices(
@@ -346,14 +359,8 @@ enum SuperKeyMappingGuard {
                 if let id = registryID(service), ownedIDs.contains(id) { keyboards.append((service, id)) }
                 continue
             }
-            guard IOHIDServiceClientConformsTo(
-                service, UInt32(kHIDPage_GenericDesktop), UInt32(kHIDUsage_GD_Keyboard)
-            ) != 0 else { continue }
-            guard let page = IOHIDServiceClientCopyProperty(service, kIOHIDPrimaryUsagePageKey as CFString) as? NSNumber,
-                  let usage = IOHIDServiceClientCopyProperty(service, kIOHIDPrimaryUsageKey as CFString) as? NSNumber
-            else { return nil }
-            if page.uint32Value == UInt32(kHIDPage_GenericDesktop),
-               usage.uint32Value == UInt32(kHIDUsage_GD_Keyboard) {
+            guard let keyboard = primaryKeyboard(service) else { return nil }
+            if keyboard {
                 guard let id = registryID(service) else { return nil }
                 keyboards.append((service, id))
             }
@@ -365,18 +372,34 @@ enum SuperKeyMappingGuard {
     /// even when a different keyboard refuses the clear.
     static func clearPerKeyboard<Keyboard>(source: SuperKeySource, ownedIDs: Set<UInt64>,
                                            using access: KeyboardAccess<Keyboard>,
+                                           refresh: (UInt64) -> KeyboardAccess<Keyboard>? = { _ in nil },
                                            save: (Set<UInt64>) -> Bool = { _ in true }) -> Set<UInt64>? {
         guard let keyboards = access.listed(confirming: ownedIDs) else { return nil }
         var pending = ownedIDs
         let pair = SuperKeyMapping(source: source.usage, destination: SuperKeySupport.triggerUsage)
         for entry in keyboards where pending.contains(entry.id) {
-            guard case .value(let table) = access.confirmedTable(entry.keyboard) else { continue }
-            if table.contains(pair) {
-                guard case .value(let current) = access.table(entry.keyboard) else { continue }
+            var client = access
+            var keyboard = entry.keyboard
+            guard var table = client.confirmedTable(keyboard) else { continue }
+            if case .absent = table {
+                // Verify the same keyboard through an independent client
+                // before a missing property can retire its claim. Never
+                // carry a confirmed absence into another session.
+                guard let fresh = refresh(entry.id),
+                      let match = fresh.snapshot()?.first(where: { $0.id == entry.id }),
+                      fresh.isKeyboard(match.keyboard),
+                      let observed = fresh.confirmedTable(match.keyboard) else { continue }
+                client = fresh
+                keyboard = match.keyboard
+                table = observed
+            }
+            defer { withExtendedLifetime(client) {} }
+            if table.mappings.contains(pair) {
+                guard case .value(let current) = client.table(keyboard) else { continue }
                 if current.contains(pair) {
                     let wanted = current.filter { $0 != pair }
-                    let accepted = access.write(entry.keyboard, wanted)
-                    switch access.confirmedTable(entry.keyboard) {
+                    let accepted = client.write(keyboard, wanted)
+                    switch client.confirmedTable(keyboard) {
                     case .value(let actual) where !actual.contains(pair): break
                     case .absent where accepted && wanted.isEmpty: break
                     default: continue
