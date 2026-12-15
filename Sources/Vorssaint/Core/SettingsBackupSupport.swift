@@ -227,6 +227,9 @@ enum SettingsBackupSupport {
         DefaultsKey.brightnessDDCWriteOnlyPaths,
         // Speaker probe verdicts: the same stated reason as the write-only paths.
         DefaultsKey.displayAudioSilentPaths,
+        // Where this app left one monitor's speakers is a fact about that
+        // monitor on this Mac, as the verdicts above are.
+        DefaultsKey.displayAudioBlindLevels,
         // Restoring it would skip the one-time recheck of the cache above on
         // a Mac that still holds its own stale verdicts.
         DefaultsKey.brightnessDDCWriteOnlyPathsRechecked,

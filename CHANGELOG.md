@@ -123,6 +123,7 @@ All notable changes to this project are documented here. The format follows
 - Text Snippets skips an expansion when the last key has already reached the app. It also checks the destination before a delayed paste.
 - Paste Image as File skips a delayed paste in Finder if the copy or the destination changes. If a read takes more than a second, you may need to paste again.
 - Capture tools in Dynamic Island use shorter names when space is tight, so you can tell a scrolling capture from a regular screenshot.
+- A monitor whose speakers take volume writes but never answer a reading, such as some Samsung Odyssey models, now follows the volume keys when the Mac plays through it. Its level is the last one set here, starting low, since there is nothing to read it from. It has no mute.
 
 ## [3.4.6] - 2026-12-05
 
