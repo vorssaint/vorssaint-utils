@@ -5,11 +5,11 @@ import AppKit
 import CoreServices
 import Foundation
 
-/// Applies custom icons to macOS `.app` bundles via `NSWorkspace.setIcon` (which
-/// writes `Icon\r` + `kHasCustomIcon` without invalidating code signatures), stores
-/// private copies of each custom icon, and automatically reapplies them whenever an
-/// app update replaces the bundle.
+/// Applies custom icons to `.app` bundles via `NSWorkspace.setIcon` (preserving code
+/// signatures), keeps private copies + companion bundles in sync, flushes Dock/LS
+/// caches, and reapplies icons automatically after app updates.
 final class IconChangerService: ObservableObject {
+    typealias Support = IconChangerSupport
     static let shared = IconChangerService()
 
     struct Notice: Equatable {
@@ -17,61 +17,61 @@ final class IconChangerService: ObservableObject {
         let id = UUID()
         let kind: Kind
         let message: String
+        var relaunchRuleID: UUID? = nil
     }
 
-    @Published private(set) var rules: [IconChangerSupport.IconRule] = []
-    @Published private(set) var statuses: [UUID: IconChangerSupport.RuleStatus] = [:]
+    @Published private(set) var rules: [Support.IconRule] = []
+    @Published private(set) var statuses: [UUID: Support.RuleStatus] = [:]
     @Published private(set) var isWorking = false
     @Published private(set) var lastNotice: Notice?
+
+    private static let lsregisterPath =
+        "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
     private let workQueue = DispatchQueue(label: "com.vorssaint.utils.icon-changer", qos: .utility)
     private var fsStream: FSEventStreamRef?
     private var watchedPaths: [String] = []
-    private var launchObserver: NSObjectProtocol?
-    private var terminateObserver: NSObjectProtocol?
-    private var wakeObserver: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
     private var periodicTimer: Timer?
-    private var pendingChecks: [UUID: [DispatchWorkItem]] = [:]
-    private var pendingBulkCheck: DispatchWorkItem?
+    /// `nil` key coalesces bulk verification (wake / dropped FSEvents); rule IDs coalesce per-app writes.
+    private var pendingChecks: [UUID?: DispatchWorkItem] = [:]
+    private var recentlyWrittenAt: [UUID: TimeInterval] = [:]
     private var lastAutoDockRefreshAt: TimeInterval = 0
     private var previewCache: [String: NSImage] = [:]
+    /// Accessed exclusively on `workQueue` so steady-state checks skip PNG decoding.
+    private var scaleCheckedFiles: Set<String> = []
 
     private init() {
-        rules = IconChangerSupport.decodeRules(UserDefaults.standard.string(forKey: DefaultsKey.iconChangerRules))
+        rules = Support.decodeRules(UserDefaults.standard.string(forKey: DefaultsKey.iconChangerRules))
     }
 
-    // MARK: - Storage
+    private var strings: IconChangerStrings { FeatureStrings.iconChanger(L10n.shared.language) }
+    private var shouldRefreshDock: Bool { UserDefaults.standard.bool(forKey: DefaultsKey.iconChangerRefreshDock) }
+    private var shouldWatch: Bool {
+        AppFeature.iconChanger.isAvailable && UserDefaults.standard.bool(forKey: DefaultsKey.iconChangerAutoReapply) && !rules.isEmpty
+    }
 
     static var iconStorageDirectory: URL? {
         PrivateFileStore.containerURL?.appendingPathComponent("IconChanger", isDirectory: true)
     }
 
-    func storedIconURL(for rule: IconChangerSupport.IconRule) -> URL? {
-        Self.iconStorageDirectory?.appendingPathComponent(rule.iconFileName, isDirectory: false)
-    }
-
-    func cachedPreviewImage(for rule: IconChangerSupport.IconRule) -> NSImage? {
-        if let cached = previewCache[rule.iconFileName] {
-            return cached
-        }
-        guard let url = storedIconURL(for: rule),
-              let image = NSImage(contentsOf: url)
-        else { return nil }
+    func cachedPreviewImage(for rule: Support.IconRule) -> NSImage? {
+        if let cached = previewCache[rule.iconFileName] { return cached }
+        guard let url = Self.iconStorageDirectory?.appendingPathComponent(rule.iconFileName, isDirectory: false),
+              let image = NSImage(contentsOf: url) else { return nil }
         previewCache[rule.iconFileName] = image
         return image
     }
 
     // MARK: - Lifecycle & watchers
 
-    func syncWithPreferences() {
+    func syncWithPreferences() { updateWatchers(verifyIfActive: true) }
+
+    private func updateWatchers(verifyIfActive: Bool = false) {
         precondition(Thread.isMainThread)
-        let shouldWatch = AppFeature.iconChanger.isAvailable
-            && UserDefaults.standard.bool(forKey: DefaultsKey.iconChangerAutoReapply)
-            && rules.contains(where: \.enabled)
         if shouldWatch {
             startWatching()
-            // Catch updates that happened while Vorssaint was not running.
-            verifyAllRules(force: false, notifyUser: false)
+            if verifyIfActive { verifyAllRules(force: false, notifyUser: false) }
         } else {
             stopWatching()
         }
@@ -79,36 +79,17 @@ final class IconChangerService: ObservableObject {
 
     private func startWatching() {
         refreshFSEventStream()
-
-        if launchObserver == nil {
-            launchObserver = NSWorkspace.shared.notificationCenter.addObserver(
-                forName: NSWorkspace.didLaunchApplicationNotification,
-                object: nil,
-                queue: .main
-            ) { [weak self] notification in
-                self?.handleAppLifecycleNotification(notification)
-            }
-        }
-        if terminateObserver == nil {
-            terminateObserver = NSWorkspace.shared.notificationCenter.addObserver(
-                forName: NSWorkspace.didTerminateApplicationNotification,
-                object: nil,
-                queue: .main
-            ) { [weak self] notification in
-                self?.handleAppLifecycleNotification(notification)
-            }
-        }
-        if wakeObserver == nil {
-            wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-                forName: NSWorkspace.didWakeNotification,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                self?.scheduleBulkVerification(delay: 3.0)
-            }
+        if observers.isEmpty {
+            let nc = NSWorkspace.shared.notificationCenter
+            observers = [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification].map {
+                nc.addObserver(forName: $0, object: nil, queue: .main) { [weak self] in self?.handleAppLifecycle($0) }
+            } + [
+                nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                    self?.scheduleVerification(for: nil, delay: 3.0)
+                },
+            ]
         }
         if periodicTimer == nil {
-            // Lightweight safety net in case FSEvents dropped events or a volume remounted.
             let timer = Timer(timeInterval: 900, repeats: true) { [weak self] _ in
                 self?.verifyAllRules(force: false, notifyUser: false)
             }
@@ -120,74 +101,47 @@ final class IconChangerService: ObservableObject {
 
     private func stopWatching() {
         stopFSEventStream()
-        if let launchObserver { NSWorkspace.shared.notificationCenter.removeObserver(launchObserver) }
-        if let terminateObserver { NSWorkspace.shared.notificationCenter.removeObserver(terminateObserver) }
-        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
-        launchObserver = nil
-        terminateObserver = nil
-        wakeObserver = nil
+        observers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
+        observers.removeAll()
         periodicTimer?.invalidate()
         periodicTimer = nil
-        cancelAllPendingChecks()
+        pendingChecks.values.forEach { $0.cancel() }
+        pendingChecks.removeAll()
     }
 
     private func refreshFSEventStream() {
-        let desired = IconChangerSupport.watchedParentDirectories(for: rules)
+        let desired = Support.watchedParentDirectories(for: rules)
         if desired == watchedPaths, fsStream != nil { return }
         stopFSEventStream()
         guard !desired.isEmpty else { return }
 
         let flags = FSEventStreamCreateFlags(
-            kFSEventStreamCreateFlagFileEvents
-                | kFSEventStreamCreateFlagUseCFTypes
-                | kFSEventStreamCreateFlagNoDefer
+            kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagNoDefer
         )
         let callback: FSEventStreamCallback = { stream, _, count, paths, eventFlags, _ in
             let service = IconChangerService.shared
             guard stream == service.fsStream,
-                  let cfPaths = unsafeBitCast(paths, to: NSArray.self) as? [String],
-                  cfPaths.count == count else { return }
+                  let cfPaths = unsafeBitCast(paths, to: NSArray.self) as? [String], cfPaths.count == count else { return }
             let dropped = FSEventStreamEventFlags(
-                kFSEventStreamEventFlagMustScanSubDirs
-                    | kFSEventStreamEventFlagUserDropped
-                    | kFSEventStreamEventFlagKernelDropped
-                    | kFSEventStreamEventFlagEventIdsWrapped
+                kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagUserDropped
+                    | kFSEventStreamEventFlagKernelDropped | kFSEventStreamEventFlagEventIdsWrapped
             )
+            let now = ProcessInfo.processInfo.systemUptime
             var matchedIDs = Set<UUID>()
-            var needsBulk = false
-            for index in 0..<count {
-                if eventFlags[index] & dropped != 0 {
-                    needsBulk = true
-                    break
-                }
-                for rule in IconChangerSupport.matchingRules(forEventPath: cfPaths[index], rules: service.rules) {
-                    matchedIDs.insert(rule.id)
-                }
+            for i in 0..<count {
+                if eventFlags[i] & dropped != 0 { service.scheduleVerification(for: nil, delay: 2.5); return }
+                for rule in Support.matchingRules(forEventPath: cfPaths[i], rules: service.rules)
+                    where !service.isRecentlyWritten(rule.id, now: now) { matchedIDs.insert(rule.id) }
             }
-            if needsBulk {
-                service.scheduleBulkVerification(delay: 2.5)
-            } else {
-                for id in matchedIDs {
-                    service.scheduleVerification(for: id)
-                }
-            }
+            matchedIDs.forEach { service.scheduleVerification(for: $0) }
         }
 
         guard let created = FSEventStreamCreate(
-            nil,
-            callback,
-            nil,
-            desired as CFArray,
-            FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
-            1.0,
-            flags
+            nil, callback, nil, desired as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1.0, flags
         ) else { return }
-
         FSEventStreamSetDispatchQueue(created, .main)
         guard FSEventStreamStart(created) else {
-            FSEventStreamInvalidate(created)
-            FSEventStreamRelease(created)
-            return
+            FSEventStreamInvalidate(created); FSEventStreamRelease(created); return
         }
         fsStream = created
         watchedPaths = desired
@@ -195,258 +149,216 @@ final class IconChangerService: ObservableObject {
 
     private func stopFSEventStream() {
         guard let stream = fsStream else { return }
-        FSEventStreamStop(stream)
-        FSEventStreamInvalidate(stream)
-        FSEventStreamRelease(stream)
+        FSEventStreamStop(stream); FSEventStreamInvalidate(stream); FSEventStreamRelease(stream)
         fsStream = nil
         watchedPaths = []
     }
 
-    private func handleAppLifecycleNotification(_ notification: Notification) {
-        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
-            return
-        }
-        let bundleID = app.bundleIdentifier
-        let bundlePath = app.bundleURL?.standardizedFileURL.path
-        for rule in rules where rule.enabled {
-            let matchesBundle = bundleID != nil && rule.bundleID == bundleID
-            let matchesPath = bundlePath != nil && IconChangerSupport.normalizedPath(rule.appPath) == bundlePath
-            if matchesBundle || matchesPath {
+    private func isRecentlyWritten(_ id: UUID, now: TimeInterval) -> Bool {
+        now - (recentlyWrittenAt[id] ?? -10) < 4.0
+    }
+
+    private func handleAppLifecycle(_ notification: Notification) {
+        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+        let bundleID = app.bundleIdentifier, bundlePath = app.bundleURL?.standardizedFileURL.path
+        let now = ProcessInfo.processInfo.systemUptime
+        for rule in rules where !isRecentlyWritten(rule.id, now: now) {
+            if (bundleID != nil && rule.bundleID == bundleID)
+                || (bundlePath != nil && rule.allPaths.contains { Support.normalizedPath($0) == bundlePath }) {
                 scheduleVerification(for: rule.id)
             }
         }
     }
 
-    /// Coalesces bursts of filesystem writes during an app update (Sparkle, Squirrel,
-    /// Homebrew, App Store) by checking after 2 seconds and again at 6 seconds.
-    private func scheduleVerification(for ruleID: UUID) {
-        if let existing = pendingChecks[ruleID] {
-            existing.forEach { $0.cancel() }
-        }
-        let first = DispatchWorkItem { [weak self] in
-            self?.verifyRule(id: ruleID, force: false)
-        }
-        let followUp = DispatchWorkItem { [weak self] in
-            self?.verifyRule(id: ruleID, force: false)
-            self?.pendingChecks.removeValue(forKey: ruleID)
-        }
-        pendingChecks[ruleID] = [first, followUp]
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: first)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6.0, execute: followUp)
-    }
-
-    private func scheduleBulkVerification(delay: TimeInterval) {
-        pendingBulkCheck?.cancel()
+    private func scheduleVerification(for ruleID: UUID?, delay: TimeInterval = 2.5) {
+        pendingChecks[ruleID]?.cancel()
         let item = DispatchWorkItem { [weak self] in
-            self?.pendingBulkCheck = nil
-            self?.verifyAllRules(force: false, notifyUser: false)
+            self?.pendingChecks.removeValue(forKey: ruleID)
+            if let ruleID { self?.verifyRule(id: ruleID, force: false) }
+            else { self?.verifyAllRules(force: false, notifyUser: false) }
         }
-        pendingBulkCheck = item
+        pendingChecks[ruleID] = item
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
-    }
-
-    private func cancelAllPendingChecks() {
-        for items in pendingChecks.values {
-            items.forEach { $0.cancel() }
-        }
-        pendingChecks.removeAll()
-        pendingBulkCheck?.cancel()
-        pendingBulkCheck = nil
     }
 
     // MARK: - User Actions
 
-    func clearNotice() {
-        lastNotice = nil
-    }
-
-    func reportNotice(kind: Notice.Kind, message: String) {
-        lastNotice = Notice(kind: kind, message: message)
-    }
+    func clearNotice() { lastNotice = nil }
+    func reportNotice(kind: Notice.Kind, message: String) { lastNotice = Notice(kind: kind, message: message) }
 
     func refreshStatuses() {
-        let currentRules = rules
-        let storageDir = Self.iconStorageDirectory
+        let currentRules = rules, storageDir = Self.iconStorageDirectory
         workQueue.async { [weak self] in
-            var next: [UUID: IconChangerSupport.RuleStatus] = [:]
-            for rule in currentRules {
-                next[rule.id] = Self.inspectStatus(of: rule, storageDir: storageDir)
-            }
-            DispatchQueue.main.async { [weak self] in
-                self?.statuses = next
-            }
+            let next = Dictionary(uniqueKeysWithValues: currentRules.map {
+                ($0.id, Self.inspectStatus(of: $0, storageDir: storageDir))
+            })
+            DispatchQueue.main.async { self?.statuses = next }
         }
     }
 
     func applyCustomIcon(imageURL: URL, toAppAt appURL: URL, roundCorners: Bool) {
-        let strings = FeatureStrings.iconChanger(L10n.shared.language)
-        guard let image = IconChangerSupport.loadSourceImage(from: imageURL) else {
-            lastNotice = Notice(kind: .error, message: strings.errorInvalidImage)
-            return
-        }
-        applyCustomIcon(nsImage: image, toAppAt: appURL, roundCorners: roundCorners)
+        applyCustomIcon(loadImage: { Support.loadSourceImage(from: imageURL) }, toAppAt: appURL, roundCorners: roundCorners)
     }
 
     func applyCustomIcon(nsImage: NSImage, toAppAt appURL: URL, roundCorners: Bool) {
+        applyCustomIcon(loadImage: { nsImage }, toAppAt: appURL, roundCorners: roundCorners)
+    }
+
+    private func applyCustomIcon(loadImage: @escaping () -> NSImage?, toAppAt appURL: URL, roundCorners: Bool) {
         precondition(Thread.isMainThread)
-        let strings = FeatureStrings.iconChanger(L10n.shared.language)
-        let validation = IconChangerSupport.validateAppBundle(at: appURL)
-        let metadata: IconChangerSupport.BundleMetadata
-        switch validation {
-        case .success(let value):
-            metadata = value
-        case .failure(.systemProtected):
-            lastNotice = Notice(kind: .warning, message: strings.errorSystemApp)
-            return
-        case .failure(.notAnApp):
-            lastNotice = Notice(kind: .error, message: strings.errorNotAnApp)
-            return
+        let strings = self.strings
+        let metadata: Support.BundleMetadata
+        switch Support.validateAppBundle(at: appURL) {
+        case .success(let value): metadata = value
+        case .failure(.systemProtected): reportNotice(kind: .warning, message: strings.errorSystemApp); return
+        case .failure(.notAnApp): reportNotice(kind: .error, message: strings.errorNotAnApp); return
         }
 
-        guard let pngData = IconChangerSupport.prepareIconPNGData(from: nsImage, roundCorners: roundCorners) else {
-            lastNotice = Notice(kind: .error, message: strings.errorInvalidImage)
-            return
-        }
-
-        let existingIndex = IconChangerSupport.findExistingRuleIndex(
-            in: rules, bundleID: metadata.bundleID, appPath: metadata.appPath
-        )
-        let existingRule = existingIndex.map { rules[$0] }
-        let ruleID = existingRule?.id ?? UUID()
+        let existing = Support.findExistingRuleIndex(in: rules, bundleID: metadata.bundleID, appPath: metadata.appPath).map { rules[$0] }
+        let ruleID = existing?.id ?? UUID()
         let newIconFileName = "\(ruleID.uuidString)-\(Int(Date().timeIntervalSince1970)).png"
-        let oldIconFileName = existingRule?.iconFileName
+        let oldIconFileName = existing?.iconFileName
         let storageDir = Self.iconStorageDirectory
-        let shouldRefreshDock = UserDefaults.standard.bool(forKey: DefaultsKey.iconChangerRefreshDock)
+        let refreshDock = shouldRefreshDock
+        let running = Self.runningApps(bundleID: metadata.bundleID, paths: [metadata.appPath] + (existing?.companionPaths ?? []))
+        let runningURLs = running.compactMap(\.bundleURL), isRunningNow = !running.isEmpty
 
+        recentlyWrittenAt[ruleID] = ProcessInfo.processInfo.systemUptime
         isWorking = true
         workQueue.async { [weak self] in
-            guard let storageDir,
-                  PrivateFileStore.createDirectory(at: storageDir)
-            else {
-                DispatchQueue.main.async {
-                    self?.isWorking = false
-                    self?.lastNotice = Notice(kind: .error, message: strings.errorApplyFailed)
-                }
-                return
-            }
-
-            let destination = storageDir.appendingPathComponent(newIconFileName, isDirectory: false)
-            guard PrivateFileStore.write(pngData, to: destination),
-                  let storedImage = NSImage(data: pngData)
-            else {
-                DispatchQueue.main.async {
-                    self?.isWorking = false
-                    self?.lastNotice = Notice(kind: .error, message: strings.errorApplyFailed)
-                }
-                return
-            }
-
-            let targetURL = URL(fileURLWithPath: metadata.appPath, isDirectory: true)
-            let applied = Self.writeCustomIcon(storedImage, to: targetURL)
-            guard applied else {
-                try? FileManager.default.removeItem(at: destination)
-                DispatchQueue.main.async {
-                    self?.isWorking = false
-                    if let existingRule {
-                        self?.statuses[existingRule.id] = .permissionDenied
-                    }
-                    self?.lastNotice = Notice(kind: .error, message: strings.errorApplyFailed)
-                }
-                return
-            }
-
-            if let oldIconFileName, oldIconFileName != newIconFileName {
-                let oldURL = storageDir.appendingPathComponent(oldIconFileName, isDirectory: false)
-                try? FileManager.default.removeItem(at: oldURL)
-            }
-
-            let inode = IconChangerSupport.iconFileInode(at: targetURL)
-            let updatedRule = IconChangerSupport.IconRule(
-                id: ruleID,
-                bundleID: metadata.bundleID,
-                appName: metadata.appName,
-                appPath: metadata.appPath,
-                iconFileName: newIconFileName,
-                roundCorners: roundCorners,
-                appliedBundleVersion: metadata.version,
-                appliedIconInode: inode,
-                appliedInfoModTime: metadata.infoModTime,
-                lastAppliedAt: Date(),
-                reapplyCount: existingRule?.reapplyCount ?? 0,
-                enabled: true
+            let result = Self.performApply(
+                loadImage: loadImage, metadata: metadata, existing: existing, ruleID: ruleID,
+                newIconFileName: newIconFileName, roundCorners: roundCorners, storageDir: storageDir,
+                runningURLs: runningURLs, isRunningNow: isRunningNow, refreshDock: refreshDock
             )
-
-            if shouldRefreshDock {
-                _ = Shell.run("/usr/bin/killall", ["Dock"])
-            }
-
+            if case .success = result { self?.scaleCheckedFiles.insert(newIconFileName) }
             DispatchQueue.main.async {
                 guard let self else { return }
-                if let oldIconFileName {
-                    self.previewCache.removeValue(forKey: oldIconFileName)
-                }
-                self.previewCache[newIconFileName] = storedImage
-                if let idx = self.rules.firstIndex(where: { $0.id == ruleID }) {
-                    self.rules[idx] = updatedRule
-                } else {
-                    self.rules.insert(updatedRule, at: 0)
-                }
-                self.statuses[ruleID] = .active
-                self.persistRules()
-                self.syncWithPreferences()
                 self.isWorking = false
-                self.lastNotice = Notice(
-                    kind: .info,
-                    message: String(format: strings.noticeAppliedFormat, metadata.appName)
-                )
+                switch result {
+                case .failure(.invalidImage):
+                    self.lastNotice = Notice(kind: .error, message: strings.errorInvalidImage)
+                case .failure(.applyFailed(let permissionDenied)):
+                    if permissionDenied, let existing { self.statuses[existing.id] = .permissionDenied }
+                    self.lastNotice = Notice(kind: .error, message: strings.errorApplyFailed)
+                case .success(let (updatedRule, previewImage, needsRelaunch)):
+                    self.recentlyWrittenAt[ruleID] = ProcessInfo.processInfo.systemUptime
+                    if let oldIconFileName { self.previewCache.removeValue(forKey: oldIconFileName) }
+                    self.previewCache[newIconFileName] = previewImage
+                    if let idx = self.rules.firstIndex(where: { $0.id == ruleID }) { self.rules[idx] = updatedRule }
+                    else { self.rules.insert(updatedRule, at: 0) }
+                    self.statuses[ruleID] = .active
+                    self.persistRules()
+                    self.updateWatchers()
+                    let fmt = needsRelaunch ? strings.noticeAppliedRelaunchFormat : strings.noticeAppliedFormat
+                    self.lastNotice = Notice(kind: .info, message: String(format: fmt, metadata.appName),
+                                             relaunchRuleID: needsRelaunch ? ruleID : nil)
+                }
             }
         }
+    }
+
+    private enum ApplyError: Error { case invalidImage, applyFailed(permissionDenied: Bool) }
+
+    private static func performApply(
+        loadImage: () -> NSImage?, metadata: Support.BundleMetadata, existing: Support.IconRule?, ruleID: UUID,
+        newIconFileName: String, roundCorners: Bool, storageDir: URL?, runningURLs: [URL],
+        isRunningNow: Bool, refreshDock: Bool
+    ) -> Result<(Support.IconRule, NSImage, Bool), ApplyError> {
+        guard let image = loadImage(),
+              let pngData = Support.prepareIconPNGData(from: image, roundCorners: roundCorners) else {
+            return .failure(.invalidImage)
+        }
+        guard let storageDir, PrivateFileStore.createDirectory(at: storageDir) else {
+            return .failure(.applyFailed(permissionDenied: false))
+        }
+        let destination = storageDir.appendingPathComponent(newIconFileName, isDirectory: false)
+        guard PrivateFileStore.write(pngData, to: destination),
+              let preview = NSImage(data: pngData),
+              let multiRes = Support.multiResolutionIconImage(from: pngData) else {
+            return .failure(.applyFailed(permissionDenied: false))
+        }
+        let targetURL = URL(fileURLWithPath: metadata.appPath, isDirectory: true)
+        guard applyIcon(multiRes, to: targetURL) else {
+            try? FileManager.default.removeItem(at: destination)
+            return .failure(.applyFailed(permissionDenied: true))
+        }
+        let companions = Support.companionAppURLs(
+            bundleID: metadata.bundleID, primaryPath: metadata.appPath,
+            runningBundleURLs: runningURLs, recordedCompanionPaths: existing?.companionPaths ?? []
+        )
+        companions.forEach { _ = applyIcon(multiRes, to: $0) }
+        if let old = existing?.iconFileName, old != newIconFileName {
+            try? FileManager.default.removeItem(at: storageDir.appendingPathComponent(old))
+        }
+        if refreshDock { flushDockCacheAndRestart() }
+        let rule = Support.IconRule(
+            id: ruleID, bundleID: metadata.bundleID, appName: metadata.appName, appPath: metadata.appPath,
+            companionPaths: companions.map(\.path), iconFileName: newIconFileName, roundCorners: roundCorners,
+            appliedBundleVersion: metadata.version, appliedIconInode: Support.iconFileInode(at: targetURL),
+            reapplyCount: existing?.reapplyCount ?? 0
+        )
+        return .success((rule, preview, isRunningNow && (metadata.isMacCatalyst || !companions.isEmpty)))
     }
 
     func restoreOriginalIcon(for ruleID: UUID) {
         precondition(Thread.isMainThread)
         guard let rule = rules.first(where: { $0.id == ruleID }) else { return }
-        let strings = FeatureStrings.iconChanger(L10n.shared.language)
-        let storageDir = Self.iconStorageDirectory
-        let shouldRefreshDock = UserDefaults.standard.bool(forKey: DefaultsKey.iconChangerRefreshDock)
+        let strings = self.strings, storageDir = Self.iconStorageDirectory, refreshDock = shouldRefreshDock
+        let runningURLs = Self.runningApps(bundleID: rule.bundleID, paths: rule.allPaths).compactMap(\.bundleURL)
 
+        recentlyWrittenAt[ruleID] = ProcessInfo.processInfo.systemUptime
         isWorking = true
         workQueue.async { [weak self] in
-            let resolvedURL = Self.resolveAppURL(for: rule)
-            var restoredOnDisk = true
-            if let resolvedURL {
-                restoredOnDisk = Self.clearCustomIcon(at: resolvedURL)
+            let resolvedURL = Self.resolveApp(for: rule)?.0
+            let restored = resolvedURL.map { Self.applyIcon(nil, to: $0) } ?? true
+            if restored {
+                Support.companionAppURLs(
+                    bundleID: rule.bundleID, primaryPath: resolvedURL?.path ?? rule.appPath,
+                    runningBundleURLs: runningURLs, recordedCompanionPaths: rule.companionPaths
+                ).forEach { _ = Self.applyIcon(nil, to: $0) }
+                if let storageDir { try? FileManager.default.removeItem(at: storageDir.appendingPathComponent(rule.iconFileName)) }
+                self?.scaleCheckedFiles.remove(rule.iconFileName)
+                if refreshDock { Self.flushDockCacheAndRestart() }
             }
-
-            guard restoredOnDisk else {
-                DispatchQueue.main.async {
-                    self?.isWorking = false
-                    self?.statuses[ruleID] = .permissionDenied
-                    self?.lastNotice = Notice(kind: .error, message: strings.errorRestoreFailed)
-                }
-                return
-            }
-
-            if let storageDir {
-                let iconURL = storageDir.appendingPathComponent(rule.iconFileName, isDirectory: false)
-                try? FileManager.default.removeItem(at: iconURL)
-            }
-            if shouldRefreshDock {
-                _ = Shell.run("/usr/bin/killall", ["Dock"])
-            }
-
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.isWorking = false
+                guard restored else {
+                    self.statuses[ruleID] = .permissionDenied
+                    self.lastNotice = Notice(kind: .error, message: strings.errorRestoreFailed)
+                    return
+                }
+                self.recentlyWrittenAt.removeValue(forKey: ruleID)
                 self.previewCache.removeValue(forKey: rule.iconFileName)
                 self.rules.removeAll { $0.id == ruleID }
                 self.statuses.removeValue(forKey: ruleID)
                 self.persistRules()
-                self.syncWithPreferences()
-                self.isWorking = false
-                self.lastNotice = Notice(
-                    kind: .info,
-                    message: String(format: strings.noticeRestoredFormat, rule.appName)
-                )
+                self.updateWatchers()
+                self.lastNotice = Notice(kind: .info, message: String(format: strings.noticeRestoredFormat, rule.appName))
+            }
+        }
+    }
+
+    func relaunchApp(for ruleID: UUID) {
+        precondition(Thread.isMainThread)
+        guard let rule = rules.first(where: { $0.id == ruleID }) else { return }
+        let launchURL = Self.resolveApp(for: rule)?.0 ?? URL(fileURLWithPath: rule.appPath, isDirectory: true)
+        guard FileManager.default.fileExists(atPath: launchURL.path) else { return }
+
+        let running = Self.runningApps(bundleID: rule.bundleID, paths: rule.allPaths)
+        let pids = running.map(\.processIdentifier)
+        running.forEach { $0.terminate() }
+
+        DispatchQueue.global(qos: .utility).async {
+            let deadline = Date().addingTimeInterval(5.0)
+            while Date() < deadline && pids.contains(where: { kill($0, 0) == 0 }) { Thread.sleep(forTimeInterval: 0.15) }
+            Self.flushDockCacheAndRestart()
+            Thread.sleep(forTimeInterval: 0.6)
+            DispatchQueue.main.async {
+                let config = NSWorkspace.OpenConfiguration()
+                config.activates = true
+                NSWorkspace.shared.openApplication(at: launchURL, configuration: config)
             }
         }
     }
@@ -454,57 +366,23 @@ final class IconChangerService: ObservableObject {
     func verifyRule(id ruleID: UUID, force: Bool) {
         precondition(Thread.isMainThread)
         guard let rule = rules.first(where: { $0.id == ruleID }) else { return }
-        let storageDir = Self.iconStorageDirectory
-        let shouldRefreshDock = UserDefaults.standard.bool(forKey: DefaultsKey.iconChangerRefreshDock)
-        let strings = FeatureStrings.iconChanger(L10n.shared.language)
-
-        workQueue.async { [weak self] in
-            let outcome = Self.reconcileRule(rule, storageDir: storageDir, force: force)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.applyReconcileOutcomes([outcome],
-                                            shouldRefreshDock: shouldRefreshDock,
-                                            notifyUser: force,
-                                            strings: strings)
-            }
-        }
+        verify([rule], force: force, notifyUser: force)
     }
 
     func verifyAllRules(force: Bool, notifyUser: Bool) {
         precondition(Thread.isMainThread)
-        let currentRules = rules.filter(\.enabled)
-        guard !currentRules.isEmpty else {
-            if notifyUser {
-                let strings = FeatureStrings.iconChanger(L10n.shared.language)
-                lastNotice = Notice(kind: .info, message: strings.noticeAllIntact)
-            }
+        guard !rules.isEmpty else {
+            if notifyUser { reportNotice(kind: .info, message: strings.noticeAllIntact) }
             return
         }
-        let storageDir = Self.iconStorageDirectory
-        let shouldRefreshDock = UserDefaults.standard.bool(forKey: DefaultsKey.iconChangerRefreshDock)
-        let strings = FeatureStrings.iconChanger(L10n.shared.language)
-        if notifyUser { isWorking = true }
-
-        workQueue.async { [weak self] in
-            let outcomes = currentRules.map { Self.reconcileRule($0, storageDir: storageDir, force: force) }
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.applyReconcileOutcomes(outcomes,
-                                            shouldRefreshDock: shouldRefreshDock,
-                                            notifyUser: notifyUser,
-                                            strings: strings)
-                if notifyUser { self.isWorking = false }
-            }
-        }
+        verify(rules, force: force, notifyUser: notifyUser)
     }
 
     func refreshDock() {
-        let strings = FeatureStrings.iconChanger(L10n.shared.language)
+        let strings = self.strings
         workQueue.async { [weak self] in
-            _ = Shell.run("/usr/bin/killall", ["Dock"])
-            DispatchQueue.main.async {
-                self?.lastNotice = Notice(kind: .info, message: strings.noticeDockRefreshed)
-            }
+            Self.flushDockCacheAndRestart()
+            DispatchQueue.main.async { self?.lastNotice = Notice(kind: .info, message: strings.noticeDockRefreshed) }
         }
     }
 
@@ -512,56 +390,58 @@ final class IconChangerService: ObservableObject {
 
     private struct ReconcileOutcome: Sendable {
         let ruleID: UUID
-        let status: IconChangerSupport.RuleStatus
-        let updatedRule: IconChangerSupport.IconRule?
-        let didReapply: Bool
+        let status: Support.RuleStatus
+        var updatedRule: Support.IconRule? = nil
+        var didReapply = false
+        var didHealStoredImage = false
     }
 
-    private func applyReconcileOutcomes(_ outcomes: [ReconcileOutcome],
-                                        shouldRefreshDock: Bool,
-                                        notifyUser: Bool,
-                                        strings: IconChangerStrings) {
-        var didMutateRules = false
-        var reappliedCount = 0
-        var permissionFailures = 0
+    private func verify(_ targetRules: [Support.IconRule], force: Bool, notifyUser: Bool) {
+        let storageDir = Self.iconStorageDirectory, refreshDock = shouldRefreshDock, strings = self.strings
+        let runningByBundle = Dictionary(
+            grouping: NSWorkspace.shared.runningApplications.compactMap { app -> (String, URL)? in
+                app.bundleIdentifier.flatMap { bid in app.bundleURL.map { (bid, $0) } }
+            }, by: \.0
+        ).mapValues { $0.map(\.1) }
 
+        if notifyUser { isWorking = true }
+        workQueue.async { [weak self] in
+            guard let self else { return }
+            let outcomes = targetRules.map { rule in
+                self.reconcileRule(rule, storageDir: storageDir,
+                                   runningBundleURLs: rule.bundleID.flatMap { runningByBundle[$0] } ?? [], force: force)
+            }
+            DispatchQueue.main.async {
+                self.applyReconcileOutcomes(outcomes, shouldRefreshDock: refreshDock, notifyUser: notifyUser, strings: strings)
+                if notifyUser { self.isWorking = false }
+            }
+        }
+    }
+
+    private func applyReconcileOutcomes(_ outcomes: [ReconcileOutcome], shouldRefreshDock: Bool,
+                                        notifyUser: Bool, strings: IconChangerStrings) {
+        var didMutate = false, reappliedCount = 0, permissionFailures = 0
+        let now = ProcessInfo.processInfo.systemUptime
         for outcome in outcomes {
             statuses[outcome.ruleID] = outcome.status
-            if outcome.status == .permissionDenied {
-                permissionFailures += 1
-            }
-            if let updated = outcome.updatedRule,
-               let idx = rules.firstIndex(where: { $0.id == outcome.ruleID }) {
-                rules[idx] = updated
-                didMutateRules = true
-            }
-            if outcome.didReapply {
-                reappliedCount += 1
+            if outcome.status == .permissionDenied { permissionFailures += 1 }
+            if outcome.didReapply { recentlyWrittenAt[outcome.ruleID] = now; reappliedCount += 1 }
+            if let updated = outcome.updatedRule, let idx = rules.firstIndex(where: { $0.id == outcome.ruleID }) {
+                if outcome.didHealStoredImage { previewCache.removeValue(forKey: updated.iconFileName) }
+                rules[idx] = updated; didMutate = true
             }
         }
-
-        if didMutateRules {
+        if didMutate {
             persistRules()
-            if AppFeature.iconChanger.isAvailable
-                && UserDefaults.standard.bool(forKey: DefaultsKey.iconChangerAutoReapply) {
-                refreshFSEventStream()
-            }
+            if shouldWatch { refreshFSEventStream() }
         }
-
-        if reappliedCount > 0 && shouldRefreshDock {
-            let now = ProcessInfo.processInfo.systemUptime
-            if now - lastAutoDockRefreshAt > 5 {
-                lastAutoDockRefreshAt = now
-                workQueue.async { _ = Shell.run("/usr/bin/killall", ["Dock"]) }
-            }
+        if reappliedCount > 0 && shouldRefreshDock && now - lastAutoDockRefreshAt > 5 {
+            lastAutoDockRefreshAt = now
+            workQueue.async { Self.flushDockCacheAndRestart() }
         }
-
         if notifyUser {
             if reappliedCount > 0 {
-                lastNotice = Notice(
-                    kind: .info,
-                    message: String(format: strings.noticeReappliedFormat, reappliedCount)
-                )
+                lastNotice = Notice(kind: .info, message: String(format: strings.noticeReappliedFormat, reappliedCount))
             } else if permissionFailures > 0 {
                 lastNotice = Notice(kind: .error, message: strings.errorApplyFailed)
             } else {
@@ -570,112 +450,125 @@ final class IconChangerService: ObservableObject {
         }
     }
 
-    private static func inspectStatus(of rule: IconChangerSupport.IconRule,
-                                      storageDir: URL?) -> IconChangerSupport.RuleStatus {
-        guard let storageDir,
-              FileManager.default.fileExists(atPath: storageDir.appendingPathComponent(rule.iconFileName).path)
+    private static func inspectStatus(of rule: Support.IconRule, storageDir: URL?) -> Support.RuleStatus {
+        guard let storageDir, FileManager.default.fileExists(atPath: storageDir.appendingPathComponent(rule.iconFileName).path)
         else { return .iconFileMissing }
-
-        guard let appURL = resolveAppURL(for: rule) else { return .appMissing }
-        if IconChangerSupport.isSystemProtectedPath(appURL.path) { return .systemProtected }
-        let intact = IconChangerSupport.hasIntactCustomIcon(
-            at: appURL,
-            expectedInode: rule.appliedIconInode,
-            expectedVersion: rule.appliedBundleVersion
-        )
-        return intact ? .active : .needsReapply
+        guard let (appURL, _) = resolveApp(for: rule) else {
+            return Support.isSystemProtectedPath(rule.appPath) ? .systemProtected : .appMissing
+        }
+        return Support.hasIntactCustomIcon(
+            at: appURL, expectedInode: rule.appliedIconInode, expectedVersion: rule.appliedBundleVersion
+        ) ? .active : .needsReapply
     }
 
-    private static func reconcileRule(_ rule: IconChangerSupport.IconRule,
-                                      storageDir: URL?,
-                                      force: Bool) -> ReconcileOutcome {
-        guard let storageDir else {
-            return ReconcileOutcome(ruleID: rule.id, status: .iconFileMissing, updatedRule: nil, didReapply: false)
-        }
+    /// Runs on `workQueue`. Checks cheap on-disk state first and only decodes PNGs / builds
+    /// multi-resolution bitmaps when an icon actually needs writing or one-time scale healing.
+    private func reconcileRule(_ rule: Support.IconRule, storageDir: URL?,
+                               runningBundleURLs: [URL], force: Bool) -> ReconcileOutcome {
+        guard let storageDir else { return ReconcileOutcome(ruleID: rule.id, status: .iconFileMissing) }
         let iconURL = storageDir.appendingPathComponent(rule.iconFileName, isDirectory: false)
-        guard FileManager.default.fileExists(atPath: iconURL.path),
-              let storedImage = NSImage(contentsOf: iconURL)
-        else {
-            return ReconcileOutcome(ruleID: rule.id, status: .iconFileMissing, updatedRule: nil, didReapply: false)
+        guard FileManager.default.fileExists(atPath: iconURL.path) else {
+            return ReconcileOutcome(ruleID: rule.id, status: .iconFileMissing)
+        }
+        guard let (appURL, metadata) = Self.resolveApp(for: rule) else {
+            let status: Support.RuleStatus = Support.isSystemProtectedPath(rule.appPath) ? .systemProtected : .appMissing
+            return ReconcileOutcome(ruleID: rule.id, status: status)
         }
 
-        guard let appURL = resolveAppURL(for: rule) else {
-            return ReconcileOutcome(ruleID: rule.id, status: .appMissing, updatedRule: nil, didReapply: false)
-        }
-        guard case .success(let metadata) = IconChangerSupport.validateAppBundle(at: appURL) else {
-            let status: IconChangerSupport.RuleStatus = IconChangerSupport.isSystemProtectedPath(appURL.path)
-                ? .systemProtected : .appMissing
-            return ReconcileOutcome(ruleID: rule.id, status: status, updatedRule: nil, didReapply: false)
-        }
-
-        let intact = IconChangerSupport.hasIntactCustomIcon(
-            at: appURL,
-            expectedInode: rule.appliedIconInode,
-            expectedVersion: rule.appliedBundleVersion
+        let companions = Support.companionAppURLs(
+            bundleID: metadata.bundleID, primaryPath: metadata.appPath,
+            runningBundleURLs: runningBundleURLs, recordedCompanionPaths: rule.companionPaths
         )
+        let primaryIntact = Support.hasIntactCustomIcon(
+            at: appURL, expectedInode: rule.appliedIconInode, expectedVersion: rule.appliedBundleVersion
+        )
+        let staleCompanions = companions.filter { !Support.hasIntactCustomIcon(at: $0, expectedInode: nil, expectedVersion: nil) }
 
-        if intact && !force {
-            var updated = rule
-            if updated.appPath != metadata.appPath || updated.appName != metadata.appName {
-                updated.appPath = metadata.appPath
-                updated.appName = metadata.appName
-                return ReconcileOutcome(ruleID: rule.id, status: .active, updatedRule: updated, didReapply: false)
+        var didHeal = false, pngData: Data?
+        if scaleCheckedFiles.insert(rule.iconFileName).inserted {
+            guard let loaded = try? Data(contentsOf: iconURL), let image = NSImage(data: loaded) else {
+                scaleCheckedFiles.remove(rule.iconFileName)
+                return ReconcileOutcome(ruleID: rule.id, status: .iconFileMissing)
             }
-            return ReconcileOutcome(ruleID: rule.id, status: .active, updatedRule: nil, didReapply: false)
+            if Support.needsScaleHealing(image: image),
+               let healed = Support.prepareIconPNGData(from: image, roundCorners: rule.roundCorners),
+               PrivateFileStore.write(healed, to: iconURL) {
+                pngData = healed; didHeal = true
+            } else {
+                pngData = loaded
+            }
         }
 
-        let iconWasLost = !intact
-        guard writeCustomIcon(storedImage, to: appURL) else {
-            return ReconcileOutcome(ruleID: rule.id, status: .permissionDenied, updatedRule: nil, didReapply: false)
+        let needsPrimary = !primaryIntact || force || didHeal
+        let companionsToWrite = (force || didHeal) ? companions : staleCompanions
+        if !needsPrimary && companionsToWrite.isEmpty {
+            let companionPaths = companions.map(\.path)
+            guard rule.appPath != metadata.appPath || rule.appName != metadata.appName || rule.companionPaths != companionPaths
+            else { return ReconcileOutcome(ruleID: rule.id, status: .active) }
+            var updated = rule
+            updated.appPath = metadata.appPath; updated.appName = metadata.appName; updated.companionPaths = companionPaths
+            return ReconcileOutcome(ruleID: rule.id, status: .active, updatedRule: updated)
         }
+
+        guard let data = pngData ?? (try? Data(contentsOf: iconURL)),
+              let multiRes = Support.multiResolutionIconImage(from: data) else {
+            return ReconcileOutcome(ruleID: rule.id, status: .iconFileMissing, didHealStoredImage: didHeal)
+        }
+        var anyApplied = false
+        if needsPrimary {
+            guard Self.applyIcon(multiRes, to: appURL) else {
+                return ReconcileOutcome(ruleID: rule.id, status: .permissionDenied, didHealStoredImage: didHeal)
+            }
+            anyApplied = true
+        }
+        for companionURL in companionsToWrite where Self.applyIcon(multiRes, to: companionURL) { anyApplied = true }
 
         var updated = rule
         updated.appPath = metadata.appPath
         updated.appName = metadata.appName
+        updated.companionPaths = companions.map(\.path)
         updated.appliedBundleVersion = metadata.version
-        updated.appliedIconInode = IconChangerSupport.iconFileInode(at: appURL)
-        updated.appliedInfoModTime = metadata.infoModTime
-        updated.lastAppliedAt = Date()
-        if iconWasLost {
-            updated.reapplyCount += 1
-        }
-        return ReconcileOutcome(ruleID: rule.id, status: .active, updatedRule: updated, didReapply: true)
+        updated.appliedIconInode = Support.iconFileInode(at: appURL)
+        if !primaryIntact && !didHeal { updated.reapplyCount += 1 }
+        return ReconcileOutcome(ruleID: rule.id, status: .active, updatedRule: updated,
+                                didReapply: anyApplied, didHealStoredImage: didHeal)
     }
 
-    private static func resolveAppURL(for rule: IconChangerSupport.IconRule) -> URL? {
-        let direct = URL(fileURLWithPath: rule.appPath, isDirectory: true)
-        if case .success = IconChangerSupport.validateAppBundle(at: direct) {
-            return direct
+    private static func runningApps(bundleID: String?, paths: [String]) -> [NSRunningApplication] {
+        let normalized = Set(paths.map(Support.normalizedPath))
+        return NSWorkspace.shared.runningApplications.filter { app in
+            (bundleID?.isEmpty == false && app.bundleIdentifier == bundleID)
+                || app.bundleURL.map { normalized.contains($0.standardizedFileURL.path) } == true
         }
+    }
+
+    private static func resolveApp(for rule: Support.IconRule) -> (URL, Support.BundleMetadata)? {
+        let direct = URL(fileURLWithPath: rule.appPath, isDirectory: true)
+        if case .success(let meta) = Support.validateAppBundle(at: direct) { return (direct, meta) }
         if let bundleID = rule.bundleID,
            let located = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID),
-           !IconChangerSupport.isInTrash(located.path),
-           case .success = IconChangerSupport.validateAppBundle(at: located) {
-            return located
-        }
+           !Support.isInTrash(located.path),
+           case .success(let meta) = Support.validateAppBundle(at: located) { return (located, meta) }
         return nil
     }
 
-    static func writeCustomIcon(_ image: NSImage, to appURL: URL) -> Bool {
-        let ok = NSWorkspace.shared.setIcon(image, forFile: appURL.path, options: [])
-        guard ok else { return false }
-        touchBundleAndNotify(at: appURL)
-        return true
-    }
-
-    static func clearCustomIcon(at appURL: URL) -> Bool {
-        let ok = NSWorkspace.shared.setIcon(nil, forFile: appURL.path, options: [])
-        guard ok else { return false }
-        touchBundleAndNotify(at: appURL)
-        return true
-    }
-
-    private static func touchBundleAndNotify(at appURL: URL) {
+    static func applyIcon(_ image: NSImage?, to appURL: URL) -> Bool {
+        if image != nil { _ = NSWorkspace.shared.setIcon(nil, forFile: appURL.path, options: []) }
+        guard NSWorkspace.shared.setIcon(image, forFile: appURL.path, options: []) else { return false }
         try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: appURL.path)
         NSWorkspace.shared.noteFileSystemChanged(appURL.path)
+        if FileManager.default.isExecutableFile(atPath: lsregisterPath) { _ = Shell.run(lsregisterPath, ["-f", appURL.path]) }
+        return true
+    }
+
+    static func flushDockCacheAndRestart() {
+        if let cacheURL = Support.dockIconCacheURL(), FileManager.default.fileExists(atPath: cacheURL.path) {
+            try? FileManager.default.removeItem(at: cacheURL)
+        }
+        _ = Shell.run("/usr/bin/killall", ["Dock"])
     }
 
     private func persistRules() {
-        UserDefaults.standard.set(IconChangerSupport.encodeRules(rules), forKey: DefaultsKey.iconChangerRules)
+        UserDefaults.standard.set(Support.encodeRules(rules), forKey: DefaultsKey.iconChangerRules)
     }
 }

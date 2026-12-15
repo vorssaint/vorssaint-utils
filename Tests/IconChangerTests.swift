@@ -22,7 +22,6 @@ enum IconChangerTests {
 
         // MARK: Rule serialization & lookup
 
-        let fixedDate = Date(timeIntervalSince1970: 1_750_000_000)
         let ruleA = IconChangerSupport.IconRule(
             bundleID: "com.example.alpha",
             appName: "Alpha",
@@ -31,10 +30,7 @@ enum IconChangerTests {
             roundCorners: true,
             appliedBundleVersion: "1.2.3 (45)",
             appliedIconInode: 123_456,
-            appliedInfoModTime: 1_750_000_000,
-            lastAppliedAt: fixedDate,
-            reapplyCount: 2,
-            enabled: true
+            reapplyCount: 2
         )
         let ruleB = IconChangerSupport.IconRule(
             bundleID: nil,
@@ -42,9 +38,7 @@ enum IconChangerTests {
             appPath: "/Users/test/CustomApps/Beta.app",
             iconFileName: "beta.png",
             roundCorners: false,
-            lastAppliedAt: fixedDate,
-            reapplyCount: 0,
-            enabled: false
+            reapplyCount: 0
         )
         let encoded = IconChangerSupport.encodeRules([ruleA, ruleB])
         let decoded = IconChangerSupport.decodeRules(encoded)
@@ -68,16 +62,14 @@ enum IconChangerTests {
             forEventPath: "/Applications/Alpha.app/Contents/Info.plist", rules: [ruleA, ruleB])
         let matchesParent = IconChangerSupport.matchingRules(
             forEventPath: "/Applications", rules: [ruleA, ruleB])
-        let matchesDisabled = IconChangerSupport.matchingRules(
-            forEventPath: "/Users/test/CustomApps/Beta.app", rules: [ruleA, ruleB])
         let matchesUnrelated = IconChangerSupport.matchingRules(
             forEventPath: "/Applications/Other.app", rules: [ruleA, ruleB])
         suite.expect(matchesExact.map(\.id) == [ruleA.id]
                      && matchesNested.map(\.id) == [ruleA.id]
                      && matchesParent.map(\.id) == [ruleA.id],
                      "filesystem events on the bundle, its Info.plist, or its parent folder schedule verification")
-        suite.expect(matchesDisabled.isEmpty && matchesUnrelated.isEmpty,
-                     "disabled rules and unrelated app events do not trigger verification")
+        suite.expect(matchesUnrelated.isEmpty,
+                     "unrelated app events do not trigger verification")
 
         // MARK: Backup policy & defaults
 
@@ -90,7 +82,7 @@ enum IconChangerTests {
                      && Defaults.registeredDefaults[DefaultsKey.iconChangerRefreshDock] as? Bool == false,
                      "Icon Changer keeps auto-reapply on by default and Dock auto-restart off by default")
 
-        // MARK: Image preparation & rounding
+        // MARK: Image preparation, double-inset prevention & scale healing
 
         let sourceImage = NSImage(size: NSSize(width: 200, height: 100))
         sourceImage.lockFocus()
@@ -105,21 +97,89 @@ enum IconChangerTests {
             let centerAlpha = plainRep.colorAt(x: 64, y: 64)?.alphaComponent ?? 0
             let topEdgeAlpha = plainRep.colorAt(x: 64, y: 2)?.alphaComponent ?? 1
             suite.expect(centerAlpha > 0.9 && topEdgeAlpha < 0.05,
-                         "plain normalization aspect-fits centered with transparent letterboxing")
+                         "plain normalization aspect-fits centered with transparent margins")
         } else {
             suite.expect(false, "plain icon PNG data is produced")
         }
 
         if let roundedPNG = IconChangerSupport.prepareIconPNGData(from: sourceImage, roundCorners: true, pixelSize: 128),
-           let roundedRep = NSBitmapImageRep(data: roundedPNG) {
+           let roundedRep = NSBitmapImageRep(data: roundedPNG),
+           let roundedImg = NSImage(data: roundedPNG),
+           let multiRes = IconChangerSupport.multiResolutionIconImage(from: roundedPNG) {
             let centerAlpha = roundedRep.colorAt(x: 64, y: 64)?.alphaComponent ?? 0
             let cornerAlpha = roundedRep.colorAt(x: 4, y: 4)?.alphaComponent ?? 1
+            let fillRatio = IconChangerSupport.visibleFillRatio(of: roundedImg) ?? 0
             suite.expect(roundedRep.pixelsWide == 128 && roundedRep.pixelsHigh == 128
-                         && centerAlpha > 0.9 && cornerAlpha < 0.05,
-                         "rounded-corner mode masks into a macOS icon silhouette with transparent corners")
+                         && centerAlpha > 0.9 && cornerAlpha < 0.05
+                         && fillRatio >= 0.80 && fillRatio <= 0.86,
+                         "rounded-corner mode masks into Apple's 82.4% macOS icon grid with transparent corners")
+            let multiResWidths = multiRes.representations.map(\.pixelsWide)
+            suite.expect(multiResWidths == [512, 256, 128, 64, 32, 16],
+                         "multi-resolution icon image provides exact 512..16 px Retina sizes for icns resource fork")
+
+            // Fast path: already-standard macOS icon with roundCorners=false preserves framing directly.
+            if let preservedPNG = IconChangerSupport.prepareIconPNGData(from: roundedImg, roundCorners: false, pixelSize: 128),
+               let preservedImg = NSImage(data: preservedPNG),
+               let preservedRatio = IconChangerSupport.visibleFillRatio(of: preservedImg) {
+                suite.expect(preservedRatio >= 0.80 && preservedRatio <= 0.86,
+                             "plain normalization preserves already-standard macOS icons without re-scaling")
+            } else {
+                suite.expect(false, "preserved standard macOS icon PNG is produced")
+            }
+
+            // Regression: applying roundCorners to an ALREADY-padded macOS icon must NOT double-shrink it!
+            if let repaddedPNG = IconChangerSupport.prepareIconPNGData(from: roundedImg, roundCorners: true, pixelSize: 128),
+               let repaddedImg = NSImage(data: repaddedPNG),
+               let repaddedRatio = IconChangerSupport.visibleFillRatio(of: repaddedImg) {
+                suite.expect(repaddedRatio >= 0.80 && repaddedRatio <= 0.86,
+                             "rounding an already-padded macOS icon preserves full 82.4% size instead of double-shrinking")
+            } else {
+                suite.expect(false, "re-rounded macOS icon PNG is produced")
+            }
         } else {
             suite.expect(false, "rounded icon PNG data is produced")
         }
+
+        // Regression: previously double-shrunk (~68%) stored icons are detected and healed back to ~82.4%.
+        let shrunkImage = NSImage(size: NSSize(width: 256, height: 256))
+        shrunkImage.lockFocus()
+        NSColor.clear.setFill()
+        NSRect(x: 0, y: 0, width: 256, height: 256).fill()
+        NSColor.systemOrange.setFill()
+        NSBezierPath(roundedRect: NSRect(x: 41, y: 41, width: 174, height: 174), xRadius: 38, yRadius: 38).fill()
+        shrunkImage.unlockFocus()
+        suite.expect(IconChangerSupport.needsScaleHealing(image: shrunkImage),
+                     "a shrunk 68% icon is flagged for automatic scale healing")
+        if let healedPNG = IconChangerSupport.prepareIconPNGData(from: shrunkImage, roundCorners: true, pixelSize: 256),
+           let healedImg = NSImage(data: healedPNG),
+           let healedRatio = IconChangerSupport.visibleFillRatio(of: healedImg) {
+            suite.expect(!IconChangerSupport.needsScaleHealing(image: healedImg)
+                         && healedRatio >= 0.80 && healedRatio <= 0.86,
+                         "healing a shrunk icon restores full 82.4% macOS Dock scale")
+        } else {
+            suite.expect(false, "healed icon PNG is produced")
+        }
+
+        // Edge cases for trimmedVisibleBounds: empty canvas & single corner pixels.
+        let transparentImage = NSImage(size: NSSize(width: 64, height: 64))
+        suite.expect(IconChangerSupport.visibleFillRatio(of: transparentImage, sampleSize: 64) == nil,
+                     "fully transparent images have no visible bounds")
+
+        // Regression: legacy rule JSON without companionPaths decodes cleanly.
+        let legacyJSON = """
+        [{"id":"40E1591D-F73A-44B2-BDE9-1AE26FC1AC45","bundleID":"com.example.legacy","appName":"Legacy","appPath":"/Applications/Legacy.app","iconFileName":"legacy.png","roundCorners":true,"lastAppliedAt":"2026-12-14T23:50:02Z","reapplyCount":0,"enabled":true}]
+        """
+        let decodedLegacy = IconChangerSupport.decodeRules(legacyJSON)
+        suite.expect(decodedLegacy.count == 1 && decodedLegacy[0].companionPaths.isEmpty,
+                     "saved rules from before companionPaths existed decode cleanly")
+
+        // Dock cache URL & Mac Catalyst detection
+        suite.expect(IconChangerSupport.dockIconCacheURL()?.lastPathComponent == "com.apple.dock.iconcache",
+                     "Dock icon cache path resolves to the current user's com.apple.dock.iconcache")
+        suite.expect(IconChangerSupport.isMacCatalystInfo(["UIDeviceFamily": [6]])
+                     && !IconChangerSupport.isMacCatalystInfo(["UIDeviceFamily": [1, 2]])
+                     && !IconChangerSupport.isMacCatalystInfo(nil),
+                     "Mac Catalyst bundles are detected from UIDeviceFamily 6")
 
         // MARK: Real filesystem apply, simulated app update, reapply, and restore
 
@@ -131,48 +191,84 @@ enum IconChangerTests {
             try fm.createDirectory(at: tempRoot, withIntermediateDirectories: true)
             let appURL = tempRoot.appendingPathComponent("MockApp.app", isDirectory: true)
 
-            func writeMockApp(version: String, build: String) throws {
-                if fm.fileExists(atPath: appURL.path) {
-                    try fm.removeItem(at: appURL)
+            func writeMockApp(at targetURL: URL,
+                              bundleID: String = "com.vorssaint.tests.mockapp",
+                              version: String,
+                              build: String,
+                              catalyst: Bool = false) throws {
+                if fm.fileExists(atPath: targetURL.path) {
+                    try fm.removeItem(at: targetURL)
                 }
-                let contents = appURL.appendingPathComponent("Contents", isDirectory: true)
+                let contents = targetURL.appendingPathComponent("Contents", isDirectory: true)
                 try fm.createDirectory(at: contents, withIntermediateDirectories: true)
-                let plist: [String: Any] = [
-                    "CFBundleIdentifier": "com.vorssaint.tests.mockapp",
-                    "CFBundleName": "MockApp",
+                var plist: [String: Any] = [
+                    "CFBundleIdentifier": bundleID,
+                    "CFBundleName": targetURL.deletingPathExtension().lastPathComponent,
                     "CFBundleShortVersionString": version,
                     "CFBundleVersion": build,
                 ]
+                if catalyst {
+                    plist["UIDeviceFamily"] = [6]
+                }
                 let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
                 try data.write(to: contents.appendingPathComponent("Info.plist"))
             }
 
-            try writeMockApp(version: "1.0", build: "100")
+            try writeMockApp(at: appURL, version: "1.0", build: "100")
 
-            // Validate mock bundle metadata
+            // Validate mock bundle metadata & Catalyst bundle detection
             if case .success(let meta) = IconChangerSupport.validateAppBundle(at: appURL) {
                 suite.expect(meta.bundleID == "com.vorssaint.tests.mockapp"
                              && meta.appName == "MockApp"
-                             && meta.version == "1.0 (100)",
+                             && meta.version == "1.0 (100)"
+                             && !meta.isMacCatalyst,
                              "valid .app bundle yields its bundle identifier, display name, and version")
             } else {
                 suite.expect(false, "temporary MockApp.app validates as an app bundle")
             }
 
-            // Watched parent directories include custom folders where apps live
+            let catalystURL = tempRoot.appendingPathComponent("MockCatalyst.app", isDirectory: true)
+            try writeMockApp(at: catalystURL, bundleID: "com.vorssaint.tests.catalyst",
+                             version: "1.0", build: "1", catalyst: true)
+            if case .success(let catalystMeta) = IconChangerSupport.validateAppBundle(at: catalystURL) {
+                suite.expect(catalystMeta.isMacCatalyst,
+                             "validateAppBundle identifies Mac Catalyst bundles")
+            } else {
+                suite.expect(false, "temporary MockCatalyst.app validates")
+            }
+
+            // Companion stub-launched bundle discovery (e.g. Discord Phoenix)
+            let companionDir = tempRoot.appendingPathComponent("phoenix-2.0", isDirectory: true)
+            let companionURL = companionDir.appendingPathComponent("MockApp.app", isDirectory: true)
+            try writeMockApp(at: companionURL, version: "2.0", build: "200")
+            let companions = IconChangerSupport.companionAppURLs(
+                bundleID: "com.vorssaint.tests.mockapp",
+                primaryPath: appURL.path,
+                runningBundleURLs: [appURL, companionURL, catalystURL]
+            )
+            suite.expect(companions == [companionURL.standardizedFileURL],
+                         "companionAppURLs finds running bundles sharing the same bundleID and skips primary/other apps")
+
+            // Watched parent directories include custom folders where primary and companion apps live
             let customRule = IconChangerSupport.IconRule(
                 bundleID: "com.vorssaint.tests.mockapp",
                 appName: "MockApp",
                 appPath: appURL.path,
+                companionPaths: [companionURL.path],
                 iconFileName: "mock.png"
             )
             let watched = IconChangerSupport.watchedParentDirectories(for: [customRule])
-            suite.expect(watched.contains(tempRoot.standardizedFileURL.path),
-                         "watched parent directories include non-standard folders containing customized apps")
+            suite.expect(watched.contains(tempRoot.standardizedFileURL.path)
+                         && watched.contains(companionDir.standardizedFileURL.path),
+                         "watched parent directories include both primary and companion app folders")
+            suite.expect(IconChangerSupport.matchingRules(
+                forEventPath: companionURL.appendingPathComponent("Contents/Info.plist").path,
+                rules: [customRule]).map(\.id) == [customRule.id],
+                         "filesystem events inside companion bundles match the parent rule")
 
             // Apply custom icon
             if let png = IconChangerSupport.prepareIconPNGData(from: sourceImage, roundCorners: true, pixelSize: 128),
-               let iconImage = NSImage(data: png) {
+               let iconImage = IconChangerSupport.multiResolutionIconImage(from: png) {
                 let applied = NSWorkspace.shared.setIcon(iconImage, forFile: appURL.path, options: [])
                 let inodeV1 = IconChangerSupport.iconFileInode(at: appURL)
                 suite.expect(applied
@@ -184,7 +280,7 @@ enum IconChangerTests {
                              "applying a custom icon writes Icon\\r, resource fork, and kHasCustomIcon flag")
 
                 // Simulate an app update replacing the .app bundle with v2.0
-                try writeMockApp(version: "2.0", build: "200")
+                try writeMockApp(at: appURL, version: "2.0", build: "200")
                 suite.expect(!IconChangerSupport.hasCustomIconFlag(at: appURL)
                              && !IconChangerSupport.hasIntactCustomIcon(
                                 at: appURL, expectedInode: inodeV1, expectedVersion: "1.0 (100)"),
