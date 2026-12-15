@@ -892,6 +892,9 @@ final class AgentLogCursor {
             CursorReader.adopt(path: path, into: &state)
         } else if !session.isEmpty {
             state.session = session
+            if provider == .antigravity {
+                AntigravityReader.adoptWorkspace(path: path, session: session, roots: roots, into: &state)
+            }
         }
     }
 
@@ -996,7 +999,11 @@ final class AgentLogCursor {
         cursorPromptFingerprint = nil
         cursorPrefix = CursorTranscriptPrefix()
         cachedCoverage = nil
-        if provider == .cursor { CursorReader.adopt(path: path, into: &state) }
+        if provider == .cursor {
+            CursorReader.adopt(path: path, into: &state)
+        } else if provider == .antigravity, !session.isEmpty {
+            AntigravityReader.adoptWorkspace(path: path, session: session, into: &state)
+        }
         fingerprinted = nil
         codexParentSearch = -1
     }

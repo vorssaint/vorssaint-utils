@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import Foundation
+import SQLite3
 
 enum AgentAntigravityServerTests {
     enum NotchAgentSupport {
@@ -47,6 +48,7 @@ enum AgentAntigravityServerTests {
         alerts(suite)
         processRunner(suite)
         discovery(suite)
+        workspaceLookup(suite)
     }
 
     private static func parsing(_ suite: TestSuite) {
@@ -532,6 +534,53 @@ enum AgentAntigravityServerTests {
                          "inherited AGY_* and GEMINI_* overrides are stripped while network settings remain")
         } catch {
             suite.expect(false, "Antigravity discovery fixture: \(error)")
+        }
+    }
+
+    private static func workspaceLookup(_ suite: TestSuite) {
+        let base = FileManager.default.temporaryDirectory.appending(path: "vorssaint-agy-ws-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: base) }
+        do {
+            let brain = base.appending(path: "brain", directoryHint: .isDirectory)
+            let logsDir = brain.appending(path: "conv-abc/.system_generated/logs", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
+            let transcript = logsDir.appending(path: "transcript.jsonl")
+            try Data().write(to: transcript)
+
+            let dbPath = base.appending(path: "conversation_summaries.db").path
+            var db: OpaquePointer?
+            guard sqlite3_open_v2(dbPath, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK else {
+                suite.expect(false, "could not create temporary conversation_summaries.db")
+                return
+            }
+            let setupSQL = """
+                CREATE TABLE conversation_summaries (
+                    conversation_id TEXT PRIMARY KEY,
+                    workspace_uris TEXT NOT NULL
+                );
+                INSERT INTO conversation_summaries (conversation_id, workspace_uris)
+                VALUES ('conv-abc', '["file:///Users/example/Personal%20Projects"]');
+                INSERT INTO conversation_summaries (conversation_id, workspace_uris)
+                VALUES ('conv-empty', '[]');
+                """
+            let rc = sqlite3_exec(db, setupSQL, nil, nil, nil)
+            sqlite3_close(db)
+            guard rc == SQLITE_OK else {
+                suite.expect(false, "could not seed temporary conversation_summaries.db")
+                return
+            }
+
+            let roots = [AgentLogRoot(provider: .antigravity, url: brain)]
+            let cursor = AgentLogCursor(path: transcript.path, provider: .antigravity, roots: roots)
+            suite.expect(cursor.state.project == "Personal Projects" && cursor.state.namedWorkspace,
+                         "Antigravity cursor adopts workspace folder name from sibling conversation_summaries.db")
+
+            let emptyTranscript = brain.appending(path: "conv-empty/.system_generated/logs/transcript.jsonl")
+            let emptyCursor = AgentLogCursor(path: emptyTranscript.path, provider: .antigravity, roots: roots)
+            suite.expect(emptyCursor.state.project.isEmpty && !emptyCursor.state.namedWorkspace,
+                         "empty workspace_uris in conversation_summaries.db leaves project empty")
+        } catch {
+            suite.expect(false, "Antigravity workspace lookup fixture: \(error)")
         }
     }
 }

@@ -580,6 +580,10 @@ final class AgentUsageService: ObservableObject {
         }
         let cursor = cursors[path] ?? AgentLogCursor(path: path, provider: provider, roots: watchedRoots)
         cursors[path] = cursor
+        if provider == .antigravity && cursor.state.project.isEmpty && !cursor.state.session.isEmpty {
+            AntigravityReader.adoptWorkspace(path: path, session: cursor.state.session,
+                                             roots: watchedRoots, into: &cursor.state)
+        }
         let now = Date()
         var changed = false
         let consume: (Data) -> Void = { [self] line in

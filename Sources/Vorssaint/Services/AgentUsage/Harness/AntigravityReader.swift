@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Darwin
 import Foundation
+import SQLite3
 
 /// Reads Antigravity transcript logs. A user prompt opens a turn, replies
 /// and tool steps keep it active, and terminal planner responses or errors
@@ -172,5 +174,76 @@ struct AntigravityReader: AgentHarnessReader {
         guard let range = content.range(of: "Conversation ID: ") else { return nil }
         let session = content[range.upperBound...].prefix(while: { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" })
         return session.isEmpty ? nil : String(session)
+    }
+
+    // MARK: Workspace fallback (conversation_summaries.db)
+
+    /// Looks up the conversation's workspace folder name in the sibling
+    /// `conversation_summaries.db` (read-only, primary-key lookup of `workspace_uris`
+    /// only—never titles, previews, or prompts) when modern transcripts omit
+    /// `[URI] -> [CorpusName]:` metadata.
+    static func adoptWorkspace(path: String, session: String, roots: [AgentLogRoot]? = nil,
+                               into state: inout AgentLogState) {
+        guard state.project.isEmpty, !session.isEmpty,
+              let dbPath = summariesDatabasePath(for: path, roots: roots),
+              let name = workspaceFromDatabase(at: dbPath, session: session) else { return }
+        state.project = name
+        state.namedWorkspace = true
+    }
+
+    static func summariesDatabasePath(for transcriptPath: String, roots: [AgentLogRoot]? = nil) -> String? {
+        if let root = roots?.first(where: { $0.provider == .antigravity && transcriptPath.hasPrefix($0.url.path + "/") }) {
+            return root.url.deletingLastPathComponent().appending(path: "conversation_summaries.db").path
+        }
+        guard let range = transcriptPath.range(of: "/brain/") else { return nil }
+        let base = String(transcriptPath[..<range.lowerBound])
+        return base.isEmpty ? nil : base + "/conversation_summaries.db"
+    }
+
+    static func workspaceFromDatabase(at dbPath: String, session: String) -> String? {
+        var info = stat()
+        guard stat(dbPath, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return nil }
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        guard sqlite3_open_v2(dbPath, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK else {
+            return nil
+        }
+        sqlite3_busy_timeout(db, 1000)
+
+        let sql = "SELECT workspace_uris FROM conversation_summaries WHERE conversation_id = ? LIMIT 1"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(stmt) }
+
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        guard sqlite3_bind_text(stmt, 1, session, -1, transient) == SQLITE_OK,
+              sqlite3_step(stmt) == SQLITE_ROW,
+              let rawPtr = sqlite3_column_text(stmt, 0) else { return nil }
+        return workspaceName(fromURIs: String(cString: rawPtr))
+    }
+
+    static func workspaceName(fromURIs raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        var candidates: [String] = []
+        if let data = trimmed.data(using: .utf8),
+           let array = (try? JSONSerialization.jsonObject(with: data)) as? [String] {
+            candidates = array
+        } else {
+            candidates = [trimmed]
+        }
+        for entry in candidates {
+            let value = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty else { continue }
+            let path: String
+            if value.hasPrefix("file://"), let url = URL(string: value) {
+                path = url.path
+            } else {
+                path = value
+            }
+            let name = AgentLogParser.projectName(path)
+            if !name.isEmpty { return name }
+        }
+        return nil
     }
 }
