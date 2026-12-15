@@ -1765,7 +1765,10 @@ enum ScreenshotFeatureTests {
         suite.expectClose(wheelFactor(-100, control: true) ?? 0, 0.664,
                "large wheel deltas clamp the zoom-out step")
         suite.expect(wheelFactor(0, control: true) == 1 && wheelFactor(.nan, control: true) == 1,
-               "empty or invalid wheel events are consumed without changing zoom")
+               "empty or invalid control-wheel events are consumed without changing zoom")
+        suite.expect(wheelFactor(0, plainWheelZoom: true) == nil
+                && wheelFactor(.nan, plainWheelZoom: true) == nil,
+               "a plain wheel with no vertical delta is a horizontal scroll and keeps panning")
         typealias RailLayout = ScreenshotSupport.ToolRailLayout
         let railTools = ScreenshotSupport.Tool.editorTools.count
         func railFits(_ layout: RailLayout, toolCount: Int, height: CGFloat) -> Bool {

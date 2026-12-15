@@ -1323,7 +1323,12 @@ enum ScreenshotSupport {
                                       plainWheelZoom: Bool) -> CGFloat? {
         let zooms = control || (plainWheelZoom && !shift && !option && !command)
         guard zooms else { return nil }
-        guard delta.isFinite, delta != 0 else { return 1 }
+        guard delta.isFinite, delta != 0 else {
+            // No vertical movement: Control-scroll still owns the event (a
+            // momentum packet near a notch), but a plain wheel with no vertical
+            // delta is a horizontal scroll and must keep panning wide captures.
+            return control ? 1 : nil
+        }
         let clamped = max(-24, min(24, delta))
         return 1 + clamped * 0.014
     }
