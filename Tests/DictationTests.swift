@@ -13,6 +13,7 @@ enum DictationTests {
         WhisperModelStoreTests.run(suite)
         WhisperEngineTests.run(suite)
         DictationAppleTests.run(suite)
+        DictationControlTests.run(suite)
     }
 }
 
