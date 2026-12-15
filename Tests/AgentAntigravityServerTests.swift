@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AppKit
 import Foundation
 import SQLite3
 
@@ -49,6 +50,7 @@ enum AgentAntigravityServerTests {
         processRunner(suite)
         discovery(suite)
         workspaceLookup(suite)
+        iconTemplate(suite)
     }
 
     private static func parsing(_ suite: TestSuite) {
@@ -582,5 +584,24 @@ enum AgentAntigravityServerTests {
         } catch {
             suite.expect(false, "Antigravity workspace lookup fixture: \(error)")
         }
+    }
+
+    private static func iconTemplate(_ suite: TestSuite) {
+        func makeIcon(drawForeground: Bool) -> NSImage {
+            let image = NSImage(size: NSSize(width: 64, height: 64))
+            image.lockFocus()
+            NSColor.white.setFill()
+            NSRect(x: 4, y: 4, width: 56, height: 56).fill()
+            if drawForeground {
+                NSColor(srgbRed: 0.26, green: 0.52, blue: 0.96, alpha: 1).setFill()
+                NSRect(x: 20, y: 18, width: 24, height: 28).fill()
+            }
+            image.unlockFocus()
+            return image
+        }
+        let extracted = AgentMarks.extractLightBackgroundTemplate(from: makeIcon(drawForeground: true), renderSize: 64)
+        let empty = AgentMarks.extractLightBackgroundTemplate(from: makeIcon(drawForeground: false), renderSize: 64)
+        suite.expect(extracted?.isTemplate == true && (extracted?.size.width ?? 0) > 0 && empty == nil,
+                     "Antigravity light-squircle icon extracts into a monochrome template and ignores blank icons")
     }
 }
