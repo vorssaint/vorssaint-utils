@@ -3,6 +3,25 @@
 
 import SwiftUI
 
+/// The clipboard window's type scale. Kept in one place so the shelf, list
+/// and card layouts stay legible and consistent with the rest of the app.
+private enum ClipboardPanelFont {
+    /// List section headings and the smallest supporting metadata.
+    static let caption: CGFloat = 11
+    /// Timestamps, counts, URLs and card footers.
+    static let footnote: CGFloat = 11.5
+    /// Glyphs inside compact toolbar and action buttons.
+    static let icon: CGFloat = 12
+    /// Secondary body text, notes and supporting labels.
+    static let secondary: CGFloat = 12.5
+    /// Primary content in rows, cards and previews.
+    static let body: CGFloat = 13
+    /// Fields, toolbar controls and link headings.
+    static let control: CGFloat = 14
+    /// Card titles and note headings.
+    static let title: CGFloat = 14.5
+}
+
 struct ClipboardQuickPanelView: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var history = ClipboardHistoryService.shared
@@ -121,7 +140,7 @@ struct ClipboardQuickPanelView: View {
                 shelfMenu
             }
         }
-        .controlSize(.small)
+        .controlSize(.regular)
         .padding(.horizontal, 16)
         .padding(.top, 12)
         .modifier(ClipboardClearRecentConfirmation(entryIDs: $clearingIDs))
@@ -142,7 +161,7 @@ struct ClipboardQuickPanelView: View {
             Button(l10n.s.menuClose) { history.hideHistoryWindow() }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: ClipboardPanelFont.control, weight: .semibold))
                 .frame(width: 28, height: 26)
                 .contentShape(Rectangle())
         }
@@ -164,7 +183,7 @@ struct ClipboardQuickPanelView: View {
                 searchFocused = true
             } label: {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: ClipboardPanelFont.control, weight: .semibold))
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
             }
@@ -174,7 +193,7 @@ struct ClipboardQuickPanelView: View {
             .accessibilityLabel(text.search)
             TextField(text.search, text: $history.quickQuery)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .font(.system(size: ClipboardPanelFont.control))
                 .focused($searchFocused)
                 .frame(width: searchIsOpen ? 190 : 0)
                 .opacity(searchIsOpen ? 1 : 0)
@@ -185,7 +204,7 @@ struct ClipboardQuickPanelView: View {
                     searchExpanded = false
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
+                        .font(.system(size: ClipboardPanelFont.body))
                         .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
@@ -202,6 +221,7 @@ struct ClipboardQuickPanelView: View {
         HStack(spacing: 8) {
             TextField(text.search, text: $history.quickQuery)
                 .textFieldStyle(.roundedBorder)
+                .font(.system(size: ClipboardPanelFont.control))
                 .focused($searchFocused)
             previewButton
             closeButton
@@ -219,7 +239,7 @@ struct ClipboardQuickPanelView: View {
                 .foregroundStyle(history.quickPreviewPresented ? Color.accentColor : Color.secondary)
         }
         .buttonStyle(.bordered)
-        .controlSize(.small)
+        .controlSize(.regular)
         .disabled(history.selectedQuickEntry == nil && !history.quickPreviewPresented)
         .help(text.previewLabel)
         .accessibilityLabel(text.previewLabel)
@@ -230,7 +250,7 @@ struct ClipboardQuickPanelView: View {
             history.hideHistoryWindow()
         } label: {
             Image(systemName: "xmark")
-                .font(.system(size: 10.5, weight: .semibold))
+                .font(.system(size: ClipboardPanelFont.icon, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .frame(width: 22, height: 22)
         }
@@ -394,7 +414,7 @@ struct ClipboardQuickPanelView: View {
             }
             if let title {
                 Text(title.uppercased())
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .font(.system(size: ClipboardPanelFont.caption, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .tracking(0.6)
                     .padding(.horizontal, 8)
@@ -443,7 +463,7 @@ struct ClipboardQuickPanelView: View {
                 .font(.system(size: 27, weight: .light))
                 .foregroundStyle(.tertiary)
             Text(message)
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: ClipboardPanelFont.body, weight: .medium))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 340)
@@ -482,10 +502,10 @@ struct ClipboardQuickPanelView: View {
                 Image(systemName: "doc.on.clipboard")
                 Text("\(history.entries.count)")
             }
-            .font(.system(size: 10.5, weight: .medium))
+            .font(.system(size: ClipboardPanelFont.footnote, weight: .medium))
             .foregroundStyle(.secondary)
         }
-        .controlSize(.small)
+        .controlSize(.regular)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
     }
@@ -706,9 +726,9 @@ private struct QuickEntryView: View, Equatable {
         HStack(alignment: .center, spacing: 7) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(cardKindTitle)
-                    .font(.system(size: 13.5, weight: .bold))
+                    .font(.system(size: ClipboardPanelFont.title, weight: .bold))
                 Text(Self.relativeTime(of: entry.copiedAt, language: language))
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(.system(size: ClipboardPanelFont.footnote, weight: .medium))
             }
             .lineLimit(1)
             Spacer(minLength: 4)
@@ -752,7 +772,7 @@ private struct QuickEntryView: View, Equatable {
                 entryActions(entry)
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.system(size: ClipboardPanelFont.icon, weight: .bold))
                     .frame(width: 24, height: 24)
                     .background(Color.white.opacity(0.24), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
@@ -766,7 +786,7 @@ private struct QuickEntryView: View, Equatable {
                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 10.5, weight: .bold))
+                .font(.system(size: ClipboardPanelFont.icon, weight: .bold))
                 .frame(width: 24, height: 24)
                 .background(Color.white.opacity(0.24), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
@@ -803,8 +823,8 @@ private struct QuickEntryView: View, Equatable {
         if let color = entry.color {
             ZStack {
                 Color(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.alpha)
-                SearchHighlightText.text(entry.preview, tokens: tokens, fontSize: 12)
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                SearchHighlightText.text(entry.preview, tokens: tokens, fontSize: ClipboardPanelFont.body)
+                    .font(.system(size: ClipboardPanelFont.body, weight: .semibold, design: .monospaced))
                     .lineLimit(2)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -851,17 +871,17 @@ private struct QuickEntryView: View, Equatable {
             if parts.count == 2, parts[0].count <= 60,
                !parts[0].trimmingCharacters(in: .whitespaces).isEmpty,
                !parts[1].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                SearchHighlightText.text(String(parts[0]), tokens: tokens, fontSize: 13.5)
-                    .font(.system(size: 13.5, weight: .bold))
+                SearchHighlightText.text(String(parts[0]), tokens: tokens, fontSize: ClipboardPanelFont.title)
+                    .font(.system(size: ClipboardPanelFont.title, weight: .bold))
                     .lineLimit(2)
                 SearchHighlightText.text(String(parts[1]).trimmingCharacters(in: .newlines),
-                                         tokens: tokens, fontSize: 11.5)
-                    .font(.system(size: 11.5))
-                    .lineLimit(8)
+                                         tokens: tokens, fontSize: ClipboardPanelFont.secondary)
+                    .font(.system(size: ClipboardPanelFont.secondary))
+                    .lineLimit(7)
             } else {
-                SearchHighlightText.text(entry.cardPreview, tokens: tokens, fontSize: 12)
-                    .font(.system(size: 12))
-                    .lineLimit(10)
+                SearchHighlightText.text(entry.cardPreview, tokens: tokens, fontSize: ClipboardPanelFont.body)
+                    .font(.system(size: ClipboardPanelFont.body))
+                    .lineLimit(9)
             }
         }
         .truncationMode(.tail)
@@ -900,7 +920,7 @@ private struct QuickEntryView: View, Equatable {
                 Spacer(minLength: 4)
                 if let shortcutIndex {
                     Text("⌘\(shortcutIndex + 1)")
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .font(.system(size: ClipboardPanelFont.icon, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -910,7 +930,7 @@ private struct QuickEntryView: View, Equatable {
             }
             .animation(.easeOut(duration: 0.12), value: shortcutIndex)
         }
-        .font(.system(size: 10.5))
+        .font(.system(size: ClipboardPanelFont.footnote))
         .foregroundStyle(.secondary)
         .padding(.horizontal, 10)
         .frame(height: cardFooterHeight)
@@ -951,8 +971,8 @@ private struct QuickEntryView: View, Equatable {
     private func contentWithNote<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         if let note = entry.note {
             VStack(alignment: .leading, spacing: 3) {
-                SearchHighlightText.text(note, tokens: tokens, fontSize: 11.5)
-                    .font(.system(size: 11.5))
+                SearchHighlightText.text(note, tokens: tokens, fontSize: ClipboardPanelFont.secondary)
+                    .font(.system(size: ClipboardPanelFont.secondary))
                     .fontWeight(.semibold)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -975,9 +995,9 @@ private struct QuickEntryView: View, Equatable {
                 if let color = entry.color {
                     ColorSwatch(color: color, size: 14)
                 }
-                SearchHighlightText.text(isRow ? entry.preview : entry.cardPreview, tokens: tokens, fontSize: 12)
-                    .font(.system(size: 12))
-                    .lineLimit(isRow ? 2 : 7)
+                SearchHighlightText.text(isRow ? entry.preview : entry.cardPreview, tokens: tokens, fontSize: ClipboardPanelFont.body)
+                    .font(.system(size: ClipboardPanelFont.body))
+                    .lineLimit(isRow ? 2 : 6)
                     .truncationMode(.tail)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -990,8 +1010,8 @@ private struct QuickEntryView: View, Equatable {
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 SearchHighlightText.text("\(text.imageEntryLabel) · \(entry.imageDimensionsLabel)",
-                                         tokens: tokens, fontSize: 11.5)
-                    .font(.system(size: 11.5))
+                                         tokens: tokens, fontSize: ClipboardPanelFont.secondary)
+                    .font(.system(size: ClipboardPanelFont.secondary))
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1006,13 +1026,13 @@ private struct QuickEntryView: View, Equatable {
                         .frame(maxWidth: pictureMaxSize.width, maxHeight: pictureMaxSize.height)
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
-                        SearchHighlightText.text(entry.fileNames.first ?? entry.preview, tokens: tokens, fontSize: 12)
-                            .font(.system(size: 12))
+                        SearchHighlightText.text(entry.fileNames.first ?? entry.preview, tokens: tokens, fontSize: ClipboardPanelFont.body)
+                            .font(.system(size: ClipboardPanelFont.body))
                             .lineLimit(1)
                             .truncationMode(.middle)
                         if let dim = ClipboardImageStore.imageDimensionsLabel(atPath: path) {
                             Text("\(text.imageEntryLabel) · \(dim)")
-                                .font(.system(size: 11.5))
+                                .font(.system(size: ClipboardPanelFont.secondary))
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -1024,13 +1044,13 @@ private struct QuickEntryView: View, Equatable {
                     // A count of several files is no text the search reads.
                     SearchHighlightText.text(fileTitle(entry),
                                              tokens: entry.filePaths.count == 1 ? tokens : [],
-                                             fontSize: 12)
-                        .font(.system(size: 12))
+                                             fontSize: ClipboardPanelFont.body)
+                        .font(.system(size: ClipboardPanelFont.body))
                         .lineLimit(1)
                         .truncationMode(.middle)
                     if entry.filePaths.count > 1 {
-                        SearchHighlightText.text(entry.preview, tokens: tokens, fontSize: 10)
-                            .font(.system(size: 10))
+                        SearchHighlightText.text(entry.preview, tokens: tokens, fontSize: ClipboardPanelFont.caption)
+                            .font(.system(size: ClipboardPanelFont.caption))
                             .foregroundStyle(.tertiary)
                             .lineLimit(isRow ? 1 : 5)
                             .truncationMode(.tail)
@@ -1049,7 +1069,7 @@ private struct QuickEntryView: View, Equatable {
                 if ClipboardHistoryImageSupport.canEdit(entry), AppFeature.screenshot.isAvailable {
                     Button { history.editImage(entry) } label: {
                         Image(systemName: "pencil")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(.system(size: ClipboardPanelFont.icon, weight: .semibold))
                             .frame(width: 24, height: 24)
                             .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
                     }
@@ -1061,7 +1081,7 @@ private struct QuickEntryView: View, Equatable {
                     history.copyOnlyQuickEntry(entry)
                 } label: {
                     Image(systemName: "doc.on.doc")
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .font(.system(size: ClipboardPanelFont.icon, weight: .semibold))
                         .frame(width: 24, height: 24)
                         .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
                 }
@@ -1071,7 +1091,7 @@ private struct QuickEntryView: View, Equatable {
                     entryActions(entry)
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: ClipboardPanelFont.icon, weight: .semibold))
                         .frame(width: 24, height: 24)
                         .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
                 }
@@ -1083,18 +1103,18 @@ private struct QuickEntryView: View, Equatable {
             // A card shows these in its footer.
             VStack(alignment: .trailing, spacing: 3) {
                 Text(entry.copiedAt, style: .time)
-                    .font(.system(size: 9.5))
+                    .font(.system(size: ClipboardPanelFont.footnote))
                     .foregroundStyle(.tertiary)
                 if let shortcutIndex {
                     Text("⌘\(shortcutIndex + 1)")
-                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                        .font(.system(size: ClipboardPanelFont.footnote, weight: .semibold, design: .rounded))
                         .foregroundStyle(.secondary)
                 }
             }
         } else if entry.isPinned, sourceApp != nil || showsFileIcon {
             // The app's or the file's icon took the pin's place on the left.
             Image(systemName: "pin.fill")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: ClipboardPanelFont.icon, weight: .semibold))
                 .foregroundStyle(Color.accentColor)
         }
     }
@@ -1182,7 +1202,7 @@ private struct QuickEntryView: View, Equatable {
                   let path = entry.filePaths.first,
                   ClipboardImageStore.isImageFile(atPath: path) {
             Image(systemName: entry.isPinned ? "pin.fill" : "photo")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: ClipboardPanelFont.icon, weight: .semibold))
                 .foregroundStyle(entry.isPinned ? Color.accentColor : Color.secondary)
                 .frame(width: 25, height: 25)
         } else if let icon = fileIcon(for: entry) {
@@ -1192,7 +1212,7 @@ private struct QuickEntryView: View, Equatable {
                 .frame(width: 25, height: 25)
         } else {
             Image(systemName: entry.isPinned ? "pin.fill" : kindSymbol(entry.kind))
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: ClipboardPanelFont.icon, weight: .semibold))
                 .foregroundStyle(entry.isPinned ? Color.accentColor : Color.secondary)
                 .frame(width: 25, height: 25)
         }
@@ -1304,10 +1324,10 @@ private struct LinkCardBody: View {
             .padding([.horizontal, .top], 10)
             VStack(alignment: .leading, spacing: 2) {
                 Text(url.host ?? url.absoluteString)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: ClipboardPanelFont.control, weight: .semibold))
                     .lineLimit(1)
-                SearchHighlightText.text(url.absoluteString, tokens: tokens, fontSize: 11)
-                    .font(.system(size: 11))
+                SearchHighlightText.text(url.absoluteString, tokens: tokens, fontSize: ClipboardPanelFont.footnote)
+                    .font(.system(size: ClipboardPanelFont.footnote))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .truncationMode(.middle)
