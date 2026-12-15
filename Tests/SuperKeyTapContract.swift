@@ -83,6 +83,7 @@ enum SuperKeyTapContract {
         var absentReads = 0
         var unreadableReads = 0
         var afterWrite: (() -> Void)?
+        var onNativeMappingRead: (() -> Void)?
         init(mapped: Bool, id: UInt64? = nil) {
             Self.lastRegistryID += 1
             registryID = NSNumber(value: id ?? Self.lastRegistryID)
@@ -242,12 +243,16 @@ enum SuperKeyTapContract {
             if keyboard.client == nil { releasedClientAccesses += 1 }
             return 1
         }
+        func IOHIDServiceClientGetRegistryID(_ keyboard: Keyboard) -> NSNumber { keyboard.registryID }
         func IOHIDServiceClientCopyProperty(_ keyboard: Keyboard, _ key: CFString) -> AnyObject? {
             if keyboard.client == nil { releasedClientAccesses += 1 }
             if key as String == kIOHIDPrimaryUsagePageKey { return NSNumber(value: kHIDPage_GenericDesktop) }
             if key as String == kIOHIDPrimaryUsageKey { return NSNumber(value: kHIDUsage_GD_Keyboard) }
             propertyReads.append(key as String)
-            if key as String == SuperKeySupport.userMappingProperty { return keyboard.mapping as NSArray? }
+            if key as String == SuperKeySupport.userMappingProperty {
+                keyboard.onNativeMappingRead?()
+                return keyboard.mapping as NSArray?
+            }
             guard key as String == "HIDCapsLockState", keyboard.lockReadable else { return nil }
             return NSNumber(value: keyboard.lockOn)
         }
@@ -339,7 +344,7 @@ enum SuperKeyTapContract {
         let native = Keyboard(mapped: false)
         native.lockOn = true
         cleanup.keyboards = [native]
-        cleanup.clearUnmappedCapsLock(reportedOn: false)
+        _ = cleanup.clearUnmappedCapsLock(reportedOn: false)
         suite.expect(cleanup.propertyReads == [SuperKeySupport.userMappingProperty, "HIDCapsLockState"]
                      && native.deviceWrites == [false] && cleanup.releasedClientAccesses == 0
                      && native.client == nil,
@@ -956,6 +961,73 @@ enum SuperKeyTapContract {
                                        source: handle.source, access: service.keyboardAccess)
         }
         let original = [external] + Keyboard.superMapping
+        for owned in [false, true] {
+            for refused in [false, true] {
+                let board = Keyboard(mapped: false)
+                let service = makeService([board])
+                board.mapping = [external]
+                if owned { enable(service) }
+                let before = board.mapping
+                // Only the native lock client can see the actual table.
+                board.absentReads = 4
+                board.rejectsWrite = refused
+                var attempted = false
+                board.onRefusal = { attempted = true }
+                enable(service)
+                let unchanged = !attempted && service.repairs == (owned ? 1 : 0) && board.mapping == before
+                board.absentReads = 0
+                board.rejectsWrite = false
+                service.applyMapping(false, synchronously: true)
+                let restored = board.mapping == [external] && !service.mappingStore.hasPending
+                enable(service)
+                let active = service.capturesMappedKeys && board.mapping == Keyboard.superMapping + [external]
+                service.applyMapping(false, synchronously: true)
+                suite.expect(unchanged && restored && active && board.mapping == [external],
+                             "a conflicting native read prevents a blind rewrite and preserves earlier ownership")
+            }
+        }
+
+        for throttled in [false, true] {
+            for emergency in [false, true] {
+                for observed in [[], [external]] {
+                    let first = Keyboard(mapped: false)
+                    first.mapping = [external]
+                    let service = makeService([first])
+                    enable(service)
+                    guard let handle = service.mappingGuard else {
+                        suite.expect(false, "a confirmed mapping has a guard")
+                        return
+                    }
+                    let added = Keyboard(mapped: false)
+                    service.keyboards.append(added)
+                    first.lockOn = true
+                    first.onNativeMappingRead = { first.mapping = observed }
+                    if throttled {
+                        let raw = key(SuperKeySource.capsLock.keyCode, flags: .maskAlphaShift)
+                        raw.type = .flagsChanged
+                        _ = service.handle(type: .flagsChanged, event: raw)
+                        service.mappingQueue.drain()
+                        first.mapping = original
+                    } else {
+                        added.afterWrite = { first.mapping = original }
+                        enable(service)
+                        added.afterWrite = nil
+                    }
+                    first.onNativeMappingRead = nil
+                    let repaired = throttled ? added.mapping == nil : added.mapping == Keyboard.superMapping
+                    if emergency {
+                        service.mappingStore.endActivation()
+                        _ = recover(service, handle)
+                    } else {
+                        service.stop(synchronously: true)
+                    }
+                    suite.expect(repaired && first.deviceWrites == [false] && first.mapping == original
+                                 && added.mapping == nil && !service.mappingStore.hasPending,
+                                 "a native Caps Lock reset retires a lost rule before cleanup can delete its replacement")
+                }
+            }
+        }
+
         for emergency in [false, true] {
             for recheck in [false, true] {
                 let a = Keyboard(mapped: false)

@@ -339,6 +339,13 @@ enum SuperKeyMappingGuard {
         return page.uint32Value == UInt32(kHIDPage_GenericDesktop) && usage.uint32Value == UInt32(kHIDUsage_GD_Keyboard)
     }
 
+    static func validatedRegistryID(_ value: Any?) -> UInt64? {
+        guard let number = value as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let id = UInt64(exactly: number), id != 0, id != UInt64.max else { return nil }
+        return id
+    }
+
     private static func keyboardServices(
         using client: IOHIDEventSystemClient, ownedIDs: Set<UInt64>?
     ) -> [(keyboard: IOHIDServiceClient, id: UInt64)]? {
@@ -346,10 +353,7 @@ enum SuperKeyMappingGuard {
             return nil
         }
         func registryID(_ service: IOHIDServiceClient) -> UInt64? {
-            guard let number = IOHIDServiceClientGetRegistryID(service) as? NSNumber,
-                  CFGetTypeID(number) != CFBooleanGetTypeID(),
-                  let id = UInt64(exactly: number), id != 0, id != UInt64.max else { return nil }
-            return id
+            validatedRegistryID(IOHIDServiceClientGetRegistryID(service))
         }
         var keyboards: [(keyboard: IOHIDServiceClient, id: UInt64)] = []
         for service in services {

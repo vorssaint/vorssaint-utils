@@ -670,8 +670,12 @@ final class SuperKeyService: ObservableObject {
 
             if mappingGuard == nil { mappingGuard = SuperKeyMappingGuard.start(source: source) }
             guard let mappingGuard else { return .failed(.systemRefused) }
+            var nativeTables: [UInt64: [SuperKeyMapping]] = [:]
             if source == .capsLock, plans.contains(where: \.needsWrite) {
-                clearUnmappedCapsLock(reportedOn: false)
+                nativeTables = clearUnmappedCapsLock(reportedOn: false)
+                for (id, table) in nativeTables where !table.contains(pair) {
+                    guard retire(id) else { return .failed(.systemRefused) }
+                }
             }
             func arm() -> Bool {
                 lifecycleLock.withLock {
@@ -684,6 +688,12 @@ final class SuperKeyService: ObservableObject {
             var failed = false
             var awaitingConfirmation: UInt64?
             for (entry, plan) in zip(keyboards, plans) where plan.needsWrite {
+                // A missing property on the planning client cannot override
+                // a different table just seen by the native lock client.
+                if let table = nativeTables[entry.id], !SuperKeySupport.mappingsMatch(table, plan.existing) {
+                    if !owned.contains(entry.id) || !table.contains(pair) { failed = true }
+                    continue
+                }
                 // A missing property can be transient. A valid table
                 // without the pair retires the claim even if plans changed.
                 func unchanged() -> Bool {
@@ -729,10 +739,15 @@ final class SuperKeyService: ObservableObject {
             let planned = Dictionary(uniqueKeysWithValues: zip(keyboards, plans).map { ($0.id, $1.wanted) })
             var actual: [UInt64: [SuperKeyMapping]?] = [:]
             var confirmed = false
+            var retained = false
             var conflict = false
             for entry in present {
                 let observation = access.confirmedTable(entry.keyboard)
                 actual.updateValue(observation?.mappings, forKey: entry.id)
+                // Keep the previous claim through an inconclusive readback.
+                // Only the final client can confirm the whole plan below.
+                if case .absent = observation, owned.contains(entry.id),
+                   nativeTables[entry.id]?.contains(pair) == true { retained = true }
                 guard case .value(let table) = observation else { continue }
                 if awaitingConfirmation == entry.id, let wanted = planned[entry.id],
                    SuperKeySupport.mappingsMatch(table, wanted) {
@@ -751,7 +766,7 @@ final class SuperKeyService: ObservableObject {
                 if table.contains(where: { $0.source == source.usage && $0 != pair }) { conflict = true }
             }
             guard !conflict else { return .failed(.foreignMapping) }
-            hasConfirmedMapping = confirmed && actual.values.allSatisfy { $0 != nil }
+            hasConfirmedMapping = (confirmed || retained) && actual.values.allSatisfy { $0 != nil }
             guard !failed, awaitingConfirmation == nil else { return .failed(.systemRefused) }
             switch SuperKeySupport.perKeyboardReadback(planned: planned, actual: actual) {
             case .confirmed:
@@ -895,7 +910,19 @@ final class SuperKeyService: ObservableObject {
                 guard let self, self.lifecycleLock.withLock({
                     self.tap === active.0 && self.mappingGeneration == active.1 && !self.shouldStopTapThread
                 }) else { return }
-                self.clearUnmappedCapsLock(reportedOn: rawCapsLockOn)
+                let tables = self.clearUnmappedCapsLock(reportedOn: rawCapsLockOn)
+                guard let handle = self.mappingGuard, handle.source == .capsLock else { return }
+                let pair = SuperKeyMapping(source: handle.source.usage, destination: SuperKeySupport.triggerUsage)
+                let lost = tables.compactMap { $0.value.contains(pair) ? nil : $0.key }
+                guard !lost.isEmpty else { return }
+                // The next mapping check may be throttled. Retire only this
+                // activation's claims before a later rule can be mistaken for ours.
+                _ = self.mappingStore.withLock { _, previous, save in
+                    guard var saved = previous, saved.token == handle.token, saved.source == handle.source,
+                          !saved.ids.isDisjoint(with: lost) else { return }
+                    saved.ids.subtract(lost)
+                    _ = save(saved)
+                }
             }
         }
         let now = ProcessInfo.processInfo.systemUptime
@@ -1182,21 +1209,33 @@ final class SuperKeyService: ObservableObject {
     /// Setting the system lock emits flagsChanged on mapped keyboards too.
     /// Only a keyboard that still has a native Caps Lock needs a corrective
     /// write. A system-wide reset here would undo a solo tap on another device.
-    private func clearUnmappedCapsLock(reportedOn: Bool) {
+    private func clearUnmappedCapsLock(reportedOn: Bool) -> [UInt64: [SuperKeyMapping]] {
         let client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault)
         // The services read and write properties through their client's connection.
         defer { withExtendedLifetime(client) {} }
         let services = IOHIDEventSystemClientCopyServices(client) as? [IOHIDServiceClient] ?? []
+        var seen = Set<UInt64>()
+        var tables: [UInt64: [SuperKeyMapping]] = [:]
         for keyboard in services {
             guard IOHIDServiceClientConformsTo(keyboard, UInt32(kHIDPage_GenericDesktop),
                                                UInt32(kHIDUsage_GD_Keyboard)) != 0 else { continue }
             let mapping = IOHIDServiceClientCopyProperty(keyboard, SuperKeySupport.userMappingProperty as CFString)
+            // A native lock reset also reads the table. Only a valid table
+            // on an unambiguous service can disprove an earlier mapping.
+            if let id = SuperKeyMappingGuard.validatedRegistryID(IOHIDServiceClientGetRegistryID(keyboard)) {
+                if !seen.insert(id).inserted {
+                    tables[id] = nil
+                } else if case .value(let table) = SuperKeyMappingGuard.Table.read(mapping) {
+                    tables[id] = table
+                }
+            }
             guard SuperKeySupport.hasNativeCapsLock(in: mapping) else { continue }
             let lockKey = "HIDCapsLockState" as CFString
             if reportedOn || IOHIDServiceClientCopyProperty(keyboard, lockKey) as? Bool != false {
                 _ = IOHIDServiceClientSetProperty(keyboard, lockKey, kCFBooleanFalse)
             }
         }
+        return tables
     }
 
     /// The lock state lives with the system's own keyboard service, which is
