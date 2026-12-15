@@ -8,6 +8,12 @@ import Foundation
 /// first viewer returns after an operation finished in the background.
 final class CleanupPresentations {
     private var viewers: Set<UUID> = []
+    var hasViewers: Bool { !viewers.isEmpty }
+
+    /// A scheduled pass can take the place of the first returning viewer.
+    func dismissUnseenSuccess(_ dismissSuccess: () -> Void) {
+        if !hasViewers { dismissSuccess() }
+    }
 
     func update(_ id: UUID, visible: Bool, dismissSuccess: () -> Void) {
         if visible {

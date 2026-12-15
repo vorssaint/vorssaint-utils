@@ -1046,6 +1046,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "Das Anmeldeobjekt ist registriert, macOS braucht aber noch deine Genehmigung. Erlaube Vorssaint in den Systemeinstellungen, sich bei der Anmeldung zu öffnen und im Hintergrund zu laufen.",
         ocrRemoveLineBreaksToggle: "Zeilenumbrüche entfernen",
         ocrRemoveLineBreaksCaption: "Entfernt Zeilenumbrüche, damit kopierter Text als ein Absatz eingefügt wird.",
+        ocrShowCopyConfirmationToggle: "Nach dem Kopieren von Text eine Bestätigung anzeigen",
         ocrQRToggle: "QR-Codes lesen",
         ocrQRCaption: "Enthält der Bereich einen QR-Code, wird sein Inhalt zum Kopieren oder Öffnen gezeigt.",
         ocrQRCopied: "QR-Code kopiert",

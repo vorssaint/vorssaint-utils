@@ -3,6 +3,8 @@
 
 import AppKit
 
+private typealias ProductionMenuSupport = ShelfMenuSupport
+
 /// Production drag completion runs with isolated windows and preferences.
 enum ShelfDragCompletionContract {
     final class Window: NSWindow, ShelfPresentationWindow {
@@ -28,10 +30,25 @@ enum ShelfDragCompletionContract {
             self.modifierFlags = modifierFlags
         }
     }
+    enum ShelfMenuSupport {
+        static var duringLookup: ((URL) -> Void)?
+
+        static func prepare(for urls: [URL], on queue: DispatchQueue,
+                            completion: @escaping ([ShelfMenuApplication]) -> Void) -> DispatchWorkItem {
+            ProductionMenuSupport.prepare(for: urls, on: queue, applicationsFor: { url in
+                precondition(!Thread.isMainThread)
+                duringLookup?(url)
+                return []
+            }, completion: completion)
+        }
+    }
+
     final class NSWorkspace: NSObject {
         typealias OpenConfiguration = AppKit.NSWorkspace.OpenConfiguration
         static let shared = NSWorkspace()
         var openedURLs: [NSURL] = []
+        var application: NSURL?
+        var revealed: [NSURL] = []
 
         // The fixture can start at /var while filePathURL starts at /private/var.
         // Resolve only the parent so a different leaf cannot pass as the target.
@@ -57,18 +74,23 @@ enum ShelfDragCompletionContract {
             return true
         }
 
-        // Model a Swift bridge that materializes a path before the opener
-        // consumes the URL. The menu still uses this entry point.
-        func open(_ url: URL, configuration: OpenConfiguration? = nil) {
-            precondition(Thread.isMainThread)
-            let bridged = (url as NSURL) as URL
-            openedURLs.append(bridged as NSURL)
-        }
-
         @objc func openURL(_ reference: NSURL, configuration: OpenConfiguration,
                            completionHandler: ((NSRunningApplication?, Error?) -> Void)?) {
-            precondition(Thread.isMainThread)
+            precondition(Thread.isMainThread && configuration.activates)
             openedURLs.append(reference)
+        }
+
+        @objc func openURLs(_ references: NSArray, withApplicationAtURL application: NSURL,
+                            configuration: OpenConfiguration,
+                            completionHandler: ((NSRunningApplication?, Error?) -> Void)?) {
+            precondition(Thread.isMainThread && configuration.activates)
+            self.application = application
+            openedURLs = references as! [NSURL]
+        }
+
+        @objc func activateFileViewerSelectingURLs(_ references: NSArray) {
+            precondition(Thread.isMainThread)
+            revealed = references as! [NSURL]
         }
     }
     enum ShelfTooltipPopover {
@@ -121,8 +143,7 @@ enum ShelfDragCompletionContract {
             standaloneWindow.contentView = self
         }
         @objc func toggleBatchExpansion() { preconditionFailure() }
-        /// The URLs the last menu resolution handed to Open.
-        var actionURLs: [URL] = []
+        var actionFiles: ShelfMenuFiles?
         @objc func removeSelf() { preconditionFailure() }
         func beginDraggingSession(with items: [NSDraggingItem], event: NSEvent, source: AnyObject) {
             sessionStarts += 1
@@ -172,7 +193,10 @@ enum ShelfDragCompletionContract {
         NotchService.shared = NotchService()
         Service.shared = Service()
         NSEvent.pressedMouseButtons = 1
+        ShelfMenuSupport.duringLookup = nil
         NSWorkspace.shared.openedURLs = []
+        NSWorkspace.shared.application = nil
+        NSWorkspace.shared.revealed = []
     }
 }
 
@@ -359,14 +383,16 @@ enum ShelfDragCompletionTests {
                 suite.expect(false, "the clicked tile provides a menu origin")
                 return
             }
-            service.resolveTileMenu(startingAt: b, from: origin, event: Context.NSEvent()) { urls, _, _ in
-                tile.actionURLs = urls
+            service.resolveTileMenu(startingAt: b, from: origin, event: Context.NSEvent()) { files, _, _ in
+                tile.actionFiles = files
                 tile.openFiles()
             }
             drain { !workspace.openedURLs.isEmpty }
             suite.expect(workspace.openedURLs.map { $0.filePathURL?.standardizedFileURL }
-                         == [first, second].map(\.standardizedFileURL),
-                         "the menu's Open action still opens the multi-selection")
+                         == [first, second].map(\.standardizedFileURL)
+                         && workspace.openedURLs.allSatisfy { $0.isFileReferenceURL() }
+                         && service.selection == [a.id, b.id],
+                         "Open preserves the selection and binds both path-only and legacy files to references")
             workspace.openedURLs = []
 
             let replacement = item(first, id: b.id)
@@ -527,10 +553,136 @@ enum ShelfDragCompletionTests {
             finishClicks(suite)
             suite.expect(workspace.openedURLs.isEmpty, "a second click sequence rejects the replacement at the saved path")
             try restoredFileClicks(suite, in: root)
+            try restoredPathOnlyFile(suite, in: root)
             try fileIdentityChecks(suite, in: root)
+            try menuFileIdentity(suite, in: root)
+            try menuBatchResolution(suite, in: root)
         } catch {
             suite.expect(false, "shelf tile open fixture failed: \(error)")
         }
+    }
+
+    private static func menuFileIdentity(_ suite: TestSuite, in root: URL) throws {
+        for selector in [#selector(AppKit.NSWorkspace.open(_:withApplicationAt:configuration:completionHandler:)),
+                         #selector(AppKit.NSWorkspace.activateFileViewerSelecting(_:))] {
+            suite.expect(AppKit.NSWorkspace.instancesRespond(to: selector)
+                         && Context.NSWorkspace.instancesRespond(to: selector),
+                         "the menu uses the public workspace selector \(selector)")
+        }
+        let fm = FileManager.default
+        let app = root.appendingPathComponent("Viewer.app")
+        enum Change: CaseIterable { case lookup, tracking, deleted, bookmark, session, selection, switchTile }
+        for change in Change.allCases {
+            Context.reset()
+            let service = Context.Service.shared
+            let workspace = Context.NSWorkspace.shared
+            let original = root.appendingPathComponent("menu-\(change).png")
+            let renamed = original.appendingPathExtension("moved")
+            let sibling = root.appendingPathComponent("sibling-\(change).png")
+            try Data("original".utf8).write(to: original)
+            try Data("sibling".utf8).write(to: sibling)
+            func file(_ url: URL, id: UUID = UUID(), bookmark: Data? = nil) -> Context.Service.Item {
+                .init(id: id, payload: .file(url), title: url.lastPathComponent, icon: NSImage(),
+                      isImage: true, bookmark: bookmark)
+            }
+            let first = file(original, bookmark: ShelfFileResolution.bookmark(for: original))
+            let second = file(sibling, bookmark: try sibling.bookmarkData())
+            let missing = file(root.appendingPathComponent("missing.png"))
+            let batch = Context.Service.Item(payload: .batch([missing, first]), title: "Pile",
+                                             icon: NSImage(), isImage: false)
+            service.items = [batch, second]
+            service.selection = change == .switchTile ? [batch.id] : [batch.id, second.id]
+            let tile = Context.Tile(item: batch)
+            guard let origin = ShelfActionOrigin(tile) else {
+                suite.expect(false, "a collapsed batch has a menu origin")
+                return
+            }
+            func replace() throws {
+                try fm.moveItem(at: original, to: renamed)
+                try Data("substitute".utf8).write(to: original)
+            }
+            if change == .lookup {
+                Context.ShelfMenuSupport.duringLookup = { url in
+                    if url == original { try? replace() }
+                }
+            }
+            service.resolveTileMenu(startingAt: batch, from: origin, event: Context.NSEvent()) { files, _, _ in
+                tile.actionFiles = files
+            }
+            drain { tile.actionFiles != nil }
+            guard let files = tile.actionFiles else {
+                suite.expect(false, "the \(change) menu arrived")
+                continue
+            }
+            switch change {
+            case .lookup: break
+            case .tracking: try replace()
+            case .deleted:
+                try fm.removeItem(at: original)
+                try Data("substitute".utf8).write(to: original)
+            case .bookmark: service.items[1] = file(sibling, id: second.id, bookmark: first.bookmark)
+            case .session: Context.standaloneWindow.shelfPresentationID = UUID()
+            case .selection: service.selection = [batch.id]
+            case .switchTile: service.selection = [second.id]
+            }
+            tile.openFiles()
+            let opened = workspace.openedURLs
+            workspace.openedURLs = []
+            files.open(using: workspace, with: app)
+            files.reveal(using: workspace)
+            let deliveries = [opened, workspace.openedURLs, workspace.revealed, files.currentReferences]
+            if [.bookmark, .session, .selection, .switchTile].contains(change) {
+                suite.expect(deliveries.allSatisfy { $0.isEmpty } && workspace.application == nil,
+                             "a \(change) change invalidates the entire menu before dispatch")
+                continue
+            }
+            let expected = change == .deleted ? nil : renamed.resolvingSymlinksInPath()
+            suite.expect(workspace.application == app as NSURL && deliveries.allSatisfy { targets in
+                targets.count == 2 && targets.allSatisfy { $0.isFileReferenceURL() }
+                    && targets[0].filePathURL?.resolvingSymlinksInPath() == expected
+                    && targets[1].filePathURL?.resolvingSymlinksInPath() == sibling.resolvingSymlinksInPath()
+            }, "a \(change) change cannot redirect a batch, shift a missing leaf or substitute a different file")
+        }
+    }
+
+    private static func menuBatchResolution(_ suite: TestSuite, in root: URL) throws {
+        let first = root.appendingPathComponent("path-only.png")
+        let moved = root.appendingPathComponent("path-only-moved.png")
+        let second = root.appendingPathComponent("next.png")
+        let unavailable = root.appendingPathComponent("provider.png")
+        try Data("original".utf8).write(to: first)
+        try Data("second".utf8).write(to: second)
+        let candidates: [ShelfFileResolution.Candidate] = [
+            .init(id: UUID(), url: unavailable),
+            .init(id: UUID(), url: first),
+            .init(id: UUID(), url: second, bookmark: Data([1, 2, 3])),
+            .init(shelving: second)
+        ]
+        var swapped = false
+        let result = ShelfFileResolution.resolve(candidates, bindMenuFiles: true, presence: { path in
+            if path == second.path, !swapped {
+                do {
+                    try FileManager.default.moveItem(at: first, to: moved)
+                    try Data("replacement".utf8).write(to: first)
+                    swapped = true
+                } catch {
+                    suite.expect(false, "could not replace the first file during the batch: \(error)")
+                }
+            }
+            // A provider can report a path as present without supplying a reference.
+            return .present
+        })
+        let files = ShelfMenuFiles(result, isCurrent: { true })
+        try Data("late occupant".utf8).write(to: unavailable)
+        let references = files.currentReferences
+        suite.expect(swapped && files.urls == [first, second] && result.missingIDs.isEmpty
+                     && references.allSatisfy { $0.isFileReferenceURL() }
+                     && references.map { $0.filePathURL?.standardizedFileURL }
+                         == [moved, second].map(\.standardizedFileURL),
+                     "the menu binds each file before the next lookup and skips unverifiable identities")
+        let drag = ShelfFileResolution.resolve(candidates)
+        suite.expect(drag.living.map(\.id) == candidates.map(\.id),
+                     "a menu's reference requirement does not remove path-only files from ordinary drags")
     }
 
     private static func fileIdentityChecks(_ suite: TestSuite, in root: URL) throws {
@@ -588,14 +740,56 @@ enum ShelfDragCompletionTests {
         try fm.moveItem(at: moved, to: parked)
         try Data("replacement".utf8).write(to: moved)
         let raced = ShelfFileResolution.resolve([candidate], resolveBookmark: { _ in found })
+        suite.expect(found != nil && raced.living.isEmpty && raced.missingIDs.isEmpty,
+                     "a menu, share or drag cannot use or save a replacement and does not retire the tile")
+        let saved = ShelfPersistedItem(id: candidate.id, kind: .file, title: "Original", path: original.path,
+                                       bookmark: candidate.bookmark, pinned: true)
+        let restored = ShelfPersistenceSupport.sanitized([saved], fileExists: fm.fileExists(atPath:),
+                                                          resolveBookmark: { _ in found })
+        suite.expect(restored == [saved], "restore preserves the original path and pin when the destination is replaced")
+        let replacement = ShelfFileResolution.bookmark(for: URL(fileURLWithPath: moved.path))
+        let stale = ShelfFileResolution.Result(living: [
+            .init(id: candidate.id, url: moved, healed: true, bookmark: replacement)
+        ])
         try fm.removeItem(at: moved)
         try fm.moveItem(at: parked, to: moved)
-        suite.expect(raced.living.first?.healed == true && raced.living.first?.bookmark != nil
-                     && candidate.openingURL(in: raced) == nil,
+        suite.expect(replacement != nil && candidate.openingURL(in: stale) == nil,
                      "opening must not commit a replacement's bookmark after the original returns")
         let retry = ShelfFileResolution.resolve([candidate])
         suite.expect(candidate.openingURL(in: retry)?.filePathURL?.resolvingSymlinksInPath() == moved.resolvingSymlinksInPath(),
                      "a fresh resolution still opens the renamed original")
+        let recovered = ShelfPersistenceSupport.sanitized(restored, fileExists: fm.fileExists(atPath:),
+                                                          resolveBookmark: ShelfPersistenceSupport.resolvedBookmarkPath)
+        suite.expect(recovered.first?.restoredFile?.url.standardizedFileURL == moved.standardizedFileURL
+                     && recovered.first?.title == moved.lastPathComponent && recovered.first?.id == saved.id
+                     && recovered.first?.bookmark == saved.bookmark && recovered.first?.pinned == true,
+                     "restore can follow a verified rename without changing the saved identity")
+    }
+
+    private static func restoredPathOnlyFile(_ suite: TestSuite, in root: URL) throws {
+        let url = root.appendingPathComponent("late.txt")
+        let missing = ShelfFileResolution.Candidate(shelving: url)
+        var child = Context.Service.Item(id: missing.id, payload: .file(url), title: "Late", icon: NSImage(),
+                                         isImage: false, bookmark: missing.bookmark)
+        let note = Context.Service.Item(payload: .text("note"), title: "Note", icon: NSImage(), isImage: false)
+        for cycle in 1...2 {
+            let batch = Context.Service.Item(payload: .batch([child, note]), title: "Pile", icon: NSImage(), isImage: false)
+            let data = try JSONEncoder().encode([Context.Service.persistedItem(from: batch, pinnedIDs: [child.id])])
+            if cycle == 1 { try Data("new occupant".utf8).write(to: url) }
+            guard case let .items(decoded) = ShelfPersistenceSupport.load(data),
+                  let children = ShelfPersistenceSupport.sanitized(decoded, fileExists: FileManager.default.fileExists(atPath:),
+                      resolveBookmark: ShelfPersistenceSupport.resolvedBookmarkPath).first?.children,
+                  children.count == 2, let file = children[0].restoredFile else {
+                suite.expect(false, "a path-only item and its sibling survive restore")
+                return
+            }
+            let result = ShelfFileResolution.resolve([file])
+            suite.expect(file.id == missing.id && children[0].pinned == true && children[1].id == note.id
+                         && file.bookmark == nil && result.livingURLs == [url] && file.openingURL(in: result) == nil,
+                         "a path-only file stays draggable without acquiring an opening identity on restore \(cycle)")
+            child = Context.Service.Item(id: file.id, payload: .file(file.url), title: children[0].title,
+                                         icon: NSImage(), isImage: false, bookmark: file.bookmark)
+        }
     }
 
     private static func restoredFileClicks(_ suite: TestSuite, in root: URL) throws {
@@ -938,9 +1132,10 @@ enum ShelfDragCompletionTests {
                              "a reopened toolbar can share, while its earlier share and media requests expire")
                 service.replacements.removeAll()
                 var menuPresentations = 0
-                service.resolveTileMenu(startingAt: saved, from: reopened, event: Context.NSEvent()) { urls, _, _ in
+                service.resolveTileMenu(startingAt: saved, from: reopened, event: Context.NSEvent()) { files, _, _ in
                     menuPresentations += 1
-                    suite.expect(urls.map(\.standardizedFileURL) == [recovered.standardizedFileURL],
+                    suite.expect(files.urls.map(\.standardizedFileURL) == [recovered.standardizedFileURL]
+                                 && files.currentReferences.first?.isFileReferenceURL() == true,
                                  "the menu receives the bookmarked file at its new location")
                     suite.expect(reopened.isCurrent && service.replacements.isEmpty,
                                  "the original menu anchor remains valid until presentation finishes")

@@ -305,12 +305,51 @@ enum NotchTests {
         func titleWidth(_ language: AppLanguage) -> CGFloat {
             NotchCaptureControlsLayout.titleWidth(FeatureStrings.screenshot(language).screenCaptureTitle)
         }
+        // The narrowest mathematical split can strand the preposition on
+        // line one. The actual second line must fit at the scale floor.
+        let phrases: [(AppLanguage, ScreenCaptureTool, String)] = [
+            (.es, .screenshot, "de pantalla"), (.ca, .screenshot, "de pantalla"),
+            (.ptBR, .scrolling, "com rolagem"), (.fr, .color, "de couleur")
+        ]
+        for (language, tool, phrase) in phrases {
+            let title = tool.settingsTitle(.localized(language), language: language)
+            let lines = FeatureStrings.captureTitleLines(title, tool: tool, language: language)
+            suite.expect(lines.map { "\($0.0) \($0.1)" == title && $0.1 == phrase } == true,
+                         "measure the full \(language.rawValue) \(tool.rawValue) title with its final phrase intact")
+        }
         for language in AppLanguage.allCases {
             let host = NSHostingView(rootView: Text(FeatureStrings.screenshot(language).screenCaptureTitle)
                 .font(Font(NotchCaptureControlsLayout.titleFont as CTFont)).fixedSize())
             host.layoutSubtreeIfNeeded()
             suite.expect(host.fittingSize.width <= titleWidth(language),
                          "the measured capture title covers the \(language.rawValue) title as drawn (\(host.fittingSize.width))")
+
+            let tools = ScreenCaptureTool.allCases
+            let labels = tools.map { tool in
+                FeatureStrings.compactCaptureTitle(tool, language)
+                    ?? tool.settingsTitle(.localized(language), language: language)
+            }
+            suite.expect(Set(labels).count == tools.count && !labels.contains(""),
+                         "compact capture tools remain distinct in \(language.rawValue)")
+            // Six tiles share the row after its margins, gaps and button padding.
+            let width = (NotchSize.widthRange.lowerBound - 2 * 18 - 5 * 6) / 6 - 2 * 4
+            for (tool, label) in zip(tools, labels) {
+                let text = Text(label).font(.system(size: 11 * 0.85, weight: .medium)).fontWidth(.compressed)
+                    .fixedSize(horizontal: false, vertical: true).frame(width: width)
+                let height = NSHostingView(rootView: text).fittingSize.height
+                suite.expect(height > 0 && height <= 28,
+                             "the narrowest capture row fits \(language.rawValue) \(tool.rawValue) in two lines")
+                switch (tool, language) {
+                case (.color, .es), (.scrolling, .it), (.recording, .it), (.recording, .fr):
+                    for word in label.split(whereSeparator: { $0.isWhitespace }) {
+                        let token = Text(String(word)).font(.system(size: 11 * 0.85, weight: .medium))
+                            .fontWidth(.compressed).fixedSize()
+                        suite.expect(NSHostingView(rootView: token).fittingSize.width <= width,
+                                     "the narrowest capture tile keeps \(word) on one line")
+                    }
+                default: break
+                }
+            }
         }
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
         var geometries: [NotchGeometry] = []

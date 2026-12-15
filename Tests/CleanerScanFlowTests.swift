@@ -42,6 +42,7 @@ enum CleanerScanFlowTests {
         var scanningCategory: CleanerSupport.Category?
         var scanToken = UUID()
         var scanHost: UUID?
+        var scanWasViewed = false
         let presentations = CleanupPresentations()
         var scanCancellation: CleanerSupport.ScanCancellation?
         static var scanned: [CleanerSupport.Category] = []
@@ -258,6 +259,36 @@ enum CleanerScanFlowTests {
                      "Finder receives only the still-unowned preference after consent, leaving the login item in place")
     }
 
+    private static func checkLateCleanup(_ suite: TestSuite) {
+        let cleaner = Scanner()
+        defer {
+            Scanner.actions = []
+            Scanner.onAction = nil
+        }
+        func startCleanup(attended: Bool) {
+            cleaner.scan(attended: attended)
+            Queue.drain()
+            for item in cleaner.items { cleaner.setInclude(item.category == .trash, for: item.id) }
+            cleaner.cleanSelected(escalate: false)
+        }
+
+        startCleanup(attended: false)
+        // Hold the first completion while a reset and a new scan reuse the model.
+        if !Queue.pending.isEmpty { Queue.pending.removeFirst()() }
+        let delayed = Queue.pending
+        Queue.pending = []
+        cleaner.reset()
+        startCleanup(attended: true)
+        let reviewed = cleaner.items
+        delayed.forEach { $0() }
+        suite.expect(delayed.count == 1 && cleaner.phase == .cleaning && cleaner.items == reviewed,
+                     "an old cleanup cannot finish a new scan's cleanup or clear its items")
+        Scanner.onAction = { _ in false }
+        Queue.drain()
+        suite.expect(cleaner.phase == .done(freed: 0, failed: 1) && Scanner.actions == [.emptyTrash, .emptyTrash],
+                     "the current cleanup reports its own failure after an earlier success arrives late")
+    }
+
     static func run(_ suite: TestSuite) {
         let cleaner = Scanner.shared
         let all = CleanerSupport.Category.allCases
@@ -311,6 +342,25 @@ enum CleanerScanFlowTests {
         func show(_ id: UUID, _ visible: Bool) {
             cleaner.presentations.update(id, visible: visible, dismissSuccess: cleaner.endHostedSession)
         }
+        func dismissUnseenSuccess() {
+            cleaner.presentations.dismissUnseenSuccess(cleaner.endHostedSession)
+        }
+        let scheduled = UUID()
+        cleaner.scan(attended: false, token: scheduled)
+        dismissUnseenSuccess()
+        suite.expect(cleaner.scanToken == scheduled && !cleaner.scanWasViewed,
+                     "a second timer check leaves the scheduled scan unattended")
+        show(panel, true)
+        show(panel, false)
+        Queue.drain()
+        suite.expect(cleaner.phase == .results && cleaner.scanWasViewed && !cleaner.presentations.hasViewers,
+                     "stopping the schedule must account for a viewer who closed without edits")
+        cleaner.reset()
+        cleaner.scan(attended: false)
+        Queue.drain()
+        suite.expect(cleaner.scanToken != scheduled && !cleaner.scanWasViewed && cleaner.phase == .results,
+                     "the next scheduled scan has its own token and starts unattended again")
+        cleaner.reset()
         show(panel, true)
         cleaner.scan(attended: true, host: panel)
         cleaner.cancelHostedScan(from: UUID())
@@ -337,6 +387,9 @@ enum CleanerScanFlowTests {
             for item in cleaner.items { cleaner.setInclude(item.id == trash.id, for: item.id) }
             let reviewed = cleaner.items
             show(panel, false)
+            dismissUnseenSuccess()
+            suite.expect(cleaner.phase == .results && cleaner.items == reviewed,
+                         "a scheduled pass leaves a hidden review and its selection intact")
             show(panel, true)
             suite.expect(cleaner.items == reviewed, "returning to review keeps every checkbox")
             cleaner.cleanSelected(escalate: false)
@@ -351,6 +404,21 @@ enum CleanerScanFlowTests {
             show(panel, true)
             suite.expect(cleaner.phase == .idle && cleaner.items.isEmpty,
                          "the hosted cleaner reopens on its start page after a finished clean")
+            cleaner.scan(attended: true, host: panel)
+            Queue.drain()
+            for item in cleaner.items { cleaner.setInclude(item.category == .trash, for: item.id) }
+            cleaner.cleanSelected(escalate: true)
+            show(panel, false)
+            dismissUnseenSuccess()
+            suite.expect(cleaner.phase == .cleaning, "a scheduled pass leaves a running manual clean alone")
+            Queue.drain()
+            suite.expect(cleaner.phase == .done(freed: trash.size, failed: 0) && Scanner.actions == [.emptyTrash],
+                         "a background success waits for a viewer or the next scheduled pass")
+            dismissUnseenSuccess()
+            suite.expect(cleaner.phase == .idle && !cleaner.presentations.hasViewers && Queue.pending.isEmpty,
+                         "the next scheduled pass can start without reopening the cleaner")
+            Scanner.actions = []
+            show(panel, true)
             cleaner.scan(attended: true)
             Queue.drain()
             for item in cleaner.items { cleaner.setInclude(item.category == .trash, for: item.id) }
@@ -359,6 +427,7 @@ enum CleanerScanFlowTests {
             Queue.drain()
             Scanner.onAction = nil
             show(panel, false)
+            dismissUnseenSuccess()
             show(settings, true)
             suite.expect(cleaner.phase == .done(freed: 0, failed: 1) && Scanner.actions == [.emptyTrash],
                          "a failed second cleanup keeps its warning until explicitly dismissed")
@@ -373,7 +442,8 @@ enum CleanerScanFlowTests {
             show(panel, false)
             show(panel, false)
             show(settings, true)
-            suite.expect(cleaner.phase == .done(freed: trash.size, failed: 0),
+            dismissUnseenSuccess()
+            suite.expect(cleaner.presentations.hasViewers && cleaner.phase == .done(freed: trash.size, failed: 0),
                          "closing a second surface leaves a successful summary visible in Settings")
             show(settings, false)
             suite.expect(cleaner.phase == .idle, "leaving the last visible summary allows another manual or scheduled scan")
@@ -391,6 +461,7 @@ enum CleanerScanFlowTests {
             Queue.drain()
             show(panel, true)
             show(panel, false)
+            dismissUnseenSuccess()
             suite.expect(cleaner.phase == .done(freed: trash.size, failed: 0),
                          "the scheduled summary survives until the scheduler receives its completion")
             CleanerScheduler.shared.isRunning = false
@@ -402,6 +473,7 @@ enum CleanerScanFlowTests {
             suite.expect(false, "the scan fixture must offer the Trash")
         }
 
+        checkLateCleanup(suite)
         do {
             try checkCleanupInventories(suite)
         } catch {

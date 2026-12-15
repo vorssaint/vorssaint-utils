@@ -59,6 +59,8 @@ enum ClaudeAccountProfileTests {
             try environment(suite, home: home, work: work)
             try conversations(suite, home: home, work: work)
             try sourceChanges(suite, home: home, work: work)
+            try desktopRecovery(suite, home: home.appending(path: "desktop"))
+            try desktopAlerts(suite, home: home.appending(path: "alerts"))
             try boundaries(suite, home: home, work: work)
         } catch { suite.expect(false, "Claude account profiles: \(error)") }
         for language in AppLanguage.allCases {
@@ -136,18 +138,35 @@ enum ClaudeAccountProfileTests {
         try manager.createSymbolicLink(at: linked.appending(path: ".claude.json"), withDestinationURL: work.profileURL(home: home))
         suite.expect(discover() == [account, work], "a grouped login cannot borrow another account through a file link")
 
+        let host = AgentClaudeServerTests.Host()
+        host.home = home
+        host.readerClaudeProfile = account
+        host.readClaudePlan()
+        let originalReading = account.read(home: home)
+        suite.expect(host.claudeIdentity == originalReading.identity && host.claudePlan != nil,
+                     "a grouped login supplies the service's identity and plan")
         try manager.setAttributes([.posixPermissions: 0o770], ofItemAtPath: group.path)
         suite.expect(discover() == [work], "a group writable by others is excluded even when its child is private")
         suite.expect(!account.isAvailable(home: home) && account.read(home: home).identity == nil && account.logURLs(home: home).isEmpty,
                      "a previously selected login loses access when its group becomes unsafe")
+        host.readClaudePlan()
+        suite.expect(host.claudeIdentity == nil && host.claudePlan == nil && host.claudeOrganization == nil,
+                     "a refused group invalidates the last successful reading")
         try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: group.path)
+        host.readClaudePlan()
+        suite.expect(host.claudeIdentity == originalReading.identity && host.claudePlan == originalReading.plan,
+                     "repairing only the group permissions restores the login on the next check")
         let moved = home.appending(path: "moved", directoryHint: .isDirectory)
         try manager.moveItem(at: group, to: moved)
         try manager.createSymbolicLink(at: group, withDestinationURL: moved)
         suite.expect(discover() == [work] && !account.isAvailable(home: home),
                      "a link replacing a group cannot redirect discovery or a saved selection")
+        host.readClaudePlan()
+        suite.expect(host.claudeIdentity == nil, "a replacement link cannot retain the cached login")
         try manager.removeItem(at: group)
         try manager.moveItem(at: moved, to: group)
+        host.readClaudePlan()
+        suite.expect(host.claudeIdentity == originalReading.identity, "restoring the original group recovers the unchanged login")
         let marker = group.appending(path: ".claude.json")
         try manager.createSymbolicLink(at: marker, withDestinationURL: home.appending(path: "missing"))
         suite.expect(discover() == [work], "invalid account metadata does not turn a rejected account into a group")
@@ -256,6 +275,134 @@ enum ClaudeAccountProfileTests {
         suite.expect(host.claudeIdentity?.account == "replacement" && host.store.limits[.claude] == nil
                         && host.claudeAccountLimits == nil && host.previousLimits[.claude] == nil && host.warned.isEmpty,
                      "an identity change clears the former account's allowance and alerts before accepting new readings")
+        let restored = home.appending(path: "restored")
+        let metadata = work.profileURL(home: home)
+        try saveAccount("restored", to: restored)
+        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(1)], ofItemAtPath: restored.path)
+        try FileManager.default.removeItem(at: metadata)
+        try FileManager.default.moveItem(at: restored, to: metadata)
+        host.readClaudePlan()
+        suite.expect(host.claudeIdentity?.account == "restored",
+                     "a replacement login with the previous modification date cannot reuse the old identity")
+    }
+
+    private static func desktopRecovery(_ suite: TestSuite, home: URL) throws {
+        let manager = FileManager.default
+        let now = Date()
+        let profile = ClaudeAccountProfile()
+        let metadata = profile.profileURL(home: home)
+        let desktop = AgentClaudeAppUsage.historyURL(home: home)
+        try manager.createDirectory(at: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try manager.createDirectory(at: desktop.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try saveAccount("personal", to: metadata)
+        let time = now.timeIntervalSince1970 * 1_000
+        try JSONSerialization.data(withJSONObject: ["version": 2, "samples": [
+            ["t": time - 30_000, "org": "same-organization", "u": ["fh": 30, "sd": 50]],
+            ["t": time - 10_000, "org": "other", "u": ["fh": 90, "sd": 95]]
+        ]]).write(to: desktop)
+        func refresh(_ host: AgentClaudeServerTests.Host) -> [Double] {
+            host.readClaudePlan()
+            host.readClaudeApp(now: now)
+            return host.store.limits[.claude]?.windows.map(\.usedPercent) ?? []
+        }
+        let host = AgentClaudeServerTests.Host()
+        host.home = home
+        suite.expect(refresh(host) == [30, 50], "the default login scopes Desktop readings to its organization")
+        suite.expect(AgentClaudeAppUsage.lastCheck(home: home) == host.store.limits[.claude]?.observedAt,
+                     "before startup Settings uses the same organization's time as the service")
+        host.previousLimits = host.store.limits
+        if let window = host.store.limits[.claude]?.windows.first { host.warned[window.id] = (.claude, window) }
+        try manager.setAttributes([.posixPermissions: 0o660], ofItemAtPath: metadata.path)
+        suite.expect(refresh(host).isEmpty && host.claudeIdentity == nil && host.claudeAppSamples.isEmpty
+                        && host.previousLimits[.claude] == nil && host.warned.isEmpty,
+                     "refusal drops cached limits, history and alerts even when the file date is unchanged")
+        let cold = AgentClaudeServerTests.Host()
+        cold.home = home
+        suite.expect(refresh(cold).isEmpty && refresh(cold).isEmpty && AgentClaudeAppUsage.lastCheck(home: home) == nil,
+                     "starting with refused metadata never borrows a newer reading from another organization")
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: metadata.path)
+        suite.expect(refresh(host) == [30, 50] && refresh(cold) == [30, 50] && cold.claudeIdentity?.account == "personal",
+                     "repair restores only the matching organization without rewriting either file")
+
+        try manager.setAttributes([.posixPermissions: 0], ofItemAtPath: desktop.path)
+        let unreadable = AgentClaudeServerTests.Host()
+        unreadable.home = home
+        suite.expect(refresh(host).isEmpty && refresh(unreadable).isEmpty && AgentClaudeAppUsage.lastCheck(home: home) == nil,
+                     "unreadable history cannot retain a visible allowance")
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: desktop.path)
+        suite.expect(refresh(host) == [30, 50] && refresh(unreadable) == [30, 50],
+                     "permission repair alone recovers both a cached and an initially unreadable history")
+        let moved = home.appending(path: "history")
+        try manager.moveItem(at: desktop, to: moved)
+        try manager.createSymbolicLink(at: desktop, withDestinationURL: moved)
+        suite.expect(refresh(host).isEmpty && AgentClaudeAppUsage.lastCheck(home: home) == nil,
+                     "the service and Settings both reject a linked history file")
+        try manager.removeItem(at: desktop)
+        try manager.moveItem(at: moved, to: desktop)
+
+        let partial = Data(#"{"oauthAccount":{"accountUuid":"personal"}}"#.utf8)
+        try partial.write(to: metadata)
+        suite.expect(refresh(host).isEmpty && host.claudeIdentity?.account == "personal"
+                        && AgentClaudeAppUsage.lastCheck(home: home) == nil,
+                     "a login without an organization cannot claim another organization's tagged reading")
+        let direct = AgentLimits(provider: .claude, windows: [AgentLimitWindow(id: "claude.fh", kind: .session,
+            minutes: 300, scope: nil, usedPercent: 23, resetsAt: nil)], observedAt: now, source: .account)
+        host.claudeAccountLimits = direct
+        suite.expect(refresh(host) == [23], "a partial login can still use its own direct allowance")
+        try (partial + Data(repeating: 32, count: (4 << 20) + 1 - partial.count)).write(to: metadata)
+        suite.expect(refresh(host).isEmpty && host.claudeIdentity == nil && AgentClaudeAppUsage.lastCheck(home: home) == nil,
+                     "oversized metadata cannot authorize a previous allowance or an unscoped history")
+        for bad in [#"{"oauthAccount":"unknown"}"#, #"{"oauthAccount":[{}]}"#] {
+            try Data(bad.utf8).write(to: metadata)
+            suite.expect(refresh(host).isEmpty && AgentClaudeAppUsage.lastCheck(home: home) == nil,
+                         "malformed account data cannot be mistaken for a signed-out profile")
+        }
+        try Data(#"{"oauthAccount":null}"#.utf8).write(to: metadata)
+        suite.expect(refresh(host) == [90, 95] && AgentClaudeAppUsage.lastCheck(home: home) != nil,
+                     "an explicit null account leaves Desktop available")
+        try Data("{}".utf8).write(to: metadata)
+        suite.expect(refresh(host) == [90, 95] && host.claudeIdentity == nil
+                        && AgentClaudeAppUsage.lastCheck(home: home) == host.store.limits[.claude]?.observedAt,
+                     "a valid signed-out profile still allows Desktop limits")
+        host.claudeAccountLimits = direct
+        suite.expect(refresh(host) == [23] && refresh(host) == [23],
+                     "rechecking an unchanged signed-out profile preserves a fresh direct reading")
+        try manager.removeItem(at: metadata)
+        suite.expect(refresh(host) == [90, 95] && AgentClaudeAppUsage.lastCheck(home: home) != nil,
+                     "Desktop still works without a default login file")
+        try partial.write(to: metadata)
+        try JSONSerialization.data(withJSONObject: ["version": 1, "samples": [["t": time, "fh": 42]]]).write(to: desktop)
+        suite.expect(refresh(host) == [42] && AgentClaudeAppUsage.lastCheck(home: home) != nil,
+                     "a partial login remains compatible with untagged legacy history")
+    }
+
+    private static func desktopAlerts(_ suite: TestSuite, home: URL) throws {
+        let host = AgentClaudeServerTests.Host()
+        host.home = home
+        host.store.reportsTransitions = true
+        let desktop = AgentClaudeAppUsage.historyURL(home: home)
+        try FileManager.default.createDirectory(at: desktop.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let now = Date()
+        func update(_ organization: String, _ used: Int, after seconds: TimeInterval) throws {
+            host.clock = now.addingTimeInterval(seconds)
+            let sample: [String: Any] = ["org": organization, "u": ["fh": used],
+                                         "t": host.clock.timeIntervalSince1970 * 1_000]
+            try JSONSerialization.data(withJSONObject: ["version": 2, "samples": [sample]]).write(to: desktop, options: .atomic)
+            host.readClaudePlan()
+            host.readClaudeApp(now: host.clock)
+            host.checkLimits()
+        }
+        try update("a", 20, after: 0)
+        try update("b", 95, after: 1)
+        suite.expect(host.events.isEmpty && host.store.limits[.claude]?.windows.first?.usedPercent == 95,
+                     "a new Desktop organization starts with its own baseline")
+        try update("b", 10, after: 2)
+        try update("b", 90, after: 3)
+        suite.expect(host.events.count == 1 && host.warned["claude.fh"] != nil,
+                     "a real crossing in the new organization still warns")
+        try update("a", 25, after: 4)
+        suite.expect(host.events.count == 1 && host.warned.isEmpty,
+                     "a different organization's lower usage cannot reset the previous warning")
     }
 
     private static func boundaries(_ suite: TestSuite, home: URL, work: ClaudeAccountProfile) throws {

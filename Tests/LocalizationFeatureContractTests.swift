@@ -228,6 +228,10 @@ enum LocalizationFeatureContractTests {
                    && !strings.dockPreviewBackgroundOpacityGlassCaption.contains("—")
                    && strings.dockPreviewBackgroundOpacityGlassCaption != strings.dockPreviewBackgroundOpacityCaption,
                    "\(prefix) Dock Preview background explains why Liquid Glass turns it off")
+            let previewApps = FeatureStrings.windowPreviewExclusions(language)
+            suite.expect(!previewApps.dockAppScopeCaption.isEmpty
+                   && previewApps.dockAppScopeCaption != previewApps.caption,
+                   "\(prefix) Dock icon filtering and pausing thumbnail capture have distinct explanations")
             suite.expect(!strings.dockPreviewCurrentSpaceOnlyCaption.isEmpty
                    && !strings.dockPreviewCurrentSpaceOnlyCaption.contains("—")
                    && strings.dockPreviewCurrentSpaceOnlyCaption != strings.switcherCurrentSpaceOnlyCaption,
@@ -280,6 +284,7 @@ enum LocalizationFeatureContractTests {
             suite.expect(strings.shortcutPressKeys.count <= 16,
                    "\(prefix) the waiting cap stays short enough for the field")
             let ocrStrings = [strings.ocrRemoveLineBreaksToggle, strings.ocrRemoveLineBreaksCaption,
+                              strings.ocrShowCopyConfirmationToggle,
                               strings.ocrQRToggle, strings.ocrQRCaption, strings.ocrQRCopied,
                               strings.qrResultTitle, strings.qrResultCopy, strings.qrResultOpen,
                               strings.qrScanName, strings.qrScanCaption, strings.qrScanNone,
@@ -421,15 +426,22 @@ enum LocalizationFeatureContractTests {
             let finderName = "Vorssaint · " + FeatureStrings.finderNewFile(language).title
             suite.expect(infoStrings("Resources/FinderNewFileExtension", code) == ["CFBundleDisplayName": finderName],
                          "the \(code) extension name agrees with the Finder menu")
+            let prompts = language == .enUS
+                ? (infoPlist ?? [:]).compactMapValues { $0 as? String }
+                : infoStrings("Resources", code)
+            let systemAudio = prompts["NSAudioCaptureUsageDescription"] ?? ""
+            suite.expect(systemAudio.contains("Dynamic Island") && systemAudio.contains("AirPlay"),
+                         "\(code) names the music bars and AirPlay in the system audio prompt")
             guard language != .enUS else { continue }
-            let prompts = infoStrings("Resources", code)
             suite.expect(!prompts.isEmpty && Set(prompts.keys) == usageKeys && prompts.allSatisfy { key, value in
                 !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && value != (infoPlist?[key] as? String)
             }, "\(code) translates every permission prompt without overriding other bundle metadata")
         }
-        let baseAudioPrompt = infoPlist?["NSAudioCaptureUsageDescription"] as? String ?? ""
-        suite.expect(baseAudioPrompt.contains("Vorssaint uses each app's audio"),
-               "base audio permission prompt is an English fallback")
+        for key in ["NSAudioCaptureUsageDescription", "NSMicrophoneUsageDescription"] {
+            let prompt = infoPlist?[key] as? String ?? ""
+            suite.expect(prompt.contains("audio-only") && prompt.contains("share"),
+                         "the English \(key) covers audio-only recording and sharing")
+        }
         let organizerFolderPromptKeys = [
             "NSDesktopFolderUsageDescription", "NSDocumentsFolderUsageDescription",
             "NSNetworkVolumesUsageDescription", "NSRemovableVolumesUsageDescription",
@@ -547,16 +559,5 @@ enum LocalizationFeatureContractTests {
         }
         suite.expect(rejectedByOwnFilter.isEmpty,
                "a restored backup keeps every setting the app itself ships (\(rejectedByOwnFilter.prefix(6).joined(separator: ", ")))")
-        let turkishInfoPlistStrings = (try? String(contentsOfFile: "Resources/tr.lproj/InfoPlist.strings",
-                                                   encoding: .utf8)) ?? ""
-        suite.expect(turkishInfoPlistStrings.contains("NSAudioCaptureUsageDescription")
-               && turkishInfoPlistStrings.contains("Hiçbir şey kaydedilmez"),
-               "Turkish InfoPlist.strings localizes the audio permission prompt")
-        let koreanInfoPlistStrings = (try? String(contentsOfFile: "Resources/ko.lproj/InfoPlist.strings",
-                                                  encoding: .utf8)) ?? ""
-        suite.expect(koreanInfoPlistStrings.contains("NSAudioCaptureUsageDescription")
-               && koreanInfoPlistStrings.contains("Mac 밖으로 나가지"),
-               "Korean InfoPlist.strings localizes the audio permission prompt")
-
     }
 }
