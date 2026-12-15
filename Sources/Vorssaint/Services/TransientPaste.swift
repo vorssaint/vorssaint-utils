@@ -202,12 +202,17 @@ final class TransientPaste {
 
     @discardableResult
     func paste(_ text: String,
+               admit: () -> Bool = { true },
+               prepareShortcut: (() -> Bool)? = nil,
                willPostShortcut: (() -> Void)? = nil,
                didPostShortcut: (() -> Void)? = nil,
                didFail: (() -> Void)? = nil) -> Bool {
         guard Thread.isMainThread else { return false }
         guard !isPerforming else { return false }
         isPerforming = true
+        // A snippet can claim its key only once the lane is available.
+        // A refusal leaves the previous paste's restore untouched.
+        guard admit() else { isPerforming = false; return false }
 
         let previous = pendingRestore
         restoreWork?.cancel()
@@ -254,6 +259,7 @@ final class TransientPaste {
                 Self.postPasteWhenModifiersReleased(
                     attempt: 0,
                     expectedChangeCount: changeCount,
+                    prepare: prepareShortcut,
                     willPost: willPostShortcut,
                     didPost: didPostShortcut,
                     didFail: didFail
@@ -310,6 +316,7 @@ final class TransientPaste {
 
     private static func postPasteWhenModifiersReleased(attempt: Int,
                                                        expectedChangeCount: Int,
+                                                       prepare: (() -> Bool)? = nil,
                                                        willPost: (() -> Void)?,
                                                        didPost: (() -> Void)?,
                                                        didFail: (() -> Void)?,
@@ -329,14 +336,8 @@ final class TransientPaste {
                         completion()
                         return
                     }
-                    postPasteShortcut(willPost: willPost) { succeeded in
-                        if succeeded {
-                            didPost?()
-                        } else {
-                            didFail?()
-                        }
-                        completion()
-                    }
+                    postPasteShortcut(prepare: prepare, willPost: willPost, didPost: didPost,
+                                      didFail: didFail, completion: completion)
                 }
             }
             return
@@ -344,6 +345,7 @@ final class TransientPaste {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) {
             postPasteWhenModifiersReleased(attempt: attempt + 1,
                                            expectedChangeCount: expectedChangeCount,
+                                           prepare: prepare,
                                            willPost: willPost,
                                            didPost: didPost,
                                            didFail: didFail,
@@ -351,8 +353,9 @@ final class TransientPaste {
         }
     }
 
-    private static func postPasteShortcut(willPost: (() -> Void)?,
-                                          completion: @escaping (Bool) -> Void) {
+    private static func postPasteShortcut(prepare: (() -> Bool)?, willPost: (() -> Void)?,
+                                          didPost: (() -> Void)?, didFail: (() -> Void)?,
+                                          completion: @escaping () -> Void) {
         // The key that is ⌘V on the current keyboard. The QWERTY V key is
         // another shortcut on some: ⌘K on Dvorak, ⌘C on Turkish F.
         let paste = GlobalShortcut.pasteKeyCode
@@ -363,16 +366,21 @@ final class TransientPaste {
                                   virtualKey: paste,
                                   keyDown: false)
         else {
-            completion(false)
+            didFail?()
+            completion()
             return
         }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
+        // A cancelled snippet must restore the clipboard without sending
+        // either the shortcut or a fallback key to another app.
+        guard prepare?() != false else { completion(); return }
         willPost?()
         keyDown.post(tap: .cghidEventTap)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
             keyUp.post(tap: .cghidEventTap)
-            completion(true)
+            didPost?()
+            completion()
         }
     }
 }
