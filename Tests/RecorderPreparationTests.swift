@@ -158,6 +158,8 @@ enum RecorderPreparationTests {
         }
         defer { reset() }
 
+        checkQuitDuringVideoDelivery(suite)
+
         for sources in [(true, false), (false, true), (true, true)] {
             reset()
             let audio = Service()
@@ -401,6 +403,68 @@ enum RecorderPreparationTests {
             reset()
             checkOverlap(order, region: region, suite: suite)
         }
+    }
+
+    // Exercise the delegate's real quit decision using the same inert AppKit,
+    // Finder and restart fixtures as the audio termination tests.
+    private static func checkQuitDuringVideoDelivery(_ suite: TestSuite) {
+        typealias Quit = CommandBarTerminationContract
+        let host = Quit.Host()
+        let app = Quit.Application()
+        let recorder = Quit.Recorder.shared
+        let runtime = Quit.Runtime.shared
+        let closing = Quit.Finder.closing
+        defer {
+            Quit.Recorder.shared = recorder
+            Quit.Runtime.shared = runtime
+            Quit.Finder.closing = closing
+        }
+        func beginVideoStop() -> Quit.Recorder {
+            Quit.Finder.closing = false
+            Quit.Runtime.shared = Quit.Runtime()
+            let video = Quit.Recorder()
+            video.phase = .finishingVideo
+            Quit.Recorder.shared = video
+            return video
+        }
+
+        let video = beginVideoStop()
+        let start = video.now
+        for seconds in [0, 1, 12, 19] {
+            video.now = start + .seconds(seconds)
+            Quit.Runtime.shared.relaunchRequested = seconds > 0
+            suite.expect(host.applicationShouldTerminate(app) == .terminateCancel
+                         && !Quit.Runtime.shared.relaunchRequested && Quit.Runtime.shared.preparationCount == 0
+                         && !video.closing && !Quit.Finder.closing
+                         && !host.terminationPreparationPending && app.replies.isEmpty,
+                         "quit during video delivery cancels any restart without starting shutdown")
+        }
+        video.now = start + .seconds(20)
+        suite.expect(host.applicationShouldTerminate(app) == .terminateNow
+                     && Quit.Runtime.shared.preparationCount == 1 && app.replies.isEmpty,
+                     "a fresh quit can interrupt a stalled video at twenty awake seconds")
+
+        let next = beginVideoStop()
+        host.quittingForBundleChange = true
+        Quit.Runtime.shared.relaunchAllowed = false
+        suite.expect(host.applicationShouldTerminate(app) == .terminateCancel
+                     && Quit.Runtime.shared.preparationCount == 1 && next.videoQuitDeadline == nil
+                     && !next.closing && !Quit.Finder.closing,
+                     "a committed bundle change skips only the video delay and can still be refused")
+        Quit.Runtime.shared.relaunchAllowed = true
+        suite.expect(host.applicationShouldTerminate(app) == .terminateCancel
+                     && Quit.Runtime.shared.preparationCount == 1 && !next.closing && !Quit.Finder.closing,
+                     "a refused bundle change cannot bypass protection on a normal quit")
+        next.phase = .idle
+        suite.expect(host.applicationShouldTerminate(app) == .terminateNow
+                     && Quit.Runtime.shared.preparationCount == 2 && app.replies.isEmpty,
+                     "a fresh quit after delivery proceeds normally")
+
+        let updating = beginVideoStop()
+        host.quittingForBundleChange = true
+        suite.expect(host.applicationShouldTerminate(app) == .terminateNow
+                     && updating.closing && Quit.Finder.closing && updating.videoQuitDeadline == nil,
+                     "an installer waiting for exit can proceed during video delivery")
     }
 
     private enum StartOrder: CaseIterable { case beforeRecord, duringPrompt, duringCountdown }
