@@ -2,13 +2,15 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings page for Icon Changer: pick or drop an app and a custom icon,
+/// Settings page for Icon Changer: pick or drop an app and custom icon,
 /// preview and apply it, and manage customized apps that persist across updates.
 struct IconChangerView: View {
     private typealias Support = IconChangerSupport
+    private enum IconImportTarget { case composer, rule(Support.IconRule) }
     private struct SelectedApp {
         let url: URL
         let metadata: Support.BundleMetadata?
@@ -22,25 +24,21 @@ struct IconChangerView: View {
     @AppStorage(DefaultsKey.iconChangerRefreshDock) private var refreshDock = false
 
     @State private var selectedApp: SelectedApp?
-    @State private var selectedSourceImage: NSImage?
-    @State private var selectedPreviewImage: NSImage?
+    @State private var selectedIcon: (source: NSImage, preview: NSImage)?
     @State private var roundCorners = false
     @State private var runningAppsTick = 0
-
     @State private var appDropTargeted = false
     @State private var iconDropTargeted = false
     @State private var rowDropTargetID: UUID?
     @State private var showingAppPicker = false
-    @State private var showingIconImporter = false
-    @State private var changingIconForRule: Support.IconRule?
+    @State private var iconImportTarget: IconImportTarget?
     @State private var pendingRestore: Support.IconRule?
 
     private var text: IconChangerStrings { FeatureStrings.iconChanger(l10n.language) }
-    private static let allowedIconTypes: [UTType] = [
-        .image, .icns, .png, .jpeg, .heic, .tiff, .gif, .pdf, .svg, .applicationBundle,
-    ]
+    private static let allowedIconTypes: [UTType] = [.image, .icns, .png, .jpeg, .heic, .tiff, .gif, .pdf, .svg, .applicationBundle]
 
     var body: some View {
+        let nc = NSWorkspace.shared.notificationCenter
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 headerSection
@@ -55,27 +53,19 @@ struct IconChangerView: View {
         .onAppear { service.refreshStatuses() }
         .onDisappear { service.clearNotice() }
         .onChange(of: service.rules) { _, _ in refreshSelectedAppIcon() }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in
-            runningAppsTick &+= 1
-        }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { _ in
-            runningAppsTick &+= 1
-        }
+        .onReceive(Publishers.Merge(nc.publisher(for: NSWorkspace.didLaunchApplicationNotification),
+                                    nc.publisher(for: NSWorkspace.didTerminateApplicationNotification))) { _ in runningAppsTick &+= 1 }
         .sheet(isPresented: $showingAppPicker) {
-            AppPickerView(canBrowseApplications: true,
-                          onCancel: { showingAppPicker = false },
+            AppPickerView(canBrowseApplications: true, onCancel: { showingAppPicker = false },
                           onSelect: { showingAppPicker = false; selectApp($0) })
         }
-        .fileImporter(isPresented: $showingIconImporter, allowedContentTypes: Self.allowedIconTypes) { result in
-            let targetRule = changingIconForRule
-            changingIconForRule = nil
+        .fileImporter(isPresented: Binding(get: { iconImportTarget != nil }, set: { if !$0 { iconImportTarget = nil } }),
+                      allowedContentTypes: Self.allowedIconTypes) { result in
+            let target = iconImportTarget; iconImportTarget = nil
             guard let url = try? result.get() else { return }
-            if let rule = targetRule {
-                service.applyCustomIcon(imageURL: url, toAppAt: URL(fileURLWithPath: rule.appPath, isDirectory: true),
-                                        roundCorners: rule.roundCorners)
-            } else {
-                selectIconURL(url)
-            }
+            if case .rule(let rule) = target {
+                service.applyCustomIcon(imageURL: url, toAppAt: URL(fileURLWithPath: rule.appPath, isDirectory: true), roundCorners: rule.roundCorners)
+            } else { selectIconURL(url) }
         }
         .alert(
             pendingRestore.map { String(format: text.restoreConfirmTitleFormat, $0.appName) } ?? "",
@@ -83,20 +73,16 @@ struct IconChangerView: View {
             presenting: pendingRestore
         ) { rule in
             Button(l10n.s.uninstallerCancel, role: .cancel) { pendingRestore = nil }
-            Button(text.restoreButton, role: .destructive) {
-                pendingRestore = nil
-                service.restoreOriginalIcon(for: rule.id)
-            }
+            Button(text.restoreButton, role: .destructive) { pendingRestore = nil; service.restoreOriginalIcon(for: rule.id) }
         } message: { _ in Text(text.restoreConfirmMessage) }
     }
 
-    // MARK: - Header & Notice
+    // MARK: - Sections
 
     private var headerSection: some View {
         HStack(spacing: 10) {
             Image(systemName: AppFeature.iconChanger.symbolName)
-                .font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.accentColor)
-                .frame(width: 30, height: 30)
+                .font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.accentColor).frame(width: 30, height: 30)
                 .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(text.pageTitle).font(.title3.weight(.semibold))
@@ -107,6 +93,7 @@ struct IconChangerView: View {
     }
 
     private func noticeBanner(_ notice: IconChangerService.Notice) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         let (color, symbol): (Color, String) = switch notice.kind {
         case .info: (.accentColor, "checkmark.circle.fill")
         case .warning: (.orange, "exclamationmark.triangle.fill")
@@ -116,28 +103,41 @@ struct IconChangerView: View {
             Image(systemName: symbol).foregroundStyle(color)
             Text(notice.message).font(.caption).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            if let relaunchRuleID = notice.relaunchRuleID {
-                Button(text.relaunchButton) { service.relaunchApp(for: relaunchRuleID) }.controlSize(.small)
-            }
-            Button { service.clearNotice() } label: {
-                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain).accessibilityLabel(l10n.s.actionClear)
+            if let id = notice.relaunchRuleID { Button(text.relaunchButton) { service.relaunchApp(for: id) }.controlSize(.small) }
+            Button { service.clearNotice() } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary) }
+                .buttonStyle(.plain).accessibilityLabel(l10n.s.actionClear)
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
-        .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(color.opacity(0.25), lineWidth: 1))
+        .background(color.opacity(0.10), in: shape)
+        .overlay(shape.strokeBorder(color.opacity(0.25), lineWidth: 1))
     }
 
-    // MARK: - Composer Card
-
     private var composerCard: some View {
-        let canApply = selectedApp?.isSystemProtected == false && selectedSourceImage != nil
+        let canApply = selectedApp?.isSystemProtected == false && selectedIcon != nil
         return SettingsCard(title: text.composerTitle) {
             HStack(spacing: 14) {
-                appDropSlot
+                composerSlot(
+                    image: selectedApp?.icon, title: selectedApp.map { $0.metadata?.appName ?? $0.url.deletingPathExtension().lastPathComponent },
+                    subtitle: selectedApp?.metadata?.version, placeholderSymbol: "app.dashed",
+                    placeholderTitle: text.dropAppTitle, placeholderSubtitle: text.dropAppSubtitle,
+                    isTargeted: appDropTargeted, onClear: selectedApp != nil ? { selectedApp = nil } : nil
+                ) { Button(text.chooseAppButton) { showingAppPicker = true } }
+                .onDrop(of: [.fileURL], isTargeted: $appDropTargeted) { handleDrop($0, onURL: selectApp) }
+
                 Image(systemName: "arrow.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.tertiary)
-                iconDropSlot
+
+                composerSlot(
+                    image: selectedIcon?.preview, title: nil, subtitle: nil,
+                    placeholderSymbol: "photo.badge.plus", placeholderTitle: text.dropIconTitle,
+                    placeholderSubtitle: text.dropIconSubtitle, isTargeted: iconDropTargeted,
+                    onClear: selectedIcon != nil ? { selectedIcon = nil } : nil
+                ) {
+                    Button(text.chooseIconButton) { iconImportTarget = .composer }
+                    Button(l10n.s.menuPaste) { pasteIconFromClipboard() }
+                }
+                .onDrop(of: [.fileURL, .image], isTargeted: $iconDropTargeted) {
+                    handleDrop($0, onURL: selectIconURL, onImage: selectIcon)
+                }
             }
 
             if selectedApp?.isSystemProtected == true {
@@ -149,18 +149,16 @@ struct IconChangerView: View {
             }
 
             HStack(spacing: 12) {
-                Toggle(text.roundCornersToggle, isOn: $roundCorners)
-                    .toggleStyle(.checkbox).font(.caption)
-                    .onChange(of: roundCorners) { _, _ in rebuildPreview() }
+                Toggle(text.roundCornersToggle, isOn: $roundCorners).toggleStyle(.checkbox).font(.caption)
+                    .onChange(of: roundCorners) { _, _ in selectIcon(selectedIcon?.source) }
                 Spacer(minLength: 8)
                 Button {
-                    if let app = selectedApp, !app.isSystemProtected, let img = selectedSourceImage {
+                    if let app = selectedApp, !app.isSystemProtected, let img = selectedIcon?.source {
                         service.applyCustomIcon(nsImage: img, toAppAt: app.url, roundCorners: roundCorners)
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        if service.isWorking { ProgressView().controlSize(.small) }
-                        else { Image(systemName: "checkmark.circle") }
+                        if service.isWorking { ProgressView().controlSize(.small) } else { Image(systemName: "checkmark.circle") }
                         Text(text.applyButton)
                     }
                 }
@@ -170,73 +168,43 @@ struct IconChangerView: View {
         }
     }
 
-    private var appDropSlot: some View {
-        dropSlot(isTargeted: appDropTargeted, hasValue: selectedApp != nil) {
-            if let app = selectedApp {
-                Image(nsImage: app.icon).resizable().interpolation(.high).frame(width: 56, height: 56)
-                VStack(spacing: 2) {
-                    Text(app.metadata?.appName ?? app.url.deletingPathExtension().lastPathComponent)
-                        .font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                    if let version = app.metadata?.version {
-                        Text(version).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+    private func composerSlot<Actions: View>(
+        image: NSImage?, title: String?, subtitle: String?, placeholderSymbol: String,
+        placeholderTitle: String, placeholderSubtitle: String, isTargeted: Bool,
+        onClear: (() -> Void)?, @ViewBuilder actions: () -> Actions
+    ) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return VStack(spacing: 10) {
+            if let image {
+                Image(nsImage: image).resizable().interpolation(.high).scaledToFit().frame(width: 56, height: 56)
+                if let title {
+                    VStack(spacing: 2) {
+                        Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        if let subtitle { Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
                     }
                 }
             } else {
-                dropPlaceholder(symbol: "app.dashed", title: text.dropAppTitle, subtitle: text.dropAppSubtitle, isTargeted: appDropTargeted)
-            }
-            HStack(spacing: 8) {
-                Button(text.chooseAppButton) { showingAppPicker = true }.controlSize(.small)
-                if selectedApp != nil { clearSlotButton { selectedApp = nil } }
-            }
-        }
-        .onDrop(of: [.fileURL], isTargeted: $appDropTargeted) { loadDroppedURL(from: $0) { selectApp($0) } }
-    }
-
-    private var iconDropSlot: some View {
-        dropSlot(isTargeted: iconDropTargeted, hasValue: selectedSourceImage != nil) {
-            if let preview = selectedPreviewImage ?? selectedSourceImage {
-                Image(nsImage: preview).resizable().interpolation(.high).scaledToFit().frame(width: 56, height: 56)
-            } else {
-                dropPlaceholder(symbol: "photo.badge.plus", title: text.dropIconTitle, subtitle: text.dropIconSubtitle, isTargeted: iconDropTargeted)
+                Image(systemName: placeholderSymbol).font(.system(size: 30, weight: .light))
+                    .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
+                VStack(spacing: 2) {
+                    Text(placeholderTitle).font(.system(size: 12, weight: .semibold))
+                    Text(placeholderSubtitle).font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
             }
             HStack(spacing: 6) {
-                Button(text.chooseIconButton) { changingIconForRule = nil; showingIconImporter = true }.controlSize(.small)
-                Button(l10n.s.menuPaste) { pasteIconFromClipboard() }.controlSize(.small)
-                if selectedSourceImage != nil { clearSlotButton { setSelectedImage(nil) } }
+                actions()
+                if let onClear {
+                    Button(action: onClear) { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                        .buttonStyle(.plain).accessibilityLabel(l10n.s.actionClear)
+                }
             }
+            .controlSize(.small)
         }
-        .onDrop(of: [.fileURL, .image], isTargeted: $iconDropTargeted) {
-            loadDroppedIcon(from: $0, onURL: selectIconURL, onImage: setSelectedImage)
-        }
+        .frame(maxWidth: .infinity).frame(minHeight: 146).padding(12)
+        .background(shape.fill(isTargeted ? Color.accentColor.opacity(0.08) : Color.primary.opacity(0.03)))
+        .overlay(shape.strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: image == nil ? [6, 5] : []))
+            .foregroundStyle(isTargeted ? Color.accentColor : Color.secondary.opacity(0.3)))
     }
-
-    private func dropSlot<Content: View>(isTargeted: Bool, hasValue: Bool, @ViewBuilder content: () -> Content) -> some View {
-        VStack(spacing: 10, content: content)
-            .frame(maxWidth: .infinity).frame(minHeight: 146).padding(12)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isTargeted ? Color.accentColor.opacity(0.08) : Color.primary.opacity(0.03)))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: hasValue ? [] : [6, 5]))
-                .foregroundStyle(isTargeted ? Color.accentColor : Color.secondary.opacity(0.3)))
-    }
-
-    private func dropPlaceholder(symbol: String, title: String, subtitle: String, isTargeted: Bool) -> some View {
-        Group {
-            Image(systemName: symbol).font(.system(size: 30, weight: .light))
-                .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
-            VStack(spacing: 2) {
-                Text(title).font(.system(size: 12, weight: .semibold))
-                Text(subtitle).font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            }
-        }
-    }
-
-    private func clearSlotButton(action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-            .buttonStyle(.plain).accessibilityLabel(l10n.s.actionClear)
-    }
-
-    // MARK: - Customized Apps List
 
     private var customizedAppsCard: some View {
         _ = runningAppsTick
@@ -251,13 +219,12 @@ struct IconChangerView: View {
                     Text("\(service.rules.count)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         .padding(.horizontal, 6).padding(.vertical, 1).background(Color.primary.opacity(0.07), in: Capsule())
                     Spacer(minLength: 8)
-                    Button(text.reapplyAllButton) { service.verifyAllRules(force: true, notifyUser: true) }
-                        .controlSize(.small).disabled(service.isWorking)
-                    Button(text.refreshDockButton) { service.refreshDock() }
-                        .controlSize(.small).help(text.refreshDockHelp).disabled(service.isWorking)
-                } else {
-                    Spacer(minLength: 8)
-                }
+                    Group {
+                        Button(text.reapplyAllButton) { service.verifyAllRules(force: true, notifyUser: true) }
+                        Button(text.refreshDockButton) { service.refreshDock() }.help(text.refreshDockHelp)
+                    }
+                    .controlSize(.small).disabled(service.isWorking)
+                } else { Spacer(minLength: 8) }
             }
 
             if service.rules.isEmpty {
@@ -280,53 +247,46 @@ struct IconChangerView: View {
     }
 
     private func ruleRow(_ rule: Support.IconRule, isRunning: Bool) -> some View {
-        let status = service.statuses[rule.id] ?? .active
-        let isTargeted = rowDropTargetID == rule.id
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let status = service.statuses[rule.id] ?? .active, isTargeted = rowDropTargetID == rule.id
         let preview = service.cachedPreviewImage(for: rule) ?? NSWorkspace.shared.icon(forFile: rule.appPath)
         return HStack(spacing: 12) {
             Image(nsImage: preview).resizable().interpolation(.high).scaledToFit().frame(width: 40, height: 40)
-
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(rule.appName).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    if let version = rule.appliedBundleVersion {
-                        Text(version).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
-                    }
+                    if let version = rule.appliedBundleVersion { Text(version).font(.caption2).foregroundStyle(.tertiary).lineLimit(1) }
                     statusBadge(for: rule, status: status)
                 }
                 Text((rule.appPath as NSString).abbreviatingWithTildeInPath)
                     .font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 8)
-
             HStack(spacing: 6) {
-                if status == .permissionDenied {
-                    Button(l10n.s.permissionOpenSettings) { Permissions.shared.openAppManagementSettings() }.controlSize(.small)
+                if status == .permissionDenied { Button(l10n.s.permissionOpenSettings) { Permissions.shared.openAppManagementSettings() } }
+                Group {
+                    if isRunning { Button(text.relaunchButton) { service.relaunchApp(for: rule.id) } }
+                    Button(text.changeIconButton) { iconImportTarget = .rule(rule) }
+                    Button { service.verifyRule(id: rule.id, force: true) } label: { Image(systemName: "arrow.clockwise") }
+                        .help(text.reapplyButton).accessibilityLabel(text.reapplyButton)
+                    Button(role: .destructive) { pendingRestore = rule } label: { Image(systemName: "arrow.uturn.backward") }
+                        .help(text.restoreButton).accessibilityLabel(text.restoreButton)
                 }
-                if isRunning {
-                    Button(text.relaunchButton) { service.relaunchApp(for: rule.id) }.controlSize(.small).disabled(service.isWorking)
-                }
-                Button(text.changeIconButton) { changingIconForRule = rule; showingIconImporter = true }
-                    .controlSize(.small).disabled(service.isWorking)
-                Button { service.verifyRule(id: rule.id, force: true) } label: { Image(systemName: "arrow.clockwise") }
-                    .controlSize(.small).help(text.reapplyButton).accessibilityLabel(text.reapplyButton).disabled(service.isWorking)
-                Button(role: .destructive) { pendingRestore = rule } label: { Image(systemName: "arrow.uturn.backward") }
-                    .controlSize(.small).help(text.restoreButton).accessibilityLabel(text.restoreButton).disabled(service.isWorking)
+                .disabled(service.isWorking)
             }
+            .controlSize(.small)
         }
         .padding(.vertical, 4).padding(.horizontal, 6)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(isTargeted ? Color.accentColor.opacity(0.10) : .clear))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(isTargeted ? Color.accentColor : .clear, lineWidth: 1.5))
+        .background(shape.fill(isTargeted ? Color.accentColor.opacity(0.10) : .clear))
+        .overlay(shape.strokeBorder(isTargeted ? Color.accentColor : .clear, lineWidth: 1.5))
         .onDrop(of: [.fileURL, .image], isTargeted: Binding(
             get: { rowDropTargetID == rule.id },
             set: { rowDropTargetID = $0 ? rule.id : (rowDropTargetID == rule.id ? nil : rowDropTargetID) }
         )) { providers in
             let appURL = URL(fileURLWithPath: rule.appPath, isDirectory: true)
-            return loadDroppedIcon(
-                from: providers,
-                onURL: { service.applyCustomIcon(imageURL: $0, toAppAt: appURL, roundCorners: rule.roundCorners) },
-                onImage: { service.applyCustomIcon(nsImage: $0, toAppAt: appURL, roundCorners: rule.roundCorners) }
-            )
+            return handleDrop(providers,
+                              onURL: { service.applyCustomIcon(imageURL: $0, toAppAt: appURL, roundCorners: rule.roundCorners) },
+                              onImage: { service.applyCustomIcon(nsImage: $0, toAppAt: appURL, roundCorners: rule.roundCorners) })
         }
     }
 
@@ -344,8 +304,6 @@ struct IconChangerView: View {
         return Text(label).font(.system(size: 10, weight: .semibold)).foregroundStyle(color)
             .padding(.horizontal, 6).padding(.vertical, 1.5).background(color.opacity(0.12), in: Capsule())
     }
-
-    // MARK: - Persistence Card
 
     private var persistenceCard: some View {
         SettingsCard(title: text.behaviorTitle) {
@@ -378,71 +336,51 @@ struct IconChangerView: View {
 
     private func refreshSelectedAppIcon() {
         guard var app = selectedApp, !app.isSystemProtected else { return }
-        if let idx = Support.findExistingRuleIndex(in: service.rules, bundleID: app.metadata?.bundleID, appPath: app.url.path),
-           let preview = service.cachedPreviewImage(for: service.rules[idx]) {
-            app.icon = preview
-        } else {
-            app.icon = NSWorkspace.shared.icon(forFile: app.url.path)
-        }
+        app.icon = Support.findExistingRuleIndex(in: service.rules, bundleID: app.metadata?.bundleID, appPath: app.url.path)
+            .flatMap { service.cachedPreviewImage(for: service.rules[$0]) } ?? NSWorkspace.shared.icon(forFile: app.url.path)
         selectedApp = app
     }
 
     private func selectIconURL(_ url: URL) {
         service.clearNotice()
         guard let image = Support.loadSourceImage(from: url) else {
-            setSelectedImage(nil)
-            service.reportNotice(kind: .error, message: text.errorInvalidImage)
-            return
+            selectedIcon = nil; service.reportNotice(kind: .error, message: text.errorInvalidImage); return
         }
-        setSelectedImage(image)
+        selectIcon(image)
     }
 
     private func pasteIconFromClipboard() {
         service.clearNotice()
         let pb = NSPasteboard.general
-        if let image = NSImage(pasteboard: pb), image.size.width > 0, image.size.height > 0 { setSelectedImage(image); return }
+        if let image = NSImage(pasteboard: pb), image.size.width > 0, image.size.height > 0 { selectIcon(image); return }
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-           let first = urls.first, let image = Support.loadSourceImage(from: first) { setSelectedImage(image); return }
-        NSSound.beep()
-        service.reportNotice(kind: .warning, message: text.errorNoClipboardImage)
+           let first = urls.first, let image = Support.loadSourceImage(from: first) { selectIcon(image); return }
+        NSSound.beep(); service.reportNotice(kind: .warning, message: text.errorNoClipboardImage)
     }
 
-    private func setSelectedImage(_ image: NSImage?) {
-        selectedSourceImage = image
-        rebuildPreview()
+    private func selectIcon(_ source: NSImage?) {
+        guard let source else { selectedIcon = nil; return }
+        let preview = Support.prepareIconBitmap(from: source, roundCorners: roundCorners, pixelSize: 128)
+            .map(Support.image(from:)) ?? source
+        selectedIcon = (source, preview)
     }
 
-    private func rebuildPreview() {
-        guard let source = selectedSourceImage else { selectedPreviewImage = nil; return }
-        if let rep = Support.prepareIconBitmap(from: source, roundCorners: roundCorners, pixelSize: 128) {
-            let img = NSImage(size: NSSize(width: rep.pixelsWide, height: rep.pixelsHigh))
-            img.addRepresentation(rep)
-            selectedPreviewImage = img
-        } else {
-            selectedPreviewImage = source
+    private func handleDrop(_ providers: [NSItemProvider], onURL: @escaping (URL) -> Void,
+                            onImage: ((NSImage) -> Void)? = nil) -> Bool {
+        if let p = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) {
+            p.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                guard let url = (item as? Data).flatMap({ URL(dataRepresentation: $0, relativeTo: nil) }) ?? (item as? URL) else { return }
+                DispatchQueue.main.async { onURL(url) }
+            }
+            return true
         }
-    }
-
-    private func loadDroppedURL(from providers: [NSItemProvider], onURL: @escaping (URL) -> Void) -> Bool {
-        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) })
-        else { return false }
-        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-            guard let url = (item as? Data).flatMap({ URL(dataRepresentation: $0, relativeTo: nil) }) ?? (item as? URL) else { return }
-            DispatchQueue.main.async { onURL(url) }
+        if let onImage, let p = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) {
+            p.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                guard let image = data.flatMap(NSImage.init(data:)) else { return }
+                DispatchQueue.main.async { onImage(image) }
+            }
+            return true
         }
-        return true
-    }
-
-    private func loadDroppedIcon(from providers: [NSItemProvider],
-                                 onURL: @escaping (URL) -> Void,
-                                 onImage: @escaping (NSImage) -> Void) -> Bool {
-        if loadDroppedURL(from: providers, onURL: onURL) { return true }
-        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) })
-        else { return false }
-        provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
-            guard let image = data.flatMap(NSImage.init(data:)) else { return }
-            DispatchQueue.main.async { onImage(image) }
-        }
-        return true
+        return false
     }
 }
