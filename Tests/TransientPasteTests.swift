@@ -371,6 +371,19 @@ enum TransientPasteTests {
         suite.expect(pasteboard.data(forType: .rtf) == rich,
                      "successful paste preserves the original rich-text flavor")
 
+        reset()
+        var preparations = 0
+        before = 0; posted = 0; failed = 0
+        suite.expect(host.paste("cancelled", prepareShortcut: { preparations += 1; return false },
+                                willPostShortcut: { before += 1 }, didPostShortcut: { posted += 1 },
+                                didFail: { failed += 1 }), "admit a snippet while its destination is current")
+        pump { pasteboard.string(forType: .string) == "cancelled" }
+        CGEventSource.held = []
+        pump { pasteboard.string(forType: .string) == "original" }
+        suite.expect(preparations == 1 && before == 0 && posted == 0 && failed == 0
+                     && CGEvent.inserted.isEmpty && CGEvent.keyUps == 0 && pasteboard.data(forType: .rtf) == rich,
+                     "a lost destination restores the clipboard without releasing a shortcut or replaying a key")
+
         historyPaste(suite)
 
         reset()
