@@ -14,6 +14,7 @@ struct SwitcherSettings: View {
     @AppStorage(DefaultsKey.switcherEnabled) private var switcherEnabled = true
     @AppStorage(DefaultsKey.switcherShortcut) private var switcherShortcutStorage = GlobalShortcut.switcherDefault.storageValue
     @AppStorage(DefaultsKey.switcherAllWindowsShortcutEnabled) private var allWindowsShortcutEnabled = false
+    @AppStorage(DefaultsKey.switcherReverseWithTildeEnabled) private var switcherReverseShortcutEnabled = false
     @AppStorage(DefaultsKey.switcherTakeOverSystemShortcuts) private var switcherTakeOverSystemShortcuts = false
     @AppStorage(DefaultsKey.switcherIconRowMode) private var switcherIconRowMode = false
     @AppStorage(DefaultsKey.switcherSimpleMode) private var switcherSimpleMode = false
@@ -177,6 +178,19 @@ struct SwitcherSettings: View {
                                           isEnabled: switcherEnabled) {
                         AppSwitcher.shared.syncWithPreferences()
                     }
+                }
+                SettingsRow(symbol: "arrow.uturn.backward",
+                            title: FeatureStrings.switcherShortcuts(l10n.language).reverseShortcut,
+                            caption: FeatureStrings.switcherShortcuts(l10n.language).reverseShortcutCaption) {
+                    Toggle(FeatureStrings.switcherShortcuts(l10n.language).reverseShortcut,
+                           isOn: $switcherReverseShortcutEnabled)
+                        .labelsHidden()
+                        .onChange(of: switcherReverseShortcutEnabled) { _, _ in
+                            AppSwitcher.shared.syncWithPreferences()
+                        }
+                }
+                if switcherReverseShortcutEnabled {
+                    SwitcherReverseShortcutRow(isEnabled: switcherEnabled)
                 }
                 SettingsRow(symbol: "command", title: l10n.s.switcherTakeOverSystemShortcuts,
                             caption: l10n.s.switcherTakeOverSystemShortcutsCaption) {
@@ -571,4 +585,89 @@ private struct SwitcherLayoutChoice: View {
 /// both keys are set, as the switcher itself decides.
 private enum SwitcherLayout: Hashable {
     case windows, icons, simple
+}
+
+/// Session-scoped shortcut recorder for reverse navigation in the switcher.
+/// Kept separate from `GlobalShortcutRole` because this combination acts only
+/// while an app or all-windows switcher session is active and may match `⌘\``
+/// without stealing global window switching.
+private struct SwitcherReverseShortcutRow: View {
+    @ObservedObject private var l10n = L10n.shared
+    @AppStorage(DefaultsKey.switcherReverseShortcut) private var rawValue = GlobalShortcut.switcherWindowDefault.storageValue
+    @AppStorage(DefaultsKey.switcherShortcut) private var appsShortcutStorage = GlobalShortcut.switcherDefault.storageValue
+    @AppStorage(DefaultsKey.switcherAllWindowsShortcut) private var allWindowsShortcutStorage = GlobalShortcut.switcherAllWindowsDefault.storageValue
+    @AppStorage(DefaultsKey.switcherAllWindowsShortcutEnabled) private var allWindowsShortcutEnabled = false
+    @State private var errorText: String?
+    @State private var isRecording = false
+
+    let isEnabled: Bool
+
+    private var shortcut: GlobalShortcut {
+        GlobalShortcut(storageValue: rawValue) ?? .switcherWindowDefault
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .top, spacing: 8) {
+                ShortcutRowLabel(title: FeatureStrings.switcherShortcuts(l10n.language).reverseShortcutLabel,
+                                 symbolName: "arrow.uturn.backward",
+                                 contextLabel: nil,
+                                 statusText: nil,
+                                 statusIsActive: false)
+                Spacer()
+                HStack(spacing: 8) {
+                    ShortcutRecorderButton(shortcut: shortcut,
+                                           isEnabled: isEnabled,
+                                           waitingTitle: l10n.s.shortcutPressKeys,
+                                           emptyTitle: nil,
+                                           clearAction: nil,
+                                           notCapturedAction: { errorText = l10n.s.shortcutNotCaptured },
+                                           recordingChanged: { recording in
+                                               isRecording = recording
+                                               if recording { errorText = nil }
+                                           },
+                                           invalidAction: {
+                                               errorText = l10n.s.shortcutInvalid
+                                           },
+                                           captureAction: save)
+                        .frame(width: 108)
+                        .disabled(!isEnabled)
+                    Button(l10n.s.shortcutReset) {
+                        save(.switcherWindowDefault)
+                    }
+                    .disabled(!isEnabled || shortcut == .switcherWindowDefault)
+                }
+            }
+            if let errorText {
+                Text(errorText)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            } else if isRecording {
+                Text(ShortcutRecordingCaption.text(l10n.s, canClear: false))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .onChange(of: l10n.language) { _, _ in errorText = nil }
+    }
+
+    private func save(_ candidate: GlobalShortcut) {
+        let appsShortcut = GlobalShortcut(storageValue: appsShortcutStorage) ?? .switcherDefault
+        let allWindowsShortcut = allWindowsShortcutEnabled
+            ? (GlobalShortcut(storageValue: allWindowsShortcutStorage) ?? .switcherAllWindowsDefault)
+            : nil
+        if let conflict = SwitcherSupport.reverseShortcutConflict(for: candidate,
+                                                                   appsShortcut: appsShortcut,
+                                                                   allWindowsShortcut: allWindowsShortcut) {
+            let label = switch conflict {
+            case .apps: l10n.s.switcherShortcutHintApps
+            case .allWindows: FeatureStrings.switcherShortcuts(l10n.language).allWindows
+            }
+            errorText = String(format: l10n.s.shortcutConflictFormat, label)
+            return
+        }
+        rawValue = candidate.storageValue
+        errorText = nil
+        AppSwitcher.shared.syncWithPreferences()
+    }
 }
