@@ -244,6 +244,9 @@ final class CleaningModeManager: ObservableObject {
         // The system disables taps that stall or when the session locks; re-arm so
         // the keyboard stays locked instead of silently coming back.
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            // A missed key may have broken the sequence of Escape presses.
+            unlock.reset()
+            unlockProgress = 0
             if SessionActivity.shared.isActive, AXIsProcessTrusted(), let tap {
                 // A disabled tap creates an observation gap: any tracked mouseDown
                 // may already have received its real mouseUp while we were blind.

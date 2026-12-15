@@ -1600,6 +1600,20 @@ enum RepositoryFeatureTests {
                + "found a bare yield in \(bareActivationYields.sorted()) "
                + "across \(repository.swiftPaths.count) scanned files")
 
+        // A synthesized paste presses the key that is ⌘V on the current
+        // keyboard. The QWERTY V key is another shortcut on some layouts.
+        var fixedPasteKeys: [String] = []
+        for path in repository.swiftPaths
+        where repository.lines(at: path).contains(where: {
+            $0.contains("virtualKey:") && $0.contains("kVK_ANSI_V")
+        }) {
+            fixedPasteKeys.append((path as NSString).lastPathComponent)
+        }
+        suite.expect(!repository.swiftPaths.isEmpty && fixedPasteKeys.isEmpty,
+               "a synthesized paste asks GlobalShortcut.pasteKeyCode for its key, "
+               + "found the fixed QWERTY V key in \(fixedPasteKeys.sorted()) "
+               + "across \(repository.swiftPaths.count) scanned files")
+
         // Dropping the last Swift reference does not deregister an event tap;
         // every literal tap creation needs a matching invalidation or removal.
         // A tap made through the relay is handed back through it.

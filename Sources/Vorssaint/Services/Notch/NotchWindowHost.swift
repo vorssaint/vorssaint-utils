@@ -547,6 +547,16 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         pixelAligned(currentGeometry.frame(for: size)).minX - panel.frame.minX - canvas.convert(CGPoint.zero, to: nil).x
     }
 
+    /// AppKit can round a Retina window's origin by half a point. The canvas
+    /// offsets its mask and tracking area inside that window. Check the mask
+    /// on screen as well as the bounds reserved for the panel.
+    func restsAtCamera(_ camera: CGRect) -> Bool {
+        guard !isAnimating, !hidesWhenSettled, panel.frame == appliedFrame,
+              currentGeometry.frame(for: targetSize) == camera, panel.frame.size == camera.size,
+              abs(panel.frame.midX - camera.midX) <= 0.5, let path = canvas.visiblePath else { return false }
+        return panel.convertToScreen(canvas.convert(path.boundingBoxOfPath, to: nil)) == camera
+    }
+
     /// Short pages may end above the last side button. Keep its circle and
     /// hover margin inside the window without enlarging the island's surface.
     private func quickAccessBottomInset(for size: CGSize, geometry: NotchGeometry) -> CGFloat {
@@ -1041,8 +1051,8 @@ final class NotchPanel: NSPanel, NotchWaveHold, ShelfPresentationWindow {
     static let overlayCollectionBehavior: NSWindow.CollectionBehavior = [
         .canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle
     ]
-    // The resting island belongs behind status items at their level, above
-    // the menu bar background. Open surfaces and notices sit above the items.
+    // Resting surfaces that can cover a status item stay behind it. Open
+    // surfaces, notices and camera-only hover on hosted bars sit above.
     static let restingLevel = NSWindow.Level.statusBar
     static let normalLevel = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
     static let fullscreenLevel = NSWindow.Level.floating
