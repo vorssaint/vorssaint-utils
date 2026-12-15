@@ -40,6 +40,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case dockClick
     case spacesOrder
     case finderCutPaste
+    case finderFolderDrop
     case finderRename
     case finderNewFile
     case clipboardHistory
@@ -75,7 +76,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
             return .mouse
         case .switcher: return .switcher
         case .dock, .dockClick, .spacesOrder: return .dock
-        case .finderCutPaste, .finderRename, .finderNewFile: return .cutPaste
+        case .finderCutPaste, .finderRename, .finderFolderDrop, .finderNewFile: return .cutPaste
         case .clipboardHistory, .pastePlain: return .clipboard
         case .quickLauncher, .quickToggles, .quitApps, .micMute, .cameraPreview, .wallpaper, .scratchpad,
              .cleaningMode:
@@ -368,6 +369,8 @@ extension AppFeature {
             return FeatureSettingsDestination(.clipboard, sectionAnchor: .pastePlain)
         case .finderCutPaste:
             return FeatureSettingsDestination(.cutPaste, sectionAnchor: .finderCutPaste)
+        case .finderFolderDrop:
+            return FeatureSettingsDestination(.cutPaste, sectionAnchor: .finderFolderDrop)
         case .finderRename:
             return FeatureSettingsDestination(.cutPaste, sectionAnchor: .finderRename)
         case .finderNewFile:
@@ -470,7 +473,7 @@ enum FeatureVisibilitySupport {
         case .autoQuit: return [.autoQuit]
         case .quitProtection: return [.quitWindowProtection]
         case .clipboard: return [.clipboardHistory, .pastePlain, .finderCutPaste]
-        case .cutPaste: return [.finderCutPaste, .finderRename, .finderNewFile]
+        case .cutPaste: return [.finderCutPaste, .finderRename, .finderFolderDrop, .finderNewFile]
         case .shelf: return [.shelf]
         case .media: return [.mediaTools]
         case .quickTools: return [.quickLauncher, .quickToggles, .quitApps, .micMute,
