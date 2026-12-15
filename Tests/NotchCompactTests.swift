@@ -665,6 +665,9 @@ enum NotchCompactTests {
         _ = window.tryToPerform(Selector(("redo:")), with: nil)
         settle(host)
         suite.expect(editor.string == checked && pad.text == checked, "redo updates the task in preview")
+        let selection = (preview.string as NSString).range(of: "one")
+        guard selection.location != NSNotFound else { return suite.expect(false, "the checked task is visible") }
+        preview.setSelectedRange(selection)
         pad.selectedPadID = pad.pads[1].id
         pad.text = checked
         // The first tab's preview is still on screen until the next layout.
@@ -672,6 +675,8 @@ enum NotchCompactTests {
         suite.expect(editor.string == checked && pad.text == checked && editor.undoManager?.canUndo == false,
                      "a pending click cannot edit another note with identical text")
         settle(host)
+        suite.expect(preview.selectedRange() == selection,
+                     "changing tabs with identical text preserves the reading selection")
         _ = window.tryToPerform(Selector(("undo:")), with: nil)
         suite.expect(editor.string == checked && pad.text == checked && field.string == "other",
                      "an identical note in preview cannot undo another note or field")
@@ -687,6 +692,33 @@ enum NotchCompactTests {
         window.makeFirstResponder(field)
         _ = window.tryToPerform(Selector(("undo:")), with: nil)
         suite.expect(field.string.isEmpty, "the field retains its own history")
+
+        // The second box in the old spelling is at the first box in the new one.
+        let tasks = "\n\n- [ ] A\n- [ ] B"
+        let prefix = String(repeating: "e\u{301}", count: 8)
+        pad.text = String(repeating: "é", count: 8) + tasks
+        pad.togglePreview()
+        settle(host)
+        guard let reading = descendants(host).compactMap({ $0 as? TaskPreviewTextView }).first,
+              let storage = reading.textStorage else {
+            return suite.expect(false, "the accented note opens in preview")
+        }
+        pad.text = prefix + tasks
+        settle(host)
+        var boxes: [Int] = []
+        storage.enumerateAttribute(.link, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
+            if let url = value as? URL, url.scheme == ScratchpadSupport.taskScheme,
+               let host = url.host, let box = Int(host) { boxes.append(box) }
+        }
+        suite.expect(boxes == [20, 28], "a spelling change moves both rendered task offsets")
+        if let second = boxes.last { reading.onToggleTask?(second) }
+        settle(host)
+        suite.expect(pad.text.utf8.elementsEqual((prefix + "\n\n- [ ] A\n- [x] B").utf8),
+                     "a click in the updated preview toggles only the second task")
+        editor.undoManager?.undo()
+        settle(host)
+        suite.expect(pad.text.utf8.elementsEqual((prefix + tasks).utf8),
+                     "undo in preview restores the exact accented source")
     }
 
     private static func scratchpadPosition(_ suite: TestSuite) {
@@ -968,21 +1000,41 @@ enum NotchCompactTests {
             renders += 1
         }
         defer { NotificationCenter.default.removeObserver(observer) }
-        let blocks = ScratchpadSupport.markdownPreview("- [ ] call ann\n- [x] buy milk")
+        var parses = 0
+        func parse(_ source: String) -> [ScratchpadMarkdownBlock] {
+            parses += 1
+            return ScratchpadSupport.markdownPreview(source)
+        }
+        let source = "- [ ] call ann\n- [x] buy milk"
+        let checked = "- [x] call ann\n- [x] buy milk"
         let states = (done: strings.taskDone, notDone: strings.taskNotDone)
-        coordinator.show(blocks, base: 13, taskStates: states, in: view)
+        coordinator.show(source, base: 13, taskStates: states, in: view, parse: parse)
         view.setSelectedRange(NSRange(location: 2, length: 4))
-        coordinator.show(ScratchpadSupport.markdownPreview("- [ ] call ann\n- [x] buy milk"), base: 13,
-                         taskStates: states, in: view)
-        suite.expect(renders == 1 && view.selectedRange() == NSRange(location: 2, length: 4),
-                     "an update with the same note leaves the reading and its selection alone")
-        coordinator.show(ScratchpadSupport.markdownPreview("- [x] call ann\n- [x] buy milk"), base: 13,
-                         taskStates: states, in: view)
-        coordinator.show(ScratchpadSupport.markdownPreview("- [x] call ann\n- [x] buy milk"), base: 15,
-                         taskStates: states, in: view)
-        coordinator.show(ScratchpadSupport.markdownPreview("- [x] call ann\n- [x] buy milk"), base: 15,
-                         taskStates: (done: "Hecha", notDone: "Pendiente"), in: view)
-        suite.expect(renders == 4, "a changed note, size or language draws the reading again")
+        coordinator.show(source, base: 13, taskStates: states, in: view, parse: parse)
+        suite.expect(parses == 1 && renders == 1 && view.selectedRange() == NSRange(location: 2, length: 4),
+                     "updating the same reading skips parsing and keeps its selection")
+        let equivalent = source.replacingOccurrences(of: "[x]", with: "[X]")
+        for _ in 0..<2 { coordinator.show(equivalent, base: 13, taskStates: states, in: view, parse: parse) }
+        suite.expect(parses == 2 && renders == 1 && view.selectedRange() == NSRange(location: 2, length: 4),
+                     "different Markdown with equal blocks is parsed once and preserves the selection")
+        coordinator.show(checked, base: 13, taskStates: states, in: view, parse: parse)
+        coordinator.show(checked, base: 15, taskStates: states, in: view, parse: parse)
+        coordinator.show(checked, base: 15, taskStates: (done: "Hecha", notDone: "Pendiente"), in: view, parse: parse)
+        suite.expect(parses == 3 && renders == 4, "size and language redraw the last note without parsing it again")
+        let other = TaskPreviewTextView(frame: view.frame)
+        let second = MarkdownPreview.Coordinator()
+        second.show(checked, base: 15, taskStates: states, in: other, parse: parse)
+        suite.expect(parses == 4 && other.string == view.string, "each reading parses its own source")
+        let accent = "Cafe\u{301}"
+        second.show("Café", base: 15, taskStates: states, in: other, parse: parse)
+        second.show(accent, base: 15, taskStates: states, in: other, parse: parse)
+        second.show(accent, base: 16, taskStates: states, in: other, parse: parse)
+        suite.expect(parses == 6 && other.string.utf16.elementsEqual(accent.utf16),
+                     "resizing redraws the latest spelling even when no task offset changed")
+        second.show("Café", base: 16, taskStates: states, in: other, parse: parse)
+        second.show("Café", base: 16, taskStates: (done: "Hecha", notDone: "Pendiente"), in: other, parse: parse)
+        suite.expect(parses == 7 && other.string.utf16.elementsEqual("Café".utf16),
+                     "a language change redraws the latest spelling without another parse")
         var pressed: [Int] = []
         view.onToggleTask = { pressed.append($0) }
         let presses = (view.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
@@ -1028,7 +1080,7 @@ enum NotchCompactTests {
             + "- bread\n  - [ ] rye\n  - crust\n\n> Reminder\n"
             + "> - [ ] Bring the key and the parking pass for the guests who arrive near midnight\n>   - [ ] spare one"
         let view = TaskPreviewTextView(frame: NSRect(x: 0, y: 0, width: 240, height: 400))
-        MarkdownPreview.Coordinator().show(ScratchpadSupport.markdownPreview(note), base: 13,
+        MarkdownPreview.Coordinator().show(note, base: 13,
                                            taskStates: (done: "Done", notDone: "Not done"), in: view)
         guard let layout = view.layoutManager, let container = view.textContainer, let storage = view.textStorage else {
             suite.expect(false, "the reading lays its text out")
@@ -1087,7 +1139,7 @@ enum NotchCompactTests {
         let note = "- [ ] Water the plants\n\nLater\n\n- - [ ] Feed the cat\n  - [ ] Lock the door\n\n"
             + "- Garden\n  > - [ ] Prune the roses\n  >   - [ ] Buy shears"
         let view = TaskPreviewTextView(frame: NSRect(x: 0, y: 0, width: 240, height: 300))
-        MarkdownPreview.Coordinator().show(ScratchpadSupport.markdownPreview(note), base: 13,
+        MarkdownPreview.Coordinator().show(note, base: 13,
                                            taskStates: (done: "Done", notDone: "Not done"), in: view)
         guard let layout = view.layoutManager, let container = view.textContainer, let storage = view.textStorage else {
             suite.expect(false, "the reading lays its text out")
