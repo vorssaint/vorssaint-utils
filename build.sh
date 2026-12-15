@@ -619,6 +619,9 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Dictation/WhisperModelStore.swift
         Sources/Vorssaint/Services/Dictation/WhisperEngineSupport.swift
         Sources/Vorssaint/Services/Dictation/WhisperEngine.swift
+        Sources/Vorssaint/Services/Dictation/DictationAudioRecorderSupport.swift
+        Sources/Vorssaint/Services/Dictation/AppleSpeechEngineSupport.swift
+        Sources/Vorssaint/Services/Dictation/FoundationModelsCorrectorSupport.swift
         Sources/Vorssaint/Services/Metrics/NetworkProcessSupport.swift
         Sources/Vorssaint/Services/Metrics/NetworkSampler.swift
         Sources/Vorssaint/Services/Metrics/NetworkAddressService.swift
