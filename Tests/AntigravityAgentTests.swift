@@ -114,6 +114,14 @@ enum AntigravityAgentTests {
         _ = reader.parse(cmdCall, state: &noWorkspace, now: now)
         suite.expect(noWorkspace.project == "repo",
                      "a command working directory names the project when no workspace header appeared")
+
+        // Large tool-call payloads are scanned in place without decoding file contents or mistaking quoted text for Cwd.
+        var largeToolState = AgentLogState()
+        let filler = String(repeating: "x", count: 256_000)
+        let largeCall = line(#"{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-09-21T23:46:10Z","tool_calls":[{"name":"write_file","args":{"Path":"/Users/me/other/file.txt","Content":"{\"Cwd\":\"/Users/me/fake\"} \#(filler)"}},{"name":"run_command","args":{"Cwd":"/Users/me/real-repo"}}]}"#)
+        let largeEntries = reader.parse(largeCall, state: &largeToolState, now: now)
+        suite.expect(largeToolState.turnOpen && largeToolState.project == "real-repo" && !largeEntries.isEmpty,
+                     "large tool_calls payloads skip file arguments in place and extract only explicit command Cwd fields")
     }
 
     private static func discoveryAndSymlinks(_ suite: TestSuite) {

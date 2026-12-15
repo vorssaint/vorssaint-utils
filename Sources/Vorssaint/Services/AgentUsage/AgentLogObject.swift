@@ -155,4 +155,79 @@ struct AgentLogObject {
         return data[(range.lowerBound + 1)..<range.upperBound]
             .first(where: { ![9, 10, 13, 32].contains($0) }) != 0x5D
     }
+
+    /// Visits each top-level JSON object inside an array field without
+    /// deserializing the array or its sibling payloads. Return false from
+    /// `body` to stop early.
+    func forEachObject(inArray key: String, _ body: (AgentLogObject) -> Bool) {
+        guard let range = fields[key], range.count >= 2,
+              data[range.lowerBound] == 0x5B, data[range.upperBound - 1] == 0x5D else { return }
+        var elementRanges: [Range<Int>] = []
+        let valid: Bool = data.withUnsafeBytes { raw in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            let end = range.upperBound - 1
+            var position = range.lowerBound + 1
+            func space() {
+                while position < end, [9, 10, 13, 32].contains(bytes[position]) { position += 1 }
+            }
+            func quoted() -> Bool {
+                let start = position
+                guard position < end, bytes[position] == 0x22 else { return false }
+                position += 1
+                while position < end {
+                    guard let base = bytes.baseAddress,
+                          let found = memchr(base + position, 0x22, end - position) else { return false }
+                    let quote = base.distance(to: found.assumingMemoryBound(to: UInt8.self))
+                    var back = quote
+                    while back > start, bytes[back - 1] == 0x5C { back -= 1 }
+                    position = quote + 1
+                    if (quote - back).isMultiple(of: 2) { return true }
+                }
+                return false
+            }
+            func skipValue() -> Range<Int>? {
+                let start = position
+                guard position < end else { return nil }
+                if bytes[position] == 0x22 { return quoted() ? start..<position : nil }
+                if bytes[position] == 0x7B || bytes[position] == 0x5B {
+                    var closing: [UInt8] = []
+                    repeat {
+                        guard position < end else { return nil }
+                        switch bytes[position] {
+                        case 0x22:
+                            guard quoted() else { return nil }
+                            continue
+                        case 0x7B: closing.append(0x7D)
+                        case 0x5B: closing.append(0x5D)
+                        case 0x7D, 0x5D:
+                            guard closing.popLast() == bytes[position] else { return nil }
+                        default: break
+                        }
+                        guard closing.count <= 128 else { return nil }
+                        position += 1
+                    } while !closing.isEmpty
+                    return start..<position
+                }
+                while position < end, ![9, 10, 13, 32, 0x2C].contains(bytes[position]) { position += 1 }
+                return position > start ? start..<position : nil
+            }
+            space()
+            while position < end {
+                guard let item = skipValue() else { return false }
+                if bytes[item.lowerBound] == 0x7B { elementRanges.append(item) }
+                space()
+                if position < end {
+                    guard bytes[position] == 0x2C else { return false }
+                    position += 1
+                    space()
+                }
+            }
+            return true
+        }
+        guard valid else { return }
+        for itemRange in elementRanges {
+            guard let element = AgentLogObject(data, range: itemRange) else { continue }
+            if !body(element) { break }
+        }
+    }
 }

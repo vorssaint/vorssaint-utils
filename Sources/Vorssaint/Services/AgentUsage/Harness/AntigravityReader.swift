@@ -60,7 +60,7 @@ struct AntigravityReader: AgentHarnessReader {
     private func parseUserInput(_ object: AgentLogObject, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
         if let workspace = object.string("workspace", maxBytes: 4096), !workspace.isEmpty {
             state.project = AgentLogParser.projectName(workspace)
-        } else if let content = object.string("content"),
+        } else if let content = object.string("content", maxBytes: 64 * 1024),
                   let workspace = workspacePath(in: content) {
             state.project = AgentLogParser.projectName(workspace)
         }
@@ -85,11 +85,11 @@ struct AntigravityReader: AgentHarnessReader {
         if let model = object.string("model", maxBytes: 128), !model.isEmpty {
             state.model = AgentLogParser.native(model)
         }
-        let toolCalls = object.value("tool_calls") as? [[String: Any]] ?? []
-        let hasToolCalls = !toolCalls.isEmpty
+        let hasToolCalls = object.hasItems("tool_calls")
         // Keep the workspace named in the user message; fall back to a command's
         // working directory only while no workspace is known, never a file path.
-        if state.project.isEmpty, let cwd = commandWorkingDirectory(in: toolCalls) {
+        // Inspect tool call arguments in place without deserializing large payloads.
+        if hasToolCalls, state.project.isEmpty, let cwd = commandWorkingDirectory(in: object) {
             state.project = AgentLogParser.projectName(cwd)
         }
 
@@ -179,13 +179,13 @@ struct AntigravityReader: AgentHarnessReader {
         let top = AgentTokens(input: topInput, cacheWrite: topCacheWrite, cacheRead: topCacheRead,
                               output: topOutput, reasoning: topReasoning)
         if top.total > 0 { return top }
-        guard let usage = object.value("usage") as? [String: Any] else { return AgentTokens() }
+        guard let usage = object.object("usage") else { return AgentTokens() }
         return AgentTokens(
-            input: AgentLogParser.int(usage["input_tokens"]),
-            cacheWrite: AgentLogParser.int(usage["cache_write_tokens"]),
-            cacheRead: AgentLogParser.int(usage["cache_read_tokens"]),
-            output: AgentLogParser.int(usage["output_tokens"]),
-            reasoning: AgentLogParser.int(usage["thinking_tokens"] ?? usage["reasoning_tokens"]))
+            input: AgentLogParser.int(usage.value("input_tokens")),
+            cacheWrite: AgentLogParser.int(usage.value("cache_write_tokens")),
+            cacheRead: AgentLogParser.int(usage.value("cache_read_tokens")),
+            output: AgentLogParser.int(usage.value("output_tokens")),
+            reasoning: AgentLogParser.int(usage.value("thinking_tokens") ?? usage.value("reasoning_tokens")))
     }
 
     /// Reads the workspace path from standard Antigravity user-context headers.
@@ -204,14 +204,19 @@ struct AntigravityReader: AgentHarnessReader {
 
     /// Only explicit command working directories count as fallback projects;
     /// file-path tool arguments are ignored so nested subfolders do not split a repo.
-    private func commandWorkingDirectory(in toolCalls: [[String: Any]]) -> String? {
+    private func commandWorkingDirectory(in object: AgentLogObject) -> String? {
         let keys = ["Cwd", "cwd", "WorkingDirectory", "working_directory", "workingDirectory"]
-        for call in toolCalls {
-            guard let args = call["args"] as? [String: Any] else { continue }
+        var found: String?
+        object.forEachObject(inArray: "tool_calls") { call in
+            guard let args = call.object("args") else { return true }
             for key in keys {
-                if let path = args[key] as? String, path.hasPrefix("/") { return path }
+                if let path = args.string(key, maxBytes: 4096), path.hasPrefix("/") {
+                    found = path
+                    return false
+                }
             }
+            return true
         }
-        return nil
+        return found
     }
 }
