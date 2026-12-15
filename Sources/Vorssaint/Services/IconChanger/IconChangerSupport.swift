@@ -47,7 +47,18 @@ enum IconChangerSupport {
 
     // MARK: - Path & bundle checks
 
-    static func normalizedPath(_ path: String) -> String { URL(fileURLWithPath: path).standardizedFileURL.path }
+    static func normalizedPath(_ path: String) -> String {
+        if path.hasPrefix("/"), path.count > 1, !path.hasSuffix("/"),
+           !path.contains("//"), !path.contains("/.") {
+            return path
+        }
+        return URL(fileURLWithPath: path).standardizedFileURL.path
+    }
+
+    private static func parentDirectory(of normalizedPath: String) -> String {
+        guard let slash = normalizedPath.lastIndex(of: "/") else { return "" }
+        return slash == normalizedPath.startIndex ? "/" : String(normalizedPath[..<slash])
+    }
 
     static func isSystemProtectedPath(_ path: String) -> Bool {
         let clean = normalizedPath(path)
@@ -136,14 +147,18 @@ enum IconChangerSupport {
         return lstat(customIconFileURL(for: appURL).path, &st) == 0 ? st.st_ino : nil
     }
 
+    /// Checks Finder flag, `Icon\r` resource fork, optional inode, and optional bundle version.
+    /// Pass `currentVersion` when `Info.plist` was already parsed to avoid a duplicate disk read.
     static func hasIntactCustomIcon(at appURL: URL, expectedInode: UInt64?, expectedVersion: String?,
-                                    fileManager: FileManager = .default) -> Bool {
-        guard fileManager.fileExists(atPath: customIconFileURL(for: appURL).path),
-              hasCustomIconFlag(at: appURL), hasCustomIconResourceFork(at: appURL) else { return false }
+                                    currentVersion: String? = nil) -> Bool {
+        guard hasCustomIconFlag(at: appURL), hasCustomIconResourceFork(at: appURL) else { return false }
         if let expectedInode, iconFileInode(at: appURL) != expectedInode { return false }
-        if let expectedVersion,
-           let current = bundleVersionString(from: NSDictionary(contentsOf: appURL.appendingPathComponent("Contents/Info.plist")) as? [String: Any]),
-           current != expectedVersion { return false }
+        if let expectedVersion {
+            let actual = currentVersion ?? bundleVersionString(
+                from: NSDictionary(contentsOf: appURL.appendingPathComponent("Contents/Info.plist")) as? [String: Any]
+            )
+            if let actual, actual != expectedVersion { return false }
+        }
         return true
     }
 
@@ -162,7 +177,7 @@ enum IconChangerSupport {
                                          fileManager: FileManager = .default) -> [String] {
         var dirs: Set<String> = ["/Applications", home.appendingPathComponent("Applications", isDirectory: true).standardizedFileURL.path]
         for path in rules.flatMap(\.allPaths) {
-            let parent = URL(fileURLWithPath: path).standardizedFileURL.deletingLastPathComponent().path
+            let parent = parentDirectory(of: normalizedPath(path))
             if !parent.isEmpty && !isSystemProtectedPath(parent) && !isInTrash(parent) { dirs.insert(parent) }
         }
         return dirs.filter {
@@ -176,8 +191,8 @@ enum IconChangerSupport {
         return rules.filter { rule in
             rule.allPaths.contains { rawPath in
                 let appPath = normalizedPath(rawPath)
-                let parent = URL(fileURLWithPath: appPath).deletingLastPathComponent().path
-                return cleanEvent == appPath || cleanEvent.hasPrefix(appPath + "/") || cleanEvent == parent
+                return cleanEvent == appPath || cleanEvent.hasPrefix(appPath + "/")
+                    || cleanEvent == parentDirectory(of: appPath)
             }
         }
     }
@@ -200,6 +215,8 @@ enum IconChangerSupport {
     // MARK: - Icon image loading & normalization
 
     static func loadSourceImage(from url: URL) -> NSImage? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let clean = url.standardizedFileURL
         let image: NSImage? = clean.pathExtension.lowercased() == "app"
             ? (FileManager.default.fileExists(atPath: clean.path) ? NSWorkspace.shared.icon(forFile: clean.path) : nil)
@@ -242,16 +259,16 @@ enum IconChangerSupport {
         visibleFillRatio(of: image).map { $0 < minStandardFillRatio } ?? false
     }
 
-    /// Renders `image` into a square RGBA PNG sized to Apple's macOS icon grid (~82.4% body).
-    static func prepareIconPNGData(from image: NSImage, roundCorners: Bool = false,
-                                   pixelSize: Int = defaultIconPixelSize) -> Data? {
+    /// Renders `image` into a square RGBA bitmap normalized to Apple's macOS icon grid (~82.4% body).
+    static func prepareIconBitmap(from image: NSImage, roundCorners: Bool = false,
+                                  pixelSize: Int = defaultIconPixelSize) -> NSBitmapImageRep? {
         let side = max(64, pixelSize)
         guard let sourceRep = renderSquareBitmap(from: image, pixelSize: side) else { return nil }
         let bounds = trimmedVisibleBounds(of: sourceRep)
         let fillRatio = bounds.map { max($0.width, $0.height) / CGFloat(side) } ?? 1.0
 
         if !roundCorners && fillRatio >= minStandardFillRatio && fillRatio <= maxStandardFillRatio {
-            return sourceRep.representation(using: .png, properties: [:])
+            return sourceRep
         }
 
         let trimmed = bounds.flatMap { sourceRep.cgImage?.cropping(to: $0) }.map {
@@ -266,17 +283,50 @@ enum IconChangerSupport {
             }
             trimmed.draw(in: aspectRect(sourceSize: trimmed.size, in: body, fill: roundCorners),
                          from: .zero, operation: .sourceOver, fraction: 1.0)
-        }?.representation(using: .png, properties: [:])
+        }
+    }
+
+    static func prepareIconPNGData(from image: NSImage, roundCorners: Bool = false,
+                                   pixelSize: Int = defaultIconPixelSize) -> Data? {
+        prepareIconBitmap(from: image, roundCorners: roundCorners, pixelSize: pixelSize)?
+            .representation(using: .png, properties: [:])
     }
 
     /// Multi-resolution `NSImage` (512..16 px) for crisp Retina `icns` resource forks.
+    /// Reuses `rep512` directly when already 512×512 to avoid a redundant full-size redraw.
+    static func multiResolutionIconImage(from rep512: NSBitmapImageRep) -> NSImage {
+        let base = NSImage(size: NSSize(width: rep512.pixelsWide, height: rep512.pixelsHigh))
+        rep512.size = base.size
+        base.addRepresentation(rep512)
+        let composite = NSImage(size: NSSize(width: 512, height: 512))
+        for side in [512, 256, 128, 64, 32, 16] {
+            if side == rep512.pixelsWide && side == rep512.pixelsHigh {
+                composite.addRepresentation(rep512)
+            } else if let rep = renderSquareBitmap(from: base, pixelSize: side) {
+                composite.addRepresentation(rep)
+            }
+        }
+        return composite.representations.isEmpty ? base : composite
+    }
+
     static func multiResolutionIconImage(from pngData: Data) -> NSImage? {
+        if let rep = NSBitmapImageRep(data: pngData) {
+            return multiResolutionIconImage(from: rep)
+        }
         guard let base = NSImage(data: pngData) else { return nil }
         let composite = NSImage(size: NSSize(width: 512, height: 512))
         for side in [512, 256, 128, 64, 32, 16] {
             if let rep = renderSquareBitmap(from: base, pixelSize: side) { composite.addRepresentation(rep) }
         }
         return composite.representations.isEmpty ? base : composite
+    }
+
+    /// Lightweight Retina thumbnail (`128×128`) for in-memory row previews (16× less RAM than 512×512).
+    static func thumbnailImage(from image: NSImage, pixelSize: Int = 128) -> NSImage {
+        guard let rep = renderSquareBitmap(from: image, pixelSize: pixelSize) else { return image }
+        let thumb = NSImage(size: NSSize(width: pixelSize, height: pixelSize))
+        thumb.addRepresentation(rep)
+        return thumb
     }
 
     private static func renderSquareBitmap(from image: NSImage, pixelSize: Int) -> NSBitmapImageRep? {
@@ -300,7 +350,7 @@ enum IconChangerSupport {
         ctx.shouldAntialias = true
         let canvas = NSRect(x: 0, y: 0, width: s, height: s)
         NSColor.clear.setFill()
-        canvas.fill()
+        canvas.fill(using: .copy)
         draw(canvas)
         NSGraphicsContext.restoreGraphicsState()
         return rep

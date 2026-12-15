@@ -12,7 +12,7 @@ struct IconChangerView: View {
     private struct SelectedApp {
         let url: URL
         let metadata: Support.BundleMetadata?
-        let icon: NSImage
+        var icon: NSImage
         var isSystemProtected: Bool { metadata == nil }
     }
 
@@ -25,6 +25,7 @@ struct IconChangerView: View {
     @State private var selectedSourceImage: NSImage?
     @State private var selectedPreviewImage: NSImage?
     @State private var roundCorners = false
+    @State private var runningAppsTick = 0
 
     @State private var appDropTargeted = false
     @State private var iconDropTargeted = false
@@ -53,6 +54,13 @@ struct IconChangerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { service.refreshStatuses() }
         .onDisappear { service.clearNotice() }
+        .onChange(of: service.rules) { _, _ in refreshSelectedAppIcon() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in
+            runningAppsTick &+= 1
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { _ in
+            runningAppsTick &+= 1
+        }
         .sheet(isPresented: $showingAppPicker) {
             AppPickerView(canBrowseApplications: true,
                           onCancel: { showingAppPicker = false },
@@ -197,7 +205,9 @@ struct IconChangerView: View {
                 if selectedSourceImage != nil { clearSlotButton { setSelectedImage(nil) } }
             }
         }
-        .onDrop(of: [.fileURL, .image], isTargeted: $iconDropTargeted) { handleDroppedIcon(from: $0) }
+        .onDrop(of: [.fileURL, .image], isTargeted: $iconDropTargeted) {
+            loadDroppedIcon(from: $0, onURL: selectIconURL, onImage: setSelectedImage)
+        }
     }
 
     private func dropSlot<Content: View>(isTargeted: Bool, hasValue: Bool, @ViewBuilder content: () -> Content) -> some View {
@@ -229,6 +239,7 @@ struct IconChangerView: View {
     // MARK: - Customized Apps List
 
     private var customizedAppsCard: some View {
+        _ = runningAppsTick
         let running = NSWorkspace.shared.runningApplications
         let runningBundles = Set(running.compactMap(\.bundleIdentifier))
         let runningPaths = Set(running.compactMap { $0.bundleURL?.standardizedFileURL.path })
@@ -306,14 +317,16 @@ struct IconChangerView: View {
         .padding(.vertical, 4).padding(.horizontal, 6)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(isTargeted ? Color.accentColor.opacity(0.10) : .clear))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(isTargeted ? Color.accentColor : .clear, lineWidth: 1.5))
-        .onDrop(of: [.fileURL], isTargeted: Binding(
+        .onDrop(of: [.fileURL, .image], isTargeted: Binding(
             get: { rowDropTargetID == rule.id },
             set: { rowDropTargetID = $0 ? rule.id : (rowDropTargetID == rule.id ? nil : rowDropTargetID) }
         )) { providers in
-            loadDroppedURL(from: providers) {
-                service.applyCustomIcon(imageURL: $0, toAppAt: URL(fileURLWithPath: rule.appPath, isDirectory: true),
-                                        roundCorners: rule.roundCorners)
-            }
+            let appURL = URL(fileURLWithPath: rule.appPath, isDirectory: true)
+            return loadDroppedIcon(
+                from: providers,
+                onURL: { service.applyCustomIcon(imageURL: $0, toAppAt: appURL, roundCorners: rule.roundCorners) },
+                onImage: { service.applyCustomIcon(nsImage: $0, toAppAt: appURL, roundCorners: rule.roundCorners) }
+            )
         }
     }
 
@@ -363,6 +376,17 @@ struct IconChangerView: View {
         }
     }
 
+    private func refreshSelectedAppIcon() {
+        guard var app = selectedApp, !app.isSystemProtected else { return }
+        if let idx = Support.findExistingRuleIndex(in: service.rules, bundleID: app.metadata?.bundleID, appPath: app.url.path),
+           let preview = service.cachedPreviewImage(for: service.rules[idx]) {
+            app.icon = preview
+        } else {
+            app.icon = NSWorkspace.shared.icon(forFile: app.url.path)
+        }
+        selectedApp = app
+    }
+
     private func selectIconURL(_ url: URL) {
         service.clearNotice()
         guard let image = Support.loadSourceImage(from: url) else {
@@ -390,8 +414,13 @@ struct IconChangerView: View {
 
     private func rebuildPreview() {
         guard let source = selectedSourceImage else { selectedPreviewImage = nil; return }
-        selectedPreviewImage = Support.prepareIconPNGData(from: source, roundCorners: roundCorners, pixelSize: 256)
-            .flatMap(NSImage.init(data:)) ?? source
+        if let rep = Support.prepareIconBitmap(from: source, roundCorners: roundCorners, pixelSize: 128) {
+            let img = NSImage(size: NSSize(width: rep.pixelsWide, height: rep.pixelsHigh))
+            img.addRepresentation(rep)
+            selectedPreviewImage = img
+        } else {
+            selectedPreviewImage = source
+        }
     }
 
     private func loadDroppedURL(from providers: [NSItemProvider], onURL: @escaping (URL) -> Void) -> Bool {
@@ -404,13 +433,15 @@ struct IconChangerView: View {
         return true
     }
 
-    private func handleDroppedIcon(from providers: [NSItemProvider]) -> Bool {
-        if loadDroppedURL(from: providers, onURL: { selectIconURL($0) }) { return true }
+    private func loadDroppedIcon(from providers: [NSItemProvider],
+                                 onURL: @escaping (URL) -> Void,
+                                 onImage: @escaping (NSImage) -> Void) -> Bool {
+        if loadDroppedURL(from: providers, onURL: onURL) { return true }
         guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) })
         else { return false }
         provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
             guard let image = data.flatMap(NSImage.init(data:)) else { return }
-            DispatchQueue.main.async { self.setSelectedImage(image) }
+            DispatchQueue.main.async { onImage(image) }
         }
         return true
     }

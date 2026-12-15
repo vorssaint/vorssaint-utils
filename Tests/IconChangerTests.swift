@@ -19,6 +19,11 @@ enum IconChangerTests {
                      && IconChangerSupport.isInTrash("/Volumes/Data/.Trashes/501/Demo.app")
                      && !IconChangerSupport.isInTrash("/Applications/Demo.app"),
                      "Trash paths are excluded from icon watching and validation")
+        suite.expect(IconChangerSupport.normalizedPath("/Applications/Foo.v1.2.app") == "/Applications/Foo.v1.2.app"
+                     && IconChangerSupport.normalizedPath("/Applications//Foo.app/") == "/Applications/Foo.app"
+                     && IconChangerSupport.normalizedPath("/Applications/Sub/../Foo.app") == "/Applications/Foo.app"
+                     && IconChangerSupport.normalizedPath("/") == "/",
+                     "normalizedPath fast path and URL fallback match for clean, dotted, duplicate-slash, and parent-ref paths")
 
         // MARK: Rule serialization & lookup
 
@@ -160,10 +165,20 @@ enum IconChangerTests {
             suite.expect(false, "healed icon PNG is produced")
         }
 
-        // Edge cases for trimmedVisibleBounds: empty canvas & single corner pixels.
+        // Edge cases for trimmedVisibleBounds, direct bitmap multiRes reuse & 128px thumbnails.
         let transparentImage = NSImage(size: NSSize(width: 64, height: 64))
         suite.expect(IconChangerSupport.visibleFillRatio(of: transparentImage, sampleSize: 64) == nil,
                      "fully transparent images have no visible bounds")
+        if let rep512 = IconChangerSupport.prepareIconBitmap(from: sourceImage, roundCorners: true, pixelSize: 512) {
+            let directMultiRes = IconChangerSupport.multiResolutionIconImage(from: rep512)
+            let thumb = IconChangerSupport.thumbnailImage(from: directMultiRes)
+            suite.expect(directMultiRes.representations.map(\.pixelsWide) == [512, 256, 128, 64, 32, 16]
+                         && directMultiRes.representations.first === rep512
+                         && thumb.representations.first?.pixelsWide == 128,
+                         "direct multiResolutionIconImage reuses 512px bitmap without redraw and thumbnailImage scales to 128px")
+        } else {
+            suite.expect(false, "512px icon bitmap is produced")
+        }
 
         // Regression: legacy rule JSON without companionPaths decodes cleanly.
         let legacyJSON = """
@@ -276,8 +291,12 @@ enum IconChangerTests {
                              && IconChangerSupport.hasCustomIconResourceFork(at: appURL)
                              && inodeV1 != nil
                              && IconChangerSupport.hasIntactCustomIcon(
-                                at: appURL, expectedInode: inodeV1, expectedVersion: "1.0 (100)"),
-                             "applying a custom icon writes Icon\\r, resource fork, and kHasCustomIcon flag")
+                                at: appURL, expectedInode: inodeV1, expectedVersion: "1.0 (100)")
+                             && IconChangerSupport.hasIntactCustomIcon(
+                                at: appURL, expectedInode: inodeV1, expectedVersion: "1.0 (100)", currentVersion: "1.0 (100)")
+                             && !IconChangerSupport.hasIntactCustomIcon(
+                                at: appURL, expectedInode: inodeV1, expectedVersion: "1.0 (100)", currentVersion: "2.0 (200)"),
+                             "applying a custom icon writes Icon\\r, resource fork, and kHasCustomIcon flag and honors pre-parsed version")
 
                 // Simulate an app update replacing the .app bundle with v2.0
                 try writeMockApp(at: appURL, version: "2.0", build: "200")
