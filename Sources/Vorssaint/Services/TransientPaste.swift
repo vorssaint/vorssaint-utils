@@ -78,34 +78,46 @@ final class TransientPaste {
             }
         }
         GeneralPasteboardAccess.shared.async({ () -> ClipboardHistoryWriteResult? in
-            guard request.isValid, Self.confirmOnMain(isCurrent), !Self.modifiersHeld else { return nil }
-            let result = Self.writeHistoryText(text, expected: expected, request: request)
+            let result = Self.writeHistoryText(text, expected: expected, request: request, isCurrent: isCurrent)
             owned = result?.changeCount
             return result
         }) { result in
-            guard let result, result.succeeded, request.isValid, isCurrent(),
-                  let post = ClipboardHistoryService.preparePasteShortcut(to: targetPID)
-            else { request.cancel(); didFail(); return }
+            guard let result, result.succeeded else { request.cancel(); didFail(); return }
             ClipboardHistoryService.shared.ignoreNextChange(upTo: result.changeCount)
-            let deadline = DispatchTime.now() + 0.15
-            GeneralPasteboardAccess.shared.async({
-                // Main checks the panel, entry, login session and app instance.
-                // Never return a stale count to a queued main-thread key post.
-                guard request.isValid, DispatchTime.now() < deadline,
-                      Self.confirmOnMain(isCurrent),
-                      NSPasteboard.general.changeCount == result.changeCount,
-                      request.isValid, DispatchTime.now() < deadline, !Self.modifiersHeld
-                else { return false }
-                post()
-                return true
-            }) { sent in
+            Self.postHistoryShortcut(to: targetPID, changeCount: result.changeCount,
+                                     request: request, isCurrent: isCurrent) { sent in
                 guard sent else { request.cancel(); didFail(); return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + Self.restoreDelay) { request.cancel() }
             }
         }
     }
 
-    private static func confirmOnMain(_ check: @escaping () -> Bool) -> Bool {
+    /// Both history surfaces prepare events on main. Bracket the main-thread
+    /// checks with ownership reads on the pasteboard lane. Its last read may
+    /// itself stall, so check the cached layout and keyboard again before posting.
+    static func postHistoryShortcut(to pid: pid_t, changeCount: Int, request: ClipboardHistoryPasteRequest,
+                                    isCurrent: @escaping () -> Bool, completion: @escaping (Bool) -> Void) {
+        guard request.isValid, isCurrent() else { completion(false); return }
+        let key = GlobalShortcut.pasteKeyCode
+        guard let post = ClipboardHistoryService.preparePasteShortcut(to: pid, key: key) else {
+            completion(false)
+            return
+        }
+        let deadline = DispatchTime.now() + 0.15
+        GeneralPasteboardAccess.shared.async({
+            let board = NSPasteboard.general
+            guard request.isValid, DispatchTime.now() < deadline,
+                  board.changeCount == changeCount,
+                  confirmOnMain({ isCurrent() && !IsSecureEventInputEnabled() }),
+                  board.changeCount == changeCount, GlobalShortcut.pasteKeyCode == key,
+                  !modifiersHeld, request.isValid, DispatchTime.now() < deadline
+            else { return false }
+            post()
+            return true
+        }, then: completion)
+    }
+
+    static func confirmOnMain(_ check: @escaping () -> Bool) -> Bool {
         if Thread.isMainThread { return check() }
         guard case .completed(true) = historyGate.run(check) else { return false }
         return true
@@ -117,7 +129,7 @@ final class TransientPaste {
         _ = historyRestores.wait(timeout: .now() + 0.25)
     }
 
-    private static var modifiersHeld: Bool {
+    static var modifiersHeld: Bool {
         !CGEventSource.flagsState(.combinedSessionState)
             .intersection([.maskCommand, .maskAlternate, .maskShift, .maskControl]).isEmpty
     }
@@ -143,16 +155,18 @@ final class TransientPaste {
     /// The count returned when claiming the board identifies our write. Never
     /// adopt a count read after writing, which could already be someone else's.
     private static func writeHistoryText(_ text: String, expected: Int,
-                                         request: ClipboardHistoryPasteRequest) -> ClipboardHistoryWriteResult? {
+                                         request: ClipboardHistoryPasteRequest,
+                                         isCurrent: @escaping () -> Bool) -> ClipboardHistoryWriteResult? {
         let item = NSPasteboardItem()
         guard item.setData(Data(), forType: .init("org.nspasteboard.TransientType")),
               item.setString(text, forType: .string) else { return nil }
         let board = NSPasteboard.general
-        guard board.changeCount == expected, canReadForHistory(board),
-              board.changeCount == expected, request.isValid else { return nil }
+        guard request.isValid, board.changeCount == expected, canReadForHistory(board),
+              confirmOnMain(isCurrent), board.changeCount == expected,
+              !modifiersHeld, request.isValid else { return nil }
         let owned = board.prepareForNewContents(with: .currentHostOnly)
         guard board.changeCount == owned else { return nil }
-        let wrote = request.isValid && board.writeObjects([item])
+        let wrote = request.isValid && !modifiersHeld && board.writeObjects([item])
         guard board.changeCount == owned else { return nil }
         return ClipboardHistoryWriteResult(succeeded: wrote, changeCount: owned)
     }

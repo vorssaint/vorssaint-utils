@@ -438,7 +438,7 @@ struct NotchActionTile: View {
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .top)
             .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: active)
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 14, hitHeight: NotchLayout.shortcutHeight))
@@ -468,12 +468,36 @@ struct NotchActionTile: View {
             .lineLimit(1)
             .minimumScaleFactor(0.85)
         } else {
-            Text(title).font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.white)
-                .lineLimit(2).multilineTextAlignment(.center)
-                .minimumScaleFactor(0.85)
-                .fixedSize(horizontal: false, vertical: true)
+            let text = Text(title).font(.system(size: 11, weight: .medium))
+            ZStack(alignment: .top) {
+                // Keep the original hover height when a long word fits on one line.
+                text.hidden()
+                ViewThatFits(in: .horizontal) {
+                    text.frame(idealWidth: titleWidth(.standard))
+                    text.fontWidth(.condensed).frame(idealWidth: titleWidth(.condensed))
+                    text.fontWidth(.compressed).frame(idealWidth: titleWidth(.compressed))
+                    text
+                }
+                // The capture row shares its width evenly across the tools.
+                .frame(minWidth: 0, maxWidth: .infinity)
+            }
+            .foregroundStyle(.white)
+            .lineLimit(2).multilineTextAlignment(.center)
+            .minimumScaleFactor(0.85)
+            .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    // Prefer the regular face. Condense only if it keeps whole words on
+    // two lines at the smallest permitted size, including a single long word.
+    private func titleWidth(_ width: NSFont.Width) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: 11 * 0.85, weight: .medium, width: width)
+        func measure(_ text: Substring) -> CGFloat {
+            (String(text) as NSString).size(withAttributes: [.font: font]).width
+        }
+        return title.indices.filter { title[$0] == " " }.map { space in
+            max(measure(title[..<space]), measure(title[title.index(after: space)...]))
+        }.min() ?? measure(title[...])
     }
 
     private func readingTitle(_ text: String) -> some View {

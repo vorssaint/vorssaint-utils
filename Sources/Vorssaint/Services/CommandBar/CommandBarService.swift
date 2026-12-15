@@ -309,6 +309,7 @@ final class CommandBarService: ObservableObject {
                                                   storageKey: DefaultsKey.commandBarShortcut)
         syncEmojiShortcut()
         reloadPreferenceCaches()
+        if !isEnabled(.clipboard) { pendingPaste?.cancel() }
         syncRowHotkeys()
         if !available {
             hide()
@@ -445,6 +446,7 @@ final class CommandBarService: ObservableObject {
         let id = beginPresentation()
         if let stableKey { deferredRowShortcut.schedule(stableKey, for: id) }
         reloadPreferenceCaches()
+        rememberPasteTarget(for: id)
         query = ""
         refreshResults()
         adoptASCIIInputSource()
@@ -668,6 +670,9 @@ final class CommandBarService: ObservableObject {
     }
 
     func hide() {
+        pendingPaste?.cancel()
+        pasteTarget = nil
+        savedHistoryCount = nil
         stopClipboardSearch()
         micMuteChanges = nil
         // Cleared first, so the island closing under the bar does not close it again.
@@ -1185,9 +1190,7 @@ final class CommandBarService: ObservableObject {
         case .settingsPages, .snippets, .folders, .links:
             rows = catalog.filter { CommandBarPreferences.source(ofRowID: $0.id) == source }
         case .clipboard:
-            rows = CommandBarCatalog.clipboardBrowseEntries(limit: limit, bar: bar) { [weak self] entry in
-                self?.paste(entry)
-            }
+            rows = CommandBarCatalog.clipboardBrowseEntries(limit: limit, bar: bar, paste: pasteClipboardEntry)
         case .killProcess: rows = killProcessEntries
         case .quitApps, .answers, .calculator, .selection, .files:
             rows = []
@@ -1802,10 +1805,8 @@ final class CommandBarService: ObservableObject {
         // but not on screen over whatever the person is doing every time it
         // opens.
         if isEnabled(.clipboard) {
-            let copied = CommandBarCatalog.clipboardBrowseEntries(limit: 6, bar: bar) {
-                [weak self] entry in
-                self?.paste(entry)
-            }.filter { !hidden.contains($0.stableKey) && shown.insert($0.id).inserted }
+            let copied = CommandBarCatalog.clipboardBrowseEntries(limit: 6, bar: bar, paste: pasteClipboardEntry)
+                .filter { !hidden.contains($0.stableKey) && shown.insert($0.id).inserted }
             if !copied.isEmpty {
                 titles[rows.count] = bar.kindClipboard
                 rows.append(contentsOf: copied)
@@ -1893,7 +1894,7 @@ final class CommandBarService: ObservableObject {
         observeClipboardSearch(ClipboardHistoryService.shared)
         return CommandBarCatalog.clipboardEntries(matching: query, bar: bar, limit: limit,
             onDeferredResults: { [weak self] in self?.refreshClipboardSearch() },
-            paste: { [weak self] in self?.paste($0) })
+            paste: pasteClipboardEntry)
     }
 
     private func searchRows(for trimmed: String) -> [CommandBarEntry] {
@@ -3097,13 +3098,49 @@ final class CommandBarService: ObservableObject {
 
     // MARK: - Clipboard paste
 
-    /// Pastes one history item at the caret. The panel never activated, so
-    /// the target app still has focus; all this does is put the item on the
-    /// clipboard, wait for a clean keyboard and press ⌘V for the person.
-    private func paste(_ entry: ClipboardHistoryEntry) {
+    private var pasteTarget: (app: NSRunningApplication, pid: pid_t)?
+    private var savedHistoryCount: Int?
+    private weak var pendingPaste: ClipboardHistoryPasteRequest?
+
+    private func rememberPasteTarget(for id: UUID) {
+        pendingPaste?.cancel()
+        pasteTarget = nil
+        savedHistoryCount = nil
+        guard AppFeature.clipboardHistory.isAvailable, isEnabled(.clipboard),
+              let app = NSWorkspace.shared.frontmostApplication,
+              !app.isTerminated, app.processIdentifier > 0,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        pasteTarget = (app, app.processIdentifier)
+
+        // Saved rows remain usable with capture off. In that case no poll
+        // supplies a baseline. Never obtain it behind a queued pick.
+        let history = ClipboardHistoryService.shared
+        if !history.isRunning, !history.entries.isEmpty {
+            history.readPasteboardChangeCount { [weak self] count in
+                guard let self, self.presentationID == id, self.isVisible else { return }
+                self.savedHistoryCount = count
+            }
+        }
+    }
+
+    private var pasteClipboardEntry: (ClipboardHistoryEntry) -> Void {
+        { [weak self, presentationID] entry in
+            self?.paste(entry, from: presentationID)
+        }
+    }
+
+    private func paste(_ entry: ClipboardHistoryEntry, from id: UUID) {
+        guard presentationID == id, isVisible else { return }
+        let target = pasteTarget
+        let history = ClipboardHistoryService.shared
+        let capturing = history.isRunning
+        let filterSensitive = UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryFilterSensitiveText)
+        let expected = capturing ? history.observedChangeCount : savedHistoryCount
+        farewell = .happy
         hide()
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier
-            == ProcessInfo.processInfo.processIdentifier {
+        if NotchSupport.isEnabled() { NotchService.shared.reactMascot(.celebrate, after: 0.3) }
+        guard let target, let expected, NSWorkspace.shared.frontmostApplication == target.app,
+              !target.app.isTerminated, target.app.processIdentifier == target.pid else {
             NSSound.beep()
             return
         }
@@ -3119,53 +3156,49 @@ final class CommandBarService: ObservableObject {
             }
             return
         }
-        ClipboardHistoryService.shared.copy(entry) { copied in
-            guard copied else {
-                NSSound.beep()
-                return
-            }
+        let request = ClipboardHistoryPasteRequest()
+        pendingPaste = request
+        let isCurrent = { [weak self] in
+            guard let self, request.isValid, self.pendingPaste === request,
+                  self.presentationID == id, !self.isVisible,
+                  AppFeature.commandBar.isAvailable, AppFeature.clipboardHistory.isAvailable,
+                  !CommandBarPreferences.disabledSources(from: UserDefaults.standard.string(
+                      forKey: DefaultsKey.commandBarDisabledSources) ?? "").contains(.clipboard),
+                  UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryEnabled) == capturing,
+                  UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryFilterSensitiveText) == filterSensitive,
+                  history.isRunning == capturing, history.canPasteFromCommandBar,
+                  AXIsProcessTrusted(), !target.app.isTerminated, target.app.processIdentifier == target.pid,
+                  NSWorkspace.shared.frontmostApplication == target.app
+            else { return false }
+            return history.containsCommandBarEntry(entry)
+        }
+        guard isCurrent() else { NSSound.beep(); return }
+        history.copyForCommandBar(entry, expected: expected, request: request, isCurrent: isCurrent) { count in
+            guard let count else { NSSound.beep(); return }
+            guard ClipboardHistoryPasteTarget.acceptsSyntheticPaste(bundleID: target.app.bundleIdentifier) else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                Self.postPasteWhenModifiersReleased(attempt: 0)
+                Self.postPasteWhenModifiersReleased(to: target.pid, changeCount: count, request: request,
+                                                   isCurrent: isCurrent, attempt: 0)
             }
         }
     }
 
-    /// The proven dance: ⌘V posted while the summoning chord is still held
-    /// merges with those modifiers and stops being a paste in the target
-    /// app, so wait for a clean keyboard first (15 ms polls, ~1.5 s cap,
-    /// then a settle beat). Secure input means a password field; leave it be.
-    private static func postPasteWhenModifiersReleased(attempt: Int) {
-        let held = CGEventSource.flagsState(.combinedSessionState)
-            .intersection([.maskCommand, .maskAlternate, .maskShift, .maskControl])
-        if attempt >= 100 {
-            NSSound.beep()
-            return
-        }
-        guard held.isEmpty else {
+    private static func postPasteWhenModifiersReleased(to pid: pid_t, changeCount: Int,
+                                                       request: ClipboardHistoryPasteRequest,
+                                                       isCurrent: @escaping () -> Bool, attempt: Int) {
+        guard request.isValid, attempt < 100 else { NSSound.beep(); return }
+        if TransientPaste.modifiersHeld {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) {
-                postPasteWhenModifiersReleased(attempt: attempt + 1)
+                postPasteWhenModifiersReleased(to: pid, changeCount: changeCount, request: request,
+                                               isCurrent: isCurrent, attempt: attempt + 1)
             }
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-            guard !IsSecureEventInputEnabled() else {
-                NSSound.beep()
-                return
+            TransientPaste.postHistoryShortcut(to: pid, changeCount: changeCount,
+                                               request: request, isCurrent: isCurrent) { sent in
+                if !sent { NSSound.beep() }
             }
-            // The key that is ⌘V on the current keyboard, not its QWERTY spot.
-            let paste = GlobalShortcut.pasteKeyCode
-            guard let source = CGEventSource(stateID: .hidSystemState),
-                  let keyDown = CGEvent(keyboardEventSource: source,
-                                        virtualKey: paste,
-                                        keyDown: true),
-                  let keyUp = CGEvent(keyboardEventSource: source,
-                                      virtualKey: paste,
-                                      keyDown: false)
-            else { return }
-            keyDown.flags = .maskCommand
-            keyUp.flags = .maskCommand
-            keyDown.post(tap: .cghidEventTap)
-            keyUp.post(tap: .cghidEventTap)
         }
     }
 
