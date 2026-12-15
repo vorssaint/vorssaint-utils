@@ -20,6 +20,11 @@ import SwiftUI
 ///
 /// Requires Accessibility, like the app's other event taps. If it is missing the
 /// tap can't be created, so we never lock the keyboard with no way to unlock it.
+///
+/// Agent Lock uses the same lock with a PIN screen in place of both escapes:
+/// apps and agents keep running underneath, idle sleep is held off, and only
+/// the PIN, or one recovery answer and a new PIN, unlocks. It never starts
+/// without a saved PIN.
 final class CleaningModeManager: ObservableObject {
     static let shared = CleaningModeManager()
 
@@ -51,6 +56,13 @@ final class CleaningModeManager: ObservableObject {
     /// Deliberate Escape presses needed to unlock. Other keys reset the count so
     /// wiping the keyboard cannot complete the gesture accidentally.
     let unlockThreshold = 5
+
+    enum Kind { case cleaning, agent }
+    @Published private(set) var kind = Kind.cleaning
+    /// The PIN screen while Agent Lock is up.
+    @Published private(set) var agentEntry = AgentLockEntry()
+    private var agentCredentials: AgentLockCredentials?
+    private var agentSleepActivity: NSObjectProtocol?
 
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -94,9 +106,24 @@ final class CleaningModeManager: ObservableObject {
 
     func toggle() { isActive ? deactivate() : activate() }
 
+    func activate() { activate(kind: .cleaning) }
+
+    /// Without a saved PIN there would be no way back, so this opens Agent
+    /// Lock's settings instead of locking.
+    func activateAgentLock() {
+        guard !isActive else { return }
+        guard let credentials = AgentLockCredentials.load() else {
+            SettingsRouter.shared.request(AppFeature.agentLock.settingsDestination)
+            appDelegate()?.openSettingsWindow()
+            return
+        }
+        agentCredentials = credentials
+        activate(kind: .agent)
+    }
+
     /// Starts the lock. No-op (and guides the user) when Accessibility is missing,
     /// because without the tap there would be no way to unlock the keyboard.
-    func activate() {
+    private func activate(kind: Kind) {
         guard !isActive else { return }
         // Check Accessibility explicitly (same gate the other event taps use) so a
         // missing grant is reported clearly, rather than inferred from a nil tap.
@@ -105,6 +132,9 @@ final class CleaningModeManager: ObservableObject {
             return
         }
         mouseReleaseGate.reset()
+        // Set before the tap exists, so no event is ever read under the other kind.
+        self.kind = kind
+        agentEntry = AgentLockEntry(questions: agentCredentials?.answeredQuestions ?? [])
         guard installTap() else { return }
         // Debounce must not filter while the lock is up: its tap can run ahead
         // of ours (head-insert order depends on creation order) and would eat
@@ -123,12 +153,24 @@ final class CleaningModeManager: ObservableObject {
         RadialMenuService.shared.suspend()
         unlock.reset()
         unlockProgress = 0
+        if kind == .agent {
+            // Idle sleep would pause the agents the lock is there to let finish.
+            agentSleepActivity = ProcessInfo.processInfo.beginActivity(
+                options: .idleSystemSleepDisabled, reason: "Agent Lock is keeping agents running")
+        }
         isActive = true
         installScreenObserver()
         showOverlays()
     }
 
+    /// The Unlock button and the Escape gesture. Agent Lock ignores it: only
+    /// its PIN, or a recovery answer and a new PIN, unlocks.
     func deactivate() {
+        guard kind == .cleaning else { return }
+        requestDeactivation()
+    }
+
+    private func requestDeactivation() {
         guard isActive else { return }
         // If a click began while the overlay was up, keep the overlay and tap
         // alive until its real mouse-up passes through. Never manufacture a
@@ -185,6 +227,12 @@ final class CleaningModeManager: ObservableObject {
         hideOverlays()
         unlock.reset()
         unlockProgress = 0
+        if let agentSleepActivity {
+            ProcessInfo.processInfo.endActivity(agentSleepActivity)
+        }
+        agentSleepActivity = nil
+        agentCredentials = nil
+        agentEntry = AgentLockEntry()
         isActive = false
         guard restoreSuspendedFeatures else {
             shouldRestoreSuspendedFeaturesOnSessionReturn = true
@@ -274,6 +322,15 @@ final class CleaningModeManager: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
 
+        if kind == .agent {
+            // Typed keys go to the PIN screen. Modifiers and media keys stay
+            // swallowed, and a held key is entered once.
+            if type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                registerAgentKeyDown(event)
+            }
+            return nil
+        }
+
         // Feed key-downs to the unlock state machine. Auto-repeat (holding a key)
         // is ignored, so only distinct, deliberate taps of the same key count.
         if type == .keyDown {
@@ -355,6 +412,29 @@ final class CleaningModeManager: ObservableObject {
         }
     }
 
+    private func registerAgentKeyDown(_ event: CGEvent) {
+        guard let credentials = agentCredentials else { return }
+        let outcome = agentEntry.press(keyCode: Int(event.getIntegerValueField(.keyboardEventKeycode)),
+                                       characters: NSEvent(cgEvent: event)?.characters ?? "",
+                                       at: ProcessInfo.processInfo.systemUptime,
+                                       credentials: credentials)
+        switch outcome {
+        case .stay:
+            return
+        case .unlock:
+            break
+        case .unlockWithNewPIN(let pin):
+            credentials.replacingPIN(pin)?.save()
+        }
+        requestDeactivation()
+    }
+
+    // MARK: - Agent Lock overlay actions
+
+    func agentForgotPIN() { agentEntry.forgotPIN() }
+    func agentNextQuestion() { agentEntry.nextQuestion() }
+    func agentCancelEntry() { agentEntry.cancel() }
+
     // MARK: - Overlay
 
     private func showOverlays() {
@@ -389,7 +469,10 @@ final class CleaningModeManager: ObservableObject {
         // acceptsFirstMouse so the Unlock button fires on the very first click even
         // though the panel never becomes key or activates the app — otherwise that
         // click would just be absorbed as the window-activating click.
-        let host = OverlayHostingView(rootView: CleaningOverlayView())
+        // Agent Lock's screen is opaque everywhere, so no click reaches an app
+        // below it, whatever Cleaning Mode's keep-visible choice is.
+        let host = OverlayHostingView(rootView: kind == .agent
+            ? AnyView(AgentLockOverlayView()) : AnyView(CleaningOverlayView()))
         host.frame = NSRect(origin: .zero, size: frame.size)
         host.autoresizingMask = [.width, .height]
         panel.contentView = host
@@ -423,7 +506,7 @@ final class CleaningModeManager: ObservableObject {
 
     /// Hosting view that accepts the first click into the (non-key, non-activating)
     /// overlay panel, so the Unlock button works without a throwaway activating click.
-    private final class OverlayHostingView: NSHostingView<CleaningOverlayView> {
+    private final class OverlayHostingView: NSHostingView<AnyView> {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     }
 
