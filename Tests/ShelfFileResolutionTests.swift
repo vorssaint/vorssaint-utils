@@ -84,15 +84,38 @@ enum ShelfFileResolutionTests {
 
         // MARK: Healed bookmark
 
-        let healedID = UUID()
-        let moved = root.appendingPathComponent("renamed.jpeg")
-        try? Data("renamed".utf8).write(to: moved)
-        let healed = ShelfFileResolution.resolve(
-            [.init(id: healedID, url: plain.appendingPathExtension("old"), bookmark: Data([4, 5]))],
-            resolveBookmark: { _ in moved.path })
-        suite.expect(healed.living.count == 1 && healed.living.first?.url == moved
-                && healed.living.first?.healed == true && healed.missingIDs.isEmpty,
-               "a bookmark that finds the file again resolves it under its new path")
+        do {
+            let original = root.appendingPathComponent("original.txt")
+            let moved = root.appendingPathComponent("renamed.txt")
+            try Data("original".utf8).write(to: original)
+            let saved = ShelfFileResolution.Candidate(shelving: original)
+            try fm.moveItem(at: original, to: moved)
+            let healed = ShelfFileResolution.resolve([saved])
+            suite.expect(healed.livingURLs.map(\.standardizedFileURL) == [moved.standardizedFileURL]
+                         && healed.living.first?.healed == true && healed.missingIDs.isEmpty,
+                         "a bookmark that finds the file again resolves it under its new path")
+            let renewed = ShelfFileResolution.Candidate(id: saved.id, url: moved, bookmark: healed.living.first?.bookmark)
+            suite.expect(renewed.openingURL(in: ShelfFileResolution.resolve([renewed]))?.isFileReferenceURL() == true,
+                         "a verified move supplies a usable bookmark for the next double click")
+            let legacy = ShelfFileResolution.Candidate(id: UUID(), url: moved, bookmark: try moved.bookmarkData())
+            let pathOnly = ShelfFileResolution.Candidate(id: UUID(), url: moved)
+            try fm.moveItem(at: moved, to: original)
+            try Data("replacement".utf8).write(to: moved)
+            for candidate in [renewed, legacy] {
+                let menu = ShelfFileResolution.resolve([candidate])
+                let drag = ShelfFileResolution.resolve([candidate, pathOnly], wantsPackageContent: true)
+                suite.expect(menu.living.isEmpty && menu.missingIDs.isEmpty
+                             && drag.living.map(\.id) == [pathOnly.id] && drag.missingIDs.isEmpty,
+                             "a reused path cannot supply a replacement to a verified tile or retire it")
+            }
+            try fm.removeItem(at: moved)
+            let retried = ShelfFileResolution.resolve([renewed, legacy])
+            suite.expect(retried.living.map(\.id) == [renewed.id, legacy.id]
+                         && retried.livingURLs.map(\.standardizedFileURL) == Array(repeating: original.standardizedFileURL, count: 2),
+                         "a later gesture can still follow the original after the replacement leaves")
+        } catch {
+            suite.expect(false, "shelf rename fixture failed: \(error)")
+        }
 
         // MARK: Package directory
 

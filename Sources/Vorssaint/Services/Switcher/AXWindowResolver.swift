@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
@@ -45,7 +46,7 @@ enum AXWindowResolver {
         if AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &publishedValue) == .success,
            let publishedWindows = publishedValue as? [AXUIElement] {
             for candidate in publishedWindows {
-                if let window = actionElement(candidate, matching: windowID) {
+                if let window = actionElement(candidate, matching: windowID, ownerPID: appPID) {
                     return window
                 }
             }
@@ -57,14 +58,23 @@ enum AXWindowResolver {
                let value = attributeValue,
                CFGetTypeID(value) == AXUIElementGetTypeID() {
                 let candidate = (value as! AXUIElement)
-                if let window = actionElement(candidate, matching: windowID) {
+                if let window = actionElement(candidate, matching: windowID, ownerPID: appPID) {
                     return window
                 }
             }
         }
 
-        guard let pid else { return nil }
-        return resolveRemoteElement(windowID: windowID, pid: pid)
+        guard let pid, let element = resolveRemoteElement(windowID: windowID, pid: pid) else { return nil }
+        // The remote lookup is for a window its app leaves out of the list
+        // while the window is still there, on another Space or in full
+        // screen. An app also stops listing a window it closed and kept, and
+        // that window's element goes on answering: raising it puts the
+        // closed window back on screen (issue #4939). A closed window
+        // resolves to nothing, whatever the caller meant to do with it.
+        guard !SpaceWindowBridge.unlistedWindowWasClosed(windowID, ownerPID: pid,
+                                                         isMinimized: { isMinimized(element) })
+        else { return nil }
+        return element
     }
 
     /// A pointer callback cannot pay an ordinary timeout for every published
@@ -113,10 +123,11 @@ enum AXWindowResolver {
     /// A matching child reports its containing window's id too. Verify the role
     /// before returning an action target. Each exact object gets its own timeout;
     /// the matching published reference adds at most one role request.
-    private static func actionElement(_ candidate: AXUIElement, matching windowID: CGWindowID) -> AXUIElement? {
+    private static func actionElement(_ candidate: AXUIElement, matching windowID: CGWindowID,
+                                      ownerPID: pid_t) -> AXUIElement? {
         guard AXUIElementSetMessagingTimeout(candidate, 0.35) == .success,
               self.windowID(for: candidate) == windowID,
-              isWindow(candidate) else { return nil }
+              isWindow(candidate, ownerPID: ownerPID) else { return nil }
         return candidate
     }
 
@@ -178,9 +189,29 @@ enum AXWindowResolver {
         return AXUIElementSetMessagingTimeout(element, timeout) == .success
     }
 
-    private static func isWindow(_ element: AXUIElement) -> Bool {
-        var role: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success else { return false }
-        return role as? String == kAXWindowRole as String
+    /// Callers pass only references the app itself named as windows. Premiere
+    /// Pro 2026 gives its project window the layout area role, and it must
+    /// stay an action target. In any other app a layout area is a child that
+    /// reports its containing window's id, so it never stands in for the window.
+    private static func isWindow(_ element: AXUIElement, ownerPID: pid_t) -> Bool {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &value) == .success,
+              let role = value as? String else { return false }
+        if role == kAXWindowRole as String { return true }
+        // Only an element with another role pays for the app lookup.
+        return SwitcherSupport.describesWindow(role: role, bundleIdentifier: bundleIdentifier(of: ownerPID))
+    }
+
+    private static func bundleIdentifier(of pid: pid_t) -> String? {
+        NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+    }
+
+    /// Nil when the window does not answer: an unread state is not a
+    /// restored window.
+    private static func isMinimized(_ element: AXUIElement) -> Bool? {
+        var minimized: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXMinimizedAttribute as CFString,
+                                            &minimized) == .success else { return nil }
+        return minimized as? Bool
     }
 }

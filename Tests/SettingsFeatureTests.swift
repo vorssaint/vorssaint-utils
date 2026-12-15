@@ -57,6 +57,29 @@ enum SettingsFeatureTests {
                 battery: battery, notchedDisplay: true, plainDisplay: false,
                 keyboardLight: keyboardLight, bluetoothSleep: true, brightnessOSD: true))
         }
+        let dockOff = state()
+        defaults.set(true, forKey: DefaultsKey.dockPreviewEnabled)
+        let dockOn = state()
+        defaults.removeObject(forKey: DefaultsKey.dockPreviewEnabled)
+        for (language, strings) in LocalizationTests.languages {
+            let labels = FeatureStrings.quitProtection(language)
+            let queries = [labels.appScope, labels.allApps, labels.selectedOnly, labels.allExceptSelected, labels.exceptions]
+            func dockResults(_ state: SettingsSearchState, available: Bool) -> Set<String> {
+                let items = SettingsDirectory.searchItems(strings, language: language, state: state)
+                    .filter { $0.destination.page == .dock }
+                return Set(queries.filter { query in
+                    SettingsSearchSupport.groupedMatchingItems(
+                        query: query, items: items, isAvailable: { $0 != .dockPreview || available })
+                        .flatMap(\.suggestions).contains {
+                            $0.title == query && $0.item.feature == .dockPreview
+                        }
+                })
+            }
+            suite.expect(dockResults(dockOn, available: true) == Set(queries)
+                         && dockResults(dockOff, available: true).isEmpty
+                         && dockResults(dockOn, available: false).isEmpty,
+                         "Dock app filter search follows feature availability in \(language.rawValue)")
+        }
         for (language, strings) in LocalizationTests.languages {
             let mouse = SettingsDirectory.sections(strings, language: language, state: state())
                 .flatMap(\.items).first { $0.page == .mouse }!
@@ -114,7 +137,7 @@ enum SettingsFeatureTests {
                          "QR scan search opens its own tool or the screen text installation page")
             let captureSearchItems = SettingsDirectory.searchItems(strings, language: language,
                                                                    state: state())
-            for query in ["OCR", "recognize text", "copy text"] {
+            for query in ["OCR", "recognize text", "copy text", strings.ocrShowCopyConfirmationToggle] {
                 let opensCopyText = SettingsSearchSupport.groupedMatchingItems(
                     query: query, items: captureSearchItems, isAvailable: { _ in true })
                     .flatMap(\.suggestions)
@@ -125,6 +148,12 @@ enum SettingsFeatureTests {
                 suite.expect(opensCopyText,
                              "searching \"\(query)\" opens Copy text from screen in \(language.rawValue)")
             }
+            let hiddenConfirmation = SettingsSearchSupport.groupedMatchingItems(
+                query: strings.ocrShowCopyConfirmationToggle, items: captureSearchItems,
+                isAvailable: { $0 != .screenOCR })
+            suite.expect(hiddenConfirmation.flatMap(\.suggestions).allSatisfy {
+                $0.title != strings.ocrShowCopyConfirmationToggle
+            }, "the confirmation setting is hidden without screen OCR in \(language.rawValue)")
         }
         let captureRouter = SettingsRouter()
         captureRouter.request(ScreenCaptureTool.screenshot.settingsDestination)
@@ -296,6 +325,10 @@ enum SettingsFeatureTests {
             defaults.set(bars ? "bars" : "values", forKey: DefaultsKey.menuBarMetricAppearance)
             verify(colors.normalColor, opens: monitor, commandID: "settings.monitor", shown: bars)
             verify(Strings.enUS.monitorCombineTemperatures, opens: monitor, commandID: "settings.monitor", shown: !bars)
+        }
+        for separate in [false, true, false] {
+            defaults.set(separate, forKey: DefaultsKey.menuBarSeparateMetrics)
+            verify(Strings.enUS.monitorMenuBarReadingClicks, opens: monitor, commandID: "settings.monitor", shown: !separate)
         }
 
         let monitorAlerts = FeatureSettingsDestination(.monitor, sectionAnchor: .monitorAlerts)
