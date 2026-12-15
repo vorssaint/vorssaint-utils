@@ -40,14 +40,6 @@ struct RecorderExportSizeControl: View {
     private var formatStrings: RecorderExportFormatStrings { FeatureStrings.recorderExportFormat(l10n.language) }
     private var isGIF: Bool { model.document.resolvedExportFormat == .gif }
 
-    private func qualityTitle(_ quality: RecorderSupport.Quality) -> String {
-        switch quality {
-        case .high: return strings.qualityHigh
-        case .balanced: return strings.qualityBalanced
-        case .small: return strings.qualitySmall
-        }
-    }
-
     private func gifTitle(_ percent: Int) -> String {
         switch percent {
         case 100: return strings.qualityHigh
@@ -67,7 +59,7 @@ struct RecorderExportSizeControl: View {
             return gifTitle(model.document.resolvedGIFScalePercent)
                 + " \(model.document.resolvedGIFScalePercent)% · " + dimensions(model.exportSize)
         }
-        return qualityTitle(model.document.resolvedQuality) + "  " + dimensions(model.exportSize)
+        return strings.qualityTitle(model.document.resolvedQuality) + "  " + dimensions(model.exportSize)
     }
 
     var body: some View {
@@ -100,8 +92,10 @@ struct RecorderExportSizeControl: View {
                         next.quality = value
                         model.document = next
                     })) {
+                    // Each preset says what it trades, since the choice is
+                    // also one of how long saving takes.
                     ForEach(RecorderSupport.Quality.allCases, id: \.rawValue) { quality in
-                        Text(qualityTitle(quality)).tag(quality.rawValue)
+                        Text(strings.qualityChoice(quality)).tag(quality.rawValue)
                     }
                 }
                 .pickerStyle(.inline)
