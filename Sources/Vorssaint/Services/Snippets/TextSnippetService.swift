@@ -554,6 +554,49 @@ final class TextSnippetService {
             return true
         }
 
+        /// Types the replacement directly, leaving the clipboard untouched. A
+        /// paste that cannot take a safe clipboard snapshot or loses its claim
+        /// before the trigger is erased falls back here, so a multiline
+        /// snippet still expands without clearing or pasting the clipboard.
+        func postTyped(commit: () -> Bool) -> Bool {
+            if deleteCount > 0 {
+                guard postDeletes(commit: commit) else { return false }
+            } else if text.isEmpty {
+                guard destination?().valid != false, commit() else { return false }
+            }
+
+            // Keystroke events carry at most ~20 UTF-16 units reliably.
+            let units = Array(text.utf16)
+            var index = 0
+            while index < units.count {
+                var end = min(index + 20, units.count)
+                // Never split a surrogate pair across chunks: two lone halves
+                // in separate events render as replacement characters in some apps.
+                if end < units.count, UTF16.isLeadSurrogate(units[end - 1]) {
+                    end -= 1
+                }
+                let chunk = Array(units[index..<end])
+                for down in [true, false] {
+                    let first = deleteCount == 0 && index == 0 && down
+                    guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else {
+                        if first { return false }
+                        continue
+                    }
+                    event.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
+                    // With a single-key trigger there was no Delete to claim it.
+                    if first && (destination?().valid == false || !commit()) { return false }
+                    post(event)
+                }
+                index = end
+            }
+
+            if let trailingKeyCode {
+                postKey(trailingKeyCode, flags: trailingFlags)
+            }
+            didExpand?()
+            return true
+        }
+
         if TextSnippetSupport.requiresPaste(text) {
             let payload = TextSnippetSupport.pastePayload(text: text, trailingText: trailingText)
             func fallbackLabel() -> String? {
@@ -585,6 +628,13 @@ final class TextSnippetService {
                     didExpand?()
                 },
                 didFail: {
+                    // A snapshot refusal, busy clipboard or newer copy happens
+                    // before the trigger's backspaces go out. Type the saved
+                    // replacement instead of leaving the trigger dead, and
+                    // never send Command-V over whatever the clipboard holds
+                    // now: that would paste stale user content.
+                    guard destination?().valid != false else { return }
+                    if postTyped(commit: { true }) { return }
                     guard let failureKeyCode else { return }
                     postKey(failureKeyCode, flags: failureFlags) {
                         fallbackLabel() == label && destination?().valid != false
@@ -593,43 +643,7 @@ final class TextSnippetService {
             )
         }
 
-        if deleteCount > 0 {
-            guard postDeletes(commit: commit) else { return false }
-        } else if text.isEmpty {
-            guard destination?().valid != false, commit() else { return false }
-        }
-
-        // Typed injection instead of pasting: the clipboard stays untouched.
-        // Keystroke events carry at most ~20 UTF-16 units reliably.
-        let units = Array(text.utf16)
-        var index = 0
-        while index < units.count {
-            var end = min(index + 20, units.count)
-            // Never split a surrogate pair across chunks: two lone halves in
-            // separate events render as replacement characters in some apps.
-            if end < units.count, UTF16.isLeadSurrogate(units[end - 1]) {
-                end -= 1
-            }
-            let chunk = Array(units[index..<end])
-            for down in [true, false] {
-                let first = deleteCount == 0 && index == 0 && down
-                guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else {
-                    if first { return false }
-                    continue
-                }
-                event.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
-                // With a single-key trigger there was no Delete to claim it.
-                if first && (destination?().valid == false || !commit()) { return false }
-                post(event)
-            }
-            index = end
-        }
-
-        if let trailingKeyCode {
-            postKey(trailingKeyCode, flags: trailingFlags)
-        }
-        didExpand?()
-        return true
+        return postTyped(commit: commit)
     }
 }
 

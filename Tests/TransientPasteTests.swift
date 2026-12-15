@@ -124,6 +124,11 @@ enum TransientPasteTests {
         }
     }
 
+    final class UnreadableImage: NSObject, NSPasteboardItemDataProvider {
+        func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem,
+                        provideDataForType type: NSPasteboard.PasteboardType) {}
+    }
+
     enum ClipboardHistoryService {
         typealias CGEventSource = TransientPasteTests.CGEventSource
         typealias CGEvent = TransientPasteTests.CGEvent
@@ -325,6 +330,33 @@ enum TransientPasteTests {
             pasteboard.setString("original", forType: .string)
             pasteboard.setData(rich, forType: .rtf)
         }
+
+        // A clipboard flavor that cannot be read is never cleared or replaced.
+        // The paste fails open before any trigger backspaces or synthetic keys,
+        // so the caller can fall back to typing without pasting stale content.
+        reset()
+        let unreadable = UnreadableImage()
+        let unreadableItem = NSPasteboardItem()
+        unreadableItem.setDataProvider(unreadable, forTypes: [.png])
+        pasteboard.clearContents()
+        pasteboard.writeObjects([unreadableItem])
+        let unreadableCount = pasteboard.changeCount
+        var unreadableFailed = 0, unreadablePosted = 0
+        suite.expect(host.paste("Line One\nLine Two\n", didPostShortcut: { unreadablePosted += 1 },
+                                didFail: { unreadableFailed += 1 }),
+                     "a multiline paste can start while the clipboard has an unreadable flavor")
+        CGEventSource.held = []
+        pump { unreadableFailed == 1 }
+        suite.expect(unreadablePosted == 0 && unreadableFailed == 1
+                     && CGEvent.inserted.isEmpty && CGEvent.keyUps == 0,
+                     "an unreadable clipboard fails the paste before posting any keys")
+        suite.expect(pasteboard.changeCount == unreadableCount
+                     && pasteboard.types?.contains(.png) == true,
+                     "a failed snapshot leaves the user's clipboard and its flavors untouched")
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.55))
+        suite.expect(pasteboard.changeCount == unreadableCount
+                     && pasteboard.types?.contains(.png) == true,
+                     "no delayed restore overwrites the clipboard after a failed snapshot")
 
         reset()
         var before = 0, posted = 0, failed = 0
