@@ -459,3 +459,23 @@ struct TrackpadGestureRecognizer {
         return nil
     }
 }
+
+/// One recognizer per trackpad, so a second trackpad or a Magic Mouse can
+/// neither move nor finish a gesture in progress on another device.
+struct TrackpadDeviceGestureRecognizers {
+    private var recognizers: [Int: TrackpadGestureRecognizer] = [:]
+
+    /// Feeds one frame from `device`. Frames from anything but a trackpad are
+    /// ignored; a device's recognizer is dropped once its fingers all lift.
+    mutating func feed(device: Int,
+                       isTrackpad: Bool,
+                       count: Int,
+                       geometry: TrackpadGestureSupport.Geometry?,
+                       now: TimeInterval) -> TrackpadGestureSupport.Contact? {
+        guard isTrackpad else { return nil }
+        var recognizer = recognizers[device] ?? TrackpadGestureRecognizer()
+        let finished = recognizer.feed(count: count, geometry: geometry, now: now)
+        recognizers[device] = recognizer.isTracking ? recognizer : nil
+        return finished
+    }
+}

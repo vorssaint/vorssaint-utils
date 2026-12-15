@@ -394,12 +394,12 @@ final class MouseNavigationService: ObservableObject {
             // Our Settings window navigates on the raw side buttons.
             let outcome = app.processIdentifier == ProcessInfo.processInfo.processIdentifier
                 ? MenuPressOutcome.missed(.absent)
-                : self.pressMenuItem(shortcuts: MouseNavigationKeys.candidates(for: direction), in: app)
+                : self.pressMenuItem(shortcuts: MouseNavigationKeys.candidates(for: direction), in: app, press: nil)
             switch outcome {
             case .pressed:
                 return
             case .pressFailed(let shortcut):
-                self.postCommand(shortcut)
+                self.postCommand(shortcut, for: nil)
             case .missed(let miss):
                 let button = MouseNavigationSupport.buttonNumber(for: direction)
                 guard let pointer = CGEvent(source: nil)?.location,
@@ -430,9 +430,10 @@ final class MouseNavigationService: ObservableObject {
     /// behavior, and the shortcuts looked for are the ones this keyboard
     /// carries. One look through the menus serves all of them. The synthetic
     /// shortcut below is only a fallback when an item that read enabled
-    /// refuses AXPress.
+    /// refuses AXPress. `press` is nil for a trigger without a click, such
+    /// as a trackpad gesture.
     private func pressMenuItem(shortcuts: [MouseNavigationKeys.Shortcut],
-                               in app: NSRunningApplication, press: SwallowedPress) -> MenuPressOutcome {
+                               in app: NSRunningApplication, press: SwallowedPress?) -> MenuPressOutcome {
         let application = AXUIElementCreateApplication(app.processIdentifier)
         // A busy target must not hold Vorssaint's main thread for AX's
         // multi-second default timeout. Child menu elements get the same
@@ -449,7 +450,7 @@ final class MouseNavigationService: ObservableObject {
                 sawDisabledItem: search.disabledMatches.contains { !$0.isEmpty },
                 answeredInFull: search.answeredInFull))
         }
-        guard press.isCurrent else { return .missed(.unanswered) }
+        guard press?.isCurrent ?? true else { return .missed(.unanswered) }
         guard AXUIElementPerformAction(target.item, kAXPressAction as CFString) == .success else {
             // Only an item that read enabled falls back to its shortcut. One
             // that read disabled may really be off.
@@ -535,7 +536,8 @@ final class MouseNavigationService: ObservableObject {
         up.post(tap: .cgSessionEventTap)
     }
 
-    private func postCommand(_ shortcut: MouseNavigationKeys.Shortcut, for press: SwallowedPress) {
+    /// Without a press, the command goes to whichever app is in front.
+    private func postCommand(_ shortcut: MouseNavigationKeys.Shortcut, for press: SwallowedPress?) {
         // The key that carries the command is the one this keyboard would use,
         // which is not the bracket key on keyboards that cannot type brackets
         // without Option.
@@ -554,6 +556,11 @@ final class MouseNavigationService: ObservableObject {
         let flags: CGEventFlags = stroke.needsShift ? [.maskCommand, .maskShift] : .maskCommand
         down.flags = flags
         up.flags = flags
+        guard let press else {
+            down.post(tap: .cgSessionEventTap)
+            up.post(tap: .cgSessionEventTap)
+            return
+        }
         guard press.isCurrent else { return }
         down.postToPid(press.appPID)
         up.postToPid(press.appPID)

@@ -28,7 +28,7 @@ final class TrackpadGestureService: ObservableObject {
 
     /// Shared by the multitouch and pointer input threads.
     private let stateLock = NSLock()
-    private var recognizer = TrackpadGestureRecognizer()
+    private var recognizers = TrackpadDeviceGestureRecognizers()
     private var typing = TrackpadGestureSupport.TypingState()
     private var typingTap: CFMachPort?
 
@@ -106,7 +106,7 @@ final class TrackpadGestureService: ObservableObject {
     private func start() {
         guard !isRunning else { return }
         stateLock.withLock {
-            recognizer = TrackpadGestureRecognizer()
+            recognizers = TrackpadDeviceGestureRecognizers()
             typing = TrackpadGestureSupport.TypingState(
                 now: ProcessInfo.processInfo.systemUptime,
                 sinceLastKeyDown: CGEventSource.secondsSinceLastEventType(.combinedSessionState,
@@ -125,7 +125,7 @@ final class TrackpadGestureService: ObservableObject {
         let port = stateLock.withLock { () -> CFMachPort? in
             let port = typingTap
             typingTap = nil
-            recognizer = TrackpadGestureRecognizer()
+            recognizers = TrackpadDeviceGestureRecognizers()
             typing = TrackpadGestureSupport.TypingState()
             return port
         }
@@ -190,7 +190,8 @@ final class TrackpadGestureService: ObservableObject {
     private func contactFrame(_ frame: TrackpadTouchFrame) {
         let now = ProcessInfo.processInfo.systemUptime
         let finished = stateLock.withLock {
-            recognizer.feed(count: frame.count, geometry: frame.geometry, now: now)
+            recognizers.feed(device: frame.device, isTrackpad: frame.isTrackpad,
+                             count: frame.count, geometry: frame.geometry, now: now)
         }
         guard var contact = finished else { return }
         contact.secondsSinceLastKeyDown = stateLock.withLock {

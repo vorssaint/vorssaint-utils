@@ -89,6 +89,7 @@ extension MouseExceptionStrings {
         captionNavigation: "De zijknoppen behouden de werking die deze apps er zelf aan geven.",
         captionButtonShortcuts: "Je extra muisknoppen voeren in deze apps geen sneltoetsen uit. De muisklik gaat rechtstreeks naar de app.",
         captionMiddleClick: "Een klik met drie vingers blijft in deze apps een normale klik.",
+        captionTrackpadGestures: "Gebaren voeren niets uit zolang een van deze apps vooraan staat of onder de aanwijzer ligt.",
         captionFocusFollowsMouse: "Aanwijzen verandert in deze apps de focus niet en brengt geen vensters naar voren.",
         captionSuperKey: "Zolang een van deze apps geopend is, ook op de achtergrond, pauzeert Supertoets en werkt de gekozen toets normaal.",
         pausedSuperKey: "Gepauzeerd zolang een geselecteerde app geopend is"
@@ -173,6 +174,7 @@ extension MouseExceptionStrings {
         captionNavigation: "En aquestes apps, els botons laterals continuen fent el que ja feien.",
         captionButtonShortcuts: "En aquestes apps, els botons addicionals del ratolí no fan res i la pulsació arriba a l’app.",
         captionMiddleClick: "En aquestes apps, un clic amb tres dits continua sent un clic normal.",
+        captionTrackpadGestures: "En aquestes apps, els gestos no fan res mentre una d’elles és al davant o sota el punter.",
         captionFocusFollowsMouse: "En aquestes apps, passar el punter no canvia el focus ni porta cap finestra al davant.",
         captionSuperKey: "Mentre alguna d’aquestes apps estigui oberta, fins i tot en segon pla, la supertecla queda en pausa i la tecla triada funciona amb normalitat.",
         pausedSuperKey: "En pausa mentre hi hagi una app seleccionada oberta"
@@ -206,6 +208,7 @@ extension MouseExceptionStrings {
         captionNavigation: "Boční tlačítka v těchto aplikacích nadále dělají to, co s nimi aplikace už dělá.",
         captionButtonShortcuts: "Vaše další tlačítka myši v těchto aplikacích mlčí a stisknutí místo toho dostane aplikace.",
         captionMiddleClick: "Kliknutí třemi prsty zůstává v těchto aplikacích běžným kliknutím.",
+        captionTrackpadGestures: "Gesta nic nespustí, dokud je některá z těchto aplikací v popředí nebo pod kurzorem.",
         captionFocusFollowsMouse: "Najetí kurzorem na okno v těchto aplikacích nemění fokus ani ho nezobrazí navrchu.",
         captionSuperKey: "Dokud je otevřená kterákoli z těchto aplikací, i na pozadí, Super klávesa se pozastaví a vybraná klávesa funguje normálně.",
         pausedSuperKey: "Pozastaveno, dokud je otevřená vybraná aplikace"

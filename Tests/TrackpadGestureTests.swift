@@ -233,6 +233,34 @@ enum TrackpadGestureTests {
         _ = reused.feed(count: 0, geometry: nil, now: 0.1)
         suite.expect(!reused.isTracking, "each lift starts the next touch from scratch")
 
+        // Interleaved frames from two trackpads and a Magic Mouse: each
+        // device keeps its own touch, and the mouse never counts.
+        var devices = TrackpadDeviceGestureRecognizers()
+        let (padA, padB, mouse) = (1, 2, 3)
+        func feed(_ device: Int, _ count: Int, _ geometry: Geometry?, _ now: TimeInterval,
+                  trackpad: Bool = true) -> String? {
+            devices.feed(device: device, isTrackpad: trackpad, count: count, geometry: geometry, now: now)
+                .flatMap(TrackpadGestureSupport.judge)?.key
+        }
+        var interleaved: [String?] = []
+        interleaved.append(feed(padA, 3, stillPose, 0))
+        interleaved.append(feed(padB, 4, stillPose, 0.01))
+        interleaved.append(feed(mouse, 2, Geometry(x: 0.9, y: 0.9, spread: 0.1), 0.02, trackpad: false))
+        interleaved.append(feed(padB, 4, Geometry(x: 0.9, y: 0.5, spread: 0.2), 0.05))
+        interleaved.append(feed(padA, 3, stillPose, 0.06))
+        interleaved.append(feed(mouse, 0, nil, 0.07, trackpad: false))
+        interleaved.append(feed(padB, 0, nil, 0.08))
+        suite.expect(interleaved.dropLast().allSatisfy { $0 == nil },
+                     "another device's frames never finish a touch still down on the first trackpad")
+        suite.expect(interleaved.last == "swipe-right-4",
+                     "the second trackpad's swipe is judged on its own frames alone")
+        suite.expect(feed(padA, 0, nil, 0.15) == "tap-3",
+                     "the first trackpad's tap survives a second trackpad's swipe and the mouse in between")
+        var mouseOnly = TrackpadDeviceGestureRecognizers()
+        _ = mouseOnly.feed(device: mouse, isTrackpad: false, count: 3, geometry: stillPose, now: 0)
+        suite.expect(mouseOnly.feed(device: mouse, isTrackpad: false, count: 0, geometry: nil, now: 0.1) == nil,
+                     "a Magic Mouse tap is never a trackpad gesture")
+
         // MARK: Routing
         let gestureTap3 = TrackpadGesture(kind: .tap, fingers: 3)!
         let gestureTap4 = TrackpadGesture(kind: .tap, fingers: 4)!

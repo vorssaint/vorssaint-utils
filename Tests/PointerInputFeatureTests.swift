@@ -4662,6 +4662,7 @@ enum MiddleClickTrackpadContract {
         static func register(_ device: UnsafeMutableRawPointer, _ callback: String?) {}
         static func start(_ device: UnsafeMutableRawPointer) {}
         static func stop(_ device: UnsafeMutableRawPointer) {}
+        static func isTrackpad(_ device: UnsafeMutableRawPointer) -> Bool { true }
     }
     enum Workspace {
         static let shared = WorkspaceState()
@@ -4718,6 +4719,8 @@ enum MiddleClickTrackpadContract {
     class Fixture {
         typealias NSWorkspace = Workspace
         typealias TrackpadTouchService = Service
+        let subscriptionLock = NSLock()
+        var trackpads: Set<Int> = []
         var deviceList: CFArray?
         var touchDeviceMissing = false
         var isListening = true

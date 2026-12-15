@@ -7,6 +7,12 @@ import IOKit
 
 /// One contact frame from the trackpad, as every reader sees it.
 struct TrackpadTouchFrame {
+    /// The device that sent the frame, stable while it stays connected, so
+    /// a reader can keep one touch per device apart from another's.
+    let device: Int
+    /// Whether that device is a trackpad, not a Magic Mouse or other
+    /// multitouch surface. Gestures only count trackpad contacts.
+    let isTrackpad: Bool
     /// Fingers touching the pad; 0 once the last one lifted.
     let count: Int
     /// Average position and spread of the fingers. Nil when no reader asked
@@ -47,6 +53,9 @@ final class TrackpadTouchService: ObservableObject {
     /// The same subscriptions as a list, rebuilt only when one changes, so
     /// delivering a frame copies a reference instead of allocating.
     private var readers: [Subscription] = []
+    /// The registered devices that are trackpads, by device identity. Read
+    /// on the multitouch callback thread under `subscriptionLock`.
+    private var trackpads: Set<Int> = []
     /// Main thread only from here on.
     private var isListening = false
     /// Retains the MTDeviceRefs while listening; the framework hands out
@@ -115,6 +124,14 @@ final class TrackpadTouchService: ObservableObject {
         }
         touchDeviceMissing = false
         deviceList = list
+        var found: Set<Int> = []
+        for index in 0..<CFArrayGetCount(list) {
+            guard let device = CFArrayGetValueAtIndex(list, index) else { continue }
+            if Multitouch.isTrackpad(UnsafeMutableRawPointer(mutating: device)) {
+                found.insert(Int(bitPattern: device))
+            }
+        }
+        subscriptionLock.withLock { trackpads = found }
         for index in 0..<CFArrayGetCount(list) {
             guard let device = CFArrayGetValueAtIndex(list, index) else { continue }
             Multitouch.register(UnsafeMutableRawPointer(mutating: device), trackpadContactCallback)
@@ -130,6 +147,7 @@ final class TrackpadTouchService: ObservableObject {
             Multitouch.register(UnsafeMutableRawPointer(mutating: device), nil)
         }
         deviceList = nil
+        subscriptionLock.withLock { trackpads = [] }
     }
 
     private func installObservers() {
@@ -201,8 +219,8 @@ final class TrackpadTouchService: ObservableObject {
 
     // MARK: - Contact frames (multitouch callback thread)
 
-    fileprivate func deliver(count: Int, touches: UnsafeMutableRawPointer?) {
-        let readers = subscriptionLock.withLock { self.readers }
+    fileprivate func deliver(device: Int, count: Int, touches: UnsafeMutableRawPointer?) {
+        let (readers, isTrackpad) = subscriptionLock.withLock { (self.readers, trackpads.contains(device)) }
         guard !readers.isEmpty else { return }
         // Touch records are read only for a reader that needs positions, so a
         // middle click on its own costs what it always did per frame.
@@ -211,7 +229,7 @@ final class TrackpadTouchService: ObservableObject {
                 TrackpadGestureSupport.Geometry(x: $0.center.x, y: $0.center.y, spread: $0.spread)
             }
             : nil
-        let frame = TrackpadTouchFrame(count: count, geometry: geometry)
+        let frame = TrackpadTouchFrame(device: device, isTrackpad: isTrackpad, count: count, geometry: geometry)
         for reader in readers { reader.handler(frame) }
     }
 }
@@ -227,7 +245,7 @@ private func trackpadContactCallback(_ device: UnsafeMutableRawPointer?,
                                      _ count: Int32,
                                      _ timestamp: Double,
                                      _ frame: Int32) -> Int32 {
-    TrackpadTouchService.shared.deliver(count: Int(count), touches: touches)
+    TrackpadTouchService.shared.deliver(device: Int(bitPattern: device), count: Int(count), touches: touches)
     return 0
 }
 
@@ -242,6 +260,7 @@ private enum Multitouch {
     private typealias RegisterFn = @convention(c) (UnsafeMutableRawPointer, ContactCallback?) -> Void
     private typealias StartFn = @convention(c) (UnsafeMutableRawPointer, Int32) -> Void
     private typealias StopFn = @convention(c) (UnsafeMutableRawPointer) -> Void
+    private typealias ServiceFn = @convention(c) (UnsafeMutableRawPointer) -> io_service_t
 
     private static let handle: UnsafeMutableRawPointer? = dlopen(
         "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport",
@@ -252,6 +271,7 @@ private enum Multitouch {
     private static let registerFn: RegisterFn? = symbol("MTRegisterContactFrameCallback")
     private static let startFn: StartFn? = symbol("MTDeviceStart")
     private static let stopFn: StopFn? = symbol("MTDeviceStop")
+    private static let serviceFn: ServiceFn? = symbol("MTDeviceGetService")
 
     static var available: Bool {
         createListFn != nil && registerFn != nil && startFn != nil && stopFn != nil
@@ -266,6 +286,19 @@ private enum Multitouch {
 
     static func register(_ device: UnsafeMutableRawPointer, _ callback: ContactCallback?) {
         registerFn?(device, callback)
+    }
+
+    /// A trackpad's multitouch device sits under the trackpad HID driver; a
+    /// Magic Mouse's sits under the mouse one. A device whose driver cannot
+    /// be looked up is treated as a trackpad, as every device was before.
+    static func isTrackpad(_ device: UnsafeMutableRawPointer) -> Bool {
+        guard let serviceFn else { return true }
+        let service = serviceFn(device)
+        var parent: io_registry_entry_t = 0
+        guard service != 0,
+              IORegistryEntryGetParentEntry(service, kIOServicePlane, &parent) == KERN_SUCCESS else { return true }
+        defer { IOObjectRelease(parent) }
+        return IOObjectConformsTo(parent, "AppleMultitouchTrackpadHIDEventDriver") != 0
     }
 
     static func start(_ device: UnsafeMutableRawPointer) {

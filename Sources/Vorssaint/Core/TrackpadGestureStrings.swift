@@ -51,11 +51,14 @@ extension FeatureStrings {
     static func trackpadGestures(_ language: AppLanguage) -> TrackpadGestureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -698,5 +701,131 @@ extension TrackpadGestureStrings {
         unavailableTarget: "為此手勢選擇的 App 或檔案已不存在。",
         unavailableShortcut: "對應的 macOS 鍵盤快捷鍵已在系統設定、鍵盤、鍵盤快捷鍵、指揮中心中關閉。",
         openFeatures: "開啟功能"
+    )
+
+    static let nl = TrackpadGestureStrings(
+        title: "Trackpadgebaren",
+        hubDescription: "Koppel tikken, vegen en knijpen met drie, vier en vijf vingers aan toetscombinaties, Spaces, vensterindelingen en Vorssaint-hulpmiddelen.",
+        enableLabel: "Voer acties uit met trackpadgebaren",
+        enableCaption: "Tikken, vegen en knijpen met drie tot vijf vingers voeren de gekozen actie uit. Een gebaar dat macOS al gebruikt, blijft ook doen wat macOS doet. Kies dus een vrij gebaar of schakel het systeemgebaar uit.",
+        threeFingers: "Drie vingers",
+        fourFingers: "Vier vingers",
+        fiveFingers: "Vijf vingers",
+        kindTap: "Tik",
+        kindSwipeLeft: "Veeg naar links",
+        kindSwipeRight: "Veeg naar rechts",
+        kindSwipeUp: "Veeg omhoog",
+        kindSwipeDown: "Veeg omlaag",
+        kindPinchIn: "Knijp",
+        kindPinchOut: "Spreid",
+        actionLabel: "Actie",
+        noAction: "Geen actie",
+        suggested: "Voorgesteld",
+        categoryNavigation: "Navigatie",
+        moreLayouts: "Meer indelingen",
+        navigationSection: "Spaces en overzichten",
+        spaceLeft: "Vorige Space",
+        spaceRight: "Volgende Space",
+        missionControl: "Mission Control",
+        appExpose: "App Exposé",
+        ownedByMiddleClick: "Deze tik is de tik van de middelste klik. Wijzig hem bij ‘Middelste klik met trackpad’.",
+        ownedByRadialMenu: "Deze tik opent het cirkelmenu. Wijzig hem in de instellingen van het cirkelmenu.",
+        systemSpaces: "Wissel van Space",
+        systemApps: "Apps",
+        systemShowDesktop: "Toon bureaublad",
+        systemLookUp: "Zoek op",
+        systemAlso: "Ook macOS: %@",
+        systemFootnote: "macOS gebruikt de gemarkeerde gebaren ook. Een actie die je daarvoor kiest, wordt uitgevoerd naast wat macOS doet.",
+        openTrackpadSettings: "Open Trackpad-instellingen",
+        change: "Wijzig",
+        claimedThreeFingerDrag: "Slepen met drie vingers gebruikt elk gebaar met drie vingers. Kies een andere sleepstijl in Systeeminstellingen › Toegankelijkheid › Aanwijzerbediening › Trackpadopties om ze hier te gebruiken.",
+        unavailableFeature: "Deze actie heeft een voorziening nodig die niet is geïnstalleerd of is uitgeschakeld.",
+        unavailableTarget: "De app of het bestand dat voor dit gebaar is gekozen, bestaat niet meer.",
+        unavailableShortcut: "De macOS-toetscombinatie hiervoor is uitgeschakeld in Systeeminstellingen › Toetsenbord › Toetscombinaties › Mission Control.",
+        openFeatures: "Open Voorzieningen"
+    )
+
+    static let ca = TrackpadGestureStrings(
+        title: "Gestos del trackpad",
+        hubDescription: "Assigna tocs, lliscaments i pessics amb tres, quatre i cinc dits a dreceres, Spaces, disposicions de finestres i eines del Vorssaint.",
+        enableLabel: "Executa accions amb gestos del trackpad",
+        enableCaption: "Els tocs, lliscaments i pessics amb tres a cinc dits executen l’acció que triïs. Un gest que el macOS ja fa servir continua fent el que fa el macOS, així que tria’n un de lliure o desactiva el gest del sistema.",
+        threeFingers: "Tres dits",
+        fourFingers: "Quatre dits",
+        fiveFingers: "Cinc dits",
+        kindTap: "Toc",
+        kindSwipeLeft: "Llisca a l’esquerra",
+        kindSwipeRight: "Llisca a la dreta",
+        kindSwipeUp: "Llisca amunt",
+        kindSwipeDown: "Llisca avall",
+        kindPinchIn: "Pessiga",
+        kindPinchOut: "Separa",
+        actionLabel: "Acció",
+        noAction: "Cap acció",
+        suggested: "Suggerit",
+        categoryNavigation: "Navegació",
+        moreLayouts: "Més disposicions",
+        navigationSection: "Spaces i vistes generals",
+        spaceLeft: "Space anterior",
+        spaceRight: "Space següent",
+        missionControl: "Mission Control",
+        appExpose: "App Exposé",
+        ownedByMiddleClick: "Aquest toc és el del clic central. Canvia’l a l’apartat Clic central.",
+        ownedByRadialMenu: "Aquest toc obre el menú radial. Canvia’l a la configuració del menú radial.",
+        systemSpaces: "Canviar de Space",
+        systemApps: "Apps",
+        systemShowDesktop: "Mostrar l’escriptori",
+        systemLookUp: "Consultar",
+        systemAlso: "També el macOS: %@",
+        systemFootnote: "El macOS també fa servir els gestos marcats. L’acció que triïs per a un d’ells s’executa juntament amb el que fa el macOS.",
+        openTrackpadSettings: "Obre la configuració del trackpad",
+        change: "Canvia",
+        claimedThreeFingerDrag: "Arrossegar amb tres dits fa servir tots els gestos de tres dits. Per fer-los servir aquí, tria un altre estil d’arrossegament a l’app Configuració del Sistema › Accessibilitat › Control del punter › Opcions del trackpad.",
+        unavailableFeature: "Aquesta acció necessita una funció que no està instal·lada o que està desactivada.",
+        unavailableTarget: "L’app o el fitxer triat per a aquest gest ja no hi és.",
+        unavailableShortcut: "La drecera de teclat del macOS per a això està desactivada a l’app Configuració del Sistema › Teclat › Dreceres de teclat › Mission Control.",
+        openFeatures: "Obre Funcions"
+    )
+
+    static let cs = TrackpadGestureStrings(
+        title: "Gesta trackpadu",
+        hubDescription: "Přiřaďte klepnutí, přejetí a sevření třemi, čtyřmi a pěti prsty klávesovým zkratkám, plochám, rozložením oken a nástrojům Vorssaintu.",
+        enableLabel: "Spouštět akce gesty trackpadu",
+        enableCaption: "Klepnutí, přejetí a sevření třemi až pěti prsty spustí zvolenou akci. Gesto, které už používá macOS, dál dělá i to, co macOS, proto vyberte volné gesto nebo systémové gesto vypněte.",
+        threeFingers: "Tři prsty",
+        fourFingers: "Čtyři prsty",
+        fiveFingers: "Pět prstů",
+        kindTap: "Klepnutí",
+        kindSwipeLeft: "Přejetí doleva",
+        kindSwipeRight: "Přejetí doprava",
+        kindSwipeUp: "Přejetí nahoru",
+        kindSwipeDown: "Přejetí dolů",
+        kindPinchIn: "Sevření",
+        kindPinchOut: "Roztažení",
+        actionLabel: "Akce",
+        noAction: "Žádná akce",
+        suggested: "Doporučené",
+        categoryNavigation: "Navigace",
+        moreLayouts: "Další rozložení",
+        navigationSection: "Plochy a přehledy",
+        spaceLeft: "Předchozí plocha",
+        spaceRight: "Další plocha",
+        missionControl: "Mission Control",
+        appExpose: "Exposé aplikace",
+        ownedByMiddleClick: "Toto klepnutí patří prostřednímu kliknutí. Změňte ho v části Prostřední kliknutí na trackpadu.",
+        ownedByRadialMenu: "Toto klepnutí otevírá radiální menu. Změňte ho v nastavení radiálního menu.",
+        systemSpaces: "Přepínání ploch",
+        systemApps: "Aplikace",
+        systemShowDesktop: "Zobrazit plochu",
+        systemLookUp: "Vyhledat",
+        systemAlso: "Také macOS: %@",
+        systemFootnote: "Označená gesta používá i macOS. Akce, kterou pro některé z nich zvolíte, se spustí spolu s tím, co udělá macOS.",
+        openTrackpadSettings: "Otevřít nastavení trackpadu",
+        change: "Změnit",
+        claimedThreeFingerDrag: "Tažení třemi prsty používá všechna gesta třemi prsty. Pokud je chcete použít zde, zvolte jiný styl tažení v Nastavení systému › Zpřístupnění › Ovládání ukazatele › Volby trackpadu.",
+        unavailableFeature: "Tato akce potřebuje funkci, která není nainstalovaná nebo je vypnutá.",
+        unavailableTarget: "Aplikace nebo soubor zvolený pro toto gesto už neexistuje.",
+        unavailableShortcut: "Klávesová zkratka macOS pro tuto akci je vypnutá v Nastavení systému › Klávesnice › Klávesové zkratky › Mission Control.",
+        openFeatures: "Otevřít Funkce"
     )
 }
