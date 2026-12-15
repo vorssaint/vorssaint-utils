@@ -12,9 +12,9 @@ enum AgentAntigravityServer {
         case missing, needsSignIn, outdated, unreachable
     }
 
-    static let timeout: TimeInterval = 25
-    static let versionTimeout: TimeInterval = 5
-    static let printTimeout = "20s"
+    static let timeout: TimeInterval = 45
+    static let versionTimeout: TimeInterval = 10
+    static let printTimeout = "40s"
     static let minimumVersion = (1, 1, 11)
     /// While the AI page is on screen a reading this old is asked again.
     static let freshness: TimeInterval = 60
