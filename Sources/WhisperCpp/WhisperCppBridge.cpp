@@ -30,6 +30,12 @@ bool encoderShouldBegin(whisper_context *, whisper_state *, void *data) {
     return !shouldAbort(data);
 }
 
+// Runs when the app is loaded, before main and any other thread, so no
+// ggml or whisper.cpp code can read these first.
+__attribute__((constructor)) void clearUnsafeEnvironmentAtLoad() {
+    WhisperCppClearUnsafeEnvironment();
+}
+
 } // namespace
 
 extern "C" {
@@ -40,6 +46,16 @@ const char *WhisperCppVersion(void) {
 
 const char *WhisperCppSystemInfo(void) {
     return whisper_print_system_info();
+}
+
+void WhisperCppClearUnsafeEnvironment(void) {
+    // ggml runs gdb or lldb from PATH on an abort when this is set.
+    unsetenv("GGML_BACKTRACE_LLDB");
+    // ggml loads a backend library from this path when it loads backends.
+    unsetenv("GGML_BACKEND_PATH");
+    // whisper.cpp loads an ANEForge encoder from this folder (stubbed out
+    // here, cleared all the same).
+    unsetenv("ANEFORGE_ENCODER");
 }
 
 void WhisperCppSilenceLogs(void) {

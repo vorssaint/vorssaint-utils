@@ -3,6 +3,7 @@
 
 import AVFoundation
 import Foundation
+import WhisperCpp
 
 /// The Whisper engine's pure decisions, the native library's link and error
 /// paths, and, when a model is supplied, a real transcription:
@@ -103,6 +104,11 @@ enum WhisperEngineTests {
     private static func nativeChecks(_ suite: TestSuite) {
         suite.expect(WhisperEngine.libraryVersion == "1.9.6", "the vendored whisper.cpp release links")
         suite.expect(WhisperEngine.hasGPUBackend, "the Metal backend is compiled in")
+        let unsafe = ["GGML_BACKTRACE_LLDB", "GGML_BACKEND_PATH", "ANEFORGE_ENCODER"]
+        for name in unsafe { setenv(name, "/tmp/vorssaint-test-elsewhere", 1) }
+        WhisperCppClearUnsafeEnvironment()
+        suite.expect(unsafe.allSatisfy { getenv($0) == nil },
+                     "variables that would make ggml run or load outside code are cleared")
 
         let speech = DictationAudio(samples: tone(seconds: 1))
         let none = WhisperEngine { .noModelSelected }

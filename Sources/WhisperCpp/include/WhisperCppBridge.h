@@ -37,6 +37,12 @@ const char *WhisperCppVersion(void);
 /// ggml's description of the CPU features and backends compiled in.
 const char *WhisperCppSystemInfo(void);
 
+/// Removes the environment variables that would make ggml or whisper.cpp
+/// run or load code from outside the app (a debugger on abort, a backend
+/// library, an encoder folder). Runs on its own when the app is loaded,
+/// before any ggml call; callable again, for tests.
+void WhisperCppClearUnsafeEnvironment(void);
+
 /// Drops whisper.cpp's and ggml's log lines (they print model paths and
 /// timings to stderr by default). Idempotent.
 void WhisperCppSilenceLogs(void);

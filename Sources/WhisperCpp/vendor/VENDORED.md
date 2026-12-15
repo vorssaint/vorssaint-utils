@@ -23,6 +23,12 @@ Vorssaint's own files beside vendor/:
 - WhisperCppAneForgeStub.cpp replaces src/aneforge/whisper-aneforge.cpp, which
   dlopen()s a library named by an environment variable. The stub is never
   available, so no code is loaded from outside the app.
+- The bridge unsets, when the app is loaded and before any ggml call, the
+  environment variables through which the unmodified sources would run or
+  load outside code: GGML_BACKTRACE_LLDB (ggml.c runs gdb or lldb on an
+  abort), GGML_BACKEND_PATH (ggml-backend-reg.cpp loads a backend library)
+  and ANEFORGE_ENCODER (whisper.cpp loads an encoder). Check new releases
+  for other such variables.
 - config/ggml-version.h stands in for the header ggml's CMake generates.
 - Tools/build-whisper-cpp.sh compiles all of it (CPU + Accelerate + BLAS +
   Metal with the kernel sources embedded, as GGML_METAL_EMBED_LIBRARY does)
