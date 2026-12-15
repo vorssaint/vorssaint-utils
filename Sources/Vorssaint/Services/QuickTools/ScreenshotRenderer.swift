@@ -29,14 +29,24 @@ enum ScreenshotRenderer {
     }
 
     /// Measures a text annotation's box for hit-testing and the inline editor.
+    /// With a wrap width the box keeps that width and grows a line at a time.
     static func textBounds(_ text: String,
                            at origin: CGPoint,
                            textSize: Int,
-                           scale: CGFloat) -> CGRect {
+                           scale: CGFloat,
+                           wrapWidth: CGFloat?) -> CGRect {
         let font = NSFont.systemFont(ofSize: fontSize(for: textSize, scale: scale), weight: .semibold)
-        let measured = (text.isEmpty ? " " : text).size(withAttributes: [.font: font])
-        return CGRect(origin: origin,
-                      size: CGSize(width: ceil(measured.width) + 4, height: ceil(measured.height)))
+        let measuredText = text.isEmpty ? " " : text
+        guard let wrapWidth else {
+            let measured = measuredText.size(withAttributes: [.font: font])
+            return CGRect(origin: origin,
+                          size: CGSize(width: ceil(measured.width) + 4, height: ceil(measured.height)))
+        }
+        let measured = (measuredText as NSString).boundingRect(
+            with: CGSize(width: max(1, wrapWidth - 4), height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font])
+        return CGRect(origin: origin, size: CGSize(width: wrapWidth, height: ceil(measured.height)))
     }
 
     // MARK: - Annotation pass
@@ -289,8 +299,16 @@ enum ScreenshotRenderer {
         // NSAttributedString draws in an unflipped space; flip locally.
         let previous = NSGraphicsContext.current
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-        annotation.text.draw(at: CGPoint(x: annotation.rect.minX + 2, y: annotation.rect.minY),
-                             withAttributes: attributes)
+        if annotation.textWrapWidth != nil {
+            (annotation.text as NSString).draw(
+                with: CGRect(x: annotation.rect.minX + 2, y: annotation.rect.minY,
+                             width: max(1, annotation.rect.width - 4), height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: attributes)
+        } else {
+            annotation.text.draw(at: CGPoint(x: annotation.rect.minX + 2, y: annotation.rect.minY),
+                                 withAttributes: attributes)
+        }
         NSGraphicsContext.current = previous
         context.restoreGState()
     }

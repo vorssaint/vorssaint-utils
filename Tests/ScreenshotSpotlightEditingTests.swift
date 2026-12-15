@@ -24,6 +24,15 @@ enum ScreenshotSpotlightEditingTests {
         static let crosshair = NSCursor()
         static let iBeam = NSCursor()
         static let arrow = NSCursor()
+        static let resizeLeftRight = NSCursor()
+        static let resizeUpDown = NSCursor()
+        static let dragCopy = NSCursor()
+        enum FrameResizePosition { case topLeft, topRight, bottomLeft, bottomRight }
+        struct FrameResizeDirections { static let all = FrameResizeDirections() }
+        static let diagonalResize = NSCursor()
+        static func frameResize(position: FrameResizePosition, directions: FrameResizeDirections) -> NSCursor {
+            diagonalResize
+        }
         static var current: NSCursor?
         func set() { NSCursor.current = self }
     }
@@ -37,6 +46,7 @@ enum ScreenshotSpotlightEditingTests {
         let imageSize = CGSize(width: 200, height: 100)
         var dragStart: CGPoint = .zero
         var dragRegistered = false
+        var duplicatesOnDrag = false
         var editingSelectedAnnotation = false
         var cropDraft: CGRect?
         var cropLoupePoint: CGPoint?
@@ -102,16 +112,16 @@ enum ScreenshotSpotlightEditingTests {
         }
 
         let corner = model(tool: .spotlight, selected: .spotlight)
-        corner.beginDrag(at: CGPoint(x: rect.minX, y: rect.minY))
+        corner.beginDrag(at: CGPoint(x: rect.minX, y: rect.minY), duplicating: false)
         let edge = model(tool: .spotlight, selected: .spotlight)
-        edge.beginDrag(at: CGPoint(x: rect.minX, y: rect.minY + 15))
+        edge.beginDrag(at: CGPoint(x: rect.minX, y: rect.minY + 15), duplicating: false)
         suite.expect(corner.editingSelectedAnnotation && corner.annotations.count == 1
                 && corner.selectDrags.count == 1
                 && edge.editingSelectedAnnotation && edge.annotations.count == 1,
                "the spotlight tool resizes a fresh region from its handles and moves it by its edge")
 
         let inside = model(tool: .spotlight, selected: .spotlight)
-        inside.beginDrag(at: CGPoint(x: rect.midX, y: rect.midY))
+        inside.beginDrag(at: CGPoint(x: rect.midX, y: rect.midY), duplicating: false)
         suite.expect(!inside.editingSelectedAnnotation && inside.selectDrags.isEmpty
                 && inside.annotations.count == 2 && inside.selectedID == nil
                 && inside.registeredUndo == 0
@@ -120,13 +130,13 @@ enum ScreenshotSpotlightEditingTests {
                "a drag inside a fresh spotlight region starts another region")
 
         let box = model(tool: .rect, selected: .rect)
-        box.beginDrag(at: CGPoint(x: rect.midX, y: rect.midY))
+        box.beginDrag(at: CGPoint(x: rect.midX, y: rect.midY), duplicating: false)
         suite.expect(box.editingSelectedAnnotation && box.annotations.count == 1,
                "other rectangle tools still move a fresh mark from inside it")
 
         let expanding = model(tool: .expandCanvas, selected: .rect)
-        expanding.beginDrag(at: CGPoint(x: rect.midX, y: rect.midY))
-        Bar(model: expanding).updateHoverCursor(at: CGPoint(x: rect.midX, y: rect.midY))
+        expanding.beginDrag(at: CGPoint(x: rect.midX, y: rect.midY), duplicating: false)
+        Bar(model: expanding).updateHoverCursor(at: CGPoint(x: rect.midX, y: rect.midY), optionHeld: false)
         suite.expect(!expanding.editingSelectedAnnotation && expanding.selectDrags.isEmpty
                 && expanding.annotations.count == 1
                 && expanding.expansionDraft == CGRect(origin: .zero, size: expanding.imageSize)
@@ -134,18 +144,67 @@ enum ScreenshotSpotlightEditingTests {
                "expanding the canvas never moves a picked mark, and the hover never offers to")
 
         let hovered = model(tool: .spotlight, selected: .spotlight)
-        Bar(model: hovered).updateHoverCursor(at: CGPoint(x: rect.midX, y: rect.midY))
+        Bar(model: hovered).updateHoverCursor(at: CGPoint(x: rect.midX, y: rect.midY), optionHeld: false)
         let insideCursor = NSCursor.current
-        Bar(model: hovered).updateHoverCursor(at: CGPoint(x: rect.minX, y: rect.minY))
+        Bar(model: hovered).updateHoverCursor(at: CGPoint(x: rect.minX, y: rect.minY), optionHeld: false)
         let cornerCursor = NSCursor.current
-        Bar(model: hovered).updateHoverCursor(at: CGPoint(x: rect.minX, y: rect.minY + 15))
+        Bar(model: hovered).updateHoverCursor(at: CGPoint(x: rect.minX, y: rect.minY + 15), optionHeld: false)
         let edgeCursor = NSCursor.current
         Bar(model: model(tool: .rect, selected: .rect))
-            .updateHoverCursor(at: CGPoint(x: rect.midX, y: rect.midY))
+            .updateHoverCursor(at: CGPoint(x: rect.midX, y: rect.midY), optionHeld: false)
         let boxCursor = NSCursor.current
         suite.expect(insideCursor === NSCursor.crosshair && cornerCursor === NSCursor.openHand
                 && edgeCursor === NSCursor.openHand && boxCursor === NSCursor.openHand,
                "the spotlight hover offers a fresh region's handles and edge, and draws inside it")
+
+        // Text grips and Option offer what a press there would do.
+        let text = model(tool: .select, selected: .text)
+        func cursor(_ point: CGPoint, optionHeld: Bool = false) -> NSCursor? {
+            Bar(model: text).updateHoverCursor(at: point, optionHeld: optionHeld)
+            return NSCursor.current
+        }
+        let unpicked = model(tool: .select, selected: .text)
+        unpicked.selectedID = nil
+        Bar(model: unpicked).updateHoverCursor(at: CGPoint(x: rect.maxX, y: rect.midY), optionHeld: false)
+        let unpickedSide = NSCursor.current
+        suite.expect(cursor(CGPoint(x: rect.maxX, y: rect.midY)) === NSCursor.resizeLeftRight
+                && cursor(CGPoint(x: rect.minX - 4, y: rect.midY)) === NSCursor.resizeLeftRight
+                && cursor(CGPoint(x: rect.maxX, y: rect.maxY)) === NSCursor.diagonalResize
+                && cursor(CGPoint(x: rect.minX, y: rect.minY)) === NSCursor.diagonalResize
+                && cursor(CGPoint(x: rect.midX, y: rect.midY)) === NSCursor.arrow
+                && unpickedSide === NSCursor.arrow,
+               "selected text offers its sides for wrapping and its corners for scaling, and nothing else does")
+        suite.expect(cursor(CGPoint(x: rect.midX, y: rect.midY), optionHeld: true) === NSCursor.dragCopy
+                && cursor(CGPoint(x: rect.maxX + 40, y: rect.midY), optionHeld: true) === NSCursor.arrow,
+               "holding Option over a mark offers a copy, and only over a mark")
+
+        // Selected text draws grips at its corners and sides, and none on top or bottom.
+        func grips(_ selected: ScreenshotSupport.Tool) -> [ScreenshotSupport.Handle: Bool] {
+            let picked = model(tool: .select, selected: selected)
+            let size = picked.imageSize
+            guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height),
+                                          bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return [:] }
+            context.translateBy(x: 0, y: size.height)
+            context.scaleBy(x: 1, y: -1)
+            Bar(model: picked).drawSelectionChrome(context)
+            guard let image = context.makeImage() else { return [:] }
+            var drawn: [ScreenshotSupport.Handle: Bool] = [:]
+            for handle in ScreenshotSupport.Handle.allCases {
+                let point = handle.position(in: rect)
+                drawn[handle] = ScreenshotCanvasSupportTests.pixel(image, x: Int(point.x), y: Int(point.y))
+                    == [255, 255, 255, 255]
+            }
+            return drawn
+        }
+        let textGrips = grips(.text)
+        suite.expect(textGrips[.topLeft] == true && textGrips[.topRight] == true
+                && textGrips[.bottomLeft] == true && textGrips[.bottomRight] == true
+                && textGrips[.left] == true && textGrips[.right] == true
+                && textGrips[.top] == false && textGrips[.bottom] == false,
+               "selected text shows grips at its corners and sides: \(textGrips)")
 
         let pickedRegion = model(tool: .select, selected: .spotlight)
         let pickedBox = model(tool: .select, selected: .rect)
