@@ -709,6 +709,8 @@ extension Strings {
         secureInputSwitcherHeldFormat: "Když se zapnulo, aktivní aplikací byla %@ a možná ho drží. Dokud je zapnuté, macOS skrývá stisknuté klávesy před přepínačem a ⌘Tab místo něj otevírá přepínač macOS. Zavřete její pole s heslem nebo ji ukončete, aby ho uvolnila.",
         secureInputSwitcherUnattributed: "Nelze určit, která aplikace ho drží. Dokud je zapnuté, macOS skrývá stisknuté klávesy před přepínačem a ⌘Tab místo něj otevírá přepínač macOS. Zavřete otevřené pole s heslem nebo se odhlaste a znovu přihlaste, aby se uvolnilo.",
         secureInputSwitcherUnidentified: "Aplikaci, která ho drží, se nepodařilo identifikovat. Dokud je zapnuté, macOS skrývá stisknuté klávesy před přepínačem a ⌘Tab místo něj otevírá přepínač macOS.",
+        secureInputSwitcherLimited: "Přepínač Vorssaint se dál otevírá. Klávesy W, Q a S jsou pozastavené, dokud se zabezpečené zadávání nevypne.",
+        secureInputSwitcherLimitedAppFormat: "%@ byla aktivní aplikace při zapnutí zabezpečeného zadávání a možná ho stále udržuje zapnuté.",
 
         aboutDescription: "Centrum nástrojů pro váš Mac.\nEnergie, monitor systému, rolování a přepínač oken přímo na řádku nabídek.",
         versionPrefix: "Verze",

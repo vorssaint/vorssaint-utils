@@ -708,6 +708,8 @@ extension Strings {
         secureInputSwitcherHeldFormat: "%@ was de actieve app toen dit werd ingeschakeld en houdt het mogelijk vast. Totdat dit uitstaat, verbergt macOS je toetsaanslagen voor de wisselaar en opent ⌘Tab de macOS-wisselaar. Sluit het wachtwoordveld of stop de app om dit vrij te geven.",
         secureInputSwitcherUnattributed: "De app die dit vasthoudt, kan niet worden benoemd. Totdat dit uitstaat, verbergt macOS je toetsaanslagen voor de wisselaar en opent ⌘Tab de macOS-wisselaar. Sluit open wachtwoordvelden of log uit en weer in om dit op te heffen.",
         secureInputSwitcherUnidentified: "De app die dit vasthoudt, kon niet worden herkend. Totdat dit uitstaat, verbergt macOS je toetsaanslagen voor de wisselaar en opent ⌘Tab de macOS-wisselaar.",
+        secureInputSwitcherLimited: "De Vorssaint-wisselaar gaat nog steeds open. W, Q en S zijn gepauzeerd totdat beveiligde invoer uitstaat.",
+        secureInputSwitcherLimitedAppFormat: "%@ was actief toen beveiligde invoer werd ingeschakeld en houdt die mogelijk ingeschakeld.",
 
         aboutDescription: "Een verzameling hulpmiddelen voor je Mac.\nEnergie, systeemmonitor, scrollen en een vensterwisselaar, direct in de menubalk.",
         versionPrefix: "Versie",
