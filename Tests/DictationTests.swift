@@ -14,6 +14,7 @@ enum DictationTests {
         WhisperEngineTests.run(suite)
         DictationAppleTests.run(suite)
         DictationControlTests.run(suite)
+        DictationSettingsTests.run(suite)
     }
 }
 
