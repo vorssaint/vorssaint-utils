@@ -123,12 +123,21 @@ enum MenuBarBatteryWarningTests {
         /// from the attachments the status item would draw.
         func image(metrics: [MenuBarMetric] = [.battery, .batteryTemperature]) -> (ink: NSImage, overlay: NSImage?, kern: CGFloat?)? {
             let attributed = Renderer.attributed(for: snapshot(), metrics: metrics)
-            var images: [NSImage] = []
+            // The ink placeholder carries its image on .ink, not .image (which
+            // stays nil: it only reserves layout room, see InkCarryingAttachment);
+            // the overlay, when there is one, is a plain NSTextAttachment with
+            // a real .image, exactly as StatusItemController reads both back.
+            var ink: NSImage?
+            var overlay: NSImage?
             attributed.enumerateAttribute(.attachment, in: NSRange(location: 0, length: attributed.length)) { value, _, _ in
-                if let image = (value as? NSTextAttachment)?.image { images.append(image) }
+                if let carrying = value as? InkCarryingAttachment {
+                    ink = carrying.ink
+                } else if let image = (value as? NSTextAttachment)?.image {
+                    overlay = image
+                }
             }
-            guard let ink = images.first, images.count <= 2 else { return nil }
-            return (ink, images.dropFirst().first, attributed.attribute(.kern, at: 0, effectiveRange: nil) as? CGFloat)
+            guard let ink else { return nil }
+            return (ink, overlay, attributed.attribute(.kern, at: 0, effectiveRange: nil) as? CGFloat)
         }
         for spacing in ["standard", "compact"] {
             defaults.set(spacing, forKey: DefaultsKey.menuBarMetricSpacing)

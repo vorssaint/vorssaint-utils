@@ -247,11 +247,32 @@ enum MenuBarRenderer {
         case ink, color
     }
 
-    /// A block drawn the way the menu bar glyph is (BlackHoleGlyph): neutral
-    /// ink goes in a template image, so AppKit colors it for each menu bar,
-    /// dimmed on a display without focus. A template keeps only alpha, so
-    /// marks whose color carries meaning go in a full-color overlay of the
-    /// same size, made only when the block has one.
+    /// A block's neutral ink, carried on an invisible same-size placeholder in
+    /// the title instead of drawn via .image: only button.image gets AppKit's
+    /// per-display dim tint on an inactive menu bar (confirmed by direct
+    /// experiment, issue #3886), a plain attachment image in attributedTitle
+    /// never does, template or not. StatusItemController reads the real ink
+    /// back out of .ink and composes it into button.image; this placeholder
+    /// only reserves the block's width and position for layout and hit-testing.
+    final class InkAttachment: NSTextAttachment, InkCarryingAttachment {
+        let ink: NSImage
+        init(ink: NSImage) {
+            self.ink = ink
+            super.init(data: nil, ofType: nil)
+            // Kept so the combined main item, which draws attributedTitle
+            // directly without composing a button.image, still renders this
+            // attachment: only the separate-metric-item path reads .ink
+            // instead, to compose its own button.image.
+            self.image = ink
+        }
+        required init?(coder: NSCoder) { fatalError("not supported") }
+    }
+
+    /// Neutral ink, composed into button.image alongside the glyph (see
+    /// InkAttachment) so it dims on an inactive display the way the glyph
+    /// does. Marks whose color carries meaning stay in a full-color overlay
+    /// of the same size, drawn in attributedTitle and never dimmed, made only
+    /// when the block has one.
     final class BlockLayers {
         let ink: NSImage
         let color: NSImage?
@@ -796,6 +817,39 @@ enum MenuBarRenderer {
         return result
     }
 
+    /// Every ink placeholder's image and its character range in `title`, in
+    /// order, for StatusItemController to lay out and paint into the one
+    /// composed button.image that can actually dim on an inactive display.
+    static func inkPlaceholders(in title: NSAttributedString) -> [(range: NSRange, ink: NSImage)] {
+        var pieces: [(NSRange, NSImage)] = []
+        title.enumerateAttribute(.attachment, in: NSRange(location: 0, length: title.length)) { value, range, _ in
+            guard let attachment = value as? InkAttachment else { return }
+            pieces.append((range, attachment.ink))
+        }
+        return pieces
+    }
+
+    /// `title` with every ink placeholder's own picture blanked out, same
+    /// bounds, everything else (the color overlay, its kern) untouched: for
+    /// a status item that composes that ink into its own button.image to
+    /// dim it, so the un-composed copy in attributedTitle does not also
+    /// paint the same picture, undimmed, on top of it.
+    static func titleHidingInk(_ title: NSAttributedString) -> NSAttributedString {
+        let result = NSMutableAttributedString(attributedString: title)
+        title.enumerateAttribute(.attachment, in: NSRange(location: 0, length: title.length)) { value, range, _ in
+            guard let ink = value as? InkAttachment else { return }
+            let blank = NSTextAttachment()
+            blank.bounds = ink.bounds
+            // A bare NSTextAttachment with no image draws AppKit's generic
+            // "missing attachment" icon, not nothing: give it an actually
+            // empty image of the same size instead.
+            let size = ink.bounds.size
+            blank.image = NSImage(size: size, flipped: false) { _ in true }
+            result.addAttribute(.attachment, value: blank, range: range)
+        }
+        return result
+    }
+
     /// macOS 26 lays out button titles dominated by tall attachments about
     /// 0.25pt higher than macOS 27, where every block offset below was
     /// calibrated; older systems get a downward nudge so the blocks center
@@ -842,8 +896,7 @@ enum MenuBarRenderer {
     /// it, so the block still advances its width once.
     private static func layeredAttachment(_ layers: BlockLayers, y: CGFloat) -> NSAttributedString {
         let bounds = NSRect(origin: NSPoint(x: 0, y: y), size: layers.ink.size)
-        let ink = NSTextAttachment()
-        ink.image = layers.ink
+        let ink = InkAttachment(ink: layers.ink)
         ink.bounds = bounds
         let result = NSMutableAttributedString(attachment: ink)
         guard let colorImage = layers.color else { return result }

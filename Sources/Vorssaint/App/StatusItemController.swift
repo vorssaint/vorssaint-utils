@@ -47,6 +47,11 @@ final class StatusItemController {
     /// How many readings in a row each metric has failed to render, so an
     /// item is kept through a hiccup but not forever.
     private var metricEmptyRenders: [String: Int] = [:]
+    // Keyed by group id: the real title (with visible ink), to detect
+    // changes against — button.attributedTitle itself holds the ink-hidden
+    // copy once composeInkOnlyImage owns drawing the ink, so it can't be
+    // compared against the next real title directly.
+    private var metricStatusItemLastTitle: [String: NSAttributedString] = [:]
     /// How many metric items are actually showing a reading. An item kept
     /// through a hiccup shows nothing, so it must not be what makes the main
     /// item step aside: that would leave the menu bar with nothing to click.
@@ -749,17 +754,107 @@ final class StatusItemController {
             if button.font?.isEqual(font) != true {
                 button.font = font
             }
-            if !MenuBarSpacingSupport.metricTitleMatches(full, current: button.attributedTitle) {
-                button.attributedTitle = full
+            let titleChanged = !MenuBarSpacingSupport.metricTitleMatches(full, current: metricStatusItemLastTitle[group.id] ?? NSAttributedString())
+            if titleChanged {
+                metricStatusItemLastTitle[group.id] = full
+                // This item has no glyph of its own, just this one metric's
+                // ink: composed into button.image, the only place it can pick
+                // up AppKit's per-display dim tint on an inactive menu bar
+                // (confirmed by direct experiment, issue #3886) — a plain
+                // attachment image in attributedTitle never does, template or
+                // not (see InkAttachment). The title itself keeps its ink
+                // blanked out, so it doesn't paint that same picture,
+                // undimmed, on top of the composed (dimmable) one.
+                button.attributedTitle = MenuBarRenderer.titleHidingInk(full)
+                button.image = Self.composeInkOnlyImage(title: full)
             }
-            if button.image !== Self.emptyStatusImage {
-                button.image = Self.emptyStatusImage
-            }
-            if button.imagePosition != .noImage {
-                button.imagePosition = .noImage
+            // ponytail: .imageOnly drops the title layer entirely, so a
+            // group with a color overlay (memory pressure dot, battery
+            // warning) loses it here — composeInkOnlyImage only draws ink.
+            // Revisit once plain ink-only groups are confirmed dimming
+            // correctly; bake the overlay into its own non-template layer
+            // then.
+            if button.imagePosition != .imageOnly {
+                button.imagePosition = .imageOnly
             }
             if button.toolTip != group.title {
                 button.toolTip = group.title
+            }
+        }
+    }
+
+    /// A concrete bitmap, not a drawing-closure NSImage: AppKit's per-display
+    /// dim tint for a template button.image only takes for a real
+    /// NSBitmapImageRep (confirmed by direct experiment — the closure-backed
+    /// version never dimmed, even with isTemplate true).
+    private static func bakeBitmap(size: NSSize, draw: () -> Void) -> NSImage {
+        // One pixel per point renders blurry on a Retina menu bar: bake at
+        // the screen's own backing scale, keep rep.size in points so the
+        // image's logical size (and every caller's layout math) is unchanged.
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        guard size.width >= 1, size.height >= 1,
+              let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
+                                         pixelsWide: max(1, Int((size.width * scale).rounded())),
+                                         pixelsHigh: max(1, Int((size.height * scale).rounded())),
+                                         bitsPerSample: 8,
+                                         samplesPerPixel: 4,
+                                         hasAlpha: true,
+                                         isPlanar: false,
+                                         colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0,
+                                         bitsPerPixel: 0) else {
+            return NSImage(size: NSSize(width: 1, height: 1))
+        }
+        // rep.size (points) vs its pixel dimensions already tells this
+        // context how to map points to pixels: scaling the CTM again here
+        // on top of that would double it — exactly the bug that once made
+        // every reading draw roughly twice too big.
+        rep.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        draw()
+        NSGraphicsContext.current?.flushGraphics()
+        NSGraphicsContext.restoreGraphicsState()
+
+        let image = NSImage(size: size)
+        image.addRepresentation(rep)
+        image.isTemplate = true
+        return image
+    }
+
+    /// Paints every ink placeholder's image (MenuBarRenderer.InkAttachment) in
+    /// `title` into one canvas, for a status item with no glyph of its own.
+    /// The canvas is sized from `title`'s own measured size, never from
+    /// button.bounds: button.bounds is itself derived from button.image once
+    /// .imageOverlaps is set, so sizing the image from it would close a
+    /// feedback loop (confirmed by direct experiment: the item's width grew
+    /// without bound, tick after tick).
+    private static func composeInkOnlyImage(title: NSAttributedString) -> NSImage {
+        let measured = title.size()
+        let canvasSize = NSSize(width: max(1, ceil(measured.width)), height: max(1, ceil(measured.height)))
+        guard canvasSize.width > 1 else { return NSImage(size: NSSize(width: 1, height: 1)) }
+
+        let storage = NSTextStorage(attributedString: title)
+        let layout = NSLayoutManager()
+        storage.addLayoutManager(layout)
+        let container = NSTextContainer(size: NSSize(width: canvasSize.width + 4, height: canvasSize.height))
+        container.lineFragmentPadding = 0
+        container.maximumNumberOfLines = 1
+        layout.addTextContainer(container)
+        layout.ensureLayout(for: container)
+
+        let pieces: [(ink: NSImage, rect: NSRect)] = MenuBarRenderer.inkPlaceholders(in: title)
+            .compactMap { range, ink in
+                guard NSMaxRange(range) <= title.length else { return nil }
+                let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                let rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
+                let origin = NSPoint(x: rect.minX, y: canvasSize.height - rect.minY - rect.height)
+                return (ink, NSRect(origin: origin, size: rect.size))
+            }
+
+        return bakeBitmap(size: canvasSize) {
+            for (ink, rect) in pieces {
+                ink.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
             }
         }
     }
@@ -873,6 +968,7 @@ final class StatusItemController {
             button.alignment = .left
             button.cell?.lineBreakMode = .byClipping
             button.cell?.usesSingleLineMode = true
+            button.imageScaling = .scaleNone
             button.target = self
             button.action = #selector(metricClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
