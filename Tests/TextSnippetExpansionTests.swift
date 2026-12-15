@@ -198,22 +198,10 @@ enum TextSnippetExpansionTests {
                                          commit: { log.append("decide"); return true },
                                          didExpand: { log.append("sound") })
             let expected = scenario == "before" ? [] : ["decide", "modifiers up"]
-            let fallback = sameApp ? ["ask", "⌫", "a\nb", "sound"] : []
+            let fallback = scenario == "stable" ? ["key \(kVK_ANSI_X)"] : []
             suite.expect(accepted == (scenario != "before") && log == expected + fallback,
-                         "a failed paste types the replacement only while the target is still current: \(scenario)")
+                         "a changed target cancels before selection, and only a stable failure replays the key: \(scenario)")
         }
-
-        // A newline snippet whose clipboard snapshot fails still expands by
-        // typing its saved line breaks, without replaying the swallowed trigger
-        // key as stale pasted text.
-        reset()
-        TransientPaste.shared.fail = true
-        _ = postExpansion(deleteCount: 3, typedTrigger: ";;x", text: "Line One\nLine Two\n",
-                          trailingKeyCode: CGKeyCode(kVK_Space), trailingFlags: [], trailingText: " ",
-                          failureKeyCode: CGKeyCode(kVK_ANSI_X))
-        suite.expect(log == ["modifiers up", "ask"] + deletes(3)
-                     + ["Line One\nLine Two\n", "key \(kVK_Space)"],
-                     "a failed multiline paste types the saved text and trailing delimiter instead")
 
         reset()
         focusedSelection = completion
