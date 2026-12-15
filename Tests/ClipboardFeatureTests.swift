@@ -2734,6 +2734,9 @@ enum ClipboardPreviewContract {
         suite.expect(service.updateText(service.entries.first { $0.id == kept.id }!, to: "Edited text")
                      && service.syncedRemovals.isEmpty,
                      "saving unchanged text deletes nothing")
+        let edited = service.entries.first { $0.id == kept.id }!
+        suite.expect(service.setNote(edited, to: "A note") && service.syncedRemovals.isEmpty,
+                     "a note changes no text, so it deletes nothing elsewhere")
 
         let first = ClipboardHistoryEntry(text: "First"), second = ClipboardHistoryEntry(text: "Second")
         service.setEntries([first, second])

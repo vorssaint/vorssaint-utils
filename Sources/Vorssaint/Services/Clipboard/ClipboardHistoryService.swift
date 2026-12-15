@@ -373,7 +373,11 @@ final class ClipboardHistoryService: ObservableObject {
         if entries[index].text == text { return true }
         let previousEntries = entries
         entries[index].text = text
-        return keepEdit(of: entry.id, from: previousEntries)
+        guard keepEdit(of: entry.id, from: previousEntries) else { return false }
+        // The old text is gone from this Mac, so the other Macs drop it too.
+        // A note changes no text, so setNote reports nothing.
+        syncRemoved([previousEntries[index]])
+        return true
     }
 
     @discardableResult
@@ -416,7 +420,6 @@ final class ClipboardHistoryService: ObservableObject {
             entries = previousEntries
             return false
         }
-        syncRemoved([previousEntries[index]])
         save()
         return true
     }
