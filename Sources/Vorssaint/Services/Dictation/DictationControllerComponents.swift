@@ -32,3 +32,23 @@ struct DictationControllerComponents {
     // The app's real parts, `live`, are in DictationControllerLive.swift,
     // which the test build leaves out.
 }
+
+/// What a preferences sync does to the Whisper model held in memory, from
+/// the model wanted before and now (nil when Whisper is not the engine or
+/// no model is selected).
+enum DictationWhisperModelResidency: Equatable {
+    /// Nothing changed, or the app just launched: loading a model then would
+    /// hold its memory for a Mac that may not dictate soon.
+    case keep
+    /// Load the new model ahead of the first dictation.
+    case load
+    /// No model is wanted any more: free the one in memory now rather than
+    /// after the idle delay.
+    case release
+
+    static func change(from previous: String?, to next: String?, isLaunch: Bool) -> Self {
+        guard next != previous else { return .keep }
+        guard next != nil else { return .release }
+        return isLaunch ? .keep : .load
+    }
+}

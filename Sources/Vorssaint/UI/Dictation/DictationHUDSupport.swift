@@ -69,6 +69,7 @@ extension DictationControlStrings {
         case .noInputDevice: return errorNoInputDevice
         case .noModelSelected: return errorNoModelSelected
         case .modelMissing: return errorModelMissing
+        case .speechModelNotInstalled: return errorSpeechModelNotInstalled
         case .engineUnavailable: return errorEngineUnavailable
         case .audioTooShort: return errorAudioTooShort
         case .nothingRecognized: return errorNothingRecognized

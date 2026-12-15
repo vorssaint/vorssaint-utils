@@ -167,14 +167,19 @@ final class DictationFakeEngine: DictationEngine {
     let kind: DictationEngineKind
     let modelID: String?
     var availabilityValue: DictationEngineAvailability = .available
+    var knownAvailabilityValue: DictationEngineAvailability?
     var prepareError: Error?
     var transcript: Result<String, Error> = .success("hello world")
     var holdsTranscription = false
+    /// `prepare` waits for `finishPreparing()`, like a model read from disk.
+    var holdsPreparation = false
     private(set) var prepareCount = 0
+    private(set) var availabilityCount = 0
     private(set) var transcribeCount = 0
     private(set) var unloadCount = 0
     private(set) var lastLanguage: DictationLanguage?
     private var waiting: CheckedContinuation<Void, Never>?
+    private var preparing: CheckedContinuation<Void, Never>?
 
     init(kind: DictationEngineKind, modelID: String?) {
         self.kind = kind
@@ -182,12 +187,27 @@ final class DictationFakeEngine: DictationEngine {
     }
 
     var isWaiting: Bool { waiting != nil }
+    var isPreparing: Bool { preparing != nil }
 
-    func availability() async -> DictationEngineAvailability { availabilityValue }
+    func availability() async -> DictationEngineAvailability {
+        availabilityCount += 1
+        return availabilityValue
+    }
+
+    func knownAvailability() -> DictationEngineAvailability? { knownAvailabilityValue }
 
     func prepare() async throws {
         prepareCount += 1
+        if holdsPreparation {
+            await withCheckedContinuation { preparing = $0 }
+        }
         if let prepareError { throw prepareError }
+    }
+
+    func finishPreparing() {
+        let continuation = preparing
+        preparing = nil
+        continuation?.resume()
     }
 
     func transcribe(_ audio: DictationAudio, language: DictationLanguage) async throws -> String {
@@ -214,12 +234,19 @@ final class DictationFakeCorrector: DictationTextCorrector {
     var availabilityValue: DictationCorrectorAvailability = .available
     var result: Result<String, Error> = .success("Hello, world.")
     private(set) var inputs: [String] = []
+    private(set) var appNames: [String?] = []
+    private(set) var prewarms: [(language: DictationLanguage, appName: String?)] = []
 
     func availability() -> DictationCorrectorAvailability { availabilityValue }
 
-    func correct(_ text: String, language: DictationLanguage) async throws -> String {
+    func correct(_ text: String, language: DictationLanguage, appName: String?) async throws -> String {
         inputs.append(text)
+        appNames.append(appName)
         return try result.get()
+    }
+
+    func prewarm(language: DictationLanguage, appName: String?) {
+        prewarms.append((language, appName))
     }
 }
 
@@ -308,6 +335,7 @@ final class DictationSessionHarness {
     var buildsRecorder = true
     var buildsEngine = true
     var buildsCorrector = true
+    var frontmostAppName: String? = "Notes"
     var configureEngine: (DictationFakeEngine) -> Void = { _ in }
 
     private(set) var recorders: [DictationFakeRecorder] = []
@@ -349,7 +377,8 @@ final class DictationSessionHarness {
             feedback: feedback,
             now: { clock.now },
             schedule: { clock.schedule($0, $1) },
-            setEscapeArmed: { [unowned self] in self.escapeArmed = $0 })
+            setEscapeArmed: { [unowned self] in self.escapeArmed = $0 },
+            frontmostAppName: { [unowned self] in self.frontmostAppName })
         session = DictationSession(preferences: preferences, environment: environment)
     }
 
@@ -402,6 +431,7 @@ enum DictationSessionTests {
         cancellation(suite)
         limits(suite)
         engines(suite)
+        slowEngine(suite)
     }
 
     private static func successfulTap(_ suite: TestSuite) {
@@ -480,6 +510,11 @@ enum DictationSessionTests {
                      && corrected.corrector.inputs == ["hello world"],
                      "the corrected transcript is inserted")
         suite.expect(corrected.feedback.phases.contains(.correcting), "the HUD shows the correction pass")
+        suite.expect(corrected.corrector.prewarms.count == 1
+                     && corrected.corrector.prewarms.first?.language == DictationLanguage(identifier: "it")
+                     && corrected.corrector.prewarms.first?.appName == "Notes"
+                     && corrected.corrector.appNames == ["Notes"],
+                     "the correction model warms up when recording starts, for the app the text goes to")
 
         let failing = DictationSessionHarness(preferences: preferences)
         failing.corrector.result = .failure(DictationError.underlying("model busy"))
@@ -500,8 +535,9 @@ enum DictationSessionTests {
         unavailable.settleIdle()
         suite.expect(unavailable.inserter.texts == ["hello world"]
                      && unavailable.corrector.inputs.isEmpty
+                     && unavailable.corrector.prewarms.isEmpty
                      && !unavailable.feedback.phases.contains(.correcting),
-                     "an unavailable corrector is skipped")
+                     "an unavailable corrector is skipped and never warmed up")
 
         let missing = DictationSessionHarness(preferences: preferences)
         missing.buildsCorrector = false
@@ -579,12 +615,13 @@ enum DictationSessionTests {
         noMic.press(at: 3)
         suite.expect(noMic.phase == .recording(.pending), "a press after an error starts again")
 
-        let missingModel = DictationSessionHarness()
-        missingModel.configureEngine = { $0.availabilityValue = .unsupported(.noModelSelected) }
-        missingModel.press(at: 0)
-        missingModel.settleIdle()
-        suite.expect(missingModel.phase == .failed(.noModelSelected)
-                     && missingModel.recorder?.cancelCount ?? 0 >= 1,
+        // An engine that finds out only by waiting that it cannot run.
+        let lateRefusal = DictationSessionHarness()
+        lateRefusal.configureEngine = { $0.availabilityValue = .unsupported(.languageNotSupported("xx")) }
+        lateRefusal.press(at: 0)
+        lateRefusal.settleIdle()
+        suite.expect(lateRefusal.phase == .failed(.engineUnavailable)
+                     && lateRefusal.recorder?.cancelCount ?? 0 >= 1,
                      "an engine that cannot run is reported while the user still speaks")
 
         let unprepared = DictationSessionHarness()
@@ -594,7 +631,8 @@ enum DictationSessionTests {
         suite.expect(unprepared.phase == .failed(.modelMissing) && unprepared.inserter.texts.isEmpty,
                      "an engine that fails to load ends the dictation")
 
-        suite.expect(DictationSession.error(for: .needsInstall(estimatedBytes: nil)) == .engineUnavailable
+        suite.expect(DictationSession.error(for: .needsInstall(estimatedBytes: nil)) == .speechModelNotInstalled
+                     && DictationSession.error(for: .installing(progress: 0.5)) == .engineUnavailable
                      && DictationSession.error(for: .unsupported(.modelMissing)) == .modelMissing
                      && DictationSession.error(for: .unsupported(.languageNotSupported("xx"))) == .engineUnavailable
                      && DictationSession.error(for: .available) == nil,
@@ -645,6 +683,40 @@ enum DictationSessionTests {
         noRecorder.buildsRecorder = false
         noRecorder.press(at: 0)
         suite.expect(noRecorder.phase == .failed(.noInputDevice), "no recorder reads as no microphone")
+
+        // What the engine knows at once refuses the dictation before the
+        // microphone opens, the start sound plays or the HUD listens.
+        let known: [(DictationEngineAvailability, DictationError, String)] = [
+            (.unsupported(.noModelSelected), .noModelSelected, "Whisper without a selected model"),
+            (.unsupported(.modelMissing), .modelMissing, "Whisper whose model file is gone"),
+            (.needsInstall(estimatedBytes: nil), .speechModelNotInstalled,
+             "Apple's engine without its speech model"),
+        ]
+        for (availability, error, name) in known {
+            let refused = DictationSessionHarness()
+            refused.configureEngine = { $0.knownAvailabilityValue = availability }
+            refused.press(at: 0)
+            suite.expect(refused.phase == .failed(error) && refused.recorders.isEmpty
+                         && refused.feedback.cues == [.failure]
+                         && !refused.feedback.phases.contains(.recording(.pending))
+                         && !refused.escapeArmed,
+                         "\(name) is refused before the microphone opens")
+            refused.settle(until: { refused.engine?.availabilityCount == 1 })
+            suite.expect(refused.engine?.availabilityCount == 1,
+                         "a refusal asks the engine again, so a model installed meanwhile counts next time")
+        }
+        suite.expect(DictationSession.startRefusal(for: nil) == nil
+                     && DictationSession.startRefusal(for: .available) == nil
+                     && DictationSession.startRefusal(for: .installing(progress: 0.2)) == nil
+                     && DictationSession.startRefusal(for: .unsupported(.languageNotSupported("xx")))
+                        == .engineUnavailable,
+                     "only a state the user has to change refuses a dictation before it starts")
+
+        let installing = DictationSessionHarness()
+        installing.configureEngine = { $0.knownAvailabilityValue = .installing(progress: 0.5) }
+        installing.press(at: 0)
+        suite.expect(installing.phase == .recording(.pending),
+                     "an install under way may finish while the user speaks, so recording starts")
     }
 
     private static func cancellation(_ suite: TestSuite) {
@@ -751,6 +823,63 @@ enum DictationSessionTests {
         busy.session.apply(other)
         suite.expect(busy.phase == .idle && busy.recorder?.cancelCount ?? 0 >= 1,
                      "switching engine mid-recording cancels the recording that used it")
+
+        typealias Residency = DictationWhisperModelResidency
+        suite.expect(Residency.change(from: nil, to: "base", isLaunch: true) == .keep
+                     && Residency.change(from: nil, to: "base", isLaunch: false) == .load
+                     && Residency.change(from: "base", to: "small", isLaunch: false) == .load
+                     && Residency.change(from: "base", to: "base", isLaunch: false) == .keep
+                     && Residency.change(from: nil, to: nil, isLaunch: false) == .keep,
+                     "a newly chosen Whisper model is loaded ahead of use, except at launch")
+        suite.expect(Residency.change(from: "base", to: nil, isLaunch: false) == .release,
+                     "deselecting or deleting the model, or choosing Apple's engine, frees the loaded model")
+    }
+
+    /// A model read again after an idle unload, or a permission prompt,
+    /// keeps the engine busy after the user stops: the microphone must
+    /// close at once all the same.
+    private static func slowEngine(_ suite: TestSuite) {
+        let slow = DictationSessionHarness()
+        slow.configureEngine = { $0.holdsPreparation = true }
+        slow.press(at: 0)
+        slow.release(at: 0.1)
+        slow.settle(until: { slow.recorder?.startCount == 1 && slow.engine?.isPreparing == true }, timeout: 2)
+        suite.expect(slow.engine?.isPreparing == true && slow.phase == .recording(.toggle),
+                     "the engine loads while the user speaks")
+        slow.press(at: 2)
+        slow.release(at: 2.1)
+        slow.settle(until: { slow.recorder?.stopCount == 1 }, timeout: 2)
+        suite.expect(slow.recorder?.stopCount == 1 && slow.engine?.transcribeCount == 0
+                     && slow.phase == .transcribing,
+                     "the microphone closes when the user stops, before the engine is ready")
+        slow.engine?.finishPreparing()
+        slow.settleIdle()
+        suite.expect(slow.inserter.texts == ["hello world"] && slow.engine?.transcribeCount == 1,
+                     "the recording is transcribed once the engine is ready")
+
+        let cancelled = DictationSessionHarness()
+        cancelled.configureEngine = { $0.holdsPreparation = true }
+        cancelled.tapTwice()
+        cancelled.settle(until: { cancelled.recorder?.stopCount == 1 }, timeout: 2)
+        cancelled.session.handle(.escape)
+        cancelled.engine?.finishPreparing()
+        cancelled.settle()
+        suite.expect(cancelled.phase == .idle && cancelled.inserter.texts.isEmpty
+                     && cancelled.engine?.transcribeCount == 0,
+                     "Escape while the engine loads drops the recording")
+
+        let failing = DictationSessionHarness()
+        failing.configureEngine = {
+            $0.holdsPreparation = true
+            $0.prepareError = DictationError.modelMissing
+        }
+        failing.tapTwice()
+        failing.settle(until: { failing.recorder?.stopCount == 1 }, timeout: 2)
+        failing.engine?.finishPreparing()
+        failing.settleIdle()
+        suite.expect(failing.phase == .failed(.modelMissing) && failing.recorder?.stopCount == 1
+                     && failing.engine?.transcribeCount == 0,
+                     "an engine that fails to load after the user stopped reports its error")
     }
 }
 
@@ -793,7 +922,8 @@ enum DictationHUDSupportTests {
 
         let errors: [DictationError] = [
             .microphonePermissionDenied, .speechPermissionDenied, .accessibilityPermissionDenied,
-            .noInputDevice, .noModelSelected, .modelMissing, .engineUnavailable, .audioTooShort,
+            .noInputDevice, .noModelSelected, .modelMissing, .speechModelNotInstalled, .engineUnavailable,
+            .audioTooShort,
             .nothingRecognized, .secureInputActive, .insertionFailed,
         ]
         for language in AppLanguage.allCases {

@@ -94,6 +94,9 @@ final class DictationSession {
         var schedule: DictationSchedule
         /// Escape should cancel (true) or reach apps normally (false).
         var setEscapeArmed: @MainActor (Bool) -> Void
+        /// The app the text will go to (the frontmost one when a recording
+        /// starts), for the correction pass. Nil when unknown.
+        var frontmostAppName: @MainActor () -> String? = { nil }
     }
 
     /// How long an error stays in the HUD.
@@ -131,9 +134,15 @@ final class DictationSession {
     private var generation = 0
     private var recorder: DictationAudioRecording?
     private var activeEngine: DictationEngine?
-    /// Opens the microphone, then checks and loads the engine while the user
-    /// speaks. Its value is whether all of that succeeded.
-    private var startTask: Task<Bool, Never>?
+    /// Opens the microphone. Its value is whether it opened.
+    private var microphoneTask: Task<Bool, Never>?
+    /// Checks and loads the engine while the user speaks. Its value is
+    /// whether the engine can transcribe. Kept apart from the microphone so
+    /// a slow load (a model read again after an idle unload, a permission
+    /// prompt) never keeps the microphone open after the user stops.
+    private var engineTask: Task<Bool, Never>?
+    /// The app the text goes to, captured when the recording starts.
+    private var targetAppName: String?
     private var pipelineTask: Task<Void, Never>?
     private var escapeArmed = false
 
@@ -276,6 +285,16 @@ final class DictationSession {
             refuseStart(.engineUnavailable)
             return
         }
+        // An engine that already knows it cannot run (no Whisper model, its
+        // file gone, Apple's speech model not installed) is refused before
+        // the microphone opens, the start sound plays or the HUD listens.
+        if let error = Self.startRefusal(for: engine.knownAvailability()) {
+            refuseStart(error)
+            // The answer may be one the engine remembered: ask again, so a
+            // model installed meanwhile is seen at the next press.
+            Task { _ = await engine.availability() }
+            return
+        }
         guard let recorder = environment.components.makeRecorder() else {
             refuseStart(.noInputDevice)
             return
@@ -286,6 +305,7 @@ final class DictationSession {
         let id = generation
         self.recorder = recorder
         activeEngine = engine
+        targetAppName = environment.frontmostAppName()
         setPhase(.recording(mode))
         play(.start)
         armEscape(true)
@@ -297,10 +317,15 @@ final class DictationSession {
                 self?.holdThresholdPassed(generation: id)
             }
         }
-        startTask = Task { [weak self] in
+        microphoneTask = Task { [weak self] in
             guard let self else { return false }
-            return await self.startRecording(recorder, engine: engine, generation: id)
+            return await self.openMicrophone(recorder, generation: id)
         }
+        engineTask = Task { [weak self] in
+            guard let self else { return false }
+            return await self.prepareEngine(engine, generation: id)
+        }
+        prewarmCorrector()
     }
 
     private func refuseStart(_ error: DictationError) {
@@ -308,8 +333,7 @@ final class DictationSession {
         fail(error)
     }
 
-    private func startRecording(_ recorder: DictationAudioRecording, engine: DictationEngine,
-                                generation id: Int) async -> Bool {
+    private func openMicrophone(_ recorder: DictationAudioRecording, generation id: Int) async -> Bool {
         let levelHandler: @Sendable (Float) -> Void = { [weak self] level in
             Task { @MainActor in self?.inputLevelChanged(level, generation: id) }
         }
@@ -328,6 +352,10 @@ final class DictationSession {
             recorder.cancel()
             return false
         }
+        return true
+    }
+
+    private func prepareEngine(_ engine: DictationEngine, generation id: Int) async -> Bool {
         if let error = Self.error(for: await engine.availability()) {
             if isCurrent(id) { fail(error) }
             return false
@@ -340,6 +368,13 @@ final class DictationSession {
             return false
         }
         return isCurrent(id)
+    }
+
+    /// Lets the correction model load while the user speaks.
+    private func prewarmCorrector() {
+        guard preferences.correctionEnabled, let corrector = currentCorrector(),
+              corrector.availability().isAvailable else { return }
+        corrector.prewarm(language: preferences.language, appName: targetAppName)
     }
 
     private func holdThresholdPassed(generation id: Int) {
@@ -378,27 +413,35 @@ final class DictationSession {
         play(.stop)
         setPhase(.transcribing)
         let id = generation
-        let started = startTask
+        let microphone = microphoneTask
+        let engineReady = engineTask
         let language = preferences.language
         let corrects = preferences.correctionEnabled
+        let appName = targetAppName
         pipelineTask = Task { [weak self] in
-            await self?.process(recorder: recorder, engine: engine, started: started,
-                                language: language, corrects: corrects, generation: id)
+            await self?.process(recorder: recorder, engine: engine, microphone: microphone,
+                                engineReady: engineReady, language: language, corrects: corrects,
+                                appName: appName, generation: id)
         }
     }
 
     private func process(recorder: DictationAudioRecording, engine: DictationEngine,
-                         started: Task<Bool, Never>?, language: DictationLanguage,
-                         corrects: Bool, generation id: Int) async {
+                         microphone: Task<Bool, Never>?, engineReady: Task<Bool, Never>?,
+                         language: DictationLanguage, corrects: Bool, appName: String?,
+                         generation id: Int) async {
         // A failed start has already reported its error.
-        guard await started?.value ?? false, isCurrent(id) else { return }
+        guard await microphone?.value ?? false, isCurrent(id) else { return }
         do {
+            // The microphone closes as soon as the user stops, even while the
+            // engine is still loading: nothing said after that is recorded.
             let audio = try await recorder.stop()
             guard isCurrent(id) else { return }
             self.recorder = nil
             if audio.isTooShort { throw DictationError.audioTooShort }
             if audio.rootMeanSquare < Self.silenceLevel { throw DictationError.nothingRecognized }
 
+            // A failed load has already reported its error.
+            guard await engineReady?.value ?? false, isCurrent(id) else { return }
             let transcript = try await engine.transcribe(audio, language: language)
             guard isCurrent(id) else { return }
             var text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -407,7 +450,7 @@ final class DictationSession {
             if corrects, let corrector = currentCorrector(), corrector.availability().isAvailable {
                 setPhase(.correcting)
                 do {
-                    let corrected = try await corrector.correct(text, language: language)
+                    let corrected = try await corrector.correct(text, language: language, appName: appName)
                     guard isCurrent(id) else { return }
                     let trimmed = corrected.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !trimmed.isEmpty { text = trimmed }
@@ -438,13 +481,16 @@ final class DictationSession {
     /// Releases everything the current dictation holds and orphans its tasks.
     private func endActiveDictation() {
         generation += 1
-        startTask?.cancel()
-        startTask = nil
+        microphoneTask?.cancel()
+        microphoneTask = nil
+        engineTask?.cancel()
+        engineTask = nil
         pipelineTask?.cancel()
         pipelineTask = nil
         recorder?.cancel()
         recorder = nil
         activeEngine = nil
+        targetAppName = nil
         cancelHoldTick?()
         cancelHoldTick = nil
         cancelTimeLimit?()
@@ -529,10 +575,21 @@ final class DictationSession {
     static func error(for availability: DictationEngineAvailability) -> DictationError? {
         switch availability {
         case .available: return nil
-        case .needsInstall, .installing: return .engineUnavailable
+        case .needsInstall: return .speechModelNotInstalled
+        case .installing: return .engineUnavailable
         case .unsupported(.noModelSelected): return .noModelSelected
         case .unsupported(.modelMissing): return .modelMissing
         case .unsupported: return .engineUnavailable
+        }
+    }
+
+    /// The error that refuses a dictation before it starts, from what the
+    /// engine knows without waiting. An install in progress may finish
+    /// while the user speaks, so only a state that needs the user is refused.
+    static func startRefusal(for knownAvailability: DictationEngineAvailability?) -> DictationError? {
+        switch knownAvailability {
+        case .needsInstall?, .unsupported?: return knownAvailability.flatMap(error(for:))
+        case .available?, .installing?, nil: return nil
         }
     }
 

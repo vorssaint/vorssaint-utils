@@ -101,13 +101,19 @@ final class DictationController: ObservableObject {
     }
 
     /// Loads the selected Whisper model when Dictation is turned on or the
-    /// engine or model changes, so the first dictation does not wait for it.
+    /// engine or model changes, so the first dictation does not wait for it,
+    /// and frees it at once when no Whisper model is wanted any more (none
+    /// selected, the model deleted, or Apple's engine chosen).
     private func prepareWhisperModelIfNeeded(_ preferences: DictationPreferences, isLaunch: Bool) {
         let modelID = preferences.engine == .whisper ? preferences.whisperModelID : nil
-        guard modelID != preparedWhisperModelID else { return }
+        let change = DictationWhisperModelResidency.change(from: preparedWhisperModelID, to: modelID,
+                                                           isLaunch: isLaunch)
         preparedWhisperModelID = modelID
-        guard !isLaunch, modelID != nil else { return }
-        DictationLiveEngines.prepare(for: preferences)
+        switch change {
+        case .keep: break
+        case .load: DictationLiveEngines.prepare(for: preferences)
+        case .release: DictationLiveEngines.whisper.unload()
+        }
     }
 
     /// The press is checked again before anything starts: the feature may
@@ -133,7 +139,13 @@ final class DictationController: ObservableObject {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
                 return { item.cancel() }
             },
-            setEscapeArmed: { [weak self] armed in self?.hotkey.setEscapeArmed(armed) })
+            setEscapeArmed: { [weak self] armed in self?.hotkey.setEscapeArmed(armed) },
+            frontmostAppName: {
+                guard let app = NSWorkspace.shared.frontmostApplication,
+                      app.processIdentifier != ProcessInfo.processInfo.processIdentifier
+                else { return nil }
+                return app.localizedName
+            })
         let session = DictationSession(preferences: preferences, environment: environment)
         session.onPhaseChange = { [weak self] phase in
             guard let self, self.phase != phase else { return }

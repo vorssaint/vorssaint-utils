@@ -189,6 +189,15 @@ protocol DictationEngine: AnyObject {
     func transcribe(_ audio: DictationAudio, language: DictationLanguage) async throws -> String
     /// Releases the model and any memory it holds.
     func unload()
+    /// What `availability()` would say, answered at once from what the
+    /// engine can check without waiting (a file on disk, the last answer it
+    /// worked out), or nil when it cannot tell without waiting. Lets a
+    /// dictation that cannot run be refused before the microphone opens.
+    func knownAvailability() -> DictationEngineAvailability?
+}
+
+extension DictationEngine {
+    func knownAvailability() -> DictationEngineAvailability? { nil }
 }
 
 // MARK: - Correction
@@ -212,7 +221,16 @@ enum DictationCorrectorAvailability: Equatable, Sendable {
 /// the input unchanged rather than throwing.
 protocol DictationTextCorrector: AnyObject {
     func availability() -> DictationCorrectorAvailability
-    func correct(_ text: String, language: DictationLanguage) async throws -> String
+    /// `appName` is the app the text goes to, when known, which helps pick
+    /// the likely word ("commit" in a terminal).
+    func correct(_ text: String, language: DictationLanguage, appName: String?) async throws -> String
+    /// Gets the model ready while the user is still speaking, so the pass
+    /// after the recording answers sooner. Returns at once; optional.
+    func prewarm(language: DictationLanguage, appName: String?)
+}
+
+extension DictationTextCorrector {
+    func prewarm(language: DictationLanguage, appName: String?) {}
 }
 
 // MARK: - Errors and phases
@@ -227,6 +245,8 @@ enum DictationError: Error, Equatable, Sendable {
     case noInputDevice
     case noModelSelected
     case modelMissing
+    /// Apple's speech model for the language is not installed yet.
+    case speechModelNotInstalled
     case engineUnavailable
     case audioTooShort
     case nothingRecognized

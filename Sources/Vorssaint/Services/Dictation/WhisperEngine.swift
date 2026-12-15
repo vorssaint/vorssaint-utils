@@ -83,6 +83,12 @@ final class WhisperEngine: DictationEngine, @unchecked Sendable {
         WhisperEngineSupport.availability(for: modelLookup())
     }
 
+    /// The same answer as `availability()`: the lookup is a preference read
+    /// and a file size check, so it never needs to wait.
+    func knownAvailability() -> DictationEngineAvailability? {
+        WhisperEngineSupport.availability(for: modelLookup())
+    }
+
     func prepare() async throws {
         let lookup = modelLookup()
         try await perform {

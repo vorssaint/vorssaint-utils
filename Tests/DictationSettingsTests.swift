@@ -448,5 +448,5 @@ private final class FakeAppleSpeech: DictationAppleSpeechStatusProviding {
 
 private final class FakeCorrector: DictationTextCorrector {
     func availability() -> DictationCorrectorAvailability { .modelNotReady }
-    func correct(_ text: String, language: DictationLanguage) async throws -> String { text }
+    func correct(_ text: String, language: DictationLanguage, appName: String?) async throws -> String { text }
 }

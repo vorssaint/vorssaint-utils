@@ -46,6 +46,9 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
     private var installRequestProgress: Progress?
     private var installProgressObservation: NSKeyValueObservation?
     private var installProgress: Double?
+    /// The last `availability(for:)` answer per resolved locale, for
+    /// `knownAvailability()`. Cleared when an install starts or ends.
+    private var lastAvailability: [String: DictationEngineAvailability] = [:]
 
     init() {}
 
@@ -166,6 +169,20 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
     }
 
     func availability(for language: DictationLanguage) async -> DictationEngineAvailability {
+        let result = await currentAvailability(for: language)
+        let key = language.resolvedLocale().identifier
+        lock.withLock { lastAvailability[key] = result }
+        return result
+    }
+
+    /// The last answer worked out for the chosen language, without waiting;
+    /// nil until one was (Settings and every dictation ask).
+    func knownAvailability() -> DictationEngineAvailability? {
+        let key = languageProvider().resolvedLocale().identifier
+        return lock.withLock { lastAvailability[key] }
+    }
+
+    private func currentAvailability(for language: DictationLanguage) async -> DictationEngineAvailability {
         guard let route = await Self.route(for: language) else {
             return .unsupported(.languageNotSupported(language.resolvedLocale().identifier))
         }
@@ -214,7 +231,10 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
     /// or while an install already runs.
     func startInstall() {
         let alreadyRunning = lock.withLock { () -> Bool in
-            defer { installActive = true }
+            defer {
+                installActive = true
+                lastAvailability.removeAll()
+            }
             return installActive
         }
         guard !alreadyRunning else { return }
@@ -281,6 +301,7 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
             installProgress = nil
             installTask = nil
             installActive = false
+            lastAvailability.removeAll()
         }
         await publishInstall(state)
     }
@@ -299,8 +320,10 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
         switch await availability(for: language) {
         case .available:
             break
-        case .needsInstall, .installing:
-            throw DictationError.modelMissing
+        case .needsInstall:
+            throw DictationError.speechModelNotInstalled
+        case .installing:
+            throw DictationError.engineUnavailable
         case .unsupported:
             throw DictationError.engineUnavailable
         }

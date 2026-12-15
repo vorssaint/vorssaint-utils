@@ -34,10 +34,10 @@ final class FoundationModelsCorrector: DictationTextCorrector, @unchecked Sendab
         return .unsupportedOS
     }
 
-    /// Loads the model ahead of a correction, for instance when recording
-    /// starts, so the pass after it answers sooner. Optional and cheap to
-    /// skip.
-    func prewarm(language: DictationLanguage, appName: String? = nil) {
+    /// Loads the model ahead of a correction, when recording starts, so the
+    /// pass after it answers sooner. The session is kept for the next
+    /// `correct` with the same language and app.
+    func prewarm(language: DictationLanguage, appName: String?) {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *), availability() == .available {
             let instructions = DictationCorrectionPrompt.instructions(
@@ -47,10 +47,6 @@ final class FoundationModelsCorrector: DictationTextCorrector, @unchecked Sendab
             lock.withLock { prewarmed = (instructions, session) }
         }
         #endif
-    }
-
-    func correct(_ text: String, language: DictationLanguage) async throws -> String {
-        try await correct(text, language: language, appName: nil)
     }
 
     /// `appName` is the app the text will be typed into, which helps the
