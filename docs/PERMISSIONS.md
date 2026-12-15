@@ -9,7 +9,8 @@ You can review or change every grant in System Settings, under Privacy and Secur
 | Accessibility | Yes | Scroll direction, Window Layout, the app and window switcher, Dock Preview, Dock click to minimize, middle click, paste as plain text, Finder cut and paste, quit on close, radial menu key actions, optional notch notification mirroring and keyboard feedback |
 | Screen Recording | Yes | Window previews, screenshots, copy text from screen, magnified color picking, screen recordings and Mac sound in audio-only recordings |
 | System Audio Recording | Yes | Volume Mixer, optional live equalizer and Mac sound in audio-only and screen recordings |
-| Microphone | Yes | Microphone audio in audio-only and screen recordings, only when you turn it on |
+| Microphone | Yes | Dictation while you hold or tap its shortcut, and microphone audio in audio-only and screen recordings, only when you turn it on |
+| Speech Recognition | Yes | Apple dictation on macOS 14 and 15. Newer macOS versions do not ask |
 | Camera | Yes | The camera preview mirror, floating or inside the notch |
 | Calendars | Yes | Upcoming appointments in the notch |
 | Bluetooth | Yes | Accessory battery levels in Monitor, optional accessory alerts in the notch and Bluetooth on sleep |
@@ -74,11 +75,21 @@ If you select both sources for an audio-only recording and only one provides aud
 
 **Why it comes up.** macOS asks before an app can record your microphone.
 
-**What uses it.** The recorder uses the microphone only when you turn it on for an audio-only or screen recording. In the video editor, you can adjust or remove the microphone track separately.
+**What uses it.** The recorder uses the microphone only when you turn it on for an audio-only or screen recording. In the video editor, you can adjust or remove the microphone track separately. Dictation opens the microphone only from the moment you press its shortcut until the recording ends, and releases it right after.
 
-**If you say no.** You can still record the screen without the microphone. To record just Mac sound, select **Record the sound of the Mac**, turn off **Record the microphone** and click **Record audio**.
+**If you say no.** You can still record the screen without the microphone. To record just Mac sound, select **Record the sound of the Mac**, turn off **Record the microphone** and click **Record audio**. Dictation cannot start without the microphone.
 
 **Optional.** Yes. Vorssaint saves audio-only recordings to a file without opening the video editor or uploading the recording. You can share the saved file yourself. Temporary recording links are available only for videos.
+
+## Speech Recognition
+
+**Why it comes up.** On macOS 14 and 15, Apple's speech recognizer asks for this permission before it turns speech into text. On macOS 26 and later, Dictation uses Apple's newer on-device speech models, which need no permission.
+
+**What uses it.** Dictation with the Apple engine on macOS 14 and 15. Recognition is required to run on the Mac: a language that macOS can recognize only on a server is shown as unsupported instead.
+
+**If you say no.** The Apple engine cannot transcribe on those versions. Everything else in the app carries on as normal.
+
+**Optional.** Yes. Your voice and the transcribed text stay on your Mac.
 
 ## Camera
 
