@@ -21,7 +21,9 @@ enum FeatureHubLayoutTests {
         typealias PermissionsPortalSections = FeatureHubLayoutTests.PermissionsPortalSections
         enum Tab { case features, permissions }
         @ObservedObject var features = FeatureRuntime.shared
+        let l10n = L10n.shared
         @State var tab = Tab.features
+        @State var searchQuery = ""
         @State var confirmingPreset: FeaturePreset?
         var neverUsed: [AppFeature] { features.offersNeverUsed ? [.notch] : [] }
         let recentlyUninstalled: [AppFeature] = []
@@ -36,6 +38,11 @@ enum FeatureHubLayoutTests {
             Text("Dynamic Island").frame(height: 900).id(FeatureGroup.dynamicIsland)
         }
         var presetsCard: some View { Text("Presets").frame(height: 180) }
+        func featureRows(_ members: [AppFeature]) -> some View {
+            ForEach(members, id: \.self) { feature in
+                FeatureRow(feature: feature).frame(height: 44)
+            }
+        }
         func groupCard(_ group: FeatureGroup) -> some View {
             SettingsCard {
                 Text(group.rawValue)
@@ -84,10 +91,10 @@ enum FeatureHubLayoutTests {
             runtime.needsRestartToUnload = false
             runtime.offersNeverUsed = false
         }
-        func settle() {
+        func settle(_ target: NSView? = nil) {
             let deadline = Date().addingTimeInterval(0.3)
             while Date() < deadline {
-                host.layoutSubtreeIfNeeded()
+                (target ?? host).layoutSubtreeIfNeeded()
                 RunLoop.current.run(until: min(deadline, Date().addingTimeInterval(0.01)))
             }
         }
@@ -171,10 +178,54 @@ enum FeatureHubLayoutTests {
                          "a pending notice adjustment does not override \(resize ? "a resized viewport" : "a new scroll or navigation")")
             window.setContentSize(NSSize(width: 560, height: 848))
             settle()
+            if resize {
+                // No scroll between the completed resize and the next change.
+                let height = document.frame.height
+                let offset = scroll.contentView.bounds.minY
+                runtime.needsRestartToUnload = false
+                settle()
+                let movement = scroll.contentView.bounds.minY - offset
+                suite.expect(abs(movement - (document.frame.height - height)) < 2,
+                             "the next notice adjustment uses the resized viewport")
+            }
         }
         func rowFrame(_ feature: AppFeature) -> NSRect? {
             guard let row = row(feature, in: host) else { return nil }
             return row.convert(row.bounds, to: host)
+        }
+        // AppKit clamps the viewport as soon as the document shrinks. If
+        // the notice comes back before the queued adjustment, the new
+        // bottom no longer reveals that intermediate clamp.
+        for restart in [false, true] {
+            runtime.needsRestartToUnload = true
+            runtime.offersNeverUsed = true
+            settle()
+            let bottom = document.frame.height - scroll.contentView.bounds.height
+            scrollToOffset(bottom - (restart ? 24 : 0))
+            settle()
+            guard let initial = rowFrame(.fanControl), host.bounds.contains(initial) else {
+                suite.expect(false, "the last row is visible before both notice changes")
+                continue
+            }
+            let offset = scroll.contentView.bounds.minY
+            for visible in [false, true] {
+                withAnimation(.easeOut(duration: 0.22)) {
+                    if restart { runtime.needsRestartToUnload = visible }
+                    else { runtime.offersNeverUsed = visible }
+                }
+                host.needsLayout = true
+                host.layoutSubtreeIfNeeded()
+                if !visible {
+                    suite.expect(scroll.contentView.bounds.minY < offset,
+                                 "removing the notice clamps the viewport before the next layout")
+                }
+            }
+            settle()
+            let current = rowFrame(.fanControl)
+            suite.expect(abs(scroll.contentView.bounds.minY - offset) < 2,
+                         "two pending notice changes preserve the distance from the bottom")
+            suite.expect(current.map { abs($0.midY - initial.midY) < 2 && host.bounds.contains($0) } == true,
+                         "the last row stays in place across two layouts: \(String(describing: current)) vs \(initial)")
         }
         // Check the middle of the page as well as the last row: staying at
         // the document's bottom alone can hide a lost offscreen anchor.
@@ -226,6 +277,22 @@ enum FeatureHubLayoutTests {
                              "changing the never-used offer keeps the viewport inside the document")
             }
         }
+        let hub = FeatureStrings.hub(.enUS)
+        func rows(matching query: String) -> Set<AppFeature> {
+            let results = NSHostingView(rootView: Page(searchQuery: query))
+            window.contentView = results
+            settle(results)
+            return Set(AppFeature.allCases.filter { row($0, in: results) != nil })
+        }
+        let finderTitle = AppFeature.finderNewFile.hubTitle(L10n.shared.s, hub: hub)
+        suite.expect(rows(matching: finderTitle).contains(.finderNewFile),
+                     "the feature catalog finds a utility by its localized name")
+        suite.expect(rows(matching: hub.descSwitcher).contains(.switcher),
+                     "the feature catalog finds a utility by its description")
+        suite.expect(Set(AppFeature.features(in: .sound)).isSubset(of: rows(matching: hub.groupSound)),
+                     "searching for a category shows its member features")
+        suite.expect(rows(matching: "xqz-unmatched-feature").isEmpty,
+                     "a feature query with no matches displays no catalog rows")
     }
 
     private static func row(_ feature: AppFeature, in view: NSView) -> FeatureRowView? {

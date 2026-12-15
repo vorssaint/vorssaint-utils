@@ -222,7 +222,7 @@ final class SnippetLibraryService: ObservableObject {
                                              text: text,
                                              trailingKeyCode: nil,
                                              trailingFlags: [],
-                                             canPost: canPost)
+                                             destination: { (canPost(), targetPID) })
         }
     }
 
