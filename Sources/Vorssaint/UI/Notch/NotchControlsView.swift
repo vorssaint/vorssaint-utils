@@ -294,11 +294,11 @@ private struct NotchBrightnessControls: View {
             if let display, displays.count > 1 {
                 NotchLevelChooser(title: FeatureStrings.notch(l10n.language).brightness,
                                   items: displayItems(current: display))
-                    .accessibilityValue(display.name)
+                    .accessibilityValue(display.label)
             }
         }
         .frame(height: 28)
-        .help(display?.name ?? FeatureStrings.brightness(l10n.language).noDisplays)
+        .help(display?.label ?? FeatureStrings.brightness(l10n.language).noDisplays)
         .onAppear { service.refresh() }
     }
 
@@ -310,7 +310,7 @@ private struct NotchBrightnessControls: View {
 
     private func displayItems(current: BrightnessDisplay) -> [NotchMenuItem] {
         displays.map { item in
-            NotchMenuItem(title: item.name, checked: item.id == current.id) { service.focusedDisplayID = item.id }
+            NotchMenuItem(title: item.label, checked: item.id == current.id) { service.focusedDisplayID = item.id }
         }
     }
 
@@ -319,7 +319,7 @@ private struct NotchBrightnessControls: View {
             NotchLevelSlider(value: Binding(get: { display.brightness }, set: {
                 // The slider shows the level it sets, so neither a reading in
                 // the row nor the system's indicator repeats it.
-                service.setBrightness($0, for: display.id, announces: false)
+                service.setBrightness($0, for: display.id, target: display.brightnessTarget, announces: false)
             }), label: FeatureStrings.notch(l10n.language).brightness, trackThickness: 8, easesChanges: true)
                 .frame(height: 24)
         } else {
@@ -415,8 +415,10 @@ struct NotchActionTile: View {
     var reading: String?
     /// A timer's reading rolls down toward zero; a stopwatch's rolls up.
     var readingCountsDown = false
-    /// A shorter title for the line under a reading when `title` does not
-    /// fit whole; help and VoiceOver keep `title`.
+    /// A preferred break for the regular face when the language groups words.
+    var titleLines: (Substring, Substring)?
+    /// A shorter title for a narrow tile or the line under a reading.
+    /// Help and VoiceOver keep the full title.
     var compactTitle: String?
     var active = false
     var accent: NotchTileAccent = .selection
@@ -424,7 +426,9 @@ struct NotchActionTile: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            // The highlight follows the title's actual height. Keep the circles
+            // level across the row and leave room for a reading above the title.
+            VStack(spacing: 4) {
                 Image(systemName: symbol).font(.system(size: 17, weight: .medium))
                     .foregroundStyle(active ? accent.glyph : .white.opacity(0.85))
                     .contentTransition(.symbolEffect(.replace))
@@ -433,15 +437,13 @@ struct NotchActionTile: View {
                     .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: symbol)
                 label
                     .frame(maxWidth: .infinity)
-                    .frame(height: 28, alignment: .top)
             }
             .padding(.horizontal, 4)
-            .frame(maxWidth: .infinity)
-            .frame(height: NotchLayout.shortcutHeight)
+            .padding(.vertical, 1)
+            .frame(maxWidth: .infinity, alignment: .top)
             .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: active)
-            .contentShape(RoundedRectangle(cornerRadius: 14))
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 14))
+        .buttonStyle(NotchButtonStyle(cornerRadius: 14, hitHeight: NotchLayout.shortcutHeight))
         .accessibilityLabel(title)
         .accessibilityValue(reading ?? "")
         .accessibilityAddTraits(active ? .isSelected : [])
@@ -468,12 +470,62 @@ struct NotchActionTile: View {
             .lineLimit(1)
             .minimumScaleFactor(0.85)
         } else {
-            Text(title).font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.white)
-                .lineLimit(2).multilineTextAlignment(.center)
-                .minimumScaleFactor(0.85)
-                .fixedSize(horizontal: false, vertical: true)
+            let text = Text(title).font(.system(size: 11, weight: .medium))
+            ZStack(alignment: .top) {
+                // Keep the original hover height when a long word fits on one line.
+                text.hidden()
+                ViewThatFits(in: .horizontal) {
+                    text.frame(idealWidth: titleWidth(.standard))
+                    // Let the narrower faces tighten the last phrase before
+                    // falling back to a shorter name at a fractional width.
+                    text.fontWidth(.condensed).allowsTightening(compactTitle != nil || titleLines != nil)
+                        .frame(idealWidth: titleWidth(.condensed))
+                    text.fontWidth(.compressed).allowsTightening(titleLines != nil)
+                        .frame(idealWidth: titleWidth(.compressed))
+                    wrappedTitle(text)
+                }
+                // The capture row shares its width evenly across the tools.
+                .frame(minWidth: 0, maxWidth: .infinity)
+            }
+            .foregroundStyle(.white)
+            .lineLimit(2).multilineTextAlignment(.center)
+            .minimumScaleFactor(0.85)
+            .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    @ViewBuilder private func wrappedTitle(_ text: Text) -> some View {
+        if let compactTitle {
+            ViewThatFits(in: .vertical) {
+                // A translation with an explicit break already spells out the
+                // whole compound. Otherwise try natural wrapping at the scale
+                // floor before shortening a title, even one without spaces.
+                if !compactTitle.contains("\n") {
+                    Text(title).font(.system(size: 11 * 0.85, weight: .medium))
+                        .lineLimit(nil)
+                        .frame(maxWidth: .infinity)
+                        .hidden()
+                        .overlay(alignment: .top) { text.fixedSize(horizontal: false, vertical: true) }
+                }
+                Text(compactTitle).font(.system(size: 11, weight: .medium)).fontWidth(.compressed)
+            }
+            .frame(height: 28, alignment: .top)
+        } else {
+            text
+        }
+    }
+
+    // Prefer the regular face. Condense only if it keeps whole words on
+    // two lines at the smallest permitted size, including a single long word.
+    private func titleWidth(_ width: NSFont.Width) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: 11 * 0.85, weight: .medium, width: width)
+        func measure(_ text: Substring) -> CGFloat {
+            (String(text) as NSString).size(withAttributes: [.font: font]).width
+        }
+        if width == .standard, let titleLines { return max(measure(titleLines.0), measure(titleLines.1)) }
+        return title.indices.filter { title[$0] == " " }.map { space in
+            max(measure(title[..<space]), measure(title[title.index(after: space)...]))
+        }.min() ?? measure(title[...])
     }
 
     private func readingTitle(_ text: String) -> some View {
