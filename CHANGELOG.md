@@ -28,6 +28,7 @@ All notable changes to this project are documented here. The format follows
 - App Switcher checks windows less often when a title changes rapidly in the background. Thanks to @signingoff-dubey.
 - The microphone and system audio prompts and the permissions guide explain audio-only recordings, streaming and sharing.
 - The video quality menu explains how Small file changes the picture dimensions and when these settings apply.
+- Scratchpad does less work when you open or close the preview of a long note.
 
 ### Fixed
 - With “Hide content in full screen” on, Dynamic Island no longer hides in the middle of a file drag, so the place to drop the file stays put. App Switcher also keeps Command-Tab while you drag. Thanks to @Valexander7 and @yusrmuttaqien.
