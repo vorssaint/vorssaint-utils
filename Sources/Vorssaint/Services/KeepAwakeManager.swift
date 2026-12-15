@@ -1214,15 +1214,16 @@ final class KeepAwakeManager: ObservableObject {
     /// way `BrightnessService`'s deferred restoration never drops a display
     /// it could not yet bring back, would leave the panel at zero forever if
     /// it is not in the online list yet (right as the lid opens) or the
-    /// write itself fails. A few retries a half second apart cover that
-    /// startup race; if the panel is still not back after those, whatever
-    /// keeps `syncLidDimmingObserver` armed for an owed restore is what
-    /// finds the next real lid-open event to try again.
-    private func attemptDisplayRestore(_ value: Double, attemptsLeft: Int = 6) {
+    /// write itself fails. The first retries are a frame apart, so the level
+    /// lands as soon as the panel answers instead of waiting out a half-second
+    /// gap. The later ones cover a panel that comes back slowly. If every try
+    /// fails, the lid observer stays armed for the next real open.
+    private func attemptDisplayRestore(_ value: Double, attemptsLeft: Int = 20) {
         guard LidDisplayDimmer.setBrightness(value) else {
             Self.log.log("restoring the built-in display to \(value) found no panel yet, \(attemptsLeft - 1) retries left")
             guard attemptsLeft > 1 else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            let delay: TimeInterval = attemptsLeft > 8 ? 0.02 : 0.2
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 self?.attemptDisplayRestore(value, attemptsLeft: attemptsLeft - 1)
             }
             return

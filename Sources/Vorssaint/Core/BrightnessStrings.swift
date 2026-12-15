@@ -57,6 +57,8 @@ struct BrightnessFeatureStrings {
     let speakersMinimumCaption: String
     let speakersMaximum: String
     let speakersMaximumCaption: String
+    let lidRestoreToggle: String
+    let lidRestoreCaption: String
 
     func mutedVolumeDescription(percent: Int) -> String {
         "\(mutedState), \(percent)%"
@@ -136,7 +138,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Minimum volume",
         speakersMinimumCaption: "The volume down key stops here. The mute key works only on monitors with a mute control.",
         speakersMaximum: "Maximum volume",
-        speakersMaximumCaption: "Volume up stops here."
+        speakersMaximumCaption: "Volume up stops here.",
+        lidRestoreToggle: "Restore brightness when the screen wakes",
+        lidRestoreCaption: "Puts the built-in display back to the brightness it had before the lid closed or the screen locked."
     )
 
     static let ptBR = BrightnessFeatureStrings(
@@ -189,7 +193,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Volume mínimo",
         speakersMinimumCaption: "A tecla de volume reduz o som até este nível. A tecla de silenciar só funciona se o monitor oferecer essa função.",
         speakersMaximum: "Volume máximo",
-        speakersMaximumCaption: "Aumentar o volume para aqui."
+        speakersMaximumCaption: "Aumentar o volume para aqui.",
+        lidRestoreToggle: "Restaurar o brilho ao acordar a tela",
+        lidRestoreCaption: "Devolve a tela do Mac ao brilho que tinha antes de a tampa fechar ou a tela bloquear."
     )
 
     static let tr = BrightnessFeatureStrings(
@@ -242,7 +248,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "En düşük ses",
         speakersMinimumCaption: "Sesi kısma tuşu bu sınırda durur. Sessize alma tuşu yalnızca sessize almayı destekleyen monitörlerde çalışır.",
         speakersMaximum: "En yüksek ses",
-        speakersMaximumCaption: "Sesi artırma burada durur."
+        speakersMaximumCaption: "Sesi artırma burada durur.",
+        lidRestoreToggle: "Ekran uyanınca parlaklığı geri yükle",
+        lidRestoreCaption: "Yerleşik ekranı, kapak kapanmadan veya ekran kilitlenmeden önceki parlaklığına getirir."
     )
 
     static let ru = BrightnessFeatureStrings(
@@ -295,7 +303,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Минимальная громкость",
         speakersMinimumCaption: "Клавиша уменьшения громкости останавливается на этом уровне. Клавиша отключения звука работает только на мониторах, которые поддерживают эту функцию.",
         speakersMaximum: "Максимальная громкость",
-        speakersMaximumCaption: "Увеличение громкости останавливается здесь."
+        speakersMaximumCaption: "Увеличение громкости останавливается здесь.",
+        lidRestoreToggle: "Восстанавливать яркость при пробуждении экрана",
+        lidRestoreCaption: "Возвращает встроенный экран к яркости, которая была до закрытия крышки или блокировки экрана."
     )
 
     static let es = BrightnessFeatureStrings(
@@ -348,7 +358,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Volumen mínimo",
         speakersMinimumCaption: "La tecla para bajar el volumen se detiene en este nivel. La tecla de silencio solo funciona en monitores que permiten silenciar el sonido.",
         speakersMaximum: "Volumen máximo",
-        speakersMaximumCaption: "Subir el volumen se detiene aquí."
+        speakersMaximumCaption: "Subir el volumen se detiene aquí.",
+        lidRestoreToggle: "Restaurar el brillo al despertar la pantalla",
+        lidRestoreCaption: "Devuelve la pantalla integrada al brillo que tenía antes de cerrar la tapa o bloquear la pantalla."
     )
 
     static let sk = BrightnessFeatureStrings(
@@ -401,7 +413,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Minimálna hlasitosť",
         speakersMinimumCaption: "Tlačidlom zníženia hlasitosti sa dostanete najnižšie na túto úroveň. Tlačidlo stlmenia funguje len na monitoroch, ktoré podporujú stlmenie zvuku.",
         speakersMaximum: "Maximálna hlasitosť",
-        speakersMaximumCaption: "Zvyšovanie hlasitosti sa zastaví tu."
+        speakersMaximumCaption: "Zvyšovanie hlasitosti sa zastaví tu.",
+        lidRestoreToggle: "Obnoviť jas po prebudení obrazovky",
+        lidRestoreCaption: "Vráti vstavaný displej na jas, ktorý mal pred zatvorením veka alebo uzamknutím obrazovky."
     )
 
     static let de = BrightnessFeatureStrings(
@@ -454,7 +468,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Mindestlautstärke",
         speakersMinimumCaption: "Mit der Leisertaste lässt sich die Lautstärke bis zu diesem Wert senken. Die Stummtaste funktioniert nur bei Monitoren mit Stummschaltung.",
         speakersMaximum: "Höchstlautstärke",
-        speakersMaximumCaption: "Lauter stoppt hier."
+        speakersMaximumCaption: "Lauter stoppt hier.",
+        lidRestoreToggle: "Helligkeit beim Aufwachen wiederherstellen",
+        lidRestoreCaption: "Setzt das eingebaute Display auf die Helligkeit zurück, die es vor dem Schließen oder dem Sperren hatte."
     )
 
     static let fr = BrightnessFeatureStrings(
@@ -507,7 +523,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Volume minimal",
         speakersMinimumCaption: "La touche de baisse du volume s’arrête à ce niveau. La touche de sourdine fonctionne uniquement sur les moniteurs qui permettent de couper le son.",
         speakersMaximum: "Volume maximal",
-        speakersMaximumCaption: "La hausse du volume s’arrête ici."
+        speakersMaximumCaption: "La hausse du volume s’arrête ici.",
+        lidRestoreToggle: "Rétablir la luminosité au réveil",
+        lidRestoreCaption: "Remet l’écran intégré à la luminosité qu’il avait avant la fermeture du capot ou le verrouillage."
     )
 
     static let it = BrightnessFeatureStrings(
@@ -560,7 +578,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Volume minimo",
         speakersMinimumCaption: "Il tasto per abbassare il volume si ferma a questo livello. Il tasto muto funziona solo sui monitor che supportano il silenziamento.",
         speakersMaximum: "Volume massimo",
-        speakersMaximumCaption: "Alzare il volume si ferma qui."
+        speakersMaximumCaption: "Alzare il volume si ferma qui.",
+        lidRestoreToggle: "Ripristina la luminosità al risveglio",
+        lidRestoreCaption: "Riporta lo schermo integrato alla luminosità che aveva prima di chiudere il coperchio o bloccare lo schermo."
     )
 
     static let ja = BrightnessFeatureStrings(
@@ -613,7 +633,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "最小音量",
         speakersMinimumCaption: "音量を下げるキーで設定できる下限です。消音キーは消音機能のあるモニタでのみ使えます。",
         speakersMaximum: "最大音量",
-        speakersMaximumCaption: "音量を上げるとここで止まります。"
+        speakersMaximumCaption: "音量を上げるとここで止まります。",
+        lidRestoreToggle: "画面が復帰したら明るさを戻す",
+        lidRestoreCaption: "内蔵ディスプレイを、カバーを閉じる前、または画面をロックする前の明るさに戻します。"
     )
 
     static let ko = BrightnessFeatureStrings(
@@ -666,7 +688,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "최소 음량",
         speakersMinimumCaption: "음량 낮추기 키로 줄일 수 있는 최솟값입니다. 음소거 키는 음소거를 지원하는 모니터에서만 작동합니다.",
         speakersMaximum: "최대 음량",
-        speakersMaximumCaption: "음량을 높이면 여기서 멈춥니다."
+        speakersMaximumCaption: "음량을 높이면 여기서 멈춥니다.",
+        lidRestoreToggle: "화면이 깨어나면 밝기 복원",
+        lidRestoreCaption: "내장 화면을 덮개를 닫거나 화면을 잠그기 전의 밝기로 되돌립니다."
     )
 
     static let zhHans = BrightnessFeatureStrings(
@@ -719,7 +743,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "最低音量",
         speakersMinimumCaption: "音量减小键最多可将音量降至此值。静音键仅适用于支持静音的显示器。",
         speakersMaximum: "最高音量",
-        speakersMaximumCaption: "提高音量时在此停止。"
+        speakersMaximumCaption: "提高音量时在此停止。",
+        lidRestoreToggle: "屏幕唤醒时恢复亮度",
+        lidRestoreCaption: "将内建显示器恢复到合上盖子或锁定屏幕之前的亮度。"
     )
 
     static let zhTW = BrightnessFeatureStrings(
@@ -772,7 +798,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "最低音量",
         speakersMinimumCaption: "降低音量鍵最多可將音量降至此值。靜音鍵僅適用於支援靜音的顯示器。",
         speakersMaximum: "最高音量",
-        speakersMaximumCaption: "提高音量時會停在這裡。"
+        speakersMaximumCaption: "提高音量時會停在這裡。",
+        lidRestoreToggle: "螢幕喚醒時恢復亮度",
+        lidRestoreCaption: "將內建螢幕恢復到合上上蓋或鎖定螢幕之前的亮度。"
     )
 
     static let zhHK = BrightnessFeatureStrings(
@@ -825,7 +853,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "最低音量",
         speakersMinimumCaption: "調低音量鍵最多可將音量降至此值。靜音鍵只適用於支援靜音的顯示器。",
         speakersMaximum: "最高音量",
-        speakersMaximumCaption: "調高音量時會停在這裡。"
+        speakersMaximumCaption: "調高音量時會停在這裡。",
+        lidRestoreToggle: "螢幕喚醒時恢復亮度",
+        lidRestoreCaption: "將內置螢幕恢復到合上上蓋或鎖定螢幕之前的亮度。"
     )
     static let uk = BrightnessFeatureStrings(
         pageTitle: "Дисплеї",
@@ -877,6 +907,8 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Мінімальна гучність",
         speakersMinimumCaption: "Клавіша зменшення гучності знижує її до цього рівня. Клавіша вимкнення звуку працює лише на моніторах, які підтримують цю функцію.",
         speakersMaximum: "Максимальна гучність",
-        speakersMaximumCaption: "Збільшення гучності зупиняється тут."
+        speakersMaximumCaption: "Збільшення гучності зупиняється тут.",
+        lidRestoreToggle: "Відновлювати яскравість після пробудження екрана",
+        lidRestoreCaption: "Повертає вбудований екран до яскравості, яка була до закриття кришки або блокування екрана."
     )
 }
