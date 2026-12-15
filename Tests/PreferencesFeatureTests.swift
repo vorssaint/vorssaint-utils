@@ -267,11 +267,15 @@ enum PreferencesFeatureTests {
         suite.expect(seenAll == ["a", "b", "c"]
                      && KeepAwakeAutomationSupport.agentsSeen([], live: ["b"], quiet: [], following: "a") == ["a"],
                "an agents session remembers every turn it saw at work, or only the followed task")
-        suite.expect(KeepAwakeAutomationSupport.agentsUnproven(seen: seenAll, unproven: ["c", "z"]) == ["c"],
+        suite.expect(KeepAwakeAutomationSupport.agentsUnproven(seen: seenAll, unproven: ["c": armed, "z": armed]) == ["c": armed],
                "a turn that ran out its wait unended counts only if the session saw it at work")
-        let expired = KeepAwakeAutomationSupport.agentsUnproven(seen: ["a"], unproven: ["a"])
-        suite.expect(KeepAwakeAutomationSupport.agentsWorking(live: [], quiet: Array(expired), following: "a"),
+        let day = armed.addingTimeInterval(KeepAwakeAutomationSupport.unprovenWait)
+        let expired = KeepAwakeAutomationSupport.agentsAwaited(["a": armed], now: day.addingTimeInterval(-1))
+        suite.expect(KeepAwakeAutomationSupport.agentsWorking(live: [], quiet: expired, following: "a"),
                "a followed command silent past the store's wait still keeps the session waiting")
+        suite.expect(KeepAwakeAutomationSupport.agentsAwaited(["a": armed], now: day).isEmpty
+                     && !KeepAwakeAutomationSupport.agentsUnproven(seen: ["a"], unproven: ["a": armed]).isEmpty,
+               "after a day it no longer keeps the Mac awake, and still never counts as finished")
         let combinedKeepAwakeConditions = KeepAwakeAutomationSupport.matchingConditions(
             externalDisplayEnabled: true,
             externalDisplayConnected: true,

@@ -2534,16 +2534,22 @@ enum NotchAgentTests {
         suite.expect(quiet.live.isEmpty && quiet.waiting.isEmpty, "a turn quiet for hours is over")
         let expiredAt = nextStart.addingTimeInterval(AgentUsageStore.resumeWindow(for: .codex))
         suite.expect(quiet.unproven[waitingLog] == expiredAt
-                        && quiet.snapshot(plans: [:], providers: [.codex], now: expiredAt).unproven == [waitingLog],
+                        && quiet.snapshot(plans: [:], providers: [.codex], now: expiredAt).unproven == [waitingLog: expiredAt],
                      "a turn that ran out its wait with nothing ending it stays unproven, not finished")
         quiet.apply([.turnBegan(expiredAt)], file: waitingLog, provider: .codex, tracksTurns: true, modified: expiredAt)
         suite.expect(quiet.unproven.isEmpty, "work in that log again clears it")
         quiet.closeIdleTurns(now: expiredAt.addingTimeInterval(AgentUsageStore.resumeWindow(for: .codex) + 1),
                              after: NotchAgentSupport.idleTurn)
-        quiet.closeIdleTurns(now: expiredAt.addingTimeInterval(AgentUsageStore.resumeWindow(for: .codex)
-                                                                + AgentUsageStore.unprovenMemory + 1),
-                             after: NotchAgentSupport.idleTurn)
-        suite.expect(quiet.unproven.isEmpty, "an unproven turn is forgotten after a day")
+        let lateEnd = expiredAt.addingTimeInterval(AgentUsageStore.resumeWindow(for: .codex) + 60)
+        suite.expect(quiet.unproven[waitingLog] != nil, "a second silence leaves it unproven again")
+        quiet.apply([.turnEnded(lateEnd, completed: true, duration: nil)], file: waitingLog, provider: .codex,
+                    tracksTurns: true, modified: lateEnd, now: lateEnd)
+        suite.expect(quiet.unproven.isEmpty, "an end found in the log after that silence proves it finished")
+        let cutOff = AgentUsageStore()
+        cutOff.apply([.turnBegan(start)], file: "/logs/d.jsonl", provider: .claude, tracksTurns: true, modified: start, now: start)
+        cutOff.closeOfflineTurns(since: start.addingTimeInterval(1), lasting: AgentUsageStore.offlineGrace)
+        suite.expect(cutOff.live.isEmpty && cutOff.unproven["/logs/d.jsonl"] != nil,
+                     "a turn the network cut off stops showing but never counts as finished")
         let claudeLog = "/logs/c.jsonl"
         quiet.apply([.turnBegan(start)], file: claudeLog, provider: .claude, tracksTurns: true, modified: start, now: start)
         quiet.closeIdleTurns(now: start.addingTimeInterval(1200), after: NotchAgentSupport.idleTurn)

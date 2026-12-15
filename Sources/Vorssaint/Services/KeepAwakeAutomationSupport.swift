@@ -197,12 +197,19 @@ extension KeepAwakeAutomationSupport {
         id.map { seen.union([$0]) } ?? seen.union(live).union(quiet)
     }
 
-    /// A turn the session saw that ran out its wait with nothing ending it
-    /// may still be working, as a command silent for hours, so it keeps the
-    /// session waiting until the store forgets it a day later. Its work
-    /// never counts as finished, so it never shuts the Mac down.
-    static func agentsUnproven(seen: Set<String>, unproven: Set<String>) -> Set<String> {
-        seen.intersection(unproven)
+    /// The turns the session saw that stopped showing with nothing ending
+    /// them, as a command silent for hours, with when. While one is left its
+    /// work never counts as finished, so the Mac is not shut down; an end
+    /// found later in its log clears it.
+    static func agentsUnproven(seen: Set<String>, unproven: [String: Date]) -> [String: Date] {
+        unproven.filter { seen.contains($0.key) }
+    }
+
+    /// How long such a turn keeps the session waiting.
+    static let unprovenWait: TimeInterval = 24 * 3600
+
+    static func agentsAwaited(_ unproven: [String: Date], now: Date) -> [String] {
+        unproven.filter { now.timeIntervalSince($0.value) < unprovenWait }.map(\.key)
     }
 
     /// Whether the agents a session waits for are still being read: the

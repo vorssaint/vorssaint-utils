@@ -115,7 +115,7 @@ struct AgentUsageSnapshot: Equatable {
     var quiet: [AgentLiveSession] = []
     /// Turns that went quiet and ran out their wait with nothing ending
     /// them, as a command silent for hours: nothing proves they stopped.
-    var unproven: Set<String> = []
+    var unproven: [String: Date] = [:]
     /// The providers being read.
     var providers: Set<AgentProvider> = []
     var claudeBlock: AgentBlock?
@@ -219,7 +219,7 @@ enum AgentUsageSummary {
 
     static func snapshot(records: [AgentUsageRecord], limits: [AgentProvider: AgentLimits],
                          live: [AgentLiveSession], quiet: [AgentLiveSession] = [],
-                         unproven: Set<String> = [],
+                         unproven: [String: Date] = [:],
                          plans: [AgentProvider: AgentPlan],
                          providers: Set<AgentProvider>, now: Date,
                          calendar: Calendar = .autoupdatingCurrent) -> AgentUsageSnapshot {
@@ -395,7 +395,7 @@ final class AgentUsageSummaryCache {
 
     func snapshot(records: [AgentUsageRecord], limits: [AgentProvider: AgentLimits],
                   live: [AgentLiveSession], quiet: [AgentLiveSession] = [],
-                  unproven: Set<String> = [], plans: [AgentProvider: AgentPlan],
+                  unproven: [String: Date] = [:], plans: [AgentProvider: AgentPlan],
                   providers: Set<AgentProvider>, now: Date,
                   calendar: Calendar = .current) -> AgentUsageSnapshot {
         accumulatedRecords = 0
