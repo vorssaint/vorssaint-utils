@@ -126,6 +126,11 @@ enum ScreenshotRenderer {
                     drawSpotlight(annotations, dimStrength: spotlightDimStrength,
                                   imageSize: imageSize, in: context)
                 }
+            case .ruler:
+                drawRuler(annotation, in: context, imageSize: imageSize, scale: scale,
+                          shadowsEnabled: annotationShadowsEnabled)
+            case .guide:
+                drawGuide(annotation, in: context, scale: scale)
             case .select, .crop, .expandCanvas:
                 break
             }
@@ -446,7 +451,7 @@ enum ScreenshotRenderer {
         context.restoreGState()
     }
 
-    private static func applyShadow(_ context: CGContext,
+    static func applyShadow(_ context: CGContext,
                                     scale: CGFloat,
                                     enabled: Bool) {
         guard enabled else { return }
@@ -993,6 +998,27 @@ enum ScreenshotRenderer {
             }
         }
         return Export(image: result, scale: scale)
+    }
+
+    /// The capture with its marks drawn in and nothing around it: no
+    /// watermark, rounded corners or backdrop, which follow whatever size
+    /// the capture ends up. This is what a crop keeps.
+    static func renderMarked(baseImage: CGImage,
+                             annotations: [ScreenshotSupport.Annotation],
+                             blurSources: BlurSources,
+                             scale: CGFloat,
+                             annotationShadowsEnabled: Bool,
+                             spotlightDimStrength: CGFloat) -> CGImage? {
+        guard !annotations.isEmpty else { return baseImage }
+        return renderFlattened(baseImage: baseImage,
+                               annotations: annotations,
+                               blurSources: blurSources,
+                               scale: scale,
+                               annotationShadowsEnabled: annotationShadowsEnabled,
+                               watermark: ScreenshotSupport.WatermarkStyle(),
+                               watermarkImage: nil,
+                               cornerRadius: 0,
+                               spotlightDimStrength: spotlightDimStrength)
     }
 
     private static func roundedAlpha(_ image: CGImage, corner: CGFloat) -> CGImage? {
