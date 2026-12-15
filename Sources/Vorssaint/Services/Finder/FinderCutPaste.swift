@@ -77,7 +77,7 @@ final class FinderCutPaste: ObservableObject {
     private var pasteImageAsFileEnabled = false {
         didSet {
             // Cut may keep the same tap alive across an off/on cycle.
-            if !pasteImageAsFileEnabled { tapLifecycleLock.withLock { fallbackGeneration += 1 } }
+            if !pasteImageAsFileEnabled { tapLifecycleLock.withLock { fallbackGeneration &+= 1 } }
         }
     }
     private var fallbackGeneration = 0
@@ -177,7 +177,7 @@ final class FinderCutPaste: ObservableObject {
         let snapshot = tapLifecycleLock.withLock {
             () -> (runLoop: CFRunLoop?, tap: CFMachPort?, threadExists: Bool) in
             shouldStopTapThread = true
-            fallbackGeneration += 1
+            fallbackGeneration &+= 1
             pendingTapRestart = false
             return (tapRunLoop, tap, tapThread != nil)
         }
@@ -251,10 +251,9 @@ final class FinderCutPaste: ObservableObject {
         }
     }
 
-    /// Runs on the tap thread. Every key except plain Command-X/C/V returns
-    /// after reading only the event itself; the rare candidate is handed to
-    /// the main thread where the service's UI and pasteboard state live, and
-    /// waits for it only as long as `MainThreadGate` allows.
+    /// Runs on the tap thread. A new key invalidates a queued paste under
+    /// the lifecycle lock. Only Command-X/C/V candidates wait for main,
+    /// and only as long as `MainThreadGate` allows.
     private func route(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             // removeTap() switches the tap off itself, and that is reported
@@ -271,6 +270,10 @@ final class FinderCutPaste: ObservableObject {
         guard type == .keyDown,
               event.getIntegerValueField(.eventSourceUserData) != Self.syntheticPasteMarker
         else { return Unmanaged.passUnretained(event) }
+
+        // A later key can start a rename, navigate or retry the paste before
+        // the pasteboard queue catches up. Never replay the old shortcut over it.
+        tapLifecycleLock.withLock { fallbackGeneration &+= 1 }
 
         let flags = event.flags
         guard flags.contains(.maskCommand),
@@ -338,10 +341,8 @@ final class FinderCutPaste: ObservableObject {
 
     private struct NormalPaste {
         let finder: NSRunningApplication
-        let changeCount: Int
+        let delivery: FinderPasteImageSupport.PasteDelivery
         let generation: Int
-        // Only the deferred shortcut expires. Captured image bytes can still be saved.
-        let deadline = ContinuousClock.now + .seconds(1)
     }
 
     /// The event tap only queues the work. Pasteboard decoding, Finder IPC and
@@ -349,8 +350,10 @@ final class FinderCutPaste: ObservableObject {
     /// back to Finder as the same standard paste shortcut.
     private func pasteImageAsync(finder: NSRunningApplication, expectedChangeCount: Int) {
         imagePasteInProgress = true
-        let fallback = NormalPaste(finder: finder, changeCount: expectedChangeCount,
-                                   generation: tapLifecycleLock.withLock { fallbackGeneration })
+        let generation = tapLifecycleLock.withLock { fallbackGeneration }
+        let fallback = NormalPaste(finder: finder,
+                                   delivery: .init(changeCount: expectedChangeCount),
+                                   generation: generation)
         GeneralPasteboardAccess.shared.async { [weak self] in
             let pasteboard = NSPasteboard.general
             let content = FinderPasteImageSupport.read(
@@ -405,10 +408,11 @@ final class FinderCutPaste: ObservableObject {
     private func postNormalPaste(_ request: NormalPaste) {
         finishImagePaste()
         let pid = request.finder.processIdentifier
-        guard pid > 0, pasteImageAsFileEnabled, ContinuousClock.now < request.deadline,
+        guard pid > 0, pasteImageAsFileEnabled, request.delivery.isPending,
               NSWorkspace.shared.frontmostApplication == request.finder,
               let source = CGEventSource(stateID: .hidSystemState) else { return }
         source.userData = Self.syntheticPasteMarker
+        request.delivery.watchLayout()
         // The key that is ⌘V on this layout: on Dvorak the QWERTY V key is ⌘K.
         let paste = CGKeyCode(FinderCutPasteKeySupport.keyCode(for: .paste))
         guard let keyDown = CGEvent(keyboardEventSource: source,
@@ -418,21 +422,23 @@ final class FinderCutPaste: ObservableObject {
         else { return }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
-        // Check the copy after preparing both events. Don't queue a verified
-        // count back to main where it could go stale behind other work.
+        // Resolve the target and session before the last pasteboard read.
+        // Only local cancellation flags and the clock follow that read.
         GeneralPasteboardAccess.shared.async { [weak self] in
-            guard let self, ContinuousClock.now < request.deadline,
-                  NSPasteboard.general.changeCount == request.changeCount,
-                  NSWorkspace.shared.frontmostApplication == request.finder,
+            guard let self, request.delivery.isPending,
+                  request.finder.isActive, !request.finder.isTerminated,
+                  let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+                  SessionActivitySupport.isOnConsole(session),
+                  !KeepAwakeAutomationSupport.isScreenLocked(sessionDictionary: session),
                   FinderCutPasteKeySupport.keyCode(for: .paste) == Int64(paste),
+                  request.delivery.accepts(changeCount: NSPasteboard.general.changeCount),
                   SessionActivity.shared.isActive,
                   self.tapLifecycleLock.withLock({
                       self.tap != nil && !self.shouldStopTapThread && self.fallbackGeneration == request.generation
-                  }), ContinuousClock.now < request.deadline else { return }
+                  }) else { return }
+            // Keep the pair together even if main stalls or another paste follows.
             keyDown.postToPid(pid)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-                keyUp.postToPid(pid)
-            }
+            keyUp.postToPid(pid)
         }
     }
 

@@ -2092,6 +2092,31 @@ enum PointerInputFeatureTests {
                    "changing the copy during file detection cancels the ordinary paste")
         }
 
+        do {
+            let center = NotificationCenter()
+            func makeDelivery() -> FinderPasteImageSupport.PasteDelivery {
+                let context = ClipboardHistoryPasteRequest(workspace: center, local: center, distributed: center)
+                return FinderPasteImageSupport.PasteDelivery(changeCount: 10, context: context)
+            }
+            let delivery = makeDelivery()
+            center.post(name: GlobalShortcut.keyboardLayoutDidChange, object: nil)
+            delivery.watchLayout(in: center)
+            suite.expect(delivery.accepts(changeCount: 10) && !delivery.accepts(changeCount: 11),
+                         "the prepared shortcut only accepts the original copy on the current layout")
+            center.post(name: GlobalShortcut.keyboardLayoutDidChange, object: nil)
+            suite.expect(!delivery.accepts(changeCount: 10),
+                         "a layout change while checking the copy cancels the prepared Finder shortcut")
+            for name in [NSWorkspace.didDeactivateApplicationNotification,
+                         NSWorkspace.sessionDidResignActiveNotification,
+                         NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
+                         Notification.Name("com.apple.screenIsLocked")] {
+                let pending = makeDelivery()
+                center.post(name: name, object: nil)
+                suite.expect(!pending.accepts(changeCount: 10) && makeDelivery().accepts(changeCount: 10),
+                             "only the pending Finder paste is cancelled by \(name.rawValue)")
+            }
+        }
+
         suite.expect(FinderPasteImageSupport.preferredImageType(in: ["public.utf8-plain-text"]) == nil,
                "text never replaces Finder's normal paste")
         suite.expect(FinderPasteImageSupport.preferredImageType(in: ["public.tiff", "public.png"])
