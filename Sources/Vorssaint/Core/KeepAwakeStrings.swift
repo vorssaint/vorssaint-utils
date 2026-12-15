@@ -680,7 +680,7 @@ extension FeatureStrings {
             waitingForAgents: "Dokud agenti AI neskončí", shutDownWhenDone: "Po dokončení vypnout",
             allAgents: "Všichni agenti", following: "Sleduje se")
         case .ca: return KeepAwakeAgentStrings(untilAgentsFinish: "Fins que acabi la IA",
-            waitingForAgents: "Fins que acabin els agents d'IA", shutDownWhenDone: "Apaga en acabar",
+            waitingForAgents: "Fins que acabin els agents d’IA", shutDownWhenDone: "Apaga en acabar",
             allAgents: "Tots els agents", following: "Seguint")
         }
     }
