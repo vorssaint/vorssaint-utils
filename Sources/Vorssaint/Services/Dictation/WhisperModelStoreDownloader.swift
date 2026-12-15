@@ -52,6 +52,9 @@ struct URLSessionWhisperModelDownloader: WhisperModelDownloading {
         configuration.timeoutIntervalForRequest = 60
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.urlCache = nil
+        // Nothing but the file: no cookies kept or sent.
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
         let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
         // The session retains its delegate until it is invalidated.
         defer { session.finishTasksAndInvalidate() }

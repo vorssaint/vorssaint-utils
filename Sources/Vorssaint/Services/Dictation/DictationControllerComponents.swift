@@ -29,24 +29,6 @@ struct DictationControllerComponents {
         makeEngine: { _, _ in nil },
         makeCorrector: { nil })
 
-    /// The app's real parts. Integration point: fill each closure with the
-    /// concrete type once it is on this branch, for example
-    ///
-    ///     makeRecorder: { DictationAudioRecorderAdapter() },
-    ///     makeEngine: { kind, _ in
-    ///         switch kind {
-    ///         case .apple: return AppleSpeechEngine.shared
-    ///         case .whisper: return WhisperEngine(modelLookup: {
-    ///             WhisperModelLookup.resolve(
-    ///                 modelID: DictationPreferences.load().whisperModelID,
-    ///                 installedFileURL: { WhisperModelStore.shared.modelURL(for: $0) })
-    ///         })
-    ///         }
-    ///     },
-    ///     makeCorrector: { FoundationModelsCorrector.shared }
-    ///
-    /// where the adapter forwards `DictationAudioRecorder` (which takes
-    /// `maxDuration`, publishes `inputLevel` and reports `onAutoStop`) to
-    /// `DictationAudioRecording`.
-    static let live = DictationControllerComponents.unavailable
+    // The app's real parts, `live`, are in DictationControllerLive.swift,
+    // which the test build leaves out.
 }

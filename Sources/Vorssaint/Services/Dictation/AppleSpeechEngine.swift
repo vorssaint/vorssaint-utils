@@ -68,6 +68,12 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
         return route
     }
 
+    /// The route `route(for:)` already worked out for `language`, without
+    /// waiting; nil until it has been asked once.
+    static func knownRoute(for language: DictationLanguage) -> Route? {
+        routeCache.route(for: language.resolvedLocale().identifier)
+    }
+
     private static let routeCache = RouteCache()
 
     private final class RouteCache: @unchecked Sendable {

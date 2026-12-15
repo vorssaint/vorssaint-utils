@@ -29,6 +29,12 @@ final class DictationController: ObservableObject {
     /// Made on the first sync that finds the feature on, so a Mac that never
     /// uses Dictation never builds any of it.
     private var session: DictationSession?
+    /// The Whisper model the last sync loaded ahead of use, so a sync that
+    /// changes something else does not load it again.
+    private var preparedWhisperModelID: String?
+    /// False until the first sync, which runs at launch: loading a model
+    /// then would hold its memory for a Mac that may not dictate soon.
+    private var hasSynced = false
 
     private init() {
         hotkey.onPress = { [weak self] time in self?.shortcutPressed(at: time) }
@@ -43,6 +49,8 @@ final class DictationController: ObservableObject {
     /// models when the feature is unavailable or switched off.
     func syncWithPreferences() {
         let preferences = DictationPreferences.load()
+        let isLaunch = !hasSynced
+        hasSynced = true
         guard AppFeature.dictation.isAvailable, preferences.isEnabled else {
             tearDown()
             return
@@ -50,6 +58,7 @@ final class DictationController: ObservableObject {
         let session = self.session ?? makeSession(preferences)
         self.session = session
         session.apply(preferences)
+        prepareWhisperModelIfNeeded(preferences, isLaunch: isLaunch)
         // A shortcut field is listening: the key stays released until it ends,
         // and the end of the capture syncs again.
         guard !ShortcutCapture.isCapturing else { return }
@@ -81,9 +90,24 @@ final class DictationController: ObservableObject {
             session.shutDown()
             self.session = nil
             inserter.finishPendingRestore()
+            // Downloads and installs start only from Settings while the
+            // feature is on, so there was a session; a Mac that never turned
+            // Dictation on never builds these services.
+            DictationLiveEngines.releaseAll()
         }
+        preparedWhisperModelID = nil
         hud.hide()
         if phase != .idle { phase = .idle }
+    }
+
+    /// Loads the selected Whisper model when Dictation is turned on or the
+    /// engine or model changes, so the first dictation does not wait for it.
+    private func prepareWhisperModelIfNeeded(_ preferences: DictationPreferences, isLaunch: Bool) {
+        let modelID = preferences.engine == .whisper ? preferences.whisperModelID : nil
+        guard modelID != preparedWhisperModelID else { return }
+        preparedWhisperModelID = modelID
+        guard !isLaunch, modelID != nil else { return }
+        DictationLiveEngines.prepare(for: preferences)
     }
 
     /// The press is checked again before anything starts: the feature may
