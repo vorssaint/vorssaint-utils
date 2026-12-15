@@ -3444,11 +3444,19 @@ enum CommandBarTerminationContract {
     }
     final class Recorder {
         static var shared = Recorder()
-        enum Phase { case idle, recording, finishing }
+        enum Phase { case idle, recording, finishing, finishingVideo }
         var phase: Phase = .idle
+        var now = SuspendingClock.now
+        var videoQuitDeadline: SuspendingClock.Instant?
         var closing = false
         var stopRequests = 0
         var onFinish: (() -> Void)?
+
+        func shouldCancelTerminationForVideo() -> Bool {
+            RecorderSupport.shouldCancelVideoQuit(isFinishing: phase == .finishingVideo || phase == .finishing,
+                                                  isAudioOnly: phase != .finishingVideo,
+                                                  deadline: &videoQuitDeadline, now: now)
+        }
 
         func beginTermination() -> Bool {
             closing = true
@@ -3473,8 +3481,10 @@ enum CommandBarTerminationContract {
     final class Runtime {
         static var shared = Runtime()
         var relaunchAllowed = true
+        var relaunchRequested = false
         var preparationCount = 0
         var idleAtPreparation = false
+        func cancelRelaunch() { relaunchRequested = false }
         func prepareRelaunchIfRequested() -> Bool {
             preparationCount += 1
             idleAtPreparation = Finder.io.isIdle
@@ -3491,6 +3501,7 @@ enum CommandBarTerminationContract {
         typealias FinderNewFileService = Finder
         typealias FeatureRuntime = Runtime
         var terminationPreparationPending = false
+        var quittingForBundleChange = false
     }
     // The actual FeatureRuntime relaunch methods are extracted alongside
     // the delegate. Replace only the process launch and termination edges.

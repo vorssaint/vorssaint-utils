@@ -127,6 +127,8 @@ enum SettingsBackup {
 
     /// Applies the file's values and relaunches.
     static func applyAndRelaunch(settings: [String: Any]) {
+        // A declined restart would leave an open scratchpad unable to save edits.
+        guard !ScreenRecorderService.shared.shouldCancelTerminationForVideo() else { return }
         ScratchpadService.shared.prepareForSettingsRestore()
         apply(settings: settings)
         FeatureRuntime.shared.relaunchApp()
