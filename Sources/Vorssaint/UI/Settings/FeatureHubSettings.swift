@@ -506,10 +506,13 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
             let prefixBottom: CGFloat
             let documentSize: NSSize
             let viewport: NSRect
+            var bottomClamp: NSRect?
+            var headerResized = false
+            var pendingShrink: (delta: CGFloat, originalY: CGFloat)?
         }
         private weak var scroll: NSScrollView?
         private var observer: NSObjectProtocol?
-        private var documentObserver: NSObjectProtocol?
+        private var frameObservers: [NSObjectProtocol] = []
         private var geometry: Geometry?
         private var adjustment: DispatchWorkItem?
         private var restoring = false
@@ -517,7 +520,7 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
         deinit {
             adjustment?.cancel()
             if let observer { NotificationCenter.default.removeObserver(observer) }
-            if let documentObserver { NotificationCenter.default.removeObserver(documentObserver) }
+            for token in frameObservers { NotificationCenter.default.removeObserver(token) }
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -526,6 +529,7 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
             schedule()
         }
         override func setFrameSize(_ newSize: NSSize) {
+            if newSize.height != frame.height { geometry?.headerResized = true }
             super.setFrameSize(newSize)
             schedule()
         }
@@ -549,8 +553,13 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
             if let previous = geometry,
                previous.documentSize != current.documentSize
                 || previous.prefixBottom != current.prefixBottom {
-                // A shrinking document can clamp the clip before the notice
-                // view is resized. Keep the earlier snapshot until layout ends.
+                // Remember the actual clamp. If a second layout grows the
+                // document before restore(), its new limit cannot tell us
+                // how far AppKit already moved the viewport.
+                if current.viewport.minY < previous.viewport.minY,
+                   current.viewport == scroll?.contentView.constrainBoundsRect(previous.viewport) {
+                    geometry?.bottomClamp = current.viewport
+                }
                 schedule()
                 return
             }
@@ -562,7 +571,7 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
                   let document = enclosing.documentView else { stop(); return }
             if scroll !== enclosing {
                 if let observer { NotificationCenter.default.removeObserver(observer) }
-                if let documentObserver { NotificationCenter.default.removeObserver(documentObserver) }
+                for token in frameObservers { NotificationCenter.default.removeObserver(token) }
                 scroll = enclosing
                 geometry = nil
                 enclosing.contentView.postsBoundsChangedNotifications = true
@@ -570,15 +579,19 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
                     forName: NSView.boundsDidChangeNotification,
                     object: enclosing.contentView, queue: .main
                 ) { [weak self] _ in self?.scrolled() }
-                document.postsFrameChangedNotifications = true
-                documentObserver = NotificationCenter.default.addObserver(
-                    forName: NSView.frameDidChangeNotification,
-                    object: document, queue: .main
-                ) { [weak self] _ in self?.schedule() }
+                // A height-only resize can leave the scroll origin and
+                // the document unchanged. Refresh the viewport size too.
+                frameObservers = [document, enclosing.contentView].map { view in
+                    view.postsFrameChangedNotifications = true
+                    return NotificationCenter.default.addObserver(
+                        forName: NSView.frameDidChangeNotification,
+                        object: view, queue: .main
+                    ) { [weak self] _ in self?.schedule() }
+                }
             }
-            var waitingForDocument = false
+            var pendingGeometry: Geometry?
             defer {
-                if !waitingForDocument { geometry = readGeometry() }
+                geometry = pendingGeometry ?? readGeometry()
                 adjustment = nil
             }
             enclosing.layoutSubtreeIfNeeded()
@@ -587,14 +600,29 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
                   previous.viewport.size == current.viewport.size,
                   previous.documentSize.width == current.documentSize.width else { return }
             let clip = enclosing.contentView
-            let expected = clip.constrainBoundsRect(previous.viewport)
+            let expected = clip.constrainBoundsRect(previous.bottomClamp ?? previous.viewport)
             // Keep an intentional scroll or navigation performed after the
             // snapshot, while accepting the document's automatic bottom clamp.
             guard abs(current.viewport.minY - expected.minY) < 0.5,
                   abs(current.viewport.minX - expected.minX) < 0.5 else { return }
             let delta = current.prefixBottom - previous.prefixBottom
-            guard abs(delta) > 0.01 else { return }
+            let headerReturned = previous.headerResized && previous.bottomClamp != nil
+            guard abs(delta) > 0.01 || headerReturned else {
+                // A group can shrink independently of the header. Accept
+                // the new viewport, keeping the old offset only for a
+                // matching header measurement on this same document size.
+                let shrink = current.documentSize.height - previous.documentSize.height
+                if previous.bottomClamp != nil, shrink < 0 {
+                    pendingGeometry = current
+                    pendingGeometry?.pendingShrink = (shrink, previous.viewport.minY)
+                }
+                return
+            }
             var target = previous.viewport
+            if let shrink = previous.pendingShrink, previous.documentSize == current.documentSize,
+               abs(shrink.delta - delta) < 0.5 {
+                target.origin.y = shrink.originalY
+            }
             target.origin.y += delta
             let constrained = clip.constrainBoundsRect(target)
             if delta > 0,
@@ -603,7 +631,7 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
                 // The prefix can resize before SwiftUI grows its document.
                 // Keep the snapshot until that frame change permits the new
                 // offset, instead of losing it against the old bottom limit.
-                waitingForDocument = true
+                pendingGeometry = previous
                 return
             }
             restoring = true
@@ -617,8 +645,8 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
             adjustment = nil
             if let observer { NotificationCenter.default.removeObserver(observer) }
             observer = nil
-            if let documentObserver { NotificationCenter.default.removeObserver(documentObserver) }
-            documentObserver = nil
+            for token in frameObservers { NotificationCenter.default.removeObserver(token) }
+            frameObservers.removeAll()
             geometry = nil
             scroll = nil
         }
