@@ -19,7 +19,7 @@ final class CleanerScheduler: ObservableObject {
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
     private var clockObservers: [NSObjectProtocol] = []
-    private var runObserver: AnyCancellable?
+    private var runObserver: (token: UUID, subscription: AnyCancellable)?
     var isRunning: Bool { runObserver != nil }
 
     private init() {}
@@ -46,7 +46,14 @@ final class CleanerScheduler: ObservableObject {
         wakeObserver = nil
         for observer in clockObservers { NotificationCenter.default.removeObserver(observer) }
         clockObservers = []
-        runObserver = nil
+        if let token = runObserver?.token {
+            runObserver = nil
+            // A stop can arrive inside a @Published change, before its new
+            // value is stored. Recheck ownership after that change settles.
+            DispatchQueue.main.async {
+                JunkCleaner.shared.discardUnseenScan(token)
+            }
+        }
         if nextFire != nil { nextFire = nil }
     }
 
@@ -136,12 +143,12 @@ final class CleanerScheduler: ObservableObject {
         // dropFirst: a published property replays its CURRENT value (.idle)
         // to every new subscriber, and that echo must not be read as "the
         // user interrupted the pass" before the pass even started.
-        runObserver = cleaner.$phase
+        let token = UUID()
+        let subscription = cleaner.$phase
             .dropFirst()
-            .map { ($0, cleaner.scanToken) }
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] phase, token in
-                guard let self else { return }
+            .sink { [weak self] phase in
+                guard let self, self.runObserver?.token == token else { return }
                 switch phase {
                 case .results:
                     // A viewer may have taken over while these results waited
@@ -171,7 +178,8 @@ final class CleanerScheduler: ObservableObject {
                     break
                 }
             }
-        cleaner.scan(attended: false)
+        runObserver = (token, subscription)
+        cleaner.scan(attended: false, token: token)
     }
 
     private func finishRun(freed: Int64, failed: Int) {
