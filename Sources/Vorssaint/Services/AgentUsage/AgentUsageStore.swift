@@ -275,7 +275,9 @@ final class AgentUsageStore {
             combined.hasEventTimestamp = hasEventTimestamp
             combined.domestic = combined.domestic || billable.domestic
             combined.isAggregate = combined.isAggregate || billable.isAggregate
-            let priced = AgentPricing.cost(combined, model: old.model, at: hasEventTimestamp ? date : nil)
+            let priced = (record.provider == .antigravity && combined.tokens.total == 0 && combined.webSearches == 0)
+                ? (cost: nil, savings: 0.0)
+                : AgentPricing.cost(combined, model: old.model, at: hasEventTimestamp ? date : nil)
             let newCost: Double?
             let isReported: Bool
             if record.provider == .opencode {
@@ -322,6 +324,7 @@ final class AgentUsageStore {
         waiting[file] = nil
         turn.tokens += delta
         turn.cost += extra
+        if record.cost == nil { turn.hasUnpricedUsage = true }
         turn.lastActivity = max(turn.lastActivity, record.date)
         if !subagent {
             if !record.model.isEmpty { turn.model = record.model }
@@ -398,6 +401,11 @@ final class AgentUsageStore {
         for position in records.indices {
             guard !records[position].reportedCost else { continue }
             let billable = billables[position]
+            if records[position].provider == .antigravity && billable.tokens.total == 0 && billable.webSearches == 0 {
+                records[position].cost = nil
+                records[position].savings = 0
+                continue
+            }
             let date = billable.hasEventTimestamp ? records[position].date : nil
             let priced = AgentPricing.cost(billable, model: records[position].model, at: date)
             // A zero OpenCode recorded for a model the list still does not
@@ -530,7 +538,8 @@ final class AgentUsageStore {
             Saved.Record(key: keys[$0], record: records[$0], billable: billables[$0], sources: sources[$0])
         }
         return Saved(records: kept,
-                     limits: limits.values.sorted { $0.provider.rawValue < $1.provider.rawValue },
+                     // Antigravity account limits stay in memory only and never enter the usage archive.
+                     limits: limits.values.filter { $0.provider != .antigravity }.sorted { $0.provider.rawValue < $1.provider.rawValue },
                      codexPlan: codexPlan, codexPlanObserved: codexPlanObserved,
                      turns: turns.values.filter { $0.provider != .opencode }.sorted { $0.id < $1.id },
                      waiting: waiting.values.filter { $0.provider != .opencode }.sorted { $0.id < $1.id })
@@ -641,7 +650,10 @@ struct AgentLogRoot: Equatable {
         } : []
         return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
-         (.cursor, ".cursor/projects")].compactMap { provider, path in
+         (.cursor, ".cursor/projects"),
+         (.antigravity, ".gemini/antigravity/brain"),
+         (.antigravity, ".gemini/antigravity-ide/brain"),
+         (.antigravity, ".gemini/antigravity-cli/brain")].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
         }
@@ -675,6 +687,10 @@ struct AgentLogRoot: Equatable {
             guard (3...4).contains(parts.count), !parts[0].isEmpty, !parts[0].hasPrefix("."),
                   parts[1] == "agent-transcripts", !parts[2].isEmpty, !parts[2].hasPrefix(".") else { return false }
             return parts.count == 3 || parts[3] == parts[2] + ".jsonl"
+        }
+        if provider == .antigravity {
+            return parts.count == 4 && !parts[0].isEmpty && !parts[0].hasPrefix(".")
+                && parts[1] == ".system_generated" && parts[2] == "logs" && parts[3] == "transcript.jsonl"
         }
         return true
     }
@@ -812,6 +828,7 @@ final class AgentLogCursor {
         let parent = provider == .claude ? AgentLogCursor.parent(of: path) : nil
         self.parent = parent
         if provider == .cursor { CursorReader.adopt(path: path, into: &state) }
+        if provider == .antigravity { AntigravityReader.adopt(path: path, into: &state) }
     }
 
     /// The log whose turn a Codex subagent's responses count toward. It can
@@ -885,6 +902,7 @@ final class AgentLogCursor {
         cursorPrefix = CursorTranscriptPrefix()
         cachedCoverage = nil
         if provider == .cursor { CursorReader.adopt(path: path, into: &state) }
+        if provider == .antigravity { AntigravityReader.adopt(path: path, into: &state) }
         fingerprinted = nil
         codexParentSearch = -1
     }
@@ -1165,6 +1183,19 @@ enum AgentLogReader {
                 let sessions = (try? FileManager.default.contentsOfDirectory(
                     at: root.url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
                 for session in sessions { include(session.appending(path: "events.jsonl"), from: root) }
+                continue
+            }
+            // Antigravity keeps artifacts, scratch files and chunks beside each
+            // conversation's transcript. Check only the fixed transcript path.
+            if root.provider == .antigravity {
+                let conversations = (try? FileManager.default.contentsOfDirectory(
+                    at: root.url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+                for conversation in conversations {
+                    include(conversation
+                        .appending(path: ".system_generated", directoryHint: .isDirectory)
+                        .appending(path: "logs", directoryHint: .isDirectory)
+                        .appending(path: "transcript.jsonl", directoryHint: .notDirectory), from: root)
+                }
                 continue
             }
             guard let enumerator = FileManager.default.enumerator(at: root.url, includingPropertiesForKeys: keys,

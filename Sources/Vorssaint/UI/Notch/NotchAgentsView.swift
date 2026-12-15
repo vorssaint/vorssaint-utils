@@ -19,6 +19,7 @@ struct NotchAgentsView: View {
     @AppStorage(DefaultsKey.notchAgentsOpenCode) private var opencode = true
     @AppStorage(DefaultsKey.notchAgentsCopilot) private var copilot = true
     @AppStorage(DefaultsKey.notchAgentsCursor) private var cursor = true
+    @AppStorage(DefaultsKey.notchAgentsAntigravity) private var antigravity = true
 
     private var text: NotchAgentStrings { FeatureStrings.notchAgents(l10n.language) }
     private var chosenPeriod: AgentPeriod { AgentPeriod(rawValue: period) ?? .today }
@@ -33,7 +34,7 @@ struct NotchAgentsView: View {
     /// Only agents that left something on this Mac, or whose accounts were
     /// added, get cards.
     private var providers: [AgentProvider] {
-        _ = (claude, codex, opencode, copilot, cursor)
+        _ = (claude, codex, opencode, copilot, cursor, antigravity)
         return NotchAgentSupport.pageProviders(snapshot: usage.snapshot, hasCodexAccounts: !codexAccounts.isEmpty,
                                                hasClaudeAccount: !usage.claudeProfile.isDefault)
     }
@@ -119,7 +120,10 @@ struct NotchAgentsView: View {
                 NotchAgentLimitsCard(provider: provider, snapshot: snapshot, now: now,
                                      display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining, text: text,
                                      account: account(tile, now: now),
-                                     accountName: provider == .claude ? claudeAccountName : nil)
+                                     accountName: provider == .claude ? claudeAccountName : nil,
+                                     antigravityChecking: provider == .antigravity ? usage.antigravityAccountChecking : false,
+                                     antigravityFailure: provider == .antigravity ? usage.antigravityAccountFailure : nil,
+                                     refreshAntigravity: provider == .antigravity ? usage.checkAntigravityAccount : nil)
             }
         case .spend:
             NotchAgentSpendCard(snapshot: snapshot, providers: providers, period: shown, text: text)
@@ -258,6 +262,9 @@ private struct NotchAgentLimitsCard: View {
     let text: NotchAgentStrings
     var account: NotchAgentAccount? = nil
     var accountName: String? = nil
+    var antigravityChecking = false
+    var antigravityFailure: AgentAntigravityServer.Failure? = nil
+    var refreshAntigravity: (() -> Void)? = nil
     @Environment(\.locale) private var locale
 
     private var limits: AgentLimits? {
@@ -271,10 +278,10 @@ private struct NotchAgentLimitsCard: View {
         NotchAgentSupport.limitsAreStale(limits, provider: provider, account: account != nil, now: now)
     }
 
-    /// Two rows fit: the session and whichever longer window binds first.
+    /// Two rows fit: the tightest session window and whichever longer window binds first.
     private var windows: [AgentLimitWindow] {
         let all = (limits?.windows ?? []).map { AgentLimitSupport.current($0, at: now) }
-        let session = all.first { $0.kind == .session }
+        let session = all.filter { $0.kind == .session }.max { $0.usedPercent < $1.usedPercent }
         let longer = all.filter { $0.kind != .session }.max { $0.usedPercent < $1.usedPercent }
         return [session, longer].compactMap { $0 }
     }
@@ -303,6 +310,16 @@ private struct NotchAgentLimitsCard: View {
                         } else {
                             if let plan = snapshot.plans[provider] { NotchAgentChip(text: plan.name, tint: provider.tint) }
                             if !snapshot.working(provider).isEmpty { NotchAgentPulse(tint: provider.tint, size: 5) }
+                            if provider == .antigravity, let refreshAntigravity {
+                                if antigravityChecking {
+                                    ProgressView().controlSize(.mini).scaleEffect(0.65).frame(width: 12, height: 12)
+                                } else {
+                                    Button(action: refreshAntigravity) {
+                                        Image(systemName: "arrow.clockwise").font(.system(size: 10))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
                         }
                     }
                 }
@@ -376,7 +393,7 @@ private struct NotchAgentLimitsCard: View {
     /// What the window covers: its length, or the model it is kept for.
     private func label(_ window: AgentLimitWindow) -> String {
         switch window.kind {
-        case .session: return text.session
+        case .session: return window.scope.map { "\(text.session) · \($0)" } ?? text.session
         case .weekly: return window.scope.map { "\(text.weekly) · \($0)" } ?? text.weekly
         case .other:
             guard let minutes = window.minutes else { return window.scope ?? text.readoutLimit }
@@ -467,6 +484,15 @@ private struct NotchAgentLimitsCard: View {
                 Text(text.noSession).font(.system(size: 10.5)).foregroundStyle(.secondary)
                 lastUsed
             }
+        } else if provider == .antigravity {
+            if antigravityChecking {
+                Text(text.loading).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
+            } else if let antigravityFailure {
+                Text(text.antigravity(antigravityFailure)).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
+            } else {
+                Text(text.waitingForLimits).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
+            }
+            lastUsed
         } else {
             Text(text.waitingForLimits).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
             lastUsed
@@ -658,7 +684,7 @@ private struct NotchAgentLiveCard: View {
             if session.provider != .cursor {
                 Text([AgentPricing.displayName(session.model),
                       session.tokens.output > 0 ? text.written(AgentFormat.tokens(session.tokens.output)) : "",
-                      session.cost > 0 ? AgentFormat.cost(session.cost) : ""]
+                      session.cost > 0 ? AgentFormat.cost(session.cost, partial: session.hasUnpricedUsage) : ""]
                         .filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.system(size: 9.5))
                     .foregroundStyle(.secondary)
