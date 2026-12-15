@@ -2,345 +2,292 @@
 // Copyright (C) 2026 Vorssaint
 
 import AVFoundation
-import Combine
 import Foundation
 
-/// Why the recorder ended a capture without being asked to.
-enum DictationRecordingStopReason: Equatable, Sendable {
-    /// The recording reached the longest duration allowed in Settings. The
-    /// audio up to that point is kept.
-    case maximumDurationReached
-    /// The input device went away (or changed to one that could not be
-    /// opened). The audio captured before that is kept.
-    case inputDeviceLost
+// MARK: - Level meter, accumulator & audio conversion
+
+struct DictationInputLevelMeter: Equatable {
+    static let floorDecibels: Float = -55
+    static let ceilingDecibels: Float = -12
+    var attack: Float = 0.6, release: Float = 0.18
+    private(set) var level: Float = 0
+
+    static func normalized(rms: Float) -> Float {
+        guard rms.isFinite, rms > 0 else { return 0 }
+        return min(max((20 * log10(rms) - floorDecibels) / (ceilingDecibels - floorDecibels), 0), 1)
+    }
+
+    @discardableResult
+    mutating func update(rms: Float) -> Float {
+        let target = Self.normalized(rms: rms)
+        level += (target - level) * (target > level ? attack : release)
+        level = level < 0.001 ? 0 : min(max(level, 0), 1)
+        return level
+    }
+
+    mutating func reset() { level = 0 }
 }
 
-/// Records the default microphone for one dictation at a time, converting it
-/// on the fly into the 16 kHz mono Float32 samples every engine takes.
-///
-/// The shape follows the controller's `DictationAudioRecording`: `start`
-/// with a level handler, `stop` returning the audio, and `cancel`. A
-/// recorder can be reused, but the controller makes one per dictation.
-///
-/// The microphone is opened only between `start` and `stop`/`cancel`: a fresh
-/// `AVAudioEngine` is made for each recording and released afterwards, so an
-/// idle Dictation holds no audio device and shows no recording indicator. It
-/// reads the system default input without changing it, its sample rate or its
-/// volume, and never enables voice processing (which would duck other apps'
-/// sound), so it coexists with the screen recorder's own capture session and
-/// leaves Mic Mute's controls alone. When Mic Mute is on, the recording is
-/// simply silent; the controller may warn about that beforehand.
-///
-/// `start`, `stop` and `cancel` can be called from any thread; published
-/// values and `onAutoStop` are delivered on the main thread.
-final class DictationAudioRecorder: ObservableObject, @unchecked Sendable {
-    /// The longest recording kept, from `DictationPreferences.maxRecordingDuration`.
-    /// Capture ends on its own there and `onAutoStop` reports it.
-    let maxDuration: TimeInterval
+struct DictationSampleAccumulator: Equatable {
+    let capacity: Int
+    private(set) var samples: [Float] = []
 
-    /// Smoothed input level in 0...1 for the HUD meter, about 30 times a
-    /// second while recording, 0 otherwise.
-    @Published private(set) var inputLevel: Float = 0
-    @Published private(set) var isRecording = false
-
-    /// Called on the main thread when capture ended on its own. The audio so
-    /// far is kept: call `stop()` to collect it (or `cancel()` to drop it).
-    var onAutoStop: ((DictationRecordingStopReason) -> Void)?
-
-    /// How long `stop()` keeps listening by default after the key is let go,
-    /// so the end of the last word, still in flight from the device, is kept.
-    static let defaultStopTail: TimeInterval = 0.12
-
-    private static let levelInterval: TimeInterval = 1.0 / 30
-    private static let tapBufferFrames: AVAudioFrameCount = 1_024
-
-    private let queue = DispatchQueue(label: "com.vorssaint.dictation.audio", qos: .userInitiated)
-
-    // Shared with the tap thread, guarded by `lock`.
-    private let lock = NSLock()
-    private var accumulator = DictationSampleAccumulator(maxDuration: 0)
-    private var latestRMS: Float = 0
-    private var levelHandler: (@Sendable (Float) -> Void)?
-    private var acceptsSamples = false
-    private var generation: UInt64 = 0
-
-    // Touched on `queue` only.
-    private var engine: AVAudioEngine?
-    private var configurationObserver: NSObjectProtocol?
-
-    // Touched on the main thread only.
-    private var meter = DictationInputLevelMeter()
-    private var meterTimer: Timer?
-
-    /// `maxDuration` defaults to the saved preference.
-    init(maxDuration: TimeInterval = DictationPreferences.load().maxRecordingDuration) {
-        self.maxDuration = maxDuration
+    init(maxDuration: TimeInterval, sampleRate: Double = DictationAudio.targetSampleRate) {
+        let frames = (max(maxDuration, 0) * max(sampleRate, 0)).rounded(.up)
+        capacity = frames.isFinite ? max(1, Int(min(frames, Double(Int32.max)))) : 1
     }
+
+    var isFull: Bool { samples.count >= capacity }
+
+    @discardableResult
+    mutating func append<C: Collection>(contentsOf chunk: C) -> Bool where C.Element == Float {
+        guard !isFull, !chunk.isEmpty else { return false }
+        let room = max(capacity - samples.count, 0)
+        if chunk.count <= room { samples.append(contentsOf: chunk) }
+        else { samples.append(contentsOf: chunk.prefix(room)) }
+        return isFull
+    }
+}
+
+enum DictationAudioConversion {
+    static let targetFormat = AVAudioFormat(
+        commonFormat: .pcmFormatFloat32, sampleRate: DictationAudio.targetSampleRate, channels: 1, interleaved: false)!
+
+    enum ConversionError: Error, Equatable { case unsupportedFormat, bufferAllocationFailed, conversionFailed(String) }
+
+    static func isSameLayout(_ lhs: AVAudioFormat, _ rhs: AVAudioFormat) -> Bool {
+        lhs.commonFormat == rhs.commonFormat && lhs.sampleRate == rhs.sampleRate
+            && lhs.channelCount == rhs.channelCount && lhs.isInterleaved == rhs.isInterleaved
+    }
+
+    static func isUsableInput(_ format: AVAudioFormat) -> Bool {
+        format.sampleRate > 0 && format.sampleRate.isFinite && format.channelCount > 0
+    }
+
+    static func floatBuffer(of buffer: AVAudioPCMBuffer) -> UnsafeBufferPointer<Float> {
+        guard buffer.format.commonFormat == .pcmFormatFloat32, let channel = buffer.floatChannelData?[0] else {
+            return UnsafeBufferPointer(start: nil, count: 0)
+        }
+        return UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength))
+    }
+
+    static func samples(of buffer: AVAudioPCMBuffer) -> [Float] { Array(floatBuffer(of: buffer)) }
+
+    static func pcmBuffers(for audio: DictationAudio, in format: AVAudioFormat,
+                           framesPerBuffer: AVAudioFrameCount = 16_000) throws -> [AVAudioPCMBuffer] {
+        guard audio.sampleRate > 0, framesPerBuffer > 0,
+              let sourceFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: audio.sampleRate,
+                                               channels: 1, interleaved: false) else { throw ConversionError.unsupportedFormat }
+        var sourceChunks: [AVAudioPCMBuffer] = []
+        var offset = 0
+        while offset < audio.samples.count {
+            let count = min(Int(framesPerBuffer), audio.samples.count - offset)
+            guard let buf = AVAudioPCMBuffer(pcmFormat: sourceFormat, frameCapacity: AVAudioFrameCount(count)),
+                  let channel = buf.floatChannelData?[0] else { throw ConversionError.bufferAllocationFailed }
+            audio.samples.withUnsafeBufferPointer { channel.update(from: $0.baseAddress! + offset, count: count) }
+            buf.frameLength = AVAudioFrameCount(count)
+            sourceChunks.append(buf); offset += count
+        }
+        if isSameLayout(sourceFormat, format) { return sourceChunks }
+
+        guard let converter = AVAudioConverter(from: sourceFormat, to: format) else { throw ConversionError.unsupportedFormat }
+        converter.downmix = true
+        let cap = AVAudioFrameCount((Double(framesPerBuffer) * format.sampleRate / sourceFormat.sampleRate).rounded(.up)) + 1_024
+        var index = 0, output: [AVAudioPCMBuffer] = []
+        while true {
+            guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: cap) else { throw ConversionError.bufferAllocationFailed }
+            var error: NSError?
+            let status = converter.convert(to: buf, error: &error) { _, inputStatus in
+                if index < sourceChunks.count { defer { index += 1 }; inputStatus.pointee = .haveData; return sourceChunks[index] }
+                inputStatus.pointee = .endOfStream; return nil
+            }
+            if buf.frameLength > 0 { output.append(buf) }
+            switch status {
+            case .haveData: continue
+            case .error: throw ConversionError.conversionFailed(error?.localizedDescription ?? "unknown")
+            default: return output
+            }
+        }
+    }
+}
+
+final class DictationStreamConverter {
+    let inputFormat: AVAudioFormat
+    private let converter: AVAudioConverter?, ratio: Double
+    private var scratch: AVAudioPCMBuffer?
+
+    init?(inputFormat: AVAudioFormat) {
+        guard DictationAudioConversion.isUsableInput(inputFormat) else { return nil }
+        self.inputFormat = inputFormat
+        let target = DictationAudioConversion.targetFormat
+        if DictationAudioConversion.isSameLayout(inputFormat, target) {
+            converter = nil
+        } else {
+            guard let c = AVAudioConverter(from: inputFormat, to: target) else { return nil }
+            c.downmix = true; converter = c
+        }
+        ratio = target.sampleRate / inputFormat.sampleRate
+    }
+
+    func convertBuffer(_ buffer: AVAudioPCMBuffer) -> UnsafeBufferPointer<Float>? {
+        guard buffer.frameLength > 0 else { return UnsafeBufferPointer(start: nil, count: 0) }
+        guard let converter else { return DictationAudioConversion.floatBuffer(of: buffer) }
+        let needed = AVAudioFrameCount((Double(buffer.frameLength) * ratio).rounded(.up)) + 64
+        if scratch == nil || scratch!.frameCapacity < needed {
+            scratch = AVAudioPCMBuffer(pcmFormat: DictationAudioConversion.targetFormat, frameCapacity: needed)
+        }
+        guard let out = scratch else { return nil }
+        out.frameLength = 0
+        var fed = false, error: NSError?
+        let status = converter.convert(to: out, error: &error) { _, inputStatus in
+            if !fed { fed = true; inputStatus.pointee = .haveData; return buffer }
+            inputStatus.pointee = .noDataNow; return nil
+        }
+        return status == .error ? nil : DictationAudioConversion.floatBuffer(of: out)
+    }
+
+    func convert(_ buffer: AVAudioPCMBuffer) -> [Float]? { convertBuffer(buffer).map(Array.init) }
+}
+
+// MARK: - Live microphone recorder
+
+final class DictationAudioRecorder: DictationAudioRecording, @unchecked Sendable {
+    static let defaultStopTail: TimeInterval = 0.12
+    private let requestMicrophone: @Sendable (@escaping @Sendable (Bool) -> Void) -> Void
+    private let queue = DispatchQueue(label: "com.vorssaint.dictation.audio", qos: .userInitiated)
+    private let lock = NSLock()
+
+    private var accumulator = DictationSampleAccumulator(maxDuration: 0)
+    private var latestRMS: Float = 0, acceptsSamples = false, cancelled = false, generation: UInt64 = 0
+    private var levelHandler: (@Sendable (Float) -> Void)?, endedHandler: (@Sendable () -> Void)?
+    private var engine: AVAudioEngine?, configObserver: NSObjectProtocol?
+    private var meter = DictationInputLevelMeter(), meterTimer: Timer?, lastPublishedLevel: Float = -1
+
+    init(requestMicrophone: @escaping @Sendable (@escaping @Sendable (Bool) -> Void) -> Void = {
+        AVCaptureDevice.requestAccess(for: .audio, completionHandler: $0)
+    }) { self.requestMicrophone = requestMicrophone }
 
     deinit {
         meterTimer?.invalidate()
-        if let configurationObserver { NotificationCenter.default.removeObserver(configurationObserver) }
-        if let engine {
-            engine.inputNode.removeTap(onBus: 0)
-            engine.stop()
-        }
+        if let configObserver { NotificationCenter.default.removeObserver(configObserver) }
+        if let engine { engine.inputNode.removeTap(onBus: 0); engine.stop() }
     }
 
-    // MARK: Permission and devices
+    static func hasInputDevice() -> Bool { AVCaptureDevice.default(for: .audio) != nil }
 
-    enum MicrophoneAuthorization: Equatable, Sendable {
-        case authorized, denied, notDetermined
-    }
-
-    static func microphoneAuthorization() -> MicrophoneAuthorization {
+    func start(maxDuration: TimeInterval, levelHandler: @escaping @Sendable (Float) -> Void,
+               endedHandler: @escaping @Sendable () -> Void) async throws {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized: return .authorized
-        case .notDetermined: return .notDetermined
-        case .denied, .restricted: return .denied
-        @unknown default: return .denied
-        }
-    }
-
-    /// True when macOS reports any audio input device at all.
-    static func hasInputDevice() -> Bool {
-        AVCaptureDevice.default(for: .audio) != nil
-    }
-
-    /// Asks for microphone access when it was never decided, through the
-    /// app's shared `Permissions` so its published state follows. Throws
-    /// `DictationError.microphonePermissionDenied` when access is refused.
-    static func ensureMicrophoneAccess() async throws {
-        switch microphoneAuthorization() {
-        case .authorized:
-            return
-        case .denied:
-            throw DictationError.microphonePermissionDenied
+        case .authorized: break
         case .notDetermined:
-            let granted = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-                DispatchQueue.main.async {
-                    Permissions.shared.requestMicrophone { continuation.resume(returning: $0) }
-                }
-            }
+            let granted = await withCheckedContinuation { cont in requestMicrophone { cont.resume(returning: $0) } }
             if !granted { throw DictationError.microphonePermissionDenied }
+        default: throw DictationError.microphonePermissionDenied
         }
-    }
-
-    // MARK: Recording
-
-    /// Seconds of audio gathered by the recording in progress.
-    var recordedDuration: TimeInterval {
-        lock.withLock { Double(accumulator.samples.count) / DictationAudio.targetSampleRate }
-    }
-
-    /// Opens the microphone and starts gathering samples. Asks for microphone
-    /// access first when needed. Throws `DictationError.microphonePermissionDenied`,
-    /// `.noInputDevice`, `.cancelled` (when `cancel` came first) or
-    /// `.underlying` when the audio engine refuses to start. Starting while a
-    /// recording runs discards that recording.
-    ///
-    /// `levelHandler` receives the linear root mean square amplitude (0...1)
-    /// of each captured buffer, on the audio thread, a few dozen times a
-    /// second; `inputLevel` carries the same signal smoothed for a meter.
-    func start(levelHandler: @escaping @Sendable (Float) -> Void = { _ in }) async throws {
-        try await Self.ensureMicrophoneAccess()
-        let session = lock.withLock { () -> UInt64 in
-            generation &+= 1
-            accumulator = DictationSampleAccumulator(maxDuration: maxDuration)
-            latestRMS = 0
-            self.levelHandler = levelHandler
-            acceptsSamples = false
+        guard let session = lock.withLock({ () -> UInt64? in
+            guard !cancelled else { return nil }
+            generation &+= 1; accumulator = DictationSampleAccumulator(maxDuration: maxDuration)
+            latestRMS = 0; self.levelHandler = levelHandler; self.endedHandler = endedHandler; acceptsSamples = false
             return generation
-        }
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+        }) else { throw DictationError.cancelled }
+
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             queue.async { [self] in
                 haltEngine()
-                do {
-                    try startEngine(session: session)
-                    continuation.resume()
-                } catch {
-                    haltEngine()
-                    continuation.resume(throwing: error)
-                }
+                do { try startEngine(session: session); cont.resume() }
+                catch { haltEngine(); cont.resume(throwing: error) }
             }
         }
         await MainActor.run {
-            guard isCurrent(session) else { return }
-            isRecording = true
-            startMeter()
+            guard lock.withLock({ generation == session && !cancelled }) else { return }
+            meterTimer?.invalidate(); meter.reset(); lastPublishedLevel = -1
+            let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                let (rms, handler) = self.lock.withLock { (self.latestRMS, self.generation == session ? self.levelHandler : nil) }
+                guard let handler else { return }
+                let level = self.meter.update(rms: rms)
+                if level != self.lastPublishedLevel { self.lastPublishedLevel = level; handler(level) }
+            }
+            RunLoop.main.add(timer, forMode: .common); meterTimer = timer
         }
     }
 
-    /// Ends the recording and returns its audio, keeping `defaultStopTail`
-    /// of listening first. See `stop(tail:)`.
-    func stop() async -> DictationAudio {
-        await stop(tail: Self.defaultStopTail)
-    }
-
-    /// Ends the recording and returns its audio. Keeps listening for `tail`
-    /// seconds first so the last syllable is not cut. Safe to call after an
-    /// automatic stop, and returns empty audio when nothing was recording.
-    func stop(tail: TimeInterval) async -> DictationAudio {
-        if tail > 0, lock.withLock({ acceptsSamples }) {
-            try? await Task.sleep(nanoseconds: UInt64(tail * 1_000_000_000))
-        }
-        let samples = await withCheckedContinuation { (continuation: CheckedContinuation<[Float], Never>) in
+    func stop() async throws -> DictationAudio {
+        guard !lock.withLock({ cancelled }) else { throw DictationError.cancelled }
+        if lock.withLock({ acceptsSamples }) { try? await Task.sleep(nanoseconds: UInt64(Self.defaultStopTail * 1_000_000_000)) }
+        let samples = await withCheckedContinuation { (cont: CheckedContinuation<[Float], Never>) in
             queue.async { [self] in
                 haltEngine()
-                let samples = lock.withLock { () -> [Float] in
-                    acceptsSamples = false
-                    levelHandler = nil
-                    generation &+= 1
+                let gathered = lock.withLock { () -> [Float] in
+                    acceptsSamples = false; levelHandler = nil; endedHandler = nil; generation &+= 1
                     defer { accumulator = DictationSampleAccumulator(maxDuration: 0) }
                     return accumulator.samples
                 }
-                continuation.resume(returning: samples)
+                cont.resume(returning: gathered)
             }
         }
-        await MainActor.run { resetPublishedState() }
+        await MainActor.run { stopMeter() }
         return DictationAudio(samples: samples)
     }
 
-    /// Drops the recording and releases the microphone before returning.
-    /// Safe to call at any time, including during `start`.
     func cancel() {
         lock.withLock {
-            acceptsSamples = false
-            levelHandler = nil
-            generation &+= 1
+            cancelled = true; acceptsSamples = false; levelHandler = nil; endedHandler = nil; generation &+= 1
             accumulator = DictationSampleAccumulator(maxDuration: 0)
         }
         queue.sync { haltEngine() }
-        if Thread.isMainThread {
-            resetPublishedState()
-        } else {
-            DispatchQueue.main.async { [weak self] in self?.resetPublishedState() }
-        }
+        if Thread.isMainThread { stopMeter() } else { DispatchQueue.main.async { [weak self] in self?.stopMeter() } }
     }
-
-    // MARK: Engine (on `queue`)
 
     private func startEngine(session: UInt64) throws {
         guard Self.hasInputDevice() else { throw DictationError.noInputDevice }
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard let converter = DictationStreamConverter(inputFormat: format) else {
-            throw DictationError.noInputDevice
-        }
-        input.installTap(onBus: 0, bufferSize: Self.tapBufferFrames, format: format) { [weak self] buffer, _ in
-            self?.receive(buffer, converter: converter, session: session)
+        let engine = AVAudioEngine(), input = engine.inputNode, format = input.outputFormat(forBus: 0)
+        guard let converter = DictationStreamConverter(inputFormat: format) else { throw DictationError.noInputDevice }
+        input.installTap(onBus: 0, bufferSize: 1_024, format: format) { [weak self] buffer, _ in
+            guard let self, let samples = converter.convertBuffer(buffer), !samples.isEmpty else { return }
+            let rms = DictationAudio.rootMeanSquare(samples)
+            let filled = self.lock.withLock { () -> Bool in
+                guard self.acceptsSamples, self.generation == session else { return false }
+                self.latestRMS = rms
+                return self.accumulator.append(contentsOf: samples)
+            }
+            if filled { self.queue.async { [weak self] in self?.endAutomatically(session: session) } }
         }
         engine.prepare()
-        do {
-            try engine.start()
-        } catch {
-            input.removeTap(onBus: 0)
-            throw DictationError.underlying("audio engine did not start: \(error)")
-        }
+        do { try engine.start() }
+        catch { input.removeTap(onBus: 0); throw DictationError.underlying("audio engine did not start: \(error)") }
         self.engine = engine
-        configurationObserver = NotificationCenter.default.addObserver(
+        configObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
-                self?.queue.async { self?.handleConfigurationChange(session: session) }
+                self?.queue.async {
+                    guard let self, self.lock.withLock({ self.acceptsSamples && self.generation == session }) else { return }
+                    self.haltEngine()
+                    do { try self.startEngine(session: session) }
+                    catch { self.haltEngine(); self.endAutomatically(session: session) }
+                }
             }
-        let current = lock.withLock { () -> Bool in
-            guard generation == session else { return false }
-            acceptsSamples = !accumulator.isFull
-            return true
+        guard lock.withLock({ guard generation == session, !cancelled else { return false }; acceptsSamples = !accumulator.isFull; return true }) else {
+            throw DictationError.cancelled
         }
-        guard current else { throw DictationError.cancelled }
     }
 
-    /// Stops the engine and removes the tap, keeping the gathered samples.
     private func haltEngine() {
-        if let configurationObserver {
-            NotificationCenter.default.removeObserver(configurationObserver)
-            self.configurationObserver = nil
-        }
+        if let configObserver { NotificationCenter.default.removeObserver(configObserver); self.configObserver = nil }
         guard let engine else { return }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        self.engine = nil
+        engine.inputNode.removeTap(onBus: 0); engine.stop(); self.engine = nil
     }
 
-    /// The input device or its format changed, which stops the engine. A new
-    /// engine picks up the new default input and the recording carries on;
-    /// when none can be opened, the recording ends with what it has.
-    private func handleConfigurationChange(session: UInt64) {
-        guard lock.withLock({ acceptsSamples && generation == session }) else { return }
-        haltEngine()
-        do {
-            try startEngine(session: session)
-        } catch {
-            haltEngine()
-            endAutomatically(.inputDeviceLost, session: session)
-        }
-    }
-
-    // MARK: Tap (audio thread)
-
-    private func receive(_ buffer: AVAudioPCMBuffer, converter: DictationStreamConverter, session: UInt64) {
-        guard let samples = converter.convert(buffer), !samples.isEmpty else { return }
-        let rms = DictationSampleAccumulator.rootMeanSquare(samples)
-        let (accepted, filled, handler) = lock.withLock { () -> (Bool, Bool, (@Sendable (Float) -> Void)?) in
-            guard acceptsSamples, generation == session else { return (false, false, nil) }
-            latestRMS = rms
-            return (true, accumulator.append(contentsOf: samples), levelHandler)
-        }
-        guard accepted else { return }
-        handler?(rms)
-        guard filled else { return }
-        queue.async { [weak self] in self?.endAutomatically(.maximumDurationReached, session: session) }
-    }
-
-    /// On `queue`: stops capture, keeps the samples and tells the controller.
-    private func endAutomatically(_ reason: DictationRecordingStopReason, session: UInt64) {
-        let current = lock.withLock { () -> Bool in
-            guard generation == session else { return false }
-            acceptsSamples = false
-            return true
-        }
-        guard current else { return }
+    private func endAutomatically(session: UInt64) {
+        guard let handler = lock.withLock({ () -> (@Sendable () -> Void)? in
+            guard generation == session else { return nil }
+            acceptsSamples = false; return endedHandler
+        }) else { return }
         haltEngine()
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.isCurrent(session) else { return }
-            self.stopMeter()
-            self.isRecording = false
-            self.onAutoStop?(reason)
+            guard let self, self.lock.withLock({ self.generation == session }) else { return }
+            self.stopMeter(); handler()
         }
     }
 
-    private func isCurrent(_ session: UInt64) -> Bool {
-        lock.withLock { generation == session }
-    }
-
-    // MARK: Level meter (main thread)
-
-    private func startMeter() {
-        meterTimer?.invalidate()
-        meter.reset()
-        inputLevel = 0
-        let timer = Timer(timeInterval: Self.levelInterval, repeats: true) { [weak self] _ in
-            self?.tickMeter()
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        meterTimer = timer
-    }
-
-    private func tickMeter() {
-        let rms = lock.withLock { latestRMS }
-        let level = meter.update(rms: rms)
-        if inputLevel != level { inputLevel = level }
-    }
-
-    private func stopMeter() {
-        meterTimer?.invalidate()
-        meterTimer = nil
-        meter.reset()
-        if inputLevel != 0 { inputLevel = 0 }
-    }
-
-    private func resetPublishedState() {
-        stopMeter()
-        if isRecording { isRecording = false }
-    }
+    private func stopMeter() { meterTimer?.invalidate(); meterTimer = nil; meter.reset(); lastPublishedLevel = -1 }
 }

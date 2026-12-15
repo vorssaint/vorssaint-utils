@@ -6,238 +6,215 @@ import Combine
 import Foundation
 import Speech
 
-/// Apple's on-device speech recognition as a Dictation engine.
-///
-/// Each language goes to the first recognizer that knows it
-/// (`AppleSpeechBackend`): on macOS 26 and newer SpeechAnalyzer with
-/// SpeechTranscriber, then SpeechAnalyzer with DictationTranscriber, whose
-/// per-language models the system downloads once through AssetInventory
-/// (`startInstall()`, shown in Settings); otherwise SFSpeechRecognizer with
-/// on-device recognition required. A language no recognizer can transcribe
-/// on the Mac is reported as unsupported, never sent to a server. Only
-/// SFSpeechRecognizer needs the Speech Recognition permission.
-///
-/// `transcribe` runs off the main thread; `installState` is published on the
-/// main thread for Settings.
+// MARK: - Locale matching, transcript assembly & routing rules
+
+enum AppleSpeechLocaleMatcher {
+    private static let homeRegion: [String: String] = [
+        "en": "us", "pt": "br", "es": "es", "zh": "cn", "ar": "sa", "ko": "kr",
+        "ja": "jp", "uk": "ua", "cs": "cz", "sv": "se", "da": "dk", "el": "gr",
+        "he": "il", "hi": "in", "nb": "no", "ms": "my", "vi": "vn", "ca": "es",
+    ]
+
+    static func normalized(_ id: String) -> String {
+        (id.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "_", with: "-").lowercased()
+    }
+    static func languageCode(of id: String) -> String { normalized(id).split(separator: "-").first.map(String.init) ?? "" }
+    static func regionCode(of id: String) -> String? {
+        let parts = normalized(id).split(separator: "-").dropFirst()
+        return parts.first { $0.count == 2 || ($0.count == 3 && $0.allSatisfy(\.isNumber)) }.map(String.init)
+    }
+    static func scriptCode(of id: String) -> String? {
+        let parts = normalized(id).split(separator: "-").dropFirst()
+        return parts.first { $0.count == 4 }.map(String.init)
+    }
+
+    static func bestMatch(for requested: String, among supported: [String], preferredRegion: String? = nil) -> String? {
+        let wanted = normalized(requested), language = languageCode(of: wanted)
+        guard !language.isEmpty else { return nil }
+        if let exact = supported.first(where: { normalized($0) == wanted }) { return exact }
+        let same = supported.filter { languageCode(of: $0) == language }.sorted { normalized($0) < normalized($1) }
+        guard !same.isEmpty else { return nil }
+        let scriptOf: (String) -> String? = { id in
+            scriptCode(of: id) ?? (language == "zh" ? regionCode(of: id).map { ["tw", "hk", "mo"].contains($0) ? "hant" : "hans" } : nil)
+        }
+        let wantedScript = scriptOf(wanted)
+        let byScript = wantedScript == nil ? same : same.filter { let s = scriptOf($0); return s == nil || s == wantedScript }
+        let pool = byScript.isEmpty ? same : byScript
+        for region in [regionCode(of: wanted), preferredRegion.map(normalized), homeRegion[language], language].compactMap({ $0 }) {
+            if let match = pool.first(where: { regionCode(of: $0) == region }) { return match }
+        }
+        return pool.first
+    }
+}
+
+enum AppleSpeechTranscriptAssembler {
+    static func assemble(_ segments: [String]) -> String {
+        let joined = segments.reduce("") { acc, seg in
+            guard !seg.isEmpty else { return acc }
+            guard let last = acc.last, let first = seg.first else { return acc + seg }
+            if last.isWhitespace || first.isWhitespace || ",.;:!?)]}…%、。，！？：；".contains(first)
+                || last.isUnspacedOrFullWidth || first.isUnspacedOrFullWidth { return acc + seg }
+            return acc + " " + seg
+        }
+        var out = ""; out.reserveCapacity(joined.count); var prevSpace = false
+        for ch in joined {
+            let space = ch == " " || ch == "\t"
+            if space && prevSpace { continue }
+            out.append(space ? " " : ch); prevSpace = space
+        }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+enum AppleSpeechAssetState: Equatable, Sendable {
+    case unsupported, supported, downloading, installed
+    func effective(installedOnSystem: Bool) -> Self { self == .supported && installedOnSystem ? .installed : self }
+}
+
+enum AppleSpeechBackend: Equatable, Sendable {
+    case speechTranscriber, dictationTranscriber, speechRecognizer
+    var usesSpeechAnalyzer: Bool { self != .speechRecognizer }
+    var requiresSpeechRecognitionPermission: Bool { self == .speechRecognizer }
+
+    static func choose(speechTranscriberLocale: String?, dictationTranscriberLocale: String?,
+                       recognizerLocale: String?) -> (backend: Self, locale: String)? {
+        if let l = speechTranscriberLocale { return (.speechTranscriber, l) }
+        if let l = dictationTranscriberLocale { return (.dictationTranscriber, l) }
+        if let l = recognizerLocale { return (.speechRecognizer, l) }
+        return nil
+    }
+}
+
+enum AppleSpeechAvailabilityRules {
+    static func availability(assetState: AppleSpeechAssetState, localeIdentifier: String, installProgress: Double?) -> DictationEngineAvailability {
+        if let p = installProgress, assetState != .installed { return .installing(progress: min(max(p, 0), 1)) }
+        switch assetState {
+        case .installed: return .available
+        case .supported: return .needsInstall(estimatedBytes: nil)
+        case .downloading: return .installing(progress: 0)
+        case .unsupported: return .unsupported(.languageNotSupported(localeIdentifier))
+        }
+    }
+    static func legacyAvailability(recognizerExists: Bool, supportsOnDevice: Bool, localeIdentifier: String) -> DictationEngineAvailability {
+        guard recognizerExists else { return .unsupported(.languageNotSupported(localeIdentifier)) }
+        return supportsOnDevice ? .available : .unsupported(.onDeviceRecognitionUnavailable)
+    }
+    static func timeout(forAudioDuration duration: TimeInterval) -> TimeInterval { 30 + max(duration, 0) * 2 }
+}
+
+// MARK: - Engine
+
 final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sendable {
     static let shared = AppleSpeechEngine()
 
+    enum InstallState: Equatable, Sendable { case idle, installing(progress: Double), failed(DictationError) }
+    struct Route: Equatable, Sendable { let backend: AppleSpeechBackend; let localeIdentifier: String }
+
     let kind: DictationEngineKind = .apple
-
-    /// The app's own speech model install, for Settings. The system can also
-    /// be downloading the same model for another app; `availability()` reports
-    /// that as `.installing`.
-    enum InstallState: Equatable, Sendable {
-        case idle
-        case installing(progress: Double)
-        case failed(DictationError)
-    }
-
     @Published private(set) var installState: InstallState = .idle
-
-    /// The language `availability()`, `prepare()` and `startInstall()` use.
-    /// Reads the saved preference unless replaced (tests, or a Settings
-    /// preview of another language).
     var languageProvider: () -> DictationLanguage = { DictationPreferences.load().language }
+
+    private static let routeLock = NSLock()
+    private static var routeCache: [String: Route] = [:]
 
     private let lock = NSLock()
     private var installTask: Task<Void, Never>?
     private var installActive = false
     private var installRequestProgress: Progress?
-    private var installProgressObservation: NSKeyValueObservation?
+    private var installObservation: NSKeyValueObservation?
     private var installProgress: Double?
-    /// The last `availability(for:)` answer per resolved locale, for
-    /// `knownAvailability()`. Cleared when an install starts or ends.
     private var lastAvailability: [String: DictationEngineAvailability] = [:]
 
-    init() {}
-
-    // MARK: Routing
-
-    /// The recognizer and locale that serve a language on this Mac.
-    struct Route: Equatable, Sendable {
-        let backend: AppleSpeechBackend
-        let localeIdentifier: String
-    }
-
-    /// Which recognizer would transcribe `language`, or nil when none has a
-    /// locale for it. Remembered per locale: the recognizers' language lists
-    /// do not change while the app runs.
     static func route(for language: DictationLanguage) async -> Route? {
         let key = language.resolvedLocale().identifier
-        if let cached = routeCache.route(for: key) { return cached }
-        let route = await findRoute(for: language)
-        if let route { routeCache.store(route, for: key) }
-        return route
-    }
-
-    /// The route `route(for:)` already worked out for `language`, without
-    /// waiting; nil until it has been asked once.
-    static func knownRoute(for language: DictationLanguage) -> Route? {
-        routeCache.route(for: language.resolvedLocale().identifier)
-    }
-
-    private static let routeCache = RouteCache()
-
-    private final class RouteCache: @unchecked Sendable {
-        private let lock = NSLock()
-        private var routes: [String: Route] = [:]
-        func route(for key: String) -> Route? { lock.withLock { routes[key] } }
-        func store(_ route: Route, for key: String) { lock.withLock { routes[key] = route } }
-    }
-
-    private static func findRoute(for language: DictationLanguage) async -> Route? {
-        var speechTranscriberLocale: String?
-        var dictationTranscriberLocale: String?
+        if let cached = routeLock.withLock({ routeCache[key] }) { return cached }
+        var speechLocale: String?, dictationLocale: String?
         if #available(macOS 26.0, *) {
-            let requested = language.resolvedLocale()
+            let req = language.resolvedLocale()
             if SpeechTranscriber.isAvailable {
-                speechTranscriberLocale = Self.match(
-                    requested, equivalent: await SpeechTranscriber.supportedLocale(equivalentTo: requested),
-                    supported: await SpeechTranscriber.supportedLocales)?.identifier
+                speechLocale = match(req, equivalent: await SpeechTranscriber.supportedLocale(equivalentTo: req),
+                                     supported: await SpeechTranscriber.supportedLocales)
             }
-            if speechTranscriberLocale == nil {
-                dictationTranscriberLocale = Self.match(
-                    requested, equivalent: await DictationTranscriber.supportedLocale(equivalentTo: requested),
-                    supported: await DictationTranscriber.supportedLocales)?.identifier
+            if speechLocale == nil {
+                dictationLocale = match(req, equivalent: await DictationTranscriber.supportedLocale(equivalentTo: req),
+                                        supported: await DictationTranscriber.supportedLocales)
             }
         }
-        let recognizerLocale = (speechTranscriberLocale == nil && dictationTranscriberLocale == nil)
-            ? legacyRecognizer(for: language)?.locale.identifier : nil
-        return AppleSpeechBackend.choose(speechTranscriberLocale: speechTranscriberLocale,
-                                         dictationTranscriberLocale: dictationTranscriberLocale,
-                                         recognizerLocale: recognizerLocale)
-            .map { Route(backend: $0.backend, localeIdentifier: $0.locale) }
+        let legacyLocale: String? = (speechLocale == nil && dictationLocale == nil) ? {
+            guard let id = AppleSpeechLocaleMatcher.bestMatch(
+                for: language.resolvedLocale().identifier, among: SFSpeechRecognizer.supportedLocales().map(\.identifier),
+                preferredRegion: Locale.current.region?.identifier) else { return nil }
+            return SFSpeechRecognizer(locale: Locale(identifier: id))?.locale.identifier
+        }() : nil
+        let found = AppleSpeechBackend.choose(speechTranscriberLocale: speechLocale, dictationTranscriberLocale: dictationLocale,
+                                              recognizerLocale: legacyLocale).map { Route(backend: $0.backend, localeIdentifier: $0.locale) }
+        if let found { routeLock.withLock { routeCache[key] = found } }
+        return found
     }
 
-    private static func match(_ requested: Locale, equivalent: Locale?, supported: [Locale]) -> Locale? {
-        if let equivalent { return equivalent }
-        guard let match = AppleSpeechLocaleMatcher.bestMatch(
-            for: requested.identifier, among: supported.map(\.identifier),
-            preferredRegion: Locale.current.region?.identifier)
-        else { return nil }
-        return supported.first { $0.identifier == match }
-    }
+    static func knownRoute(for language: DictationLanguage) -> Route? { routeLock.withLock { routeCache[language.resolvedLocale().identifier] } }
 
-    // MARK: Permission
-
-    enum SpeechAuthorization: Equatable, Sendable {
-        case authorized, denied, notDetermined
-    }
-
-    /// The Speech Recognition permission, which only SFSpeechRecognizer uses.
-    static func speechAuthorization() -> SpeechAuthorization {
+    static func speechAuthorization() -> DictationAuthorization {
         switch SFSpeechRecognizer.authorizationStatus() {
-        case .authorized: return .authorized
-        case .notDetermined: return .notDetermined
-        case .denied, .restricted: return .denied
-        @unknown default: return .denied
+        case .authorized: return .granted
+        case .notDetermined: return .undetermined
+        default: return .denied
         }
     }
 
-    /// Whether dictating in `language` asks for Speech Recognition, so
-    /// Settings shows that permission only when it matters.
-    static func requiresSpeechRecognitionPermission(for language: DictationLanguage) async -> Bool {
-        await route(for: language)?.backend.requiresSpeechRecognitionPermission ?? false
-    }
-
-    /// Asks for Speech Recognition when undecided and returns whether it is
-    /// granted. Without a usage description in Info.plist macOS would end
-    /// the app at the request, so it then reports false instead of asking.
     static func requestSpeechAuthorization() async -> Bool {
         switch speechAuthorization() {
-        case .authorized:
-            return true
-        case .denied:
-            return false
-        case .notDetermined:
-            guard Bundle.main.object(forInfoDictionaryKey: "NSSpeechRecognitionUsageDescription") != nil else {
-                return false
-            }
-            return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-                SFSpeechRecognizer.requestAuthorization { status in
-                    continuation.resume(returning: status == .authorized)
-                }
-            }
+        case .granted: return true
+        case .denied: return false
+        case .undetermined:
+            guard Bundle.main.object(forInfoDictionaryKey: "NSSpeechRecognitionUsageDescription") != nil else { return false }
+            return await withCheckedContinuation { cont in SFSpeechRecognizer.requestAuthorization { cont.resume(returning: $0 == .authorized) } }
         }
     }
 
-    // MARK: Availability
-
-    func availability() async -> DictationEngineAvailability {
-        await availability(for: languageProvider())
+    static func supportedLocaleIdentifiers() async -> [String] {
+        var ids = Set(SFSpeechRecognizer.supportedLocales()
+            .filter { SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true }.map(\.identifier))
+        if #available(macOS 26.0, *) {
+            if SpeechTranscriber.isAvailable { ids.formUnion(await SpeechTranscriber.supportedLocales.map(\.identifier)) }
+            ids.formUnion(await DictationTranscriber.supportedLocales.map(\.identifier))
+        }
+        var seen = Set<String>()
+        return ids.sorted().filter { seen.insert(AppleSpeechLocaleMatcher.normalized($0)).inserted }
     }
 
+    private static func match(_ requested: Locale, equivalent: Locale?, supported: [Locale]) -> String? {
+        if let equivalent { return equivalent.identifier }
+        return AppleSpeechLocaleMatcher.bestMatch(
+            for: requested.identifier, among: supported.map(\.identifier), preferredRegion: Locale.current.region?.identifier)
+    }
+
+    func availability() async -> DictationEngineAvailability { await availability(for: languageProvider()) }
+
     func availability(for language: DictationLanguage) async -> DictationEngineAvailability {
-        let result = await currentAvailability(for: language)
-        let key = language.resolvedLocale().identifier
-        lock.withLock { lastAvailability[key] = result }
+        let result: DictationEngineAvailability
+        if let route = await Self.route(for: language) {
+            if #available(macOS 26.0, *), route.backend.usesSpeechAnalyzer {
+                result = AppleSpeechAvailabilityRules.availability(
+                    assetState: await Self.assetState(for: route), localeIdentifier: route.localeIdentifier,
+                    installProgress: lock.withLock { installProgress })
+            } else {
+                let rec = SFSpeechRecognizer(locale: Locale(identifier: route.localeIdentifier))
+                result = AppleSpeechAvailabilityRules.legacyAvailability(
+                    recognizerExists: rec != nil, supportsOnDevice: rec?.supportsOnDeviceRecognition ?? false, localeIdentifier: route.localeIdentifier)
+            }
+        } else {
+            result = .unsupported(.languageNotSupported(language.resolvedLocale().identifier))
+        }
+        lock.withLock { lastAvailability[language.resolvedLocale().identifier] = result }
         return result
     }
 
-    /// The last answer worked out for the chosen language, without waiting;
-    /// nil until one was (Settings and every dictation ask).
-    func knownAvailability() -> DictationEngineAvailability? {
-        let key = languageProvider().resolvedLocale().identifier
-        return lock.withLock { lastAvailability[key] }
-    }
+    func knownAvailability() -> DictationEngineAvailability? { lock.withLock { lastAvailability[languageProvider().resolvedLocale().identifier] } }
 
-    private func currentAvailability(for language: DictationLanguage) async -> DictationEngineAvailability {
-        guard let route = await Self.route(for: language) else {
-            return .unsupported(.languageNotSupported(language.resolvedLocale().identifier))
-        }
-        if #available(macOS 26.0, *), route.backend.usesSpeechAnalyzer {
-            let state = await Self.assetState(for: route)
-            return AppleSpeechAvailabilityRules.availability(
-                assetState: state, localeIdentifier: route.localeIdentifier,
-                installProgress: lock.withLock { installProgress })
-        }
-        let recognizer = SFSpeechRecognizer(locale: Locale(identifier: route.localeIdentifier))
-        return AppleSpeechAvailabilityRules.legacyAvailability(
-            recognizerExists: recognizer != nil,
-            supportsOnDevice: recognizer?.supportsOnDeviceRecognition ?? false,
-            localeIdentifier: route.localeIdentifier)
-    }
-
-    /// The recognizer locale that will serve `language`, for Settings to
-    /// show ("English (United States)"), or nil when it is not supported.
-    func resolvedLocaleIdentifier(for language: DictationLanguage) async -> String? {
-        await Self.route(for: language)?.localeIdentifier
-    }
-
-    /// Every locale this Mac can transcribe on device, as identifiers, for a
-    /// language picker. On macOS 26 a listed locale may still need its model
-    /// installed.
-    static func supportedLocaleIdentifiers() async -> [String] {
-        var identifiers = Set(SFSpeechRecognizer.supportedLocales()
-            .filter { SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true }
-            .map(\.identifier))
-        if #available(macOS 26.0, *) {
-            if SpeechTranscriber.isAvailable {
-                identifiers.formUnion(await SpeechTranscriber.supportedLocales.map(\.identifier))
-            }
-            identifiers.formUnion(await DictationTranscriber.supportedLocales.map(\.identifier))
-        }
-        // "en-US" and "en_US" are the same locale; keep one spelling.
-        var seen = Set<String>()
-        return identifiers.sorted().filter { seen.insert(AppleSpeechLocaleMatcher.normalized($0)).inserted }
-    }
-
-    // MARK: Model install (macOS 26)
-
-    /// Downloads and installs the speech model for the chosen language in the
-    /// background, publishing progress through `installState`. Does nothing
-    /// when the language's recognizer installs nothing (SFSpeechRecognizer)
-    /// or while an install already runs.
     func startInstall() {
-        let alreadyRunning = lock.withLock { () -> Bool in
-            defer {
-                installActive = true
-                lastAvailability.removeAll()
-            }
-            return installActive
-        }
-        guard !alreadyRunning else { return }
+        guard !lock.withLock({ defer { installActive = true; lastAvailability.removeAll() }; return installActive }) else { return }
         let language = languageProvider()
         let task = Task { [weak self] in
             guard let self else { return }
@@ -252,205 +229,129 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
         lock.withLock { installTask = task }
     }
 
-    /// Stops an install started with `startInstall()`.
     func cancelInstall() {
         let (task, progress) = lock.withLock { (installTask, installRequestProgress) }
-        progress?.cancel()
-        task?.cancel()
+        progress?.cancel(); task?.cancel()
     }
 
     private func install(route: Route, reportsProgress: Bool) async throws {
         guard #available(macOS 26.0, *), route.backend.usesSpeechAnalyzer else { return }
         let locale = Locale(identifier: route.localeIdentifier)
-        if reportsProgress {
-            lock.withLock { installProgress = 0 }
-            await publishInstall(.installing(progress: 0))
-        }
-        // A reserved locale keeps its model on the Mac. Reservations are
-        // limited per app; installing works without one.
+        if reportsProgress { lock.withLock { installProgress = 0 }; await publishInstall(.installing(progress: 0)) }
         let reserved = await AssetInventory.reservedLocales
-        if !reserved.contains(where: { $0.identifier == locale.identifier }),
-           reserved.count < AssetInventory.maximumReservedLocales {
+        if !reserved.contains(where: { $0.identifier == locale.identifier }), reserved.count < AssetInventory.maximumReservedLocales {
             _ = try? await AssetInventory.reserve(locale: locale)
         }
-        guard let module = Self.analyzerModule(route.backend, locale: locale),
-              let request = try await AssetInventory.assetInstallationRequest(supporting: [module.module])
-        else { return }
+        guard let mod = Self.analyzerModule(route.backend, locale: locale),
+              let req = try await AssetInventory.assetInstallationRequest(supporting: [mod.module]) else { return }
         if reportsProgress {
-            let observation = request.progress.observe(\.fractionCompleted, options: [.initial, .new]) {
-                [weak self] progress, _ in
-                let fraction = progress.fractionCompleted
-                guard let self, fraction.isFinite else { return }
-                self.lock.withLock { self.installProgress = fraction }
-                Task { await self.publishInstall(.installing(progress: min(max(fraction, 0), 1))) }
+            let obs = req.progress.observe(\.fractionCompleted, options: [.initial, .new]) { [weak self] p, _ in
+                guard let self, p.fractionCompleted.isFinite else { return }
+                let clamped = min(max(p.fractionCompleted, 0), 1)
+                self.lock.withLock { self.installProgress = clamped }
+                Task { await self.publishInstall(.installing(progress: clamped)) }
             }
-            lock.withLock {
-                installRequestProgress = request.progress
-                installProgressObservation = observation
-            }
+            lock.withLock { installRequestProgress = req.progress; installObservation = obs }
         }
         try Task.checkCancellation()
-        try await request.downloadAndInstall()
+        try await req.downloadAndInstall()
     }
 
     private func finishInstall(_ state: InstallState) async {
         lock.withLock {
-            installProgressObservation?.invalidate()
-            installProgressObservation = nil
-            installRequestProgress = nil
-            installProgress = nil
-            installTask = nil
-            installActive = false
-            lastAvailability.removeAll()
+            installObservation?.invalidate(); installObservation = nil; installRequestProgress = nil
+            installProgress = nil; installTask = nil; installActive = false; lastAvailability.removeAll()
         }
         await publishInstall(state)
     }
 
     @MainActor
     private func publishInstall(_ state: InstallState) {
-        // A late progress report must not overwrite the final state.
         if case .installing = state, !lock.withLock({ installActive }) { return }
         if installState != state { installState = state }
     }
 
-    // MARK: DictationEngine
-
     func prepare() async throws {
         let language = languageProvider()
         switch await availability(for: language) {
-        case .available:
-            break
-        case .needsInstall:
-            throw DictationError.speechModelNotInstalled
-        case .installing:
-            throw DictationError.engineUnavailable
-        case .unsupported:
-            throw DictationError.engineUnavailable
+        case .available: break
+        case .needsInstall: throw DictationError.speechModelNotInstalled
+        case .installing, .unsupported: throw DictationError.engineUnavailable
         }
-        if await Self.requiresSpeechRecognitionPermission(for: language),
-           !(await Self.requestSpeechAuthorization()) {
-            throw DictationError.speechPermissionDenied
-        }
+        if await Self.route(for: language)?.backend.requiresSpeechRecognitionPermission == true,
+           !(await Self.requestSpeechAuthorization()) { throw DictationError.speechPermissionDenied }
     }
 
     func transcribe(_ audio: DictationAudio, language: DictationLanguage) async throws -> String {
         guard !audio.isTooShort else { throw DictationError.audioTooShort }
         if Task.isCancelled { throw DictationError.cancelled }
-        let timeout = AppleSpeechAvailabilityRules.timeout(forAudioDuration: audio.duration)
         let text: String?
         do {
-            text = try await DictationDeadline.run(seconds: timeout) { [self] in
+            text = try await DictationDeadline.run(seconds: AppleSpeechAvailabilityRules.timeout(forAudioDuration: audio.duration)) { [self] in
                 guard let route = await Self.route(for: language) else { throw DictationError.engineUnavailable }
-                if #available(macOS 26.0, *), route.backend.usesSpeechAnalyzer {
-                    return try await transcribeWithAnalyzer(audio, route: route)
-                }
+                if #available(macOS 26.0, *), route.backend.usesSpeechAnalyzer { return try await transcribeWithAnalyzer(audio, route: route) }
                 return try await transcribeWithRecognizer(audio, localeIdentifier: route.localeIdentifier)
             }
-        } catch {
-            throw Self.dictationError(from: error)
+        } catch { throw Self.dictationError(from: error) }
+        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            throw DictationError.underlying("speech recognition timed out")
         }
-        guard let text else { throw DictationError.underlying("speech recognition timed out") }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw DictationError.nothingRecognized }
         return trimmed
     }
 
     func unload() {
-        guard #available(macOS 26.0, *) else { return }
-        Task.detached(priority: .utility) { await SpeechModels.endRetention() }
+        if #available(macOS 26.0, *) { Task.detached(priority: .utility) { await SpeechModels.endRetention() } }
     }
 
-    // MARK: SpeechAnalyzer (macOS 26)
-
-    /// A SpeechAnalyzer module and the way to read its final results.
     @available(macOS 26.0, *)
-    private struct AnalyzerModule {
-        let module: any SpeechModule
-        let installedLocales: () async -> [Locale]
-        let collectResults: @Sendable () async throws -> [String]
-    }
-
-    /// Final results only, without alternatives or timing: one finished
-    /// recording is transcribed at once, so nothing is shown live.
-    @available(macOS 26.0, *)
-    private static func analyzerModule(_ backend: AppleSpeechBackend, locale: Locale) -> AnalyzerModule? {
+    private static func analyzerModule(_ backend: AppleSpeechBackend, locale: Locale)
+        -> (module: any SpeechModule, installedLocales: () async -> [Locale], collect: @Sendable () async throws -> [String])? {
         switch backend {
         case .speechTranscriber:
-            let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [],
-                                                reportingOptions: [], attributeOptions: [])
-            return AnalyzerModule(
-                module: transcriber,
-                installedLocales: { await SpeechTranscriber.installedLocales },
-                collectResults: {
-                    var segments: [String] = []
-                    for try await result in transcriber.results { segments.append(String(result.text.characters)) }
-                    return segments
-                })
+            let t = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
+            return (t, { await SpeechTranscriber.installedLocales }, {
+                var out: [String] = []; for try await r in t.results { out.append(String(r.text.characters)) }; return out
+            })
         case .dictationTranscriber:
-            let transcriber = DictationTranscriber(locale: locale, contentHints: [],
-                                                   transcriptionOptions: [.punctuation],
-                                                   reportingOptions: [], attributeOptions: [])
-            return AnalyzerModule(
-                module: transcriber,
-                installedLocales: { await DictationTranscriber.installedLocales },
-                collectResults: {
-                    var segments: [String] = []
-                    for try await result in transcriber.results { segments.append(String(result.text.characters)) }
-                    return segments
-                })
-        case .speechRecognizer:
-            return nil
+            let t = DictationTranscriber(locale: locale, contentHints: [], transcriptionOptions: [.punctuation], reportingOptions: [], attributeOptions: [])
+            return (t, { await DictationTranscriber.installedLocales }, {
+                var out: [String] = []; for try await r in t.results { out.append(String(r.text.characters)) }; return out
+            })
+        case .speechRecognizer: return nil
         }
     }
 
     @available(macOS 26.0, *)
     private static func assetState(for route: Route) async -> AppleSpeechAssetState {
         let locale = Locale(identifier: route.localeIdentifier)
-        guard let module = analyzerModule(route.backend, locale: locale) else { return .unsupported }
-        let state = assetState(await AssetInventory.status(forModules: [module.module]))
+        guard let mod = analyzerModule(route.backend, locale: locale) else { return .unsupported }
+        let state: AppleSpeechAssetState = switch await AssetInventory.status(forModules: [mod.module]) {
+        case .installed: .installed; case .downloading: .downloading; case .supported: .supported; default: .unsupported
+        }
         guard state == .supported else { return state }
-        let onSystem = await module.installedLocales().contains {
-            AppleSpeechLocaleMatcher.normalized($0.identifier) == AppleSpeechLocaleMatcher.normalized(locale.identifier)
-        }
-        return state.effective(installedOnSystem: onSystem)
-    }
-
-    @available(macOS 26.0, *)
-    private static func assetState(_ status: AssetInventory.Status) -> AppleSpeechAssetState {
-        switch status {
-        case .installed: return .installed
-        case .downloading: return .downloading
-        case .supported: return .supported
-        case .unsupported: return .unsupported
-        @unknown default: return .unsupported
-        }
+        let norm = AppleSpeechLocaleMatcher.normalized(locale.identifier)
+        return state.effective(installedOnSystem: await mod.installedLocales().contains { AppleSpeechLocaleMatcher.normalized($0.identifier) == norm })
     }
 
     @available(macOS 26.0, *)
     private func transcribeWithAnalyzer(_ audio: DictationAudio, route: Route) async throws -> String {
-        let locale = Locale(identifier: route.localeIdentifier)
-        guard let module = Self.analyzerModule(route.backend, locale: locale) else {
+        guard let mod = Self.analyzerModule(route.backend, locale: Locale(identifier: route.localeIdentifier)) else {
             throw DictationError.engineUnavailable
         }
-        let modules = [module.module]
+        let modules = [mod.module]
         if await AssetInventory.status(forModules: modules) != .installed {
-            // Installed for keyboard dictation or another app: asking for it
-            // registers this app's use without a download.
             guard await Self.assetState(for: route) == .installed else { throw DictationError.modelMissing }
             try await install(route: route, reportsProgress: false)
         }
-        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(
-            compatibleWith: modules, considering: DictationAudioConversion.targetFormat)
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: modules, considering: DictationAudioConversion.targetFormat)
         else { throw DictationError.engineUnavailable }
-        let buffers = try DictationAudioConversion.pcmBuffers(for: audio, in: format)
-
         let (inputs, feed) = AsyncStream<AnalyzerInput>.makeStream()
-        for buffer in buffers { feed.yield(AnalyzerInput(buffer: buffer)) }
+        for buf in try DictationAudioConversion.pcmBuffers(for: audio, in: format) { feed.yield(AnalyzerInput(buffer: buf)) }
         feed.finish()
 
-        let analyzer = SpeechAnalyzer(modules: modules,
-                                      options: .init(priority: .userInitiated, modelRetention: .lingering))
-        let collector = Task { try await module.collectResults() }
+        let analyzer = SpeechAnalyzer(modules: modules, options: .init(priority: .userInitiated, modelRetention: .lingering))
+        let collector = Task { try await mod.collect() }
         return try await withTaskCancellationHandler {
             do {
                 try await analyzer.start(inputSequence: inputs)
@@ -458,126 +359,45 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
                 let segments = try await collector.value
                 if Task.isCancelled { throw DictationError.cancelled }
                 return AppleSpeechTranscriptAssembler.assemble(segments)
-            } catch {
-                collector.cancel()
-                await analyzer.cancelAndFinishNow()
-                throw error
-            }
-        } onCancel: {
-            collector.cancel()
-            Task { await analyzer.cancelAndFinishNow() }
-        }
-    }
-
-    // MARK: SFSpeechRecognizer (fallback)
-
-    private static func legacyRecognizer(for language: DictationLanguage) -> SFSpeechRecognizer? {
-        let requested = language.resolvedLocale()
-        let supported = SFSpeechRecognizer.supportedLocales().map(\.identifier)
-        guard let match = AppleSpeechLocaleMatcher.bestMatch(
-            for: requested.identifier, among: supported, preferredRegion: Locale.current.region?.identifier)
-        else { return nil }
-        return SFSpeechRecognizer(locale: Locale(identifier: match))
+            } catch { collector.cancel(); await analyzer.cancelAndFinishNow(); throw error }
+        } onCancel: { collector.cancel(); Task { await analyzer.cancelAndFinishNow() } }
     }
 
     private func transcribeWithRecognizer(_ audio: DictationAudio, localeIdentifier: String) async throws -> String {
         guard await Self.requestSpeechAuthorization() else { throw DictationError.speechPermissionDenied }
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: localeIdentifier)),
-              recognizer.supportsOnDeviceRecognition
-        else { throw DictationError.engineUnavailable }
-
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.requiresOnDeviceRecognition = true
-        request.shouldReportPartialResults = false
-        request.addsPunctuation = true
-        request.taskHint = .dictation
-        let native = request.nativeAudioFormat
-        let format = DictationAudioConversion.isUsableInput(native) ? native : DictationAudioConversion.targetFormat
-        let buffers = try DictationAudioConversion.pcmBuffers(for: audio, in: format)
-
-        let queue = OperationQueue()
-        queue.maxConcurrentOperationCount = 1
-        queue.qualityOfService = .userInitiated
+              recognizer.supportsOnDeviceRecognition else { throw DictationError.engineUnavailable }
+        let req = SFSpeechAudioBufferRecognitionRequest()
+        req.requiresOnDeviceRecognition = true; req.shouldReportPartialResults = false
+        req.addsPunctuation = true; req.taskHint = .dictation
+        let fmt = DictationAudioConversion.isUsableInput(req.nativeAudioFormat) ? req.nativeAudioFormat : DictationAudioConversion.targetFormat
+        let buffers = try DictationAudioConversion.pcmBuffers(for: audio, in: fmt)
+        let queue = OperationQueue(); queue.maxConcurrentOperationCount = 1; queue.qualityOfService = .userInitiated
         recognizer.queue = queue
-
-        let recognition = LegacyRecognition()
+        let gate = DictationOneShot<String>()
         return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
-                recognition.install(continuation)
-                let task = recognizer.recognitionTask(with: request) { result, error in
-                    if let result, result.isFinal {
-                        recognition.finish(.success(result.bestTranscription.formattedString))
-                    } else if let error {
-                        recognition.finish(.failure(Self.legacyError(error)))
+            try await withCheckedThrowingContinuation { cont in
+                gate.install(cont)
+                let task = recognizer.recognitionTask(with: req) { result, error in
+                    if let result, result.isFinal { gate.finish(.success(result.bestTranscription.formattedString)) }
+                    else if let error {
+                        let ns = error as NSError
+                        gate.finish(.failure(ns.domain == "kAFAssistantErrorDomain" && ns.code == 1110
+                                             ? DictationError.nothingRecognized : .underlying("speech recognizer: \(ns.domain) \(ns.code)")))
                     }
                 }
-                recognition.attach(task)
-                for buffer in buffers { request.append(buffer) }
-                request.endAudio()
+                gate.onFinish { task.cancel() }
+                for buf in buffers { req.append(buf) }
+                req.endAudio()
             }
-        } onCancel: {
-            recognition.finish(.failure(DictationError.cancelled))
-        }
+        } onCancel: { gate.finish(.failure(DictationError.cancelled)) }
     }
-
-    /// "No speech detected" from the recognizer is an empty recording, not a
-    /// failure.
-    private static func legacyError(_ error: Error) -> DictationError {
-        let nsError = error as NSError
-        if nsError.domain == "kAFAssistantErrorDomain", nsError.code == 1110 { return .nothingRecognized }
-        return .underlying("speech recognizer: \(nsError.domain) \(nsError.code)")
-    }
-
-    // MARK: Errors
 
     static func dictationError(from error: Error) -> DictationError {
-        if let error = error as? DictationError { return error }
+        if let e = error as? DictationError { return e }
         if error is CancellationError { return .cancelled }
-        if let error = error as? DictationAudioConversion.ConversionError {
-            return .underlying("audio conversion: \(error)")
-        }
-        let nsError = error as NSError
-        if nsError.domain == NSCocoaErrorDomain, nsError.code == NSUserCancelledError { return .cancelled }
-        return .underlying("\(nsError.domain) \(nsError.code)")
-    }
-}
-
-/// One SFSpeechRecognizer request bridged to async: whichever of the result,
-/// an error or cancellation comes first resumes the caller, once, and the
-/// recognition task is cancelled when it is no longer wanted.
-private final class LegacyRecognition: @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<String, Error>?
-    private var outcome: Result<String, Error>?
-    private var task: SFSpeechRecognitionTask?
-    private var finished = false
-
-    func install(_ continuation: CheckedContinuation<String, Error>) {
-        let early = lock.withLock { () -> Result<String, Error>? in
-            if let outcome { return outcome }
-            self.continuation = continuation
-            return nil
-        }
-        if let early { continuation.resume(with: early) }
-    }
-
-    func attach(_ task: SFSpeechRecognitionTask) {
-        let cancelNow = lock.withLock { () -> Bool in
-            self.task = task
-            return finished
-        }
-        if cancelNow { task.cancel() }
-    }
-
-    func finish(_ result: Result<String, Error>) {
-        let (continuation, task) = lock.withLock { () -> (CheckedContinuation<String, Error>?, SFSpeechRecognitionTask?) in
-            guard !finished else { return (nil, nil) }
-            finished = true
-            outcome = result
-            defer { self.continuation = nil }
-            return (self.continuation, self.task)
-        }
-        if case .failure = result { task?.cancel() }
-        continuation?.resume(with: result)
+        if let e = error as? DictationAudioConversion.ConversionError { return .underlying("audio conversion: \(e)") }
+        let ns = error as NSError
+        return ns.domain == NSCocoaErrorDomain && ns.code == NSUserCancelledError ? .cancelled : .underlying("\(ns.domain) \(ns.code)")
     }
 }

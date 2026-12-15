@@ -614,21 +614,13 @@ if (( TEST )); then
         Sources/Vorssaint/Services/PortManager/PortManagerSupport.swift
         Sources/Vorssaint/Services/Dictation/DictationContracts.swift
         Sources/Vorssaint/Services/Dictation/WhisperModelCatalog.swift
-        Sources/Vorssaint/Services/Dictation/DictationSystemCapabilities.swift
-        Sources/Vorssaint/Services/Dictation/WhisperModelStoreFiles.swift
-        Sources/Vorssaint/Services/Dictation/WhisperModelStoreDownloader.swift
         Sources/Vorssaint/Services/Dictation/WhisperModelStore.swift
-        Sources/Vorssaint/Services/Dictation/WhisperEngineSupport.swift
         Sources/Vorssaint/Services/Dictation/WhisperEngine.swift
-        Sources/Vorssaint/Services/Dictation/DictationAudioRecorderSupport.swift
-        Sources/Vorssaint/Services/Dictation/AppleSpeechEngineSupport.swift
-        Sources/Vorssaint/Services/Dictation/FoundationModelsCorrectorSupport.swift
-        Sources/Vorssaint/Services/Dictation/DictationTriggerInterpreter.swift
-        Sources/Vorssaint/Services/Dictation/DictationControllerComponents.swift
-        Sources/Vorssaint/Services/Dictation/DictationControllerSession.swift
-        Sources/Vorssaint/UI/Dictation/DictationHUDSupport.swift
+        Sources/Vorssaint/Services/Dictation/DictationAudioRecorder.swift
+        Sources/Vorssaint/Services/Dictation/AppleSpeechEngine.swift
+        Sources/Vorssaint/Services/Dictation/FoundationModelsCorrector.swift
+        Sources/Vorssaint/Services/Dictation/DictationSession.swift
         Sources/Vorssaint/UI/Settings/DictationSettingsSupport.swift
-        Sources/Vorssaint/UI/Settings/DictationSettingsModel.swift
         Sources/Vorssaint/Services/Metrics/NetworkProcessSupport.swift
         Sources/Vorssaint/Services/Metrics/NetworkSampler.swift
         Sources/Vorssaint/Services/Metrics/NetworkAddressService.swift

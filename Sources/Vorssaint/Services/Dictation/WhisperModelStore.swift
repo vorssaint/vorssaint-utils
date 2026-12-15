@@ -2,179 +2,266 @@
 // Copyright (C) 2026 Vorssaint
 
 import Combine
+import CryptoKit
+import Darwin
 import Foundation
 
-/// Bytes received for a model being downloaded.
-struct WhisperModelDownloadProgress: Equatable, Sendable {
-    var receivedBytes: Int64
-    var expectedBytes: Int64
+enum WhisperModelStoreError: Error, Equatable, Sendable {
+    case unknownModel, storageUnavailable, unexpectedSize, checksumMismatch
+    case insufficientDiskSpace(requiredBytes: Int64, availableBytes: Int64)
+    case httpStatus(Int)
+    case downloadFailed(String)
+    case sizeMismatch(expectedBytes: Int64, actualBytes: Int64)
+    case fileOperationFailed(String)
+}
 
-    /// 0...1, or 0 while the size is unknown.
-    var fraction: Double {
-        guard expectedBytes > 0 else { return 0 }
-        return min(1, max(0, Double(receivedBytes) / Double(expectedBytes)))
+enum WhisperModelFiles {
+    static let stagingFolderName = ".downloads"
+    static let stagingExtension = "download"
+
+    static func defaultDirectory(container: URL? = PrivateFileStore.containerURL) -> URL? {
+        container?.appendingPathComponent("Dictation/Models", isDirectory: true)
+    }
+    static func stagingDirectory(in dir: URL) -> URL { dir.appendingPathComponent(stagingFolderName, isDirectory: true) }
+    static func fileURL(for model: WhisperModelDescriptor, in dir: URL) -> URL { dir.appendingPathComponent(model.fileName) }
+    static func stagingURL(for model: WhisperModelDescriptor, in dir: URL) -> URL {
+        stagingDirectory(in: dir).appendingPathComponent("\(model.fileName).\(UUID().uuidString).\(stagingExtension)")
+    }
+
+    @discardableResult
+    static func prepareDirectory(_ dir: URL, container: URL?) -> Bool {
+        let staging = stagingDirectory(in: dir)
+        guard PrivateFileStore.createDirectory(at: dir, container: container),
+              PrivateFileStore.createDirectory(at: staging, container: container) else { return false }
+        var url = dir; var values = URLResourceValues(); values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
+        for entry in (try? FileManager.default.contentsOfDirectory(at: staging, includingPropertiesForKeys: nil)) ?? []
+        where entry.pathExtension == stagingExtension { try? FileManager.default.removeItem(at: entry) }
+        return true
+    }
+
+    static func regularFileSize(at url: URL) -> Int64? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              attrs[.type] as? FileAttributeType == .typeRegular,
+              let size = attrs[.size] as? NSNumber else { return nil }
+        return size.int64Value
+    }
+
+    static func installedURL(for model: WhisperModelDescriptor, in dir: URL) -> URL? {
+        let url = fileURL(for: model, in: dir)
+        return regularFileSize(at: url) == model.sizeBytes ? url : nil
+    }
+
+    static func installedURL(forModelID id: String?, catalog: [WhisperModelDescriptor] = WhisperModelCatalog.all,
+                             directory: URL? = defaultDirectory()) -> URL? {
+        guard let directory, let id, let model = catalog.first(where: { $0.id == id }) else { return nil }
+        return installedURL(for: model, in: directory)
+    }
+
+    static func scanInstalledModels(in dir: URL, catalog: [WhisperModelDescriptor]) -> Set<String> {
+        var installed = Set<String>()
+        for model in catalog {
+            let url = fileURL(for: model, in: dir)
+            guard let size = regularFileSize(at: url) else { continue }
+            if size == model.sizeBytes { installed.insert(model.id) } else { try? FileManager.default.removeItem(at: url) }
+        }
+        return installed
+    }
+
+    static func sha256Hex(ofFileAt url: URL) throws -> String {
+        let fd = open(url.path, O_RDONLY)
+        guard fd >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        defer { close(fd) }
+        var hasher = SHA256()
+        var buf = [UInt8](repeating: 0, count: 1_048_576)
+        while true {
+            if Task.isCancelled { throw CancellationError() }
+            let n = buf.withUnsafeMutableBytes { read(fd, $0.baseAddress!, $0.count) }
+            if n < 0 { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+            if n == 0 { break }
+            buf.withUnsafeBytes { hasher.update(bufferPointer: UnsafeRawBufferPointer(start: $0.baseAddress, count: n)) }
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func verify(fileAt url: URL, against model: WhisperModelDescriptor) throws {
+        let size = regularFileSize(at: url) ?? 0
+        guard size == model.sizeBytes else { throw WhisperModelStoreError.sizeMismatch(expectedBytes: model.sizeBytes, actualBytes: size) }
+        guard try sha256Hex(ofFileAt: url) == model.sha256.lowercased() else { throw WhisperModelStoreError.checksumMismatch }
+    }
+
+    static func install(stagedFile: URL, as model: WhisperModelDescriptor, in dir: URL) throws {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: stagedFile.path)
+        guard rename(stagedFile.path, fileURL(for: model, in: dir).path) == 0 else {
+            throw WhisperModelStoreError.fileOperationFailed(String(cString: strerror(errno)))
+        }
+    }
+
+    static func remove(_ model: WhisperModelDescriptor, in dir: URL) throws {
+        let url = fileURL(for: model, in: dir)
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        do { try FileManager.default.removeItem(at: url) }
+        catch { throw WhisperModelStoreError.fileOperationFailed(error.localizedDescription) }
     }
 }
 
-/// Where one catalog model stands on this Mac.
-enum WhisperModelInstallState: Equatable, Sendable {
-    case notInstalled
-    case downloading(WhisperModelDownloadProgress)
-    /// Downloaded; its size and SHA-256 are being checked.
-    case verifying
-    case installed
-    /// The last attempt failed. The model is not installed; downloading again
-    /// continues where the transfer stopped when the server allows it.
-    case failed(WhisperModelStoreError)
+struct WhisperModelDownloadFailure: Error, Equatable, Sendable {
+    enum Reason: Equatable, Sendable { case cancelled, unexpectedSize, httpStatus(Int), transport(String) }
+    var reason: Reason
+    var resumeData: Data?
+}
 
-    var isBusy: Bool {
-        switch self {
-        case .downloading, .verifying: return true
-        case .notInstalled, .installed, .failed: return false
+protocol WhisperModelDownloading: Sendable {
+    func download(from url: URL, to destination: URL, expectedBytes: Int64, resumeData: Data?,
+                  progress: @escaping @Sendable (Int64, Int64) -> Void) async throws
+}
+
+struct URLSessionWhisperModelDownloader: WhisperModelDownloading {
+    func download(from url: URL, to destination: URL, expectedBytes: Int64, resumeData: Data?,
+                  progress: @escaping @Sendable (Int64, Int64) -> Void) async throws {
+        let delegate = Delegate(destination: destination, expectedBytes: expectedBytes, progress: progress)
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 60; config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil; config.httpCookieStorage = nil; config.httpShouldSetCookies = false
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { delegate.start(in: session, url: url, resumeData: resumeData, continuation: $0) }
+        } onCancel: { delegate.cancel() }
+    }
+
+    private final class Delegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+        private let destination: URL, expectedBytes: Int64, progress: @Sendable (Int64, Int64) -> Void
+        private let gate = DictationOneShot<Void>(), lock = NSLock()
+        private var task: URLSessionDownloadTask?, failure: WhisperModelDownloadFailure.Reason?
+
+        init(destination: URL, expectedBytes: Int64, progress: @escaping @Sendable (Int64, Int64) -> Void) {
+            self.destination = destination; self.expectedBytes = expectedBytes; self.progress = progress
+        }
+
+        func start(in session: URLSession, url: URL, resumeData: Data?, continuation: CheckedContinuation<Void, Error>) {
+            gate.install(continuation)
+            let task = resumeData.map { session.downloadTask(withResumeData: $0) } ?? session.downloadTask(with: url)
+            if lock.withLock({ self.task = task; return failure == .cancelled }) {
+                gate.finish(.failure(WhisperModelDownloadFailure(reason: .cancelled, resumeData: nil)))
+            } else { task.resume() }
+        }
+
+        func cancel() { lock.withLock { () -> URLSessionDownloadTask? in failure = .cancelled; return task }?.cancel() }
+
+        func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask, didWriteData _: Int64,
+                        totalBytesWritten: Int64, totalBytesExpectedToWrite _: Int64) {
+            if totalBytesWritten > expectedBytes {
+                lock.withLock { if failure != .cancelled { failure = .unexpectedSize } }
+                downloadTask.cancel()
+            } else { progress(totalBytesWritten, expectedBytes) }
+        }
+
+        func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask, didResumeAtOffset offset: Int64, expectedTotalBytes _: Int64) {
+            progress(offset, expectedBytes)
+        }
+
+        func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+            var err: WhisperModelDownloadFailure.Reason?
+            if let http = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { err = .httpStatus(http.statusCode) }
+            else if (WhisperModelFiles.regularFileSize(at: location) ?? 0) > expectedBytes { err = .unexpectedSize }
+            else {
+                do { try FileManager.default.moveItem(at: location, to: destination) }
+                catch { err = .transport(error.localizedDescription) }
+            }
+            if let err { lock.withLock { if failure == nil { failure = err } } }
+        }
+
+        func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            if let reason = lock.withLock({ failure }) {
+                gate.finish(.failure(WhisperModelDownloadFailure(reason: reason, resumeData: nil)))
+            } else if let error {
+                let data = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data
+                gate.finish(.failure(WhisperModelDownloadFailure(reason: .transport(error.localizedDescription), resumeData: data)))
+            } else { gate.finish(.success(())) }
         }
     }
 }
 
-/// The downloaded Whisper models: which are installed, which is selected, and
-/// the downloads in flight. Settings drives it; the Whisper engine only needs
-/// `WhisperModelFiles.installedURL(forModelID:)` or `modelURL(for:)`.
-///
-/// A download is staged next to the models, checked against the catalog's
-/// size and SHA-256 off the main thread and renamed into place only when it
-/// matches, so no partial or unverified file is ever at a model's path. Every
-/// failure removes what it staged.
+enum WhisperModelInstallState: Equatable, Sendable {
+    case notInstalled
+    case downloading(receivedBytes: Int64, expectedBytes: Int64)
+    case verifying
+    case installed
+    case failed(WhisperModelStoreError)
+
+    var isBusy: Bool {
+        if case .downloading = self { return true }
+        return self == .verifying
+    }
+
+    var fraction: Double {
+        guard case .downloading(let received, let expected) = self, expected > 0 else { return 0 }
+        return min(1, max(0, Double(received) / Double(expected)))
+    }
+}
+
 @MainActor
 final class WhisperModelStore: ObservableObject {
     let catalog: [WhisperModelDescriptor]
-    /// Nil when the Application Support folder cannot be named.
     nonisolated let directory: URL?
 
     @Published private(set) var installedModelIDs: Set<String> = []
-    /// Downloads in flight and the last failure of each model; installed and
-    /// not-installed models have no entry.
     @Published private(set) var transientStates: [String: WhisperModelInstallState] = [:]
-    /// Mirrors `DefaultsKey.dictationWhisperModel`; nil when none is selected.
     @Published private(set) var selectedModelID: String?
     @Published private(set) var capabilities: DictationSystemCapabilities
 
-    private let container: URL?
-    private let downloader: WhisperModelDownloading
-    private let defaults: UserDefaults
+    private let container: URL?, downloader: WhisperModelDownloading, defaults: UserDefaults
     private let capabilitiesProvider: (URL?) -> DictationSystemCapabilities
     private let onSelectionChange: (@MainActor () -> Void)?
     private var downloads: [String: (token: UUID, task: Task<Void, Never>)] = [:]
     private var resumeData: [String: Data] = [:]
     private var directoryPrepared = false
 
-    /// - Parameters:
-    ///   - directory: The models folder; `WhisperModelFiles.defaultDirectory()` in the app.
-    ///   - container: The root `PrivateFileStore` tightens permissions up to.
-    ///   - onSelectionChange: Called after the selected model changes, so the
-    ///     controller can load the new model or drop the old one.
-    init(directory: URL?,
-         container: URL? = PrivateFileStore.containerURL,
+    init(directory: URL?, container: URL? = PrivateFileStore.containerURL,
          catalog: [WhisperModelDescriptor] = WhisperModelCatalog.all,
          downloader: WhisperModelDownloading = URLSessionWhisperModelDownloader(),
          defaults: UserDefaults = .standard,
-         capabilitiesProvider: @escaping (URL?) -> DictationSystemCapabilities
-            = DictationSystemCapabilities.current(modelsDirectory:),
+         capabilitiesProvider: @escaping (URL?) -> DictationSystemCapabilities = DictationSystemCapabilities.current(modelsDirectory:),
          onSelectionChange: (@MainActor () -> Void)? = nil) {
-        self.directory = directory
-        self.container = container
-        self.catalog = catalog
-        self.downloader = downloader
-        self.defaults = defaults
-        self.capabilitiesProvider = capabilitiesProvider
-        self.onSelectionChange = onSelectionChange
+        self.directory = directory; self.container = container; self.catalog = catalog
+        self.downloader = downloader; self.defaults = defaults
+        self.capabilitiesProvider = capabilitiesProvider; self.onSelectionChange = onSelectionChange
         capabilities = capabilitiesProvider(directory)
     }
 
-    // MARK: - Reading
-
-    func model(id: String?) -> WhisperModelDescriptor? {
-        guard let id else { return nil }
-        return catalog.first { $0.id == id }
-    }
-
-    /// A download in flight or the last failure wins over what is on disk, so
-    /// a deletion that failed shows its error; `installedModelIDs` still tells
-    /// whether the file is there. `cancelDownload` dismisses a failure.
-    func state(for id: String) -> WhisperModelInstallState {
-        if let transient = transientStates[id] { return transient }
-        return installedModelIDs.contains(id) ? .installed : .notInstalled
-    }
-
+    func model(id: String?) -> WhisperModelDescriptor? { id.flatMap { id in catalog.first { $0.id == id } } }
     var selectedModel: WhisperModelDescriptor? { model(id: selectedModelID) }
+    var selectedModelIsInstalled: Bool { selectedModelID.map(installedModelIDs.contains) ?? false }
+    func state(for id: String) -> WhisperModelInstallState { transientStates[id] ?? (installedModelIDs.contains(id) ? .installed : .notInstalled) }
 
-    /// The selected model is on disk and ready for the engine.
-    var selectedModelIsInstalled: Bool {
-        selectedModelID.map(installedModelIDs.contains) ?? false
+    var pendingDownloadBytes: Int64 {
+        downloads.keys.reduce(0) { total, id in
+            guard let model = model(id: id), case .downloading(let received, _)? = transientStates[id] else { return total }
+            return total + max(model.sizeBytes - received, 0)
+        }
     }
 
-    /// Every catalog model's verdict for this Mac, the suggested one marked
-    /// `.recommended`. The space downloads in flight still need is taken
-    /// from the free space; a model already downloading needs none more.
     func compatibilities(language: DictationLanguage) -> [String: WhisperModelCompatibility] {
         var free = capabilities
-        free.availableDiskBytes = freeDiskBytes(capabilities.availableDiskBytes)
+        free.availableDiskBytes = capabilities.availableDiskBytes.map { max($0 - pendingDownloadBytes, 0) }
         return WhisperModelCompatibilityEvaluator.compatibilities(
             of: catalog, on: free, installedIDs: installedModelIDs.union(downloads.keys), language: language)
     }
 
-    /// Bytes the downloads in flight have yet to write.
-    var pendingDownloadBytes: Int64 {
-        downloads.keys.reduce(Int64(0)) { total, id in
-            guard let model = model(id: id) else { return total }
-            switch transientStates[id] {
-            case .downloading(let progress)?:
-                return total + max(model.sizeBytes - progress.receivedBytes, 0)
-            default:
-                // Verifying: the whole file is already staged on this volume.
-                return total
-            }
-        }
-    }
-
-    private func freeDiskBytes(_ available: Int64?) -> Int64? {
-        available.map { max($0 - pendingDownloadBytes, 0) }
-    }
-
-    /// The installed file for `id`, nil unless it is there and complete. Safe
-    /// from any thread.
     nonisolated func modelURL(for id: String) -> URL? {
         guard let directory, let model = catalog.first(where: { $0.id == id }) else { return nil }
         return WhisperModelFiles.installedURL(for: model, in: directory)
     }
 
-    // MARK: - Refreshing
-
-    /// Rescans the folder, rereads the selection and measures the Mac again.
-    /// Cheap enough for every appearance of the Settings page.
     func refresh() {
         capabilities = capabilitiesProvider(directory)
         selectedModelID = DictationPreferences.load(from: defaults).whisperModelID
-        guard let directory else {
-            installedModelIDs = []
-            return
-        }
-        if FileManager.default.fileExists(atPath: directory.path) {
-            if !directoryPrepared, downloads.isEmpty {
-                // Clears staging files an interrupted run left behind.
-                directoryPrepared = WhisperModelFiles.prepareDirectory(directory, container: container)
-            }
-            installedModelIDs = WhisperModelFiles.scanInstalledModels(in: directory, catalog: catalog)
-        } else {
-            installedModelIDs = []
-        }
+        guard let directory, FileManager.default.fileExists(atPath: directory.path) else { installedModelIDs = []; return }
+        if !directoryPrepared, downloads.isEmpty { directoryPrepared = WhisperModelFiles.prepareDirectory(directory, container: container) }
+        installedModelIDs = WhisperModelFiles.scanInstalledModels(in: directory, catalog: catalog)
     }
 
-    // MARK: - Selecting
-
-    /// Selects an installed catalog model, or none with nil. Writes the
-    /// preference the controller reads. A model that is not installed cannot
-    /// be selected: the engine would only find its file missing. Settings
-    /// selects through here rather than writing the preference itself, so
-    /// `selectedModelID` and the controller follow at once.
     func select(_ id: String?) {
         let next = id.flatMap { model(id: $0)?.id }
         guard id == nil || next.map(installedModelIDs.contains) == true else { return }
@@ -184,180 +271,100 @@ final class WhisperModelStore: ObservableObject {
         onSelectionChange?()
     }
 
-    // MARK: - Downloading
-
-    /// Starts downloading a model, or does nothing when it is installed or
-    /// already downloading. The returned task ends when the attempt does;
-    /// callers other than tests can ignore it.
     @discardableResult
     func download(_ id: String) -> Task<Void, Never>? {
         guard downloads[id] == nil, !installedModelIDs.contains(id) else { return downloads[id]?.task }
-        guard let model = model(id: id) else {
-            transientStates[id] = .failed(.unknownModel)
-            return nil
-        }
-        guard let directory else {
-            transientStates[id] = .failed(.storageUnavailable)
-            return nil
-        }
+        guard let model = model(id: id) else { transientStates[id] = .failed(.unknownModel); return nil }
+        guard let directory else { transientStates[id] = .failed(.storageUnavailable); return nil }
         if !directoryPrepared {
             guard WhisperModelFiles.prepareDirectory(directory, container: container) else {
-                transientStates[id] = .failed(.storageUnavailable)
-                return nil
+                transientStates[id] = .failed(.storageUnavailable); return nil
             }
             directoryPrepared = true
         }
         capabilities = capabilitiesProvider(directory)
-        if let available = freeDiskBytes(capabilities.availableDiskBytes) {
-            let required = WhisperModelCompatibilityEvaluator.requiredDiskBytes(for: model)
-            if available < required {
-                transientStates[id] = .failed(.insufficientDiskSpace(requiredBytes: required,
-                                                                     availableBytes: available))
-                return nil
-            }
+        if let avail = capabilities.availableDiskBytes.map({ max($0 - pendingDownloadBytes, 0) }) {
+            let req = WhisperModelCompatibilityEvaluator.requiredDiskBytes(for: model)
+            if avail < req { transientStates[id] = .failed(.insufficientDiskSpace(requiredBytes: req, availableBytes: avail)); return nil }
         }
-
         let token = UUID()
-        transientStates[id] = .downloading(WhisperModelDownloadProgress(receivedBytes: 0,
-                                                                        expectedBytes: model.sizeBytes))
-        let task = Task<Void, Never> { [weak self] in
-            guard let self else { return }
-            await self.runDownload(model, in: directory, token: token)
-        }
+        transientStates[id] = .downloading(receivedBytes: 0, expectedBytes: model.sizeBytes)
+        let task = Task<Void, Never> { [weak self] in await self?.runDownload(model, in: directory, token: token) }
         downloads[id] = (token, task)
         return task
     }
 
-    /// Stops a download and discards everything it fetched.
     func cancelDownload(_ id: String) {
         resumeData[id] = nil
-        guard let download = downloads.removeValue(forKey: id) else {
-            if case .failed = transientStates[id] { transientStates[id] = nil }
-            return
-        }
-        download.task.cancel()
-        transientStates[id] = nil
+        if let dl = downloads.removeValue(forKey: id) { dl.task.cancel(); transientStates[id] = nil }
+        else if case .failed = transientStates[id] { transientStates[id] = nil }
     }
 
-    /// Stops every download, for when Dictation is switched off or the app quits.
     func cancelAllDownloads() {
         for id in Array(downloads.keys) { cancelDownload(id) }
         resumeData.removeAll()
     }
 
-    // MARK: - Deleting
-
-    /// Removes a model from disk. Deleting the selected model clears the
-    /// selection, so the engine reports that no model is selected rather than
-    /// failing to open a missing file.
     func delete(_ id: String) {
         cancelDownload(id)
         guard let model = model(id: id) else { return }
         if let directory {
-            do {
-                try WhisperModelFiles.remove(model, in: directory)
-            } catch let error as WhisperModelStoreError {
-                transientStates[id] = .failed(error)
-                return
-            } catch {
-                transientStates[id] = .failed(.fileOperationFailed(error.localizedDescription))
-                return
-            }
+            do { try WhisperModelFiles.remove(model, in: directory) }
+            catch let err as WhisperModelStoreError { transientStates[id] = .failed(err); return }
+            catch { transientStates[id] = .failed(.fileOperationFailed(error.localizedDescription)); return }
         }
-        installedModelIDs.remove(id)
-        transientStates[id] = nil
-        if selectedModelID == id || DictationPreferences.load(from: defaults).whisperModelID == id {
-            select(nil)
-        }
+        installedModelIDs.remove(id); transientStates[id] = nil
+        if selectedModelID == id || DictationPreferences.load(from: defaults).whisperModelID == id { select(nil) }
     }
 
-    // MARK: - Private
-
-    private func runDownload(_ model: WhisperModelDescriptor, in directory: URL, token: UUID) async {
-        let staging = WhisperModelFiles.stagingURL(for: model, in: directory)
+    private func runDownload(_ model: WhisperModelDescriptor, in dir: URL, token: UUID) async {
+        let staging = WhisperModelFiles.stagingURL(for: model, in: dir)
         defer { try? FileManager.default.removeItem(at: staging) }
-        let previousResumeData = resumeData.removeValue(forKey: model.id)
         let id = model.id
-
         do {
             try await downloader.download(
-                from: model.downloadURL,
-                to: staging,
-                expectedBytes: model.sizeBytes,
-                resumeData: previousResumeData,
+                from: model.downloadURL, to: staging, expectedBytes: model.sizeBytes,
+                resumeData: resumeData.removeValue(forKey: id),
                 progress: { [weak self] received, expected in
-                    Task { @MainActor [weak self] in
-                        self?.reportProgress(id: id, token: token, received: received, expected: expected)
-                    }
+                    Task { @MainActor [weak self] in self?.reportProgress(id: id, token: token, received: received, expected: expected) }
                 })
-            guard isCurrent(id, token), !Task.isCancelled else { return }
-
+            guard downloads[id]?.token == token, !Task.isCancelled else { return }
             transientStates[id] = .verifying
-            let verification = Task.detached(priority: .utility) {
+            let verify = Task.detached(priority: .utility) {
                 try WhisperModelFiles.verify(fileAt: staging, against: model)
-                try WhisperModelFiles.install(stagedFile: staging, as: model, in: directory)
+                try WhisperModelFiles.install(stagedFile: staging, as: model, in: dir)
             }
-            try await withTaskCancellationHandler {
-                try await verification.value
-            } onCancel: {
-                verification.cancel()
-            }
-            guard isCurrent(id, token) else {
-                // Cancelled while the verified file was going in: a cancel
-                // leaves nothing behind, so take it back out.
-                try? WhisperModelFiles.remove(model, in: directory)
-                return
-            }
-            finishDownload(id, state: nil)
+            try await withTaskCancellationHandler { try await verify.value } onCancel: { verify.cancel() }
+            guard downloads[id]?.token == token else { try? WhisperModelFiles.remove(model, in: dir); return }
+            downloads[id] = nil; transientStates[id] = nil
             installedModelIDs.insert(id)
-            // Nothing usable is selected (none, or a model that is not on
-            // this Mac, such as one named by a restored backup): use this one.
             let stored = DictationPreferences.load(from: defaults).whisperModelID
-            if [selectedModelID, stored].allSatisfy({ $0.map { !isUsable($0) } ?? true }) {
+            if [selectedModelID, stored].allSatisfy({ $0.map { self.model(id: $0) == nil || !installedModelIDs.contains($0) } ?? true }) {
                 select(id)
             }
         } catch let failure as WhisperModelDownloadFailure {
-            guard isCurrent(id, token) else { return }
+            guard downloads[id]?.token == token else { return }
             if let data = failure.resumeData { resumeData[id] = data }
+            downloads[id] = nil
             switch failure.reason {
-            case .cancelled: finishDownload(id, state: nil)
-            case .httpStatus(let status): finishDownload(id, state: .failed(.httpStatus(status)))
-            case .unexpectedSize: finishDownload(id, state: .failed(.unexpectedSize))
-            case .transport(let description): finishDownload(id, state: .failed(.downloadFailed(description)))
+            case .cancelled: transientStates[id] = nil
+            case .httpStatus(let code): transientStates[id] = .failed(.httpStatus(code))
+            case .unexpectedSize: transientStates[id] = .failed(.unexpectedSize)
+            case .transport(let msg): transientStates[id] = .failed(.downloadFailed(msg))
             }
-        } catch let error as WhisperModelStoreError {
-            guard isCurrent(id, token) else { return }
-            finishDownload(id, state: .failed(error))
+        } catch let err as WhisperModelStoreError {
+            if downloads[id]?.token == token { downloads[id] = nil; transientStates[id] = .failed(err) }
         } catch is CancellationError {
-            guard isCurrent(id, token) else { return }
-            finishDownload(id, state: nil)
+            if downloads[id]?.token == token { downloads[id] = nil; transientStates[id] = nil }
         } catch {
-            guard isCurrent(id, token) else { return }
-            finishDownload(id, state: .failed(.downloadFailed(error.localizedDescription)))
+            if downloads[id]?.token == token { downloads[id] = nil; transientStates[id] = .failed(.downloadFailed(error.localizedDescription)) }
         }
     }
 
-    /// A catalog model whose file is installed.
-    private func isUsable(_ id: String) -> Bool {
-        model(id: id) != nil && installedModelIDs.contains(id)
-    }
-
-    private func isCurrent(_ id: String, _ token: UUID) -> Bool {
-        downloads[id]?.token == token
-    }
-
-    private func finishDownload(_ id: String, state: WhisperModelInstallState?) {
-        downloads[id] = nil
-        transientStates[id] = state
-    }
-
-    /// Publishes progress in steps of a tenth of a percent, so a fast
-    /// connection does not redraw Settings for every packet.
     private func reportProgress(id: String, token: UUID, received: Int64, expected: Int64) {
-        guard isCurrent(id, token), case .downloading(let current)? = transientStates[id] else { return }
-        let next = WhisperModelDownloadProgress(receivedBytes: received,
-                                                expectedBytes: expected > 0 ? expected : current.expectedBytes)
-        guard Int(next.fraction * 1_000) != Int(current.fraction * 1_000) || current.receivedBytes == 0 else { return }
-        transientStates[id] = .downloading(next)
+        guard downloads[id]?.token == token, case .downloading(let prevRecv, let prevExp)? = transientStates[id] else { return }
+        let next = WhisperModelInstallState.downloading(receivedBytes: received, expectedBytes: expected > 0 ? expected : prevExp)
+        guard Int(next.fraction * 1_000) != Int((transientStates[id]?.fraction ?? 0) * 1_000) || prevRecv == 0 else { return }
+        transientStates[id] = next
     }
 }

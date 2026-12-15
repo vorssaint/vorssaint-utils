@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 #include "include/WhisperCppBridge.h"
+#include "aneforge/whisper-aneforge.h"
 #include "whisper.h"
 
 #include <atomic>
@@ -9,13 +10,8 @@
 #include <new>
 #include <string>
 
-struct WhisperCppModel {
-    whisper_context *context;
-};
-
-struct WhisperCppCancelToken {
-    std::atomic<bool> cancelled{false};
-};
+struct WhisperCppModel { whisper_context *context; };
+struct WhisperCppCancelToken { std::atomic<bool> cancelled{false}; };
 
 namespace {
 
@@ -30,8 +26,15 @@ bool encoderShouldBegin(whisper_context *, whisper_state *, void *data) {
     return !shouldAbort(data);
 }
 
-// Runs when the app is loaded, before main and any other thread, so no
-// ggml or whisper.cpp code can read these first.
+bool languageIsKnown(const char *code) {
+    if (code == nullptr || code[0] == '\0') return false;
+    for (int id = 0; id <= whisper_lang_max_id(); id++) {
+        const char *known = whisper_lang_str(id);
+        if (known != nullptr && std::strcmp(known, code) == 0) return true;
+    }
+    return false;
+}
+
 __attribute__((constructor)) void clearUnsafeEnvironmentAtLoad() {
     WhisperCppClearUnsafeEnvironment();
 }
@@ -40,27 +43,20 @@ __attribute__((constructor)) void clearUnsafeEnvironmentAtLoad() {
 
 extern "C" {
 
-const char *WhisperCppVersion(void) {
-    return whisper_version();
-}
+// Stub out upstream's experimental ANEForge dlopen loader so foreign dylibs are never loaded.
+struct whisper_aneforge_context *whisper_aneforge_init(const char *) { return nullptr; }
+void whisper_aneforge_encode(struct whisper_aneforge_context *, int64_t, int64_t, const float *, float *) {}
+void whisper_aneforge_free(struct whisper_aneforge_context *) {}
 
-const char *WhisperCppSystemInfo(void) {
-    return whisper_print_system_info();
-}
+const char *WhisperCppVersion(void) { return whisper_version(); }
 
 void WhisperCppClearUnsafeEnvironment(void) {
-    // ggml runs gdb or lldb from PATH on an abort when this is set.
     unsetenv("GGML_BACKTRACE_LLDB");
-    // ggml loads a backend library from this path when it loads backends.
     unsetenv("GGML_BACKEND_PATH");
-    // whisper.cpp loads an ANEForge encoder from this folder (stubbed out
-    // here, cleared all the same).
     unsetenv("ANEFORGE_ENCODER");
 }
 
-void WhisperCppSilenceLogs(void) {
-    whisper_log_set(discardLog, nullptr);
-}
+void WhisperCppSilenceLogs(void) { whisper_log_set(discardLog, nullptr); }
 
 bool WhisperCppHasGPUBackend(void) {
 #ifdef GGML_USE_METAL
@@ -76,10 +72,10 @@ WhisperCppModel *WhisperCppModelLoad(const char *path, bool useGPU) {
         whisper_context_params params = whisper_context_default_params();
         params.use_gpu = useGPU;
         params.flash_attn = true;
-        whisper_context *context = whisper_init_from_file_with_params(path, params);
-        if (context == nullptr) return nullptr;
-        auto *model = new (std::nothrow) WhisperCppModel{context};
-        if (model == nullptr) whisper_free(context);
+        whisper_context *ctx = whisper_init_from_file_with_params(path, params);
+        if (ctx == nullptr) return nullptr;
+        auto *model = new (std::nothrow) WhisperCppModel{ctx};
+        if (model == nullptr) whisper_free(ctx);
         return model;
     } catch (...) {
         return nullptr;
@@ -92,40 +88,14 @@ void WhisperCppModelFree(WhisperCppModel *model) {
     delete model;
 }
 
-bool WhisperCppModelIsMultilingual(const WhisperCppModel *model) {
-    return model != nullptr && whisper_is_multilingual(model->context) != 0;
-}
-
-bool WhisperCppLanguageIsKnown(const char *languageCode) {
-    if (languageCode == nullptr || languageCode[0] == '\0') return false;
-    // whisper_lang_id logs an error for unknown codes; look the code up in
-    // the table directly instead.
-    for (int id = 0; id <= whisper_lang_max_id(); id++) {
-        const char *known = whisper_lang_str(id);
-        if (known != nullptr && std::strcmp(known, languageCode) == 0) return true;
-    }
-    return false;
-}
-
-WhisperCppCancelToken *WhisperCppCancelTokenCreate(void) {
-    return new (std::nothrow) WhisperCppCancelToken();
-}
-
+WhisperCppCancelToken *WhisperCppCancelTokenCreate(void) { return new (std::nothrow) WhisperCppCancelToken(); }
 void WhisperCppCancelTokenCancel(WhisperCppCancelToken *token) {
     if (token != nullptr) token->cancelled.store(true, std::memory_order_relaxed);
 }
+void WhisperCppCancelTokenFree(WhisperCppCancelToken *token) { delete token; }
 
-bool WhisperCppCancelTokenIsCancelled(const WhisperCppCancelToken *token) {
-    return shouldAbort(const_cast<WhisperCppCancelToken *>(token));
-}
-
-void WhisperCppCancelTokenFree(WhisperCppCancelToken *token) {
-    delete token;
-}
-
-WhisperCppStatus WhisperCppTranscribe(WhisperCppModel *model,
-    const float *samples, size_t sampleCount, WhisperCppOptions options,
-    char **text) {
+WhisperCppStatus WhisperCppTranscribe(WhisperCppModel *model, const float *samples,
+    size_t sampleCount, WhisperCppOptions options, char **text) {
     if (text == nullptr) return WhisperCppStatusInvalidArgument;
     *text = nullptr;
     if (model == nullptr || samples == nullptr || sampleCount == 0
@@ -156,28 +126,17 @@ WhisperCppStatus WhisperCppTranscribe(WhisperCppModel *model,
         params.abort_callback_user_data = token;
         params.encoder_begin_callback = encoderShouldBegin;
         params.encoder_begin_callback_user_data = token;
-
-        // English-only models know no other language and misbehave when
-        // asked to detect one, so they always decode English.
-        const char *language = nullptr;
-        if (!whisper_is_multilingual(model->context)) {
-            language = "en";
-        } else if (WhisperCppLanguageIsKnown(options.languageCode)) {
-            language = options.languageCode;
-        }
-        params.language = language;
+        params.language = !whisper_is_multilingual(model->context)
+            ? "en" : (languageIsKnown(options.languageCode) ? options.languageCode : nullptr);
         params.detect_language = false;
 
-        const int result = whisper_full(model->context, params, samples,
-                                        static_cast<int>(sampleCount));
+        const int result = whisper_full(model->context, params, samples, static_cast<int>(sampleCount));
         if (shouldAbort(token)) return WhisperCppStatusCancelled;
         if (result != 0) return WhisperCppStatusFailed;
 
         std::string joined;
-        const int segments = whisper_full_n_segments(model->context);
-        for (int index = 0; index < segments; index++) {
-            const char *segment = whisper_full_get_segment_text(model->context, index);
-            if (segment != nullptr) joined += segment;
+        for (int i = 0, n = whisper_full_n_segments(model->context); i < n; i++) {
+            if (const char *seg = whisper_full_get_segment_text(model->context, i)) joined += seg;
         }
         char *copy = static_cast<char *>(std::malloc(joined.size() + 1));
         if (copy == nullptr) return WhisperCppStatusOutOfMemory;
@@ -191,8 +150,6 @@ WhisperCppStatus WhisperCppTranscribe(WhisperCppModel *model,
     }
 }
 
-void WhisperCppFreeText(char *text) {
-    std::free(text);
-}
+void WhisperCppFreeText(char *text) { std::free(text); }
 
 } // extern "C"
