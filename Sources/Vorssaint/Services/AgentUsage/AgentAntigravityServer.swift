@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Darwin
 import Foundation
 
 /// Reads Antigravity's account-wide quota pools through its own CLI (`agy`).
@@ -39,27 +40,62 @@ enum AgentAntigravityServer {
         var folders: [String] = [
             home.appending(path: ".local/bin").path,
             home.appending(path: ".antigravity/bin").path,
-            // The Antigravity app installs its own copy here, which may be
-            // older than the standalone CLI, so it comes after it.
-            home.appending(path: ".gemini/bin").path,
             "/opt/homebrew/bin",
-            "/usr/local/bin"
+            "/usr/local/bin",
+            // The Antigravity app installs its own copy here, which may be
+            // older than the standalone CLI (including Homebrew), so it comes after them.
+            home.appending(path: ".gemini/bin").path
         ]
-        folders += (searchPath ?? "").split(separator: ":").map(String.init).filter { $0.hasPrefix("/") }
+        folders += (searchPath ?? "").split(separator: ":").map(String.init)
+            .filter { $0.hasPrefix("/") && !$0.contains("/../") && !$0.hasSuffix("/..") }
+            .map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL.path }
         folders += AgentClaudeServer.toolFolders(home: home)
-        return folders.map { URL(fileURLWithPath: $0, isDirectory: true).appending(path: "agy") }
+        var seen = Set<String>()
+        return folders.filter { seen.insert($0).inserted }
+            .map { URL(fileURLWithPath: $0, isDirectory: true).appending(path: "agy") }
     }
 
     static func executable(home: URL, searchPath: String? = nil) -> URL? {
-        candidates(home: home, searchPath: searchPath).first {
-            var directory: ObjCBool = false
-            return FileManager.default.fileExists(atPath: $0.path, isDirectory: &directory) && !directory.boolValue
-                && FileManager.default.isExecutableFile(atPath: $0.path)
+        for candidate in candidates(home: home, searchPath: searchPath) {
+            guard isSafeDirectory(candidate.deletingLastPathComponent()) else { continue }
+            let resolved = candidate.resolvingSymlinksInPath()
+            guard isSafeDirectory(resolved.deletingLastPathComponent()),
+                  isSafeExecutable(resolved) else { continue }
+            return candidate
         }
+        return nil
+    }
+
+    private static func isSafeDirectory(_ directory: URL) -> Bool {
+        let uid = getuid()
+        let gid = getgid()
+        let resolved = directory.resolvingSymlinksInPath()
+        var info = stat()
+        guard stat(resolved.path, &info) == 0,
+              (info.st_mode & S_IFMT) == S_IFDIR,
+              info.st_uid == uid || info.st_uid == 0,
+              (info.st_mode & S_IWOTH) == 0 else { return false }
+        // Standard Homebrew installs on macOS use 0775 owned by <user>:admin (gid 80).
+        if (info.st_mode & S_IWGRP) != 0 {
+            guard info.st_gid == gid || info.st_gid == 0 || info.st_gid == 80 else { return false }
+        }
+        return true
+    }
+
+    private static func isSafeExecutable(_ url: URL) -> Bool {
+        let uid = getuid()
+        var info = stat()
+        guard stat(url.path, &info) == 0,
+              (info.st_mode & S_IFMT) == S_IFREG,
+              info.st_uid == uid || info.st_uid == 0,
+              (info.st_mode & (S_IWGRP | S_IWOTH)) == 0 else { return false }
+        return FileManager.default.isExecutableFile(atPath: url.path)
     }
 
     static func environment(_ base: [String: String], executable: URL, home: URL) -> [String: String] {
-        var env = AgentCodexServer.environment(for: executable, searchPath: nil, base: base)
+        // Strip inherited account/API overrides if Vorssaint was launched from a shell or another agent.
+        let filtered = base.filter { !$0.key.hasPrefix("AGY_") && !$0.key.hasPrefix("GEMINI_") }
+        var env = AgentCodexServer.environment(for: executable, searchPath: nil, base: filtered)
         env["PATH"] = AgentClaudeServer.searchPath(after: env["PATH"] ?? "", home: home)
         return env
     }

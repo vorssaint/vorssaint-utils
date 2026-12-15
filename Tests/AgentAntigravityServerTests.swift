@@ -468,6 +468,30 @@ enum AgentAntigravityServerTests {
                 .map { String($0.dropFirst(home.path.count + 1)) }
             suite.expect(found == [".local/bin/agy", ".antigravity/bin/agy", ".gemini/bin/agy"],
                          "Antigravity CLI discovery prefers the standalone CLI over the app's ~/.gemini/bin copy")
+
+            let allPaths = AgentAntigravityServer.candidates(home: home).map(\.path)
+            let brewIndex = allPaths.firstIndex(of: "/opt/homebrew/bin/agy")
+            let geminiIndex = allPaths.firstIndex(of: home.appending(path: ".gemini/bin/agy").path)
+            suite.expect(brewIndex != nil && geminiIndex != nil && brewIndex! < geminiIndex!,
+                         "Homebrew agy is preferred ahead of the app's bundled ~/.gemini/bin copy")
+
+            // World-writable directories or binaries are rejected.
+            let unsafeHome = FileManager.default.temporaryDirectory.appending(path: "vorssaint-agy-unsafe-\(UUID())")
+            defer { try? FileManager.default.removeItem(at: unsafeHome) }
+            let unsafeDir = unsafeHome.appending(path: ".local/bin")
+            let unsafeTool = unsafeDir.appending(path: "agy")
+            try FileManager.default.createDirectory(at: unsafeDir, withIntermediateDirectories: true)
+            try Data("#!/bin/sh\nexit 0\n".utf8).write(to: unsafeTool)
+            try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: unsafeTool.path)
+            suite.expect(AgentAntigravityServer.executable(home: unsafeHome, searchPath: nil)?.path != unsafeTool.path,
+                         "world-writable agy binaries are rejected")
+
+            let env = AgentAntigravityServer.environment(
+                ["PATH": "/usr/bin", "AGY_ACCOUNT": "override", "GEMINI_API_KEY": "secret", "HTTPS_PROXY": "http://proxy"],
+                executable: home.appending(path: ".local/bin/agy"), home: home
+            )
+            suite.expect(env["AGY_ACCOUNT"] == nil && env["GEMINI_API_KEY"] == nil && env["HTTPS_PROXY"] == "http://proxy",
+                         "inherited AGY_* and GEMINI_* overrides are stripped while network settings remain")
         } catch {
             suite.expect(false, "Antigravity discovery fixture: \(error)")
         }
