@@ -23,6 +23,11 @@ enum FinderFolderDropTests {
             try fm.createDirectory(at: other, withIntermediateDirectories: true)
             let link = root.appendingPathComponent("Link")
             try fm.createSymbolicLink(at: link, withDestinationURL: nested)
+            suite.expect(!FinderFolderDropSupport.canNavigate(source, sources: [source]), "the dragged folder cannot be opened as its own destination")
+            suite.expect(!FinderFolderDropSupport.canNavigate(nested, sources: [source]), "descendants of the dragged folder cannot become navigation roots")
+            suite.expect(FinderFolderDropSupport.canNavigate(root, sources: [source]), "the existing parent can still be browsed to reach another child")
+            suite.expect(!FinderFolderDropSupport.canNavigate(root, sources: []), "navigation requires an active file drag")
+            suite.expect(!FinderFolderDropSupport.canNavigate(root, sources: [URL(string: "https://example.com/file")!]), "nonfile drags cannot start folder navigation")
             suite.expect(!FinderFolderDropSupport.accepts(source, sources: [source]), "a folder cannot move into itself")
             suite.expect(!FinderFolderDropSupport.accepts(nested, sources: [source]), "a folder cannot move into its descendant")
             suite.expect(!FinderFolderDropSupport.accepts(link, sources: [source]), "symlink destinations cannot bypass the descendant guard")
@@ -32,15 +37,6 @@ enum FinderFolderDropTests {
             let package = root.appendingPathComponent("Hidden.app")
             try fm.createDirectory(at: package, withIntermediateDirectories: true)
             try Data().write(to: root.appendingPathComponent("File.txt"))
-            suite.expect(FinderFolderDropSupport.selectedDirectory([source]) == source.standardizedFileURL,
-                         "one selected directory can be browsed without dragging")
-            for selection in [[], [source, other], [link], [package], [root.appendingPathComponent("File.txt")]] {
-                suite.expect(FinderFolderDropSupport.selectedDirectory(selection) == nil,
-                             "browse rejects empty, multiple, symbolic-link, package and file selections")
-            }
-            let browseFolders = try FinderFolderDropSupport.folders(in: root, excluding: [])
-            suite.expect(Set(browseFolders.map { $0.resolvingSymlinksInPath().path }) == Set([source.path, other.path]),
-                         "browsing without drag sources includes every real visible child folder")
             let folders = try FinderFolderDropSupport.folders(in: root, excluding: [source])
             suite.expect(folders.map { $0.resolvingSymlinksInPath().path } == [other.resolvingSymlinksInPath().path], "only real visible folders outside the dragged tree are offered")
 
@@ -50,8 +46,6 @@ enum FinderFolderDropTests {
                 try fm.createDirectory(at: child, withIntermediateDirectories: false)
                 let immediate = try FinderFolderDropSupport.folders(in: path.last!, excluding: [source])
                 suite.expect(immediate.map { $0.resolvingSymlinksInPath().path } == [child.resolvingSymlinksInPath().path], "depth \(index) loads only its immediate child")
-                let browsed = try FinderFolderDropSupport.folders(in: path.last!, excluding: [])
-                suite.expect(browsed.map { $0.resolvingSymlinksInPath().path } == [child.path], "browsing depth \(index) does not require drag sources")
                 path.append(child)
                 let visible = FinderFolderDropSupport.visibleRange(count: path.count, screenWidth: 800)
                 suite.expect(visible.count <= 3 && visible.upperBound == path.count, "deep navigation retains the newest columns within the display")
@@ -90,6 +84,22 @@ enum FinderFolderDropTests {
                          "the newest child retains its own vertical anchor after 100 nested folders")
             suite.expect(deepCascade.allSatisfy { edgeScreen.contains($0) },
                          "per-column vertical anchors keep deep menus inside the display")
+            let ancestor = root.appendingPathComponent("A")
+            let parent = ancestor.appendingPathComponent("B")
+            let destination = parent.appendingPathComponent("C")
+            let file = parent.appendingPathComponent("file.txt")
+            try fm.createDirectory(at: destination, withIntermediateDirectories: true)
+            try Data().write(to: file)
+            let ancestorFolders = try FinderFolderDropSupport.folders(in: ancestor, excluding: [file])
+            suite.expect(ancestorFolders.map { $0.resolvingSymlinksInPath().path } == [parent.path],
+                         "the dragged file's parent remains visible for navigation from an ancestor")
+            suite.expect(!FinderFolderDropSupport.accepts(parent, sources: [file]),
+                         "a navigable source parent still rejects a no-op drop")
+            let parentFolders = try FinderFolderDropSupport.folders(in: parent, excluding: [file])
+            suite.expect(parentFolders.map { $0.resolvingSymlinksInPath().path } == [destination.path],
+                         "navigation through the source parent reaches its child destination")
+            suite.expect(FinderFolderDropSupport.accepts(destination, sources: [file]),
+                         "a child of the source parent accepts the dragged file")
             try fm.removeItem(at: other)
             do {
                 _ = try FinderFolderDropSupport.folders(in: other, excluding: [source])

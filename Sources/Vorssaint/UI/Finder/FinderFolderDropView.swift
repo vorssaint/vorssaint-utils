@@ -6,7 +6,6 @@ import AppKit
 final class FinderFolderDropView: NSVisualEffectView {
     var operation: ((NSDraggingInfo, URL) -> NSDragOperation)?
     var hover: ((URL?, Bool) -> Void)?
-    var activate: ((URL, Bool) -> Void)?
     var drop: ((NSDraggingInfo, URL) -> Bool)?
 
     private let directory: URL
@@ -44,33 +43,10 @@ final class FinderFolderDropView: NSVisualEffectView {
         rows.frame = CGRect(x: 0, y: 0, width: frame.width, height: max(scroll.frame.height, CGFloat(max(1, folders.count)) * 28))
         scroll.documentView = rows
         addSubview(scroll)
-        rows.activate = { [weak self] point in
-            guard let self else { return }
-            let target = self.target(self.convert(point, from: self.rows))
-            self.activate?(target.url, target.back)
-        }
+
     }
 
     required init?(coder: NSCoder) { nil }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        let local = convert(point, from: superview)
-        if bounds.contains(local), local.y > bounds.height - 34 { return self }
-        return super.hitTest(point)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        let target = target(convert(event.locationInWindow, from: nil))
-        activate?(target.url, target.back)
-    }
-
-    func updateHover(at point: CGPoint) {
-        let target = target(convert(point, from: nil))
-        rows.highlighted = target.url
-        hover?(target.url, target.back)
-    }
 
     private func target(_ sender: NSDraggingInfo) -> (url: URL, back: Bool) {
         target(convert(sender.draggingLocation, from: nil))
@@ -121,7 +97,6 @@ final class FinderFolderDropView: NSVisualEffectView {
 
 private final class FinderFolderDropRows: NSView {
     let folders: [URL]
-    var activate: ((CGPoint) -> Void)?
     private let message: String?
     var highlighted: URL? { didSet { needsDisplay = true } }
     override var isFlipped: Bool { true }
@@ -133,12 +108,6 @@ private final class FinderFolderDropRows: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func mouseDown(with event: NSEvent) {
-        activate?(convert(event.locationInWindow, from: nil))
-    }
 
     override func draw(_ dirtyRect: NSRect) {
         let font = NSFont.systemFont(ofSize: 13)

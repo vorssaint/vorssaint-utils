@@ -797,24 +797,6 @@ final class FinderCutPaste: ObservableObject {
 enum FinderBridge {
     private static let finderBundleID = "com.apple.finder"
 
-    static func selectedFolderURL() -> URL? {
-        guard Permissions.automationStatus(for: .finder) == .granted else { return nil }
-        let script = """
-        with timeout of 1 second
-            tell application "Finder"
-                set selectedItems to get selection
-                if (count of selectedItems) is not 1 then return ""
-                return URL of item 1 of selectedItems
-            end tell
-        end timeout
-        """
-        let result = AppleScriptRunner.run(script)
-        guard result.ok,
-              let url = URL(string: result.output.trimmingCharacters(in: .whitespacesAndNewlines)),
-              url.isFileURL else { return nil }
-        return url.standardizedFileURL
-    }
-
     static func selectionURLs(requestPermission: Bool = true) -> [URL] {
         let allowed = requestPermission
             ? AppleScriptRunner.consentToAutomate(bundleID: finderBundleID)

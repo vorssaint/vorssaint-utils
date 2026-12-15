@@ -15,22 +15,19 @@ final class FinderFolderDropService {
         var message: String?
     }
 
-    private enum Mode {
-        case browsing
-        case dragging([URL])
+    private struct Drag {
+        let changeCount: Int
+        let sources: [URL]
     }
 
     private let hotkey = QuickToolHotkey(id: 82)
-    private var mode: Mode?
+    private var drag: Drag?
     private var localMonitor: Any?
     private var monitor: Any?
     private var timer: Timer?
     private var baseline = NSPasteboard(name: .drag).changeCount
     private var session = UUID()
-    private var sources: [URL] {
-        if case .dragging(let urls) = mode { return urls }
-        return []
-    }
+    private var sources: [URL] { drag?.sources ?? [] }
     private var columns: [Column] = []
     private var panels: [NSPanel] = []
     private var destinations = Set<URL>()
@@ -44,7 +41,7 @@ final class FinderFolderDropService {
     private let loader = OperationQueue()
 
     private init() {
-        hotkey.onPress = { [weak self] in self?.showSelectedFolder() }
+        hotkey.onPress = { [weak self] in self?.showDraggedFolder() }
         loader.maxConcurrentOperationCount = 1
         loader.qualityOfService = .userInitiated
         SessionActivity.shared.onChange { [weak self] _ in self?.syncWithPreferences() }
@@ -74,7 +71,7 @@ final class FinderFolderDropService {
         baseline = NSPasteboard(name: .drag).changeCount
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { [weak self] event in
             guard let self else { return event }
-            if event.type == .keyDown, event.keyCode == 53, self.mode != nil {
+            if event.type == .keyDown, event.keyCode == 53, self.drag != nil {
                 self.finish()
                 return nil
             }
@@ -91,45 +88,37 @@ final class FinderFolderDropService {
             } else if event.type == .keyDown, event.keyCode == 53 {
                 self.finish()
             } else if event.type == .leftMouseDragged, self.timer == nil {
-                let pasteboard = NSPasteboard(name: .drag)
-                guard pasteboard.changeCount != self.baseline,
-                      let urls = pasteboard.readObjects(forClasses: [NSURL.self],
-                        options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty else { return }
-                self.mode = .dragging(Array(Set(urls)))
-                self.startTimer()
+                _ = self.captureDrag()
             }
         }
     }
 
-    func showSelectedFolder() {
-        guard enabled, !ShortcutCapture.isCapturing, !CGEventSource.buttonState(.combinedSessionState, button: .left),
-              let front = NSWorkspace.shared.frontmostApplication,
-              front.bundleIdentifier == "com.apple.finder" else { return }
-        guard Permissions.automationStatus(for: .finder) == .granted else { NSSound.beep(); return }
-        finish()
-        let identity = session
+    func showDraggedFolder() {
+        guard enabled, !ShortcutCapture.isCapturing, captureDrag() else { return }
         let point = NSEvent.mouseLocation
-        loader.addOperation { [weak self] in
-            let app = AXUIElementCreateApplication(front.processIdentifier)
-            AXUIElementSetMessagingTimeout(app, 0.15)
-            var focused: CFTypeRef?
-            var role: CFTypeRef?
-            if AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-               let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() {
-                AXUIElementCopyAttributeValue(focused as! AXUIElement, kAXRoleAttribute as CFString, &role)
-            }
-            guard FinderRenameSupport.acceptsFocusedRole(role as? String),
-                  let selected = FinderBridge.selectedFolderURL(),
-                  let directory = FinderFolderDropSupport.selectedDirectory([selected]) else { return }
-            DispatchQueue.main.async {
-                guard let self, self.enabled, self.session == identity,
-                      NSWorkspace.shared.frontmostApplication?.processIdentifier == front.processIdentifier else { return }
-                self.mode = .browsing
-                self.anchor = point
-                self.append(directory)
-                self.startTimer()
-            }
-        }
+        guard !panels.contains(where: { $0.frame.contains(point) }) else { return }
+        session = UUID()
+        loader.cancelAllOperations()
+        panels.forEach { $0.orderOut(nil) }
+        panels.removeAll()
+        columns.removeAll()
+        destinations.removeAll()
+        hovered = nil
+        discoveryPoint = point
+        discoveryStarted = true
+        openFolder(at: point)
+    }
+
+    private func captureDrag() -> Bool {
+        let pasteboard = NSPasteboard(name: .drag)
+        guard CGEventSource.buttonState(.combinedSessionState, button: .left) else { return false }
+        if let drag { return drag.changeCount == pasteboard.changeCount }
+        guard pasteboard.changeCount != baseline,
+              let urls = pasteboard.readObjects(forClasses: [NSURL.self],
+                options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty else { return false }
+        drag = Drag(changeCount: pasteboard.changeCount, sources: Array(Set(urls)))
+        startTimer()
+        return true
     }
 
     private func startTimer() {
@@ -147,7 +136,7 @@ final class FinderFolderDropService {
         panels.forEach { $0.orderOut(nil) }
         panels.removeAll()
         columns.removeAll()
-        mode = nil
+        drag = nil
         destinations.removeAll()
         releaseTime = nil
         discoveryPoint = nil
@@ -158,17 +147,7 @@ final class FinderFolderDropService {
 
     private func tick() {
         guard enabled else { finish(); return }
-        if case .browsing = mode {
-            guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" else { finish(); return }
-            let point = NSEvent.mouseLocation
-            if let panel = panels.first(where: { $0.frame.contains(point) }),
-               let view = panel.contentView as? FinderFolderDropView {
-                view.updateHover(at: panel.convertPoint(fromScreen: point))
-            } else {
-                hovered = nil
-            }
-            return
-        }
+        guard let drag, drag.changeCount == NSPasteboard(name: .drag).changeCount else { finish(); return }
         if !CGEventSource.buttonState(.combinedSessionState, button: .left) {
             if releaseTime == nil { releaseTime = Date() }
             if Date().timeIntervalSince(releaseTime!) > 0.2 { finish() }
@@ -198,18 +177,27 @@ final class FinderFolderDropService {
         }
         guard !discoveryStarted, Date().timeIntervalSince(hoverSince) >= 0.16 else { return }
         discoveryStarted = true
+        openFolder(at: point)
+    }
+
+    private func openFolder(at point: CGPoint) {
+        guard let drag else { return }
         let identity = session
         let screenTop = NSScreen.screens.first?.frame.maxY ?? 0
         let receivingWindow = WindowServerSupport.receivingWindow(at: CGPoint(x: point.x, y: screenTop - point.y))
         loader.addOperation { [weak self] in
             guard let self, let url = self.finderFolder(at: point, screenTop: screenTop, receivingWindow: receivingWindow),
+                  FinderFolderDropSupport.canNavigate(url, sources: drag.sources),
                   let info = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey]),
                   info.isDirectory == true, info.isPackage != true, info.isSymbolicLink != true else { return }
             DispatchQueue.main.async {
                 let current = NSEvent.mouseLocation
-                guard self.enabled, self.session == identity, !self.sources.isEmpty,
+                guard self.enabled, self.session == identity,
+                      self.drag?.changeCount == drag.changeCount,
+                      NSPasteboard(name: .drag).changeCount == drag.changeCount,
                       hypot(current.x - point.x, current.y - point.y) <= 4,
-                      CGEventSource.buttonState(.combinedSessionState, button: .left) else { return }
+                      CGEventSource.buttonState(.combinedSessionState, button: .left),
+                      WindowServerSupport.receivingWindow(at: CGPoint(x: current.x, y: screenTop - current.y)) == receivingWindow else { return }
                 self.anchor = point
                 self.lastInside = Date()
                 self.append(url)
@@ -228,6 +216,7 @@ final class FinderFolderDropService {
         guard AXUIElementGetPid(element, &pid) == .success,
               NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.finder" else { return nil }
         var iconName: String?
+        var icon: AXUIElement?
         for _ in 0..<3 {
             var value: CFTypeRef?
             if AXUIElementCopyAttributeValue(element, kAXURLAttribute as CFString, &value) == .success,
@@ -235,6 +224,7 @@ final class FinderFolderDropService {
             var role: CFTypeRef?
             AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
             if role as? String == kAXImageRole {
+                icon = element
                 var title: CFTypeRef?
                 AXUIElementCopyAttributeValue(element, kAXTitleAttribute as CFString, &title)
                 iconName = title as? String
@@ -257,26 +247,74 @@ final class FinderFolderDropService {
                   let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
             element = parent as! AXUIElement
         }
-        guard let iconName, let receivingWindow,
-              let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]],
-              FocusFollowsMouseSupport.desktopWindow(in: windows, at: quartz, ownerPID: pid) == receivingWindow,
+        guard let iconName, let icon, let receivingWindow,
               Permissions.automationStatus(for: .finder) == .granted else { return nil }
-        // Finder icon views omit AXURL. Ask Finder for the exact desktop item,
-        // and check its bounds so a same-named icon in another window cannot match.
+        let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+        let desktop = FocusFollowsMouseSupport.desktopWindow(in: windows, at: quartz, ownerPID: pid) == receivingWindow
+        let container: String
+        let match: String
+        var documentWindow: AXUIElement?
+        var documentURL: String?
+        if desktop {
+            container = "desktop"
+            match = """
+            repeat with candidate in matches
+                set r to bounds of candidate
+                if \(Int(quartz.x)) >= item 1 of r and \(Int(quartz.x)) <= item 3 of r and \(Int(quartz.y)) >= item 2 of r and \(Int(quartz.y)) <= item 4 of r then
+                    return URL of candidate
+                end if
+            end repeat
+            """
+        } else {
+            // Only a content icon may use the window's document as its container.
+            // Sidebar and toolbar images must never resolve by name alone.
+            var ancestor = icon
+            var contentIcon = false
+            var contentScrollArea = false
+            for _ in 0..<8 {
+                var parentValue: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(ancestor, kAXParentAttribute as CFString, &parentValue) == .success,
+                      let parentValue, CFGetTypeID(parentValue) == AXUIElementGetTypeID() else { break }
+                ancestor = parentValue as! AXUIElement
+                var role: CFTypeRef?
+                var identifier: CFTypeRef?
+                AXUIElementCopyAttributeValue(ancestor, kAXRoleAttribute as CFString, &role)
+                AXUIElementCopyAttributeValue(ancestor, kAXIdentifierAttribute as CFString, &identifier)
+                if [kAXToolbarRole, kAXOutlineRole].contains(role as? String ?? "") { return nil }
+                if identifier as? String == "IconView" { contentIcon = true }
+                if role as? String == kAXScrollAreaRole {
+                    contentScrollArea = contentIcon
+                    break
+                }
+            }
+            guard contentScrollArea else { return nil }
+            var windowValue: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(icon, kAXWindowAttribute as CFString, &windowValue) == .success,
+                  let windowValue, CFGetTypeID(windowValue) == AXUIElementGetTypeID() else { return nil }
+            let window = windowValue as! AXUIElement
+            guard AXWindowResolver.windowID(for: window) == receivingWindow else { return nil }
+            var document: CFTypeRef?
+            AXUIElementCopyAttributeValue(window, kAXDocumentAttribute as CFString, &document)
+            guard let value = document as? String, let url = URL(string: value), url.isFileURL else { return nil }
+            documentWindow = window
+            documentURL = value
+            container = "(POSIX file \(AppleScriptRunner.literal(url.path)) as alias)"
+            match = "if (count of matches) is 1 then return URL of item 1 of matches"
+        }
         let script = """
         with timeout of 1 second
             tell application "Finder"
-                set matches to every folder of desktop whose displayed name is \(AppleScriptRunner.literal(iconName))
-                repeat with candidate in matches
-                    set r to bounds of candidate
-                    if \(Int(quartz.x)) >= item 1 of r and \(Int(quartz.x)) <= item 3 of r and \(Int(quartz.y)) >= item 2 of r and \(Int(quartz.y)) <= item 4 of r then
-                        return URL of candidate
-                    end if
-                end repeat
+                set matches to every folder of \(container) whose displayed name is \(AppleScriptRunner.literal(iconName))
+                \(match)
             end tell
         end timeout
         """
         let result = AppleScriptRunner.run(script)
+        if let documentWindow {
+            var currentDocument: CFTypeRef?
+            AXUIElementCopyAttributeValue(documentWindow, kAXDocumentAttribute as CFString, &currentDocument)
+            guard currentDocument as? String == documentURL else { return nil }
+        }
         if result.ok, let url = URL(string: result.output.trimmingCharacters(in: .whitespacesAndNewlines)), url.isFileURL {
             return url.standardizedFileURL
         }
@@ -294,21 +332,23 @@ final class FinderFolderDropService {
         let sources = sources
         loader.cancelAllOperations()
         loader.addOperation { [weak self] in
-            let result = Result { () throws -> ([URL], Bool) in
+            let result = Result { () throws -> ([URL], Set<URL>) in
                 let info = try directory.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey])
                 guard info.isDirectory == true, info.isPackage != true, info.isSymbolicLink != true else {
                     throw CocoaError(.fileReadUnsupportedScheme)
                 }
-                return (try FinderFolderDropSupport.folders(in: directory, excluding: sources),
-                        FinderFolderDropSupport.accepts(directory, sources: sources))
+                let folders = try FinderFolderDropSupport.folders(in: directory, excluding: sources)
+                let destinations = Set((folders + [directory]).filter {
+                    FinderFolderDropSupport.accepts($0, sources: sources)
+                })
+                return (folders, destinations)
             }
             DispatchQueue.main.async {
                 guard let self, self.enabled, self.session == identity,
                       let index = self.columns.firstIndex(where: { $0.id == column.id }) else { return }
                 switch result {
-                case .success(let (folders, acceptsDrop)):
-                    self.destinations.formUnion(folders)
-                    if acceptsDrop { self.destinations.insert(directory) }
+                case .success(let (folders, destinations)):
+                    self.destinations.formUnion(destinations)
                     self.columns[index].folders = folders
                     self.columns[index].message = folders.isEmpty ? self.strings.empty : nil
                 case .failure:
@@ -348,10 +388,6 @@ final class FinderFolderDropService {
                 canGoBack: index > 0)
             view.operation = { [weak self] info, destination in self?.operation(info, destination: destination) ?? [] }
             view.hover = { [weak self] url, back in self?.hover(url, back: back, column: index) }
-            view.activate = { [weak self] url, back in
-                guard let self, case .browsing = self.mode else { return }
-                self.hover(url, back: back, column: index, immediately: true)
-            }
             view.drop = { [weak self] info, url in self?.drop(info, into: url) ?? false }
             panel.contentView = view
             if let offset = offsets[column.directory.path] { view.scrollOffset = offset }
@@ -360,11 +396,11 @@ final class FinderFolderDropService {
         }
     }
 
-    private func hover(_ url: URL?, back: Bool, column index: Int, immediately: Bool = false) {
+    private func hover(_ url: URL?, back: Bool, column index: Int) {
         lastInside = Date()
         guard let url else { hovered = nil; return }
         if hovered != url { hovered = url; hoverSince = Date() }
-        guard immediately || Date().timeIntervalSince(hoverSince) >= 0.3, columns.indices.contains(index) else { return }
+        guard Date().timeIntervalSince(hoverSince) >= 0.3, columns.indices.contains(index) else { return }
         if back, index > 0 {
             columns.removeSubrange(FinderFolderDropSupport.parentCount(of: index)...)
             hovered = nil
@@ -377,7 +413,7 @@ final class FinderFolderDropService {
     }
 
     private func operation(_ info: NSDraggingInfo, destination: URL) -> NSDragOperation {
-        guard enabled, !sources.isEmpty,
+        guard enabled, let drag, info.draggingPasteboard.changeCount == drag.changeCount, !sources.isEmpty,
               let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self],
                 options: [.urlReadingFileURLsOnly: true]) as? [URL],
               Set(urls) == Set(sources),

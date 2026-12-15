@@ -14,25 +14,24 @@ enum FinderFolderDropSupport {
         return mask.contains(.copy) ? .copy : []
     }
 
-    static func selectedDirectory(_ selection: [URL]) -> URL? {
-        guard selection.count == 1, let url = selection.first, url.isFileURL,
-              let info = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey]),
-              info.isDirectory == true, info.isPackage != true, info.isSymbolicLink != true else { return nil }
-        return url.standardizedFileURL
-    }
-
     static func canonical(_ url: URL) -> URL {
         url.standardizedFileURL.resolvingSymlinksInPath()
     }
 
-    static func accepts(_ destination: URL, sources: [URL]) -> Bool {
+    static func canNavigate(_ destination: URL, sources: [URL]) -> Bool {
         guard destination.isFileURL, !sources.isEmpty else { return false }
         let target = canonical(destination).pathComponents
         return sources.allSatisfy { source in
             guard source.isFileURL else { return false }
             let path = canonical(source).pathComponents
-            return target != Array(path.dropLast()) && !target.starts(with: path)
+            return !target.starts(with: path)
         }
+    }
+
+    static func accepts(_ destination: URL, sources: [URL]) -> Bool {
+        guard canNavigate(destination, sources: sources) else { return false }
+        let target = canonical(destination).pathComponents
+        return sources.allSatisfy { target != Array(canonical($0).pathComponents.dropLast()) }
     }
 
     static func folders(in directory: URL, excluding sources: [URL]) throws -> [URL] {
@@ -43,7 +42,7 @@ enum FinderFolderDropSupport {
             guard let values = try? url.resourceValues(forKeys: keys),
                   values.isDirectory == true, values.isPackage != true,
                   values.isSymbolicLink != true else { return false }
-            return sources.isEmpty || accepts(url, sources: sources)
+            return canNavigate(url, sources: sources)
         }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 
