@@ -101,11 +101,22 @@ struct IconChangerView: View {
                 Text(text.composerCaption).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            Button { Permissions.shared.openAppManagementSettings() } label: {
-                Label(l10n.s.permissionOpenSettings, systemImage: "lock.shield")
+            if service.hasAppManagementAccess {
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark.circle.fill")
+                    Text("\(FeatureStrings.settingsCategories(l10n.language).appManagement): \(l10n.s.permissionGranted)")
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.green)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(Color.green.opacity(0.12), in: Capsule())
+            } else {
+                Button { Permissions.shared.openAppManagementSettings() } label: {
+                    Label(l10n.s.permissionOpenSettings, systemImage: "lock.shield")
+                }
+                .controlSize(.small)
+                .help(text.statusPermissionNeeded)
             }
-            .controlSize(.small)
-            .help(text.statusPermissionNeeded)
         }
     }
 

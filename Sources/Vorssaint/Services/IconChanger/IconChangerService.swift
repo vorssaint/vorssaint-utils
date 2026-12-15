@@ -25,6 +25,7 @@ final class IconChangerService: ObservableObject {
     @Published private(set) var statuses: [UUID: Support.RuleStatus] = [:]
     @Published private(set) var isWorking = false
     @Published private(set) var lastNotice: Notice?
+    @Published private(set) var hasAppManagementAccess = false
     @Published var permissionPromptMessage: String?
 
     private static let lsregisterPath =
@@ -42,7 +43,10 @@ final class IconChangerService: ObservableObject {
     private var previewCache: [String: NSImage] = [:]
     private var scaleCheckedFiles: Set<String> = [] // workQueue-only
 
-    private init() { rules = Support.decodeRules(UserDefaults.standard.string(forKey: DefaultsKey.iconChangerRules)) }
+    private init() {
+        rules = Support.decodeRules(UserDefaults.standard.string(forKey: DefaultsKey.iconChangerRules))
+        hasAppManagementAccess = !rules.isEmpty
+    }
 
     private var strings: IconChangerStrings { FeatureStrings.iconChanger(L10n.shared.language) }
     private var shouldRefreshDock: Bool { UserDefaults.standard.bool(forKey: DefaultsKey.iconChangerRefreshDock) }
@@ -219,10 +223,12 @@ final class IconChangerService: ObservableObject {
                 guard let outcome else {
                     if permDenied {
                         if let existing { self.statuses[existing.id] = .permissionDenied }
+                        self.hasAppManagementAccess = false
                         self.permissionPromptMessage = errMsg
                     }
                     self.lastNotice = Notice(kind: .error, message: errMsg, opensAppManagementSettings: permDenied); return
                 }
+                self.hasAppManagementAccess = true
                 let kind: Notice.Kind = meta.hasDockTilePlugIn ? .warning : .info
                 let fmt = meta.hasDockTilePlugIn ? strings.noticeAppliedDockPlugInFormat
                     : outcome.relaunch ? strings.noticeAppliedRelaunchFormat : strings.noticeAppliedFormat
@@ -258,9 +264,11 @@ final class IconChangerService: ObservableObject {
                 self.activeWorkCount -= 1
                 guard restored else {
                     self.statuses[ruleID] = .permissionDenied
+                    self.hasAppManagementAccess = false
                     self.permissionPromptMessage = strings.errorRestoreFailed
                     self.lastNotice = Notice(kind: .error, message: strings.errorRestoreFailed, opensAppManagementSettings: true); return
                 }
+                if primaryURL != nil { self.hasAppManagementAccess = true }
                 self.commitRule(ruleID: ruleID, updated: nil, oldIconFile: rule.iconFileName,
                                 notice: Notice(kind: .info, message: String(format: strings.noticeRestoredFormat, rule.appName)))
             }
@@ -377,6 +385,8 @@ final class IconChangerService: ObservableObject {
         if reapplied > 0 && refreshDock && now - lastAutoDockRefreshAt > 5 {
             lastAutoDockRefreshAt = now; workQueue.async { Self.flushDockCacheAndRestart() }
         }
+        if permFailures > 0 { hasAppManagementAccess = false }
+        else if reapplied > 0 { hasAppManagementAccess = true }
         if notifyUser {
             if reapplied > 0 {
                 lastNotice = Notice(kind: .info, message: String(format: strings.noticeReappliedFormat, reapplied), offersDockRefresh: !refreshDock)
