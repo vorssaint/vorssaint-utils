@@ -19,13 +19,20 @@ enum DictationTests {
     // MARK: - Contracts & preferences
 
     private static func contracts(_ suite: TestSuite) {
+        let expectedOnboarding: [AppPermission]
+        if #available(macOS 26.0, *) {
+            expectedOnboarding = [.accessibility, .microphone]
+        } else {
+            expectedOnboarding = [.accessibility, .microphone, .speechRecognition]
+        }
         suite.expect(AppFeature.dictation.group == .tools
                      && AppFeature.dictation.enabledKeys == [DefaultsKey.dictationEnabled]
-                     && Set(AppFeature.dictation.permissions) == [.microphone, .accessibility]
-                     && AppFeature.dictation.onboardingPermissions.isEmpty
+                     && Set(AppFeature.dictation.permissions) == [.microphone, .accessibility, .speechRecognition]
+                     && Set(AppFeature.dictation.onboardingPermissions) == Set(expectedOnboarding)
+                     && AppFeature.onboardingPermissions(for: [.dictation]) == expectedOnboarding
                      && !AppFeature.dictation.installedByDefault
                      && AppFeature.dictation.energyProfile == .idle,
-                     "dictation is an idle opt-in tool asking for mic and Accessibility in context")
+                     "dictation is an idle opt-in tool surfacing its required permissions during onboarding")
 
         let reg = Defaults.registeredDefaults
         suite.expect(reg[DefaultsKey.dictationEnabled] as? Bool == false

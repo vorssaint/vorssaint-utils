@@ -45,7 +45,8 @@ enum FeatureGroup: String, CaseIterable {
 /// System permissions surfaced by the hub's transparency portal.
 enum AppPermission: String, CaseIterable {
     case accessibility, screenRecording, fullDiskAccess, filesAndFolders, notifications,
-         automationFinder, automationPlayback, audioCapture, microphone, camera, appManagement, calendar
+         automationFinder, automationPlayback, audioCapture, microphone, speechRecognition,
+         camera, appManagement, calendar
 }
 
 enum PermissionPollingSupport {
@@ -386,9 +387,9 @@ extension AppFeature {
         case .screenRecorder: return [.screenRecording, .accessibility, .audioCapture, .microphone]
         // The voice is recorded through the microphone, and the transcript
         // reaches the app in front through the synthetic paste Accessibility
-        // allows. Speech recognition is a separate prompt the older Apple
-        // engine raises itself the first time it runs.
-        case .dictation: return [.microphone, .accessibility]
+        // allows. Speech recognition is used by Apple's legacy recognizer on
+        // macOS 14/15 and for fallback languages on later versions.
+        case .dictation: return [.microphone, .accessibility, .speechRecognition]
         case .cameraPreview: return [.camera]
         case .keepAwake: return [.accessibility]
         case .brightness: return [.accessibility]
@@ -411,18 +412,30 @@ extension AppFeature {
         }
     }
 
-    /// Broad grants worth explaining during first run. Permissions used only
-    /// by an optional sub-feature stay contextual, at the moment that control
-    /// is actually used.
+    /// Core permissions worth requesting during first run when the user chooses
+    /// this feature. Permissions used only by an optional sub-feature stay
+    /// contextual, at the moment that control is actually used.
     var onboardingPermissions: [AppPermission] {
         switch self {
         case .keepAwake, .brightness, .radialMenu, .quickToggles, .cleaner,
              .uninstaller, .homebrew, .appUpdates, .mixer, .cameraPreview,
-             .micMute, .musicBlock, .notchWatch, .dictation:
+             .micMute, .musicBlock, .notchWatch:
             return []
+        case .dictation:
+            if #available(macOS 26.0, *) {
+                return [.microphone, .accessibility]
+            }
+            return [.microphone, .speechRecognition, .accessibility]
         default:
             return permissions.filter { $0 == .accessibility || $0 == .screenRecording }
         }
+    }
+
+    /// Deduplicated onboarding permissions for a selection of features, in
+    /// canonical `AppPermission.allCases` display order.
+    static func onboardingPermissions(for features: Set<AppFeature>) -> [AppPermission] {
+        let needed = Set(features.flatMap(\.onboardingPermissions))
+        return AppPermission.allCases.filter { needed.contains($0) }
     }
 
     static func features(in group: FeatureGroup) -> [AppFeature] {
@@ -600,6 +613,15 @@ extension AppFeature {
                 return boolFor(DefaultsKey.recorderSystemAudio)
             case (.screenRecorder, .microphone):
                 return boolFor(DefaultsKey.recorderMicrophone)
+            case (.dictation, .speechRecognition):
+                let engine = DictationEngineKind.sanitized(stringFor(DefaultsKey.dictationEngine) ?? "")
+                guard engine == .apple else { return false }
+                let language = DictationLanguage(storageValue: stringFor(DefaultsKey.dictationLanguage))
+                if let route = AppleSpeechEngine.knownRoute(for: language) {
+                    return route.backend.requiresSpeechRecognitionPermission
+                }
+                if #available(macOS 26.0, *) { return false }
+                return true
             default:
                 return true
             }
@@ -637,6 +659,12 @@ extension AppFeature {
 }
 
 extension AppPermission {
+    /// Whether this permission can change while System Settings is open and
+    /// needs periodic polling while a permission surface is visible.
+    var monitorsActivePolling: Bool {
+        self == .accessibility || self == .screenRecording
+    }
+
     var symbolName: String {
         switch self {
         case .accessibility: return "accessibility"
@@ -647,6 +675,7 @@ extension AppPermission {
         case .automationFinder, .automationPlayback: return "gearshape.2"
         case .audioCapture: return "waveform"
         case .microphone: return "mic"
+        case .speechRecognition: return "waveform.and.mic"
         case .calendar: return "calendar"
         case .camera: return "camera"
         case .appManagement: return "app.badge"

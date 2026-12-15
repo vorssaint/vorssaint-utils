@@ -300,36 +300,18 @@ struct DictationSettingsView: View {
 
     @ViewBuilder
     private var permissionsSection: some View {
-        let needsMic = permissions.microphone != .granted, needsAx = !permissions.accessibility
-        let speechStatus = engine == .apple ? model.speechPermission : nil
-        let needsSpeech = speechStatus != nil && speechStatus != .granted
+        let needsMic = permissions.microphone != .granted
+        let needsAx = !permissions.accessibility
+        let needsSpeech = engine == .apple
+            && (model.appleSpeech?.usesLegacyRecognizer ?? false)
+            && permissions.speechRecognition != .granted
         if enabled, needsMic || needsAx || needsSpeech {
             Section(l10n.s.permissionRequired) {
                 caption(strings.permissionsCaption)
-                if needsMic { PermissionRow(kind: .microphone) }
-                if needsSpeech, let status = speechStatus { speechPermissionRow(status) }
-                if needsAx { PermissionRow(kind: .accessibility) }
+                if needsMic { PermissionRow(.microphone) }
+                if needsSpeech { PermissionRow(.speechRecognition, caption: strings.speechPermissionCaption) }
+                if needsAx { PermissionRow(.accessibility) }
             }
-        }
-    }
-
-    private func speechPermissionRow(_ status: DictationAuthorization) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
-                Text(strings.speechPermissionName); Spacer()
-                Text(l10n.s.permissionMissing).font(.caption).foregroundStyle(.orange)
-            }
-            caption(strings.speechPermissionCaption)
-            HStack(spacing: 8) {
-                if status == .undetermined { Button(l10n.s.permissionRequest) { model.requestSpeechPermission() } }
-                Button(l10n.s.permissionOpenSettings) {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
-            }
-            .controlSize(.small)
         }
     }
 

@@ -45,8 +45,7 @@ struct OnboardingView: View {
     }
 
     private var setupPermissions: [AppPermission] {
-        let permissions = Set(selectedFeatures.flatMap(\.onboardingPermissions))
-        return [.accessibility, .screenRecording].filter { permissions.contains($0) }
+        AppFeature.onboardingPermissions(for: selectedFeatures)
     }
     private var steps: [OnboardingStep] {
         [.welcome, .purpose, .permissions, .done]
@@ -458,15 +457,16 @@ private struct SelectedPermissionsStep: View {
                         ForEach(Array(permissions.enumerated()), id: \.offset) { index, permission in
                             if index > 0 { Divider().padding(.vertical, 12) }
                             VStack(alignment: .leading, spacing: 8) {
-                                PermissionRow(kind: permission == .accessibility
-                                              ? .accessibility : .screenRecording)
+                                PermissionRow(permission)
                                 Text(permission.explainer(hub))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                                 Text(String(format: hub.usedByFormat,
                                             featureNames(for: permission)))
                                     .font(.caption)
                                     .foregroundStyle(.tertiary)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }

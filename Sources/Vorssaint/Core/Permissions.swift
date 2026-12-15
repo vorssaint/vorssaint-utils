@@ -7,6 +7,7 @@ import AVFoundation
 import Combine
 import CoreGraphics
 import EventKit
+import Speech
 import UserNotifications
 
 /// Central place to check, request and watch the TCC permissions the app uses.
@@ -41,6 +42,20 @@ final class Permissions: ObservableObject {
     /// Optional microphone access, used only while a recording that asked for
     /// it is active.
     @Published private(set) var microphone: MicrophonePermissionState = .unknown
+    /// Speech recognition access for Apple's legacy recognizer (macOS 14/15
+    /// and fallback languages on later versions).
+    @Published private(set) var speechRecognition: SpeechRecognitionPermissionState = .unknown
+    /// Observed App Management state: macOS has no public preflight API, so
+    /// this starts as `.unknown` and updates once an app-bundle write succeeds
+    /// or is refused.
+    @Published private(set) var appManagement: PermissionStatus = .unknown
+    /// Finder automation state, refreshed asynchronously off the main thread
+    /// when a permission surface appears.
+    @Published private(set) var finderAutomation: AutomationStatus = .notDeterminable
+
+    enum PermissionStatus: Equatable {
+        case granted, missing, unknown
+    }
 
     enum NotificationPermissionState {
         case granted, denied, undetermined, unknown
@@ -51,6 +66,10 @@ final class Permissions: ObservableObject {
     }
 
     enum MicrophonePermissionState {
+        case granted, denied, undetermined, unknown
+    }
+
+    enum SpeechRecognitionPermissionState {
         case granted, denied, undetermined, unknown
     }
 
@@ -144,6 +163,7 @@ final class Permissions: ObservableObject {
             }
         }
         refreshMicrophonePermission()
+        refreshSpeechRecognitionPermission()
         // Checking Full Disk Access means asking the system about protected
         // folders, and every refused answer costs time. Doing that where the
         // app is starting up holds back the menu bar icon, so it moves off
@@ -179,6 +199,195 @@ final class Permissions: ObservableObject {
         }
         DispatchQueue.main.async {
             if self.microphone != state { self.microphone = state }
+        }
+    }
+
+    private func refreshSpeechRecognitionPermission() {
+        let state: SpeechRecognitionPermissionState
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized: state = .granted
+        case .denied, .restricted: state = .denied
+        case .notDetermined: state = .undetermined
+        @unknown default: state = .unknown
+        }
+        DispatchQueue.main.async {
+            if self.speechRecognition != state { self.speechRecognition = state }
+        }
+    }
+
+    func recordAppManagementAccess(_ granted: Bool) {
+        let next: PermissionStatus = granted ? .granted : .missing
+        DispatchQueue.main.async {
+            if self.appManagement != next { self.appManagement = next }
+        }
+    }
+
+    func refreshFinderAutomation() {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let status = Self.automationStatus(for: .finder)
+            DispatchQueue.main.async {
+                if self?.finderAutomation != status { self?.finderAutomation = status }
+            }
+        }
+    }
+
+    /// Refreshes a single permission's cached status when a UI row appears.
+    func refresh(_ permission: AppPermission) {
+        switch permission {
+        case .accessibility, .screenRecording:
+            refreshActivePermissions()
+        case .fullDiskAccess:
+            DispatchQueue.global(qos: .utility).async {
+                let granted = Self.probeFullDiskAccess()
+                DispatchQueue.main.async {
+                    if self.fullDiskAccess != granted { self.fullDiskAccess = granted }
+                }
+            }
+        case .notifications:
+            refreshNotificationPermission()
+        case .automationFinder:
+            refreshFinderAutomation()
+        case .microphone:
+            refreshMicrophonePermission()
+        case .speechRecognition:
+            refreshSpeechRecognitionPermission()
+        case .camera:
+            refreshCameraPermission()
+        case .calendar:
+            if !requestingCalendar {
+                calendarReader.refresh { [weak self] status in
+                    guard let self, !self.requestingCalendar, self.calendarAccess != status else { return }
+                    self.calendarAccess = status
+                }
+            }
+        case .filesAndFolders, .automationPlayback, .audioCapture, .appManagement:
+            break
+        }
+    }
+
+    /// Unified status for any `AppPermission`, shared by onboarding, settings
+    /// rows and the Features permissions portal.
+    func status(for permission: AppPermission) -> PermissionStatus {
+        switch permission {
+        case .accessibility: return accessibility ? .granted : .missing
+        case .screenRecording: return screenRecording ? .granted : .missing
+        case .fullDiskAccess: return fullDiskAccess ? .granted : .missing
+        case .filesAndFolders:
+            guard AppFeature.cleaner.isAvailable,
+                  WhatsAppDownloadSupport.isEnabled else {
+                return .unknown
+            }
+            switch WhatsAppDownloadManager.shared.accessStatus {
+            case .available: return .granted
+            case .denied: return .missing
+            case .unknown: return .unknown
+            }
+        case .notifications:
+            switch notifications {
+            case .granted: return .granted
+            case .denied, .undetermined: return .missing
+            case .unknown: return .unknown
+            }
+        case .automationFinder:
+            switch finderAutomation {
+            case .granted: return .granted
+            case .denied, .undetermined: return .missing
+            case .notDeterminable: return .unknown
+            }
+        case .automationPlayback:
+            return .unknown
+        case .audioCapture:
+            // No public check exists for system audio capture; the mixer
+            // reports a failed tap, which is the one readable signal.
+            if AppFeature.mixer.isAvailable, AppVolumeMixer.shared.needsPermission {
+                return .missing
+            }
+            return .unknown
+        case .microphone:
+            switch microphone {
+            case .granted: return .granted
+            case .denied, .undetermined: return .missing
+            case .unknown: return .unknown
+            }
+        case .speechRecognition:
+            switch speechRecognition {
+            case .granted: return .granted
+            case .denied, .undetermined: return .missing
+            case .unknown: return .unknown
+            }
+        case .calendar:
+            guard let access = calendarAccess else { return .unknown }
+            return access == .fullAccess ? .granted : .missing
+        case .camera:
+            switch camera {
+            case .granted: return .granted
+            case .denied, .undetermined: return .missing
+            case .unknown: return .unknown
+            }
+        case .appManagement:
+            return appManagement
+        }
+    }
+
+    /// Whether macOS offers a live request flow for this permission right now.
+    /// Permissions that macOS refuses to re-prompt once denied (or that have
+    /// no prompt API) return false so the UI shows only Open System Settings.
+    func canRequest(_ permission: AppPermission) -> Bool {
+        switch permission {
+        case .accessibility, .screenRecording, .fullDiskAccess:
+            return true
+        case .notifications:
+            return notifications == .undetermined
+        case .calendar:
+            return calendarAccess == .notDetermined || calendarAccess == .writeOnly
+        case .camera:
+            return camera == .undetermined
+        case .microphone:
+            return microphone == .undetermined
+        case .speechRecognition:
+            return speechRecognition == .undetermined
+        case .filesAndFolders, .automationFinder, .automationPlayback, .audioCapture, .appManagement:
+            return false
+        }
+    }
+
+    func isRequesting(_ permission: AppPermission) -> Bool {
+        permission == .calendar && requestingCalendar
+    }
+
+    func request(_ permission: AppPermission) {
+        switch permission {
+        case .accessibility: requestAccessibility()
+        case .screenRecording: requestScreenRecording()
+        case .fullDiskAccess: requestFullDiskAccess()
+        case .notifications:
+            Notifier.requestPermission()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                self.refresh()
+            }
+        case .calendar: requestCalendar()
+        case .camera: requestCamera()
+        case .microphone: requestMicrophone()
+        case .speechRecognition: requestSpeechRecognition()
+        case .filesAndFolders, .automationFinder, .automationPlayback, .audioCapture, .appManagement:
+            break
+        }
+    }
+
+    func openSettings(for permission: AppPermission) {
+        switch permission {
+        case .accessibility: openAccessibilitySettings()
+        case .screenRecording: openScreenRecordingSettings()
+        case .fullDiskAccess: openFullDiskAccessSettings()
+        case .filesAndFolders: openFilesAndFoldersSettings()
+        case .notifications: openNotificationSettings()
+        case .automationFinder, .automationPlayback: openAutomationSettings()
+        case .audioCapture: openAudioCaptureSettings()
+        case .microphone: openMicrophoneSettings()
+        case .speechRecognition: openSpeechRecognitionSettings()
+        case .calendar: openCalendarSettings()
+        case .camera: openCameraSettings()
+        case .appManagement: openAppManagementSettings()
         }
     }
 
@@ -392,12 +601,26 @@ final class Permissions: ObservableObject {
         }
     }
 
+    func requestSpeechRecognition(completion: ((Bool) -> Void)? = nil) {
+        SFSpeechRecognizer.requestAuthorization { [weak self] status in
+            let granted = status == .authorized
+            DispatchQueue.main.async {
+                self?.speechRecognition = granted ? .granted : .denied
+                completion?(granted)
+            }
+        }
+    }
+
     func openCameraSettings() {
         open(pane: "Privacy_Camera")
     }
 
     func openMicrophoneSettings() {
         open(pane: "Privacy_Microphone")
+    }
+
+    func openSpeechRecognitionSettings() {
+        open(pane: "Privacy_SpeechRecognition")
     }
 
     func openNotificationSettings() {
