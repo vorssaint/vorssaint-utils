@@ -435,7 +435,7 @@ private struct DockPreviewCard: View {
                         .aspectRatio(contentMode: .fit)
                         .frame(width: DockPreviewSupport.cardFallbackIconSize,
                                height: DockPreviewSupport.cardFallbackIconSize)
-                        .opacity(0.35)
+                        .opacity(window.isPrivateBrowserWindow ? 1 : 0.35)
                 }
 
                 // One row along the bottom of the picture: the app on the
