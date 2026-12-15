@@ -8,13 +8,18 @@ import SwiftUI
 /// appears on hover when more than one camera is around. Esc, a click
 /// anywhere else or switching to the meeting app closes it.
 struct CameraPreviewView: View {
-    var size = CGSize(width: 320, height: 240)
+    var size = CameraPreviewLayout.defaultSize
+    /// The floating mirror grows to most of the screen on a double-click. The
+    /// island's mirror keeps the size its page gives it.
+    var enlarges = false
     /// The picker over the image on hover. The island turns it off: its top
     /// row holds the picker and the stop button, clear of the image.
     var showsCameraMenu = true
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = CameraPreviewService.shared
     @State private var hovering = false
+
+    private var shownSize: CGSize { enlarges ? service.enlargedSize ?? size : size }
 
     private var strings: CameraPreviewFeatureStrings {
         FeatureStrings.cameraPreview(l10n.language)
@@ -26,7 +31,7 @@ struct CameraPreviewView: View {
             Color.black
             content
         }
-        .frame(width: size.width, height: size.height)
+        .frame(width: shownSize.width, height: shownSize.height)
         .overlay(alignment: .bottom) { controls }
         .animation(.easeInOut(duration: 0.15), value: hovering)
         .clipShape(outline)
@@ -35,6 +40,7 @@ struct CameraPreviewView: View {
         // buttons) must draw for a dark background in either system look.
         .environment(\.colorScheme, .dark)
         .onHover { hovering = $0 }
+        .onTapGesture(count: 2) { if enlarges { service.toggleEnlarged() } }
     }
 
     @ViewBuilder
@@ -42,7 +48,7 @@ struct CameraPreviewView: View {
         switch service.state {
         case .running:
             if let session = service.session {
-                let video = CameraPreviewLayout.videoSize(in: size)
+                let video = CameraPreviewLayout.videoSize(in: shownSize)
                 CameraLayerView(session: session)
                     .frame(width: video.width, height: video.height)
             }
