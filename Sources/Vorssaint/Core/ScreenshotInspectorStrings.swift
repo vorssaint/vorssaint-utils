@@ -30,11 +30,13 @@ extension FeatureStrings {
     static func screenshotInspector(_ language: AppLanguage) -> ScreenshotInspectorStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -44,6 +46,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .ca: return .ca
         }
     }
 }
@@ -69,6 +72,28 @@ extension ScreenshotInspectorStrings {
         comparisonGIF: "Save before and after GIF",
         printButton: "Print…",
         zoomToSelection: "Zoom to selection"
+    )
+
+    static let nl = ScreenshotInspectorStrings(
+        toolRuler: "Liniaal",
+        toolMagnifier: "Loep",
+        measureHint: "Pijltjestoetsen meten de ruimte onder de aanwijzer, ⌥S en ⌥D tonen hulplijnen, een klik zet de maat op de afbeelding",
+        measureUnitLabel: "Eenheid",
+        magnificationLabel: "Vergroting",
+        pointerColorHint: "Tab kopieert deze kleur, ⇧Tab de kleur van tekst in de buurt",
+        averageColorLabel: "Gemiddelde kleur",
+        contrastLabel: "Contrast",
+        contrastHelp: "Contrast van de meest afwijkende kleur in de selectie op de achtergrond, als WCAG 2-verhouding en APCA Lc",
+        fitToContent: "Pas aan inhoud aan",
+        resizeTitle: "Afbeeldingsgrootte",
+        resizeWidth: "Breedte",
+        resizeHeight: "Hoogte",
+        resizeApply: "Wijzig grootte",
+        resizeCaption: "Markeringen worden deel van de afbeelding. Herstel brengt ze terug.",
+        overlayOpacityLabel: "Dekking",
+        comparisonGIF: "Bewaar GIF van voor en na",
+        printButton: "Druk af…",
+        zoomToSelection: "Zoom in op selectie"
     )
 
     static let ptBR = ScreenshotInspectorStrings(
@@ -179,6 +204,28 @@ extension ScreenshotInspectorStrings {
         comparisonGIF: "Uložiť GIF pred a po",
         printButton: "Tlačiť…",
         zoomToSelection: "Priblížiť výber"
+    )
+
+    static let cs = ScreenshotInspectorStrings(
+        toolRuler: "Pravítko",
+        toolMagnifier: "Lupa",
+        measureHint: "Šipky změří mezeru pod kurzorem, ⌥S a ⌥D zobrazí vodítka, kliknutí vyznačí míru na snímku",
+        measureUnitLabel: "Jednotka",
+        magnificationLabel: "Zvětšení",
+        pointerColorHint: "Tab zkopíruje tuto barvu, ⇧Tab barvu blízkého textu",
+        averageColorLabel: "Průměrná barva",
+        contrastLabel: "Kontrast",
+        contrastHelp: "Kontrast nejvýraznější barvy výběru vůči pozadí jako poměr WCAG 2 a APCA Lc",
+        fitToContent: "Přizpůsobit obsahu",
+        resizeTitle: "Velikost obrázku",
+        resizeWidth: "Šířka",
+        resizeHeight: "Výška",
+        resizeApply: "Změnit velikost",
+        resizeCaption: "Značky se stanou součástí obrázku. Zpět je vrátí.",
+        overlayOpacityLabel: "Neprůhlednost",
+        comparisonGIF: "Uložit GIF před a po",
+        printButton: "Tisknout…",
+        zoomToSelection: "Přiblížit výběr"
     )
 
     static let de = ScreenshotInspectorStrings(
@@ -377,5 +424,27 @@ extension ScreenshotInspectorStrings {
         comparisonGIF: "Зберегти GIF до і після",
         printButton: "Друкувати…",
         zoomToSelection: "Збільшити виділення"
+    )
+
+    static let ca = ScreenshotInspectorStrings(
+        toolRuler: "Regle",
+        toolMagnifier: "Lupa",
+        measureHint: "Les fletxes mesuren l’espai sota el punter, ⌥S i ⌥D mostren guies i un clic marca la mesura a la captura",
+        measureUnitLabel: "Unitat",
+        magnificationLabel: "Augment",
+        pointerColorHint: "Tab copia aquest color, ⇧Tab el color del text proper",
+        averageColorLabel: "Color mitjà",
+        contrastLabel: "Contrast",
+        contrastHelp: "Contrast del color més diferent de la selecció sobre el fons, com a ràtio WCAG 2 i APCA Lc",
+        fitToContent: "Ajusta al contingut",
+        resizeTitle: "Mida de la imatge",
+        resizeWidth: "Amplada",
+        resizeHeight: "Alçada",
+        resizeApply: "Redimensiona",
+        resizeCaption: "Les marques passen a formar part de la imatge. Desfés les recupera.",
+        overlayOpacityLabel: "Opacitat",
+        comparisonGIF: "Desa un GIF d’abans i després",
+        printButton: "Imprimeix…",
+        zoomToSelection: "Amplia la selecció"
     )
 }
