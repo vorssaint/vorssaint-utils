@@ -28,6 +28,24 @@ extension FeatureStrings {
             help: "Monitored sessions can play a sound when a task of any duration finishes. Imported WAV, MP3, AIFF or M4A files stay on this Mac (up to 10 MB and 30 seconds).",
             invalid: "Could not import this file. Choose playable WAV, MP3, AIFF or M4A audio, up to 10 MB and 30 seconds.",
             previewFailed: "This sound could not be played.", missing: "Custom audio is unavailable on this Mac. The default sound will play until you choose a file.")
+        case .nl: return AgentAlertSoundStrings(
+            title: "Agentgeluiden", inputRequired: "Antwoord of toestemming nodig", completed: "Taak voltooid",
+            sound: "Geluid", volume: "Volume", custom: "Eigen audio", choose: "Kies audiobestand…", preview: "Beluister", remove: "Verwijder",
+            help: "Gevolgde sessies kunnen een geluid afspelen zodra een taak klaar is, ongeacht de duur. Geïmporteerde WAV-, MP3-, AIFF- en M4A-bestanden blijven op deze Mac (maximaal 10 MB en 30 seconden).",
+            invalid: "Dit bestand kon niet worden geïmporteerd. Kies een afspeelbaar WAV-, MP3-, AIFF- of M4A-bestand van maximaal 10 MB en 30 seconden.",
+            previewFailed: "Dit geluid kon niet worden afgespeeld.", missing: "Je eigen audiobestand is niet beschikbaar op deze Mac. Het standaardgeluid wordt afgespeeld totdat je een bestand kiest.")
+        case .cs: return AgentAlertSoundStrings(
+            title: "Zvuky agentů", inputRequired: "Je potřeba odpověď nebo oprávnění", completed: "Úloha dokončena",
+            sound: "Zvuk", volume: "Hlasitost", custom: "Vlastní zvuk", choose: "Vybrat zvukový soubor…", preview: "Přehrát ukázku", remove: "Odebrat",
+            help: "Sledované relace mohou přehrát zvuk při dokončení úlohy bez ohledu na její délku. Importované soubory WAV, MP3, AIFF nebo M4A zůstávají na tomto Macu (nejvýše 10 MB a 30 sekund).",
+            invalid: "Soubor se nepodařilo importovat. Vyberte přehratelný soubor WAV, MP3, AIFF nebo M4A o velikosti nejvýše 10 MB a délce nejvýše 30 sekund.",
+            previewFailed: "Zvuk se nepodařilo přehrát.", missing: "Vlastní zvuk na tomto Macu není k dispozici. Dokud nevyberete soubor, bude se přehrávat výchozí zvuk.")
+        case .ca: return AgentAlertSoundStrings(
+            title: "Sons dels agents", inputRequired: "Cal una resposta o un permís", completed: "Tasca completada",
+            sound: "So", volume: "Volum", custom: "Àudio personalitzat", choose: "Tria un arxiu d’àudio…", preview: "Escolta", remove: "Elimina",
+            help: "Les sessions que segueixes poden reproduir un so quan acaba una tasca, sigui quina sigui la seva durada. Els arxius WAV, MP3, AIFF o M4A importats es queden en aquest Mac (com a màxim 10 MB i 30 segons).",
+            invalid: "No s’ha pogut importar l’arxiu. Tria un arxiu WAV, MP3, AIFF o M4A que es pugui reproduir i que no superi els 10 MB ni els 30 segons.",
+            previewFailed: "No s’ha pogut reproduir aquest so.", missing: "L’àudio personalitzat no està disponible en aquest Mac. Fins que triïs un arxiu, sonarà el so per omissió.")
         case .fr: return AgentAlertSoundStrings(
             title: "Sons des agents", inputRequired: "Question ou autorisation requise", completed: "Tâche terminée",
             sound: "Son", volume: "Volume", custom: "Audio personnalisé", choose: "Choisir un fichier audio…", preview: "Écouter", remove: "Supprimer",

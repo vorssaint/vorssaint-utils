@@ -47,6 +47,45 @@ extension FeatureStrings {
             codexSupport: "Open /hooks in Codex and trust this integration after installation.",
             sharedCodexSessions: "Monitor sessions on the shared Codex server",
             sharedCodexSessionsHint: "Connect to an already-running local Codex shared server. Only sessions using that server are included.")
+        case .nl: return .init(
+            sessionSetupHint: "Verbindt de desktopapp en installeert de terminalintegratie voor elke ondersteunde agent die je hierboven hebt geselecteerd.",
+            selectSupportedAgent: "Schakel Claude, Codex of OpenCode in onder Agenten om sessies te volgen.",
+            completeSetup: "Configuratie voltooien", manageIntegration: "Integratie-instellingen",
+            terminalAutomationTitle: "Terug naar de terminal",
+            terminalAutomationHint: "Geef Vorssaint toestemming om Terminal of iTerm2 te bedienen als macOS om toestemming voor Automatisering vraagt. Vorssaint kan dan het tabblad of paneel openen waarin de sessie actief is.",
+            desktopHint: "Geef toestemming voor Toegankelijkheid om gesprekken in Claude Desktop te volgen. Meldingen kunnen later verschijnen als het Claude-venster volledig verborgen is.",
+            codexDesktopHint: "Lokale sessies van Codex Desktop verschijnen automatisch.",
+            openCodeHint: "OpenCode Desktop en de CLI melden lokale sessies zodra ze de plug-in laden. Met toestemming voor Toegankelijkheid kan Vorssaint terugkeren naar een sessie als OpenCode Desktop de sessie of een link ernaartoe toont.",
+            reinstall: "Opnieuw installeren",
+            codexSupport: "Open na de installatie /hooks in Codex en markeer deze integratie als vertrouwd.",
+            sharedCodexSessions: "Sessies op de gedeelde Codex-server volgen",
+            sharedCodexSessionsHint: "Maakt verbinding met een gedeelde Codex-server die al op deze Mac draait. Alleen sessies op die server worden getoond.")
+        case .cs: return .init(
+            sessionSetupHint: "Pro každého podporovaného agenta vybraného výše připojí desktopovou aplikaci a nainstaluje integraci pro terminál.",
+            selectSupportedAgent: "Chcete-li sledovat relace, zapněte v části Agenti Claude, Codex nebo OpenCode.",
+            completeSetup: "Dokončit nastavení", manageIntegration: "Nastavení integrace",
+            terminalAutomationTitle: "Zpět do terminálu",
+            terminalAutomationHint: "Až macOS požádá o oprávnění k automatizaci, povolte aplikaci Vorssaint ovládat Terminál nebo iTerm2. Poté může otevřít panel nebo podokno, ve kterém relace běží.",
+            desktopHint: "Povolte ovládání v nastavení Zpřístupnění, aby Vorssaint mohl sledovat konverzace zobrazené v Claude Desktop. Když je okno Claude zcela skryté, mohou mít upozornění zpoždění.",
+            codexDesktopHint: "Místní relace Codex Desktop se zobrazují automaticky.",
+            openCodeHint: "OpenCode Desktop a CLI hlásí místní relace po načtení zásuvného modulu. S oprávněním ke zpřístupnění se Vorssaint může vrátit k relaci, pokud ji OpenCode Desktop zobrazuje nebo na ni nabízí odkaz.",
+            reinstall: "Přeinstalovat",
+            codexSupport: "Po instalaci otevřete v Codexu /hooks a označte tuto integraci jako důvěryhodnou.",
+            sharedCodexSessions: "Sledovat relace na sdíleném serveru Codexu",
+            sharedCodexSessionsHint: "Připojí se k místnímu sdílenému serveru Codexu, který už běží. Zobrazí se pouze relace využívající tento server.")
+        case .ca: return .init(
+            sessionSetupHint: "Connecta l’app d’escriptori i instal·la la integració del terminal per a cada agent compatible que hagis seleccionat més amunt.",
+            selectSupportedAgent: "Per seguir sessions, activa el Claude, el Codex o l’OpenCode a l’apartat Agents.",
+            completeSetup: "Completa la configuració", manageIntegration: "Ajustos de la integració",
+            terminalAutomationTitle: "Torna al terminal",
+            terminalAutomationHint: "Quan el macOS et demani permís d’automatització, permet que el Vorssaint controli el Terminal o l’iTerm2. Així podrà obrir la pestanya o el panell on s’executa la sessió.",
+            desktopHint: "Dona permís d’accessibilitat per seguir les converses que es mostren al Claude Desktop. Els avisos poden arribar amb retard quan la finestra del Claude està del tot oculta.",
+            codexDesktopHint: "Les sessions locals del Codex Desktop apareixen automàticament.",
+            openCodeHint: "L’OpenCode Desktop i la CLI informen de les sessions locals quan carreguen el connector. Amb el permís d’accessibilitat, el Vorssaint pot tornar a una sessió si l’OpenCode Desktop la mostra o hi enllaça.",
+            reinstall: "Torna a instal·lar",
+            codexSupport: "Després de la instal·lació, obre /hooks al Codex i marca aquesta integració com a fiable.",
+            sharedCodexSessions: "Segueix les sessions del servidor compartit del Codex",
+            sharedCodexSessionsHint: "Es connecta a un servidor local compartit del Codex que ja està en marxa. Només s’hi mostren les sessions que fan servir aquest servidor.")
         case .ptBR: return .init(
             sessionSetupHint: "Conecta o app de desktop e instala a integração do terminal para cada agente compatível selecionado acima.",
             selectSupportedAgent: "Para acompanhar sessões, ative Claude, Codex ou OpenCode em Agentes.",

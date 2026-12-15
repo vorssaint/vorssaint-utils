@@ -30,6 +30,36 @@ extension FeatureStrings {
             connectionFailed: "Could not connect to the session monitor.",
             defaultProfileHint: "This connection uses the default Claude Code profile.",
             restartHint: "Restart agent sessions after installing or removing an integration.")
+        case .nl: return AgentInteractionStrings(
+            title: "Agentsessies volgen",
+            setupHint: "Als een sessie je aandacht vraagt, licht de kaart op in de kleur van de agent.",
+            privacyHint: "De sessiegegevens blijven in het geheugen van deze Mac.",
+            install: "Integratie installeren", uninstall: "Integratie verwijderen",
+            installed: "Integratie geïnstalleerd", notInstalled: "Integratie niet geïnstalleerd",
+            installationFailed: "De integratie kon niet worden bijgewerkt. Controleer of de agentinstellingen geldig zijn en of je ze kunt wijzigen. Probeer het daarna opnieuw.",
+            connectionFailed: "Kan geen verbinding maken met de sessiemonitor.",
+            defaultProfileHint: "Deze verbinding gebruikt het standaardprofiel van Claude Code.",
+            restartHint: "Herstart de agentsessies nadat je een integratie hebt geïnstalleerd of verwijderd.")
+        case .cs: return AgentInteractionStrings(
+            title: "Sledovat relace agentů",
+            setupHint: "Když relace vyžaduje vaši pozornost, její karta se rozsvítí barvou agenta.",
+            privacyHint: "Podrobnosti o relacích zůstávají v paměti tohoto Macu.",
+            install: "Nainstalovat integraci", uninstall: "Odebrat integraci",
+            installed: "Integrace je nainstalovaná", notInstalled: "Integrace není nainstalovaná",
+            installationFailed: "Integraci se nepodařilo aktualizovat. Zkontrolujte, zda jsou nastavení agenta platná a máte právo je měnit, a zkuste to znovu.",
+            connectionFailed: "Nepodařilo se připojit k monitoru relací.",
+            defaultProfileHint: "Toto připojení používá výchozí profil Claude Code.",
+            restartHint: "Po instalaci nebo odebrání integrace restartujte relace agenta.")
+        case .ca: return AgentInteractionStrings(
+            title: "Segueix les sessions dels agents",
+            setupHint: "Quan una sessió requereix la teva atenció, la seva targeta s’il·lumina amb el color de l’agent.",
+            privacyHint: "Les dades de les sessions es mantenen a la memòria d’aquest Mac.",
+            install: "Instal·la la integració", uninstall: "Elimina la integració",
+            installed: "Integració instal·lada", notInstalled: "Integració no instal·lada",
+            installationFailed: "No s’ha pogut actualitzar la integració. Comprova que els ajustos de l’agent siguin vàlids i que els puguis modificar. Després, torna-ho a provar.",
+            connectionFailed: "No s’ha pogut connectar amb el monitor de sessions.",
+            defaultProfileHint: "Aquesta connexió fa servir el perfil per omissió del Claude Code.",
+            restartHint: "Reinicia les sessions de l’agent després d’instal·lar o eliminar una integració.")
         case .ptBR: return AgentInteractionStrings(
             title: "Monitorar sessões dos agentes",
             setupHint: "Quando uma sessão precisa de atenção, o cartão dela se ilumina na cor do agente.",

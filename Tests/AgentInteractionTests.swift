@@ -105,7 +105,7 @@ enum AgentInteractionTests {
     }
 
     private static func providerSetup(_ suite: TestSuite) {
-        let name = "vorssaint.tests.agent-session-setup." + UUID().uuidString
+        let name = "com.vorssaint.tests.agent-session-setup." + UUID().uuidString
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
         let home = temporary("setup")

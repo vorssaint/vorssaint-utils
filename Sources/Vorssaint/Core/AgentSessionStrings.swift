@@ -46,6 +46,48 @@ extension FeatureStrings {
             open: "Open session",
             automationDenied: "Allow Vorssaint to control %@ in Automation settings to open this session.",
             unavailable: "Vorssaint couldn’t confirm that this session opened.")
+        case .nl: return .init(
+            sessions: "Sessies",
+            usage: "Gebruik",
+            working: "Bezig",
+            waiting: "Invoer nodig",
+            idle: "Inactief",
+            completed: "Taak voltooid",
+            needsAttention: "Vraagt aandacht",
+            unknown: "Status niet geverifieerd",
+            empty: "Geen sessies gevonden",
+            setupHint: "Installeer de integraties in de instellingen voor AI-agenten en herstart je agenten.",
+            open: "Open sessie",
+            automationDenied: "Geef Vorssaint bij Automatisering toestemming om %@ te bedienen om deze sessie te openen.",
+            unavailable: "Vorssaint kon niet bevestigen dat de sessie is geopend.")
+        case .cs: return .init(
+            sessions: "Relace",
+            usage: "Využití",
+            working: "Probíhá",
+            waiting: "Čeká na vstup",
+            idle: "Nečinná",
+            completed: "Úloha dokončena",
+            needsAttention: "Vyžaduje pozornost",
+            unknown: "Stav neověřen",
+            empty: "Nebyly nalezeny žádné relace",
+            setupHint: "Nainstalujte integrace v nastavení AI agentů a poté agenty restartujte.",
+            open: "Otevřít relaci",
+            automationDenied: "Chcete-li otevřít tuto relaci, povolte v nastavení Automatizace aplikaci Vorssaint ovládat %@.",
+            unavailable: "Vorssaint nemohl ověřit, že se relace otevřela.")
+        case .ca: return .init(
+            sessions: "Sessions",
+            usage: "Ús",
+            working: "En curs",
+            waiting: "Espera una resposta",
+            idle: "Inactiva",
+            completed: "Tasca completada",
+            needsAttention: "Requereix atenció",
+            unknown: "Estat sense verificar",
+            empty: "No s’ha detectat cap sessió",
+            setupHint: "Instal·la les integracions als ajustos dels agents d’IA i reinicia els agents.",
+            open: "Obre la sessió",
+            automationDenied: "Per obrir aquesta sessió, permet que el Vorssaint controli %@ als ajustos d’automatització.",
+            unavailable: "El Vorssaint no ha pogut confirmar que s’hagi obert la sessió.")
         case .fr: return .init(
             sessions: "Sessions",
             usage: "Utilisation",
