@@ -188,9 +188,10 @@ enum IconChangerTests {
         suite.expect(decodedLegacy.count == 1 && decodedLegacy[0].companionPaths.isEmpty,
                      "saved rules from before companionPaths existed decode cleanly")
 
-        // Dock cache URL & Mac Catalyst detection
-        suite.expect(IconChangerSupport.dockIconCacheURL()?.lastPathComponent == "com.apple.dock.iconcache",
-                     "Dock icon cache path resolves to the current user's com.apple.dock.iconcache")
+        // Dock & IconServices cache URLs & Mac Catalyst detection
+        suite.expect(IconChangerSupport.dockIconCacheURL()?.lastPathComponent == "com.apple.dock.iconcache"
+                     && IconChangerSupport.iconServicesCacheDirectoryURL()?.lastPathComponent == "com.apple.iconservices",
+                     "Dock and IconServices cache paths resolve under the current user's cache directory")
         suite.expect(IconChangerSupport.isMacCatalystInfo(["UIDeviceFamily": [6]])
                      && !IconChangerSupport.isMacCatalystInfo(["UIDeviceFamily": [1, 2]])
                      && !IconChangerSupport.isMacCatalystInfo(nil),
@@ -210,7 +211,8 @@ enum IconChangerTests {
                               bundleID: String = "com.vorssaint.tests.mockapp",
                               version: String,
                               build: String,
-                              catalyst: Bool = false) throws {
+                              catalyst: Bool = false,
+                              dockPlugIn: String? = nil) throws {
                 if fm.fileExists(atPath: targetURL.path) {
                     try fm.removeItem(at: targetURL)
                 }
@@ -224,6 +226,9 @@ enum IconChangerTests {
                 ]
                 if catalyst {
                     plist["UIDeviceFamily"] = [6]
+                }
+                if let dockPlugIn {
+                    plist["NSDockTilePlugIn"] = dockPlugIn
                 }
                 let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
                 try data.write(to: contents.appendingPathComponent("Info.plist"))
@@ -244,10 +249,10 @@ enum IconChangerTests {
 
             let catalystURL = tempRoot.appendingPathComponent("MockCatalyst.app", isDirectory: true)
             try writeMockApp(at: catalystURL, bundleID: "com.vorssaint.tests.catalyst",
-                             version: "1.0", build: "1", catalyst: true)
+                             version: "1.0", build: "1", catalyst: true, dockPlugIn: "MockDockTile.docktileplugin")
             if case .success(let catalystMeta) = IconChangerSupport.validateAppBundle(at: catalystURL) {
-                suite.expect(catalystMeta.isMacCatalyst,
-                             "validateAppBundle identifies Mac Catalyst bundles")
+                suite.expect(catalystMeta.isMacCatalyst && catalystMeta.hasDockTilePlugIn,
+                             "validateAppBundle identifies Mac Catalyst bundles and NSDockTilePlugIn apps")
             } else {
                 suite.expect(false, "temporary MockCatalyst.app validates")
             }

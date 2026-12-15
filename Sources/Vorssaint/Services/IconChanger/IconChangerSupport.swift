@@ -39,6 +39,7 @@ enum IconChangerSupport {
         let appPath: String
         let version: String?
         var isMacCatalyst = false
+        var hasDockTilePlugIn = false
     }
 
     // MARK: - Path & bundle checks
@@ -80,9 +81,11 @@ enum IconChangerSupport {
         var name = fileManager.displayName(atPath: path).trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty { name = std.deletingPathExtension().lastPathComponent }
         if name.lowercased().hasSuffix(".app") { name.removeLast(4) }
+        let hasDockPlugIn = (info?["NSDockTilePlugIn"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         return .success(BundleMetadata(
             bundleID: rawID?.isEmpty == false ? rawID : nil, appName: name, appPath: path,
-            version: bundleVersionString(from: info), isMacCatalyst: isMacCatalystInfo(info)
+            version: bundleVersionString(from: info), isMacCatalyst: isMacCatalystInfo(info),
+            hasDockTilePlugIn: hasDockPlugIn
         ))
     }
 
@@ -138,12 +141,20 @@ enum IconChangerSupport {
         return true
     }
 
-    static func dockIconCacheURL() -> URL? {
+    private static func darwinUserCacheDirectoryURL() -> URL? {
         var buf = [CChar](repeating: 0, count: Int(PATH_MAX))
         let len = confstr(_CS_DARWIN_USER_CACHE_DIR, &buf, buf.count)
         guard len > 0, len < buf.count else { return nil }
         let dir = String(cString: buf)
-        return dir.isEmpty ? nil : URL(fileURLWithPath: dir, isDirectory: true).appendingPathComponent("com.apple.dock.iconcache")
+        return dir.isEmpty ? nil : URL(fileURLWithPath: dir, isDirectory: true)
+    }
+
+    static func dockIconCacheURL() -> URL? {
+        darwinUserCacheDirectoryURL()?.appendingPathComponent("com.apple.dock.iconcache", isDirectory: false)
+    }
+
+    static func iconServicesCacheDirectoryURL() -> URL? {
+        darwinUserCacheDirectoryURL()?.appendingPathComponent("com.apple.iconservices", isDirectory: true)
     }
 
     // MARK: - Watcher path matching & persistence

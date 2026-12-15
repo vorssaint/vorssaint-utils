@@ -75,6 +75,18 @@ struct IconChangerView: View {
             Button(l10n.s.uninstallerCancel, role: .cancel) { pendingRestore = nil }
             Button(text.restoreButton, role: .destructive) { pendingRestore = nil; service.restoreOriginalIcon(for: rule.id) }
         } message: { _ in Text(text.restoreConfirmMessage) }
+        .alert(
+            text.statusPermissionNeeded,
+            isPresented: Binding(get: { service.permissionPromptMessage != nil },
+                                 set: { if !$0 { service.permissionPromptMessage = nil } }),
+            presenting: service.permissionPromptMessage
+        ) { _ in
+            Button(l10n.s.uninstallerCancel, role: .cancel) { service.permissionPromptMessage = nil }
+            Button(l10n.s.permissionOpenSettings) {
+                service.permissionPromptMessage = nil
+                Permissions.shared.openAppManagementSettings()
+            }
+        } message: { Text($0) }
     }
 
     // MARK: - Sections
@@ -89,6 +101,11 @@ struct IconChangerView: View {
                 Text(text.composerCaption).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
+            Button { Permissions.shared.openAppManagementSettings() } label: {
+                Label(l10n.s.permissionOpenSettings, systemImage: "lock.shield")
+            }
+            .controlSize(.small)
+            .help(text.statusPermissionNeeded)
         }
     }
 
@@ -103,7 +120,18 @@ struct IconChangerView: View {
             Image(systemName: symbol).foregroundStyle(color)
             Text(notice.message).font(.caption).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            if let id = notice.relaunchRuleID { Button(text.relaunchButton) { service.relaunchApp(for: id) }.controlSize(.small) }
+            HStack(spacing: 6) {
+                if notice.opensAppManagementSettings {
+                    Button(l10n.s.permissionOpenSettings) { Permissions.shared.openAppManagementSettings() }
+                }
+                if notice.offersDockRefresh {
+                    Button(text.refreshDockButton) { service.refreshDock() }.help(text.refreshDockHelp)
+                }
+                if let id = notice.relaunchRuleID {
+                    Button(text.relaunchButton) { service.relaunchApp(for: id) }
+                }
+            }
+            .controlSize(.small)
             Button { service.clearNotice() } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary) }
                 .buttonStyle(.plain).accessibilityLabel(l10n.s.actionClear)
         }

@@ -17,12 +17,15 @@ final class IconChangerService: ObservableObject {
         let kind: Kind
         let message: String
         var relaunchRuleID: UUID? = nil
+        var opensAppManagementSettings = false
+        var offersDockRefresh = false
     }
 
     @Published private(set) var rules: [Support.IconRule] = []
     @Published private(set) var statuses: [UUID: Support.RuleStatus] = [:]
     @Published private(set) var isWorking = false
     @Published private(set) var lastNotice: Notice?
+    @Published var permissionPromptMessage: String?
 
     private static let lsregisterPath =
         "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
@@ -214,13 +217,19 @@ final class IconChangerService: ObservableObject {
                 guard let self else { return }
                 self.activeWorkCount -= 1
                 guard let outcome else {
-                    if permDenied, let existing { self.statuses[existing.id] = .permissionDenied }
-                    self.lastNotice = Notice(kind: .error, message: errMsg); return
+                    if permDenied {
+                        if let existing { self.statuses[existing.id] = .permissionDenied }
+                        self.permissionPromptMessage = errMsg
+                    }
+                    self.lastNotice = Notice(kind: .error, message: errMsg, opensAppManagementSettings: permDenied); return
                 }
-                let fmt = outcome.relaunch ? strings.noticeAppliedRelaunchFormat : strings.noticeAppliedFormat
+                let kind: Notice.Kind = meta.hasDockTilePlugIn ? .warning : .info
+                let fmt = meta.hasDockTilePlugIn ? strings.noticeAppliedDockPlugInFormat
+                    : outcome.relaunch ? strings.noticeAppliedRelaunchFormat : strings.noticeAppliedFormat
+                let relaunchID = (outcome.relaunch || (meta.hasDockTilePlugIn && isRunningNow)) ? ruleID : nil
                 self.commitRule(ruleID: ruleID, updated: outcome.rule, oldIconFile: existing?.iconFileName, preview: outcome.preview,
-                                notice: Notice(kind: .info, message: String(format: fmt, meta.appName),
-                                               relaunchRuleID: outcome.relaunch ? ruleID : nil))
+                                notice: Notice(kind: kind, message: String(format: fmt, meta.appName),
+                                               relaunchRuleID: relaunchID, offersDockRefresh: !refreshDock))
             }
         }
     }
@@ -249,7 +258,8 @@ final class IconChangerService: ObservableObject {
                 self.activeWorkCount -= 1
                 guard restored else {
                     self.statuses[ruleID] = .permissionDenied
-                    self.lastNotice = Notice(kind: .error, message: strings.errorRestoreFailed); return
+                    self.permissionPromptMessage = strings.errorRestoreFailed
+                    self.lastNotice = Notice(kind: .error, message: strings.errorRestoreFailed, opensAppManagementSettings: true); return
                 }
                 self.commitRule(ruleID: ruleID, updated: nil, oldIconFile: rule.iconFileName,
                                 notice: Notice(kind: .info, message: String(format: strings.noticeRestoredFormat, rule.appName)))
@@ -368,9 +378,14 @@ final class IconChangerService: ObservableObject {
             lastAutoDockRefreshAt = now; workQueue.async { Self.flushDockCacheAndRestart() }
         }
         if notifyUser {
-            lastNotice = reapplied > 0 ? Notice(kind: .info, message: String(format: strings.noticeReappliedFormat, reapplied))
-                : permFailures > 0 ? Notice(kind: .error, message: strings.errorApplyFailed)
-                : Notice(kind: .info, message: strings.noticeAllIntact)
+            if reapplied > 0 {
+                lastNotice = Notice(kind: .info, message: String(format: strings.noticeReappliedFormat, reapplied), offersDockRefresh: !refreshDock)
+            } else if permFailures > 0 {
+                permissionPromptMessage = strings.errorApplyFailed
+                lastNotice = Notice(kind: .error, message: strings.errorApplyFailed, opensAppManagementSettings: true)
+            } else {
+                lastNotice = Notice(kind: .info, message: strings.noticeAllIntact)
+            }
         }
     }
 
@@ -460,8 +475,17 @@ final class IconChangerService: ObservableObject {
         return true
     }
 
+    /// Flushes IconServices + Dock icon caches and restarts Dock so custom icons appear immediately.
     static func flushDockCacheAndRestart() {
-        if let cacheURL = Support.dockIconCacheURL(), FileManager.default.fileExists(atPath: cacheURL.path) { try? FileManager.default.removeItem(at: cacheURL) }
+        let fm = FileManager.default
+        _ = Shell.run("/usr/bin/killall", ["iconservicesagent"])
+        if let cacheURL = Support.dockIconCacheURL(), fm.fileExists(atPath: cacheURL.path) {
+            try? fm.removeItem(at: cacheURL)
+        }
+        if let isDir = Support.iconServicesCacheDirectoryURL(),
+           let items = try? fm.contentsOfDirectory(at: isDir, includingPropertiesForKeys: nil) {
+            items.forEach { try? fm.removeItem(at: $0) }
+        }
         _ = Shell.run("/usr/bin/killall", ["Dock"])
     }
 }
