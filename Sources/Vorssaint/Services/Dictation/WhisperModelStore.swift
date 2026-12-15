@@ -112,10 +112,31 @@ final class WhisperModelStore: ObservableObject {
     }
 
     /// Every catalog model's verdict for this Mac, the suggested one marked
-    /// `.recommended`.
+    /// `.recommended`. The space downloads in flight still need is taken
+    /// from the free space; a model already downloading needs none more.
     func compatibilities(language: DictationLanguage) -> [String: WhisperModelCompatibility] {
-        WhisperModelCompatibilityEvaluator.compatibilities(
-            of: catalog, on: capabilities, installedIDs: installedModelIDs, language: language)
+        var free = capabilities
+        free.availableDiskBytes = freeDiskBytes(capabilities.availableDiskBytes)
+        return WhisperModelCompatibilityEvaluator.compatibilities(
+            of: catalog, on: free, installedIDs: installedModelIDs.union(downloads.keys), language: language)
+    }
+
+    /// Bytes the downloads in flight have yet to write.
+    var pendingDownloadBytes: Int64 {
+        downloads.keys.reduce(Int64(0)) { total, id in
+            guard let model = model(id: id) else { return total }
+            switch transientStates[id] {
+            case .downloading(let progress)?:
+                return total + max(model.sizeBytes - progress.receivedBytes, 0)
+            default:
+                // Verifying: the whole file is already staged on this volume.
+                return total
+            }
+        }
+    }
+
+    private func freeDiskBytes(_ available: Int64?) -> Int64? {
+        available.map { max($0 - pendingDownloadBytes, 0) }
     }
 
     /// The installed file for `id`, nil unless it is there and complete. Safe
@@ -187,7 +208,7 @@ final class WhisperModelStore: ObservableObject {
             directoryPrepared = true
         }
         capabilities = capabilitiesProvider(directory)
-        if let available = capabilities.availableDiskBytes {
+        if let available = freeDiskBytes(capabilities.availableDiskBytes) {
             let required = WhisperModelCompatibilityEvaluator.requiredDiskBytes(for: model)
             if available < required {
                 transientStates[id] = .failed(.insufficientDiskSpace(requiredBytes: required,
@@ -289,7 +310,10 @@ final class WhisperModelStore: ObservableObject {
             }
             finishDownload(id, state: nil)
             installedModelIDs.insert(id)
-            if selectedModelID == nil, DictationPreferences.load(from: defaults).whisperModelID == nil {
+            // Nothing usable is selected (none, or a model that is not on
+            // this Mac, such as one named by a restored backup): use this one.
+            let stored = DictationPreferences.load(from: defaults).whisperModelID
+            if [selectedModelID, stored].allSatisfy({ $0.map { !isUsable($0) } ?? true }) {
                 select(id)
             }
         } catch let failure as WhisperModelDownloadFailure {
@@ -311,6 +335,11 @@ final class WhisperModelStore: ObservableObject {
             guard isCurrent(id, token) else { return }
             finishDownload(id, state: .failed(.downloadFailed(error.localizedDescription)))
         }
+    }
+
+    /// A catalog model whose file is installed.
+    private func isUsable(_ id: String) -> Bool {
+        model(id: id) != nil && installedModelIDs.contains(id)
     }
 
     private func isCurrent(_ id: String, _ token: UUID) -> Bool {

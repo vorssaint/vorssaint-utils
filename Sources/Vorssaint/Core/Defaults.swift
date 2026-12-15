@@ -373,7 +373,9 @@ enum DefaultsKey {
     // Dictation. Values are the raw/storage values of the types in
     // DictationContracts.swift; `DictationPreferences.load` reads them all.
     // Downloaded Whisper models are files, never preferences, so they stay
-    // out of settings backups by construction.
+    // out of settings backups by construction. The selected model names one
+    // of those files, so `SettingsBackupSupport.machineStateKeys` keeps it
+    // out too.
     static let dictationEnabled = "dictationEnabled"
     static let dictationShortcut = "dictationShortcut"                  // GlobalShortcut storage value
     static let dictationEngine = "dictationEngine"                      // DictationEngineKind.rawValue

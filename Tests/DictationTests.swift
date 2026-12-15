@@ -46,13 +46,18 @@ enum DictationContractTests {
 
         let dictationKeys: Set<String> = [
             DefaultsKey.dictationEnabled, DefaultsKey.dictationShortcut, DefaultsKey.dictationEngine,
-            DefaultsKey.dictationWhisperModel, DefaultsKey.dictationLanguage,
+            DefaultsKey.dictationLanguage,
             DefaultsKey.dictationCorrectionEnabled, DefaultsKey.dictationActivationMode,
             DefaultsKey.dictationPlaySounds, DefaultsKey.dictationMaxRecordingSeconds,
             AppFeature.dictation.availabilityKey,
         ]
         suite.expect(dictationKeys.isSubset(of: SettingsBackupSupport.exportKeys()),
                      "every dictation preference travels in settings backups")
+        suite.expect(!SettingsBackupSupport.exportKeys().contains(DefaultsKey.dictationWhisperModel)
+                     && SettingsBackupSupport.machineStateKeys.contains(DefaultsKey.dictationWhisperModel)
+                     && !SettingsBackupSupport.keysToClear(whenImporting: [:])
+                        .contains(DefaultsKey.dictationWhisperModel),
+                     "the selected Whisper model names a file on this Mac, so backups neither carry nor clear it")
 
         let defaults = DictationPreferences.load(
             boolFor: { registered[$0] as? Bool ?? false },

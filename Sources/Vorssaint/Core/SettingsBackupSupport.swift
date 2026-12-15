@@ -237,6 +237,9 @@ enum SettingsBackupSupport {
         // A fit measured against one Mac's camera housing would misfit another's.
         DefaultsKey.notchCameraFitWidth,
         DefaultsKey.notchCameraFitHeight,
+        // The Whisper model in use names a file downloaded on this Mac; on
+        // another it would point at a model that is not there.
+        DefaultsKey.dictationWhisperModel,
     ]
 
     /// The file's content: an envelope with the format version, the app

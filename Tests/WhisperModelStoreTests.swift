@@ -14,6 +14,8 @@ enum WhisperModelStoreTests {
             failures(suite)
             cancellation(suite)
             selectionAndDeletion(suite)
+            diskReservations(suite)
+            staleSelection(suite)
         }
     }
 
@@ -399,6 +401,76 @@ enum WhisperModelStoreTests {
         store.cancelDownload(fixture.model.id)
         suite.expect(store.state(for: fixture.model.id) == .notInstalled,
                      "dismissing a failure returns the model to not installed")
+    }
+
+    // MARK: - Disk space of downloads in flight
+
+    @MainActor
+    private static func diskReservations(_ suite: TestSuite) {
+        let fixture = makeFixture()
+        defer { tearDown(fixture) }
+        typealias Evaluator = WhisperModelCompatibilityEvaluator
+        // Room for the big model, or the small one, but not both.
+        let disk = Evaluator.requiredDiskBytes(for: fixture.model) + fixture.other.sizeBytes / 2
+        let downloader = StubDownloader(.hang)
+        let store = makeStore(fixture, downloader: downloader, disk: disk)
+        store.refresh()
+        suite.expect(store.compatibilities(language: .automatic)[fixture.other.id]?.canRun == true,
+                     "with nothing downloading, the small model fits")
+
+        store.download(fixture.model.id)
+        wait { !stagedFiles(fixture).isEmpty }
+        suite.expect(store.pendingDownloadBytes == fixture.model.sizeBytes,
+                     "a download in flight still needs the rest of its file")
+        let verdicts = store.compatibilities(language: .automatic)
+        suite.expect(verdicts[fixture.other.id] == .incompatible(.insufficientDiskSpace(
+                        requiredBytes: Evaluator.requiredDiskBytes(for: fixture.other),
+                        availableBytes: disk - fixture.model.sizeBytes))
+                     && verdicts[fixture.model.id]?.canRun == true,
+                     "the space a download in flight will take counts against other models, not itself")
+        let calls = downloader.calls
+        suite.expect(store.download(fixture.other.id) == nil
+                     && store.state(for: fixture.other.id) == .failed(.insufficientDiskSpace(
+                        requiredBytes: Evaluator.requiredDiskBytes(for: fixture.other),
+                        availableBytes: disk - fixture.model.sizeBytes))
+                     && downloader.calls == calls,
+                     "a second download that would not fit beside the first never starts")
+
+        store.cancelAllDownloads()
+        store.cancelDownload(fixture.other.id)
+        suite.expect(store.pendingDownloadBytes == 0
+                     && store.compatibilities(language: .automatic)[fixture.other.id]?.canRun == true,
+                     "a cancelled download gives its space back")
+    }
+
+    // MARK: - A selection that is not on this Mac
+
+    @MainActor
+    private static func staleSelection(_ suite: TestSuite) {
+        let fixture = makeFixture()
+        defer { tearDown(fixture) }
+        var selectionChanges = 0
+        let downloader = StubDownloader(.deliver(fixture.payload))
+        let store = makeStore(fixture, downloader: downloader, onSelectionChange: { selectionChanges += 1 })
+        // A restored backup names a model this Mac never downloaded.
+        fixture.defaults.set(fixture.other.id, forKey: DefaultsKey.dictationWhisperModel)
+        store.refresh()
+        suite.expect(store.selectedModelID == fixture.other.id && !store.selectedModelIsInstalled,
+                     "a selection whose file is not here is kept until something replaces it")
+        store.download(fixture.model.id)
+        wait { store.state(for: fixture.model.id) == .installed }
+        suite.expect(store.selectedModelID == fixture.model.id && store.selectedModelIsInstalled
+                     && fixture.defaults.string(forKey: DefaultsKey.dictationWhisperModel) == fixture.model.id
+                     && selectionChanges == 1,
+                     "a finished download replaces a selection that is not installed")
+
+        fixture.defaults.set("removed-from-catalog", forKey: DefaultsKey.dictationWhisperModel)
+        store.refresh()
+        downloader.set(.deliver(Data(repeating: 7, count: 128)))
+        store.download(fixture.other.id)
+        wait { store.state(for: fixture.other.id) == .installed }
+        suite.expect(store.selectedModelID == fixture.other.id && selectionChanges == 2,
+                     "a finished download replaces a selection that is no longer in the catalog")
     }
 
     // MARK: - Selection and deletion
