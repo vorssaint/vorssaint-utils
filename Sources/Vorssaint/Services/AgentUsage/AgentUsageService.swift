@@ -80,6 +80,7 @@ final class AgentUsageService: ObservableObject {
     /// zero once the Mac is back online.
     private var claudeAccountUnreachable = 0
     private let antigravityAccountQueue = DispatchQueue(label: "com.vorssaint.antigravity-limits", qos: .utility)
+    private let antigravityVersionCache = AgentAntigravityServer.VersionCache()
     private var antigravityAccountRequest: AgentAntigravityServer.Request?
     private var antigravityAccountAttempted = Date.distantPast
     private var antigravityAccountFailure: AgentAntigravityServer.Failure?
@@ -211,6 +212,7 @@ final class AgentUsageService: ObservableObject {
         claudeAccountFailure = nil
         claudeAccountUnreachable = 0
         cancelAntigravityLimits()
+        antigravityVersionCache.clear()
         antigravityAccountAttempted = .distantPast
         antigravityAccountFailure = nil
         antigravityAccountUnreachable = 0
@@ -970,12 +972,13 @@ final class AgentUsageService: ObservableObject {
         antigravityAccountRequest = request
         let session = self.session
         let home = self.home
+        let versionCache = self.antigravityVersionCache
         antigravityAccountQueue.async { [weak self] in
             let result: Result<AgentLimits, AgentAntigravityServer.Failure>
             if let executable = AgentAntigravityServer.executable(
                 home: home, searchPath: ProcessInfo.processInfo.environment["PATH"]
             ) {
-                result = request.run(executable, home: home)
+                result = request.run(executable, home: home, versionCache: versionCache)
             } else {
                 result = .failure(.missing)
             }

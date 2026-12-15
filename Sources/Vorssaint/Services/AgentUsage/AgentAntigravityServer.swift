@@ -263,6 +263,48 @@ enum AgentAntigravityServer {
         return .unreachable
     }
 
+    /// Caches `--version` capability checks per resolved binary fingerprint so
+    /// repeated `/usage` polls avoid spawning a second process for an unchanged CLI.
+    final class VersionCache {
+        private struct Fingerprint: Equatable {
+            let path: String
+            let inode: UInt64
+            let size: Int64
+            let mtimeSec: Int
+            let mtimeNsec: Int
+        }
+
+        private let lock = NSLock()
+        private var cached: (fingerprint: Fingerprint, supported: Bool)?
+
+        func supported(for executable: URL) -> Bool? {
+            guard let fp = Self.fingerprint(executable) else { return nil }
+            return lock.withLock { cached?.fingerprint == fp ? cached?.supported : nil }
+        }
+
+        func record(_ supported: Bool, for executable: URL) {
+            guard let fp = Self.fingerprint(executable) else { return }
+            lock.withLock { cached = (fp, supported) }
+        }
+
+        func clear() {
+            lock.withLock { cached = nil }
+        }
+
+        private static func fingerprint(_ executable: URL) -> Fingerprint? {
+            let resolved = executable.resolvingSymlinksInPath().path
+            var info = stat()
+            guard stat(resolved, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return nil }
+            return Fingerprint(
+                path: resolved,
+                inode: UInt64(info.st_ino),
+                size: Int64(info.st_size),
+                mtimeSec: info.st_mtimespec.tv_sec,
+                mtimeNsec: info.st_mtimespec.tv_nsec
+            )
+        }
+    }
+
     /// A cancellable, short-lived `agy` invocation; pause/disable cancels it too.
     final class Request {
         private let lock = NSLock()
@@ -283,15 +325,22 @@ enum AgentAntigravityServer {
                  environment: [String: String]? = nil,
                  timeout: TimeInterval = AgentAntigravityServer.timeout,
                  versionTimeout: TimeInterval = AgentAntigravityServer.versionTimeout,
+                 versionCache: VersionCache? = nil,
                  now: @escaping () -> Date = Date.init) -> Result<AgentLimits, Failure> {
             guard !isCancelled else { return .failure(.unreachable) }
             let env = AgentAntigravityServer.environment(environment ?? ProcessInfo.processInfo.environment,
                                                          executable: executable, home: home)
-            guard let version = exec(executable.path, ["--version"], timeout: versionTimeout,
-                                     maxOutputBytes: 4096, environment: env),
-                  !isCancelled else { return .failure(.unreachable) }
-            guard !version.timedOut, version.status == 0 else { return .failure(.unreachable) }
-            guard AgentAntigravityServer.supportsUsageCommand(version.output) else { return .failure(.outdated) }
+            if let cachedSupported = versionCache?.supported(for: executable) {
+                guard cachedSupported else { return .failure(.outdated) }
+            } else {
+                guard let version = exec(executable.path, ["--version"], timeout: versionTimeout,
+                                         maxOutputBytes: 4096, environment: env),
+                      !isCancelled else { return .failure(.unreachable) }
+                guard !version.timedOut, version.status == 0 else { return .failure(.unreachable) }
+                let supported = AgentAntigravityServer.supportsUsageCommand(version.output)
+                versionCache?.record(supported, for: executable)
+                guard supported else { return .failure(.outdated) }
+            }
 
             guard let result = exec(executable.path,
                                     ["-p", "/usage", "--output-format", "json",

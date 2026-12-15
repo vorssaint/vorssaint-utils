@@ -448,6 +448,44 @@ enum AgentAntigravityServerTests {
                                           timeout: 10)
             suite.expect(cancelled == .failure(.unreachable) && Date().timeIntervalSince(start) < 4,
                          "cancelling an in-flight agy check terminates it promptly")
+
+            let versionCountFile = folder.appending(path: "version-count")
+            let cachedTool = folder.appending(path: "agy-cached")
+            let cachedScript = """
+            #!/bin/sh
+            if [ "$1" = "--version" ]; then
+              echo x >> "\(versionCountFile.path)"
+              echo "1.5.31"
+              exit 0
+            fi
+            echo '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.8,"reset_time":"2099-01-01T00:00:00Z"}]}]}}}'
+            """
+            try Data(cachedScript.utf8).write(to: cachedTool)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cachedTool.path)
+            let cache = AgentAntigravityServer.VersionCache()
+            let firstCached = AgentAntigravityServer.Request().run(
+                cachedTool, home: folder, environment: ["PATH": "/usr/bin:/bin", "HOME": folder.path],
+                timeout: 2, versionCache: cache
+            )
+            let secondCached = AgentAntigravityServer.Request().run(
+                cachedTool, home: folder, environment: ["PATH": "/usr/bin:/bin", "HOME": folder.path],
+                timeout: 2, versionCache: cache
+            )
+            let countBeforeUpdate = (try? String(contentsOf: versionCountFile, encoding: .utf8))?
+                .split(separator: "\n").count ?? 0
+            try Data((cachedScript + "\n# updated\n").utf8).write(to: cachedTool)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cachedTool.path)
+            let thirdCached = AgentAntigravityServer.Request().run(
+                cachedTool, home: folder, environment: ["PATH": "/usr/bin:/bin", "HOME": folder.path],
+                timeout: 2, versionCache: cache
+            )
+            let countAfterUpdate = (try? String(contentsOf: versionCountFile, encoding: .utf8))?
+                .split(separator: "\n").count ?? 0
+            suite.expect((try? firstCached.get().windows.count) == 1
+                            && (try? secondCached.get().windows.count) == 1
+                            && (try? thirdCached.get().windows.count) == 1
+                            && countBeforeUpdate == 1 && countAfterUpdate == 2,
+                         "VersionCache avoids re-spawning --version until the agy binary changes")
         } catch {
             suite.expect(false, "Antigravity CLI runner fixture: \(error)")
         }
