@@ -82,6 +82,7 @@ enum UninstallerTrashTests {
     }
     final class CommandBarService {
         static let shared = CommandBarService()
+        var mode = UninstallerFlowTests.Mode.search
         static func spotlightApplicationPaths() -> [String] { fixtureSpotlightPaths }
         func hasStoredApplicationState(bundleID: String) -> Bool { false }
         func removeApplicationState(bundleIDs: Set<String>, urls: [URL], remainingBundleIDs: Set<String>) {}
@@ -265,8 +266,9 @@ enum UninstallerTrashTests {
             confirm()
             brew.callback?(.failure(.unavailable))
             DispatchQueue.drain()
+            model.endHostedSession()
             suite.expect(model.phase == .done(freed: 0, failed: selected) && exists(prefs),
-                         "a failed final package check preserves the data")
+                         "a failed final package check preserves the data and failure list across closure")
             openReview()
             confirm()
             brew.callback?(.success(HomebrewPackage(id: "editor")))
@@ -337,13 +339,41 @@ enum UninstallerTrashTests {
                 model.setAllIncluded(true)
                 afterMovingApp = reinstall ? { try writeBundle(at: original, id: id) } : nil
                 model.removeSelected()
+                model.endHostedSession()
+                suite.expect(model.phase == .removing && model.target?.url == original,
+                             "closing the panel leaves the real removal state intact")
                 DispatchQueue.drain()
                 suite.expect(exists(original) == reinstall && exists(prefs) == reinstall && exists(named) == reinstall,
                              "manual removal rechecks the target between the app and data rows (reinstall: \(reinstall))")
+                let completion = model.phase
+                model.endHostedSession()
+                // The other app still owns the extension even without a reinstall.
+                if case let .done(_, failures) = completion {
+                    suite.expect(failures.contains { $0.url.path == extPrefs.path } && model.phase == completion,
+                                 "a shared extension stays in the failure list on return")
+                } else {
+                    suite.expect(false, "a shared extension must finish with a failure list")
+                }
                 if reinstall {
                     try fm.moveItem(at: discarded, to: trash.appendingPathComponent("Previous Editor.app"))
                 }
             }
+
+            model.reset()
+            _ = model.select(appURL: other)
+            DispatchQueue.drain()
+            brew.callback?(.success(nil))
+            for row in model.items { model.setInclude(row.category == .app, for: row.id) }
+            model.removeSelected()
+            DispatchQueue.drain()
+            guard case let .done(_, failures) = model.phase, failures.isEmpty else {
+                suite.expect(false, "the app-only removal must succeed before closing")
+                return
+            }
+            model.endHostedSession()
+            suite.expect(model.phase == .empty && model.target == nil && model.items.isEmpty
+                         && !exists(other) && exists(extPrefs),
+                         "a successful app-only removal leaves unchecked files and allows another selection")
         } catch {
             suite.expect(false, "Trash review fixture failed: \(error)")
         }

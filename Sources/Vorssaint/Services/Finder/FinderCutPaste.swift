@@ -82,13 +82,6 @@ final class FinderCutPaste: ObservableObject {
     private static let syntheticPasteMarker: Int64 = 0x564F5249
     private static let maxRawImageBytes = 64 * 1024 * 1024
 
-    // ANSI virtual key codes.
-    private enum Key {
-        static let x: Int64 = 7
-        static let c: Int64 = 8
-        static let v: Int64 = 9
-    }
-
     private init() {
         SessionActivity.shared.onChange { [weak self] _ in self?.syncWithPreferences() }
     }
@@ -253,7 +246,8 @@ final class FinderCutPaste: ObservableObject {
 
     /// Runs on the tap thread. Every key except plain Command-X/C/V returns
     /// after reading only the event itself; the rare candidate is handed to
-    /// the main thread where the service's UI and pasteboard state live.
+    /// the main thread where the service's UI and pasteboard state live, and
+    /// waits for it only as long as `MainThreadGate` allows.
     private func route(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             // removeTap() switches the tap off itself, and that is reported
@@ -272,71 +266,64 @@ final class FinderCutPaste: ObservableObject {
         else { return Unmanaged.passUnretained(event) }
 
         let flags = event.flags
-        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
         guard flags.contains(.maskCommand),
               !flags.contains(.maskControl), !flags.contains(.maskAlternate),
-              keyCode == Key.x || keyCode == Key.c || keyCode == Key.v
+              let command = FinderCutPasteKeySupport.command(
+                  forKeyCode: event.getIntegerValueField(.keyboardEventKeycode))
         else { return Unmanaged.passUnretained(event) }
 
-        var verdict: Unmanaged<CGEvent>?
-        DispatchQueue.main.sync {
-            verdict = self.handle(event: event)
+        // The callback can return while a focus or pasteboard read is still
+        // running. Keep only the values needed for that decision on main.
+        let target = event.getIntegerValueField(.eventTargetUnixProcessID)
+        let consumed = MainThreadGate.mainQueue.runDeciding { pending, commit in
+            self.handle(command: command, shift: flags.contains(.maskShift), target: target,
+                        pending: pending, commit: commit)
         }
-        return verdict
+        return consumed ? nil : Unmanaged.passUnretained(event)
     }
 
-    /// Runs on the main thread, so reading `marked` and the pasteboard here is
-    /// race-free.
-    private func handle(event: CGEvent) -> Unmanaged<CGEvent>? {
-        // Accessibility gone (e.g. reset): the AX focus check below would hang
-        // inside the tap and freeze the keyboard, so pass the keystroke through.
-        // Cached here to keep a live TCC round-trip off the per-keystroke path;
-        // the live check sits right before the AX focus lookup, where it runs
-        // only for an actual ⌘X/C/V in Finder.
-        guard Permissions.shared.accessibility else { return Unmanaged.passUnretained(event) }
+    private func handle(command: FinderCutPasteKeySupport.Command, shift: Bool, target: Int64,
+                        pending: () -> Bool, commit: (Bool) -> Bool) {
+        guard Permissions.shared.accessibility, SessionActivity.shared.isActive,
+              let finder = NSWorkspace.shared.frontmostApplication,
+              finder.bundleIdentifier == Self.finderBundleID,
+              target <= 0 || target == Int64(finder.processIdentifier)
+        else { return }
+        let generation = operationGeneration
+        guard AXIsProcessTrusted(), pending(), !isEditingText(), pending() else { return }
 
-        let flags = event.flags
-        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        func confirm(consume: Bool) -> Bool {
+            NSWorkspace.shared.frontmostApplication == finder
+                && SessionActivity.shared.isActive && generation == operationGeneration
+                && tapLifecycleLock.withLock { tap != nil && !shouldStopTapThread }
+                && commit(consume)
+        }
 
-        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.finderBundleID,
-              AXIsProcessTrusted(),
-              !isEditingText()
-        else { return Unmanaged.passUnretained(event) }
-
-        switch keyCode {
-        case Key.x:
-            guard cutPasteEnabled else { return Unmanaged.passUnretained(event) }
-            // Finder has no native cut for files, so swallowing ⌘X is safe.
+        switch command {
+        case .cut:
+            guard cutPasteEnabled, confirm(consume: true) else { return }
             cutAsync()
-            return nil
-        case Key.c:
-            // Copying something else supersedes a pending cut; let Finder copy.
-            if cutPasteEnabled, !marked.isEmpty { clearMarks() }
-            return Unmanaged.passUnretained(event)
-        case Key.v:
-            if cutPasteEnabled, !marked.isEmpty {
-                if NSPasteboard.general.changeCount == markedChangeCount {
-                    guard !moveInProgress else { return nil }
-                    pasteAsync()
-                    return nil
-                }
-                // Something else wrote to the pasteboard since the cut. Drop
-                // the marks, then let the image path below inspect that new
-                // content before falling back to Finder's normal paste.
-                clearMarks()
+        case .copy:
+            // Copy supersedes the marks but still belongs to Finder.
+            if cutPasteEnabled, !marked.isEmpty, confirm(consume: false) { clearMarks() }
+        case .paste:
+            let hasCut = cutPasteEnabled && !marked.isEmpty
+            var canPasteImage: Bool { pasteImageAsFileEnabled && !shift && !imagePasteInProgress }
+            guard hasCut || canPasteImage else { return }
+            let count = NSPasteboard.general.changeCount
+            if hasCut, count == markedChangeCount {
+                guard cutPasteEnabled, confirm(consume: true) else { return }
+                if !moveInProgress { pasteAsync() }
+                return
             }
-            guard pasteImageAsFileEnabled,
-                  !flags.contains(.maskShift),
-                  !imagePasteInProgress,
-                  let targetPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
-            else {
-                return Unmanaged.passUnretained(event)
+            let pasteImage = canPasteImage
+            guard confirm(consume: pasteImage) else { return }
+            if pasteImage {
+                pasteImageAsync(targetPID: finder.processIdentifier, expectedChangeCount: count)
             }
-            pasteImageAsync(targetPID: targetPID,
-                            expectedChangeCount: NSPasteboard.general.changeCount)
-            return nil
-        default:
-            return Unmanaged.passUnretained(event)
+            // A new clipboard owner superseded the cut. Refresh the HUD only
+            // after handing the same count to the image reader.
+            if hasCut { clearMarks() }
         }
     }
 
@@ -421,10 +408,12 @@ final class FinderCutPaste: ObservableObject {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID else { return }
         let source = CGEventSource(stateID: .hidSystemState)
         source?.userData = Self.syntheticPasteMarker
+        // The key that is ⌘V on this layout: on Dvorak the QWERTY V key is ⌘K.
+        let paste = CGKeyCode(FinderCutPasteKeySupport.keyCode(for: .paste))
         guard let keyDown = CGEvent(keyboardEventSource: source,
-                                    virtualKey: CGKeyCode(Key.v), keyDown: true),
+                                    virtualKey: paste, keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source,
-                                  virtualKey: CGKeyCode(Key.v), keyDown: false)
+                                  virtualKey: paste, keyDown: false)
         else { return }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand

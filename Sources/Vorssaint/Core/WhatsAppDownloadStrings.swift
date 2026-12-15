@@ -48,9 +48,12 @@ struct WhatsAppDownloadStrings {
     static func localized(_ language: AppLanguage) -> WhatsAppDownloadStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .tr: return .tr
         case .ru: return .ru
         case .de: return .de
@@ -110,6 +113,49 @@ extension WhatsAppDownloadStrings {
         manageButton: "Manage…"
     )
 
+    static let nl = WhatsAppDownloadStrings(
+        title: "WhatsApp-downloads",
+        hubDescription: "Houdt WhatsApp-bestanden in Downloads onder controle",
+        intro: "Vindt bestanden waarvan macOS bevestigt dat ze uit WhatsApp komen. Bestandsinhoud en chats worden nooit gelezen.",
+        automatic: "Ruim automatisch op",
+        automaticCaption: "Controleert eenmaal per dag en verplaatst passende bestanden ouder dan je limiet naar de prullenmand.",
+        folder: "Gevolgde map",
+        accessReady: "Downloads is toegankelijk",
+        accessDenied: "Vorssaint heeft geen toegang tot Downloads. Sta dit toe bij ‘Bestanden en mappen’.",
+        fileTypes: "Bestandstypen",
+        allTypes: "Alles",
+        image: "Afbeeldingen",
+        video: "Video’s",
+        audio: "Audio en spraakberichten",
+        document: "Documenten",
+        archive: "Archieven",
+        other: "Overige",
+        retention: "Bewaartermijn",
+        retentionCaption: "Recent gewijzigde bestanden wachten opnieuw de volledige periode.",
+        daysFormat: "Dagen: %d",
+        manualIntro: "Scan op elk moment. De eerste selectie volgt je typen en leeftijdslimiet. Je kunt elk bevestigd bestand bekijken.",
+        noFiles: "Geen bevestigde WhatsApp-bestanden gevonden in Downloads.",
+        resultsFormat: "Bevestigde bestanden: %1$d · %2$@",
+        selectRules: "Selecteer volgens mijn regels",
+        cleanSelectedFormat: "Verplaats %1$d naar prullenmand · %2$@",
+        keep: "Behoud",
+        manageAgain: "Beheer opnieuw",
+        activity: "Activiteit",
+        neverRun: "Er is nog niet opgeruimd.",
+        lastRunFormat: "Laatste opruiming %@ · Bestanden: %d · %@ · Mislukt: %d",
+        nextRunFormat: "Volgende automatische controle %@.",
+        firstTitle: "Wat gebeurt er met bestaande bestanden?",
+        firstMessageFormat: "Aantal bestaande bestanden dat al aan je regels voldoet: %d. Kies of je deze ook automatisch wilt beheren of alleen toekomstige downloads.",
+        futureOnly: "Alleen toekomstige downloads",
+        includeExisting: "Neem bestaande bestanden mee",
+        trashNote: "Bestanden worden naar de prullenmand verplaatst en blijven herstelbaar totdat je deze leegt.",
+        localNote: "Alleen lokale bestandsmetagegevens worden gecontroleerd. Vorssaint leest nooit chats of bestandsinhoud.",
+        notificationTitle: "WhatsApp opruimen",
+        notificationFormat: "Naar de prullenmand verplaatst: %1$d (%2$@). Mislukt: %3$d.",
+        scanFailed: "Downloads kon niet worden gescand. Controleer ‘Bestanden en mappen’ in Systeeminstellingen.",
+        manageButton: "Beheer…"
+    )
+
     static let es = WhatsAppDownloadStrings(
         title: "Descargas de WhatsApp",
         hubDescription: "Mantiene bajo control los archivos de WhatsApp en Descargas",
@@ -153,6 +199,49 @@ extension WhatsAppDownloadStrings {
         manageButton: "Gestionar…"
     )
 
+    static let ca = WhatsAppDownloadStrings(
+        title: "Descàrregues del WhatsApp",
+        hubDescription: "Manté controlats els arxius del WhatsApp a Descàrregues",
+        intro: "Troba els arxius que el macOS confirma que provenen del WhatsApp. No es llegeixen mai ni el contingut dels arxius ni els xats.",
+        automatic: "Neteja automàticament",
+        automaticCaption: "Comprova un cop al dia i trasllada a la paperera els arxius coincidents que superen el límit d’antiguitat.",
+        folder: "Carpeta supervisada",
+        accessReady: "Es pot accedir a Descàrregues",
+        accessDenied: "El Vorssaint no pot accedir a Descàrregues. Permet-ho a Arxius i carpetes.",
+        fileTypes: "Tipus d’arxiu",
+        allTypes: "Tots",
+        image: "Imatges",
+        video: "Vídeos",
+        audio: "Àudio i notes de veu",
+        document: "Documents",
+        archive: "Arxius comprimits",
+        other: "Altres",
+        retention: "Conserva durant",
+        retentionCaption: "Els arxius editats recentment tornen a esperar el període complet.",
+        daysFormat: "Dies: %d",
+        manualIntro: "Analitza quan vulguis. La selecció inicial segueix els tipus i el límit d’antiguitat que has triat; pots revisar tots els arxius confirmats.",
+        noFiles: "No s’ha trobat cap arxiu del WhatsApp confirmat a Descàrregues.",
+        resultsFormat: "Arxius confirmats: %1$d · %2$@",
+        selectRules: "Selecciona segons les regles",
+        cleanSelectedFormat: "Trasllada %1$d a la paperera · %2$@",
+        keep: "Conserva",
+        manageAgain: "Torna a gestionar",
+        activity: "Activitat",
+        neverRun: "Encara no s’ha fet cap neteja.",
+        lastRunFormat: "Última neteja (%@) · Arxius: %d · %@ · Errors: %d",
+        nextRunFormat: "Propera comprovació automàtica: %@.",
+        firstTitle: "Què vols fer amb els arxius existents?",
+        firstMessageFormat: "Arxius existents que ja compleixen les regles: %d. Tria si l’automatització els pot gestionar o si només ha de gestionar les descàrregues futures.",
+        futureOnly: "Només les descàrregues futures",
+        includeExisting: "Inclou els arxius existents",
+        trashNote: "Els arxius es traslladen a la paperera i es poden recuperar fins que la buidis.",
+        localNote: "Només es consulten les metadades locals dels arxius. El Vorssaint no llegeix mai els xats ni el contingut dels arxius.",
+        notificationTitle: "Neteja del WhatsApp",
+        notificationFormat: "Arxius traslladats a la paperera: %1$d (%2$@). Errors: %3$d.",
+        scanFailed: "No s’ha pogut analitzar Descàrregues. Comprova Arxius i carpetes a l’app Configuració del Sistema.",
+        manageButton: "Gestiona…"
+    )
+
     static let sk = WhatsAppDownloadStrings(
         title: "Sťahovania z WhatsAppu",
         hubDescription: "Udržiava súbory z WhatsAppu v Stiahnutých pod kontrolou",
@@ -194,6 +283,49 @@ extension WhatsAppDownloadStrings {
         notificationFormat: "Do Koša presunuté súbory: %1$d (%2$@). Zlyhalo: %3$d.",
         scanFailed: "Stiahnuté sa nepodarilo skenovať. Skontrolujte Súbory a priečinky v Systémových nastaveniach.",
         manageButton: "Spravovať…"
+    )
+
+    static let cs = WhatsAppDownloadStrings(
+        title: "Stahování z WhatsAppu",
+        hubDescription: "Udržuje soubory z WhatsAppu ve Stažených souborech pod kontrolou",
+        intro: "Najde soubory, o kterých macOS potvrdí, že pocházejí z WhatsAppu. Obsah souborů ani konverzace se nikdy nečtou.",
+        automatic: "Čistit automaticky",
+        automaticCaption: "Jednou denně přesune do Koše soubory, které odpovídají vašim pravidlům a jsou starší než zvolený limit.",
+        folder: "Sledovaná složka",
+        accessReady: "Stažené soubory jsou dostupné",
+        accessDenied: "Vorssaint nemá přístup ke složce Stažené soubory. Povolte ho v Souborech a složkách.",
+        fileTypes: "Typy souborů",
+        allTypes: "Všechny",
+        image: "Obrázky",
+        video: "Videa",
+        audio: "Zvuk a hlasové zprávy",
+        document: "Dokumenty",
+        archive: "Archivy",
+        other: "Ostatní",
+        retention: "Uchovávat",
+        retentionCaption: "Nedávno upravené soubory čekají celou lhůtu znovu.",
+        daysFormat: "Počet dní: %d",
+        manualIntro: "Skenujte kdykoli. Počáteční výběr vychází z vašich typů a věkového limitu, ale můžete zkontrolovat každý potvrzený soubor.",
+        noFiles: "Ve Stažených souborech nebyly nalezeny žádné potvrzené soubory z WhatsAppu.",
+        resultsFormat: "Potvrzené soubory: %1$d · %2$@",
+        selectRules: "Vybrat podle mých pravidel",
+        cleanSelectedFormat: "Přesunout %1$d do Koše · %2$@",
+        keep: "Ponechat",
+        manageAgain: "Spravovat znovu",
+        activity: "Aktivita",
+        neverRun: "Zatím neproběhlo žádné čištění.",
+        lastRunFormat: "Poslední čištění %@ · soubory: %d · %@ · selhalo: %d",
+        nextRunFormat: "Další automatická kontrola %@.",
+        firstTitle: "Co s existujícími soubory?",
+        firstMessageFormat: "Vašim pravidlům už odpovídá existujících souborů: %d. Vyberte, zda je může automatizace spravovat, nebo jen budoucí stahování.",
+        futureOnly: "Pouze budoucí stahování",
+        includeExisting: "Zahrnout existující soubory",
+        trashNote: "Soubory se přesunou do Koše a zůstanou obnovitelné, dokud ho nevysypete.",
+        localNote: "Kontrolují se pouze místní metadata souborů. Vorssaint nikdy nečte konverzace ani obsah souborů.",
+        notificationTitle: "Čištění WhatsAppu",
+        notificationFormat: "Soubory přesunuté do Koše: %1$d (%2$@). Selhalo: %3$d.",
+        scanFailed: "Stažené soubory se nepodařilo prohledat. Zkontrolujte Soubory a složky v Nastavení systému.",
+        manageButton: "Spravovat…"
     )
 
     static let ptBR = WhatsAppDownloadStrings(
@@ -364,7 +496,7 @@ extension WhatsAppDownloadStrings {
         existing: "包括現有檔案", firstTitle: "如何處理現有檔案？",
         trash: "檔案會移至垃圾桶，清空前仍可還原。", notificationTitle: "WhatsApp 清理")
 
-    private struct OperationalStrings {
+    struct OperationalStrings {
         let automaticCaption: String
         let retentionCaption: String
         let manualIntro: String
@@ -380,7 +512,7 @@ extension WhatsAppDownloadStrings {
         let manageButton: String
     }
 
-    private static func operational(_ language: AppLanguage) -> OperationalStrings {
+    static func operational(_ language: AppLanguage) -> OperationalStrings {
         switch language {
         case .de:
             return OperationalStrings(
@@ -509,6 +641,13 @@ extension WhatsAppDownloadStrings {
             lastRunFormat: enUS.lastRunFormat, nextRunFormat: enUS.nextRunFormat,
             firstMessageFormat: enUS.firstMessageFormat, localNote: enUS.localNote,
             notificationFormat: enUS.notificationFormat, scanFailed: enUS.scanFailed, manageButton: enUS.manageButton)
+        case .nl: return OperationalStrings(
+            automaticCaption: nl.automaticCaption, retentionCaption: nl.retentionCaption,
+            manualIntro: nl.manualIntro, resultsFormat: nl.resultsFormat,
+            selectRules: nl.selectRules, cleanSelectedFormat: nl.cleanSelectedFormat,
+            lastRunFormat: nl.lastRunFormat, nextRunFormat: nl.nextRunFormat,
+            firstMessageFormat: nl.firstMessageFormat, localNote: nl.localNote,
+            notificationFormat: nl.notificationFormat, scanFailed: nl.scanFailed, manageButton: nl.manageButton)
         case .ptBR: return OperationalStrings(
             automaticCaption: ptBR.automaticCaption, retentionCaption: ptBR.retentionCaption,
             manualIntro: ptBR.manualIntro, resultsFormat: ptBR.resultsFormat,
@@ -523,6 +662,13 @@ extension WhatsAppDownloadStrings {
             lastRunFormat: es.lastRunFormat, nextRunFormat: es.nextRunFormat,
             firstMessageFormat: es.firstMessageFormat, localNote: es.localNote,
             notificationFormat: es.notificationFormat, scanFailed: es.scanFailed, manageButton: es.manageButton)
+        case .ca: return OperationalStrings(
+            automaticCaption: ca.automaticCaption, retentionCaption: ca.retentionCaption,
+            manualIntro: ca.manualIntro, resultsFormat: ca.resultsFormat,
+            selectRules: ca.selectRules, cleanSelectedFormat: ca.cleanSelectedFormat,
+            lastRunFormat: ca.lastRunFormat, nextRunFormat: ca.nextRunFormat,
+            firstMessageFormat: ca.firstMessageFormat, localNote: ca.localNote,
+            notificationFormat: ca.notificationFormat, scanFailed: ca.scanFailed, manageButton: ca.manageButton)
         case .sk: return OperationalStrings(
             automaticCaption: sk.automaticCaption, retentionCaption: sk.retentionCaption,
             manualIntro: sk.manualIntro, resultsFormat: sk.resultsFormat,
@@ -530,6 +676,13 @@ extension WhatsAppDownloadStrings {
             lastRunFormat: sk.lastRunFormat, nextRunFormat: sk.nextRunFormat,
             firstMessageFormat: sk.firstMessageFormat, localNote: sk.localNote,
             notificationFormat: sk.notificationFormat, scanFailed: sk.scanFailed, manageButton: sk.manageButton)
+        case .cs: return OperationalStrings(
+            automaticCaption: cs.automaticCaption, retentionCaption: cs.retentionCaption,
+            manualIntro: cs.manualIntro, resultsFormat: cs.resultsFormat,
+            selectRules: cs.selectRules, cleanSelectedFormat: cs.cleanSelectedFormat,
+            lastRunFormat: cs.lastRunFormat, nextRunFormat: cs.nextRunFormat,
+            firstMessageFormat: cs.firstMessageFormat, localNote: cs.localNote,
+            notificationFormat: cs.notificationFormat, scanFailed: cs.scanFailed, manageButton: cs.manageButton)
         }
     }
 
