@@ -456,6 +456,7 @@ if (( TEST )); then
         Sources/Vorssaint/Core/FeatureStrings.swift
         Sources/Vorssaint/Core/KillProcessStrings.swift
         Sources/Vorssaint/Core/PortManagerStrings.swift
+        Sources/Vorssaint/Core/VoiceTypingStrings.swift
         Sources/Vorssaint/Core/WhatsAppDownloadStrings.swift
         Sources/Vorssaint/Core/WhatsAppOrganizerStrings.swift
         Sources/Vorssaint/Core/ReleaseNotes.swift
@@ -585,6 +586,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/MouseAcceleration/MouseAccelerationSupport.swift
         Sources/Vorssaint/Services/FocusFollowsMouse/FocusFollowsMouseSupport.swift
         Sources/Vorssaint/Services/AssistiveKeyboard.swift
+        Sources/Vorssaint/Services/VoiceTyping/VoiceTypingSupport.swift
         Sources/Vorssaint/Services/Switcher/SwitcherModels.swift
         Sources/Vorssaint/Services/Switcher/WindowServerCaptureQueue.swift
         Sources/Vorssaint/Services/Switcher/SwitcherSupport.swift
@@ -659,6 +661,28 @@ if (( TEST )); then
     fi
     discard_test_preferences || test_status=1
     exit $test_status
+fi
+
+# FluidAudio runs Voice Typing's high-accuracy recognizer (Parakeet) on the
+# Neural Engine. It is vendored third-party code (Vendor/FluidAudio, Apache-2.0)
+# in Swift 6 mode, so it is its own module, always optimized, and rebuilt only
+# when its sources (or this script) change: a full build of it takes minutes.
+FLUID_DIR="build/objects/fluidaudio"
+FLUID_FLAGS=(-I "$FLUID_DIR" -I Vendor/FluidAudio/MachTaskSelfWrapper/include)
+FLUID_OBJECTS=("$FLUID_DIR/libFluidAudio.a" "$FLUID_DIR/MachTaskSelf.o")
+if [[ ! -f "$FLUID_OBJECTS[1]" || ! -f "$FLUID_OBJECTS[2]" \
+      || -n "$(find Vendor/FluidAudio build.sh -newer "$FLUID_OBJECTS[1]" -print -quit)" ]]; then
+    echo "▸ Compiling FluidAudio (speech recognition)…"
+    mkdir -p "$FLUID_DIR"
+    xcrun clang -O2 -target "$TARGET" -isysroot "$SDK" \
+        -c Vendor/FluidAudio/MachTaskSelfWrapper/MachTaskSelf.c -o "$FLUID_OBJECTS[2]"
+    # Third-party code: its warnings are upstream's to fix, so they do not fail a warning-free build.
+    swiftc -parse-as-library -module-name FluidAudio -swift-version 6 -O -suppress-warnings \
+        -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" \
+        -I Vendor/FluidAudio/MachTaskSelfWrapper/include \
+        -emit-module -emit-module-path "$FLUID_DIR/FluidAudio.swiftmodule" \
+        -emit-library -static -o "$FLUID_OBJECTS[1]" \
+        Vendor/FluidAudio/FluidAudio/**/*.swift
 fi
 
 echo "▸ Compiling ($BUILD_CONFIGURATION) against $(basename "$SDK")…"

@@ -877,6 +877,20 @@ enum DefaultsKey {
     // Text snippets: type a trigger, get the expansion.
     static let textSnippetsEnabled = "textSnippetsEnabled"
     static let textSnippets = "textSnippets"              // Data: [TextSnippet] JSON
+    static let voiceTypingEnabled = "voiceTypingEnabled"
+    static let voiceTypingDoubleTapIntervalMs = "voiceTypingDoubleTapIntervalMs"   // Double, 200...800
+    static let voiceTypingPauseSeconds = "voiceTypingPauseSeconds"           // Double, 0.3...1.5
+    static let voiceTypingCommandsEnabled = "voiceTypingCommandsEnabled"     // Bool
+    static let voiceTypingPasteText = "voiceTypingPasteText"                 // Bool: paste instead of typing
+    static let voiceTypingToggleKey = "voiceTypingToggleKey"                 // String: VoiceToggleKey
+    static let voiceTypingHoldKey = "voiceTypingHoldKey"                     // String: VoiceHoldKey
+    static let voiceTypingEscapeCancels = "voiceTypingEscapeCancels"         // Bool
+    static let voiceTypingPasteLastShortcut = "voiceTypingPasteLastShortcut"
+    static let voiceTypingPasteLastEnabled = "voiceTypingPasteLastEnabled"
+    static let voiceTypingCopyLastShortcut = "voiceTypingCopyLastShortcut"
+    static let voiceTypingCopyLastEnabled = "voiceTypingCopyLastEnabled"
+    static let voiceTypingReplacements = "voiceTypingReplacements"           // String: JSON [VoiceReplacement]
+    static let voiceTypingMicrophoneUID = "voiceTypingMicrophoneUID"         // String: device UID, "" = the Mac's input
     static let snippetLibraryEnabled = "snippetLibraryEnabled"
     static let snippetLibraryShortcut = "snippetLibraryShortcut"
     static let snippetSoundEnabled = "snippetSoundEnabled"
@@ -1522,6 +1536,20 @@ enum Defaults {
         DefaultsKey.urlCleanerSiteParameters: "",
         DefaultsKey.urlCleanerDisabledParameters: "",
         DefaultsKey.textSnippetsEnabled: false,
+        DefaultsKey.voiceTypingEnabled: false,
+        DefaultsKey.voiceTypingDoubleTapIntervalMs: 400.0,
+        DefaultsKey.voiceTypingPauseSeconds: 0.6,
+        DefaultsKey.voiceTypingMicrophoneUID: "",
+        DefaultsKey.voiceTypingReplacements: "[]",
+        DefaultsKey.voiceTypingToggleKey: "command",
+        DefaultsKey.voiceTypingHoldKey: "off",
+        DefaultsKey.voiceTypingEscapeCancels: true,
+        DefaultsKey.voiceTypingPasteLastEnabled: false,
+        DefaultsKey.voiceTypingPasteLastShortcut: GlobalShortcut.voiceTypingPasteLastDefault.storageValue,
+        DefaultsKey.voiceTypingCopyLastEnabled: false,
+        DefaultsKey.voiceTypingCopyLastShortcut: GlobalShortcut.voiceTypingCopyLastDefault.storageValue,
+        DefaultsKey.voiceTypingCommandsEnabled: true,
+        DefaultsKey.voiceTypingPasteText: false,
         DefaultsKey.snippetLibraryEnabled: false,
         DefaultsKey.snippetLibraryShortcut: GlobalShortcut.snippetLibraryDefault.storageValue,
         DefaultsKey.snippetSoundEnabled: false,

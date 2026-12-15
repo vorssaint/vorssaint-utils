@@ -90,6 +90,7 @@ enum NotchScreenEdgeClickTests {
         var menuSpaceRoom: CGFloat?
         var statusItemOverlap = false
         var openings = 0, countdownOpenings = 0
+        var stopVoiceTyping: () -> Bool = { false }
         var opened: NotchModule?
         func openCountdownEvent() { countdownOpenings += 1; expanded = true }
         func settleNotificationHover() {}
@@ -286,6 +287,19 @@ enum NotchScreenEdgeClickTests {
         stale.departingNotice = track
         stale.activateNotice(track)
         suite.expect(stale.openings == 0 && stale.notice == volume, "a superseded outgoing button leaves the new notice alone")
+        // While Voice Typing listens, a click on its notice stops listening instead of opening a page.
+        let dictation = NotchNotice(event: .voiceTyping, title: "", detail: "Listening", symbol: "waveform")
+        let listening = Service()
+        var stops = 0
+        listening.stopVoiceTyping = { stops += 1; return true }
+        listening.notice = dictation
+        listening.activateNotice(dictation)
+        suite.expect(stops == 1 && listening.openings == 0, "a click on the listening notice stops Voice Typing and opens nothing")
+        let idle = Service()
+        idle.stopVoiceTyping = { false }
+        idle.notice = dictation
+        idle.activateNotice(dictation)
+        suite.expect(idle.openings == 1, "when Voice Typing is not listening, its notice click keeps its old behavior")
         // The normal activity is Calendar. Releasing this press must still select Music.
         for stillDeparting in [true, false] {
             let expiring = Service()

@@ -243,6 +243,10 @@ struct GlobalShortcut: Equatable, Hashable {
     // same free control-option-command layer.
     static let snippetLibraryDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_L),
                                                       modifiers: [.control, .option, .command])
+    static let voiceTypingPasteLastDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_R),
+                                                            modifiers: [.control, .option, .command])
+    static let voiceTypingCopyLastDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_Y),
+                                                           modifiers: [.control, .option, .command])
     // Option-Space, the combination mature launchers settled on: one thumb
     // and one finger, mirroring the system search's Command-Space without
     // fighting it for the key. Registered as a hotkey it never types the
@@ -772,6 +776,8 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     case keyboardBrightnessIncrease
     case pointerNextDisplay
     case notch
+    case voiceTypingPasteLast
+    case voiceTypingCopyLast
 
     var id: String { storageKey }
 
@@ -813,6 +819,8 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessIncrease: return DefaultsKey.keyboardBrightnessIncreaseShortcut
         case .pointerNextDisplay: return DefaultsKey.pointerDisplayShortcut
         case .notch: return DefaultsKey.notchShortcut
+        case .voiceTypingPasteLast: return DefaultsKey.voiceTypingPasteLastShortcut
+        case .voiceTypingCopyLast: return DefaultsKey.voiceTypingCopyLastShortcut
         }
     }
 
@@ -854,6 +862,8 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessIncrease: return .keyboardBrightnessIncreaseDefault
         case .pointerNextDisplay: return .pointerNextDisplayDefault
         case .notch: return .notchDefault
+        case .voiceTypingPasteLast: return .voiceTypingPasteLastDefault
+        case .voiceTypingCopyLast: return .voiceTypingCopyLastDefault
         }
     }
 
@@ -944,6 +954,8 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
             return FeatureStrings.brightness(L10n.shared.language).keyboardBrightnessIncrease
         case .pointerNextDisplay: return PointerDisplayStrings.localized(L10n.shared.language).title
         case .notch: return FeatureStrings.notch(L10n.shared.language).title
+        case .voiceTypingPasteLast: return FeatureStrings.voiceTyping(L10n.shared.language).pasteLast
+        case .voiceTypingCopyLast: return FeatureStrings.voiceTyping(L10n.shared.language).copyLast
         }
     }
 
@@ -1010,6 +1022,8 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
             return [DefaultsKey.keyboardBrightnessShortcutsEnabled]
         case .pointerNextDisplay: return [DefaultsKey.pointerDisplayEnabled]
         case .notch: return [DefaultsKey.notchEnabled, DefaultsKey.notchShortcutEnabled]
+        case .voiceTypingPasteLast: return [DefaultsKey.voiceTypingEnabled, DefaultsKey.voiceTypingPasteLastEnabled]
+        case .voiceTypingCopyLast: return [DefaultsKey.voiceTypingEnabled, DefaultsKey.voiceTypingCopyLastEnabled]
         }
     }
 
@@ -1044,6 +1058,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessDecrease, .keyboardBrightnessIncrease: return .brightness
         case .pointerNextDisplay: return .windowLayout
         case .notch: return .notch
+        case .voiceTypingPasteLast, .voiceTypingCopyLast: return .voiceTyping
         }
     }
 
