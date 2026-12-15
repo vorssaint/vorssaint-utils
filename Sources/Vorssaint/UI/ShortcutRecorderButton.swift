@@ -110,6 +110,12 @@ final class RecorderButton: NSButton {
     private var observers: [NSObjectProtocol] = []
 
     override var acceptsFirstResponder: Bool { true }
+    /// macOS 14 hangs inside SwiftUI's first-responder observer when Tab is
+    /// handled synchronously through the hosting view while an
+    /// NSViewRepresentable still holds AppKit focus (issue #5043). Deferring
+    /// the same key-view traversal to the next main run loop turn moves focus
+    /// outside that event transaction. Newer systems keep the native path.
+    var defersKeyViewTraversal = ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 15
 
     deinit {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
@@ -184,10 +190,31 @@ final class RecorderButton: NSButton {
     /// path, so Escape, Delete and plain keys land here.
     override func keyDown(with event: NSEvent) {
         guard isRecording else {
+            if deferKeyViewTraversalIfNeeded(event) { return }
             super.keyDown(with: event)
             return
         }
         handleRecordingKey(event)
+    }
+
+    /// Only plain Tab and Shift-Tab are ordinary focus traversal. While the
+    /// field is not recording, hand that traversal to the next main run loop
+    /// turn instead of letting it run inside this keyDown/SwiftUI event.
+    private func deferKeyViewTraversalIfNeeded(_ event: NSEvent) -> Bool {
+        guard defersKeyViewTraversal, event.keyCode == UInt16(kVK_Tab) else { return false }
+        let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
+        guard event.modifierFlags.intersection(blocked).isEmpty else { return false }
+        let backwards = event.modifierFlags.contains(.shift)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.isRecording,
+                  let window = self.window, window.firstResponder === self else { return }
+            if backwards {
+                window.selectPreviousKeyView(nil)
+            } else {
+                window.selectNextKeyView(nil)
+            }
+        }
+        return true
     }
 
     override func flagsChanged(with event: NSEvent) {
