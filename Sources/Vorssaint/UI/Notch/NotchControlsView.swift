@@ -460,7 +460,7 @@ struct NotchActionTile: View {
         .help(title)
         .background { if holdItems != nil { NotchMenuAnchorView(anchor: holdAnchor) } }
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in showHoldMenu() },
-                             including: holdItems == nil ? .none : .all)
+                             including: holdItems == nil ? .subviews : .all)
         .accessibilityActions {
             if let holdTitle, holdItems != nil {
                 Button(holdTitle) { holdAnchor.popUp(holdItems ?? []) }
