@@ -29,6 +29,9 @@ extension FeatureStrings {
     static func trackpadEdgeSliders(_ language: AppLanguage) -> TrackpadEdgeSliderStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
+        case .cs: return .cs
+        case .ca: return .ca
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
@@ -256,5 +259,47 @@ extension TrackpadEdgeSliderStrings {
         sensitivityLabel: "Чутливість",
         hapticsLabel: "Тактильний відгук",
         reverseLabel: "Зворотний напрям"
+    )
+
+    static let nl = TrackpadEdgeSliderStrings(
+        title: "Schuifregelaars aan de rand van de trackpad",
+        caption: "Veeg met één vinger langs de linker- of rechterrand van de trackpad om de helderheid of het volume te wijzigen.",
+        leftLabel: "Linkerrand",
+        rightLabel: "Rechterrand",
+        actionOff: "Uit",
+        actionBrightness: "Helderheid",
+        actionVolume: "Volume",
+        widthLabel: "Randbreedte",
+        sensitivityLabel: "Gevoeligheid",
+        hapticsLabel: "Haptische feedback",
+        reverseLabel: "Richting omkeren"
+    )
+
+    static let cs = TrackpadEdgeSliderStrings(
+        title: "Posuvníky na okraji trackpadu",
+        caption: "Přejeďte jedním prstem po levém nebo pravém okraji trackpadu a změňte jas nebo hlasitost.",
+        leftLabel: "Levý okraj",
+        rightLabel: "Pravý okraj",
+        actionOff: "Vypnuto",
+        actionBrightness: "Jas",
+        actionVolume: "Hlasitost",
+        widthLabel: "Šířka okraje",
+        sensitivityLabel: "Citlivost",
+        hapticsLabel: "Hmatová odezva",
+        reverseLabel: "Obrátit směr"
+    )
+
+    static let ca = TrackpadEdgeSliderStrings(
+        title: "Lliscadors a la vora del trackpad",
+        caption: "Llisqueu un dit per la vora esquerra o dreta del trackpad per canviar la brillantor o el volum.",
+        leftLabel: "Vora esquerra",
+        rightLabel: "Vora dreta",
+        actionOff: "Desactivat",
+        actionBrightness: "Brillantor",
+        actionVolume: "Volum",
+        widthLabel: "Amplada de la vora",
+        sensitivityLabel: "Sensibilitat",
+        hapticsLabel: "Resposta hàptica",
+        reverseLabel: "Inverteix la direcció"
     )
 }
