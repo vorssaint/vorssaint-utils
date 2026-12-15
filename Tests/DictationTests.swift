@@ -8,6 +8,7 @@ import Foundation
 enum DictationTests {
     static func run(_ suite: TestSuite) {
         DictationContractTests.run(suite)
+        WhisperEngineTests.run(suite)
     }
 }
 
