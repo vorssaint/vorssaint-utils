@@ -33,6 +33,15 @@ enum NotchKeyboardLightTests {
         suite.expect(after(.toggle, 0.75) == 0 && after(.toggle, 0, last: 0.75) == 0.75
                      && after(.toggle, 0) == BrightnessSupport.defaultKeyboardLightLevel,
                      "the on/off key brings back the last level, or the default one")
+        func ignored(_ start: Float, _ target: Float, _ level: Float) -> Bool {
+            BrightnessSupport.keyboardLightIgnoredKeys(from: start, to: target, level: level)
+        }
+        suite.expect(ignored(0.5, 0.5 + step, 0.5) && ignored(0.75, 0, 0.75),
+                     "a light that stays put after an accepted write hands the keys back to the system")
+        suite.expect(!ignored(0.5, 0.5 + step, 0.5 + step) && !ignored(0.5, 0.5 + step, 0.51),
+                     "a light that reached its level, or is still fading to it, keeps its keys")
+        suite.expect(!ignored(1, 1, 1) && !ignored(0, 0, 0) && !ignored(0.5, 0.5, 0.5),
+                     "a step at the end of the range, or keys that cancel out, are no failure")
         typealias Key = BrightnessSupport.KeyboardLightKey
         var owner = BrightnessSupport.KeyboardLightKeyOwnership()
         var asked = 0

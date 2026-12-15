@@ -787,6 +787,13 @@ enum BrightnessSupport {
         islandRoutes && islandShowsNotices && plain
     }
 
+    /// Whether the light stayed where it was although the keys asked for
+    /// another level. One that moved at all, as partway through a fade, did
+    /// not ignore them, and neither did keys that ended where they began.
+    static func keyboardLightIgnoredKeys(from start: Float, to target: Float, level: Float) -> Bool {
+        abs(target - start) > 0.001 && abs(level - start) <= 0.001
+    }
+
     /// The level a key leaves the light at: a step, or the on/off key
     /// bringing back the last level the light had.
     static func keyboardLightLevel(after action: KeyboardLightKey.Action, current: Float, lastNonzero: Float?) -> Float {

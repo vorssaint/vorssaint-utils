@@ -195,6 +195,8 @@ final class BrightnessService: ObservableObject {
     /// Set when a key press the island took could not be written: later presses go back to the
     /// system until any keyboard light write succeeds again.
     private var keyboardLightKeysFailed = false
+    /// The light before the key presses still waiting to be read back, and the level they asked for.
+    private var keyboardLightKeyWrite: (start: Float, target: Float)?
     /// Second tap for keyboards that send brightness as an ordinary key
     /// press instead of a media key. Every keystroke in the session passes
     /// through it, so it runs on its own thread: the window server waits for
@@ -454,6 +456,7 @@ final class BrightnessService: ObservableObject {
             return
         }
         keyboardLightKeysFailed = false
+        keyboardLightKeyWrite = nil
         keyboardLightLevel = target
         keyboardLightEnabled = target > 0
         showKeyboardLightNotice(target)
@@ -491,6 +494,7 @@ final class BrightnessService: ObservableObject {
             return
         }
         keyboardLightKeysFailed = false
+        keyboardLightKeyWrite = nil
         showKeyboardLightNotice(target)
     }
 
@@ -563,7 +567,15 @@ final class BrightnessService: ObservableObject {
         keyboardLightLevel = target
         keyboardLightEnabled = target > 0
         // A level read back settles the remembered one itself.
-        if readsBack { scheduleKeyboardLightNotice(); return true }
+        if readsBack {
+            // A read already on its way for an earlier press would come too soon to judge this one.
+            if keyboardLightKeyWrite == nil { keyboardNoticeWork?.cancel(); keyboardNoticeWork = nil }
+            let start = keyboardLightKeyWrite?.start ?? current
+            scheduleKeyboardLightNotice()
+            keyboardLightKeyWrite = keyboardNoticeWork == nil ? nil : (start, target)
+            return true
+        }
+        keyboardLightKeyWrite = nil
         if target > 0 { lastKeyboardLightLevel = target }
         showKeyboardLightNotice(target)
         return true
@@ -614,8 +626,15 @@ final class BrightnessService: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.keyboardNoticeWork = nil
+            let keyWrite = self.keyboardLightKeyWrite
+            self.keyboardLightKeyWrite = nil
             guard NotchSupport.routes(.keyboardLight), SessionActivity.shared.isActive else { return }
             self.refreshKeyboardLight()
+            // The setter said yes and the light never moved: the next presses go to the system.
+            if let keyWrite, let level = self.keyboardLightLevel,
+               BrightnessSupport.keyboardLightIgnoredKeys(from: keyWrite.start, to: keyWrite.target, level: level) {
+                self.keyboardLightKeysFailed = true
+            }
             if let level = self.keyboardLightLevel { self.showKeyboardLightNotice(level) }
         }
         keyboardNoticeWork = work
@@ -750,7 +769,7 @@ final class BrightnessService: ObservableObject {
         // Keep the reset guard intact while preferences or feature state
         // changes during the asynchronous permission teardown. The reset
         // owner releases it explicitly through resumeInputTaps().
-        keyboardNoticeWork?.cancel(); keyboardNoticeWork = nil
+        keyboardNoticeWork?.cancel(); keyboardNoticeWork = nil; keyboardLightKeyWrite = nil
         keyboardLevelWork?.cancel(); keyboardLevelWork = nil
         keyboardDragStart = nil
         removeKeyTap()
@@ -1500,7 +1519,7 @@ final class BrightnessService: ObservableObject {
                 && !NotchSupport.hidesNoticesUntilHover(in: defaults)) && brightnessOSDSupported
         let wantsKeyboardLight = NotchSupport.routes(.keyboardLight) && keyboardLightBridge != nil
         if !wantsKeyboardLight || !SessionActivity.shared.isActive {
-            keyboardNoticeWork?.cancel(); keyboardNoticeWork = nil
+            keyboardNoticeWork?.cancel(); keyboardNoticeWork = nil; keyboardLightKeyWrite = nil
         }
         let keyStep = self.keyStep
         let wantsFinerSteps = keyStep != .standard
