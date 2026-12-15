@@ -115,23 +115,50 @@ function relay(configuration, source, invoke = runHelper) {
     // open sessions. Children enter the list only after their own live event.
     if (current.has(primaryID) && !sessions.has(primaryID)) monitor(primaryID, "opened", directory);
   }
-  function snapshot(id, directory, status, permissions, questions) {
-    if (!sessions.has(id) || disposed) return;
-    const requests = new Set();
-    for (const list of [permissions, questions]) {
-      for (const item of list) {
+  function syncRequests(id, lists) {
+    // v2 uses undefined for a collection it has not loaded yet.
+    const requests = lists.some(list => list === undefined) ? new Set(pending.get(id)) : new Set();
+    for (const list of lists) {
+      for (const item of list ?? []) {
         if (requests.size >= 32) break;
         if (bounded(item.id, 256)) requests.add(item.id);
       }
     }
     if (requests.size) pending.set(id, requests);
     else pending.delete(id);
+    return requests.size;
+  }
+  function snapshot(id, directory, status, permissions, questions) {
+    if (!sessions.has(id) || disposed) return;
+    const waiting = syncRequests(id, [permissions, questions]);
     // The TUI keeps explicit idle events. A missing status is also possible
     // during the initial, partially loaded state. Do not invent a completion.
-    if (requests.size) monitor(id, "waiting", directory);
+    if (waiting) monitor(id, "waiting", directory);
     else if (["busy", "retry"].includes(status?.type)) monitor(id, "working", directory);
     else if (status?.type === "idle") monitor(id, "idle", directory);
     else if (sessions.get(id)?.status === "opened") monitor(id, "opened", directory);
+  }
+  function snapshotV2(session, directory, ids, heartbeat) {
+    for (const id of new Set(ids)) {
+      if (!bounded(id, 256)) continue;
+      const prior = sessions.get(id);
+      const status = session.status(id);
+      const lists = [session.permission.list(id), session.form.list(id)];
+      // A family contains stored subagents too. Only surface a descendant
+      // after a live event, running execution, or outstanding input request.
+      if (!prior && (sessions.size >= maxSessions || (status !== "running" && !lists.some(list => list?.length)))) continue;
+      const waiting = syncRequests(id, lists);
+      // Idle alone has no outcome. Keep an observed successful completion on
+      // screen, and settle an idle attachment without playing a completion alert.
+      let activity = prior?.status ?? "opened";
+      if (waiting) activity = "waiting";
+      else if (status === "running") activity = "working";
+      else if (status === "idle" && activity !== "completed") activity = "opened";
+      const title = bounded(session.get(id)?.title, 256);
+      if (heartbeat || prior?.status !== activity || (title !== undefined && prior?.title !== title)) {
+        monitor(id, activity, directory, title);
+      }
+    }
   }
   function event(type, properties, directory) {
     if (disposed || typeof properties?.sessionID !== "string") return;
@@ -150,7 +177,11 @@ function relay(configuration, source, invoke = runHelper) {
       const requests = pending.get(sessionID);
       if (!requests?.delete(properties.requestID ?? properties.formID ?? properties.id)) return;
       if (!requests.size) { pending.delete(sessionID); monitor(sessionID, "working", directory); }
-    } else if (type === "session.error" || type === "session.cancelled") {
+    } else if (type === "session.execution.succeeded") {
+      pending.delete(sessionID);
+      interrupted.delete(sessionID);
+      monitor(sessionID, "completed", directory);
+    } else if (["session.error", "session.cancelled", "session.execution.failed", "session.execution.interrupted"].includes(type)) {
       pending.delete(sessionID);
       monitor(sessionID, "opened", directory);
       if (sessions.has(sessionID)) interrupted.add(sessionID);
@@ -159,14 +190,12 @@ function relay(configuration, source, invoke = runHelper) {
     } else if (type === "session.idle" || (type === "session.status" && properties.status?.type === "idle")) {
       pending.delete(sessionID);
       monitor(sessionID, "idle", directory);
-    } else if (type === "session.status" && ["busy", "retry"].includes(properties.status?.type)) {
+    } else if (type === "session.execution.started" || (type === "session.status" && ["busy", "retry"].includes(properties.status?.type))) {
       if (interrupted.delete(sessionID)) pending.delete(sessionID);
       monitor(sessionID, pending.has(sessionID) ? "waiting" : "working", directory);
     }
   }
-  return { event, monitor, reconcile, snapshot, heartbeat() {
-    for (const [id, value] of sessions) monitor(id, value.status, value.cwd, value.title);
-  }, dispose() {
+  return { event, reconcile, snapshot, snapshotV2, dispose() {
     if (disposed) return;
     for (const [id, value] of sessions) monitor(id, "ended", value.cwd);
     disposed = true;
@@ -232,32 +261,37 @@ export async function setupV1TUI(api, configuration, invoke, timers = globalThis
   api.lifecycle.onDispose(() => { timers.clearInterval(timer); for (const stop of subscriptions) stop(); bridge.dispose(); });
 }
 
-export function setupV2(context, configuration, invoke) {
+export function setupV2(context, configuration, invoke, timers = globalThis) {
   const bridge = relay(configuration, { process_id: process.pid }, invoke);
-  const reconcile = () => {
+  let visible;
+  const reconcile = ({ sample = false, heartbeat = false } = {}) => {
     const route = context.ui.router.current();
-    const ids = route?.sessionID ? [route.sessionID, ...context.data.session.family(route.sessionID)] : [];
+    const id = route?.type === "session" ? route.sessionID : undefined;
+    const session = context.data.session;
+    // family() starts at the root, even when viewing a child. In a child pane
+    // the parent and siblings may be displayed by a different client.
+    const ids = id ? [id, ...(session.root(id) === id ? session.family(id) : [])] : [];
     const location = context.location ?? context.data.location.default();
-    bridge.reconcile(ids, location?.directory ?? "", route?.sessionID);
-    return { route, family: ids };
+    const directory = location?.directory ?? "";
+    bridge.reconcile(ids, directory, id);
+    if (sample || id !== visible) bridge.snapshotV2(session, directory, ids, heartbeat);
+    visible = id;
+    return { ids, directory };
   };
   reconcile();
-  let locationDown = false;
-  const heartbeat = setInterval(() => { if (!locationDown) { reconcile(); bridge.heartbeat(); } }, 15_000);
-  heartbeat.unref?.();
+  let ticks = 0;
+  const timer = timers.setInterval(() => reconcile({ sample: true, heartbeat: ++ticks % 15 === 0 }), 1_000);
+  timer.unref?.();
+  const lifecycle = new Set(["session.created", "session.renamed", "session.deleted",
+    "session.execution.started", "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted",
+    "permission.asked", "permission.replied", "form.created", "form.replied", "form.cancelled"]);
   const stop = context.data.listen(({ details: event }) => {
-    if (event.type === "location.shutdown") { locationDown = true; bridge.reconcile([], ""); return; }
+    // location.shutdown evicts a server cache. Step and tool events describe
+    // intermediate work. Only an execution outcome can complete a turn.
+    if (!lifecycle.has(event.type)) return;
     const properties = event.type === "form.created" ? event.data?.form : event.data;
-    const location = event.location ?? context.location ?? context.data.location.default();
-    if (locationDown && typeof properties?.sessionID !== "string") return;
-    locationDown = false;
-    // Bind focus to the TUI displaying the session (including its subagents),
-    // not every session served by a possibly shared or remote OpenCode server.
-    const { route, family } = reconcile();
-    if (properties?.sessionID !== route?.sessionID && !family.includes(properties?.sessionID)) {
-      return;
-    }
-    bridge.event(event.type, properties, location?.directory ?? "", location);
+    const { ids, directory } = reconcile();
+    if (ids.includes(properties?.sessionID)) bridge.event(event.type, properties, event.location?.directory ?? directory);
   });
-  return () => { clearInterval(heartbeat); stop(); bridge.dispose(); };
+  return () => { timers.clearInterval(timer); stop(); bridge.dispose(); };
 }

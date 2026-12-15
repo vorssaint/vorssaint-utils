@@ -5,9 +5,9 @@ import AppKit
 import ApplicationServices
 import os.log
 
-/// OpenCode Desktop 1.3.x exposes existing chats as sidebar links. Its public
-/// opencode:// handler can open projects or create chats, but cannot resume one.
-/// See packages/app/src/pages/layout.tsx and layout/sidebar-items.tsx in v1.3.13.
+/// v1.3.13 exposes the active Tauri route. In v2.5.1 the Electron shell
+/// keeps its own URL and exposes native session routes on titlebar tab links
+/// (packages/app/src/shell/titlebar/tab-nav.tsx and shell/routes/session.ts).
 enum OpenCodeDesktopJump {
     static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint", category: "OpenCodeFocus")
     static let bundleID = "ai.opencode.desktop"
@@ -19,14 +19,28 @@ enum OpenCodeDesktopJump {
         }
     }
 
-    private static func localDocument(_ url: URL) -> Bool {
-        url.scheme == "tauri" && url.host == "localhost" && url.user == nil && url.password == nil && url.port == nil
+    private static func isOrigin(_ url: URL, scheme: String, host: String) -> Bool {
+        url.scheme == scheme && url.host == host && url.user == nil && url.password == nil && url.port == nil
+    }
+
+    private static func localDocument(_ url: URL) -> Bool { isOrigin(url, scheme: "tauri", host: "localhost") }
+
+    static func isElectronShell(_ url: URL) -> Bool {
+        guard isOrigin(url, scheme: "oc", host: "renderer"),
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        return parts.percentEncodedPath == "/index.html" && parts.query == nil && parts.fragment == nil
     }
 
     static func sessionID(_ url: URL?) -> String? {
-        guard let url, localDocument(url), let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        guard let url, let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         let parts = components.percentEncodedPath.components(separatedBy: "/")
-        guard parts.count == 4, parts[0].isEmpty, !parts[1].isEmpty,
+        if isOrigin(url, scheme: "oc", host: "renderer") {
+            // The local embedded server key ("sidecar") encoded by sessionHref.
+            guard parts.count == 5, parts.prefix(4).elementsEqual(["", "server", "c2lkZWNhcg", "session"]),
+                  components.query == nil, components.fragment == nil, validID(parts[4]) else { return nil }
+            return parts[4]
+        }
+        guard localDocument(url), parts.count == 4, parts[0].isEmpty, !parts[1].isEmpty,
               parts[1].utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95 }),
               parts[2] == "session", validID(parts[3]) else { return nil }
         return parts[3]
@@ -42,6 +56,7 @@ enum OpenCodeDesktopJump {
         let window: AXUIElement
         let webArea: AXUIElement
         let link: AXUIElement?
+        var selected = true
     }
 
     private static func attribute(_ node: AXUIElement, _ key: String) -> AnyObject? {
@@ -82,10 +97,63 @@ enum OpenCodeDesktopJump {
         return routes.first
     }
 
-    private static func documents(in window: AXUIElement, budget: inout Int, deadline: TimeInterval) -> [(area: AXUIElement, url: URL)]? {
+    private struct Document {
+        let area: AXUIElement
+        let url: URL
+        var tab: AXUIElement? = nil
+        var selected = true
+    }
+
+    private static func children(_ node: AXUIElement) -> [AXUIElement] {
+        attribute(node, "AXChildren") as? [AXUIElement] ?? []
+    }
+
+    /// The Electron shell puts open tabs in its application banner. Follow
+    /// neutral wrappers to that landmark, leaving the chat and sidebar alone.
+    static func electronTabLinks<Node>(_ area: Node, role: (Node) -> String?, subrole: (Node) -> String?,
+                                      children: (Node) -> [Node], url: (Node) -> URL?, current: (Node) -> Bool,
+                                      mayVisit: () -> Bool) -> [(node: Node, route: URL, selected: Bool)]? {
+        var level = children(area)
+        var banner: Node?
+        for _ in 0..<4 {
+            var next: [Node] = []
+            for node in level {
+                guard mayVisit() else { return nil }
+                guard role(node) == "AXGroup" else { continue }
+                switch subrole(node) {
+                case "AXLandmarkBanner": banner = node
+                case nil: next.append(contentsOf: children(node))
+                default: continue
+                }
+                if banner != nil { break }
+            }
+            if banner != nil || next.isEmpty { break }
+            level = next
+        }
+        guard let banner else { return nil }
+        var tabs: [(Node, URL, Bool)] = []
+        var pending = Array(children(banner).reversed())
+        while let node = pending.popLast() {
+            guard mayVisit() else { return nil }
+            switch role(node) {
+            case "AXLink":
+                if let route = url(node), isOrigin(route, scheme: "oc", host: "renderer"), sessionID(route) != nil {
+                    tabs.append((node, route, current(node)))
+                } else {
+                    pending.append(contentsOf: children(node).reversed())
+                }
+            case "AXGroup", "AXScrollArea", "AXTabGroup", "AXToolbar", "AXList":
+                pending.append(contentsOf: children(node).reversed())
+            default: continue
+            }
+        }
+        return tabs
+    }
+
+    private static func documents(in window: AXUIElement, budget: inout Int, deadline: TimeInterval) -> [Document]? {
         let windowRoutes = ["AXDocument", "AXURL"].compactMap { url(window, $0) }
         var stack = [window]
-        var result: [(AXUIElement, URL)] = []
+        var result: [Document] = []
         var sawArea = false
         while let node = stack.popLast() {
             guard budget > 0, ProcessInfo.processInfo.systemUptime < deadline,
@@ -94,16 +162,28 @@ enum OpenCodeDesktopJump {
             if role == "AXWebArea" {
                 sawArea = true
                 let areaRoutes = ["AXURL", "AXDocument"].compactMap { url(node, $0) }
-                if let route = documentRoute(area: areaRoutes, window: windowRoutes) { result.append((node, route)) }
+                if let renderer = areaRoutes.first(where: isElectronShell) {
+                    let tabs = electronTabLinks(node, role: { attribute($0, "AXRole") as? String },
+                                                subrole: { attribute($0, "AXSubrole") as? String }, children: children,
+                                                url: { url($0) }, current: { attribute($0, "AXARIACurrent") as? String == "page" }) {
+                        budget -= 1
+                        return budget >= 0 && ProcessInfo.processInfo.systemUptime < deadline
+                    }
+                    guard let tabs else { return nil }
+                    // A loaded home screen has a valid shell even with zero tabs.
+                    result.append(Document(area: node, url: renderer, selected: false))
+                    result.append(contentsOf: tabs.map { Document(area: node, url: $0.route, tab: $0.node, selected: $0.selected) })
+                } else if let route = documentRoute(area: areaRoutes, window: windowRoutes) {
+                    result.append(Document(area: node, url: route))
+                }
                 continue
             }
-            let children = attribute(node, "AXChildren")
-            stack.append(contentsOf: children as? [AXUIElement] ?? [])
+            stack.append(contentsOf: children(node))
         }
         // A minimized WKWebView may withdraw its area while its native window
         // still identifies the session. This permits an exact window raise;
         // it supplies no sidebar link and is rechecked after activation.
-        if !sawArea, let route = documentRoute(area: [], window: windowRoutes) { result.append((window, route)) }
+        if !sawArea, let route = documentRoute(area: [], window: windowRoutes) { result.append(Document(area: window, url: route)) }
         return result
     }
 
@@ -166,8 +246,8 @@ enum OpenCodeDesktopJump {
                         seenWindows[pid, default: []].append(window)
                     }
                 }
-                for (area, route) in areas {
-                    result.append((route, Target(app: app, window: window, webArea: area, link: nil)))
+                for document in areas {
+                    result.append((document.url, Target(app: app, window: window, webArea: document.area, link: document.tab, selected: document.selected)))
                 }
             }
         }
@@ -207,16 +287,17 @@ enum OpenCodeDesktopJump {
                 }
             }
         }
-        let displayed = scan.documents.filter { sessionID($0.route) == id }.map(\.target)
-        log.info("Lookup: local documents \(scan.documents.count), matching documents \(displayed.count), enumeration complete \(scan.complete)")
-        if !displayed.isEmpty {
-            return uniqueTarget(documents: displayed, links: [])
+        let matched = scan.documents.filter { sessionID($0.route) == id }.map(\.target)
+        let displayed = matched.filter(\.selected)
+        log.info("Lookup: local documents and tabs \(scan.documents.count), matching routes \(matched.count), matching active documents \(displayed.count), enumeration complete \(scan.complete)")
+        if !matched.isEmpty {
+            return uniqueTarget(documents: displayed, links: matched)
         }
         guard scan.complete else { return nil }
         // Only search the sidebar if no open document already matches.
         var links: [Target] = [], budget = 1600
         let deadline = ProcessInfo.processInfo.systemUptime + 2
-        for (_, page) in scan.documents {
+        for (route, page) in scan.documents where localDocument(route) {
             var stack = [(node: page.webArea, inNavigation: false)]
             while let visit = stack.popLast() {
                 guard budget > 0, ProcessInfo.processInfo.systemUptime < deadline else {
@@ -228,7 +309,7 @@ enum OpenCodeDesktopJump {
                 guard let role = attribute(node, "AXRole") as? String else { return nil }
                 if role == "AXWebArea", !CFEqual(node, page.webArea) { continue }
                 if role == "AXLink" {
-                    if visit.inNavigation, sessionID(url(node)) == id {
+                    if visit.inNavigation, let linkURL = url(node), localDocument(linkURL), sessionID(linkURL) == id {
                         links.append(Target(app: page.app, window: page.window, webArea: page.webArea, link: node))
                     }
                     continue
@@ -260,13 +341,15 @@ enum OpenCodeDesktopJump {
         func current() -> Bool { !app.isTerminated && DispatchQueue.main.sync(execute: isCurrent) }
         func foreground() -> Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier }
         func focused() -> Bool { attribute(root, "AXFocusedWindow").map { CFEqual($0, window) } == true }
-        func displayed() -> Bool {
-            var budget = 80
-            let areas = documents(in: window, budget: &budget, deadline: ProcessInfo.processInfo.systemUptime + 0.35)
-            return areas?.contains { sessionID($0.url) == id } == true
+        func currentDocuments() -> [Document] {
+            var budget = 384
+            return documents(in: window, budget: &budget, deadline: ProcessInfo.processInfo.systemUptime + 1) ?? []
+        }
+        func displayed(_ rows: [Document]) -> Bool {
+            Set(rows.filter(\.selected).compactMap { sessionID($0.url) }) == [id]
         }
         guard current() else { log.info("Selection expired before activation"); return false }
-        if foreground(), focused(), displayed() { return true }
+        if foreground(), focused(), displayed(currentDocuments()) { return true }
         if attribute(window, "AXMinimized") as? Bool == true {
             AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
         }
@@ -287,12 +370,22 @@ enum OpenCodeDesktopJump {
                 // A WKWebView's AXParent chain may cross process boundaries.
                 // Re-read the focused window's current document, including a
                 // new web area allocated after a sidebar navigation.
-                if displayed() { return true }
+                let rows = currentDocuments()
+                if displayed(rows) { return true }
                 if let link = target.link, !pressed {
-                    guard attached(link, to: target.webArea), sessionID(url(link)) == id else {
-                        log.info("Sidebar link changed before selection"); return false
+                    let actionLink: AXUIElement
+                    if let route = url(link), isOrigin(route, scheme: "oc", host: "renderer") {
+                        // Electron may replace the link between activation and AXPress.
+                        // Match the exact tab again in the focused window's titlebar.
+                        let matches = rows.filter { sessionID($0.url) == id }.compactMap(\.tab)
+                        guard matches.count == 1, let tab = matches.first else { return false }
+                        actionLink = tab
+                    } else {
+                        guard let route = url(link), localDocument(route), sessionID(route) == id,
+                              attached(link, to: target.webArea) else { return false }
+                        actionLink = link
                     }
-                    let action = AXUIElementPerformAction(link, kAXPressAction as CFString)
+                    let action = AXUIElementPerformAction(actionLink, kAXPressAction as CFString)
                     guard action == .success else { log.info("AXPress failed with \(action.rawValue)"); return false }
                     pressed = true
                 }

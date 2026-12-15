@@ -7,26 +7,19 @@ const events = [["session.created", { info: { id: "chat", title: "Demo" } }],
     ["session.status", { status: { type: "busy" } }],
     ["permission.asked", { id: "p", secret: "private" }], ["question.asked", { id: "q", questions: ["private"] }],
     ["permission.replied", { requestID: "p" }], ["question.replied", { requestID: "q" }], ["session.idle", {}]];
-for (const version of [1, 2]) {
+{
     const updates = [];
     const invoke = async (_config, event) => { updates.push(event); return { reply: "once" }; };
-    let ingest, dispose;
-    if (version === 1) {
-        const plugin = await setupV1({ directory: "/test" }, {}, invoke);
-        ingest = (type, properties) => plugin.event({ event: { type, properties } });
-        dispose = plugin.dispose;
-    } else {
-        const context = { location: { directory: "/test" }, ui: { router: { current: () => ({ sessionID: "chat" }) } },
-            data: { session: { family: () => [] }, listen: cb => { ingest = (type, data) => cb({ details: { type, data } }); return () => {}; } } };
-        dispose = setupV2(context, {}, invoke);
-    }
+    const plugin = await setupV1({ directory: "/test" }, {}, invoke);
+    const ingest = (type, properties) => plugin.event({ event: { type, properties } });
+    const dispose = plugin.dispose;
     for (const [type, extra] of events) await ingest(type, { sessionID: "chat", ...extra });
     dispose();
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(updates.map(x => x.status).slice(-6), ["working", "waiting", "waiting", "working", "idle", "ended"]);
     assert.ok(updates.every(x => x.hook_event_name === "SessionMonitor" && x.session_id === "chat"));
     assert.ok(!JSON.stringify(updates).includes("private"));
-    assert.ok(updates.every(update => version === 1 ? !("process_id" in update) : update.process_id === process.pid));
+    assert.ok(updates.every(update => !("process_id" in update)));
 }
 // v1 SessionProcessor publishes session.error before setting idle for both
 // a provider failure and an aborted request. The next busy starts a new turn.
@@ -143,17 +136,85 @@ for (const [execPath, client, args, desktop] of [
     assert.ok(!JSON.stringify(updates).includes("private"));
     assert.equal(subscriptions.size, 0);
 }
+// @opencode/plugin 2.5.1 TUI Context, and the same event envelopes consumed
+// by packages/client/src/solid/data.ts. No conversation payload is needed.
 {
-    const updates = [];
-    let receive;
-    const dispose = setupV2({ location: { directory: "/shared" },
-        ui: { router: { current: () => ({ sessionID: "visible" }) } },
-        data: { session: { family: () => [] }, listen(cb) { receive = cb; return () => {}; } } },
-        {}, async (_, event) => updates.push(event));
-    receive({ details: { type: "session.deleted", data: { sessionID: "belongs-to-another-client" } } });
-    dispose();
-    await new Promise(resolve => setImmediate(resolve));
-    assert.ok(updates.every(update => update.session_id === "visible" && update.process_id === process.pid));
+    const updates = [], sessionID = "ses_root", child = "ses_child";
+    let route = { type: "session", sessionID }, status = "running", forms = [{ id: "f1", fields: ["private"] }];
+    let permissions = [{ id: "p1", metadata: { private: true } }], childForms = [], tick, receive, disposed = false;
+    const session = { get: id => ({ id, title: id === sessionID ? "Visible work" : "Child work" }),
+        root: () => sessionID, family: () => [sessionID, child, "ses_sibling"],
+        status: id => id === route.sessionID ? status : "idle",
+        permission: { list: id => id === route.sessionID ? permissions : [] },
+        form: { list: id => id === route.sessionID ? forms : id === child ? childForms : [] } };
+    const context = { location: { directory: "/shared" }, ui: { router: { current: () => route } },
+        data: { session, listen(handler) { receive = handler; return () => { disposed = true; }; } } };
+    const cleanup = setupV2(context, {}, async (_, event) => updates.push(event), {
+        setInterval(cb) { tick = cb; return {}; }, clearInterval() {},
+    });
+    const drain = () => new Promise(resolve => setImmediate(resolve));
+    const emit = async (type, data) => { receive({ details: { type, data, location: context.location } }); await drain(); };
+    const heartbeat = async () => { for (let i = 0; i < 15; i++) tick(); await drain(); };
+    await drain();
+    assert.equal(updates.at(-1).title, "Visible work");
+    assert.equal(updates.at(-1).status, "waiting", "attach observes already pending permissions and forms");
+    permissions = [];
+    await emit("permission.replied", { sessionID, requestID: "p1" });
+    assert.equal(updates.at(-1).status, "waiting");
+    forms = [];
+    await emit("form.replied", { sessionID, id: "f1", answers: ["private"] });
+    assert.equal(updates.at(-1).status, "working");
+    await emit("form.created", { form: { sessionID, id: "f2", fields: ["private"] } });
+    assert.equal(updates.at(-1).status, "waiting");
+    await emit("form.cancelled", { sessionID, id: "f2" });
+    assert.equal(updates.at(-1).status, "working");
+    for (const type of ["session.step.ended", "session.tool.success", "location.shutdown"]) {
+        await emit(type, { sessionID });
+        assert.equal(updates.at(-1).status, "working");
+    }
+    for (const type of ["session.execution.failed", "session.execution.interrupted"]) {
+        await emit("session.execution.started", { sessionID });
+        await emit(type, { sessionID, error: "private" });
+        status = "idle";
+        await heartbeat();
+        assert.equal(updates.at(-1).status, "opened");
+        assert.ok(!updates.some(update => update.status === "completed"));
+    }
+    await emit("session.execution.started", { sessionID });
+    assert.equal(updates.at(-1).status, "working");
+    await emit("session.execution.succeeded", { sessionID });
+    assert.equal(updates.at(-1).status, "completed", "explicit success handles very short executions");
+    await heartbeat();
+    assert.equal(updates.at(-1).status, "completed");
+    childForms = [{ id: "cf", fields: ["private"] }];
+    tick();
+    await drain();
+    assert.equal(updates.filter(update => update.session_id === child).at(-1).status, "waiting",
+        "only a live child is recovered from the cached family");
+    childForms = [];
+    route = { type: "session", sessionID: child };
+    await heartbeat();
+    assert.equal(updates.filter(update => update.session_id === sessionID).at(-1).status, "ended");
+    assert.equal(updates.filter(update => update.session_id === child).at(-1).status, "opened");
+    await emit("session.execution.succeeded", { sessionID: "ses_sibling" });
+    await emit("form.created", { form: { sessionID: "global", id: "outside" } });
+    await emit("session.deleted", { sessionID: "outside" });
+    assert.ok(updates.every(update => [sessionID, child].includes(update.session_id)));
+    status = "running";
+    await heartbeat();
+    assert.equal(updates.at(-1).status, "working", "heartbeat reads native activity after a missed start");
+    status = "idle";
+    await heartbeat();
+    assert.equal(updates.at(-1).status, "opened", "idle snapshot has no success outcome");
+    await emit("session.execution.succeeded", { sessionID: child });
+    assert.equal(updates.at(-1).status, "completed", "an observed success does not require the start event");
+    route = { type: "home" };
+    await heartbeat();
+    cleanup();
+    assert.ok(disposed);
+    assert.equal(updates.at(-1).status, "ended");
+    assert.ok(updates.every(event => event.process_id === process.pid && !event.source_app));
+    assert.ok(!JSON.stringify(updates).includes("private"));
 }
 // A slow helper must receive each tracked session's final state, including
 // when server shutdown follows a burst of waiting and completion events.

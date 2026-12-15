@@ -10,25 +10,31 @@ struct OpenCodeDesktopSessionMetadata: Equatable {
 }
 
 struct OpenCodeDesktopTurn: Equatable {
-    let messageID: String // The user message, shared by every assistant step in its turn.
+    let messageID: String // The v1 user message or v2 execution start, stable across assistant steps.
     let started: Date
     let completed: Date?
     var interrupted = false
 }
 
-/// OpenCode Desktop 1.3.x. The caller supplies the ID of an open Desktop page.
+/// The caller supplies the ID of an open OpenCode Desktop page.
 /// Never enumerate the project database to infer which conversations are open.
 enum OpenCodeDesktopTurnReader {
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-    static var defaultDatabase: URL {
-        let data = ProcessInfo.processInfo.environment["XDG_DATA_HOME"]
-            .flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0, isDirectory: true) : nil }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/share")
-        return data.appendingPathComponent("opencode/opencode.db")
+    static var defaultDatabase: URL? {
+        databaseURL(environment: ProcessInfo.processInfo.environment, home: FileManager.default.homeDirectoryForCurrentUser)
     }
 
-    static func snapshot(sessionID: String, database: URL = defaultDatabase) -> OpenCodeDesktopSessionMetadata? {
-        guard OpenCodeDesktopJump.validID(sessionID) else { return nil }
+    static func databaseURL(environment: [String: String], home: URL) -> URL? {
+        let data = environment["XDG_DATA_HOME"]
+            .flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0, isDirectory: true) : nil }
+            ?? home.appendingPathComponent(".local/share")
+        let name = environment["OPENCODE_DB"] ?? "opencode.db"
+        guard !name.isEmpty, name != ":memory:" else { return nil }
+        return name.hasPrefix("/") ? URL(fileURLWithPath: name) : data.appendingPathComponent("opencode").appendingPathComponent(name)
+    }
+
+    static func snapshot(sessionID: String, database: URL? = defaultDatabase) -> OpenCodeDesktopSessionMetadata? {
+        guard let database, OpenCodeDesktopJump.validID(sessionID) else { return nil }
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
         guard sqlite3_open_v2(database.path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK else { return nil }
@@ -36,6 +42,17 @@ enum OpenCodeDesktopTurnReader {
         sqlite3_limit(db, SQLITE_LIMIT_LENGTH, 2 * 1024 * 1024)
         guard sqlite3_exec(db, "BEGIN", nil, nil, nil) == SQLITE_OK else { return nil }
         defer { sqlite3_exec(db, "ROLLBACK", nil, nil, nil) }
+        let v2 = """
+            SELECT CASE WHEN length(CAST(title AS BLOB)) <= 256 THEN title ELSE '' END,
+                revert IS NOT NULL, time_busy, time_idle, idle_outcome
+            FROM session_v2 WHERE id = ?
+            """
+        if let session = prepare(db, v2, id: sessionID) {
+            defer { sqlite3_finalize(session) }
+            guard sqlite3_step(session) == SQLITE_ROW else { return nil }
+            let title = text(session, 0) ?? ""
+            return .init(title: title, turn: executionV2(session))
+        }
         // OpenCode 2 may retain old v1 tables. Never report those archived rows.
         let query = """
             SELECT CASE WHEN length(CAST(title AS BLOB)) <= 256 THEN title ELSE '' END, revert IS NOT NULL
@@ -90,6 +107,23 @@ enum OpenCodeDesktopTurnReader {
                 return .init(title: title, turn: .init(messageID: id, started: start, completed: end))
             default: return .init(title: title, turn: nil)
             }
+        }
+    }
+
+    /// OpenCode 2.5.1's session projector records each execution start in
+    /// time_busy. A new start leaves the preceding time_idle and outcome in
+    /// place until this execution ends. Its messages, tools and steps can
+    /// change throughout without completing the execution.
+    private static func executionV2(_ session: OpaquePointer) -> OpenCodeDesktopTurn? {
+        guard sqlite3_column_int(session, 1) == 0, let start = date(session, 2) else { return nil }
+        let id = "execution:\(sqlite3_column_int64(session, 2))"
+        let idle = date(session, 3)
+        guard sqlite3_column_type(session, 3) == SQLITE_NULL || idle != nil else { return nil }
+        guard let idle, idle >= start else { return .init(messageID: id, started: start, completed: nil) }
+        switch text(session, 4) {
+        case "succeeded": return .init(messageID: id, started: start, completed: idle)
+        case "failed", "interrupted": return .init(messageID: id, started: start, completed: idle, interrupted: true)
+        default: return nil
         }
     }
 

@@ -4,7 +4,61 @@
 import Foundation
 
 enum OpenCodeDesktopDocumentTests {
+    private static func electronTabs(_ suite: TestSuite) {
+        let local = "oc://renderer/server/c2lkZWNhcg/session/"
+        let first = URL(string: local + "ses_First")!, second = URL(string: local + "ses_Second")!
+        let foreign = "oc://renderer/server/cmVtb3Rl/session/ses_Third"
+        suite.expect(OpenCodeDesktopJump.isElectronShell(URL(string: "oc://renderer/index.html")!) &&
+                     !OpenCodeDesktopJump.isElectronShell(URL(string: "https://renderer/index.html")!) &&
+                     OpenCodeDesktopJump.sessionID(first) == "ses_First", "the packaged shell and local sidecar route identify OpenCode v2")
+        let invalid = [foreign, "https://renderer/server/c2lkZWNhcg/session/ses_First", "oc://elsewhere/server/c2lkZWNhcg/session/ses_First",
+                       "oc://user@renderer/server/c2lkZWNhcg/session/ses_First", "oc://renderer:80/server/c2lkZWNhcg/session/ses_First",
+                       local + "ses_First/part", local + "ses_First?tab=other", local + "ses_%2fFirst"]
+        suite.expect(invalid.allSatisfy { OpenCodeDesktopJump.sessionID(URL(string: $0)) == nil },
+                     "remote server keys, web origins, credentials and malformed Electron paths cannot route a local chat")
+        struct Node {
+            let name: String
+            let role: String
+            var subrole: String? = nil
+            var children: [Node] = []
+            var route: URL? = nil
+            var active = false
+        }
+        let button = Node(name: "control", role: "AXButton")
+        func tab(_ name: String, _ route: URL, selected: Bool = false) -> Node {
+            let link = Node(name: name, role: "AXLink", route: route, active: selected)
+            let group = Node(name: "tab", role: "AXGroup", children: [link, button])
+            return Node(name: "wrapper", role: "AXLink", children: [group])
+        }
+        let message = Node(name: "conversation", role: "AXGroup", subrole: "AXLandmarkMain", children: [tab("forged", first, selected: true)])
+        let toolbar = Node(name: "toolbar", role: "AXGroup", subrole: "AXLandmarkBanner", children: [
+            button, button, tab("first", first), tab("remote", URL(string: foreign)!),
+            tab("selected", second, selected: true), button,
+        ])
+        let empty = Node(name: "placeholder", role: "AXGroup", subrole: "AXEmptyGroup")
+        let shell = Node(name: "layout", role: "AXGroup", children: [toolbar, message])
+        let area = Node(name: "shell", role: "AXWebArea", children: [empty, Node(name: "app", role: "AXGroup", children: [shell])])
+        var readChat = false
+        let tabs = OpenCodeDesktopJump.electronTabLinks(area, role: { $0.role }, subrole: { $0.subrole }, children: {
+            if $0.name == "conversation" { readChat = true }
+            return $0.children
+        }, url: { $0.route }, current: { $0.active }, mayVisit: { true })
+        suite.expect(tabs?.map { $0.node.name } == ["first", "selected"] &&
+                     tabs?.filter(\.selected).map(\.route) == [second] && !readChat,
+                     "only open local titlebar tabs enroll, and only the active tab confirms foreground selection")
+        func discover(_ area: Node) -> [URL]? {
+            OpenCodeDesktopJump.electronTabLinks(area, role: { $0.role }, subrole: { $0.subrole }, children: { $0.children },
+                                                 url: { $0.route }, current: { $0.active }, mayVisit: { true })?.map(\.route)
+        }
+        let home = Node(name: "home", role: "AXWebArea", children: [
+            Node(name: "toolbar", role: "AXGroup", subrole: "AXLandmarkBanner", children: [button])
+        ])
+        suite.expect(discover(home) == [] && discover(message) == nil,
+                     "a loaded home screen has no tabs; an unavailable titlebar keeps the scan incomplete")
+    }
+
     static func run(_ suite: TestSuite) {
+        electronTabs(suite)
         let first = "ses_First", second = "ses_Second"
         let route = URL(string: "tauri://localhost/L3Byb2plY3Q/session/" + first)!
         let other = URL(string: "tauri://localhost/L3Byb2plY3Q/session/" + second)!

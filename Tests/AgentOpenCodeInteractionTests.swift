@@ -12,6 +12,7 @@ enum AgentOpenCodeInteractionTests {
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             try desktopTurn(suite, database: root.appendingPathComponent("opencode.db"))
+            try desktopExecutionV2(suite, database: root.appendingPathComponent("opencode-v2.db"))
             let helper = root.appendingPathComponent("helper")
             let plugin = root.appendingPathComponent("source.mjs")
             try Data("#!/bin/sh\nexit 0\n".utf8).write(to: helper)
@@ -134,5 +135,59 @@ enum AgentOpenCodeInteractionTests {
         suite.expect(sample() == nil, "An unavailable database supplies no turn")
         try execute("ROLLBACK; CREATE TABLE session_v2(id TEXT PRIMARY KEY)")
         suite.expect(sample() == nil, "A v2 database cannot resurface stale v1 tables")
+    }
+
+    private static func desktopExecutionV2(_ suite: TestSuite, database: URL) throws {
+        var db: OpaquePointer?
+        guard sqlite3_open(database.path, &db) == SQLITE_OK else { throw AgentInteractionError.invalidConfiguration }
+        defer { sqlite3_close(db) }
+        func execute(_ sql: String) throws {
+            guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else { throw AgentInteractionError.invalidConfiguration }
+        }
+        func sample(_ id: String = "ses_Visible") -> OpenCodeDesktopSessionMetadata? {
+            OpenCodeDesktopTurnReader.snapshot(sessionID: id, database: database)
+        }
+        func turn() throws -> OpenCodeDesktopTurn {
+            guard let turn = sample()?.turn else { throw AgentInteractionError.invalidConfiguration }
+            return turn
+        }
+        // The v2 reader needs only the public session projection. This fresh
+        // fixture deliberately has no transcript, part or durable event table.
+        try execute("""
+            CREATE TABLE session_v2 (id TEXT PRIMARY KEY, title TEXT, revert TEXT, time_busy INTEGER, time_idle INTEGER, idle_outcome TEXT);
+            INSERT INTO session_v2 VALUES ('ses_Visible','Electron chat',NULL,NULL,NULL,NULL),
+                ('ses_Child','Different chat',NULL,1000,1200,'succeeded');
+            """)
+        suite.expect(sample() == .init(title: "Electron chat", turn: nil) && sample("ses_Unknown") == nil,
+            "Desktop 2.5.1 reads only the displayed session's metadata")
+        try execute("UPDATE session_v2 SET time_busy=2000 WHERE id='ses_Visible'")
+        let started = try turn()
+        suite.expect(started.started == Date(timeIntervalSince1970: 2) && started.completed == nil && !started.interrupted,
+            "The native execution start is available before the first message")
+        try execute("UPDATE session_v2 SET time_idle=3000, idle_outcome='succeeded' WHERE id='ses_Visible'")
+        let end = try turn()
+        suite.expect(end.messageID == started.messageID && end.completed == Date(timeIntervalSince1970: 3) && !end.interrupted,
+            "A successful Desktop execution keeps its identity and native completion time")
+        try execute("UPDATE session_v2 SET time_busy=4000 WHERE id='ses_Visible'")
+        let next = try turn()
+        suite.expect(next.messageID != started.messageID && next.completed == nil,
+            "Starting a new execution clears the old outcome even before a new message arrives")
+        for outcome in ["failed", "interrupted"] {
+            try execute("UPDATE session_v2 SET time_idle=4000, idle_outcome='\(outcome)' WHERE id='ses_Visible'")
+            let interrupted = try turn()
+            suite.expect(interrupted.messageID == next.messageID && interrupted.interrupted && interrupted.completed == next.started,
+                "A fast \(outcome) execution settles without a success alert")
+        }
+        try execute("UPDATE session_v2 SET idle_outcome='unknown-future-outcome' WHERE id='ses_Visible'")
+        suite.expect(sample()?.turn == nil, "Unrecognized v2 outcomes cannot produce a success banner")
+        try execute("UPDATE session_v2 SET idle_outcome='succeeded', revert='{}' WHERE id='ses_Visible'")
+        suite.expect(sample() == .init(title: "Electron chat", turn: nil), "Staged reverts preserve the title and suppress superseded history")
+        let home = URL(fileURLWithPath: "/test-home")
+        suite.expect(OpenCodeDesktopTurnReader.databaseURL(environment: [:], home: home)?.path == "/test-home/.local/share/opencode/opencode.db",
+            "The Desktop release shares the local OpenCode service database")
+        suite.expect(OpenCodeDesktopTurnReader.databaseURL(environment: ["XDG_DATA_HOME": "/xdg", "OPENCODE_DB": "other.db"], home: home)?.path == "/xdg/opencode/other.db"
+            && OpenCodeDesktopTurnReader.databaseURL(environment: ["OPENCODE_DB": "/custom/db"], home: home)?.path == "/custom/db"
+            && OpenCodeDesktopTurnReader.databaseURL(environment: ["OPENCODE_DB": ":memory:"], home: home) == nil,
+            "OpenCode database overrides resolve against its data directory or an explicit absolute path")
     }
 }
