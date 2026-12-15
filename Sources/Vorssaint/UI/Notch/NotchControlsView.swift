@@ -415,6 +415,8 @@ struct NotchActionTile: View {
     var reading: String?
     /// A timer's reading rolls down toward zero; a stopwatch's rolls up.
     var readingCountsDown = false
+    /// A preferred break for the regular face when the language groups words.
+    var titleLines: (Substring, Substring)?
     /// A shorter title for a narrow tile or the line under a reading.
     /// Help and VoiceOver keep the full title.
     var compactTitle: String?
@@ -474,9 +476,12 @@ struct NotchActionTile: View {
                 text.hidden()
                 ViewThatFits(in: .horizontal) {
                     text.frame(idealWidth: titleWidth(.standard))
-                    text.fontWidth(.condensed).allowsTightening(compactTitle != nil)
+                    // Let the narrower faces tighten the last phrase before
+                    // falling back to a shorter name at a fractional width.
+                    text.fontWidth(.condensed).allowsTightening(compactTitle != nil || titleLines != nil)
                         .frame(idealWidth: titleWidth(.condensed))
-                    text.fontWidth(.compressed).frame(idealWidth: titleWidth(.compressed))
+                    text.fontWidth(.compressed).allowsTightening(titleLines != nil)
+                        .frame(idealWidth: titleWidth(.compressed))
                     wrappedTitle(text)
                 }
                 // The capture row shares its width evenly across the tools.
@@ -517,6 +522,7 @@ struct NotchActionTile: View {
         func measure(_ text: Substring) -> CGFloat {
             (String(text) as NSString).size(withAttributes: [.font: font]).width
         }
+        if width == .standard, let titleLines { return max(measure(titleLines.0), measure(titleLines.1)) }
         return title.indices.filter { title[$0] == " " }.map { space in
             max(measure(title[..<space]), measure(title[title.index(after: space)...]))
         }.min() ?? measure(title[...])

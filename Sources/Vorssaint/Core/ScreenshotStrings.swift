@@ -250,6 +250,18 @@ struct ScreenshotFeatureStrings {
 }
 
 extension FeatureStrings {
+    /// SwiftUI keeps the preposition with the last word in these titles.
+    /// Measuring a break after "de" or "com" would underestimate the second line.
+    static func captureTitleLines(_ title: String, tool: ScreenCaptureTool,
+                                  language: AppLanguage) -> (Substring, Substring)? {
+        switch (tool, language) {
+        case (.screenshot, .es), (.screenshot, .ca), (.scrolling, .ptBR), (.color, .fr):
+            guard let space = title.firstIndex(of: " ") else { return nil }
+            return (title[..<space], title[title.index(after: space)...])
+        default: return nil
+        }
+    }
+
     /// Short alternatives for the island's capture tools, where the header
     /// already identifies the screen as the source.
     static func compactCaptureTitle(_ tool: ScreenCaptureTool, _ language: AppLanguage) -> String? {
@@ -260,16 +272,16 @@ extension FeatureStrings {
         case (.recording, .de): return "Bildschirm-\naufnahme"
         case (.screenshot, .ja): return "画面撮影"
         case (.recording, .fr), (.recording, .it):
-            return recentCaptures(language).recording
+            return recorderExportFormat(language).video
         case (.text, _): return screenshot(language).copyTextButton
         case (.color, .ptBR): return "Conta-gotas"
-        case (.color, .es): return "Cuentagotas"
+        case (.color, .es): return "Elegir color"
         case (.color, .fr): return "Pipette"
         case (.scrolling, .ptBR): return "Com rolagem"
         case (.scrolling, .es): return "Captura larga"
         case (.scrolling, .ca): return "Captura llarga"
         case (.scrolling, .fr): return "Défilement"
-        case (.scrolling, .it): return "Scorrimento"
+        case (.scrolling, .it): return "Scorri"
         case (.scrolling, .ru), (.scrolling, .uk): return "Прокрутка"
         case (.scrolling, _): return screenshot(language).scrollingCaptureButton
         case (.qr, .ru): return "Сканер QR"

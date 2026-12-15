@@ -305,6 +305,18 @@ enum NotchTests {
         func titleWidth(_ language: AppLanguage) -> CGFloat {
             NotchCaptureControlsLayout.titleWidth(FeatureStrings.screenshot(language).screenCaptureTitle)
         }
+        // The narrowest mathematical split can strand the preposition on
+        // line one. The actual second line must fit at the scale floor.
+        let phrases: [(AppLanguage, ScreenCaptureTool, String)] = [
+            (.es, .screenshot, "de pantalla"), (.ca, .screenshot, "de pantalla"),
+            (.ptBR, .scrolling, "com rolagem"), (.fr, .color, "de couleur")
+        ]
+        for (language, tool, phrase) in phrases {
+            let title = tool.settingsTitle(.localized(language), language: language)
+            let lines = FeatureStrings.captureTitleLines(title, tool: tool, language: language)
+            suite.expect(lines.map { "\($0.0) \($0.1)" == title && $0.1 == phrase } == true,
+                         "measure the full \(language.rawValue) \(tool.rawValue) title with its final phrase intact")
+        }
         for language in AppLanguage.allCases {
             let host = NSHostingView(rootView: Text(FeatureStrings.screenshot(language).screenCaptureTitle)
                 .font(Font(NotchCaptureControlsLayout.titleFont as CTFont)).fixedSize())
@@ -327,6 +339,16 @@ enum NotchTests {
                 let height = NSHostingView(rootView: text).fittingSize.height
                 suite.expect(height > 0 && height <= 28,
                              "the narrowest capture row fits \(language.rawValue) \(tool.rawValue) in two lines")
+                switch (tool, language) {
+                case (.color, .es), (.scrolling, .it), (.recording, .it), (.recording, .fr):
+                    for word in label.split(whereSeparator: { $0.isWhitespace }) {
+                        let token = Text(String(word)).font(.system(size: 11 * 0.85, weight: .medium))
+                            .fontWidth(.compressed).fixedSize()
+                        suite.expect(NSHostingView(rootView: token).fittingSize.width <= width,
+                                     "the narrowest capture tile keeps \(word) on one line")
+                    }
+                default: break
+                }
             }
         }
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
