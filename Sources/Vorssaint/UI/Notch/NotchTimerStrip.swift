@@ -194,7 +194,7 @@ struct NotchCompanionMark: View {
         case .music:
             let playback = NotchMusicService.shared.playback
             let title = playback?.track.title ?? FeatureStrings.radialMenu(language).mediaNowPlaying
-            return [title, playback?.track.artist].compactMap { $0 }.joined(separator: ", ")
+            return [title, playback?.track.displayArtist].compactMap { $0 }.joined(separator: ", ")
         case .timer, .keepAwake, .watch:
             return companion.title(language)
         }
