@@ -1739,6 +1739,33 @@ enum ScreenshotFeatureTests {
         suite.expect(largeCaptureWindow.width <= 1470 * 0.90
                 && largeCaptureWindow.height <= 956 * 0.88,
                "a large screenshot editor stays inside the visible display")
+        suite.expect(ScreenshotSupport.clampedEditorZoom(0.001) == 0.05
+                && ScreenshotSupport.clampedEditorZoom(0.5) == 0.5
+                && ScreenshotSupport.clampedEditorZoom(9) == 3
+                && ScreenshotSupport.clampedEditorZoom(.nan) == 0.05
+                && ScreenshotSupport.clampedEditorZoom(.infinity) == 3,
+               "editor zoom stays inside its supported range, including invalid input")
+        func wheelFactor(_ delta: CGFloat, control: Bool = false, shift: Bool = false,
+                         option: Bool = false, command: Bool = false,
+                         plainWheelZoom: Bool = false) -> CGFloat? {
+            ScreenshotSupport.editorWheelZoomFactor(
+                scrollingDeltaY: delta, control: control, shift: shift, option: option,
+                command: command, plainWheelZoom: plainWheelZoom)
+        }
+        suite.expect(wheelFactor(10, control: true) != nil
+                && wheelFactor(10, control: true, shift: true) != nil
+                && wheelFactor(10) == nil
+                && wheelFactor(10, plainWheelZoom: true) != nil
+                && wheelFactor(10, shift: true, plainWheelZoom: true) == nil
+                && wheelFactor(10, option: true, plainWheelZoom: true) == nil
+                && wheelFactor(10, command: true, plainWheelZoom: true) == nil,
+               "control-scroll always zooms and plain wheel zoom stays opt-in without stealing pan modifiers")
+        suite.expectClose(wheelFactor(100, control: true) ?? 0, 1.336,
+               "large wheel deltas clamp the zoom-in step")
+        suite.expectClose(wheelFactor(-100, control: true) ?? 0, 0.664,
+               "large wheel deltas clamp the zoom-out step")
+        suite.expect(wheelFactor(0, control: true) == 1 && wheelFactor(.nan, control: true) == 1,
+               "empty or invalid wheel events are consumed without changing zoom")
         typealias RailLayout = ScreenshotSupport.ToolRailLayout
         let railTools = ScreenshotSupport.Tool.editorTools.count
         func railFits(_ layout: RailLayout, toolCount: Int, height: CGFloat) -> Bool {
@@ -3795,6 +3822,9 @@ enum ScreenshotFeatureTests {
                 && Defaults.registeredDefaults[
                     DefaultsKey.screenshotLoupeSteppedZoomByDefault] as? Bool == false,
                "magnifier zoom preferences preserve the original behavior by default")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.screenshotEditorWheelZoom] as? Bool == false
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.screenshotEditorWheelZoom),
+               "plain wheel zoom in the screenshot editor ships off and travels in settings backups")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.screenshotToolShortcutsEnabled] as? Bool == true,
                "screenshot number shortcuts ship enabled")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.screenshotPreviewPosition] as? String == "",
