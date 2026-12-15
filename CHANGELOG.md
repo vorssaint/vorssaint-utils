@@ -56,7 +56,7 @@ All notable changes to this project are documented here. The format follows
 - Snippets with line breaks, Command Bar and Clipboard history paste on keyboard layouts where V sits on another key, such as Dvorak and Turkish F. Thanks to @mbastakis.
 - With Paste as plain text set to Command-V, a snippet with line breaks is inserted instead of only erasing its trigger. Thanks to @gmakstutis and @Xander-AJ.
 - Super key turns on when a keyboard has its own key mappings from another app, and leaves those mappings in place. Thanks to @Helloworld862 and @azharpratama.
-- Super key is ready on a keyboard that reconnects, or after the Mac wakes, before the first press. Thanks to @Polovinkin, @andreasmartin and @LechTheMitch.
+- Super key checks the keyboard mappings again when a keyboard reconnects or the Mac wakes. Thanks to @Polovinkin, @andreasmartin and @LechTheMitch.
 - A screen recording that ended on a still screen is saved with its full length. The video used to stop at the last change while the sound kept playing.
 - Restart and Shut Down in Command Bar now respect the macOS setting for reopening windows when you log back in. Thanks to @pauloo27.
 - Command Bar can now find system utilities such as Keychain Access. Thanks to @iva-zhu and @khaled-0.
@@ -116,6 +116,7 @@ All notable changes to this project are documented here. The format follows
 - Excluding an app no longer makes an update appear to belong to another app with a similar name. App Updates checks your preferences again before sending more requests.
 - Scheduled scans can run again after you turn Cleaner off and back on during an unattended scan.
 - A slow response in the App Switcher no longer lets one key close windows in two apps.
+- Super key tracks changes separately on each keyboard. It skips remapping if macOS cannot identify the keyboards safely.
 
 ## [3.4.6] - 2026-12-05
 
