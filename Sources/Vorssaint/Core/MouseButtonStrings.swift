@@ -47,11 +47,14 @@ extension FeatureStrings {
     static func mouseButtons(_ language: AppLanguage) -> MouseButtonFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -100,6 +103,42 @@ extension MouseButtonFeatureStrings {
         spacesCaptureExists: "That button already has a shortcut. Pick another one.",
         spacesFollowsDragLabel: "Spaces follow the drag",
         spacesFollowsDragCaption: "Dragging right brings the Space on the left, the way a trackpad swipe carries it along with your fingers."
+    )
+
+    static let nl = MouseButtonFeatureStrings(
+        pageTitle: "Muisknopsneltoetsen",
+        hubDescription: "Extra knoppen en richtingen van het zijwiel voeren een zelfgekozen toetscombinatie uit.",
+        enableLabel: "Gebruik extra knoppen als sneltoetsen",
+        enableCaption: "Elke extra knop of zijwielrichting kan een toetscombinatie voor je uitvoeren. Zolang een sneltoets is toegewezen, vervangt deze de vorige werking.",
+        addButton: "Voeg een knop of zijwiel toe",
+        captureWaiting: "Druk nu op een extra knop of beweeg het zijwiel.",
+        captureCancel: "Annuleer",
+        captureBlind: "Vorssaint kan de muis momenteel niet volgen.",
+        captureUnsupported: "Aan deze invoer kan geen sneltoets worden toegewezen. Gebruik een extra knop of zijwielrichting.",
+        captureWheel: "Deze knop opent het cirkelmenu al. Kies een andere knop of maak deze daar eerst vrij.",
+        captureExists: "Deze knop of richting staat al in de onderstaande lijst.",
+        captureHint: "Als er niets gebeurt, gebruikt de eigen muissoftware deze bediening mogelijk al.",
+        middleButtonName: "Middelste knop",
+        backButtonName: "Zijknop terug",
+        forwardButtonName: "Zijknop vooruit",
+        otherButtonFormat: "Knop %d",
+        setShortcutButton: "Stel sneltoets in",
+        removeButton: "Verwijder",
+        emptyCaption: "Nog geen sneltoetsen. Voeg een knop of zijwielrichting toe.",
+        rowWheelNote: "Deze knop opent nu het cirkelmenu. De sneltoets wacht daarom.",
+        manageButton: "Configureer…",
+        panelCaption: "Extra knoppen en zijwielrichtingen voeren zelfgekozen toetscombinaties uit.",
+        sideWheelLeftName: "Zijwiel links",
+        sideWheelRightName: "Zijwiel rechts",
+        spacesEnableLabel: "Wissel van Space door met een knop te slepen",
+        spacesEnableCaption: "Houd de gekozen knop ingedrukt en sleep: links of rechts gaat één Space verder, omhoog opent Mission Control, omlaag opent App Exposé. Kort klikken blijft hetzelfde werken.",
+        spacesPickButton: "Kies een knop",
+        spacesShortcutsOffNote: "De Mission Control-toetscombinaties zijn uitgeschakeld in Systeeminstellingen. Dit gebaar kan daardoor niets aanroepen.",
+        spacesCaptureWaiting: "Druk nu op de middelste knop of een extra knop.",
+        spacesCaptureUnsupported: "Deze invoer kan niet worden vastgehouden om te slepen. Gebruik de middelste knop of een extra knop.",
+        spacesCaptureExists: "Deze knop heeft al een sneltoets. Kies een andere.",
+        spacesFollowsDragLabel: "Spaces volgen de sleepbeweging",
+        spacesFollowsDragCaption: "Naar rechts slepen haalt de Space aan de linkerkant binnen, zoals een trackpadveeg deze met je vingers meeneemt."
     )
 
     static let ptBR = MouseButtonFeatureStrings(
@@ -246,6 +285,42 @@ extension MouseButtonFeatureStrings {
         spacesFollowsDragCaption: "Arrastrar a la derecha trae el Espacio de la izquierda, igual que un deslizamiento en el trackpad lo lleva con tus dedos."
     )
 
+    static let ca = MouseButtonFeatureStrings(
+        pageTitle: "Botons del ratolí",
+        hubDescription: "Els botons addicionals i les direccions de la roda lateral premen la combinació de tecles que triïs.",
+        enableLabel: "Fes servir els botons addicionals com a dreceres",
+        enableCaption: "Cada botó addicional o direcció de la roda lateral pot prémer una combinació de tecles per tu. Mentre té una drecera, deixa de fer el que feia abans.",
+        addButton: "Afegeix un botó o la roda lateral",
+        captureWaiting: "Ara prem un botó addicional o mou la roda lateral.",
+        captureCancel: "Cancel·la",
+        captureBlind: "El Vorssaint ara no pot detectar el ratolí.",
+        captureUnsupported: "Aquesta entrada no admet dreceres. Fes servir un botó addicional o una direcció de la roda lateral.",
+        captureWheel: "Aquest botó ja obre el menú radial. Tria’n un altre o allibera’l primer des d’allà.",
+        captureExists: "Aquest botó o aquesta direcció ja és a la llista de sota.",
+        captureHint: "Si no passa res, potser el programari del ratolí ja fa servir aquest control.",
+        middleButtonName: "Botó central",
+        backButtonName: "Botó lateral enrere",
+        forwardButtonName: "Botó lateral endavant",
+        otherButtonFormat: "Botó %d",
+        setShortcutButton: "Defineix la drecera",
+        removeButton: "Elimina",
+        emptyCaption: "Encara no hi ha dreceres. Afegeix un botó o una direcció de la roda lateral.",
+        rowWheelNote: "Ara aquest botó obre el menú radial, així que la drecera queda en espera.",
+        manageButton: "Configura…",
+        panelCaption: "Els botons addicionals i les direccions de la roda lateral premen les combinacions de tecles que triïs.",
+        sideWheelLeftName: "Roda lateral cap a l’esquerra",
+        sideWheelRightName: "Roda lateral cap a la dreta",
+        spacesEnableLabel: "Canvia de Space en arrossegar un botó",
+        spacesEnableCaption: "Mantén premut el botó triat i arrossega: cap a l’esquerra o cap a la dreta canvia al Space del costat, cap amunt obre el Mission Control i cap avall obre l’App Exposé. Un clic curt continua fent el mateix de sempre.",
+        spacesPickButton: "Tria un botó",
+        spacesShortcutsOffNote: "Les dreceres de teclat del Mission Control estan desactivades a l’app Configuració del Sistema, així que aquest gest no pot fer res.",
+        spacesCaptureWaiting: "Ara prem el botó central o un botó addicional.",
+        spacesCaptureUnsupported: "Aquesta entrada no es pot mantenir premuda per arrossegar. Fes servir el botó central o un botó addicional.",
+        spacesCaptureExists: "Aquest botó ja té una drecera. Tria’n un altre.",
+        spacesFollowsDragLabel: "Els Spaces segueixen l’arrossegament",
+        spacesFollowsDragCaption: "Si arrossegues cap a la dreta, apareix el Space de l’esquerra, com quan fas lliscar els dits al trackpad i el Space els segueix."
+    )
+
     static let sk = MouseButtonFeatureStrings(
         pageTitle: "Skratky tlačidiel myši",
         hubDescription: "Extra tlačidlá a smery bočného kolieska stláčajú kombináciu klávesov, ktorú si vyberiete.",
@@ -280,6 +355,42 @@ extension MouseButtonFeatureStrings {
         spacesCaptureExists: "Toto tlačidlo už má skratku. Vyberte iné.",
         spacesFollowsDragLabel: "Plochy sledujú presun",
         spacesFollowsDragCaption: "Presunutie doprava privedie plochu vľavo, rovnako ako ju ťah po trackpade unáša spolu s vašimi prstami."
+    )
+
+    static let cs = MouseButtonFeatureStrings(
+        pageTitle: "Zkratky tlačítek myši",
+        hubDescription: "Extra tlačítka a směry bočního kolečka stisknou kombinaci kláves, kterou si vyberete.",
+        enableLabel: "Používat extra tlačítka jako zkratky",
+        enableCaption: "Každé extra tlačítko nebo směr bočního kolečka může za vás stisknout kombinaci kláves. Dokud má zkratku, přestane dělat to, co dříve.",
+        addButton: "Přidat tlačítko nebo boční kolečko",
+        captureWaiting: "Nyní stiskněte extra tlačítko nebo pohněte bočním kolečkem.",
+        captureCancel: "Zrušit",
+        captureBlind: "Vorssaint nyní nemůže sledovat myš.",
+        captureUnsupported: "Tomuto vstupu nelze přiřadit zkratku. Použijte extra tlačítko nebo směr bočního kolečka.",
+        captureWheel: "Toto tlačítko už otevírá radiální menu. Vyberte jiné, nebo ho tam nejprve uvolněte.",
+        captureExists: "Toto tlačítko nebo směr už je v seznamu níže.",
+        captureHint: "Pokud se nic nestane, tento ovládací prvek možná už používá vlastní software myši.",
+        middleButtonName: "Prostřední tlačítko",
+        backButtonName: "Boční tlačítko zpět",
+        forwardButtonName: "Boční tlačítko vpřed",
+        otherButtonFormat: "Tlačítko %d",
+        setShortcutButton: "Nastavit zkratku",
+        removeButton: "Odstranit",
+        emptyCaption: "Zatím žádné zkratky. Přidejte tlačítko nebo směr bočního kolečka.",
+        rowWheelNote: "Toto tlačítko nyní otevírá radiální menu, takže zkratka čeká.",
+        manageButton: "Nastavit…",
+        panelCaption: "Extra tlačítka a směry bočního kolečka stisknou kombinace kláves, které si vyberete.",
+        sideWheelLeftName: "Boční kolečko vlevo",
+        sideWheelRightName: "Boční kolečko vpravo",
+        spacesEnableLabel: "Přepínat plochy přetažením tlačítka",
+        spacesEnableCaption: "Podržte zvolené tlačítko a táhněte: vlevo nebo vpravo přejde o jednu plochu, nahoru otevře Mission Control, dolů otevře Exposé aplikace. Krátké kliknutí nadále dělá to, co vždy.",
+        spacesPickButton: "Vybrat tlačítko",
+        spacesShortcutsOffNote: "Klávesové zkratky pro Mission Control jsou v Nastavení systému vypnuté, takže toto gesto nemá o co požádat.",
+        spacesCaptureWaiting: "Nyní stiskněte prostřední nebo extra tlačítko.",
+        spacesCaptureUnsupported: "Tento vstup nelze podržet pro tažení. Použijte prostřední nebo extra tlačítko.",
+        spacesCaptureExists: "Toto tlačítko už má zkratku. Vyberte jiné.",
+        spacesFollowsDragLabel: "Plochy sledují tažení",
+        spacesFollowsDragCaption: "Tažení doprava přivede plochu zleva, stejně jako ji tah po trackpadu unáší spolu s vašimi prsty."
     )
 
     static let de = MouseButtonFeatureStrings(
