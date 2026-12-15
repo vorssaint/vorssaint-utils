@@ -11,6 +11,7 @@ enum DictationTests {
         // Models
         WhisperModelCatalogTests.run(suite)
         WhisperModelStoreTests.run(suite)
+        WhisperEngineTests.run(suite)
     }
 }
 
