@@ -262,6 +262,20 @@ enum DictationAppleTests {
         suite.expect(verdict("hello there", "  Hello there.\n") == .accepted("Hello there."),
                      "surrounding space is trimmed from the answer")
         suite.expect(verdict("ok", "OK.") == .accepted("OK."), "short transcripts may gain punctuation")
+        suite.expect(verdict("Thank you", "You're welcome!") == .rejected(.replacedShortText)
+                     && verdict("Yes", "No") == .rejected(.replacedShortText)
+                     && verdict("send it now", "Sent.") == .rejected(.replacedShortText)
+                     && G.accept(original: "Yes", candidate: "No") == "Yes",
+                     "a reply to a short transcript is never typed in its place")
+        suite.expect(verdict("teh cat", "the cat") == .accepted("the cat")
+                     && verdict("their going", "they're going") == .accepted("they're going")
+                     && verdict("Hello", "Hello.") == .accepted("Hello.")
+                     && verdict("明天见", "明天見。") == .accepted("明天見。"),
+                     "short transcripts still get their spelling and punctuation fixed")
+        suite.expect(G.editDistance(Array("teh"), Array("the")) == 1
+                     && G.editDistance(Array("kitten"), Array("sitting")) == 3
+                     && G.editDistance([], Array("abc")) == 3 && G.editDistance(Array("same"), Array("same")) == 0,
+                     "the edit distance counts a swap of two letters as one change")
 
         suite.expect(verdict(raw, "") == .rejected(.empty) && verdict(raw, " \n ") == .rejected(.empty)
                      && G.accept(original: raw, candidate: "") == raw,

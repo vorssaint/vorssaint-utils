@@ -94,6 +94,11 @@ enum DictationCorrectionGuard {
     /// From this many words on, most words must survive the correction.
     static let overlapMinimumWords = 4
     static let minimumWordOverlap = 0.5
+    /// A shorter transcript has too few words for that ratio ("Thank you"
+    /// answered with "You're welcome!" keeps half of them), so it must keep
+    /// more than half its words, or stay this close in spelling: the edit
+    /// distance between the two, as a share of the longer one.
+    static let maximumShortEditDistance = 0.3
 
     enum Rejection: Equatable, Sendable {
         case empty
@@ -103,6 +108,8 @@ enum DictationCorrectionGuard {
         case addedLines
         case droppedQuestion
         case lowWordOverlap
+        /// A transcript of a few words turned into different words.
+        case replacedShortText
     }
 
     enum Verdict: Equatable, Sendable {
@@ -157,8 +164,48 @@ enum DictationCorrectionGuard {
             let kept = Double(sourceWords.filter(textSet.contains).count) / Double(sourceWords.count)
             let known = textWords.isEmpty ? 0 : Double(textWords.filter(sourceSet.contains).count) / Double(textWords.count)
             if kept < minimumWordOverlap || known < minimumWordOverlap { return .rejected(.lowWordOverlap) }
+        } else if !sourceWords.isEmpty, !isCloseShortCorrection(of: sourceWords, as: words(in: foldedText)) {
+            return .rejected(.replacedShortText)
         }
         return .accepted(text)
+    }
+
+    /// A transcript of fewer than `overlapMinimumWords` words keeps most of
+    /// its words ("hello" as "Hello."), or changes only a few letters ("teh
+    /// cat" as "the cat", "their going" as "they're going"). A reply ("Yes"
+    /// as "No", "send it now" as "Sent.") does neither.
+    private static func isCloseShortCorrection(of sourceWords: [String], as textWords: [String]) -> Bool {
+        let textSet = Set(textWords)
+        let kept = sourceWords.filter(textSet.contains).count
+        if Double(kept) > Double(sourceWords.count) / 2 { return true }
+        let source = Array(sourceWords.joined(separator: " "))
+        let text = Array(textWords.joined(separator: " "))
+        let longest = max(source.count, text.count)
+        guard longest > 0 else { return true }
+        return Double(editDistance(source, text)) / Double(longest) <= maximumShortEditDistance
+    }
+
+    /// Insertions, deletions, substitutions and swaps of two neighbors, each
+    /// counting one (optimal string alignment distance).
+    static func editDistance(_ a: [Character], _ b: [Character]) -> Int {
+        if a.isEmpty { return b.count }
+        if b.isEmpty { return a.count }
+        var beforePrevious = [Int](repeating: 0, count: b.count + 1)
+        var previous = Array(0...b.count)
+        var current = [Int](repeating: 0, count: b.count + 1)
+        for i in 1...a.count {
+            current[0] = i
+            for j in 1...b.count {
+                let cost = a[i - 1] == b[j - 1] ? 0 : 1
+                var best = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+                if i > 1, j > 1, a[i - 1] == b[j - 2], a[i - 2] == b[j - 1] {
+                    best = min(best, beforePrevious[j - 2] + 1)
+                }
+                current[j] = best
+            }
+            (beforePrevious, previous, current) = (previous, current, beforePrevious)
+        }
+        return previous[b.count]
     }
 
     /// Strips wrapping the model adds although it was told not to: space,
