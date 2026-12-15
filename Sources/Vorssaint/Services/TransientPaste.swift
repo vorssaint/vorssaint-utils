@@ -200,8 +200,12 @@ final class TransientPaste {
         return true
     }
 
+    /// `marksTransient` also tags the temporary item with the
+    /// nspasteboard.org transient marker, so other clipboard managers skip
+    /// text that was never the user's copy (Dictation's transcripts).
     @discardableResult
     func paste(_ text: String,
+               marksTransient: Bool = false,
                willPostShortcut: (() -> Void)? = nil,
                didPostShortcut: (() -> Void)? = nil,
                didFail: (() -> Void)? = nil) -> Bool {
@@ -238,7 +242,7 @@ final class TransientPaste {
             }
 
             pasteboard.clearContents()
-            guard pasteboard.setString(text, forType: .string) else {
+            guard Self.write(text, to: pasteboard, marksTransient: marksTransient) else {
                 if !snapshot.isEmpty { pasteboard.writeObjects(snapshot) }
                 DispatchQueue.main.async {
                     self.isPerforming = false
@@ -264,6 +268,45 @@ final class TransientPaste {
             }
         }
         return true
+    }
+
+    private static func write(_ text: String, to target: NSPasteboard, marksTransient: Bool) -> Bool {
+        guard marksTransient else { return target.setString(text, forType: .string) }
+        let item = NSPasteboardItem()
+        guard item.setData(Data(), forType: .init("org.nspasteboard.TransientType")),
+              item.setString(text, forType: .string) else { return false }
+        return target.writeObjects([item])
+    }
+
+    /// Puts the user's clipboard back now instead of after the usual delay,
+    /// for a quit that would otherwise leave the temporary text behind.
+    /// Waits briefly on the pasteboard lane; never longer than a quarter
+    /// second, even when the lane is stalled.
+    func restorePendingClipboardNow() {
+        guard Thread.isMainThread, let pending = pendingRestore else { return }
+        restoreWork?.cancel()
+        restoreWork = nil
+        pendingRestore = nil
+        let done = DispatchGroup()
+        let restoredCount = RestoredChangeCount()
+        done.enter()
+        GeneralPasteboardAccess.shared.async {
+            defer { done.leave() }
+            let pasteboard = NSPasteboard.general
+            guard pasteboard.changeCount == pending.changeCount else { return }
+            pasteboard.clearContents()
+            if !pending.snapshot.isEmpty { pasteboard.writeObjects(pending.snapshot) }
+            restoredCount.set(pasteboard.changeCount)
+        }
+        guard done.wait(timeout: .now() + 0.25) == .success, let count = restoredCount.value else { return }
+        ClipboardHistoryService.shared.ignoreNextChange(upTo: count)
+    }
+
+    private final class RestoredChangeCount: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: Int?
+        var value: Int? { lock.withLock { stored } }
+        func set(_ count: Int) { lock.withLock { stored = count } }
     }
 
     private func scheduleRestore(snapshot: [NSPasteboardItem], changeCount: Int) {

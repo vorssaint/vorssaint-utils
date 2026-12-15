@@ -457,6 +457,7 @@ if (( TEST )); then
         Sources/Vorssaint/Core/KillProcessStrings.swift
         Sources/Vorssaint/Core/PortManagerStrings.swift
         Sources/Vorssaint/Core/DictationStrings.swift
+        Sources/Vorssaint/Core/DictationControlStrings.swift
         Sources/Vorssaint/Core/WhatsAppDownloadStrings.swift
         Sources/Vorssaint/Core/WhatsAppOrganizerStrings.swift
         Sources/Vorssaint/Core/ReleaseNotes.swift
@@ -605,6 +606,10 @@ if (( TEST )); then
         Sources/Vorssaint/Services/ShellSupport.swift
         Sources/Vorssaint/Services/PortManager/PortManagerSupport.swift
         Sources/Vorssaint/Services/Dictation/DictationContracts.swift
+        Sources/Vorssaint/Services/Dictation/DictationTriggerInterpreter.swift
+        Sources/Vorssaint/Services/Dictation/DictationControllerComponents.swift
+        Sources/Vorssaint/Services/Dictation/DictationControllerSession.swift
+        Sources/Vorssaint/UI/Dictation/DictationHUDSupport.swift
         Sources/Vorssaint/Services/Metrics/NetworkProcessSupport.swift
         Sources/Vorssaint/Services/Metrics/NetworkSampler.swift
         Sources/Vorssaint/Services/Metrics/NetworkAddressService.swift
