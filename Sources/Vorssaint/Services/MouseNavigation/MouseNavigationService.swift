@@ -58,7 +58,7 @@ final class MouseNavigationService: ObservableObject {
             && UserDefaults.standard.bool(forKey: DefaultsKey.mouseNavigationEnabled)
         if SessionActivitySupport.tapShouldRun(
             featureWanted: wanted,
-            accessibilityGranted: AXIsProcessTrusted(),
+            accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
             sessionIsActive: SessionActivity.shared.isActive
         ) {
             start()
@@ -101,7 +101,7 @@ final class MouseNavigationService: ObservableObject {
                     && UserDefaults.standard.bool(forKey: DefaultsKey.mouseNavigationEnabled)
                 return SessionActivitySupport.tapShouldRun(
                     featureWanted: wanted,
-                    accessibilityGranted: AXIsProcessTrusted(),
+                    accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
                     sessionIsActive: SessionActivity.shared.isActive
                 )
             }

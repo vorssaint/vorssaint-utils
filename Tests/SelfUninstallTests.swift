@@ -40,8 +40,39 @@ enum SelfUninstallContract {
             DispatchQueue.main.async { completion(ruleRemovalAllowed) }
         }
     }
+    static var activeResetTokens = 0
+    static var emergencyDisableCalls = 0
+    static var settleCalls = 0
+    static var verifyAfterResetCalls = 0
+    static var suspendSawLatchedReset = false
+    static var tccutilSawSettledAndLatched = false
+
+    final class ActiveEventTapGuard {
+        static let shared = ActiveEventTapGuard()
+        struct Token {}
+        func beginPermissionReset() -> Token {
+            activeResetTokens += 1
+            return Token()
+        }
+        func endPermissionReset(_ token: Token) {
+            activeResetTokens -= 1
+        }
+        func emergencyDisableAllActiveTaps() {
+            emergencyDisableCalls += 1
+        }
+        func waitForActiveTapsToSettle(timeout: TimeInterval) {
+            settleCalls += 1
+        }
+        @discardableResult
+        func verifyLiveAccessAfterReset(resetSucceeded: Bool) -> Bool {
+            verifyAfterResetCalls += 1
+            return !resetSucceeded
+        }
+    }
+
     enum Shell {
         static func run(_ path: String, _ args: [String]) -> (status: Int32, output: String) {
+            tccutilSawSettledAndLatched = settleCalls > 0 && activeResetTokens > 0
             events.append("tccutil")
             return (tccResetAllowed ? 0 : 1, "")
         }
@@ -238,6 +269,12 @@ enum SelfUninstallContract {
             fanHelperWasRegistered = true
             fanRegistrationRestored = true
             SpacesOrderHold.restores = spacesRestore
+            activeResetTokens = 0
+            emergencyDisableCalls = 0
+            settleCalls = 0
+            verifyAfterResetCalls = 0
+            suspendSawLatchedReset = false
+            tccutilSawSettledAndLatched = false
         }
 
         reset(allowRule: true)
@@ -292,7 +329,9 @@ enum SelfUninstallContract {
         Host.clearPermissions { cleared = $0 }
         DispatchQueue.main.flush()
         suite.expect(cleared == true
-                        && events == ["suspend", "finder drain", "finder reset", "sleep", "fan", "login", "rule", "tccutil", "refresh permissions", "restore keep awake", "finder resume", "resume brightness"],
+                        && events == ["suspend", "finder drain", "finder reset", "sleep", "fan", "login", "rule", "tccutil", "refresh permissions", "restore keep awake", "finder resume", "resume brightness"]
+                        && activeResetTokens == 0 && suspendSawLatchedReset
+                        && emergencyDisableCalls == 1 && tccutilSawSettledAndLatched && verifyAfterResetCalls == 1,
                      "clear permissions succeeds when the rule and permissions are removed, found \(events)")
 
         reset(allowRule: false)
@@ -300,7 +339,8 @@ enum SelfUninstallContract {
         Host.uninstallCompletely { failure = $0 }
         DispatchQueue.main.flush()
         suite.expect(failure == "rule kept"
-                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness"],
+                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness"]
+                        && activeResetTokens == 0 && settleCalls == 0,
                      "a refused password request stops a full uninstall before anything is removed, found \(events)")
 
         reset(allowRule: true)
@@ -355,7 +395,9 @@ enum SelfUninstallContract {
         Host.uninstallCompletely { failure = $0 }
         DispatchQueue.main.flush()
         suite.expect(failure == nil
-                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan", "finder reset", "tccutil", "login", "preferences", "trash"],
+                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan", "finder reset", "tccutil", "login", "preferences", "trash"]
+                        && activeResetTokens == 1 && suspendSawLatchedReset
+                        && emergencyDisableCalls == 1 && tccutilSawSettledAndLatched && verifyAfterResetCalls == 1,
                      "a full uninstall detaches the fan helper before permission reset and login afterward, found \(events)")
 
         reset(allowRule: true)
@@ -373,7 +415,8 @@ enum SelfUninstallContract {
         Host.uninstallCompletely { failure = $0 }
         DispatchQueue.main.flush()
         suite.expect(failure == "stopped"
-                        && events == ["suspend", "refresh permissions", "finder resume", "resume features", "resume brightness"],
+                        && events == ["suspend", "refresh permissions", "finder resume", "resume features", "resume brightness"]
+                        && activeResetTokens == 0,
                      "a full uninstall still waits for mouse acceleration before deleting its journal, found \(events)")
 
         reset(allowRule: true, spacesRestore: false)

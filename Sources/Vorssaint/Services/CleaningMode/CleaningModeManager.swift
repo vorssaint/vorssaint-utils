@@ -52,6 +52,15 @@ final class CleaningModeManager: ObservableObject {
     /// wiping the keyboard cannot complete the gesture accidentally.
     let unlockThreshold = 5
 
+    private static var currentlyActive = false
+
+    /// Tears down an active Cleaning Mode tap without constructing the
+    /// singleton when Cleaning Mode has never been started.
+    static func deactivateForSystemTeardownIfActive() {
+        guard currentlyActive else { return }
+        shared.deactivateForSystemTeardown()
+    }
+
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var overlays: [NSPanel] = []
@@ -100,7 +109,7 @@ final class CleaningModeManager: ObservableObject {
         guard !isActive else { return }
         // Check Accessibility explicitly (same gate the other event taps use) so a
         // missing grant is reported clearly, rather than inferred from a nil tap.
-        guard Permissions.shared.accessibility else {
+        guard Permissions.shared.accessibility, ActiveEventTapGuard.shared.allowsActiveTaps else {
             promptForAccessibility()
             return
         }
@@ -124,6 +133,7 @@ final class CleaningModeManager: ObservableObject {
         unlock.reset()
         unlockProgress = 0
         isActive = true
+        Self.currentlyActive = true
         installScreenObserver()
         showOverlays()
     }
@@ -186,6 +196,7 @@ final class CleaningModeManager: ObservableObject {
         unlock.reset()
         unlockProgress = 0
         isActive = false
+        Self.currentlyActive = false
         guard restoreSuspendedFeatures else {
             shouldRestoreSuspendedFeaturesOnSessionReturn = true
             return
@@ -227,7 +238,7 @@ final class CleaningModeManager: ObservableObject {
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         runLoopSource = source
         MainHandledTap.serve(source)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
         return true
     }
 
@@ -247,7 +258,8 @@ final class CleaningModeManager: ObservableObject {
             // A missed key may have broken the sequence of Escape presses.
             unlock.reset()
             unlockProgress = 0
-            if SessionActivity.shared.isActive, AXIsProcessTrusted(), let tap {
+            if SessionActivity.shared.isActive, AXIsProcessTrusted(),
+               ActiveEventTapGuard.shared.allowsActiveTaps, let tap {
                 // A disabled tap creates an observation gap: any tracked mouseDown
                 // may already have received its real mouseUp while we were blind.
                 // Invalidate that incomplete sequence so no later unlock can wait
@@ -255,7 +267,7 @@ final class CleaningModeManager: ObservableObject {
                 // already requested deactivation, fail open after the callback.
                 let shouldFinishUserDeactivation = mouseReleaseGate.deactivationPending
                 mouseReleaseGate.invalidateTrackedPresses()
-                CGEvent.tapEnable(tap: tap, enable: true)
+                ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
                 if shouldFinishUserDeactivation {
                     scheduleUserDeactivation()
                 }

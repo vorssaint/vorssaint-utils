@@ -234,6 +234,18 @@ final class FeatureRuntime: ObservableObject {
         }
     }
 
+    /// Every feature whose runtime depends on Accessibility (event taps,
+    /// global key/mouse filters, or AX-backed listeners). Shared by the live
+    /// permission sink, live revocation teardown, and Accessibility reset so
+    /// the three paths can never drift apart.
+    static let accessibilityDependentFeatures: [AppFeature] = [
+        .scrollInverter, .scrollHorizontal, .scrollZoom, .scrollSpeed, .focusFollowsMouse, .smoothScroll, .linearScroll, .mouseNavigation, .switcher,
+        .dockPreview, .finderCutPaste, .finderRename, .autoQuit, .dockClick,
+        .middleClick, .windowMaximizer, .keyboardDebounce, .windowLayout,
+        .textSnippets, .brightness, .radialMenu, .mouseButtonShortcuts,
+        .mouseClickDebounce, .superKey, .quitWindowProtection, .mixer, .musicBlock, .notch,
+    ]
+
     /// Re-syncs a set of features (used by the permission sinks); skips
     /// unavailable ones so their singletons never come to life.
     func sync(_ features: [AppFeature]) {

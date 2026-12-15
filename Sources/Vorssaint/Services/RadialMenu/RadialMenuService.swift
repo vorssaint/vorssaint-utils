@@ -178,7 +178,7 @@ final class RadialMenuService: ObservableObject {
         // stopped, and a stale grant here would install it straight back.
         guard SessionActivitySupport.tapShouldRun(
             featureWanted: mouseTapWanted(profiles: profiles),
-            accessibilityGranted: AXIsProcessTrusted(),
+            accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
             sessionIsActive: SessionActivity.shared.isActive
         ) else {
             tearDownMouseTap()
@@ -208,7 +208,7 @@ final class RadialMenuService: ObservableObject {
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         mouseTapSource = source
         MainHandledTap.serve(source)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
         if !isWatchingMouseButton { isWatchingMouseButton = true }
     }
 
@@ -232,10 +232,10 @@ final class RadialMenuService: ObservableObject {
             // click, so a revoked grant has to end it rather than put it back.
             if SessionActivitySupport.tapShouldRun(
                 featureWanted: mouseTapWanted(profiles: nil),
-                accessibilityGranted: AXIsProcessTrusted(),
+                accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
                 sessionIsActive: SessionActivity.shared.isActive
             ), let mouseTap {
-                CGEvent.tapEnable(tap: mouseTap, enable: true)
+                ActiveEventTapGuard.shared.setEnabled(tap: mouseTap, enable: true)
             } else {
                 // Invalidating the port from its own callback stack is unsafe;
                 // finish this callback fail-open, then release the tap.

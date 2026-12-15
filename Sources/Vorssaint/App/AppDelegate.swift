@@ -202,19 +202,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         NotificationCenter.default.addObserver(self, selector: #selector(appBecameActive),
                                                name: NSApplication.didBecomeActiveNotification, object: nil)
 
+        // Tear down active event taps cleanly as soon as live probing detects
+        // Accessibility/PostEvent revocation (including external `tccutil reset`).
+        ActiveEventTapGuard.shared.onAccessRevoked = {
+            SelfUninstall.suspendActiveEventTapsForAccessibilityReset()
+        }
+
         // If Accessibility is granted while the app is running (e.g. during
         // onboarding), bring the input features up without a relaunch.
         Permissions.shared.$accessibility
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { _ in
-                FeatureRuntime.shared.sync([
-                    .scrollInverter, .scrollHorizontal, .scrollZoom, .scrollSpeed, .focusFollowsMouse, .smoothScroll, .linearScroll, .mouseNavigation, .switcher,
-                    .dockPreview, .finderCutPaste, .finderRename, .autoQuit, .dockClick,
-                    .middleClick, .windowMaximizer, .keyboardDebounce, .windowLayout,
-                    .textSnippets, .brightness, .radialMenu, .mouseButtonShortcuts,
-                    .mouseClickDebounce, .superKey, .quitWindowProtection, .mixer, .musicBlock, .notch,
-                ])
+                SelfUninstall.resumeAvailableAccessibilityFeatures()
             }
             .store(in: &cancellables)
 
@@ -379,6 +379,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func applicationWillTerminate(_ notification: Notification) {
         isTerminating = true
+        ActiveEventTapGuard.shared.emergencyDisableAllActiveTaps()
+        ShortcutRecordingTap.suspend()
+        ScrollWheelHIDStage.suspendIfActive()
         InputSourceBorrow.restore()
         if AppFeature.notch.isAvailable { NotchService.shared.stop(restoreCapture: false) }
         // Quitting properly means the start worked, whenever it happened.

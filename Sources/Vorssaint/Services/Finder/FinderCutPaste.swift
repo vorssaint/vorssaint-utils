@@ -101,7 +101,7 @@ final class FinderCutPaste: ObservableObject {
         pasteImageAsFileEnabled = available
             && UserDefaults.standard.bool(forKey: DefaultsKey.finderPasteImageAsFile)
         if SessionActivitySupport.tapShouldRun(featureWanted: cutPasteEnabled || pasteImageAsFileEnabled,
-                                               accessibilityGranted: AXIsProcessTrusted(),
+                                               accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
                                                sessionIsActive: SessionActivity.shared.isActive) {
             installTap()
         } else {
@@ -198,7 +198,7 @@ final class FinderCutPaste: ObservableObject {
             }
 
             let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
-            guard let tap = CGEvent.tapCreate(
+            guard let tap = ActiveEventTapGuard.shared.createTap(
                 tap: .cgSessionEventTap,
                 place: .headInsertEventTap,
                 options: .defaultTap,
@@ -217,7 +217,7 @@ final class FinderCutPaste: ObservableObject {
             let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
             tapLifecycleLock.withLock { self.tap = tap }
             CFRunLoopAddSource(runLoop, source, .commonModes)
-            CGEvent.tapEnable(tap: tap, enable: true)
+            ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
 
             if tapLifecycleLock.withLock({ shouldStopTapThread }) {
                 CGEvent.tapEnable(tap: tap, enable: false)
@@ -228,6 +228,7 @@ final class FinderCutPaste: ObservableObject {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFRunLoopRemoveSource(runLoop, source, .commonModes)
             CFMachPortInvalidate(tap)
+            ActiveEventTapGuard.shared.unregisterActiveTap(tap)
             if clearEventTapThread() { installTap() }
         }
     }
@@ -254,11 +255,15 @@ final class FinderCutPaste: ObservableObject {
             // here like a disable by the system. A stop under way has nothing
             // to recover: syncing would start the tap again under a suspend().
             let currentTap = tapLifecycleLock.withLock { shouldStopTapThread ? nil : tap }
-            if SessionActivity.shared.isActive, AXIsProcessTrusted(), let currentTap {
-                CGEvent.tapEnable(tap: currentTap, enable: true)
+            if SessionActivity.shared.isActive, AXIsProcessTrusted(),
+               ActiveEventTapGuard.shared.allowsActiveTaps, let currentTap {
+                ActiveEventTapGuard.shared.setEnabled(tap: currentTap, enable: true)
             } else if currentTap != nil {
                 DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
             }
+            return Unmanaged.passUnretained(event)
+        }
+        guard ActiveEventTapGuard.shared.noteActiveTapActivity() else {
             return Unmanaged.passUnretained(event)
         }
         guard type == .keyDown,

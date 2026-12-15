@@ -122,7 +122,7 @@ final class MiddleClickService: ObservableObject {
         refreshDragGestureConflict()
         if SessionActivitySupport.tapShouldRun(
             featureWanted: enabled || radialMenuTap > 0,
-            accessibilityGranted: AXIsProcessTrusted(),
+            accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
             sessionIsActive: SessionActivity.shared.isActive
         ) {
             start()
@@ -189,7 +189,7 @@ final class MiddleClickService: ObservableObject {
             return
         }
 
-        guard let tap = CGEvent.tapCreate(
+        guard let tap = ActiveEventTapGuard.shared.createTap(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
@@ -207,15 +207,18 @@ final class MiddleClickService: ObservableObject {
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else { return }
 
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+            ActiveEventTapGuard.shared.unregisterActiveTap(tap)
+            return
+        }
         tapStateLock.withLock {
             self.tap = tap
             runLoopSource = source
         }
-        if let source {
-            PointerTapRunLoop.add(source)
-        }
-        CGEvent.tapEnable(tap: tap, enable: true)
+        PointerTapRunLoop.add(source)
+        ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
 
         startMultitouch()
         installObservers()
@@ -237,6 +240,9 @@ final class MiddleClickService: ObservableObject {
         }
         if let source {
             PointerTapRunLoop.remove(source, invalidating: port)
+        } else if let port {
+            CFMachPortInvalidate(port)
+            ActiveEventTapGuard.shared.unregisterActiveTap(port)
         }
         stopMultitouch()
         removeObservers()
@@ -491,7 +497,7 @@ final class MiddleClickService: ObservableObject {
                 || stateLock.withLock { radialMenuTapFingers > 0 }
             let shouldRearm = SessionActivitySupport.tapShouldRun(
                 featureWanted: enabled,
-                accessibilityGranted: AXIsProcessTrusted(),
+                accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
                 sessionIsActive: SessionActivity.shared.isActive
             )
             // stop() lets go of the port before it switches the tap off, and
@@ -501,7 +507,7 @@ final class MiddleClickService: ObservableObject {
             switch SessionActivitySupport.disabledTapRecovery(tapHeld: port != nil,
                                                               tapShouldRun: shouldRearm) {
             case .rearm:
-                if let port { CGEvent.tapEnable(tap: port, enable: true) }
+                if let port { ActiveEventTapGuard.shared.setEnabled(tap: port, enable: true) }
             case .tearDown:
                 // The matching middle-up was sent above. Tear the disabled tap
                 // down after its callback returns instead of resurrecting it.
@@ -515,6 +521,9 @@ final class MiddleClickService: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
 
+        guard ActiveEventTapGuard.shared.noteActiveTapActivity() else {
+            return Unmanaged.passUnretained(event)
+        }
         let now = ProcessInfo.processInfo.systemUptime
         switch type {
         case .leftMouseDown, .rightMouseDown:

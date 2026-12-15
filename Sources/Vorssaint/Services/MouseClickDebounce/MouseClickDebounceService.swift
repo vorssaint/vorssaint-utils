@@ -55,7 +55,7 @@ final class MouseClickDebounceService {
             && UserDefaults.standard.bool(forKey: DefaultsKey.mouseClickDebounceEnabled)
         let shouldRun = SessionActivitySupport.tapShouldRun(
             featureWanted: wanted,
-            accessibilityGranted: AXIsProcessTrusted(),
+            accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
             sessionIsActive: SessionActivity.shared.isActive
         )
         let nextConfig = MouseClickDebounceConfig(
@@ -119,6 +119,7 @@ final class MouseClickDebounceService {
         if let tap = snapshot.tap {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFMachPortInvalidate(tap)
+            ActiveEventTapGuard.shared.unregisterActiveTap(tap)
         }
         if let runLoop = snapshot.runLoop {
             CFRunLoopPerformBlock(runLoop, CFRunLoopMode.commonModes.rawValue) {
@@ -142,7 +143,7 @@ final class MouseClickDebounceService {
                 return
             }
 
-            guard let tap = CGEvent.tapCreate(
+            guard let tap = ActiveEventTapGuard.shared.createTap(
                 tap: .cghidEventTap,
                 place: .headInsertEventTap,
                 options: .defaultTap,
@@ -164,7 +165,7 @@ final class MouseClickDebounceService {
                 self.tap = tap
             }
             CFRunLoopAddSource(runLoop, source, .commonModes)
-            CGEvent.tapEnable(tap: tap, enable: true)
+            ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
 
             let shouldStop = lifecycleLock.withLock { shouldStopTapThread }
             if shouldStop {
@@ -176,6 +177,7 @@ final class MouseClickDebounceService {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFRunLoopRemoveSource(runLoop, source, .commonModes)
             CFMachPortInvalidate(tap)
+            ActiveEventTapGuard.shared.unregisterActiveTap(tap)
             eventLock.withLock {
                 state.reset()
             }
@@ -246,10 +248,11 @@ final class MouseClickDebounceService {
             let shouldRearm = eventLock.withLock { config.enabled }
                 && SessionActivity.shared.isActive
                 && AXIsProcessTrusted()
+                && ActiveEventTapGuard.shared.allowsActiveTaps
                 && !stopping
             let currentTap = lifecycleLock.withLock { tap }
             if shouldRearm, let currentTap {
-                CGEvent.tapEnable(tap: currentTap, enable: true)
+                ActiveEventTapGuard.shared.setEnabled(tap: currentTap, enable: true)
             } else if !stopping {
                 // stop() switches the tap off itself, and that can still be
                 // reported here like a disable by the system. Its generation
@@ -270,6 +273,9 @@ final class MouseClickDebounceService {
             return Unmanaged.passUnretained(event)
         }
 
+        guard ActiveEventTapGuard.shared.noteActiveTapActivity() else {
+            return Unmanaged.passUnretained(event)
+        }
         guard event.getIntegerValueField(.eventSourceUnixProcessID) != Self.ownProcessID,
               let input = MouseClickDebounceInput.resolve(
                 type: type,

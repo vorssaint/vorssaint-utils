@@ -97,7 +97,7 @@ final class ScrollInverter: ObservableObject {
         let speedWanted = Self.scrollSpeedWanted
         if SessionActivitySupport.tapShouldRun(
             featureWanted: direction.isEnabled || Self.linearScrollWanted || speedWanted,
-            accessibilityGranted: Permissions.shared.accessibility,
+            accessibilityGranted: Permissions.shared.accessibility && ActiveEventTapGuard.shared.allowsActiveTaps,
             sessionIsActive: SessionActivity.shared.isActive
         ) {
             ScrollWheelTarget.shared.setEnabled(
@@ -141,14 +141,14 @@ final class ScrollInverter: ObservableObject {
     private func start() {
         ScrollWheelHIDStage.shared.setWatching(true, for: .wheelTap)
         if let port = tapStateLock.withLock({ tap }) {
-            CGEvent.tapEnable(tap: port, enable: true)
+            ActiveEventTapGuard.shared.setEnabled(tap: port, enable: true)
             setSourceTracking(true)
             pinchZoomLock.withLock { zoomState.start() }
             isRunning = true
             return
         }
         setSourceTracking(true)
-        guard let tap = CGEvent.tapCreate(
+        guard let tap = ActiveEventTapGuard.shared.createTap(
             tap: ScrollWheelSupport.tapLocation,
             place: .tailAppendEventTap,
             options: .defaultTap,
@@ -181,15 +181,22 @@ final class ScrollInverter: ObservableObject {
         tapCreationRetryUsed = false
         tapCreationRetryWork?.cancel()
         tapCreationRetryWork = nil
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+            ActiveEventTapGuard.shared.unregisterActiveTap(tap)
+            ScrollWheelTarget.shared.setEnabled(false)
+            setSourceTracking(false)
+            ScrollWheelHIDStage.shared.setWatching(false, for: .wheelTap)
+            isRunning = false
+            return
+        }
         tapStateLock.withLock {
             self.tap = tap
             runLoopSource = source
         }
-        if let source {
-            PointerTapRunLoop.add(source)
-        }
-        CGEvent.tapEnable(tap: tap, enable: true)
+        PointerTapRunLoop.add(source)
+        ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
         pinchZoomLock.withLock { zoomState.start() }
         isRunning = true
     }
@@ -219,6 +226,9 @@ final class ScrollInverter: ObservableObject {
         // has to stop being an event tap owner outright (issue #1075).
         if let source {
             PointerTapRunLoop.remove(source, invalidating: port)
+        } else if let port {
+            CFMachPortInvalidate(port)
+            ActiveEventTapGuard.shared.unregisterActiveTap(port)
         }
         linearCarryVertical = 0
         linearCarryHorizontal = 0
@@ -230,9 +240,13 @@ final class ScrollInverter: ObservableObject {
         // unless this session is the one that was switched away from, where
         // the stall is the reason the tap was disabled and re-arming feeds it.
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if SessionActivity.shared.isActive, let port = tapStateLock.withLock({ tap }) {
-                CGEvent.tapEnable(tap: port, enable: true)
+            if SessionActivity.shared.isActive, ActiveEventTapGuard.shared.allowsActiveTaps,
+               let port = tapStateLock.withLock({ tap }) {
+                ActiveEventTapGuard.shared.setEnabled(tap: port, enable: true)
             }
+            return Unmanaged.passUnretained(event)
+        }
+        guard ActiveEventTapGuard.shared.noteActiveTapActivity() else {
             return Unmanaged.passUnretained(event)
         }
         if type == .flagsChanged {

@@ -70,6 +70,12 @@ enum BrightnessKeyRoutingTests {
     }
     final class Queue { func async(execute work: () -> Void) { work() } }
     enum DispatchQueue { static let main = Queue() }
+    final class ActiveEventTapGuard {
+        static let shared = ActiveEventTapGuard()
+        let allowsActiveTaps = true
+        func setEnabled(tap: Int, enable: Bool) {}
+        func noteActiveTapActivity() -> Bool { true }
+    }
 
     class Fixture {
         struct Route { var method: Method }

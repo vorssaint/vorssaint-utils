@@ -266,7 +266,7 @@ final class AppSwitcher: ObservableObject {
         SessionActivitySupport.tapShouldRun(
             featureWanted: AppFeature.switcher.isAvailable
                 && UserDefaults.standard.bool(forKey: DefaultsKey.switcherEnabled),
-            accessibilityGranted: AXIsProcessTrusted(),
+            accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
             sessionIsActive: SessionActivity.shared.isActive)
     }
 
@@ -523,7 +523,7 @@ final class AppSwitcher: ObservableObject {
                 | CGEventMask(1 << CGEventType.otherMouseDown.rawValue)
                 | CGEventMask(1 << CGEventType.otherMouseUp.rawValue)
                 | CGEventMask(1 << CGEventType.scrollWheel.rawValue)
-            guard let tap = CGEvent.tapCreate(
+            guard let tap = ActiveEventTapGuard.shared.createTap(
                 tap: .cgSessionEventTap,
                 place: .headInsertEventTap,
                 options: .defaultTap,
@@ -546,7 +546,7 @@ final class AppSwitcher: ObservableObject {
                 runLoopSource = source
             }
             CFRunLoopAddSource(runLoop, source, .commonModes)
-            CGEvent.tapEnable(tap: tap, enable: true)
+            ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
 
             let shouldStop = lifecycleLock.withLock { shouldStopTapThread }
             if shouldStop {
@@ -561,6 +561,7 @@ final class AppSwitcher: ObservableObject {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFRunLoopRemoveSource(runLoop, source, .commonModes)
             CFMachPortInvalidate(tap)
+            ActiveEventTapGuard.shared.unregisterActiveTap(tap)
             finishEventTapThread()
         }
     }
@@ -871,7 +872,7 @@ final class AppSwitcher: ObservableObject {
                 self.releaseSecureInputActionsIfIdle()
                 if self.tapIsWanted, CFMachPortIsValid(currentTap) {
                     self.routeLock.withLock { self.routeTapRecoveryPending = false }
-                    CGEvent.tapEnable(tap: currentTap, enable: true)
+                    ActiveEventTapGuard.shared.setEnabled(tap: currentTap, enable: true)
                     if self.isTapLive {
                         self.applyNativeHotkeySuppressionIfTapLive()
                         return
@@ -883,6 +884,10 @@ final class AppSwitcher: ObservableObject {
                 self.removeTap()
                 self.syncWithPreferences()
             }
+            return Unmanaged.passUnretained(event)
+        }
+
+        if !secureInputReplay, !ActiveEventTapGuard.shared.noteActiveTapActivity() {
             return Unmanaged.passUnretained(event)
         }
 

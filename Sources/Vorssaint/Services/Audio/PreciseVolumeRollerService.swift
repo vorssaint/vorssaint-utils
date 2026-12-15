@@ -52,7 +52,7 @@ final class PreciseVolumeRollerService: ObservableObject {
             nativeDrainWork = nil
         }
         if SessionActivitySupport.tapShouldRun(featureWanted: wanted || drainingNativeKeys,
-                                               accessibilityGranted: AXIsProcessTrusted(),
+                                               accessibilityGranted: AXIsProcessTrusted() && ActiveEventTapGuard.shared.allowsActiveTaps,
                                                sessionIsActive: SessionActivity.shared.isActive) {
             start()
         } else {
@@ -105,13 +105,13 @@ final class PreciseVolumeRollerService: ObservableObject {
     }
 
     private func start() {
-        guard AXIsProcessTrusted() else {
+        guard AXIsProcessTrusted(), ActiveEventTapGuard.shared.allowsActiveTaps else {
             removeTap()
             tapFailed = false
             return
         }
         if let tap, !CGEvent.tapIsEnabled(tap: tap) {
-            CGEvent.tapEnable(tap: tap, enable: true)
+            ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
         }
         guard tap == nil else { return }
 
@@ -140,7 +140,7 @@ final class PreciseVolumeRollerService: ObservableObject {
         if let source {
             MainHandledTap.serve(source)
         }
-        CGEvent.tapEnable(tap: created, enable: true)
+        ActiveEventTapGuard.shared.setEnabled(tap: created, enable: true)
         tapFailed = false
     }
 
@@ -150,8 +150,9 @@ final class PreciseVolumeRollerService: ObservableObject {
                 // A release may have passed while the tap was disabled.
                 nativeOutputKeysHeld.removeAll()
                 DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
-            } else if SessionActivity.shared.isActive, AXIsProcessTrusted(), let tap {
-                CGEvent.tapEnable(tap: tap, enable: true)
+            } else if SessionActivity.shared.isActive, AXIsProcessTrusted(),
+                      ActiveEventTapGuard.shared.allowsActiveTaps, let tap {
+                ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
             } else {
                 DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
             }

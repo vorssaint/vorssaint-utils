@@ -4317,10 +4317,74 @@ enum PointerInputFeatureTests {
         let accessibilitySink = mouseTapAppDelegateSource
             .components(separatedBy: "Permissions.shared.$accessibility")
             .dropFirst().first?.components(separatedBy: "Permissions.shared.$screenRecording").first ?? ""
-        suite.expect(accessibilitySink.contains(".quitWindowProtection"),
+        let accessibilityRuntimeSource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/App/FeatureRuntime.swift",
+            encoding: .utf8)) ?? ""
+        let accessibilityFeaturesList = accessibilityRuntimeSource
+            .components(separatedBy: "static let accessibilityDependentFeatures: [AppFeature] = [")
+            .dropFirst().first?.components(separatedBy: "]").first ?? ""
+        suite.expect(mouseTapAppDelegateSource.contains("ActiveEventTapGuard.shared.onAccessRevoked")
+                && accessibilitySink.contains("SelfUninstall.resumeAvailableAccessibilityFeatures()"),
+               "AppDelegate tears down taps on live revocation and resumes features from the shared list")
+        suite.expect(accessibilityFeaturesList.contains(".quitWindowProtection"),
                "granting Accessibility starts quit protection without a relaunch")
-        suite.expect(accessibilitySink.contains(".scrollSpeed"),
+        suite.expect(accessibilityFeaturesList.contains(".scrollSpeed"),
                "an Accessibility change re-syncs speed when it is the only installed wheel feature")
+
+        // Every modifying (`.defaultTap`) event tap must be created and enabled
+        // through `ActiveEventTapGuard` so revoking Accessibility can never leave
+        // a live tap dropping clicks, scrolls or keystrokes system-wide.
+        let activeTapFiles = [
+            "Sources/Vorssaint/Services/ScrollInverter.swift",
+            "Sources/Vorssaint/Services/ScrollWheelHIDStage.swift",
+            "Sources/Vorssaint/Services/SmoothScrollService.swift",
+            "Sources/Vorssaint/Services/MouseNavigation/MouseNavigationService.swift",
+            "Sources/Vorssaint/Services/MouseButtons/MouseButtonShortcutService.swift",
+            "Sources/Vorssaint/Services/MiddleClick/MiddleClickService.swift",
+            "Sources/Vorssaint/Services/QuitProtection/QuitProtectionService.swift",
+            "Sources/Vorssaint/Services/RadialMenu/RadialMenuService.swift",
+            "Sources/Vorssaint/Services/WindowLayout/WindowLayoutService.swift",
+            "Sources/Vorssaint/Services/WindowMaximizer.swift",
+            "Sources/Vorssaint/Services/Finder/FinderCutPaste.swift",
+            "Sources/Vorssaint/Services/Finder/FinderRenameService.swift",
+            "Sources/Vorssaint/Services/KeyboardDebounce/KeyboardDebounceService.swift",
+            "Sources/Vorssaint/Services/MouseClickDebounce/MouseClickDebounceService.swift",
+            "Sources/Vorssaint/Services/SuperKey/SuperKeyService.swift",
+            "Sources/Vorssaint/Services/ShortcutRecordingTap.swift",
+            "Sources/Vorssaint/Services/Switcher/AppSwitcher.swift",
+            "Sources/Vorssaint/Services/Snippets/TextSnippetService.swift",
+            "Sources/Vorssaint/Services/Audio/PreciseVolumeRollerService.swift",
+            "Sources/Vorssaint/Services/DockClick/DockClickService.swift",
+            "Sources/Vorssaint/Services/DockPreview/DockPreviewService.swift",
+            "Sources/Vorssaint/Services/Display/BrightnessService.swift",
+            "Sources/Vorssaint/Services/CleaningMode/CleaningModeManager.swift",
+            "Sources/Vorssaint/Services/MainHandledTap.swift",
+            "Sources/Vorssaint/Services/EventTap.swift",
+        ]
+        for file in activeTapFiles {
+            let source = (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""
+            let code = source.components(separatedBy: "\n")
+                .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+                .joined(separator: "\n")
+            let rawCreates = code.components(separatedBy: "CGEvent.tapCreate(").dropFirst()
+            for call in rawCreates {
+                let head = String(call.prefix(320))
+                suite.expect(!head.contains(".defaultTap"),
+                             "\(file) routes .defaultTap creation through ActiveEventTapGuard")
+            }
+            suite.expect(code.contains("ActiveEventTapGuard.shared"),
+                         "\(file) enforces ActiveEventTapGuard for its active event tap")
+        }
+        let permissionsSource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/Core/Permissions.swift",
+            encoding: .utf8)) ?? ""
+        let startOverBody = permissionsSource
+            .components(separatedBy: "func startOver(").dropFirst().first?
+            .components(separatedBy: "func openAccessibilitySettings(").first ?? ""
+        suite.expect(startOverBody.contains("beginPermissionReset()")
+                && startOverBody.contains("suspendActiveEventTapsForAccessibilityReset()")
+                && startOverBody.contains("waitForActiveTapsToSettle("),
+               "Permissions.startOver latches, tears down, and settles active taps before invoking tccutil")
         let smoothSchedulerSource = (try? String(
             contentsOfFile: "Sources/Vorssaint/Services/SmoothScrollService.swift",
             encoding: .utf8)) ?? ""
@@ -4664,6 +4728,11 @@ enum MiddleClickTrackpadContract {
     enum EventTap {
         static func tapEnable(tap: Int, enable: Bool) {}
     }
+    final class ActiveEventTapGuard {
+        static let shared = ActiveEventTapGuard()
+        func unregisterActiveTap(_ port: Int?) {}
+    }
+    static func CFMachPortInvalidate(_ port: Int) {}
     enum Workspace {
         static let shared = WorkspaceState()
         struct WorkspaceState { let notificationCenter = NotificationCenter() }

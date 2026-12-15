@@ -1692,8 +1692,11 @@ def main():
                                    "    private func scheduleMappingReapply(",
                                    "    private func scheduleMappingReapplyStep(",
                                    "    private func cancelMappingReapply()"])
+            .replace("ActiveEventTapGuard.shared.createTap(", "Tap.create(")
             .replace("CGEvent.tapCreate(", "Tap.create(")
-            .replace("CGEvent.tapIsEnabled(", "Tap.isEnabled(").replace("CGEvent.tapEnable(", "Tap.enable(")
+            .replace("CGEvent.tapIsEnabled(", "Tap.isEnabled(")
+            .replace("ActiveEventTapGuard.shared.setEnabled(", "Tap.enable(")
+            .replace("CGEvent.tapEnable(", "Tap.enable(")
           + "}\nfinal class ShortcutRecordingTap: RecordingState {\n"
           + "".join(declaration("Sources/Vorssaint/Services/ShortcutRecordingTap.swift", prefix)
                     .replace("private static func", "static func", 1)
@@ -2615,6 +2618,7 @@ def main():
           + declaration(switcher_service, "    private func routeSecureInputHotKey(").replace("private func", "func", 1)
               .replace("CFRunLoopPerformBlock(", "performCarbonBlock(").replace("CFRunLoopWakeUp(runLoop)", "")
           + declaration(switcher_service, "    private func route(type:").replace("private func", "func", 1)
+              .replace("ActiveEventTapGuard.shared.setEnabled(", "Tap.enable(")
               .replace("CGEvent.tapEnable(", "Tap.enable(")
               .replace("CFMachPortIsValid(", "Tap.isValid(")
               .replace("self.syncWithPreferences()", "self.recordTapRecoveryPreferenceSync()")
@@ -3349,7 +3353,7 @@ def main():
     self_uninstall = "Sources/Vorssaint/Services/SelfUninstall.swift"
     write("SelfUninstallRemoval.swift", "import Foundation\n\nextension SelfUninstallContract {\nenum Host {\n"
           + "static let bundleID = \"test\"\n"
-          + "static func suspendInputInterceptors() -> Bool { events.append(\"suspend\"); return suspensionAllowed }\n"
+          + "static func suspendInputInterceptors() -> Bool { suspendSawLatchedReset = activeResetTokens > 0; events.append(\"suspend\"); return suspensionAllowed }\n"
           + "static func restoreSleepBeforeRemoval() -> Bool { events.append(\"sleep\"); return sleepRestoreAllowed }\n"
           + "static func detachFanControl() -> Bool { events.append(\"fan\"); return detachAllowed }\n"
           + "static func detachLoginItem() { events.append(\"login\") }\n"
@@ -3367,6 +3371,12 @@ def main():
           + declaration(fan_control, "    static var hasRegisteredHelperForRemoval:")
           + declaration(fan_control, "    static func restoreAndUnregisterForRemoval()")
           + declaration(fan_control, "    private static func unregisterForRemoval(")
+          + "}\n}\n")
+
+    permissions_source = "Sources/Vorssaint/Core/Permissions.swift"
+    write("PermissionsStartOver.swift", "import Foundation\n\nextension PermissionsStartOverContract {\n"
+          + "final class Host: HostBase {\n"
+          + declaration(permissions_source, "    func startOver(")
           + "}\n}\n")
 
     downloads = "Sources/Vorssaint/Services/Notch/NotchDownloadService.swift"

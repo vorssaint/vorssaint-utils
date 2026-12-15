@@ -59,7 +59,7 @@ enum ShortcutRecordingTap {
             tearDown()
         }
         if tap == nil {
-            guard AXIsProcessTrusted() else { return false }
+            guard AXIsProcessTrusted(), ActiveEventTapGuard.shared.allowsActiveTaps else { return false }
             let mask = (CGEventMask(1) << CGEventType.keyDown.rawValue)
                 | (CGEventMask(1) << CGEventType.keyUp.rawValue)
             guard let created = MainHandledTap.create(
@@ -76,7 +76,7 @@ enum ShortcutRecordingTap {
             let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, created, 0)
             runLoopSource = source
             MainHandledTap.serve(source)
-            CGEvent.tapEnable(tap: created, enable: true)
+            ActiveEventTapGuard.shared.setEnabled(tap: created, enable: true)
         }
         handler = newHandler
         return true
@@ -172,6 +172,13 @@ enum ShortcutRecordingTap {
         }
     }
 
+    /// Force-stops any active shortcut capture or held-key drain immediately.
+    /// Used before permission resets and on live Accessibility revocation.
+    static func suspend() {
+        tearDown()
+        ShortcutCapture.end()
+    }
+
     private static func tearDown() {
         drainWatchdog?.cancel()
         drainWatchdog = nil
@@ -199,8 +206,9 @@ enum ShortcutRecordingTap {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             // We may have missed the Super Key release. Keep draining the recorded key.
             superState.reset()
-            if SessionActivity.shared.isActive, AXIsProcessTrusted(), let tap {
-                CGEvent.tapEnable(tap: tap, enable: true)
+            if SessionActivity.shared.isActive, AXIsProcessTrusted(),
+               ActiveEventTapGuard.shared.allowsActiveTaps, let tap {
+                ActiveEventTapGuard.shared.setEnabled(tap: tap, enable: true)
             } else {
                 DispatchQueue.main.async { tearDown(); ShortcutCapture.end() }
             }

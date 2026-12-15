@@ -53,7 +53,7 @@ final class EventTap {
                 )
             },
             source: { CFMachPortCreateRunLoopSource(kCFAllocatorDefault, $0, 0) },
-            setEnabled: { CGEvent.tapEnable(tap: $0, enable: $1) }
+            setEnabled: { ActiveEventTapGuard.shared.setEnabled(tap: $0, enable: $1) }
         )
     }
 
