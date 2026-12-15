@@ -179,6 +179,7 @@ enum BrightnessReconnectTests {
         var audioDisplayNames: [(id: UInt32, name: String)] = []
         var speakerLevelRevisions: [String: UInt64] = [:]
         var pendingSpeakerUnmutes: [String: UInt64] = [:]
+        var speakerBeliefs: [String: BrightnessSupport.SpeakerBelief] = [:]
         var scannedAudio = false
         var audioScanQueued: Bool?
         static func speakerEndpointIsConnected(_ entryID: UInt64?) -> Bool { false }
