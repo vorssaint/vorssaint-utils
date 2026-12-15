@@ -27,6 +27,33 @@ final class StatusItemController {
     /// Ranges of the readings combined into the main item's title. Only
     /// populated while the separate-items option is off.
     private var combinedMetricHitRuns: [CombinedMetricHitRun] = []
+    /// The glyph alone, as updateIconAppearance last resolved it (active,
+    /// attention, mic-muted…), kept separately from button.image: once the
+    /// main item has metric ink too, button.image is the whole composed
+    /// picture, and reading the glyph back out of it would compose over an
+    /// already-composed image, each tick — the growth-loop bug (confirmed
+    /// by direct experiment) this avoids.
+    private var mainGlyphImage: NSImage?
+    /// Each visible metric group's rect inside the composed main item's
+    /// image, in button-local coordinates, for click hit-testing — set only
+    /// while the main item's ink is composed into button.image instead of
+    /// drawn in attributedTitle (see combinedMetric(at:in:)).
+    private var combinedMetricHitRects: [(metric: MenuBarMetric, rect: NSRect)] = []
+    /// The glyph's own width inside the composed main image (0 when the main
+    /// item isn't composed, or has no glyph), for clipping mainItemAnchorRect
+    /// to just the glyph instead of the whole combined picture.
+    private var mainGlyphWidthInComposedImage: CGFloat = 0
+    /// What recomposeMainImage last actually built from, so a tick with
+    /// nothing new to show doesn't re-bake the same bitmap.
+    private var mainComposedLastTitle: NSAttributedString?
+    private var mainComposedLastGlyph: NSImage?
+    /// True while button.image holds the composeMainImage picture instead of
+    /// the plain glyph updateIconAppearance would otherwise keep it as.
+    /// updateIconAppearance only rewrites button.image when its own state
+    /// changes, so falling back out of composed mode (e.g. switching to
+    /// separateMetrics) must undo this explicitly, or the stale composed
+    /// picture keeps showing alongside the new separate items.
+    private var mainImageIsComposed = false
     private var cancellables = Set<AnyCancellable>()
     private var titleTimer: Timer?
     private var defaultsObserver: NSObjectProtocol?
@@ -111,7 +138,15 @@ final class StatusItemController {
         let imageRect = cell.imageRect(forBounds: button.bounds)
         guard imageRect.minX.isFinite, imageRect.maxX.isFinite else { return button.bounds }
         let minX = max(button.bounds.minX, imageRect.minX)
-        let maxX = min(button.bounds.maxX, imageRect.maxX)
+        var maxX = min(button.bounds.maxX, imageRect.maxX)
+        // The main item's image may be the glyph composed together with
+        // every reading's ink (see composeMainImage): clip to just the
+        // glyph's own span, so the panel still opens under it rather than
+        // under the whole combined picture.
+        if mainGlyphWidthInComposedImage > 0, image.size.width > 0 {
+            let scale = (maxX - minX) / image.size.width
+            maxX = min(maxX, minX + mainGlyphWidthInComposedImage * scale)
+        }
         guard maxX > minX else { return button.bounds }
         return NSRect(x: minX,
                       y: button.bounds.minY,
@@ -444,6 +479,7 @@ final class StatusItemController {
             // A non-nil image lets macOS apply the inactive-display appearance
             // to the title while keeping the glyph visually absent.
             button.image = Self.emptyStatusImage
+            mainGlyphImage = nil
             return
         }
         let stateImage: NSImage?
@@ -452,11 +488,9 @@ final class StatusItemController {
         } else {
             stateImage = BlackHoleGlyph.image(active: keepAwakeActive)
         }
-        if micBadgeActive {
-            button.image = BlackHoleGlyph.micMutedImage(over: stateImage) ?? stateImage
-        } else {
-            button.image = stateImage
-        }
+        let resolved = micBadgeActive ? (BlackHoleGlyph.micMutedImage(over: stateImage) ?? stateImage) : stateImage
+        button.image = resolved
+        mainGlyphImage = resolved
     }
 
     @objc private func clicked() {
@@ -469,7 +503,8 @@ final class StatusItemController {
         // whole combined item opens the panel, which is the only way to reach
         // it once the glyph is hidden (issues #4777, #4825, #4838).
         if UserDefaults.standard.bool(forKey: DefaultsKey.menuBarReadingClicks),
-           !combinedMetricHitRuns.isEmpty, let event, event.type == .leftMouseUp, let button = statusItem.button {
+           !combinedMetricHitRuns.isEmpty || !combinedMetricHitRects.isEmpty,
+           let event, event.type == .leftMouseUp, let button = statusItem.button {
             let mouse = NSEvent.mouseLocation
             let screen = NSScreen.screens.first { $0.frame.contains(mouse) }
             let drawnPoint = screen.flatMap { localPoint(mouse, on: $0, in: button) }
@@ -492,6 +527,22 @@ final class StatusItemController {
     /// is the reading's span in the button, so the panel can open under it.
     private func combinedMetric(at point: NSPoint,
                                 in button: NSStatusBarButton) -> (metric: MenuBarMetric, rect: NSRect)? {
+        // The main item's readings are composed into button.image instead of
+        // drawn in attributedTitle (see composeMainImage); their rects were
+        // recorded in that image's own coordinates, so scale them to the
+        // button's actual (imageScaling = .scaleNone) on-screen size.
+        if !combinedMetricHitRects.isEmpty {
+            guard let image = button.image, image.size.width > 0 else { return nil }
+            let scale = button.bounds.width / image.size.width
+            for entry in combinedMetricHitRects {
+                let minX = max(button.bounds.minX, button.bounds.minX + entry.rect.minX * scale)
+                let maxX = min(button.bounds.maxX, button.bounds.minX + entry.rect.maxX * scale)
+                guard point.x >= minX, point.x <= maxX, maxX > minX else { continue }
+                return (entry.metric, NSRect(x: minX, y: button.bounds.minY,
+                                             width: maxX - minX, height: button.bounds.height))
+            }
+            return nil
+        }
         guard !combinedMetricHitRuns.isEmpty,
               let cell = button.cell as? NSButtonCell else { return nil }
         let title = button.attributedTitle
@@ -628,6 +679,9 @@ final class StatusItemController {
                 button.imagePosition = .imageOnly
             }
             combinedMetricHitRuns = []
+            combinedMetricHitRects = []
+            mainGlyphWidthInComposedImage = 0
+            resetMainImageIfComposed()
         } else {
             // The leading space separates the glyph from the text; with the
             // glyph hidden by the metrics-only option or by Dynamic Island it
@@ -649,41 +703,61 @@ final class StatusItemController {
                     metricsEnabled: !metrics.isEmpty,
                     renderedTitleLength: 1,
                     mustShowForSignal: signal || keepAwakeSignal)
-            let full = NSMutableAttributedString(string: glyphHidden ? "" : " ")
-            full.append(title)
-            let stacked = full.string.contains("\n")
-            let font = MenuBarRenderer.statusFont(stacked: stacked)
-            full.addAttribute(.font, value: font, range: NSRange(location: 0, length: full.length))
-            if stacked {
-                let paragraph = NSMutableParagraphStyle()
-                paragraph.alignment = .left
-                paragraph.lineBreakMode = .byClipping
-                paragraph.minimumLineHeight = MenuBarRenderer.statusLineHeight(stacked: true)
-                paragraph.maximumLineHeight = MenuBarRenderer.statusLineHeight(stacked: true)
-                full.addAttribute(.paragraphStyle,
-                                  value: paragraph,
-                                  range: NSRange(location: 0, length: full.length))
-                full.addAttribute(.baselineOffset,
-                                  value: -0.4,
-                                  range: NSRange(location: 0, length: full.length))
-            }
-            if button.font?.isEqual(font) != true {
-                button.font = font
-            }
-            if !MenuBarSpacingSupport.metricTitleMatches(full, current: button.attributedTitle) {
-                button.attributedTitle = full
-            }
-            if button.imagePosition != .imageLeading {
-                button.imagePosition = .imageLeading
-            }
-            // The runs were measured against the countdown-and-metrics title;
-            // the button prepends its glyph space, so move them into the
-            // title's final coordinates.
-            let prefixLength = full.length - title.length
-            combinedMetricHitRuns = metricHitRuns.map {
-                CombinedMetricHitRun(metric: $0.metric,
-                                     range: NSRange(location: $0.range.location + prefixLength,
-                                                    length: $0.range.length))
+
+            // Metric blocks are only ever added to `title` via metricHitRuns
+            // (the separateMetrics branch above never touches it), so their
+            // presence means it holds ink attachments — the only ones that
+            // never dim on their own (see MenuBarRenderer.InkAttachment) and
+            // so need composing into button.image instead.
+            if !metricHitRuns.isEmpty {
+                let stacked = title.string.contains("\n")
+                let font = MenuBarRenderer.statusFont(stacked: stacked)
+                title.addAttribute(.font, value: font, range: NSRange(location: 0, length: title.length))
+                if button.font?.isEqual(font) != true {
+                    button.font = font
+                }
+                recomposeMainImage(glyphHidden: glyphHidden, title: title, metricHitRuns: metricHitRuns)
+                combinedMetricHitRuns = []
+            } else {
+                let full = NSMutableAttributedString(string: glyphHidden ? "" : " ")
+                full.append(title)
+                let stacked = full.string.contains("\n")
+                let font = MenuBarRenderer.statusFont(stacked: stacked)
+                full.addAttribute(.font, value: font, range: NSRange(location: 0, length: full.length))
+                if stacked {
+                    let paragraph = NSMutableParagraphStyle()
+                    paragraph.alignment = .left
+                    paragraph.lineBreakMode = .byClipping
+                    paragraph.minimumLineHeight = MenuBarRenderer.statusLineHeight(stacked: true)
+                    paragraph.maximumLineHeight = MenuBarRenderer.statusLineHeight(stacked: true)
+                    full.addAttribute(.paragraphStyle,
+                                      value: paragraph,
+                                      range: NSRange(location: 0, length: full.length))
+                    full.addAttribute(.baselineOffset,
+                                      value: -0.4,
+                                      range: NSRange(location: 0, length: full.length))
+                }
+                if button.font?.isEqual(font) != true {
+                    button.font = font
+                }
+                if !MenuBarSpacingSupport.metricTitleMatches(full, current: button.attributedTitle) {
+                    button.attributedTitle = full
+                }
+                if button.imagePosition != .imageLeading {
+                    button.imagePosition = .imageLeading
+                }
+                // The runs were measured against the countdown-and-metrics title;
+                // the button prepends its glyph space, so move them into the
+                // title's final coordinates.
+                let prefixLength = full.length - title.length
+                combinedMetricHitRuns = metricHitRuns.map {
+                    CombinedMetricHitRun(metric: $0.metric,
+                                         range: NSRange(location: $0.range.location + prefixLength,
+                                                        length: $0.range.length))
+                }
+                combinedMetricHitRects = []
+                mainGlyphWidthInComposedImage = 0
+                resetMainImageIfComposed()
             }
         }
 
@@ -857,6 +931,120 @@ final class StatusItemController {
                 ink.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
             }
         }
+    }
+
+    /// `text` rendered as its own small bitmap (same baking as
+    /// composeInkOnlyImage), for the plain-text stretches (the keep-awake
+    /// countdown, the glue between readings) that sit between ink groups
+    /// when the main item composes everything into one image.
+    private static func renderPlainText(_ text: NSAttributedString) -> NSImage {
+        guard text.length > 0 else { return NSImage(size: NSSize(width: 0.01, height: 0.01)) }
+        let measured = text.size()
+        let canvasSize = NSSize(width: max(1, ceil(measured.width)), height: max(1, ceil(measured.height)))
+        return bakeBitmap(size: canvasSize) { text.draw(at: .zero) }
+    }
+
+    /// Lays the glyph and every reading out left to right into one composed
+    /// button.image, so the readings' ink can dim the same way the glyph
+    /// already does. Each reading's own ink is built with composeInkOnlyImage
+    /// (so, same known limitation: a color mark inside a reading, like the
+    /// memory pressure dot or a battery warning, is dropped rather than
+    /// drawn undimmed on top — revisit together with the separate-item path).
+    /// Every piece keeps its own natural size; none is read from
+    /// button.bounds, so nothing here can close the sizing feedback loop
+    /// that once made the item grow without bound.
+    private static func composeMainImage(glyphImage: NSImage?,
+                                         title: NSAttributedString,
+                                         metricHitRuns: [CombinedMetricHitRun])
+        -> (image: NSImage, metricRects: [(metric: MenuBarMetric, rect: NSRect)]) {
+        var pieces: [NSImage] = []
+        if let glyphImage, glyphImage.size.width > 0 { pieces.append(glyphImage) }
+
+        let sortedRuns = metricHitRuns.sorted { $0.range.location < $1.range.location }
+        var metricPieceIndices: [Int] = []
+        var cursor = 0
+        for run in sortedRuns {
+            guard run.range.location >= cursor, NSMaxRange(run.range) <= title.length else { continue }
+            if run.range.location > cursor {
+                let prefix = title.attributedSubstring(from: NSRange(location: cursor,
+                                                                      length: run.range.location - cursor))
+                pieces.append(renderPlainText(prefix))
+            }
+            pieces.append(composeInkOnlyImage(title: title.attributedSubstring(from: run.range)))
+            metricPieceIndices.append(pieces.count - 1)
+            cursor = NSMaxRange(run.range)
+        }
+        if cursor < title.length {
+            pieces.append(renderPlainText(title.attributedSubstring(from: NSRange(location: cursor,
+                                                                                   length: title.length - cursor))))
+        }
+        guard !pieces.isEmpty else { return (NSImage(size: NSSize(width: 1, height: 1)), []) }
+
+        let gap: CGFloat = 2
+        let widths = pieces.map { max(0.01, ceil($0.size.width)) }
+        let canvasWidth = max(1, widths.reduce(0, +) + gap * CGFloat(pieces.count - 1))
+        let canvasHeight = max(1, pieces.map { ceil($0.size.height) }.max() ?? 1)
+        let canvasSize = NSSize(width: canvasWidth, height: canvasHeight)
+
+        var rects: [NSRect] = []
+        var x: CGFloat = 0
+        for (piece, width) in zip(pieces, widths) {
+            let height = max(0.01, ceil(piece.size.height))
+            rects.append(NSRect(x: x, y: (canvasHeight - height) / 2, width: width, height: height))
+            x += width + gap
+        }
+
+        let image = bakeBitmap(size: canvasSize) {
+            for (piece, rect) in zip(pieces, rects) {
+                piece.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+            }
+        }
+        let metricRects = zip(sortedRuns, metricPieceIndices).map { run, index in
+            (metric: run.metric, rect: rects[index])
+        }
+        return (image, metricRects)
+    }
+
+    /// Rebuilds the main item's composed image (see composeMainImage) only
+    /// when the glyph or the readings actually changed, so a monitor tick
+    /// with an unchanged reading doesn't re-bake the same bitmap.
+    private func recomposeMainImage(glyphHidden: Bool,
+                                    title: NSAttributedString,
+                                    metricHitRuns: [CombinedMetricHitRun]) {
+        guard let button = statusItem?.button else { return }
+        let glyph = glyphHidden ? nil : mainGlyphImage
+        let unchanged = button.image != nil && glyph === mainComposedLastGlyph
+            && mainComposedLastTitle.map { MenuBarSpacingSupport.metricTitleMatches(title, current: $0) } == true
+        mainComposedLastTitle = title
+        mainComposedLastGlyph = glyph
+        guard !unchanged else { return }
+
+        let composed = Self.composeMainImage(glyphImage: glyph, title: title, metricHitRuns: metricHitRuns)
+        button.image = composed.image
+        if button.attributedTitle.length != 0 {
+            button.attributedTitle = NSAttributedString(string: "")
+        }
+        if button.imagePosition != .imageOnly {
+            button.imagePosition = .imageOnly
+        }
+        if button.imageScaling != .scaleNone {
+            button.imageScaling = .scaleNone
+        }
+        mainGlyphWidthInComposedImage = glyph.map { ceil($0.size.width) } ?? 0
+        combinedMetricHitRects = composed.metricRects
+        mainImageIsComposed = true
+    }
+
+    /// Undoes recomposeMainImage's button.image once there is no longer any
+    /// ink to compose it with, so the plain glyph (updateIconAppearance's to
+    /// manage again from here) replaces the stale composed picture instead
+    /// of sitting there alongside separate items or a bare countdown.
+    private func resetMainImageIfComposed() {
+        guard mainImageIsComposed, let button = statusItem?.button else { return }
+        button.image = mainGlyphImage
+        mainImageIsComposed = false
+        mainComposedLastTitle = nil
+        mainComposedLastGlyph = nil
     }
 
     /// How the enabled metrics split into separate items. Static so the
