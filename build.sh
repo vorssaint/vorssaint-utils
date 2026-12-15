@@ -605,6 +605,11 @@ if (( TEST )); then
         Sources/Vorssaint/Services/ShellSupport.swift
         Sources/Vorssaint/Services/PortManager/PortManagerSupport.swift
         Sources/Vorssaint/Services/Dictation/DictationContracts.swift
+        Sources/Vorssaint/Services/Dictation/WhisperModelCatalog.swift
+        Sources/Vorssaint/Services/Dictation/DictationSystemCapabilities.swift
+        Sources/Vorssaint/Services/Dictation/WhisperModelStoreFiles.swift
+        Sources/Vorssaint/Services/Dictation/WhisperModelStoreDownloader.swift
+        Sources/Vorssaint/Services/Dictation/WhisperModelStore.swift
         Sources/Vorssaint/Services/Metrics/NetworkProcessSupport.swift
         Sources/Vorssaint/Services/Metrics/NetworkSampler.swift
         Sources/Vorssaint/Services/Metrics/NetworkAddressService.swift
