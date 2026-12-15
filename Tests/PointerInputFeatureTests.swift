@@ -2063,6 +2063,60 @@ enum PointerInputFeatureTests {
 
         // MARK: Paste copied image as file (issue #429)
 
+        do {
+            var reads = [String]()
+            func read(_ types: [String], initial: Int = 10, changeAfterTypes: Bool = false,
+                      changeDuringRead: Bool = false) -> FinderPasteImageSupport.Content? {
+                var count = initial
+                reads = []
+                return FinderPasteImageSupport.read(expectedChangeCount: 10, changeCount: { count }, types: {
+                    if changeAfterTypes { count += 1 }
+                    return types
+                }, data: { type in
+                    reads.append(type)
+                    if changeDuringRead { count += 1 }
+                    return Data([UInt8(count)])
+                })
+            }
+            suite.expect(read(["public.file-url"], initial: 11) == nil,
+                   "a copy made before inspection is not a request to paste the new file")
+            suite.expect(read(["public.png", "public.file-url"]) == .normalPaste && reads.isEmpty,
+                   "a file with a preview returns to Finder without fetching the preview")
+            suite.expect(read(["public.png"]) == .image("public.png", Data([10])),
+                   "an unchanged image keeps the bytes from the original copy")
+            suite.expect(read(["public.png"], changeAfterTypes: true) == nil && reads.isEmpty,
+                   "a replacement between types and data is never read")
+            suite.expect(read(["public.png"], changeDuringRead: true) == nil && reads == ["public.png"],
+                   "a replacement PNG returned by the provider is discarded")
+            suite.expect(read(["public.file-url"], changeAfterTypes: true) == nil,
+                   "changing the copy during file detection cancels the ordinary paste")
+        }
+
+        do {
+            let center = NotificationCenter()
+            func makeDelivery() -> FinderPasteImageSupport.PasteDelivery {
+                let context = ClipboardHistoryPasteRequest(workspace: center, local: center, distributed: center)
+                return FinderPasteImageSupport.PasteDelivery(changeCount: 10, context: context)
+            }
+            let delivery = makeDelivery()
+            center.post(name: GlobalShortcut.keyboardLayoutDidChange, object: nil)
+            delivery.watchLayout(in: center)
+            suite.expect(delivery.accepts(changeCount: 10) && !delivery.accepts(changeCount: 11),
+                         "the prepared shortcut only accepts the original copy on the current layout")
+            center.post(name: GlobalShortcut.keyboardLayoutDidChange, object: nil)
+            suite.expect(!delivery.accepts(changeCount: 10),
+                         "a layout change while checking the copy cancels the prepared Finder shortcut")
+            for name in [NSWorkspace.didDeactivateApplicationNotification,
+                         NSWorkspace.sessionDidResignActiveNotification,
+                         NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
+                         Notification.Name("com.apple.screenIsLocked")] {
+                let pending = makeDelivery()
+                center.post(name: name, object: nil)
+                suite.expect(!pending.accepts(changeCount: 10) && makeDelivery().accepts(changeCount: 10),
+                             "only the pending Finder paste is cancelled by \(name.rawValue)")
+            }
+        }
+
         suite.expect(FinderPasteImageSupport.preferredImageType(in: ["public.utf8-plain-text"]) == nil,
                "text never replaces Finder's normal paste")
         suite.expect(FinderPasteImageSupport.preferredImageType(in: ["public.tiff", "public.png"])
