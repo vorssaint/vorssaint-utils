@@ -24,16 +24,13 @@ struct BrightnessDisplay: Identifiable, Equatable {
     /// The speakers built into a monitor, once its channel has answered the
     /// audio controls. Nil for the built-in panel and for every monitor with
     /// no speakers of its own, which is most of them.
-    struct Audio: Equatable {
-        let target: BrightnessSupport.SpeakerTarget
-        /// 0...1 for the UI slider.
-        var volume: Double
-        /// Nil at zero when there is no native mute or known level to restore.
-        var muted: Bool?
-    }
+    typealias Audio = BrightnessSupport.MonitorSpeakerOutput
 
     let id: CGDirectDisplayID
     let name: String
+    var nameKey: String?
+    var customName: String?
+    var label: String { customName ?? name }
     let isBuiltIn: Bool
     /// Nil while the display is off, or when it can be switched but does not
     /// expose a brightness route of its own.
@@ -47,8 +44,10 @@ struct BrightnessDisplay: Identifiable, Equatable {
     let readable: Bool
     /// Manual dimming choices need a stable display-and-connection key.
     var canChooseDimming = false
-    /// Captured before this display is disabled, while its identity is still
-    /// available. A reused display number must not transfer recovery ownership.
+    /// The slider must still describe the route when its action reaches the queue.
+    var brightnessTarget: UUID?
+    /// Captured when an inactive monitor is discovered or before disabling
+    /// one. A reused display number must not transfer a power-on request.
     var restorationFingerprint: String? = nil
     /// The monitor's speakers, once its channel has been asked about them.
     var audio: Audio? = nil
@@ -59,9 +58,10 @@ struct BrightnessDisplay: Identifiable, Equatable {
 /// external monitors are driven over DDC/CI, the same protocol their own
 /// buttons use, addressed per display through its I2C service.
 ///
-/// Display control stops its screen observer, brightness routes and I2C work
-/// when turned off. Pending restores keep wake and lid observation until they
-/// succeed. Keyboard light state is read when Quick toggles opens or one of
+/// Turning display control off removes its screen observer and brightness routes.
+/// An accepted speaker unmute finishes verification on its original connection.
+/// Pending restores keep wake and lid observation until they succeed.
+/// Keyboard light state is read when Quick toggles opens or one of
 /// its global shortcuts is pressed.
 /// While display control is on, the service observes screen changes, unlock
 /// and sleep/wake events, with no standing timers. Everything else
@@ -138,10 +138,22 @@ final class BrightnessService: ObservableObject {
         let path: String
         let fingerprint: String
         let service: CFTypeRef
+        let registryEntryID: UInt64?
+        let chipAddress: UInt32
         let hasNativeMute: Bool
+        let unmutesLeavingZero: Bool
+        var muteVersion: UInt16? = nil
+
+        var sliderEndpoint: SpeakerSliderFeedback.Endpoint {
+            let id = registryEntryID == 0 ? nil : registryEntryID
+            return .init(registryEntryID: id, fallbackService: id == nil ? service : nil, chipAddress: chipAddress)
+        }
     }
 
     private struct Route {
+        let fingerprint: String
+        /// Valid only while both the connection and its slider scale survive.
+        var target = UUID()
         var method: BrightnessDisplay.Method
         var service: CFTypeRef?
         var maximum: UInt16
@@ -149,14 +161,17 @@ final class BrightnessService: ObservableObject {
         var ddcPathKey: String?
         var extendedDimming = false
         var lastDDCValue: UInt16?
+        var chipAddress: UInt32
     }
 
-    private var deferredRestoration = BrightnessSupport.DeferredDisplayRestoration()
+    private let deferredRestoration = BrightnessSupport.DeferredDisplayRestoration()
     private var lidNotificationPort: IONotificationPortRef?
     private var lidNotification: io_object_t = 0
     private var screenObserver: NSObjectProtocol?
     private var screenUnlockObserver: NSObjectProtocol?
-    private var rebuildDebounce: DispatchWorkItem?
+    private var rebuildDebounce: DispatchWorkItem? {
+        didSet { if rebuildDebounce != nil { stateLock.withLock { speakerReads.removeAll() } } }
+    }
     private var wakeObservers: [NSObjectProtocol] = []
     private var wakeRebuild: DispatchWorkItem?
     /// Sleep and the wake settle window can temporarily report no displays.
@@ -209,6 +224,7 @@ final class BrightnessService: ObservableObject {
     private let stateLock = NSLock()
     private var routes: [CGDirectDisplayID: Route] = [:]
     private struct PendingWrite {
+        let target: UUID
         let value: Double
         let showOSD: Bool
         let sequence: UInt64
@@ -219,21 +235,34 @@ final class BrightnessService: ObservableObject {
     private var pendingLevels: [CGDirectDisplayID: PendingWrite] = [:]
     private var audioRoutes: [CGDirectDisplayID: AudioRoute] = [:]
     private var audioLifetime: UInt64 = 0
+    private var disabledSpeakerLifetime: UInt64?
     private var speakerLevelRevisions: [String: UInt64] = [:]
+    private var speakerSliderIntents: [String: SpeakerSliderFeedback.Request] = [:]
     /// Includes real external displays that have no controllable row in the panel.
     private var audioDisplayNames: [(id: UInt32, name: String)] = []
-    /// Only the DDC queue touches these confirmed, per-connection levels.
-    private var speakerRestoreLevels: [String: BrightnessSupport.SpeakerLevel] = [:]
+    /// Only the DDC queue touches these records. The path includes the display
+    /// fingerprint and I/O location. A new registry endpoint on the same port
+    /// must prove its own zero readback.
+    private var confirmedZeroUnmutes: [String: (entryID: UInt64, chip: UInt32)] = [:]
+    /// The level and unmute are separate DDC writes. A newer slider request
+    /// inherits the unfinished unmute only on this physical connection.
+    private var pendingSpeakerUnmutes: [String: UInt64] = [:]
     private struct PendingAudio {
         let target: BrightnessSupport.SpeakerTarget
         let change: BrightnessSupport.SpeakerChange
         let requiresKeys: Bool
         let levelRevision: UInt64?
+        let sliderFeedback: SpeakerSliderFeedback.Request?
         let completion: (Bool) -> Void
     }
     /// Main-thread queue. One DDC transaction at a time shares workQueue with brightness.
     private var pendingAudio: [PendingAudio] = []
     private var audioWriteInFlight = false
+    private let editingSpeakerRows = NSHashTable<SpeakerSliderFeedback>(options: [.weakMemory, .objectPointerPersonality])
+    private var endingSpeakerReads = false
+    /// Under stateLock. The menu and Settings can share a sample until both rows leave.
+    private var speakerReads: [CGDirectDisplayID: (ticket: UUID, owners: NSHashTable<SpeakerSliderFeedback>)] = [:]
+    private var lastSpeakerRead: [CGDirectDisplayID: TimeInterval] = [:]
     /// Whether the last completed scan asked the monitors about their
     /// speakers. The routes cannot answer this on their own: a desk where no
     /// monitor has speakers looks exactly like a scan that never asked, and
@@ -253,35 +282,36 @@ final class BrightnessService: ObservableObject {
     /// Retries spent per path since the last wake or display change. Touched
     /// only on the work queue.
     private var ddcRetryAttempts: [String: Int] = [:]
+    private var serviceDiscoveryRetries = BrightnessSupport.ServiceDiscoveryRetries()
+    /// Only published scans change system-route retry state. Main thread only.
+    private var systemRouteRechecks = BrightnessSupport.SystemRouteRechecks()
     /// The scan waiting to read a failed monitor again. Main thread only.
     private var ddcRetry: DispatchWorkItem?
     /// Uptime of the last rescan a volume key started. Main thread only.
     private var lastVolumeKeyRescan: TimeInterval?
-    /// The tap is on the main run loop. All HAL reads run off that loop.
+    /// The key tap uses the observer's snapshot. Its HAL checks run off the main loop.
     private let audioOutputQueue = DispatchQueue(label: "com.vorssaint.utils.display-audio")
     private var audioOutputGeneration = 0
-    private var selectedAudioOutput: (id: AudioObjectID, name: String)?
+    private var selectedAudioOutput: (id: AudioObjectID, monitorName: String?, uid: String?)?
     private var audioOutputListener: AudioObjectPropertyListenerBlock?
     private var writeSequence: UInt64 = 0
     /// Keeps fast system-key repeats based on the newest requested value while
     /// DisplayServices is still applying the previous asynchronous write.
-    private var systemWritesInFlight = Set<CGDirectDisplayID>()
+    private var systemWritesInFlight: [CGDirectDisplayID: Double] = [:]
     /// Steps that arrived while the monitor behind a display was being read,
     /// waiting to be added to the step that read commits. An entry existing at
     /// all means a read is in flight for that display. Main thread only, like
     /// the key presses that fill it (issue #370).
-    private var ddcPendingSteps: [CGDirectDisplayID: (request: UUID, delta: Double)] = [:]
-    private var drainScheduled = false
-    /// Session memory for write-only monitors, so their slider does not jump
-    /// back to a placeholder between panel openings. Each value remembers
-    /// which physical monitor it belonged to: display numbers are handed out
-    /// again after a reconnection, and a level saved for one monitor must
-    /// never dim whatever inherits its number.
-    private struct RememberedLevel {
-        var value: Double
-        var fingerprint: String
+    private var ddcPendingSteps: [CGDirectDisplayID: (request: UUID, target: UUID, delta: Double)] = [:] {
+        didSet {
+            // A brightness key can need the bus before it knows what level to write.
+            if oldValue.isEmpty, !ddcPendingSteps.isEmpty { stateLock.withLock { speakerReads.removeAll() } }
+        }
     }
-    private var lastApplied: [CGDirectDisplayID: RememberedLevel] = [:]
+    private var drainScheduled = false
+    private var backlights = BrightnessSupport.BacklightMemory()
+    /// Picture factors belong to the gamma table captured for this connection.
+    private var lastApplied: [CGDirectDisplayID: Double] = [:]
     /// When each display's remembered level was last known to match the
     /// monitor, so a step can tell a value it just wrote from one that has
     /// been sitting around while the monitor moved on without it.
@@ -316,6 +346,17 @@ final class BrightnessService: ObservableObject {
         /// out again after a reconnection, so this is what stops one
         /// monitor's curve from ever being written to another.
         var fingerprint: String
+        var needsVerification = false
+
+        func matches(_ original: GammaTable, scaledBy factor: Float) -> Bool {
+            // Allow one quantization step on a 10-bit transfer table.
+            func matchesChannel(_ live: [Float], _ clean: [Float]) -> Bool {
+                zip(live, clean).allSatisfy { abs($0 - $1 * factor) <= 1.0 / 1023 }
+            }
+            return count == original.count && fingerprint == original.fingerprint
+                && matchesChannel(red, original.red) && matchesChannel(green, original.green)
+                && matchesChannel(blue, original.blue)
+        }
     }
 
     /// Identifies the physical monitor behind a display number.
@@ -333,13 +374,6 @@ final class BrightnessService: ObservableObject {
         return fingerprint
     }
 
-    /// A remembered level, only if it was saved for the monitor currently
-    /// behind this display number. Callers hold the state lock.
-    private func rememberedLevel(for id: CGDirectDisplayID) -> Double? {
-        guard let remembered = lastApplied[id],
-              remembered.fingerprint == Self.displayFingerprint(id) else { return nil }
-        return remembered.value
-    }
     private var knownTopology = Set<CGDirectDisplayID>()
     private var knownActiveTopology = Set<CGDirectDisplayID>()
     private var knownMirrorSources: [CGDirectDisplayID: CGDirectDisplayID] = [:]
@@ -384,6 +418,7 @@ final class BrightnessService: ObservableObject {
     /// The topology a queued or running rebuild already covers. Opening the
     /// panel must not put the same slow monitor probe behind itself again.
     private var rebuildingTopology: BrightnessSupport.DisplayTopology?
+    private var incompleteScans = 0
 
     private init() {
         SessionActivity.shared.onChange { [weak self] _ in self?.syncKeyTap() }
@@ -551,7 +586,7 @@ final class BrightnessService: ObservableObject {
     func syncWithPreferences() {
         let wanted = AppFeature.brightness.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.brightnessControlEnabled)
-        if wanted { start() } else if running { stop() }
+        if wanted { start() } else if running { stop(disablingControls: true) }
         // Switching the speaker controls on has to ask the monitors about
         // them, and switching them off has to drop what was found: neither is
         // a topology change, so the scan has to be forced.
@@ -561,9 +596,7 @@ final class BrightnessService: ObservableObject {
         if needsAudioScan { audioScanQueued = wantsMonitorVolume }
         stateLock.unlock()
         if !wantsMonitorVolume {
-            stateLock.withLock {
-                if !audioRoutes.isEmpty { audioLifetime &+= 1; audioRoutes = [:] }
-            }
+            stateLock.withLock { invalidateSpeakerRoutes(disablingControls: true) }
             cancelPendingAudio()
             if displays.contains(where: { $0.audio != nil }) {
                 displays = displays.map { var display = $0; display.audio = nil; return display }
@@ -654,7 +687,15 @@ final class BrightnessService: ObservableObject {
         refresh()
     }
 
-    func stop() {
+    func stop(disablingControls: Bool = false) {
+        stateLock.withLock {
+            rebuildGeneration += 1
+            invalidateSpeakerRoutes(disablingControls: disablingControls)
+        }
+        tearDownDisplayControls()
+    }
+
+    private func tearDownDisplayControls() {
         // Keep the reset guard intact while preferences or feature state
         // changes during the asynchronous permission teardown. The reset
         // owner releases it explicitly through resumeInputTaps().
@@ -667,6 +708,8 @@ final class BrightnessService: ObservableObject {
         displayBrightnessShortcutRegistrationFailed = false
         guard running else { return }
         running = false
+        systemRouteRechecks = .init()
+        incompleteScans = 0
         removeFunctionKeyTap()
         removeAudioOutputObserver()
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
@@ -677,24 +720,26 @@ final class BrightnessService: ObservableObject {
         rebuildDebounce?.cancel()
         rebuildDebounce = nil
         stateLock.lock()
-        rebuildGeneration += 1
         rebuildingTopology = nil
         routes = [:]
         pendingLevels = [:]
-        audioRoutes = [:]
-        audioLifetime &+= 1
         speakerLevelRevisions.removeAll()
         scannedAudio = false
         audioScanQueued = nil
         writeSequence = 0
-        systemWritesInFlight = []
+        systemWritesInFlight = [:]
+        levelKnownAt = [:]
+        backlights = .init()
         lastApplied = [:]
         knownTopology = []
         knownActiveTopology = []
         knownMirrorSources = [:]
         stateLock.unlock()
         cancelPendingAudio()
-        workQueue.async { [weak self] in self?.speakerRestoreLevels = [:] }
+        workQueue.async { [weak self] in
+            self?.pendingSpeakerUnmutes = [:]
+            self?.confirmedZeroUnmutes = [:]
+        }
         ddcPendingSteps = [:]
         pendingDisplayIDs = []
         displayControlFailure = nil
@@ -720,6 +765,27 @@ final class BrightnessService: ObservableObject {
                 }
             }
         }
+    }
+
+    private func publishDisplayNames(_ rows: [BrightnessDisplay], keys: [UInt32: String]) {
+        let names = UserDefaults.standard.dictionary(forKey: DefaultsKey.brightnessDisplayNames) as? [String: String] ?? [:]
+        let updated = rows.map { row in
+            var row = row
+            row.nameKey = row.isBuiltIn ? nil : keys[row.id]
+            row.customName = row.nameKey.flatMap { names[$0] }
+            return row
+        }
+        if displays != updated { displays = updated }
+    }
+
+    func renameDisplay(_ display: BrightnessDisplay, to input: String) {
+        guard let key = display.nameKey,
+              let index = displays.firstIndex(where: { $0.id == display.id && $0.nameKey == key }) else { return }
+        let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        var names = UserDefaults.standard.dictionary(forKey: DefaultsKey.brightnessDisplayNames) as? [String: String] ?? [:]
+        names[key] = name.isEmpty ? nil : name
+        UserDefaults.standard.set(names, forKey: DefaultsKey.brightnessDisplayNames)
+        displays[index].customName = names[key]
     }
 
     /// Re-reads every display. Called when the panel section or the Settings
@@ -775,26 +841,36 @@ final class BrightnessService: ObservableObject {
     /// queue, and a drag folds into one write of the newest value. A key
     /// step passes `smooth`, so a system display eases into it. A slider
     /// that shows the level itself passes `announces: false`.
-    func setBrightness(_ value: Double, for id: CGDirectDisplayID,
+    func setBrightness(_ value: Double, for id: CGDirectDisplayID, target: UUID? = nil,
                        showOSD: Bool = false, smooth: Bool = false, announces: Bool = true) {
-        guard value.isFinite else { return }
+        guard value.isFinite, !displayPowerIsSuspended,
+              let index = displays.firstIndex(where: { $0.id == id }),
+              let published = displays[index].brightnessTarget,
+              target == nil || target == published else { return }
+        let fingerprint = Self.displayFingerprint(id)
+        guard stateLock.withLock({
+            routes[id]?.target == published && routes[id]?.fingerprint == fingerprint
+                && backlights.online[id] == fingerprint
+        }) else { return }
         let clamped = min(max(value, 0), 1)
-        let shownInNotch = announces ? NotchService.shared.showBrightness(clamped) : false
-        if let index = displays.firstIndex(where: { $0.id == id }),
-           displays[index].brightness != clamped {
-            displays[index].brightness = clamped
-        }
+        // Notch presentation may reenter the service. Never hold the lock
+        // across UI work, and check the owner again before queuing a write.
+        let shownInNotch = announces && NotchService.shared.showBrightness(clamped)
         stateLock.lock()
+        guard routes[id]?.target == published, backlights.online[id] == fingerprint,
+              displays.indices.contains(index), displays[index].brightnessTarget == published else {
+            stateLock.unlock()
+            return
+        }
         writeSequence &+= 1
-        pendingLevels[id] = PendingWrite(value: clamped,
+        pendingLevels[id] = PendingWrite(target: published, value: clamped,
                                          showOSD: showOSD && !shownInNotch,
                                          sequence: writeSequence, smooth: smooth)
-        lastApplied[id] = RememberedLevel(value: clamped,
-                                          fingerprint: Self.displayFingerprint(id))
         levelKnownAt[id] = Date()
         let schedule = !drainScheduled
         if schedule { drainScheduled = true }
         stateLock.unlock()
+        if displays[index].brightness != clamped { displays[index].brightness = clamped }
         guard schedule else { return }
         workQueue.async { [weak self] in
             self?.drainPendingLevels()
@@ -841,6 +917,7 @@ final class BrightnessService: ObservableObject {
 
         displayControlFailure = nil
         pendingDisplayIDs.insert(display.id)
+        stateLock.withLock { speakerReads[display.id] = nil }
         workQueue.async { [weak self] in
             guard let self else { return }
             if !targetEnabled {
@@ -856,7 +933,7 @@ final class BrightnessService: ObservableObject {
                 // A software-dimmed screen should return with its clean gamma
                 // before the saved dim level is reapplied by the rebuild. The
                 // number may already belong to another monitor (see `GammaTable`).
-                if let baseline = self.gammaBaselines[display.id],
+                if let baseline = self.gammaBaselines[display.id], !baseline.needsVerification,
                    baseline.fingerprint == Self.displayFingerprint(display.id) {
                     CGSetDisplayTransferByTable(display.id, baseline.count, baseline.red,
                                                 baseline.green, baseline.blue)
@@ -885,23 +962,42 @@ final class BrightnessService: ObservableObject {
                 return
             }
         }
-        if enabled, discardReplacedDisplay(display.id) {
-            finishDisplayToggle(id: display.id, enabled: enabled, failure: .failed)
-            refresh(force: true)
-            return
-        }
         // The built-in's number never passes to another monitor, so it keeps
         // no identity that could later retire its row.
         let fingerprint = display.isBuiltIn ? nil : Self.restorationDisplayFingerprint(display.id)
+        let unmanaged = enabled && !display.isBuiltIn
+            && !stateLock.withLock { managedDisabledIDs.contains(display.id) }
+        let requested = unmanaged ? display.restorationFingerprint : nil
         if !enabled { Self.rememberDisplaySwitchedOff(display.id, fingerprint: fingerprint) }
-        let result = Self.configureDisplay(display.id, enabled: enabled)
+        var retryable = false
+        let result = Self.configureDisplay(display.id, enabled: enabled) {
+            guard enabled else { return .success }
+            guard unmanaged else { return discardReplacedDisplay(display.id) ? .changedDisplay : .success }
+            // The tap belongs to the row, never to an identity first read
+            // after the work queue drained. Only a retry needs a unique serial.
+            let online = Self.currentTopology().online
+            guard online.contains(display.id) else { return .changedDisplay }
+            if let requested {
+                retryable = canRestoreDisplay(display.id, matching: requested, online: online)
+                guard Self.displayFingerprint(display.id) == requested else { return .changedDisplay }
+            } else if Self.restorationDisplayFingerprint(display.id) != nil {
+                return .changedDisplay
+            }
+            return .success
+        }
         guard result == .success else {
             if !enabled { Self.forgetDisplaySwitchedOff(display.id) }
-            if result == .closedLid {
-                // The panel tells the person to open the lid, so opening it
-                // has to finish what the tap asked for.
-                deferredRestoration.keep(display.id)
-                deferredRestoration.record(display.id, result: .closedLid)
+            if enabled {
+                // A refused enable supersedes our saved off choice (#4425).
+                // For a monitor we never disabled, only a direct tap may
+                // target a connection without a unique identity.
+                if result != .changedDisplay && (!unmanaged || retryable) {
+                    deferredRestoration.keep(display.id, externalFingerprint: requested)
+                    deferredRestoration.record(display.id, result: result)
+                } else {
+                    deferredRestoration.record(display.id, result: .changedDisplay)
+                    if result == .changedDisplay { refresh(force: true) }
+                }
                 syncLidObserver()
             }
             finishDisplayToggle(id: display.id, enabled: enabled,
@@ -937,7 +1033,7 @@ final class BrightnessService: ObservableObject {
         // lock should have to depend on.
         deferredRestoration.record(display.id, result: .success)
         syncLidObserver()
-        if enabled { Self.forgetDisplaySwitchedOff(display.id) }
+        if enabled && !unmanaged { Self.forgetDisplaySwitchedOff(display.id) }
         finishDisplayToggle(id: display.id, enabled: enabled, failure: nil)
     }
 
@@ -982,7 +1078,8 @@ final class BrightnessService: ObservableObject {
     /// nothing left that can end it (issue #747). A caller on the wrong
     /// thread is refused and logged rather than allowed to hang.
     private static func configureDisplay(
-        _ id: CGDirectDisplayID, enabled: Bool
+        _ id: CGDirectDisplayID, enabled: Bool,
+        validate: () -> BrightnessSupport.DisplayConfigurationResult = { .success }
     ) -> BrightnessSupport.DisplayConfigurationResult {
         guard Thread.isMainThread else {
             log.error("refused to reconfigure display \(id) off the main thread")
@@ -992,14 +1089,31 @@ final class BrightnessService: ObservableObject {
         guard BrightnessSupport.canConfigureDisplay(
             enabled: enabled, isBuiltIn: CGDisplayIsBuiltin(id) != 0,
             lidClosed: enabled ? lidClosed() : nil) else { return .closedLid }
+        // The lid read can itself outlast a connection change. Validate the
+        // target here, including the immediate recheck after subscribing.
+        let validation = validate()
+        guard validation == .success else { return validation }
+        // Each refusal names its step and code: the panel can only say that
+        // the display did not change, and the step is what tells a display
+        // number macOS no longer knows from a transaction it would not finish.
         var reference: CGDisplayConfigRef?
-        guard CGBeginDisplayConfiguration(&reference) == .success,
-              let configuration = reference else { return .failed }
-        guard configure(configuration, id, enabled) == 0 else {
-            CGCancelDisplayConfiguration(configuration)
+        let began = CGBeginDisplayConfiguration(&reference)
+        guard began == .success, let configuration = reference else {
+            log.error("display \(id) enabled=\(enabled): transaction did not begin (\(began.rawValue))")
             return .failed
         }
-        return CGCompleteDisplayConfiguration(configuration, .forAppOnly) == .success ? .success : .failed
+        let configured = configure(configuration, id, enabled)
+        guard configured == 0 else {
+            CGCancelDisplayConfiguration(configuration)
+            log.error("display \(id) enabled=\(enabled): change refused (\(configured))")
+            return .failed
+        }
+        let completed = CGCompleteDisplayConfiguration(configuration, .forAppOnly)
+        guard completed == .success else {
+            log.error("display \(id) enabled=\(enabled): transaction did not complete (\(completed.rawValue))")
+            return .failed
+        }
+        return .success
     }
 
     static func lidClosed() -> Bool? {
@@ -1013,24 +1127,37 @@ final class BrightnessService: ObservableObject {
 
     /// These requests outlive the brightness feature, but never the app.
     private func restoreDisplay(_ id: CGDirectDisplayID) -> BrightnessSupport.DisplayConfigurationResult {
-        guard !discardReplacedDisplay(id) else { return .failed }
-        let result: BrightnessSupport.DisplayConfigurationResult = canRestoreDisplay(id)
-            ? Self.configureDisplay(id, enabled: true) : .failed
+        let result = Self.configureDisplay(id, enabled: true) {
+            guard let request = deferredRestoration.externalRequest(for: id) else {
+                // Only a known replacement vetoes recovery of a display we
+                // switched off. It can report no identity while disabled.
+                return discardReplacedDisplay(id) ? .changedDisplay : .success
+            }
+            let online = Self.currentTopology().online
+            guard case .waiting(let fingerprint) = request,
+                  canRestoreDisplay(id, matching: fingerprint, online: online) else { return .changedDisplay }
+            guard online.contains(id), let current = Self.restorationDisplayFingerprint(id),
+                  !BrightnessSupport.DeferredDisplayRestoration.missingSerial(current, for: fingerprint)
+            else { return .failed }
+            return current == fingerprint ? .success : .changedDisplay
+        }
         deferredRestoration.record(id, result: result)
         syncLidObserver()
         if result == .success { displayControlFailure = nil }
         return result
     }
 
-    /// Switching on is the safe direction, so automatic recovery is refused
-    /// only when this number positively names another monitor. A display that
-    /// is off may report no identity at all, and old records carry none.
-    private func canRestoreDisplay(_ id: CGDirectDisplayID) -> Bool {
-        guard let current = Self.restorationDisplayFingerprint(id) else { return true }
-        stateLock.lock()
-        let original = managedDisabledDisplays[id]?.restorationFingerprint
-        stateLock.unlock()
-        return original == nil || original == current
+    private func canRestoreDisplay(_ id: CGDirectDisplayID, matching requested: String,
+                                   online: Set<CGDirectDisplayID>) -> Bool {
+        // Check both the live connections and conflicts seen by discovery.
+        guard !online.contains(where: {
+            $0 != id && Self.restorationDisplayFingerprint($0) == requested
+        }) else { return false }
+        return stateLock.withLock {
+            backlights.canReconnect(requested)
+                && !BrightnessSupport.DeferredDisplayRestoration.conflicts(
+                    id, with: requested, in: knownDisplayFingerprints)
+        }
     }
 
     private func syncLidObserver() {
@@ -1077,12 +1204,15 @@ final class BrightnessService: ObservableObject {
         guard !displayPowerIsSuspended else { return }
         for id in deferredRestoration.candidates(lidClosed: Self.lidClosed(),
                                                  retryFailures: retryFailures) {
+            let unmanaged = deferredRestoration.externalRequest(for: id) != nil
             guard restoreDisplay(id) == .success else { continue }
-            stateLock.lock()
-            managedDisabledIDs.remove(id)
-            managedDisabledDisplays.removeValue(forKey: id)
-            stateLock.unlock()
-            Self.forgetDisplaySwitchedOff(id)
+            if !unmanaged {
+                stateLock.lock()
+                managedDisabledIDs.remove(id)
+                managedDisabledDisplays.removeValue(forKey: id)
+                stateLock.unlock()
+                Self.forgetDisplaySwitchedOff(id)
+            }
             refresh(force: true)
         }
     }
@@ -1131,6 +1261,7 @@ final class BrightnessService: ObservableObject {
             online.contains($0.key) || managedDisabledIDs.contains($0.key)
         }
         knownDisplayFingerprints.merge(fingerprints) { _, discovered in discovered }
+        deferredRestoration.observe(fingerprints)
         let replaced = fingerprints.keys.filter { id in
             guard let original = managedDisabledDisplays[id]?.restorationFingerprint else { return false }
             return original != fingerprints[id]
@@ -1173,6 +1304,8 @@ final class BrightnessService: ObservableObject {
     /// this from, which is where they have to run anyway (see
     /// `configureDisplay`).
     func restoreDisplaysBeforeTermination() {
+        endingSpeakerReads = true
+        stateLock.withLock { speakerReads.removeAll() }
         workQueue.sync { restoreAllGamma() }
         restoreManagedDisplays()
     }
@@ -1198,7 +1331,7 @@ final class BrightnessService: ObservableObject {
     /// now belongs to a different monitor. Runs on the work queue.
     private func restoreAllGamma() {
         for id in dimmedDisplays {
-            guard let baseline = gammaBaselines[id],
+            guard let baseline = gammaBaselines[id], !baseline.needsVerification,
                   Self.displayFingerprint(id) == baseline.fingerprint else { continue }
             CGSetDisplayTransferByTable(id, baseline.count, baseline.red,
                                         baseline.green, baseline.blue)
@@ -1252,21 +1385,25 @@ final class BrightnessService: ObservableObject {
         }
     }
 
+    /// Launch creates the service for recovery only when the saved list contains
+    /// a valid display ID, even if display controls are no longer installed.
+    static var hasDisplaysToRestore: Bool {
+        BrightnessSupport.hasDisplaysToRestore(
+            stored: UserDefaults.standard.array(forKey: DefaultsKey.displaysSwitchedOff) as? [Int])
+    }
+
     /// Recovers displays a previous run left off, using the identity saved
     /// before the connection disappeared. Called at startup on main, before
     /// display work. A display that cannot be switched back on yet keeps its
     /// power-on control and is tried again when the screens wake.
     func restoreDisplaysLeftOff() {
         let stored = UserDefaults.standard.array(forKey: DefaultsKey.displaysSwitchedOff) as? [Int] ?? []
-        guard !stored.isEmpty else { return }
+        guard BrightnessSupport.hasDisplaysToRestore(stored: stored) else { return }
         guard DisplayConfigurationBridge.configureEnabled != nil else { return }
         let fingerprints = UserDefaults.standard.dictionary(forKey: DefaultsKey.displaysSwitchedOffFingerprints)
             as? [String: String] ?? [:]
         for id in stored {
-            // The list is plain numbers on disk and can arrive edited or
-            // imported, so anything that is not a display number is skipped
-            // rather than converted.
-            guard let displayID = CGDirectDisplayID(exactly: id) else { continue }
+            guard let displayID = BrightnessSupport.restorableDisplayID(id) else { continue }
             let currentFingerprint = Self.restorationDisplayFingerprint(displayID)
             let display = BrightnessDisplay(
                 id: displayID,
@@ -1357,32 +1494,29 @@ final class BrightnessService: ObservableObject {
     private func installKeyTap() {
         guard !tapsAreSuspended(), keyTap == nil else { return }
         let systemDefined = CGEventType(rawValue: CleaningSystemKeyEvent.systemDefinedEventTypeRawValue)!
-        let callback: CGEventTapCallBack = { _, type, event, userInfo in
+        let callback: MainHandledTap.Callback = { _, type, event, userInfo in
             guard let userInfo else { return Unmanaged.passUnretained(event) }
             let service = Unmanaged<BrightnessService>.fromOpaque(userInfo).takeUnretainedValue()
             return service.handleKeyEvent(type: type, event: event)
         }
-        guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap,
-                                          place: .headInsertEventTap,
-                                          options: .defaultTap,
-                                          eventsOfInterest: CGEventMask(1 << systemDefined.rawValue),
-                                          callback: callback,
-                                          userInfo: Unmanaged.passUnretained(self).toOpaque())
+        guard let tap = MainHandledTap.create(tap: .cgSessionEventTap,
+                                              place: .headInsertEventTap,
+                                              options: .defaultTap,
+                                              eventsOfInterest: CGEventMask(1 << systemDefined.rawValue),
+                                              callback: callback,
+                                              userInfo: Unmanaged.passUnretained(self).toOpaque())
         else { return }
         keyTap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         keyTapSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
     }
 
     private func removeKeyTap() {
         guard let tap = keyTap else { return }
         CGEvent.tapEnable(tap: tap, enable: false)
-        if let keyTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), keyTapSource, .commonModes)
-        }
-        CFMachPortInvalidate(tap)
+        MainHandledTap.retire(tap, source: keyTapSource)
         keyTapSource = nil
         keyTap = nil
         keyOwnership = BrightnessSupport.BrightnessKeyOwnership()
@@ -1657,11 +1791,14 @@ final class BrightnessService: ObservableObject {
         }
         stateLock.lock()
         let known = levelKnownAt[displayID]
+        let generation = rebuildGeneration
         let route = routes[displayID]
         stateLock.unlock()
         // A route can change before its new slider scale reaches the main
         // thread. Wait for that publication instead of stepping the old scale.
-        guard route?.method == method, display?.method == method else { return }
+        guard route?.method == method, display?.method == method,
+              route?.fingerprint == Self.displayFingerprint(displayID) else { return }
+        if let published = display?.brightnessTarget, route?.target != published { return }
         // The preference changes before the queued rebuild replaces DDC.
         // Keys in that gap must not start another hardware-scale step.
         if route?.method == .ddc, let pathKey = route?.ddcPathKey,
@@ -1681,42 +1818,33 @@ final class BrightnessService: ObservableObject {
         // that read is about to commit. Starting a second read instead would
         // begin from the same value the first press has not written yet, and
         // two taps would move the monitor a single step.
-        if var pending = ddcPendingSteps[displayID] {
+        if var pending = ddcPendingSteps[displayID], pending.target == route.target {
             pending.delta += delta
             ddcPendingSteps[displayID] = pending
             return
         }
         let request = UUID()
-        ddcPendingSteps[displayID] = (request, 0)
+        ddcPendingSteps[displayID] = (request, route.target, 0)
         // Reading a monitor takes long enough to be felt, so it happens off
         // the main thread and the step follows the answer.
         workQueue.async { [weak self] in
             guard let self else { return }
-            let probe = self.ddcProbe(BrightnessSupport.luminanceCode, for: displayID, service: service)
-            if case let .replied(value, _) = probe {
-                // Writes share this queue with the read. Remember the hardware
-                // answer before the step is queued, so an external adjustment
-                // cannot make a necessary write look like a duplicate.
-                self.stateLock.lock()
-                if self.routes[displayID]?.method == route.method,
-                   self.routes[displayID]?.ddcPathKey == route.ddcPathKey,
-                   self.routes[displayID]?.extendedDimming == route.extendedDimming {
+            let probe = self.ddcProbe(BrightnessSupport.luminanceCode, for: displayID, service: service,
+                                      chip: route.chipAddress) {
+                self.stateLock.withLock { self.routes[displayID]?.target == route.target }
+                    && Self.displayFingerprint(displayID) == route.fingerprint
+            }
+            // A queued extended write needs the actual device value before
+            // it decides whether it can skip a duplicate command.
+            self.stateLock.withLock {
+                guard self.routes[displayID]?.target == route.target,
+                      self.routes[displayID]?.ddcPathKey == route.ddcPathKey,
+                      Self.displayFingerprint(displayID) == route.fingerprint else { return }
+                if case let .replied(value, _) = probe {
                     self.routes[displayID]?.lastDDCValue = value
-                }
-                self.stateLock.unlock()
-                self.forgetWriteOnlyDDCPath(route.ddcPathKey)
-            } else {
-                if case .writeOnly = probe {
-                    self.rememberWriteOnlyDDCPath(route.ddcPathKey)
-                }
-                self.stateLock.lock()
-                if self.routes[displayID]?.method == route.method,
-                   self.routes[displayID]?.ddcPathKey == route.ddcPathKey {
-                    self.routes[displayID]?.ddcReadable = false
+                } else {
                     self.routes[displayID]?.lastDDCValue = nil
                 }
-                self.stateLock.unlock()
-                Self.log.log("ddc reads stopped answering for display \(displayID); future steps will write only")
             }
             DispatchQueue.main.async {
                 // A dimming choice cancels the old read even before the
@@ -1727,11 +1855,26 @@ final class BrightnessService: ObservableObject {
                 var current = cached
                 self.stateLock.lock()
                 let superseded = self.levelKnownAt[displayID] != known
-                let routeChanged = self.routes[displayID]?.method != route.method
+                let routeChanged = self.routes[displayID]?.target != route.target
+                    || self.routes[displayID]?.method != route.method
                     || self.routes[displayID]?.ddcPathKey != route.ddcPathKey
                     || self.routes[displayID]?.extendedDimming != route.extendedDimming
                 self.stateLock.unlock()
-                guard !routeChanged else { return }
+                guard !routeChanged, route.fingerprint == Self.displayFingerprint(displayID) else { return }
+                // Only the owner of the outstanding key request may change
+                // the connection's persisted read capability.
+                if !superseded, generation == self.rebuildGeneration {
+                    if case .replied = probe {
+                        self.forgetWriteOnlyDDCPath(route.ddcPathKey)
+                    } else {
+                        if case .writeOnly = probe { self.rememberWriteOnlyDDCPath(route.ddcPathKey) }
+                        self.stateLock.withLock {
+                            if self.routes[displayID]?.target == route.target {
+                                self.routes[displayID]?.ddcReadable = false
+                            }
+                        }
+                    }
+                }
                 if superseded {
                     // A level set while the monitor was being read is newer than the read.
                     current = self.displays.first(where: { $0.id == displayID })?.brightness ?? cached
@@ -1901,7 +2044,7 @@ final class BrightnessService: ObservableObject {
                                          fallback: Double?) -> Double? {
         stateLock.lock()
         let queued = pendingLevels[id]?.value
-        let requested = systemWritesInFlight.contains(id) ? rememberedLevel(for: id) : nil
+        let requested = systemWritesInFlight[id]
         stateLock.unlock()
         if let queued { return queued }
         if let requested { return requested }
@@ -1949,6 +2092,10 @@ final class BrightnessService: ObservableObject {
             let changed = topology.online != self.knownTopology
                 || topology.active != self.knownActiveTopology
                 || topology.mirrorSources != self.knownMirrorSources
+                || topology.online.contains { id in
+                    guard let previous = self.backlights.online[id] else { return false }
+                    return previous != Self.displayFingerprint(id)
+                }
             self.stateLock.unlock()
             if changed || reapplied {
                 Self.log.log("topology changed to \(topology.online.sorted().map(String.init).joined(separator: ","), privacy: .public); rebuilding")
@@ -2020,12 +2167,13 @@ final class BrightnessService: ObservableObject {
             let stillDisabled = managedDisabledIDs.contains(id)
             stateLock.unlock()
             guard stillDisabled else { continue }
-            if discardReplacedDisplay(id) {
+            let result = Self.configureDisplay(id, enabled: true) {
+                discardReplacedDisplay(id) ? .changedDisplay : .success
+            }
+            if result == .changedDisplay {
                 failure = .failed
                 continue
             }
-            let result: BrightnessSupport.DisplayConfigurationResult = canRestoreDisplay(id)
-                ? Self.configureDisplay(id, enabled: true) : .failed
             deferredRestoration.recordHeadless(id, result: result)
             syncLidObserver()
             if result == .success { displayControlFailure = nil }
@@ -2089,6 +2237,7 @@ final class BrightnessService: ObservableObject {
 
     private func displaysWillSleep() {
         displayPowerIsSuspended = true
+        ddcPendingSteps = [:]
         suspendSpeakerRoutes()
         wakeRebuild?.cancel()
         wakeRebuild = nil
@@ -2097,6 +2246,9 @@ final class BrightnessService: ObservableObject {
         stateLock.lock()
         rebuildGeneration += 1
         rebuildingTopology = nil
+        pendingLevels = [:]
+        let panel = backlights.online.filter { CGDisplayIsBuiltin($0.key) != 0 }
+        _ = backlights.discover(panel)
         stateLock.unlock()
     }
 
@@ -2135,9 +2287,11 @@ final class BrightnessService: ObservableObject {
     /// write-only is read once more on the scans that follow, with a fresh
     /// retry budget.
     private func forgetWriteOnlyRechecks() {
+        systemRouteRechecks.resetDeadlines()
         workQueue.async { [weak self] in
             self?.recheckedWriteOnlyPaths = []
             self?.ddcRetryAttempts = [:]
+            self?.serviceDiscoveryRetries = .init()
         }
     }
 
@@ -2193,12 +2347,36 @@ final class BrightnessService: ObservableObject {
 
     // MARK: - Rebuild (work queue)
 
+    private func retryIncompleteScan(_ generation: Int) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.running, generation == self.rebuildGeneration else { return }
+            self.stateLock.withLock { self.rebuildingTopology = nil }
+            let delays = BrightnessSupport.ddcRetryDelays
+            guard delays.indices.contains(self.incompleteScans) else { return }
+            self.scheduleDDCRetry(after: delays[self.incompleteScans])
+            self.incompleteScans += 1
+        }
+    }
+
     private func rebuild(generation: Int, previousDisplays: [BrightnessDisplay],
                          screenNames: [CGDirectDisplayID: String]) {
+        confirmedZeroUnmutes = confirmedZeroUnmutes.filter { Self.speakerEndpointIsConnected($0.value.entryID) }
         var ids = [CGDirectDisplayID](repeating: 0, count: 16)
         var count: UInt32 = 0
-        CGGetOnlineDisplayList(16, &ids, &count)
+        guard CGGetOnlineDisplayList(16, &ids, &count) == .success else {
+            retryIncompleteScan(generation)
+            return
+        }
         let onlineIDs = Array(ids.prefix(Int(count)))
+        let identities = Dictionary(uniqueKeysWithValues: onlineIDs.map { ($0, Self.displayFingerprint($0)) })
+        // Discovery can precede the DDC answers by seconds. Only commit this
+        // snapshot and the values it observed if both are still current.
+        var memory = stateLock.withLock { backlights }
+        let continuing = memory.discover(identities).subtracting(
+            gammaBaselines.filter { $0.value.needsVerification }.keys)
+        var needsGammaRetry = false
+        var readings: [UInt32: Double] = [:]
+        var pathChanges: [UInt32: (path: String, writeOnly: Bool)] = [:]
         let fingerprints = Dictionary(uniqueKeysWithValues: onlineIDs.compactMap { id in
             Self.restorationDisplayFingerprint(id).map { (id, $0) }
         })
@@ -2210,12 +2388,14 @@ final class BrightnessService: ObservableObject {
         var newRoutes: [CGDirectDisplayID: Route] = [:]
         var ddcCandidates: [(index: Int, identity: BrightnessSupport.DisplayIdentity)] = []
         let probesAudio = wantsMonitorVolume
-        var speakerCandidates: [(index: Int, identity: BrightnessSupport.DisplayIdentity)] = []
+        var externalDisplays: [(index: Int, identity: BrightnessSupport.DisplayIdentity)] = []
         var newAudioRoutes: [CGDirectDisplayID: AudioRoute] = [:]
         var externalNames: [(id: UInt32, name: String)] = []
         var virtualIDs = Set<CGDirectDisplayID>()
+        var systemResponses: [CGDirectDisplayID: Bool] = [:]
 
         for id in onlineIDs {
+            guard let fingerprint = identities[id] else { continue }
             let info = Self.displayInfoDictionary(id)
             // Read before the guard below, so the snapshot the panel decides
             // from covers every online display, exactly like the live reading
@@ -2232,19 +2412,19 @@ final class BrightnessService: ObservableObject {
             }
             let isBuiltIn = CGDisplayIsBuiltin(id) != 0
             let name = Self.displayName(id, info: info, screenNames: screenNames)
-            if probesAudio, !isBuiltIn {
-                externalNames.append((id, name))
-                speakerCandidates.append((built.count, Self.displayIdentity(id, info: info)))
+            let externalIdentity = isBuiltIn ? nil : Self.displayIdentity(id, info: info)
+            if let externalIdentity {
+                externalDisplays.append((built.count, externalIdentity))
+                if probesAudio { externalNames.append((id, name)) }
             }
             let isActive = activeTopology.contains(id)
 
             if !isActive {
-                stateLock.lock()
-                let level = rememberedLevel(for: id) ?? 1.0
-                stateLock.unlock()
+                let level = memory.level(for: id, fingerprint: fingerprint) ?? 1.0
                 built.append(BrightnessDisplay(id: id, name: name, isBuiltIn: isBuiltIn,
                                                method: nil, isActive: false,
-                                               brightness: level, readable: false))
+                                               brightness: level, readable: false,
+                                               restorationFingerprint: isBuiltIn ? nil : fingerprint))
                 continue
             }
 
@@ -2262,23 +2442,20 @@ final class BrightnessService: ObservableObject {
                 // has been measured answering zero for a display sitting at a
                 // third of its range, and a later key press would step up
                 // from that nothing (issue #370).
-                stateLock.lock()
-                let remembered = rememberedLevel(for: id)
-                stateLock.unlock()
+                let remembered = memory.level(for: id, fingerprint: fingerprint)
                 let trusted = asleep ? (remembered ?? Double(level)) : Double(level)
                 built.append(BrightnessDisplay(id: id, name: name, isBuiltIn: isBuiltIn,
                                                method: .system, isActive: true,
                                                brightness: trusted, readable: !asleep))
-                newRoutes[id] = Route(method: .system, service: nil, maximum: 100)
-                if !asleep {
-                    stateLock.lock()
-                    levelKnownAt[id] = Date()
-                    stateLock.unlock()
-                }
+                newRoutes[id] = Route(fingerprint: fingerprint, method: .system, service: nil, maximum: 100,
+                                      chipAddress: BrightnessSupport.chipAddress)
+                if !isBuiltIn { systemResponses[id] = true }
+                if !asleep { readings[id] = Double(level) }
                 continue
             }
-            guard !isBuiltIn else { continue }
-            ddcCandidates.append((built.count, Self.displayIdentity(id, info: info)))
+            guard let externalIdentity else { continue }
+            systemResponses[id] = false
+            ddcCandidates.append((built.count, externalIdentity))
             // Placeholder; the DDC pass below fills brightness and route.
             built.append(BrightnessDisplay(id: id, name: name, isBuiltIn: false,
                                            method: .ddc, isActive: true,
@@ -2291,20 +2468,18 @@ final class BrightnessService: ObservableObject {
 
         stateLock.lock()
         let disabledSnapshots = managedDisabledDisplays
-        // Still the previous rebuild's set at this point: what was not in it
-        // just arrived, or returned from a connection gap.
-        let previousTopology = knownTopology
         let topologyChanged = seenTopology != knownTopology
             || activeTopology != knownActiveTopology
             || topology.mirrorSources != knownMirrorSources
+            || identities != backlights.online
         let discoveryIsCurrent = generation == rebuildGeneration
         let canPublishDiscovery = discoveryIsCurrent && topologyChanged
         if discoveryIsCurrent {
             if topologyChanged {
-                audioLifetime &+= 1
-                audioRoutes.removeAll()
+                invalidateSpeakerRoutes()
                 recheckedWriteOnlyPaths = []
                 ddcRetryAttempts = [:]
+                serviceDiscoveryRetries = .init()
             }
             // The power control only becomes safe when it sees the new active
             // set. Brightness routes remain untouched until probing finishes.
@@ -2313,14 +2488,45 @@ final class BrightnessService: ObservableObject {
                                      fingerprints: fingerprints)
         }
         stateLock.unlock()
-        for (id, display) in disabledSnapshots where !seenTopology.contains(id) {
-            built.append(display)
+
+        guard discoveryIsCurrent else { return }
+        // Keep the original curve across sleep only if the screen still
+        // carries our dim. A missing or shared serial alone proves nothing.
+        for (id, baseline) in gammaBaselines where !continuing.contains(id) {
+            // A dock may disappear for one scan without resetting gamma.
+            guard let current = identities[id] else { continue }
+            if current == baseline.fingerprint {
+                if memory.canReconnect(current) { continue }
+                if dimmedDisplays.contains(id), let factor = stateLock.withLock({ lastApplied[id] }) {
+                    guard let live = readGammaTable(id) else {
+                        // Withhold only this slider. Keep the display in the
+                        // DDC assignment so its endpoint stays reserved.
+                        gammaBaselines[id]?.needsVerification = true
+                        newRoutes[id] = nil
+                        ddcCandidates.removeAll { built[$0.index].id == id }
+                        needsGammaRetry = true
+                        continue
+                    }
+                    if live.matches(baseline, scaledBy: Float(factor)) {
+                        gammaBaselines[id]?.needsVerification = false
+                        continue
+                    }
+                }
+            }
+            gammaBaselines[id] = nil
+            dimmedDisplays.remove(id)
+            stateLock.withLock { lastApplied[id] = nil }
         }
+
+        let offline = disabledSnapshots.filter { !seenTopology.contains($0.key) }
+        built.append(contentsOf: offline.values)
+        let nameKeys = BrightnessSupport.renameableDisplays(
+            fingerprints, offline: offline.compactMapValues(\.restorationFingerprint))
 
         if canPublishDiscovery {
             let previousByID = Dictionary(uniqueKeysWithValues: previousDisplays.map { ($0.id, $0) })
             let discovered = built.map { display -> BrightnessDisplay in
-                guard display.isActive,
+                guard display.isActive, continuing.contains(display.id),
                       let previous = previousByID[display.id], previous.isActive else {
                     var pending = display
                     if pending.isActive { pending.method = nil }
@@ -2331,11 +2537,12 @@ final class BrightnessService: ObservableObject {
                                          method: previous.method, isActive: true,
                                          brightness: previous.brightness,
                                          readable: previous.readable,
-                                         canChooseDimming: previous.canChooseDimming)
+                                         canChooseDimming: previous.canChooseDimming,
+                                         brightnessTarget: previous.brightnessTarget)
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.running, generation == self.rebuildGeneration else { return }
-                if self.displays != discovered { self.displays = discovered }
+                self.publishDisplayNames(discovered, keys: nameKeys)
                 if self.drawableDisplays != drawableIDs { self.drawableDisplays = drawableIDs }
             }
         }
@@ -2344,6 +2551,7 @@ final class BrightnessService: ObservableObject {
         // remaining displays and read each matched monitor's brightness.
         // Whatever ends up without a live DDC channel falls back to gamma
         // dimming, so every real display keeps a working slider.
+        let speakerCandidates = probesAudio ? externalDisplays : []
         let services = BrightnessBridge.ddcAvailable && (!ddcCandidates.isEmpty || !speakerCandidates.isEmpty)
             ? Self.externalServices() : []
         var softwareIndices = Set(ddcCandidates.map(\.index))
@@ -2351,32 +2559,28 @@ final class BrightnessService: ObservableObject {
         var extendedDimmingIDs = Set<CGDirectDisplayID>()
         var softwarePathKeys: [CGDirectDisplayID: String] = [:]
         var retryDelay: TimeInterval?
+        // Candidates the pass found no service for. Without a note here they
+        // fall to software dimming silently, which hid why one launch never
+        // probed a monitor that answered on every launch after it.
+        var unserved = services.isEmpty ? ddcCandidates : []
         if !ddcCandidates.isEmpty, !services.isEmpty {
-            var scores: [(displayIndex: Int, serviceOrdinal: Int, score: Int)] = []
-            for candidate in ddcCandidates {
-                for service in services {
-                    scores.append((candidate.index, service.identity.ordinal,
-                                   BrightnessSupport.matchScore(service: service.identity,
-                                                                display: candidate.identity)))
-                }
-            }
-            var assignment = BrightnessSupport.assignServices(scores: scores)
-            // One display and one service left unmatched can only belong to
-            // each other (EDID data is sometimes too sparse to score).
-            if assignment.isEmpty, ddcCandidates.count == 1, services.count == 1 {
-                assignment = [ddcCandidates[0].index: services[0].identity.ordinal]
-            }
+            let assignment = BrightnessSupport.brightnessServices(
+                displays: externalDisplays, candidates: Set(ddcCandidates.map(\.index)),
+                services: services.map(\.identity))
             for candidate in ddcCandidates {
                 guard let ordinal = assignment[candidate.index],
                       let matched = services.first(where: { $0.identity.ordinal == ordinal }) else {
+                    unserved.append(candidate)
                     continue
                 }
                 let id = built[candidate.index].id
+                guard let fingerprint = identities[id], fingerprint == Self.displayFingerprint(id) else { continue }
+                serviceDiscoveryRetries.found(id)
                 let ioDisplayLocation = candidate.identity.ioDisplayLocation.flatMap {
                     $0.isEmpty ? nil : $0
                 } ?? matched.identity.ioDisplayLocation
                 let pathKey = BrightnessSupport.ddcPathKey(
-                    displayFingerprint: Self.displayFingerprint(id),
+                    displayFingerprint: fingerprint,
                     ioDisplayLocation: ioDisplayLocation)
                 if let pathKey, forcedSoftwarePaths().contains(pathKey) {
                     // Chosen by hand: leave the display in `softwareIndices`
@@ -2399,18 +2603,37 @@ final class BrightnessService: ObservableObject {
                         recheckedWriteOnlyPaths.insert(pathKey)
                     }
                     probe = ddcProbe(BrightnessSupport.luminanceCode, for: id, service: matched.service,
-                                     classifyingChannel: true)
+                                     chip: matched.chipAddress, classifyingChannel: true) {
+                        self.stateLock.withLock { generation == self.rebuildGeneration }
+                            && Self.displayFingerprint(id) == fingerprint
+                    }
                     Self.log.log("ddc probe display \(id): \(String(describing: probe), privacy: .public)")
                 }
+                guard stateLock.withLock({ generation == rebuildGeneration }) else { return }
+                guard fingerprint == Self.displayFingerprint(id) else { continue }
+                let keepDim = continuing.contains(id) && stateLock.withLock {
+                    BrightnessSupport.keepsSoftwareDimOnDiscovery(
+                        previouslySoftware: routes[id]?.method == .software,
+                        dimmed: dimmedDisplays.contains(id) && gammaBaselines[id]?.fingerprint == Self.displayFingerprint(id),
+                        pending: pendingLevels[id]?.value)
+                }
+                if keepDim, probe != .dead {
+                    // Keep the current picture and expose the existing switch
+                    // back to hardware now that the transport is available.
+                    forcedSoftwareIDs.insert(id)
+                    softwarePathKeys[id] = pathKey
+                    continue
+                }
+                if let pathKey { pathChanges[id] = (pathKey, probe == .writeOnly) }
                 switch probe {
                 case .replied(let current, let maximum):
-                    forgetWriteOnlyDDCPath(pathKey)
                     if let pathKey {
                         ddcRepliedPaths.insert(pathKey)
                         ddcRetryAttempts[pathKey] = nil
                     }
                     let ceiling = BrightnessSupport.sanitizedMaximum(maximum)
                     let hardware = BrightnessSupport.normalized(current: current, maximum: ceiling)
+                    readings[id] = hardware
                     let wantsExtendedDimming = pathKey.map {
                         extendedDimmingPaths().contains($0)
                     } ?? false
@@ -2418,16 +2641,16 @@ final class BrightnessService: ObservableObject {
                     if wantsExtendedDimming { captureGammaBaselineIfNeeded(id) }
                     let extendsDimming = wantsExtendedDimming
                         && gammaBaselines[id]?.fingerprint == Self.displayFingerprint(id)
-                    stateLock.lock()
-                    let remembered = rememberedLevel(for: id)
-                    stateLock.unlock()
+                    let remembered = stateLock.withLock {
+                        lastApplied[id].map { $0 * BrightnessSupport.extendedDimmingRange }
+                    }
                     var level = extendsDimming
                         ? BrightnessSupport.extendedDimmingLevel(
                             hardware: hardware, remembered: remembered,
                             pictureDimmed: dimmedDisplays.contains(id))
                         : hardware
                     if extendsDimming {
-                        if !previousTopology.contains(id) {
+                        if !continuing.contains(id) {
                             level = BrightnessSupport.reconnectedDimLevel(level)
                         }
                         let picture = BrightnessSupport.extendedDimmingComponents(for: level).picture
@@ -2439,19 +2662,15 @@ final class BrightnessService: ObservableObject {
                         id: id, name: built[candidate.index].name, isBuiltIn: false,
                         method: .ddc, isActive: true, brightness: level,
                         readable: true, canChooseDimming: pathKey != nil)
-                    newRoutes[id] = Route(method: .ddc, service: matched.service,
+                    newRoutes[id] = Route(fingerprint: fingerprint, method: .ddc, service: matched.service,
                                           maximum: ceiling, ddcReadable: true,
                                           ddcPathKey: pathKey, extendedDimming: extendsDimming,
-                                          lastDDCValue: current)
-                    stateLock.lock()
-                    levelKnownAt[id] = Date()
-                    stateLock.unlock()
+                                          lastDDCValue: current, chipAddress: matched.chipAddress)
                     softwareIndices.remove(candidate.index)
                 case .writeOnly:
                     if let pathKey, extendedDimmingPaths().contains(pathKey) {
                         extendedDimmingIDs.insert(id)
                     }
-                    rememberWriteOnlyDDCPath(pathKey)
                     if !rememberedWriteOnly, let pathKey {
                         let attempt = (ddcRetryAttempts[pathKey] ?? 0) + 1
                         if let delay = BrightnessSupport.ddcRetryDelay(
@@ -2465,26 +2684,31 @@ final class BrightnessService: ObservableObject {
                     }
                     // Reads fail on some monitors whose writes still work:
                     // keep the slider, seeded from this session's last value.
-                    stateLock.lock()
-                    let remembered = rememberedLevel(for: id) ?? 0.5
-                    let seed = routes[id]?.extendedDimming == true
-                        ? BrightnessSupport.extendedDimmingComponents(for: remembered).hardware
-                        : remembered
-                    stateLock.unlock()
+                    let seed = memory.level(for: id, fingerprint: fingerprint) ?? 0.5
                     built[candidate.index] = BrightnessDisplay(
                         id: id, name: built[candidate.index].name, isBuiltIn: false,
                         method: .ddc, isActive: true, brightness: seed,
                         readable: false, canChooseDimming: pathKey != nil)
-                    newRoutes[id] = Route(method: .ddc, service: matched.service,
-                                          maximum: 100, ddcPathKey: pathKey)
+                    newRoutes[id] = Route(fingerprint: fingerprint, method: .ddc, service: matched.service,
+                                          maximum: 100, ddcPathKey: pathKey,
+                                          chipAddress: matched.chipAddress)
                     softwareIndices.remove(candidate.index)
                 case .dead:
-                    forgetWriteOnlyDDCPath(pathKey)
                     // The channel rejects every write (typically an HDMI
                     // conversion in the path): dim in the video pipeline
                     // instead, which works on any connection.
                     break
                 }
+            }
+        }
+        if BrightnessBridge.ddcAvailable, !unserved.isEmpty {
+            let ordinals = services.map { String($0.identity.ordinal) }.joined(separator: ",")
+            for candidate in unserved {
+                let id = built[candidate.index].id
+                let delay = serviceDiscoveryRetries.missing(id, now: ProcessInfo.processInfo.systemUptime)
+                if let delay { retryDelay = min(retryDelay ?? delay, delay) }
+                let retry = delay.map { "retry in \($0)s" } ?? "no retry left"
+                Self.log.log("ddc no service for display \(id): \(services.count) external service(s) [\(ordinals, privacy: .public)], \(ddcCandidates.count) candidate(s); \(retry, privacy: .public)")
             }
         }
 
@@ -2497,27 +2721,18 @@ final class BrightnessService: ObservableObject {
         // would force a fresh reading from a screen that is still dimmed, so
         // curves are kept across the gap and only trimmed once far more have
         // piled up than any desk has monitors.
-        if gammaBaselines.count > Self.rememberedGammaBaselines {
-            gammaBaselines = gammaBaselines.filter { seenTopology.contains($0.key) }
-        }
         for index in softwareIndices.sorted() {
             let id = built[index].id
-            stateLock.lock()
-            let remembered = rememberedLevel(for: id)
-            let previousExtended = routes[id]?.extendedDimming == true
-            let softwareLevel = previousExtended
-                ? remembered.map { BrightnessSupport.extendedDimmingComponents(for: $0).picture }
-                : remembered
+            guard let fingerprint = identities[id], fingerprint == Self.displayFingerprint(id) else { continue }
+            let softwareLevel = stateLock.withLock { lastApplied[id] }
             var value = BrightnessSupport.softwareDimToRestore(
-                remembered: softwareLevel,
-                appliedByApp: dimmedDisplays.contains(id))
-            stateLock.unlock()
+                remembered: softwareLevel, appliedByApp: dimmedDisplays.contains(id))
             captureGammaBaselineIfNeeded(id)
-            guard gammaBaselines[id] != nil else { continue }
+            guard gammaBaselines[id]?.fingerprint == fingerprint else { continue }
             // A display that was not here a moment ago may have been
             // replugged precisely to recover a black picture, so the saved
             // dim returns floored to a visible level (issue #301).
-            if !previousTopology.contains(id) {
+            if !continuing.contains(id) {
                 let floored = BrightnessSupport.reconnectedDimLevel(value)
                 if floored != value {
                     Self.log.log("display \(id) returned dimmed to \(value); raising to \(floored)")
@@ -2528,8 +2743,9 @@ final class BrightnessService: ObservableObject {
                 id: id, name: built[index].name, isBuiltIn: false,
                 method: .software, isActive: true, brightness: value, readable: true,
                 canChooseDimming: softwarePathKeys[id] != nil)
-            newRoutes[id] = Route(method: .software, service: nil, maximum: 100,
-                                  ddcPathKey: softwarePathKeys[id])
+            newRoutes[id] = Route(fingerprint: fingerprint, method: .software, service: nil, maximum: 100,
+                                  ddcPathKey: softwarePathKeys[id],
+                                  chipAddress: BrightnessSupport.chipAddress)
             if value < 0.999 || dimmedDisplays.contains(id) {
                 _ = applySoftwareDim(id, value: value)
             }
@@ -2552,7 +2768,8 @@ final class BrightnessService: ObservableObject {
                   let path = BrightnessSupport.ddcPathKey(displayFingerprint: fingerprint,
                                                           ioDisplayLocation: matched.identity.ioDisplayLocation) else { continue }
             let speakerKey = "audio:" + path
-            guard let probed = probeAudio(for: id, service: matched.service, path: path) else {
+            guard let probed = probeAudio(for: id, service: matched.service, chip: matched.chipAddress,
+                                          path: path, registryEntryID: matched.registryEntryID) else {
                 let attempt = (ddcRetryAttempts[speakerKey] ?? 0) + 1
                 if let delay = BrightnessSupport.ddcRetryDelay(attempt: attempt, probesAudio: probesAudio,
                                                               repliedThisSession: ddcRepliedPaths.contains(speakerKey)) {
@@ -2565,13 +2782,25 @@ final class BrightnessService: ObservableObject {
             ddcRetryAttempts[speakerKey] = nil
             built[candidate.index].audio = probed.state
             newAudioRoutes[id] = AudioRoute(path: path, fingerprint: fingerprint, service: matched.service,
-                                           hasNativeMute: probed.hasNativeMute)
+                                           registryEntryID: matched.registryEntryID, chipAddress: matched.chipAddress,
+                                           hasNativeMute: probed.hasNativeMute,
+                                           unmutesLeavingZero: probed.unmutesLeavingZero, muteVersion: probed.muteVersion)
         }
 
+        if gammaBaselines.count > Self.rememberedGammaBaselines {
+            gammaBaselines = gammaBaselines.filter { seenTopology.contains($0.key) }
+            dimmedDisplays.formIntersection(gammaBaselines.keys)
+            stateLock.withLock { lastApplied = lastApplied.filter { dimmedDisplays.contains($0.key) } }
+        }
+        guard Self.currentTopology() == topology,
+              identities.allSatisfy({ Self.displayFingerprint($0.key) == $0.value }) else {
+            retryIncompleteScan(generation)
+            return
+        }
         // A DDC or system route owns the picture again. A gamma curve left
         // from an earlier extended route would otherwise keep it dark.
         for id in Array(dimmedDisplays) where newRoutes[id]?.method != .software
-            && newRoutes[id]?.extendedDimming != true {
+            && newRoutes[id]?.extendedDimming != true && seenTopology.contains(id) {
             _ = applySoftwareDim(id, value: 1)
         }
         var resolved: [BrightnessDisplay] = []
@@ -2590,8 +2819,24 @@ final class BrightnessService: ObservableObject {
                 display.method = nil
                 return display
             }
+            for id in continuing {
+                guard let previous = routes[id], let next = newRoutes[id],
+                      previous.fingerprint == next.fingerprint, previous.method == next.method,
+                      previous.ddcPathKey == next.ddcPathKey,
+                      previous.extendedDimming == next.extendedDimming else { continue }
+                newRoutes[id]?.target = previous.target
+            }
+            pendingLevels = pendingLevels.filter { newRoutes[$0.key]?.target == $0.value.target }
+            levelKnownAt = levelKnownAt.filter { continuing.contains($0.key) }
+            for (id, level) in readings {
+                guard let route = newRoutes[id] else { continue }
+                memory.record(level, for: id, fingerprint: route.fingerprint)
+                levelKnownAt[id] = Date()
+            }
+            backlights = memory
             for index in resolved.indices {
                 let id = resolved[index].id
+                resolved[index].brightnessTarget = newRoutes[id]?.target
                 resolved[index].brightness = BrightnessSupport.brightnessAfterRebuild(
                     probed: resolved[index].brightness,
                     pending: pendingLevels[id]?.value)
@@ -2612,31 +2857,34 @@ final class BrightnessService: ObservableObject {
             audioDisplayNames = externalNames
             let connectedPaths = Set(newAudioRoutes.values.map(\.path))
             speakerLevelRevisions = speakerLevelRevisions.filter { connectedPaths.contains($0.key) }
-            speakerRestoreLevels = speakerRestoreLevels.filter { connectedPaths.contains($0.key) }
+            pendingSpeakerUnmutes = pendingSpeakerUnmutes.filter { connectedPaths.contains($0.key) }
             scannedAudio = probesAudio
             audioScanQueued = nil
             recordDiscoveredTopology(online: seenTopology, active: activeTopology,
                                      mirrorSources: topology.mirrorSources,
                                      fingerprints: fingerprints)
             rebuildingTopology = nil
-            for display in resolved where display.method != nil {
-                lastApplied[display.id] = RememberedLevel(
-                    value: display.brightness,
-                    fingerprint: Self.displayFingerprint(display.id))
-            }
         }
         stateLock.unlock()
         guard !stale else { return }
         for display in resolved where display.isActive {
             let route = display.method.map { String(describing: $0) } ?? "none"
-            Self.log.log("display \(display.id) [\(Self.displayFingerprint(display.id), privacy: .public)] route \(route, privacy: .public) level \(display.brightness)")
+            Self.log.log("display \(display.id) route \(route, privacy: .public) level \(display.brightness)")
         }
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.running, generation == self.rebuildGeneration else { return }
+            guard let self, self.acceptRebuildForPublication(
+                generation: generation, online: seenTopology, fingerprints: fingerprints,
+                systemResponses: systemResponses, ddcRetryDelay: retryDelay) else { return }
+            if needsGammaRetry { self.retryIncompleteScan(generation) }
+            else { self.incompleteScans = 0 }
+            for (id, change) in pathChanges where identities[id] == Self.displayFingerprint(id) {
+                if change.writeOnly { self.rememberWriteOnlyDDCPath(change.path) }
+                else { self.forgetWriteOnlyDDCPath(change.path) }
+            }
             if !self.wantsMonitorVolume {
                 for index in resolved.indices { resolved[index].audio = nil }
             }
-            if self.displays != resolved { self.displays = resolved }
+            self.publishDisplayNames(resolved, keys: nameKeys)
             if self.softwareDimmingPreferred != forcedSoftwareIDs {
                 self.softwareDimmingPreferred = forcedSoftwareIDs
             }
@@ -2650,8 +2898,22 @@ final class BrightnessService: ObservableObject {
             self.refreshKeyboardLight()
             AppVolumeMixer.shared.refreshMonitorOutput()
             self.syncKeyTap()
-            if let retryDelay { self.scheduleDDCRetry(after: retryDelay) }
         }
+    }
+
+    /// Commit retry state with the same generation that publishes the routes, on main.
+    private func acceptRebuildForPublication(generation: Int, online: Set<CGDirectDisplayID>,
+                                             fingerprints: [CGDirectDisplayID: String],
+                                             systemResponses: [CGDirectDisplayID: Bool],
+                                             ddcRetryDelay: TimeInterval?,
+                                             now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        guard running, generation == rebuildGeneration else { return false }
+        let systemDelay = systemRouteRechecks.record(online: online, fingerprints: fingerprints,
+                                                     responses: systemResponses, now: now)
+        if let delay = [ddcRetryDelay, systemDelay].compactMap({ $0 }).min() {
+            scheduleDDCRetry(after: delay)
+        }
+        return true
     }
 
     // MARK: - Writes (work queue)
@@ -2669,9 +2931,14 @@ final class BrightnessService: ObservableObject {
             let osdLevel = pending.showOSD ? value : nil
             let route = routes[id]
             let writeGeneration = rebuildGeneration
-            if route?.method == .system { systemWritesInFlight.insert(id) }
+            guard let route, pending.target == route.target,
+                  route.fingerprint == Self.displayFingerprint(id),
+                  backlights.online[id] == route.fingerprint else {
+                stateLock.unlock()
+                continue
+            }
+            if route.method == .system { systemWritesInFlight[id] = value }
             stateLock.unlock()
-            guard let route else { continue }
             var writeSucceeded = false
             switch route.method {
             case .system:
@@ -2690,17 +2957,24 @@ final class BrightnessService: ObservableObject {
                 writeSucceeded = applySoftwareDim(id, value: value)
             }
             Self.log.log("wrote display \(id) route \(String(describing: route.method), privacy: .public) level \(value) ok \(writeSucceeded)")
-            if route.method == .ddc, !writeSucceeded, route.ddcReadable == false,
-               let pathKey = route.ddcPathKey, !forcedSoftwarePaths().contains(pathKey) {
-                forgetWriteOnlyDDCPath(pathKey)
+            if route.method == .ddc, !writeSucceeded, !route.ddcReadable, let pathKey = route.ddcPathKey {
                 DispatchQueue.main.async { [weak self] in
-                    self?.refresh(force: true)
+                    guard let self, self.running, writeGeneration == self.rebuildGeneration,
+                          self.stateLock.withLock({ self.routes[id]?.target == pending.target }),
+                          route.fingerprint == Self.displayFingerprint(id),
+                          !self.forcedSoftwarePaths().contains(pathKey) else { return }
+                    self.forgetWriteOnlyDDCPath(pathKey)
+                    self.refresh(force: true)
                 }
             }
-            if route.method == .system {
-                stateLock.lock()
-                if pendingLevels[id] == nil { systemWritesInFlight.remove(id) }
-                stateLock.unlock()
+            stateLock.withLock {
+                if route.method == .system { systemWritesInFlight[id] = nil }
+                if writeSucceeded, route.method != .software, routes[id]?.target == pending.target,
+                   route.fingerprint == Self.displayFingerprint(id) {
+                    let hardware = route.extendedDimming
+                        ? BrightnessSupport.extendedDimmingComponents(for: value).hardware : value
+                    backlights.record(hardware, for: id, fingerprint: route.fingerprint)
+                }
             }
             if writeSucceeded, let osdLevel {
                 DispatchQueue.main.async { [weak self] in
@@ -2709,9 +2983,11 @@ final class BrightnessService: ObservableObject {
                     self.stateLock.lock()
                     let current = self.rebuildGeneration
                     let latestWrite = self.writeSequence
+                    let target = self.routes[id]?.target
                     self.stateLock.unlock()
-                    guard current == writeGeneration,
-                          latestWrite == pending.sequence else { return }
+                    guard current == writeGeneration, target == pending.target,
+                          latestWrite == pending.sequence,
+                          route.fingerprint == Self.displayFingerprint(id) else { return }
                     BrightnessOSD.show(displayID: id, level: osdLevel)
                 }
             }
@@ -2765,9 +3041,11 @@ final class BrightnessService: ObservableObject {
     private func writeDDCLuminance(_ value: UInt16, to id: CGDirectDisplayID,
                                    route: Route, service: CFTypeRef) -> Bool {
         let packet = BrightnessSupport.writePacket(code: BrightnessSupport.luminanceCode, value: value)
-        return ddcSend(to: id, service: service, packet: packet) {
+        return ddcSend(to: id, service: service, chip: route.chipAddress, packet: packet) {
             // A dequeued write can still be waiting for the bus when the user
             // switches to software dimming. Recheck before every physical send.
+            guard route.fingerprint == Self.displayFingerprint(id),
+                  self.stateLock.withLock({ self.backlights.online[id] == route.fingerprint }) else { return false }
             guard let path = route.ddcPathKey else { return true }
             return !self.forcedSoftwarePaths().contains(path)
         }
@@ -2787,6 +3065,11 @@ final class BrightnessService: ObservableObject {
         // not dimming is read again, so a colour profile the user changes, or
         // a warm evening tint, becomes what everything else scales from.
         if gammaBaselines[id]?.fingerprint == fingerprint, dimmedDisplays.contains(id) { return }
+        if let table = readGammaTable(id) { gammaBaselines[id] = table }
+    }
+
+    private func readGammaTable(_ id: CGDirectDisplayID) -> GammaTable? {
+        let fingerprint = Self.displayFingerprint(id)
         let capacity = 256
         var red = [CGGammaValue](repeating: 0, count: capacity)
         var green = [CGGammaValue](repeating: 0, count: capacity)
@@ -2794,24 +3077,23 @@ final class BrightnessService: ObservableObject {
         var sampleCount: UInt32 = 0
         guard CGGetDisplayTransferByTable(id, UInt32(capacity), &red, &green, &blue,
                                           &sampleCount) == .success,
-              sampleCount > 0 else { return }
+              sampleCount > 0, fingerprint == Self.displayFingerprint(id) else { return nil }
         let count = Int(min(sampleCount, UInt32(capacity)))
-        gammaBaselines[id] = GammaTable(red: Array(red.prefix(count)),
-                                        green: Array(green.prefix(count)),
-                                        blue: Array(blue.prefix(count)),
-                                        count: UInt32(count),
-                                        fingerprint: fingerprint)
-        Self.log.log("captured gamma baseline for display \(id) [\(fingerprint, privacy: .public)], peak \(red[count - 1])")
+        return GammaTable(red: Array(red.prefix(count)), green: Array(green.prefix(count)),
+                          blue: Array(blue.prefix(count)), count: UInt32(count), fingerprint: fingerprint)
     }
 
     @discardableResult
     private func applySoftwareDim(_ id: CGDirectDisplayID, value: Double) -> Bool {
-        guard let baseline = gammaBaselines[id],
+        guard let baseline = gammaBaselines[id], !baseline.needsVerification,
               baseline.fingerprint == Self.displayFingerprint(id) else { return false }
         if value >= 0.999 {
             let restored = CGSetDisplayTransferByTable(id, baseline.count, baseline.red,
                                                        baseline.green, baseline.blue) == .success
-            if restored { dimmedDisplays.remove(id) }
+            if restored {
+                dimmedDisplays.remove(id)
+                stateLock.withLock { lastApplied[id] = nil }
+            }
             return restored
         }
         let factor = BrightnessSupport.softwareDimFactor(for: value)
@@ -2819,7 +3101,10 @@ final class BrightnessService: ObservableObject {
         let green = BrightnessSupport.scaledGammaTable(baseline.green, factor: factor)
         let blue = BrightnessSupport.scaledGammaTable(baseline.blue, factor: factor)
         let applied = CGSetDisplayTransferByTable(id, baseline.count, red, green, blue) == .success
-        if applied { dimmedDisplays.insert(id) }
+        if applied {
+            dimmedDisplays.insert(id)
+            stateLock.withLock { lastApplied[id] = value }
+        }
         return applied
     }
 
@@ -2842,31 +3127,33 @@ final class BrightnessService: ObservableObject {
         ddcCommandEnds[id] = DispatchTime.now().uptimeNanoseconds / 1_000
     }
 
-    private func ddcSend(to id: CGDirectDisplayID, service: CFTypeRef, packet: [UInt8],
+    private func ddcSend(to id: CGDirectDisplayID, service: CFTypeRef, chip: UInt32, packet: @autoclosure () -> [UInt8]?,
+                         acceptPartialWrite: Bool = false, once: Bool = false,
                          whileCurrent: () -> Bool = { true }) -> Bool {
         guard let write = BrightnessBridge.writeI2C else { return false }
         paceDDCCommand(for: id)
         defer { recordDDCCommandEnd(for: id) }
-        var bytes = packet
         var success = false
-        for attempt in 0...BrightnessSupport.retryAttempts {
-            for _ in 0..<BrightnessSupport.writeCycles {
+        let retries = once ? 0 : BrightnessSupport.retryAttempts
+        let cycles = once ? 1 : BrightnessSupport.writeCycles
+        for attempt in 0...retries {
+            for _ in 0..<cycles {
                 usleep(BrightnessSupport.writePauseMicroseconds)
-                guard whileCurrent() else { return false }
-                let accepted = write(service, BrightnessSupport.chipAddress,
+                guard whileCurrent(), var bytes = packet() else { return acceptPartialWrite && success }
+                let accepted = write(service, chip,
                                      BrightnessSupport.dataAddress,
                                      &bytes, UInt32(bytes.count)) == KERN_SUCCESS
                 success = accepted || success
             }
             if success { return true }
-            if attempt < BrightnessSupport.retryAttempts {
+            if attempt < retries {
                 usleep(BrightnessSupport.retryPauseMicroseconds)
             }
         }
         return success
     }
 
-    private enum DDCProbe {
+    private enum DDCProbe: Equatable {
         case replied(current: UInt16, maximum: UInt16)
         case writeOnly
         case dead
@@ -2914,7 +3201,7 @@ final class BrightnessService: ObservableObject {
         workQueue.async { [weak self] in
             guard let self else { return }
             if self.dimmedDisplays.contains(id) {
-                self.applySoftwareDim(id, value: 1)
+                _ = self.applySoftwareDim(id, value: 1)
             }
             DispatchQueue.main.async { [weak self] in self?.refresh(force: true) }
         }
@@ -2959,7 +3246,7 @@ final class BrightnessService: ObservableObject {
         stateLock.unlock()
         workQueue.async { [weak self] in
             guard let self else { return }
-            self.applySoftwareDim(id, value: 1)
+            _ = self.applySoftwareDim(id, value: 1)
             DispatchQueue.main.async { [weak self] in self?.refresh(force: true) }
         }
     }
@@ -2998,14 +3285,16 @@ final class BrightnessService: ObservableObject {
     private func ddcProbe(_ code: UInt8,
                           for id: CGDirectDisplayID,
                           service: CFTypeRef,
-                          classifyingChannel: Bool = false) -> DDCProbe {
+                          chip: UInt32,
+                          classifyingChannel: Bool = false,
+                          attempts: Int = BrightnessSupport.ddcProbeAttempts(),
+                          whileCurrent: () -> Bool = { true }) -> DDCProbe {
         guard let write = BrightnessBridge.writeI2C,
               let read = BrightnessBridge.readI2C else { return .dead }
         paceDDCCommand(for: id)
         defer { recordDDCCommandEnd(for: id) }
         var request = BrightnessSupport.readRequestPacket(code: code)
         var writeAccepted = false
-        let attempts = BrightnessSupport.ddcProbeAttempts()
         for attempt in 0..<attempts {
             let writeCycles = BrightnessSupport.ddcProbeWriteCycles(
                 classifyingChannel: classifyingChannel,
@@ -3013,7 +3302,8 @@ final class BrightnessService: ObservableObject {
             var requestAccepted = false
             for _ in 0..<writeCycles {
                 usleep(BrightnessSupport.writePauseMicroseconds)
-                if write(service, BrightnessSupport.chipAddress,
+                guard whileCurrent() else { return .dead }
+                if write(service, chip,
                          BrightnessSupport.dataAddress,
                          &request, UInt32(request.count)) == KERN_SUCCESS {
                     requestAccepted = true
@@ -3021,8 +3311,9 @@ final class BrightnessService: ObservableObject {
                 }
             }
             usleep(BrightnessSupport.readPauseMicroseconds)
+            guard whileCurrent() else { return .dead }
             var reply = [UInt8](repeating: 0, count: BrightnessSupport.replyLength)
-            if requestAccepted, read(service, BrightnessSupport.chipAddress, 0,
+            if requestAccepted, read(service, chip, 0,
                     &reply, UInt32(reply.count)) == KERN_SUCCESS,
                let parsed = BrightnessSupport.parseReply(reply, code: code) {
                 return .replied(current: parsed.current, maximum: parsed.maximum)
@@ -3054,13 +3345,153 @@ final class BrightnessService: ObservableObject {
 
     var monitorVolumeKeySettings: MonitorVolumeKeySettings { MonitorVolumeKeySettings(in: .standard) }
 
+    /// A row can outlive its window. Only a visible return or a pointer entry
+    /// requests a sample. A drag in either surface takes precedence.
+    func speakerRowEditing(_ row: SpeakerSliderFeedback, editing: Bool) {
+        if editing {
+            autoreleasepool { editingSpeakerRows.add(row) }
+            stateLock.withLock { speakerReads.removeAll() }
+        } else {
+            editingSpeakerRows.remove(row)
+        }
+    }
+
+    func hideSpeakerRow(_ row: SpeakerSliderFeedback, endingEdit: Bool = true) {
+        if endingEdit { editingSpeakerRows.remove(row) }
+        stateLock.withLock {
+            for read in speakerReads.values { read.owners.remove(row) }
+        }
+    }
+
+    func refreshSpeakerVolume(_ audio: BrightnessDisplay.Audio, row: SpeakerSliderFeedback) {
+        // A weak-table lookup must not retain the last slider until the queue drains.
+        func hasRows(_ rows: NSHashTable<SpeakerSliderFeedback>) -> Bool {
+            autoreleasepool { rows.anyObject != nil }
+        }
+        let target = audio.target
+        let id = target.displayID
+        guard !endingSpeakerReads, target.deviceID == nil, audio.muted != true, !hasRows(editingSpeakerRows),
+              audioOutputListener == nil || selectedAudioOutput != nil,
+              !audioWriteInFlight, pendingAudio.isEmpty, !isDisplayPending(id),
+              rebuildDebounce == nil, ddcPendingSteps.isEmpty,
+              displays.contains(where: { $0.id == id && $0.audio == audio }),
+              acceptsSpeakerTarget(target, requiresKeys: false) else { return }
+        let selected = monitorSpeakerOutput()?.target.displayID == id ? selectedAudioOutput : nil
+        if let selected, selected.uid?.isEmpty != false { return }
+        let start = ProcessInfo.processInfo.systemUptime
+        let ticket = UUID()
+        guard let (route, generation, output, sequence) = stateLock.withLock({ () -> (AudioRoute, Int, Int, UInt64)? in
+            if let pending = speakerReads[id] {
+                // Adding the same object again also performs a weak lookup.
+                autoreleasepool {
+                    if pending.owners.anyObject != nil { pending.owners.add(row) }
+                }
+                return nil
+            }
+            guard rebuildingTopology == nil, !drainScheduled,
+                  start - (lastSpeakerRead[id] ?? -.infinity) >= 1,
+                  let route = audioRoutes[id], route.path == target.path, !route.unmutesLeavingZero,
+                  (route.registryEntryID ?? 0) != 0 else { return nil }
+            let owners = NSHashTable<SpeakerSliderFeedback>(options: [.weakMemory, .objectPointerPersonality])
+            owners.add(row)
+            speakerReads[id] = (ticket, owners)
+            lastSpeakerRead[id] = start
+            return (route, rebuildGeneration, audioOutputGeneration, writeSequence)
+        }) else { return }
+        func valid(finishing: Bool = false) -> Bool {
+            stateLock.withLock {
+                guard let pending = speakerReads[id], pending.ticket == ticket else { return false }
+                if finishing { speakerReads[id] = nil }
+                guard hasRows(pending.owners), rebuildGeneration == generation, audioOutputGeneration == output,
+                      audioLifetime == target.connectionGeneration, writeSequence == sequence,
+                      let live = audioRoutes[id], live.path == route.path, live.fingerprint == route.fingerprint,
+                      live.service === route.service, live.registryEntryID == route.registryEntryID,
+                      live.chipAddress == route.chipAddress else { return false }
+                return true
+            }
+        }
+        func finish(_ volume: Double?) {
+            guard valid(finishing: true), let volume, acceptsSpeakerTarget(target, requiresKeys: false),
+                  rebuildDebounce == nil, !isDisplayPending(id), ddcPendingSteps.isEmpty,
+                  ProcessInfo.processInfo.systemUptime - start < 1,
+                  let index = displays.firstIndex(where: { $0.id == id && $0.audio == audio }) else { return }
+            displays[index].audio = .init(target: target, volume: volume, muted: audio.muted,
+                                          canToggleMute: audio.canToggleMute)
+        }
+        workQueue.async {
+            func current() -> Bool {
+                valid() && self.wantsMonitorVolume
+                    && ProcessInfo.processInfo.systemUptime - start < 1
+                    && Self.speakerEndpointIsConnected(route.registryEntryID)
+                    && Self.restorationDisplayFingerprint(id) == route.fingerprint
+                    && CGDisplayIsActive(id) != 0 && CGDisplayIsAsleep(id) == 0
+            }
+            func read(_ code: UInt8) -> BrightnessSupport.VCPReading? {
+                guard current(), case let .replied(value, maximum) = self.ddcProbe(
+                    code, for: id, service: route.service, chip: route.chipAddress,
+                    attempts: 1, whileCurrent: current) else { return nil }
+                return (value, maximum)
+            }
+            // Discard ambiguous zeroes and late replies. Discovery alone learns
+            // capabilities or updates the silent-path and unmute records.
+            func changedLevel() -> Double? {
+                guard self.pendingSpeakerUnmutes[target.path] == nil,
+                      let first = BrightnessSupport.SpeakerLevel(read(BrightnessSupport.audioVolumeCode)),
+                      first.raw > 0, first.volume != audio.volume else { return nil }
+                if route.hasNativeMute {
+                    guard let mute = read(BrightnessSupport.audioMuteCode),
+                          BrightnessSupport.muteReply(current: mute.current, maximum: mute.maximum,
+                                                      mccsVersion: route.muteVersion) == false else { return nil }
+                }
+                guard BrightnessSupport.SpeakerLevel(read(BrightnessSupport.audioVolumeCode)) == first else { return nil }
+                return first.volume
+            }
+            func sameOutput() -> Bool {
+                guard let selected else { return true }
+                guard let live = Self.defaultOutputDevice(), live.id == selected.id,
+                      live.monitorName == selected.monitorName else { return false }
+                return AppVolumeMixer.outputDeviceUID(for: live.id) == selected.uid
+            }
+            let volume = changedLevel()
+            DispatchQueue.main.async {
+                // The UI may have been busy since the read. Confirm the endpoint
+                // after that wait, keeping HAL and IOKit off the main queue.
+                guard let volume, valid() else { finish(nil); return }
+                self.audioOutputQueue.async {
+                    let confirmed = valid() && sameOutput() && current()
+                    let checked = ProcessInfo.processInfo.systemUptime
+                    DispatchQueue.main.async {
+                        // A stalled UI can also be holding an unplug notification.
+                        let delay = ProcessInfo.processInfo.systemUptime - checked
+                        finish(confirmed && delay < 0.05 ? volume : nil)
+                    }
+                }
+            }
+        }
+    }
+
     func requestSpeakers(_ change: BrightnessSupport.SpeakerChange,
                          target: BrightnessSupport.SpeakerTarget, requiresKeys: Bool = false,
+                         sliderFeedback: SpeakerSliderFeedback.Request? = nil,
                          completion: @escaping (Bool) -> Void = { _ in }) {
         guard acceptsSpeakerTarget(target, requiresKeys: requiresKeys) else { completion(false); return }
+        switch change {
+        case .set(_, .some), .toggleMute:
+            guard displays.first(where: { $0.id == target.displayID })?.audio?.canToggleMute == true else {
+                completion(false)
+                return
+            }
+        default: break
+        }
         // A newer absolute setting also cancels the unmute of an older write
         // that is already waiting for its readback.
         let revision: UInt64? = stateLock.withLock {
+            speakerReads.removeAll()
+            if let sliderFeedback, let previous = speakerSliderIntents[target.path],
+               sliderFeedback.previous === previous {
+                sliderFeedback.writes = previous.writes
+            }
+            speakerSliderIntents[target.path] = sliderFeedback
             switch change {
             case .set(.some, nil):
                 speakerLevelRevisions[target.path, default: 0] &+= 1
@@ -3079,7 +3510,7 @@ final class BrightnessService: ObservableObject {
             next = combined
         }
         pendingAudio.append(PendingAudio(target: target, change: next, requiresKeys: requiresKeys,
-                                         levelRevision: revision, completion: completion))
+                                         levelRevision: revision, sliderFeedback: sliderFeedback, completion: completion))
         superseded?.completion(false)
         drainPendingAudio()
     }
@@ -3093,11 +3524,41 @@ final class BrightnessService: ObservableObject {
         return target.deviceID == nil || monitorSpeakerOutput()?.target == target
     }
 
-    private func suspendSpeakerRoutes() {
-        stateLock.withLock {
-            audioLifetime &+= 1
-            audioRoutes.removeAll()
+    /// A confirmed drag can still be held when the monitor disconnects or another control moves it.
+    private func confirmSliderWrite(_ request: SpeakerSliderFeedback.Request, target: BrightnessSupport.SpeakerTarget,
+                                    requiresKeys: Bool, confirmation: SpeakerSliderFeedback.Confirmation) {
+        request.confirmed { [weak self] in
+            guard let self, let output = request.output, PreciseVolumeRollerService.volumeFeedbackEnabled else { return }
+            self.confirmOutputUID(output.uid, for: output.id, requiresDefault: false) { uid in
+                let id = target.displayID
+                guard let uid, request.isCurrent, self.acceptsSpeakerTarget(target, requiresKeys: requiresKeys),
+                      let route = self.stateLock.withLock({
+                          self.speakerSliderIntents[target.path] === request ? self.audioRoutes[id] : nil
+                      }), route.path == target.path,
+                      confirmation.endpoint.matches(route.sliderEndpoint, confirmedOwnWrite: confirmation.wrote),
+                      Self.restorationDisplayFingerprint(id) == route.fingerprint,
+                      CGDisplayIsActive(id) != 0, CGDisplayIsAsleep(id) == 0 else { return }
+                if let entryID = route.sliderEndpoint.registryEntryID ?? confirmation.endpoint.registryEntryID,
+                   !Self.speakerEndpointIsConnected(entryID) { return }
+                PreciseVolumeRollerService.playVolumeFeedback(on: uid)
+            }
         }
+    }
+
+    /// Called under stateLock. Only turning the controls off can leave an
+    /// accepted unmute to verify. A physical invalidation or an explicit stop revokes it.
+    private func invalidateSpeakerRoutes(disablingControls: Bool = false) {
+        if disablingControls && audioRoutes.isEmpty { return }
+        disabledSpeakerLifetime = disablingControls ? audioLifetime : nil
+        audioLifetime &+= 1
+        speakerReads.removeAll()
+        lastSpeakerRead.removeAll()
+        audioRoutes.removeAll()
+        speakerSliderIntents.removeAll()
+    }
+
+    private func suspendSpeakerRoutes() {
+        stateLock.withLock { invalidateSpeakerRoutes() }
         cancelPendingAudio()
         AppVolumeMixer.shared.refreshMonitorOutput()
     }
@@ -3118,10 +3579,14 @@ final class BrightnessService: ObservableObject {
                 let current = self.isCurrentSpeakerChange(pending)
                     && self.acceptsSpeakerTarget(pending.target, requiresKeys: pending.requiresKeys)
                 if current, let index = self.displays.firstIndex(where: { $0.id == pending.target.displayID }) {
-                    if self.displays[index].audio != result { self.displays[index].audio = result }
+                    if self.displays[index].audio != result?.audio { self.displays[index].audio = result?.audio }
                     if result == nil { self.refresh(force: true) }
                 }
-                pending.completion(current && result != nil)
+                if current, let confirmation = result?.sliderConfirmation, let feedback = pending.sliderFeedback {
+                    self.confirmSliderWrite(feedback, target: pending.target, requiresKeys: pending.requiresKeys,
+                                            confirmation: confirmation)
+                }
+                pending.completion(current && result?.accepted == true)
                 self.audioWriteInFlight = false
                 self.drainPendingAudio()
             }
@@ -3139,70 +3604,153 @@ final class BrightnessService: ObservableObject {
 
     /// Capture the physical service for the whole transaction. A route
     /// change while the paced read/write is waiting must not transfer it.
-    private func writeSpeakers(_ pending: PendingAudio) -> BrightnessDisplay.Audio? {
+    private func writeSpeakers(_ pending: PendingAudio)
+        -> (audio: BrightnessDisplay.Audio, accepted: Bool, sliderConfirmation: SpeakerSliderFeedback.Confirmation?)? {
         let target = pending.target
         let id = target.displayID
         guard let route = stateLock.withLock({ audioRoutes[id] }), route.path == target.path else { return nil }
+        let sliderWrites = pending.sliderFeedback?.writes
+        var wrote = false
+        var volumeMaximum: UInt16 = 0
+        var sentUnmute = false
+        let knownZeroUnmute = confirmsZeroUnmute(path: target.path, registryEntryID: route.registryEntryID,
+                                                 chip: route.chipAddress)
+        func endpointIsConnected() -> Bool { Self.speakerEndpointIsConnected(route.registryEntryID) }
+        func originalMonitorIsConnected() -> Bool {
+            let identifiedScalar = BrightnessSupport.usesScalarMute(mccsVersion: route.muteVersion)
+                && (route.registryEntryID ?? 0) != 0
+            if (sentUnmute || knownZeroUnmute || identifiedScalar) && !endpointIsConnected() { return false }
+            let connected = stateLock.withLock {
+                guard let live = audioRoutes[id] else {
+                    return sentUnmute && disabledSpeakerLifetime == target.connectionGeneration
+                }
+                return audioLifetime == target.connectionGeneration && live.path == route.path
+                    && live.fingerprint == route.fingerprint && live.service === route.service
+                    && live.registryEntryID == route.registryEntryID && live.chipAddress == route.chipAddress
+            }
+            return connected && Self.restorationDisplayFingerprint(id) == route.fingerprint
+                && CGDisplayIsActive(id) != 0 && CGDisplayIsAsleep(id) == 0
+        }
         func current() -> Bool {
             guard wantsMonitorVolume,
                   !pending.requiresKeys || UserDefaults.standard.bool(forKey: DefaultsKey.displayVolumeKeysEnabled),
-                  isCurrentSpeakerChange(pending),
-                  Self.restorationDisplayFingerprint(id) == route.fingerprint,
-                  CGDisplayIsActive(id) != 0, CGDisplayIsAsleep(id) == 0 else { return false }
+                  isCurrentSpeakerChange(pending), originalMonitorIsConnected() else { return false }
             guard let device = target.deviceID else { return true }
             guard let output = Self.defaultOutputDevice(), output.id == device,
-                  BrightnessSupport.isDisplayAudioTransport(output.transport),
-                  !AppVolumeMixer.hasSettableOutputVolume(for: device) else { return false }
+                  let name = output.monitorName else { return false }
             return stateLock.withLock {
-                BrightnessSupport.displayForAudioOutput(deviceName: output.name, candidates: audioDisplayNames) == id
+                BrightnessSupport.displayForAudioOutput(deviceName: name, candidates: audioDisplayNames) == id
             }
         }
         guard current() else { return nil }
-        var restore = speakerRestoreLevels[target.path]
+        sliderWrites?.begin(on: route.sliderEndpoint)
+        var needsUnmute = pendingSpeakerUnmutes[target.path] == target.connectionGeneration
+        var confirmedZeroUnmute = knownZeroUnmute
         let keySettings = pending.requiresKeys ? monitorVolumeKeySettings : MonitorVolumeKeySettings()
+        func unmuteCeiling(_ maximum: UInt16) -> UInt16 {
+            let original = keySettings.ceiling(for: maximum)
+            guard pending.requiresKeys else { return original }
+            return min(original, monitorVolumeKeySettings.ceiling(for: maximum))
+        }
         let result = BrightnessSupport.applySpeakerChange(pending.change, hasNativeMute: route.hasNativeMute,
-            keySettings: keySettings, restore: &restore, read: { code in
-                guard current(), case let .replied(value, maximum) = self.ddcProbe(code, for: id, service: route.service)
-                else { return nil }
+            unmutesLeavingZero: route.unmutesLeavingZero, muteVersion: route.muteVersion,
+            hasEndpointID: (route.registryEntryID ?? 0) != 0,
+            keySettings: keySettings, unmuteCeiling: unmuteCeiling,
+            canVerifyUnmute: endpointIsConnected, needsUnmute: &needsUnmute,
+            confirmedZeroUnmute: &confirmedZeroUnmute, read: { code in
+                guard sentUnmute || current() else { return nil }
+                let reply = self.ddcProbe(code, for: id, service: route.service, chip: route.chipAddress,
+                                          whileCurrent: originalMonitorIsConnected)
+                guard case let .replied(value, maximum) = reply else { return nil }
+                if code == BrightnessSupport.audioVolumeCode { volumeMaximum = maximum }
                 return (value, maximum)
             }, write: { code, value in
-                let packet = BrightnessSupport.writePacket(code: code, value: value)
-                return self.ddcSend(to: id, service: route.service, packet: packet) {
-                    // Settings can change while the bus is pacing a write. A
-                    // protective re-mute still belongs to the original target.
-                    let mutes = code == BrightnessSupport.audioMuteCode && value == BrightnessSupport.audioMutedValue
+                let unmutes = code == BrightnessSupport.audioMuteCode && value == BrightnessSupport.audioUnmutedValue
+                let mutes = code == BrightnessSupport.audioMuteCode && value == BrightnessSupport.audioMutedValue
+                let canLatchAtZero = code == BrightnessSupport.audioVolumeCode && value == 0
+                    && (route.hasNativeMute || route.unmutesLeavingZero)
+                let recoversVolume = sentUnmute && code == BrightnessSupport.audioVolumeCode
+                var sentValue = value
+                func packetAtSend() -> [UInt8]? {
+                    // DDC pacing and endpoint validation can outlast a change to the key ceiling.
+                    if recoversVolume {
+                        sentValue = min(value, unmuteCeiling(volumeMaximum))
+                        guard sentValue > 0 else { return nil }
+                    }
+                    return BrightnessSupport.writePacket(code: code, value: sentValue)
+                }
+                let accepted = self.ddcSend(to: id, service: route.service, chip: route.chipAddress,
+                                            packet: packetAtSend(), acceptPartialWrite: unmutes || sliderWrites != nil,
+                                            once: recoversVolume) {
+                    // Once the monitor has accepted unmute, finish protecting that
+                    // connection even if the keys now belong to another output.
+                    if sentUnmute && (mutes || recoversVolume) {
+                        return originalMonitorIsConnected()
+                    }
+                    // Both directions need a verifiable endpoint. A zero volume
+                    // write can also latch mute until a separate unmute command.
+                    if (mutes || unmutes || canLatchAtZero) && !endpointIsConnected() { return false }
                     return current() && (!pending.requiresKeys || mutes || self.monitorVolumeKeySettings == keySettings)
                 }
+                guard accepted else { return nil }
+                wrote = true
+                if code == BrightnessSupport.audioVolumeCode {
+                    sliderWrites?.volume = BrightnessSupport.SpeakerLevel((sentValue, volumeMaximum))
+                } else if code == BrightnessSupport.audioMuteCode {
+                    sliderWrites?.muted = mutes
+                }
+                if unmutes { sentUnmute = true }
+                return sentValue
             })
-        speakerRestoreLevels[target.path] = restore
-        guard let result else { return nil }
+        pendingSpeakerUnmutes[target.path] = needsUnmute ? target.connectionGeneration : nil
+        if !knownZeroUnmute, confirmedZeroUnmute, let entryID = route.registryEntryID, entryID != 0 {
+            confirmedZeroUnmutes[target.path] = (entryID, route.chipAddress)
+        }
+        // Only a newer slider request can finish confirming an interrupted write.
+        // A failed transaction or its safety mute cannot authorize a later click.
+        if let sliderWrites, result?.accepted != true, sentUnmute || isCurrentSpeakerChange(pending) {
+            sliderWrites.volume = nil
+            sliderWrites.muted = nil
+        }
+        guard let result, current() else { return nil }
         let panel = BrightnessSupport.SpeakerTarget(displayID: id, path: target.path,
                                                    connectionGeneration: target.connectionGeneration)
-        return BrightnessDisplay.Audio(target: panel, volume: result.level.volume, muted: result.muted)
+        let confirmed = sliderWrites?.volume == result.level
+            || (sliderWrites?.muted != nil && sliderWrites?.muted == result.muted)
+        return (BrightnessDisplay.Audio(target: panel, volume: result.level.volume, muted: result.muted,
+                                        canToggleMute: result.muted != nil && endpointIsConnected()), result.accepted,
+                confirmed ? (route.sliderEndpoint, wrote) : nil)
     }
 
     func rescanForUnclaimedVolumeKey() {
         guard wantsMonitorVolumeKeys, !displayPowerIsSuspended else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard BrightnessSupport.rescansForVolumeKey(
-            hasTarget: monitorSpeakerOutput() != nil, displayOwnsOutput: selectedAudioOutput != nil,
+            hasTarget: monitorSpeakerOutput() != nil, displayOwnsOutput: selectedAudioOutput?.monitorName != nil,
             now: now, lastRescan: lastVolumeKeyRescan) else { return }
         lastVolumeKeyRescan = now
         workQueue.async { [weak self] in self?.recheckedWriteOnlyPaths = [] }
         refresh(force: true)
     }
 
-    /// Main-thread snapshot. HAL only runs on an output change or during
-    /// final validation on the DDC queue, never during a slider update.
+    /// Sample once at the start of a panel edit. The default can change before
+    /// its notification arrives or before a queued read gets to run.
+    var sliderFeedbackOutput: SpeakerSliderFeedback.Output? {
+        guard let device = AppVolumeMixer.defaultOutputDeviceID(),
+              let uid = AppVolumeMixer.outputDeviceUID(for: device), !uid.isEmpty else { return nil }
+        return (device, uid)
+    }
+
+    /// Main-thread snapshot used to route volume keys without querying HAL.
     func monitorSpeakerOutput() -> BrightnessSupport.MonitorSpeakerOutput? {
-        guard running, !displayPowerIsSuspended, wantsMonitorVolume, let output = selectedAudioOutput else { return nil }
+        guard running, !displayPowerIsSuspended, wantsMonitorVolume,
+              let output = selectedAudioOutput, let name = output.monitorName else { return nil }
         guard let id = stateLock.withLock({ BrightnessSupport.displayForAudioOutput(
-            deviceName: output.name, candidates: audioDisplayNames) }),
-              let audio = displays.first(where: { $0.id == id && $0.isActive })?.audio else { return nil }
-        var target = audio.target
-        target.deviceID = output.id
-        target.outputGeneration = audioOutputGeneration
-        return BrightnessSupport.MonitorSpeakerOutput(target: target, volume: audio.volume, muted: audio.muted)
+            deviceName: name, candidates: audioDisplayNames) }),
+              var audio = displays.first(where: { $0.id == id && $0.isActive })?.audio else { return nil }
+        audio.target.deviceID = output.id
+        audio.target.outputGeneration = audioOutputGeneration
+        return audio
     }
 
     /// The fields of a display that decide where the volume keys go and what
@@ -3262,10 +3810,8 @@ final class BrightnessService: ObservableObject {
         invalidateSelectedAudioOutput()
         let generation = audioOutputGeneration
         audioOutputQueue.async {
-            let selected = Self.defaultOutputDevice().flatMap { output -> (id: AudioObjectID, name: String)? in
-                guard BrightnessSupport.isDisplayAudioTransport(output.transport),
-                      !AppVolumeMixer.hasSettableOutputVolume(for: output.id) else { return nil }
-                return (output.id, output.name)
+            let selected = Self.defaultOutputDevice().map { output in
+                (id: output.id, monitorName: output.monitorName, uid: AppVolumeMixer.outputDeviceUID(for: output.id))
             }
             DispatchQueue.main.async {
                 guard self.audioOutputListener != nil, self.audioOutputGeneration == generation else { return }
@@ -3275,11 +3821,28 @@ final class BrightnessService: ObservableObject {
         }
     }
 
-    /// The device the Mac plays through, with its name and how it is wired.
-    /// A device with no readable name cannot identify a monitor.
-    private static func defaultOutputDevice() -> (id: AudioObjectID,
-                                                  name: String,
-                                                  transport: UInt32)? {
+    /// A key release can precede the default-output notification on the main queue.
+    func confirmDefaultOutputUID(for device: AudioObjectID, completion: @escaping (String?) -> Void) {
+        guard let selected = selectedAudioOutput, selected.monitorName != nil, selected.id == device,
+              let expectedUID = selected.uid, !expectedUID.isEmpty else { completion(nil); return }
+        confirmOutputUID(expectedUID, for: device, requiresDefault: true, completion: completion)
+    }
+
+    /// Keys follow the default. A panel drag keeps its original playback device while it is available.
+    private func confirmOutputUID(_ expectedUID: String, for device: AudioObjectID, requiresDefault: Bool,
+                                  completion: @escaping (String?) -> Void) {
+        audioOutputQueue.async {
+            let uid = AppVolumeMixer.outputDeviceUID(for: device)
+            let available = requiresDefault ? AppVolumeMixer.defaultOutputDeviceID() == device
+                                            : AppVolumeMixer.isOutputDeviceAlive(device)
+            let confirmedUID = available && uid == expectedUID ? uid : nil
+            DispatchQueue.main.async { completion(confirmedUID) }
+        }
+    }
+
+    /// Only a display output controlled through DDC needs a name. An empty
+    /// name keeps it eligible for a rescan without identifying a monitor.
+    private static func defaultOutputDevice() -> (id: AudioObjectID, monitorName: String?)? {
         guard let deviceID = AppVolumeMixer.defaultOutputDeviceID() else { return nil }
         var transport: UInt32 = 0
         var size = UInt32(MemoryLayout<UInt32>.size)
@@ -3287,8 +3850,10 @@ final class BrightnessService: ObservableObject {
             mSelector: kAudioDevicePropertyTransportType,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain)
-        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &transport) == noErr else {
-            return nil
+        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &transport) == noErr,
+              BrightnessSupport.isDisplayAudioTransport(transport),
+              !AppVolumeMixer.hasSettableOutputVolume(for: deviceID) else {
+            return (deviceID, nil)
         }
         // CoreAudio hands the name over already retained, so it is taken as
         // such rather than read into a bridged CFString and leaked.
@@ -3296,18 +3861,26 @@ final class BrightnessService: ObservableObject {
         size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
         address.mSelector = kAudioObjectPropertyName
         guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &name) == noErr,
-              let name else { return (deviceID, "", transport) }
-        return (deviceID, name.takeRetainedValue() as String, transport)
+              let name else { return (deviceID, "") }
+        return (deviceID, name.takeRetainedValue() as String)
     }
 
     // MARK: - Speaker probing (work queue)
 
-    private func probeAudio(for id: CGDirectDisplayID, service: CFTypeRef, path: String)
-        -> (hasNativeMute: Bool, state: BrightnessDisplay.Audio)? {
+    private func confirmsZeroUnmute(path: String, registryEntryID: UInt64?, chip: UInt32) -> Bool {
+        guard let known = confirmedZeroUnmutes[path] else { return false }
+        return known.entryID == registryEntryID && known.chip == chip
+    }
+
+    private func probeAudio(for id: CGDirectDisplayID, service: CFTypeRef, chip: UInt32, path: String,
+                            registryEntryID: UInt64? = nil)
+        -> (hasNativeMute: Bool, unmutesLeavingZero: Bool, muteVersion: UInt16?, state: BrightnessDisplay.Audio)? {
+        let knownZeroUnmute = confirmsZeroUnmute(path: path, registryEntryID: registryEntryID, chip: chip)
+        if !knownZeroUnmute { confirmedZeroUnmutes[path] = nil }
         guard wantsMonitorVolume, BrightnessSupport.shouldProbe(
             pathKey: path, rememberedPaths: rememberedPaths(DefaultsKey.displayAudioSilentPaths)),
               case let .replied(current, maximum) = ddcProbe(BrightnessSupport.audioVolumeCode,
-                                                             for: id, service: service) else { return nil }
+                                                             for: id, service: service, chip: chip) else { return nil }
         guard let level = BrightnessSupport.SpeakerLevel((current, maximum)) else {
             if current == 0 && maximum == 0 {
                 rememberPath(path, key: DefaultsKey.displayAudioSilentPaths, remembered: true)
@@ -3315,15 +3888,39 @@ final class BrightnessService: ObservableObject {
             return nil
         }
         var nativeMute: Bool?
-        if case let .replied(value, range) = ddcProbe(BrightnessSupport.audioMuteCode, for: id, service: service) {
-            nativeMute = BrightnessSupport.muteReply(current: value, maximum: range)
+        var unmutesLeavingZero = false
+        var muteVersion: UInt16? = stateLock.withLock {
+            guard let prior = audioRoutes[id], prior.path == path, prior.chipAddress == chip,
+                  prior.registryEntryID == registryEntryID,
+                  (registryEntryID ?? 0) != 0 || prior.service === service else { return nil }
+            return prior.muteVersion
+        }
+        func versionEndpointIsCurrent() -> Bool {
+            wantsMonitorVolume && ((registryEntryID ?? 0) == 0 || Self.speakerEndpointIsConnected(registryEntryID))
+        }
+        if case let .replied(value, range) = ddcProbe(BrightnessSupport.audioMuteCode, for: id, service: service, chip: chip) {
+            // Ask the version only when the two interpretations disagree. A
+            // failed optional read leaves ordinary volume available.
+            let ambiguous = BrightnessSupport.muteReply(current: value, maximum: range) == nil
+                && (value == BrightnessSupport.audioMutedValue || value == BrightnessSupport.audioUnmutedValue)
+            if ambiguous, muteVersion == nil,
+               case let .replied(version, _) = ddcProbe(BrightnessSupport.mccsVersionCode, for: id, service: service,
+                                                       chip: chip, attempts: 1, whileCurrent: versionEndpointIsCurrent) {
+                muteVersion = version
+            }
+            if (ambiguous || muteVersion != nil) && !versionEndpointIsCurrent() { return nil }
+            nativeMute = BrightnessSupport.muteReply(current: value, maximum: range, mccsVersion: muteVersion)
+            unmutesLeavingZero = BrightnessSupport.unmutesLeavingZero(muteReply: value, maximum: range, mccsVersion: muteVersion)
+            if unmutesLeavingZero && knownZeroUnmute && Self.speakerEndpointIsConnected(registryEntryID) {
+                nativeMute = false
+            }
         }
         guard wantsMonitorVolume else { return nil }
-        if level.raw > 0 { speakerRestoreLevels[path] = nil }
-        let muted = nativeMute ?? level.mutedWithoutNativeControl(restoring: speakerRestoreLevels[path])
         let target = BrightnessSupport.SpeakerTarget(displayID: id, path: path,
                                                      connectionGeneration: stateLock.withLock { audioLifetime })
-        return (nativeMute != nil, BrightnessDisplay.Audio(target: target, volume: level.volume, muted: muted))
+        let canToggleMute = nativeMute != nil && Self.speakerEndpointIsConnected(registryEntryID)
+        return (nativeMute != nil, unmutesLeavingZero, muteVersion,
+                BrightnessDisplay.Audio(target: target, volume: level.volume, muted: nativeMute, canToggleMute: canToggleMute))
     }
 
     // MARK: - Display identity
@@ -3366,6 +3963,16 @@ final class BrightnessService: ObservableObject {
     private struct ExternalService {
         var identity: BrightnessSupport.ServiceIdentity
         var service: CFTypeRef
+        var registryEntryID: UInt64?
+        var chipAddress: UInt32
+    }
+
+    private static func speakerEndpointIsConnected(_ entryID: UInt64?) -> Bool {
+        guard let entryID, entryID != 0, let matching = IORegistryEntryIDMatching(entryID) else { return false }
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
+        guard service != IO_OBJECT_NULL else { return false }
+        IOObjectRelease(service)
+        return true
     }
 
     /// External displays hang off the IORegistry as a framebuffer entry
@@ -3414,10 +4021,23 @@ final class BrightnessService: ObservableObject {
                       location == "External",
                       let service = createWithService(kCFAllocatorDefault, entry)?.takeRetainedValue()
                 else { continue }
-                results.append(ExternalService(identity: pending, service: service))
+                var entryID: UInt64 = 0
+                let hasID = IORegistryEntryGetRegistryEntryID(entry, &entryID) == KERN_SUCCESS
+                results.append(ExternalService(
+                    identity: pending, service: service, registryEntryID: hasID ? entryID : nil,
+                    chipAddress: BrightnessSupport.ddcChipAddress(
+                        epicProviderClass: Self.ancestorProperty(entry, "EPICProviderClass") as? String)))
             }
         }
         return results
+    }
+
+    /// The EPIC endpoint a proxy hangs from names the hardware behind it,
+    /// which tells a service behind the HDMI converter apart from the rest.
+    /// Search upward rather than trust one exact registry shape.
+    private static func ancestorProperty(_ entry: io_service_t, _ key: String) -> AnyObject? {
+        IORegistryEntrySearchCFProperty(entry, kIOServicePlane, key as CFString, kCFAllocatorDefault,
+                                        IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents))
     }
 
     private static func property(_ entry: io_service_t, _ key: String) -> AnyObject? {
@@ -3483,7 +4103,7 @@ enum BrightnessBridge {
 /// its methods at runtime so unsupported hardware or a future removal simply
 /// hides the control instead of affecting launch.
 private final class KeyboardLightBridge {
-    private typealias CopyIDsFn = @convention(c) (NSObject, Selector) -> Unmanaged<AnyObject>
+    private typealias CopyIDsFn = @convention(c) (NSObject, Selector) -> Unmanaged<AnyObject>?
     private typealias IsBuiltInFn = @convention(c) (NSObject, Selector, UInt64) -> ObjCBool
     private typealias GetBrightnessFn = @convention(c) (NSObject, Selector, UInt64) -> Float
     private typealias SetBrightnessFn = @convention(c)
@@ -3521,7 +4141,7 @@ private final class KeyboardLightBridge {
                 client, selector: setSelector, as: SetBrightnessFn.self),
               let suspendIdleDimming: SuspendIdleDimmingFn = Self.implementation(
                 client, selector: suspendSelector, as: SuspendIdleDimmingFn.self),
-              let ids = copyIDs(client, copySelector).takeRetainedValue() as? [NSNumber],
+              let ids = copyIDs(client, copySelector)?.takeRetainedValue() as? [NSNumber],
               let keyboardID = ids.map(\.uint64Value).first(where: {
                   isBuiltIn(client, builtInSelector, $0).boolValue
               })

@@ -82,6 +82,7 @@ enum UninstallerTrashTests {
     }
     final class CommandBarService {
         static let shared = CommandBarService()
+        var mode = UninstallerFlowTests.Mode.search
         static func spotlightApplicationPaths() -> [String] { fixtureSpotlightPaths }
         func hasStoredApplicationState(bundleID: String) -> Bool { false }
         func removeApplicationState(bundleIDs: Set<String>, urls: [URL], remainingBundleIDs: Set<String>) {}
@@ -107,11 +108,40 @@ enum UninstallerTrashTests {
             .write(to: contents.appendingPathComponent("Info.plist"), options: .atomic)
     }
 
+    private static func checkSizeBesideSymbolicLink(_ suite: TestSuite, home: URL) throws {
+        let fm = FileManager.default
+        // Foundation does not promise a sibling order. Try both assignments of
+        // the names so that the link actually precedes a populated directory.
+        for (linkName, versionName) in [("Current", "A"), ("A", "Current")] {
+            let versions = home.appendingPathComponent("size-\(linkName)/Versions", isDirectory: true)
+            let link = versions.appendingPathComponent(linkName)
+            let version = versions.appendingPathComponent(versionName, isDirectory: true)
+            try fm.createDirectory(at: versions, withIntermediateDirectories: true)
+            try fm.createSymbolicLink(atPath: link.path, withDestinationPath: versionName)
+            try fm.createDirectory(at: version, withIntermediateDirectories: false)
+            try Data(repeating: 0x5a, count: 8192).write(to: version.appendingPathComponent("payload"))
+
+            let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
+            guard let walk = fm.enumerator(at: versions, includingPropertiesForKeys: keys),
+                  let first = walk.nextObject() as? URL, first.lastPathComponent == linkName,
+                  let next = walk.nextObject() as? URL, next.lastPathComponent == versionName else { continue }
+
+            let withLink = AppUninstaller.directorySize(of: versions, fm: fm)
+            try fm.removeItem(at: link)
+            let withoutLink = AppUninstaller.directorySize(of: versions, fm: fm)
+            suite.expect(withoutLink > 0 && withLink == withoutLink,
+                         "a symbolic link does not hide the populated directory enumerated immediately after it")
+            return
+        }
+        suite.expect(false, "the size fixture must exercise a populated directory following a symbolic link")
+    }
+
     static func run(_ suite: TestSuite) {
         let fm = FileManager.default
         let home = fm.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent("uninstaller-trash-\(UUID())", isDirectory: true)
         let model = AppUninstaller.shared
+
         let brew = HomebrewManager.shared
         let workspace = NSWorkspace.shared
         fixtureHome = home
@@ -131,6 +161,7 @@ enum UninstallerTrashTests {
             try? fm.removeItem(at: home)
         }
         do {
+            try checkSizeBesideSymbolicLink(suite, home: home)
             let id = "org.fixture.editor"
             let helperID = "org.fixture.editor.extension"
             let groupID = "group.org.fixture.editor"
@@ -235,8 +266,9 @@ enum UninstallerTrashTests {
             confirm()
             brew.callback?(.failure(.unavailable))
             DispatchQueue.drain()
+            model.endHostedSession()
             suite.expect(model.phase == .done(freed: 0, failed: selected) && exists(prefs),
-                         "a failed final package check preserves the data")
+                         "a failed final package check preserves the data and failure list across closure")
             openReview()
             confirm()
             brew.callback?(.success(HomebrewPackage(id: "editor")))
@@ -307,13 +339,41 @@ enum UninstallerTrashTests {
                 model.setAllIncluded(true)
                 afterMovingApp = reinstall ? { try writeBundle(at: original, id: id) } : nil
                 model.removeSelected()
+                model.endHostedSession()
+                suite.expect(model.phase == .removing && model.target?.url == original,
+                             "closing the panel leaves the real removal state intact")
                 DispatchQueue.drain()
                 suite.expect(exists(original) == reinstall && exists(prefs) == reinstall && exists(named) == reinstall,
                              "manual removal rechecks the target between the app and data rows (reinstall: \(reinstall))")
+                let completion = model.phase
+                model.endHostedSession()
+                // The other app still owns the extension even without a reinstall.
+                if case let .done(_, failures) = completion {
+                    suite.expect(failures.contains { $0.url.path == extPrefs.path } && model.phase == completion,
+                                 "a shared extension stays in the failure list on return")
+                } else {
+                    suite.expect(false, "a shared extension must finish with a failure list")
+                }
                 if reinstall {
                     try fm.moveItem(at: discarded, to: trash.appendingPathComponent("Previous Editor.app"))
                 }
             }
+
+            model.reset()
+            _ = model.select(appURL: other)
+            DispatchQueue.drain()
+            brew.callback?(.success(nil))
+            for row in model.items { model.setInclude(row.category == .app, for: row.id) }
+            model.removeSelected()
+            DispatchQueue.drain()
+            guard case let .done(_, failures) = model.phase, failures.isEmpty else {
+                suite.expect(false, "the app-only removal must succeed before closing")
+                return
+            }
+            model.endHostedSession()
+            suite.expect(model.phase == .empty && model.target == nil && model.items.isEmpty
+                         && !exists(other) && exists(extPrefs),
+                         "a successful app-only removal leaves unchecked files and allows another selection")
         } catch {
             suite.expect(false, "Trash review fixture failed: \(error)")
         }
