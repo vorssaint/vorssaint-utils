@@ -343,9 +343,8 @@ final class AppUpdatesService: ObservableObject {
         let records = installedOutput.status == 0
             ? (try? HomebrewParser.parseInstalledCaskRecords(installedOutput.output)) ?? []
             : []
-        let coveredPaths = Set(records.compactMap {
-            AppUpdatesSupport.packageBundle(for: $0, apps: apps)?.path
-        })
+        let inventory = AppUpdatesSupport.PackageInventory(installed: records, apps: apps)
+        let coveredPaths = inventory.coveredPaths
         guard includeUpdates else {
             return PackageResult(items: [], coveredPaths: coveredPaths, available: true,
                                  onlineCoverageAvailable: installedOutput.status == 0)
@@ -363,11 +362,7 @@ final class AppUpdatesService: ObservableObject {
                                  onlineCoverageAvailable: installedOutput.status == 0)
         }
         let updates = (try? HomebrewParser.parseOutdatedCommandOutput(outdatedOutput.output)) ?? [:]
-        let items = AppUpdatesSupport.packageUpdates(
-            outdated: Array(updates.values),
-            installed: records,
-            ignoredTokens: Self.ownPackageTokens,
-            apps: apps.filter { !$0.version.isEmpty })
+        let items = inventory.updates(outdated: Array(updates.values), ignoredTokens: Self.ownPackageTokens)
         return PackageResult(items: items, coveredPaths: coveredPaths, available: true,
                              onlineCoverageAvailable: true)
     }

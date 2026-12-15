@@ -112,13 +112,63 @@ enum SwitcherSearchLayoutTests {
         var iconRowMode: Bool { switcher.usesIconRowLayout }
         var simpleMode: Bool { switcher.simpleModeEnabled }
         var usesWindowRow: Bool { switcher.usesWindowRow }
+        var iconRowContentWidth: CGFloat {
+            switcher.iconRowLayout.contentWidth(simpleMode: simpleMode, windowRow: usesWindowRow)
+        }
+        /// The production view derives these numbers from the selected app;
+        /// the model holds one window per app and starts on the first one.
+        var selectedPreviewPlacement: SwitcherIconRowPreviewPlacement {
+            let layout = switcher.iconRowLayout
+            return SwitcherSupport.selectedPreviewPlacement(
+                appCount: max(1, switcher.windows.count),
+                selectedAppIndex: 0,
+                selectedWindowIndex: 0,
+                selectedWindowCount: 1,
+                visibleIconCount: layout.visibleIconCount,
+                appRowContentWidth: layout.appRowContentWidth,
+                appRowSurfaceWidth: layout.appRowSurfaceWidth,
+                previewContentWidth: layout.previewContentWidth,
+                previewSurfaceWidth: layout.previewSurfaceWidth,
+                columns: layout.isWrapped ? layout.columns : nil)
+        }
         var cardGrid: some View { Probe(name: "content") }
         var emptyState: some View { Probe(name: "content") }
+        /// The top surface the panel actually shows, at the width and place the
+        /// production view gives it. A full-width probe hid a chip that stopped
+        /// at the panel edge while the only preview card sat at the far side of
+        /// a long icon row.
+        @ViewBuilder var topSurface: some View {
+            if simpleMode, usesWindowRow {
+                Probe(name: "content")
+                    .frame(width: switcher.iconRowLayout.appRowSurfaceWidth,
+                           height: switcher.iconRowLayout.iconAreaHeight)
+            } else if simpleMode {
+                Probe(name: "content")
+                    .frame(width: iconRowContentWidth,
+                           height: SwitcherIconRowLayout.simpleTitleHeight)
+            } else {
+                let placement = selectedPreviewPlacement
+                HStack(spacing: 0) {
+                    Spacer()
+                        .frame(width: placement.leading)
+                    Probe(name: "content")
+                        .frame(width: switcher.iconRowLayout.previewSurfaceWidth,
+                               height: SwitcherIconRowLayout.previewHeight)
+                    Spacer(minLength: 0)
+                }
+                .frame(width: placement.contentWidth,
+                       height: SwitcherIconRowLayout.previewHeight,
+                       alignment: .leading)
+            }
+        }
         var iconRowSwitcher: some View {
-            Probe(name: "content")
-                .frame(width: iconRowPanelSize.width - 2 * SwitcherIconRowLayout.padding,
-                       height: iconRowPanelSize.height - 2 * SwitcherIconRowLayout.padding)
-                .padding(SwitcherIconRowLayout.padding)
+            VStack(spacing: 0) {
+                topSurface
+                Spacer(minLength: 0)
+            }
+            .frame(height: iconRowPanelSize.height - 2 * SwitcherIconRowLayout.padding,
+                   alignment: .top)
+            .padding(SwitcherIconRowLayout.padding)
         }
     }
 
@@ -167,7 +217,37 @@ enum SwitcherSearchLayoutTests {
                     }
                 }
                 checkScreenBudget(suite, size: size)
+                checkLongRowChip(suite, size: size)
             }
+        }
+    }
+
+    /// The reported case: a long row with one window per app keeps a single
+    /// preview card at the row's leading edge. The chip has to stop at that
+    /// card rather than at the panel's trailing corner (#3508).
+    @MainActor private static func checkLongRowChip(_ suite: TestSuite, size: String) {
+        for hints in [false, true] {
+            let model = Model(mode: .icons, showsHints: hints)
+            model.search("spot", results: Array(1...10))
+            let name = "Switcher search long row, \(size), hints=\(hints)"
+            let layout = model.iconRowLayout
+            let placement = SwitcherSupport.selectedPreviewPlacement(
+                appCount: model.windows.count,
+                selectedAppIndex: 0,
+                selectedWindowIndex: 0,
+                selectedWindowCount: 1,
+                visibleIconCount: layout.visibleIconCount,
+                appRowContentWidth: layout.appRowContentWidth,
+                appRowSurfaceWidth: layout.appRowSurfaceWidth,
+                previewContentWidth: layout.previewContentWidth,
+                previewSurfaceWidth: layout.previewSurfaceWidth,
+                columns: layout.isWrapped ? layout.columns : nil)
+            suite.expect(layout.appRowSurfaceWidth > layout.previewSurfaceWidth
+                         && placement.leading == 0,
+                         "\(name): the row is wide enough to leave one card at its leading edge")
+            checkLayout(suite, model: model, name: name, visible: true)
+            model.search(String(repeating: "long query ", count: 6))
+            checkLayout(suite, model: model, name: name + " long query", visible: true)
         }
     }
 
@@ -207,6 +287,24 @@ enum SwitcherSearchLayoutTests {
         suite.expect(bounds.contains(search) && search.width > 0
                      && abs(search.height - SwitcherSearchLayout.chipHeight) < 0.5,
                      "\(name): the entire search surface fits inside the panel")
+        suite.expect(abs(search.minY - SwitcherSearchLayout.edgeInset) < 0.5,
+                     "\(name): the chip keeps its inset under the panel's top edge (\(search))")
+        // The grid draws a backdrop around the header, so its chip holds the
+        // panel edge. The transparent icon-row panel only shows the surface
+        // measured as `content`, so the chip has to stop where that surface
+        // does — it follows the preview card, which can sit far from the
+        // panel's trailing edge. The simple window row has no strip above it
+        // and keeps the panel's padding.
+        if model.usesIconRowLayout, !model.windows.isEmpty,
+           model.mode != .simpleWindows {
+            suite.expect(abs(search.maxX - content.maxX) < 0.5,
+                         "\(name): the chip stops at the visible surface (\(search), \(content))")
+        } else {
+            let panelInset = model.usesIconRowLayout && !model.windows.isEmpty
+                ? SwitcherIconRowLayout.padding : SwitcherSearchLayout.edgeInset
+            suite.expect(abs((size.width - search.maxX) - panelInset) < 0.5,
+                         "\(name): the chip holds the panel edge (\(search))")
+        }
         suite.expect(content.minY - search.maxY >= SwitcherSearchLayout.contentGap - 0.5,
                      "\(name): the search surface leaves a gap above previews (\(search), \(content))")
         suite.expect(measurements.searchContrast == .high,

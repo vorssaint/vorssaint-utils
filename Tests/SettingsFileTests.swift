@@ -35,6 +35,10 @@ enum SettingsFileTests {
         }
         let snippets = Data(#"[{"id":"00000000-0000-0000-0000-000000000001","name":"Greeting","trigger":";hi","replacement":"Hello","expansion":"immediate","enabled":true}]"#.utf8)
         do {
+            let registration = defaults.volatileDomain(forName: UserDefaults.registrationDomain) as NSDictionary
+            try exerciseMixerLevels(in: root, suite: suite)
+            suite.expect(registration == defaults.volatileDomain(forName: UserDefaults.registrationDomain) as NSDictionary,
+                         "mixer launches leave the shared registration domain unchanged")
             defaults.set(snippets, forKey: DefaultsKey.textSnippets)
             defaults.set("light", forKey: DefaultsKey.appearance)
             let delayKey = DefaultsKey.keepAwakePowerDisconnectDelay
@@ -209,6 +213,115 @@ enum SettingsFileTests {
             suite.expect(danglingTarget == target.path && !manager.fileExists(atPath: target.path),
                          "an external deletion remains a deletion")
         } catch { suite.expect(false, "settings file fixture failed: \(error)") }
+    }
+
+    private static func exerciseMixerLevels(in root: URL, suite: TestSuite) throws {
+        let domain = "vorss.tests.settings-mixer.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: domain)!
+        let registration = defaults.volatileDomain(forName: UserDefaults.registrationDomain)
+        defer {
+            defaults.setVolatileDomain(registration, forName: UserDefaults.registrationDomain)
+            defaults.removePersistentDomain(forName: domain)
+        }
+        let volumes = DefaultsKey.appVolumes
+        let positions = DefaultsKey.appVolumesArePositions
+        let file = root.appendingPathComponent("mixer.plist")
+        let backup = root.appendingPathComponent("export.plist")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        func launch() {
+            Defaults.register(in: defaults)
+            _ = Backup.applyConfigFileAtLaunch(arguments: ["Vorssaint"], bundleID: "fixture", url: file,
+                                               defaults: defaults, running: { _ in false })
+        }
+        func gain(_ id: String) -> Double {
+            guard let position = defaults.dictionary(forKey: volumes)?[id] as? Double else { return -1 }
+            return Double(MixerRoutingSupport.gain(forVolume: position))
+        }
+        func roundTrip(_ expected: Double) {
+            Defaults.register(in: defaults)
+            suite.expect(Backup.write(to: backup, from: defaults), "the registered levels can be exported")
+            let saved = Backup.readSettings(at: backup) ?? [:]
+            let levels = saved[volumes] as? [String: Double] ?? [:]
+            suite.expect(saved[positions] == nil && levels["boost"] == expected,
+                         "the exported gain is \(expected) without a position marker")
+            Backup.apply(settings: saved, in: defaults)
+            launch()
+            suite.expectClose(gain("boost"), expected, "the exported boost survives a second import")
+        }
+        defaults.set(true, forKey: positions)
+        defaults.set(["boost": 2.0, "low": 0.5, "edge": 1.006], forKey: volumes)
+        launch()
+        launch()
+        suite.expectClose(gain("boost"), 2, "3.4.6 keeps its old boost on relaunch")
+        suite.expectClose(gain("low"), 0.25, "3.4.6 keeps its old cut on relaunch")
+        let edge = defaults.dictionary(forKey: volumes)?["edge"] as? Double ?? 1
+        suite.expect(!MixerRoutingSupport.isUnity(edge), "a small saved boost still needs its tap")
+        roundTrip(2)
+
+        for marker in [nil, false, true] as [Bool?] {
+            var settings: [String: Any] = [volumes: ["boost": 2.0, "low": 0.25, "mute": 0.0]]
+            settings[positions] = marker
+            let payload: [String: Any] = [SettingsBackupSupport.formatVersionKey: 1,
+                                          SettingsBackupSupport.appVersionKey: "3.4.6",
+                                          SettingsBackupSupport.settingsKey: settings]
+            let data = try PropertyListSerialization.data(fromPropertyList: payload, format: .xml, options: 0)
+            try data.write(to: backup)
+            // Both entry points start with the same two local markers and a
+            // slider at 200%. A marked file's 200% used to mean only 2x.
+            for xdg in [false, true] {
+                defaults.set(settings[volumes], forKey: volumes)
+                Defaults.register(in: defaults)
+                suite.expectClose(gain("boost"), 4, "a newly selected 200% survives registration")
+                if xdg {
+                    try data.write(to: file)
+                } else {
+                    Backup.apply(settings: Backup.readSettings(at: backup) ?? [:], in: defaults)
+                }
+                for _ in 0..<2 {
+                    launch()
+                    suite.expectClose(gain("boost"), 2, "a restored linear boost ignores local markers, XDG \(xdg)")
+                    suite.expectClose(gain("low"), marker == true ? 0.0625 : 0.25, "only gains need the inverse cut curve")
+                    suite.expectClose(gain("mute"), 0, "backup restore keeps mute")
+                }
+                if xdg { try FileManager.default.removeItem(at: file) }
+                roundTrip(2)
+            }
+        }
+        defaults.set(["boost": 2.0], forKey: volumes)
+        roundTrip(4)
+        suite.expect(Backup.writeConfigFile(to: file, from: defaults), "the current boost exports as a gain")
+        defaults.set(["boost": 1.0], forKey: volumes)
+        launch()
+        launch()
+        suite.expectClose(gain("boost"), 4, "an explicit 4x gain survives two XDG launches")
+        try FileManager.default.removeItem(at: file)
+        let invalid: [String: Any] = ["huge": 1e300, "negative": -2, "bool": true,
+                                      "nan": Double.nan, "infinite": Double.infinity, "valid": 0.5]
+        defaults.set(invalid, forKey: volumes)
+        let exported = SettingsBackupSupport.payload(appVersion: "test") { defaults.object(forKey: $0) }
+        let settings = exported[SettingsBackupSupport.settingsKey] as? [String: Any]
+        let clean = settings?[volumes] as? [String: Double]
+        suite.expect(clean == ["valid": 0.25], "corrupt saved positions cannot export a boost or infinity")
+        for marker in [false, true] {
+            defaults.removePersistentDomain(forName: domain)
+            defaults.set(marker, forKey: positions)
+            var local = invalid
+            local["outside"] = 3.0
+            defaults.set(local, forKey: volumes)
+            launch()
+            let expected = marker ? 0.25 : 0.5
+            suite.expect(defaults.dictionary(forKey: volumes)?.count == 1,
+                         "legacy gains and positions reject invalid numbers and booleans")
+            suite.expectClose(gain("valid"), expected, "valid neighbors keep their levels")
+            let incoming: [String: Any] = [positions: marker, volumes: invalid]
+            suite.expect(SettingsBackupSupport.configOverrides(from: incoming).isEmpty,
+                         "an invalid XDG map leaves local mixer settings intact")
+            Backup.apply(settings: incoming, in: defaults)
+            launch()
+            suite.expect(defaults.dictionary(forKey: volumes)?.count == 1,
+                         "restoring malformed levels never authorizes a boost")
+            suite.expectClose(gain("valid"), expected, "a valid level survives a damaged backup")
+        }
     }
 
     private static func exercisePrivateReplacements(in root: URL, defaults: UserDefaults, suite: TestSuite) throws {
