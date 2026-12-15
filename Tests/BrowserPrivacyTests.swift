@@ -51,8 +51,10 @@ enum BrowserPrivacyTests {
         suite.expect(script.contains("application id \"\(chrome)\"")
                      && script.contains("is not running")
                      && script.contains("mode of w")
+                     && script.contains("ASCII character 9")
+                     && !script.contains("& tab &")
                      && script.contains("with timeout of 1 second"),
-                     "the query targets the running browser by bundle id, reads mode and is bounded")
+                     "the query targets the running browser by bundle id, uses a tab character delimiter and is bounded")
     }
 
     private static func mapping(_ suite: TestSuite) {
@@ -102,8 +104,9 @@ enum BrowserPrivacyTests {
         suite.expect(BrowserPrivacySupport.browser(forBundleIdentifier: chrome)?.applicationName == "Google Chrome"
                      && BrowserPrivacySupport.browser(forBundleIdentifier: brave) != nil
                      && BrowserPrivacySupport.browser(forBundleIdentifier: "com.microsoft.edgemac") != nil
+                     && BrowserPrivacySupport.browser(forBundleIdentifier: "com.operasoftware.Opera") != nil
                      && BrowserPrivacySupport.browser(forBundleIdentifier: safari) == nil,
-                     "Chrome, Brave and Edge are supported while Safari is left to the system")
+                     "Chrome, Brave, Edge and Opera are supported while Safari is left to the system")
         suite.expect(PrivateBrowserWindowVisibility.mode(storedValue: "hideCompletely") == .hideCompletely
                      && PrivateBrowserWindowVisibility.mode(storedValue: "unknown") == .showNormally
                      && PrivateBrowserWindowVisibility.mode(storedValue: nil) == .showNormally,

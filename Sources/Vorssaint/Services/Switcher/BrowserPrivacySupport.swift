@@ -50,6 +50,8 @@ enum BrowserPrivacySupport {
         .init(bundleIdentifier: "com.google.Chrome", applicationName: "Google Chrome"),
         .init(bundleIdentifier: "com.brave.Browser", applicationName: "Brave Browser"),
         .init(bundleIdentifier: "com.microsoft.edgemac", applicationName: "Microsoft Edge"),
+        .init(bundleIdentifier: "com.operasoftware.Opera", applicationName: "Opera"),
+        .init(bundleIdentifier: "com.operasoftware.OperaGX", applicationName: "Opera GX"),
     ]
 
     /// Smallest surface the switcher treats as a user-facing window. Browser
@@ -95,7 +97,7 @@ enum BrowserPrivacySupport {
                 set out to ""
                 repeat with w in windows
                     set b to bounds of w
-                    set out to out & (id of w as text) & tab & (mode of w as text) & tab & ((item 1 of b) as text) & tab & ((item 2 of b) as text) & tab & ((item 3 of b) as text) & tab & ((item 4 of b) as text) & linefeed
+                    set out to out & (id of w as text) & (ASCII character 9) & (mode of w as text) & (ASCII character 9) & ((item 1 of b) as text) & (ASCII character 9) & ((item 2 of b) as text) & (ASCII character 9) & ((item 3 of b) as text) & (ASCII character 9) & ((item 4 of b) as text) & linefeed
                 end repeat
                 return out
             end tell
