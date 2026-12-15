@@ -256,8 +256,10 @@ final class Permissions: ObservableObject {
         return gatedDirs.contains { (try? fm.contentsOfDirectory(atPath: $0)) != nil }
     }
 
-    /// Shows the system Accessibility prompt (once per TCC reset) and floats
-    /// the little guide card for the System Settings round trip.
+    /// Shows the system Accessibility/override prompt (once per TCC reset)
+    /// and floats the little guide card for the System Settings round trip.
+    /// On macOS 27.3+ the system may require the person to add the app
+    /// manually under System & App Protection Override; the guide explains it.
     func requestAccessibility() {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         AXIsProcessTrustedWithOptions(options)
@@ -302,6 +304,9 @@ final class Permissions: ObservableObject {
         }
     }
 
+    // The Privacy_Accessibility anchor keeps opening the same pane after the
+    // macOS 27 rename ("Device Control & Data Access") and split
+    // ("System & App Protection Override" on 27.3+).
     func openAccessibilitySettings() {
         open(pane: "Privacy_Accessibility")
     }

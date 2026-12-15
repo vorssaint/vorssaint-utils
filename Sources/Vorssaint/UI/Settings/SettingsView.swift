@@ -1072,7 +1072,7 @@ struct PermissionRow: View {
 
     private var name: String {
         switch kind {
-        case .accessibility: return l10n.s.permissionAccessibility
+        case .accessibility: return l10n.s.accessibilityPermissionDisplayName
         case .screenRecording: return l10n.s.permissionScreenRecording
         case .microphone:
             return FeatureStrings.recorder(l10n.language).microphonePermissionName
@@ -1089,6 +1089,13 @@ struct PermissionRow: View {
                 Text(granted ? l10n.s.permissionGranted : l10n.s.permissionMissing)
                     .font(.caption)
                     .foregroundStyle(granted ? .green : .orange)
+            }
+            if !granted, kind == .accessibility,
+               let instruction = AccessibilityPermissionNaming.currentInstruction {
+                Text(instruction)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if !granted {
                 HStack(spacing: 8) {

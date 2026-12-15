@@ -44,8 +44,10 @@ final class PermissionGuideOverlay {
 
         let language = L10n.shared.language
         let guide = FeatureStrings.permissionGuide(language)
+            .applying(kind == .accessibility
+                ? AccessibilityPermissionNaming.currentGuideOverride : nil)
         let permissionName = kind == .accessibility
-            ? L10n.shared.s.permissionAccessibility
+            ? L10n.shared.s.accessibilityPermissionDisplayName
             : L10n.shared.s.permissionScreenRecording
         let model = PermissionGuideModel()
         let view = PermissionGuideCard(guide: guide, permissionName: permissionName,
@@ -145,7 +147,9 @@ private struct PermissionGuideCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
-                Image(systemName: "hand.raised.fill")
+                Image(systemName: kind == .accessibility
+                        ? AccessibilityPermissionNaming.currentSymbolName
+                        : "hand.raised.fill")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
                 Text(guide.title)

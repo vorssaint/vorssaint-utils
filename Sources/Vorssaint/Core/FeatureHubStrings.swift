@@ -134,6 +134,14 @@ struct FeatureHubStrings {
     let neverUsedKeep: String
 }
 
+extension FeatureHubStrings {
+    /// The Accessibility-backed permission's current macOS name, falling back
+    /// to the localized string on macOS 26 and earlier.
+    var accessibilityPermissionDisplayName: String {
+        AccessibilityPermissionNaming.currentLabel(localizedLegacy: permAccessibility)
+    }
+}
+
 extension FeatureStrings {
     static func hub(_ language: AppLanguage) -> FeatureHubStrings {
         switch language {
