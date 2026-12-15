@@ -249,6 +249,14 @@ enum DictationSettingsTests {
                      && S.maxDurationOptions(current: 1).first == range.lowerBound
                      && S.maxDurationOptions(current: 0) == S.maxDurationChoices,
                      "a saved limit stays listed, clamped to the allowed range")
+        for (stored, used) in [(100_000, range.upperBound), (1, range.lowerBound), (0, 120), (-5, 120), (90, 90)] {
+            let shown = S.selectedMaxDuration(stored: stored)
+            let preferences = DictationPreferences.load(boolFor: { _ in false }, stringFor: { _ in nil },
+                                                        integerFor: { _ in stored })
+            suite.expect(shown == used && Int(preferences.maxRecordingDuration) == shown
+                         && S.maxDurationOptions(current: stored).contains(shown),
+                         "a stored limit of \(stored) shows as the \(used) seconds dictations use")
+        }
         let short = S.durationText(seconds: 30, language: .enUS)
         let long = S.durationText(seconds: 120, language: .enUS)
         suite.expect(short.contains("30") && long.contains("2") && short != long
@@ -376,6 +384,26 @@ enum DictationSettingsTests {
         suite.expect(apple.permissionRequests == 1 && model.speechPermission == .authorized,
                      "asking for Speech Recognition rereads its state")
 
+        // Quick language changes never show another language's status.
+        let quick = FakeAppleSpeech()
+        quick.answers = ["it": .available, "fr": .unsupported(.languageNotSupported("fr")),
+                         "de": .needsInstall(estimatedBytes: 7)]
+        quick.slowLanguages = ["fr"]
+        let switching = DictationSettingsModel(models: nil, appleSpeech: quick, corrector: nil)
+        switching.refreshApple(language: DictationLanguage(identifier: "it"))
+        spin(until: { switching.appleAvailability == .available })
+        switching.refreshApple(language: DictationLanguage(identifier: "fr"))
+        suite.expect(switching.appleAvailability == nil && switching.appleStatus == .checking,
+                     "a new language shows the check under way, not the previous language's status")
+        switching.refreshApple(language: DictationLanguage(identifier: "de"))
+        spin(until: { switching.appleAvailability != nil })
+        spin(until: { false }, for: 0.4)
+        suite.expect(switching.appleAvailability == .needsInstall(estimatedBytes: 7),
+                     "the last language chosen wins over a slower answer for the one before")
+        switching.refreshApple(language: DictationLanguage(identifier: "de"))
+        suite.expect(switching.appleAvailability == .needsInstall(estimatedBytes: 7),
+                     "checking the same language again keeps its status shown")
+
         let empty = DictationSettingsModel(models: nil, appleSpeech: nil, corrector: nil)
         empty.refresh(language: .automatic)
         suite.expect(empty.appleStatus == .checking && empty.whisperPrompt == .downloadOne
@@ -423,6 +451,10 @@ private final class FakeAppleSpeech: DictationAppleSpeechStatusProviding {
     var installActivity: DictationAppleInstallActivity = .idle
     let usesLegacyRecognizer = false
     var availabilityAnswer: DictationEngineAvailability = .needsInstall(estimatedBytes: 42)
+    /// Answers by language identifier, before `availabilityAnswer`.
+    var answers: [String: DictationEngineAvailability] = [:]
+    /// Languages whose answer takes a while.
+    var slowLanguages: Set<String> = []
     var permission: DictationSpeechPermissionStatus = .notDetermined
     var askedLanguages: [DictationLanguage] = []
     var installs = 0
@@ -431,7 +463,9 @@ private final class FakeAppleSpeech: DictationAppleSpeechStatusProviding {
 
     func availability(for language: DictationLanguage) async -> DictationEngineAvailability {
         askedLanguages.append(language)
-        return availabilityAnswer
+        let identifier = language.identifier ?? ""
+        if slowLanguages.contains(identifier) { try? await Task.sleep(nanoseconds: 300_000_000) }
+        return answers[identifier] ?? availabilityAnswer
     }
 
     func supportedLocaleIdentifiers() async -> [String] { ["en-US", "it-IT"] }

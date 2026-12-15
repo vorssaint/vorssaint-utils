@@ -64,6 +64,9 @@ final class DictationSettingsModel: ObservableObject {
 
     /// Asks the Apple engine again what it can do for `language`.
     func refreshApple(language: DictationLanguage) {
+        // The last answer was for another language: show the check under
+        // way rather than that language's status.
+        if language != appleLanguage { appleAvailability = nil }
         appleLanguage = language
         appleTask?.cancel()
         guard let appleSpeech else {

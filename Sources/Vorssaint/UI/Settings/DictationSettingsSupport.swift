@@ -443,11 +443,13 @@ enum DictationSettingsSupport {
     /// The menu's choices, with a saved value the menu does not list kept in
     /// place (after clamping it to the allowed range).
     static func maxDurationOptions(current: Int) -> [Int] {
-        let range = DictationPreferences.maxRecordingSecondsRange
-        let saved = current <= 0
-            ? DictationPreferences.defaultMaxRecordingSeconds
-            : min(max(current, range.lowerBound), range.upperBound)
-        return Set(maxDurationChoices + [saved]).sorted()
+        Set(maxDurationChoices + [selectedMaxDuration(stored: current)]).sorted()
+    }
+
+    /// The limit the menu shows as chosen: the one dictations actually use,
+    /// which `maxDurationOptions` always lists.
+    static func selectedMaxDuration(stored: Int) -> Int {
+        DictationPreferences.sanitizedMaxRecordingSeconds(stored)
     }
 
     static func durationText(seconds: Int, language: AppLanguage) -> String {

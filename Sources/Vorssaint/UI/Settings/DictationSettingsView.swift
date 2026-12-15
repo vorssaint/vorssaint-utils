@@ -449,8 +449,7 @@ struct DictationSettingsView: View {
 
     private var maxSecondsBinding: Binding<Int> {
         Binding(get: {
-            DictationSettingsSupport.maxDurationOptions(current: maxSeconds).contains(maxSeconds)
-                ? maxSeconds : DictationPreferences.defaultMaxRecordingSeconds
+            DictationSettingsSupport.selectedMaxDuration(stored: maxSeconds)
         }, set: { value in
             maxSeconds = value
             controller.syncWithPreferences()

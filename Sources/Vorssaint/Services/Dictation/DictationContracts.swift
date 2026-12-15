@@ -362,15 +362,20 @@ struct DictationPreferences: Equatable, Sendable {
     var playsSounds: Bool
     var maxRecordingDuration: TimeInterval
 
+    /// The recording limit a stored value stands for: the default when unset
+    /// or invalid, otherwise clamped to `maxRecordingSecondsRange`.
+    static func sanitizedMaxRecordingSeconds(_ seconds: Int) -> Int {
+        seconds <= 0
+            ? defaultMaxRecordingSeconds
+            : min(max(seconds, maxRecordingSecondsRange.lowerBound), maxRecordingSecondsRange.upperBound)
+    }
+
     static func load(boolFor: (String) -> Bool,
                      stringFor: (String) -> String?,
                      integerFor: (String) -> Int) -> DictationPreferences {
         let model = stringFor(DefaultsKey.dictationWhisperModel)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let seconds = integerFor(DefaultsKey.dictationMaxRecordingSeconds)
-        let clamped = seconds <= 0
-            ? defaultMaxRecordingSeconds
-            : min(max(seconds, maxRecordingSecondsRange.lowerBound), maxRecordingSecondsRange.upperBound)
+        let clamped = sanitizedMaxRecordingSeconds(integerFor(DefaultsKey.dictationMaxRecordingSeconds))
         return DictationPreferences(
             isEnabled: boolFor(DefaultsKey.dictationEnabled),
             engine: .sanitized(stringFor(DefaultsKey.dictationEngine)),
