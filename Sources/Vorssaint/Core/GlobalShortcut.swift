@@ -257,6 +257,12 @@ struct GlobalShortcut: Equatable, Hashable {
     // takes it over keeps the muscle memory and only the grid changes.
     static let commandBarEmojiDefault = GlobalShortcut(keyCode: Int64(kVK_Space),
                                                        modifiers: [.control, .command])
+    // Dictation is held while speaking, so its key sits under the left index
+    // finger beside the modifiers: F on the free control-option-command
+    // layer, which macOS leaves unassigned. It only registers once the
+    // feature is installed and switched on.
+    static let dictationDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_F),
+                                                 modifiers: [.control, .option, .command])
 
     static func saved(for key: String, fallback: GlobalShortcut) -> GlobalShortcut {
         if let raw = UserDefaults.standard.string(forKey: key),
@@ -772,6 +778,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     case keyboardBrightnessIncrease
     case pointerNextDisplay
     case notch
+    case dictation
 
     var id: String { storageKey }
 
@@ -813,6 +820,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessIncrease: return DefaultsKey.keyboardBrightnessIncreaseShortcut
         case .pointerNextDisplay: return DefaultsKey.pointerDisplayShortcut
         case .notch: return DefaultsKey.notchShortcut
+        case .dictation: return DefaultsKey.dictationShortcut
         }
     }
 
@@ -854,6 +862,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessIncrease: return .keyboardBrightnessIncreaseDefault
         case .pointerNextDisplay: return .pointerNextDisplayDefault
         case .notch: return .notchDefault
+        case .dictation: return .dictationDefault
         }
     }
 
@@ -944,6 +953,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
             return FeatureStrings.brightness(L10n.shared.language).keyboardBrightnessIncrease
         case .pointerNextDisplay: return PointerDisplayStrings.localized(L10n.shared.language).title
         case .notch: return FeatureStrings.notch(L10n.shared.language).title
+        case .dictation: return FeatureStrings.dictation(L10n.shared.language).pageTitle
         }
     }
 
@@ -1010,6 +1020,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
             return [DefaultsKey.keyboardBrightnessShortcutsEnabled]
         case .pointerNextDisplay: return [DefaultsKey.pointerDisplayEnabled]
         case .notch: return [DefaultsKey.notchEnabled, DefaultsKey.notchShortcutEnabled]
+        case .dictation: return [DefaultsKey.dictationEnabled]
         }
     }
 
@@ -1044,6 +1055,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessDecrease, .keyboardBrightnessIncrease: return .brightness
         case .pointerNextDisplay: return .windowLayout
         case .notch: return .notch
+        case .dictation: return .dictation
         }
     }
 

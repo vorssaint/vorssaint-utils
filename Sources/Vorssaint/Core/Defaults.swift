@@ -370,6 +370,19 @@ enum DefaultsKey {
     // Findings already announced once, so a pending update nobody installs
     // does not speak up again after every relaunch.
     static let appUpdatesNotifiedIDs = "appUpdatesNotifiedIDs"
+    // Dictation. Values are the raw/storage values of the types in
+    // DictationContracts.swift; `DictationPreferences.load` reads them all.
+    // Downloaded Whisper models are files, never preferences, so they stay
+    // out of settings backups by construction.
+    static let dictationEnabled = "dictationEnabled"
+    static let dictationShortcut = "dictationShortcut"                  // GlobalShortcut storage value
+    static let dictationEngine = "dictationEngine"                      // DictationEngineKind.rawValue
+    static let dictationWhisperModel = "dictationWhisperModel"          // WhisperModelDescriptor.id; "" = none
+    static let dictationLanguage = "dictationLanguage"                  // DictationLanguage.storageValue
+    static let dictationCorrectionEnabled = "dictationCorrectionEnabled"
+    static let dictationActivationMode = "dictationActivationMode"      // DictationActivationMode.rawValue
+    static let dictationPlaySounds = "dictationPlaySounds"
+    static let dictationMaxRecordingSeconds = "dictationMaxRecordingSeconds"
     static let panelUtilityMedia = "panelUtilityMedia"
     static let panelUtilityClipboard = "panelUtilityClipboard"
     static let panelUtilityWindowLayout = "panelUtilityWindowLayout"
@@ -1700,6 +1713,15 @@ enum Defaults {
         DefaultsKey.appUpdatesLastCheck: 0.0,
         DefaultsKey.appUpdatesLastCount: 0,
         DefaultsKey.appUpdatesNotifiedIDs: [String](),
+        DefaultsKey.dictationEnabled: false,
+        DefaultsKey.dictationShortcut: GlobalShortcut.dictationDefault.storageValue,
+        DefaultsKey.dictationEngine: DictationEngineKind.defaultValue.rawValue,
+        DefaultsKey.dictationWhisperModel: "",
+        DefaultsKey.dictationLanguage: DictationLanguage.automatic.storageValue,
+        DefaultsKey.dictationCorrectionEnabled: true,
+        DefaultsKey.dictationActivationMode: DictationActivationMode.defaultValue.rawValue,
+        DefaultsKey.dictationPlaySounds: true,
+        DefaultsKey.dictationMaxRecordingSeconds: DictationPreferences.defaultMaxRecordingSeconds,
         DefaultsKey.panelUtilityMedia: true,
         DefaultsKey.panelUtilityClipboard: true,
         DefaultsKey.panelUtilityWindowLayout: true,
