@@ -415,8 +415,8 @@ struct NotchActionTile: View {
     var reading: String?
     /// A timer's reading rolls down toward zero; a stopwatch's rolls up.
     var readingCountsDown = false
-    /// A shorter title for the line under a reading when `title` does not
-    /// fit whole; help and VoiceOver keep `title`.
+    /// A shorter title for a narrow tile or the line under a reading.
+    /// Help and VoiceOver keep the full title.
     var compactTitle: String?
     var active = false
     var accent: NotchTileAccent = .selection
@@ -474,9 +474,10 @@ struct NotchActionTile: View {
                 text.hidden()
                 ViewThatFits(in: .horizontal) {
                     text.frame(idealWidth: titleWidth(.standard))
-                    text.fontWidth(.condensed).frame(idealWidth: titleWidth(.condensed))
+                    text.fontWidth(.condensed).allowsTightening(compactTitle != nil)
+                        .frame(idealWidth: titleWidth(.condensed))
                     text.fontWidth(.compressed).frame(idealWidth: titleWidth(.compressed))
-                    text
+                    wrappedTitle(text)
                 }
                 // The capture row shares its width evenly across the tools.
                 .frame(minWidth: 0, maxWidth: .infinity)
@@ -485,6 +486,27 @@ struct NotchActionTile: View {
             .lineLimit(2).multilineTextAlignment(.center)
             .minimumScaleFactor(0.85)
             .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private func wrappedTitle(_ text: Text) -> some View {
+        if let compactTitle {
+            ViewThatFits(in: .vertical) {
+                // A translation with an explicit break already spells out the
+                // whole compound. Otherwise try natural wrapping at the scale
+                // floor before shortening a title, even one without spaces.
+                if !compactTitle.contains("\n") {
+                    Text(title).font(.system(size: 11 * 0.85, weight: .medium))
+                        .lineLimit(nil)
+                        .frame(maxWidth: .infinity)
+                        .hidden()
+                        .overlay(alignment: .top) { text.fixedSize(horizontal: false, vertical: true) }
+                }
+                Text(compactTitle).font(.system(size: 11, weight: .medium)).fontWidth(.compressed)
+            }
+            .frame(height: 28, alignment: .top)
+        } else {
+            text
         }
     }
 

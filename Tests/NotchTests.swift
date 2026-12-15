@@ -311,6 +311,23 @@ enum NotchTests {
             host.layoutSubtreeIfNeeded()
             suite.expect(host.fittingSize.width <= titleWidth(language),
                          "the measured capture title covers the \(language.rawValue) title as drawn (\(host.fittingSize.width))")
+
+            let tools = ScreenCaptureTool.allCases
+            let labels = tools.map { tool in
+                FeatureStrings.compactCaptureTitle(tool, language)
+                    ?? tool.settingsTitle(.localized(language), language: language)
+            }
+            suite.expect(Set(labels).count == tools.count && !labels.contains(""),
+                         "compact capture tools remain distinct in \(language.rawValue)")
+            // Six tiles share the row after its margins, gaps and button padding.
+            let width = (NotchSize.widthRange.lowerBound - 2 * 18 - 5 * 6) / 6 - 2 * 4
+            for (tool, label) in zip(tools, labels) {
+                let text = Text(label).font(.system(size: 11 * 0.85, weight: .medium)).fontWidth(.compressed)
+                    .fixedSize(horizontal: false, vertical: true).frame(width: width)
+                let height = NSHostingView(rootView: text).fittingSize.height
+                suite.expect(height > 0 && height <= 28,
+                             "the narrowest capture row fits \(language.rawValue) \(tool.rawValue) in two lines")
+            }
         }
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
         var geometries: [NotchGeometry] = []
