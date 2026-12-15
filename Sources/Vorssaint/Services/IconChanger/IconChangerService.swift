@@ -46,6 +46,9 @@ final class IconChangerService: ObservableObject {
     private init() {
         rules = Support.decodeRules(UserDefaults.standard.string(forKey: DefaultsKey.iconChangerRules))
         hasAppManagementAccess = !rules.isEmpty
+        if hasAppManagementAccess {
+            Permissions.shared.recordAppManagementAccess(true)
+        }
     }
 
     private var strings: IconChangerStrings { FeatureStrings.iconChanger(L10n.shared.language) }
@@ -224,11 +227,13 @@ final class IconChangerService: ObservableObject {
                     if permDenied {
                         if let existing { self.statuses[existing.id] = .permissionDenied }
                         self.hasAppManagementAccess = false
+                        Permissions.shared.recordAppManagementAccess(false)
                         self.permissionPromptMessage = errMsg
                     }
                     self.lastNotice = Notice(kind: .error, message: errMsg, opensAppManagementSettings: permDenied); return
                 }
                 self.hasAppManagementAccess = true
+                Permissions.shared.recordAppManagementAccess(true)
                 let kind: Notice.Kind = meta.hasDockTilePlugIn ? .warning : .info
                 let fmt = meta.hasDockTilePlugIn ? strings.noticeAppliedDockPlugInFormat
                     : outcome.relaunch ? strings.noticeAppliedRelaunchFormat : strings.noticeAppliedFormat
@@ -265,10 +270,14 @@ final class IconChangerService: ObservableObject {
                 guard restored else {
                     self.statuses[ruleID] = .permissionDenied
                     self.hasAppManagementAccess = false
+                    Permissions.shared.recordAppManagementAccess(false)
                     self.permissionPromptMessage = strings.errorRestoreFailed
                     self.lastNotice = Notice(kind: .error, message: strings.errorRestoreFailed, opensAppManagementSettings: true); return
                 }
-                if primaryURL != nil { self.hasAppManagementAccess = true }
+                if primaryURL != nil {
+                    self.hasAppManagementAccess = true
+                    Permissions.shared.recordAppManagementAccess(true)
+                }
                 self.commitRule(ruleID: ruleID, updated: nil, oldIconFile: rule.iconFileName,
                                 notice: Notice(kind: .info, message: String(format: strings.noticeRestoredFormat, rule.appName)))
             }
@@ -385,8 +394,13 @@ final class IconChangerService: ObservableObject {
         if reapplied > 0 && refreshDock && now - lastAutoDockRefreshAt > 5 {
             lastAutoDockRefreshAt = now; workQueue.async { Self.flushDockCacheAndRestart() }
         }
-        if permFailures > 0 { hasAppManagementAccess = false }
-        else if reapplied > 0 { hasAppManagementAccess = true }
+        if permFailures > 0 {
+            hasAppManagementAccess = false
+            Permissions.shared.recordAppManagementAccess(false)
+        } else if reapplied > 0 {
+            hasAppManagementAccess = true
+            Permissions.shared.recordAppManagementAccess(true)
+        }
         if notifyUser {
             if reapplied > 0 {
                 lastNotice = Notice(kind: .info, message: String(format: strings.noticeReappliedFormat, reapplied), offersDockRefresh: !refreshDock)

@@ -6,6 +6,13 @@ import Foundation
 
 enum IconChangerTests {
     static func run(_ suite: TestSuite) {
+        // MARK: Feature catalog & onboarding permissions
+
+        suite.expect(AppFeature.iconChanger.permissions == [.appManagement]
+                     && AppFeature.iconChanger.onboardingPermissions == [.appManagement]
+                     && AppFeature.onboardingPermissions(for: [.iconChanger]) == [.appManagement],
+                     "icon changer declares and surfaces App Management during onboarding")
+
         // MARK: System & Trash path guards
 
         suite.expect(IconChangerSupport.isSystemProtectedPath("/System/Applications/Safari.app")

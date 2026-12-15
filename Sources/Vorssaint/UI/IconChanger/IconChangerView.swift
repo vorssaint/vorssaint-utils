@@ -19,6 +19,7 @@ struct IconChangerView: View {
     }
 
     @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var service = IconChangerService.shared
     @AppStorage(DefaultsKey.iconChangerAutoReapply) private var autoReapply = true
     @AppStorage(DefaultsKey.iconChangerRefreshDock) private var refreshDock = false
@@ -42,6 +43,11 @@ struct IconChangerView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 headerSection
+                if permissions.appManagement != .granted {
+                    SettingsCard(title: l10n.s.permissionRequired) {
+                        PermissionRow(.appManagement, caption: FeatureStrings.hub(l10n.language).explainAppManagement)
+                    }
+                }
                 if let notice = service.lastNotice { noticeBanner(notice) }
                 composerCard
                 customizedAppsCard
@@ -101,22 +107,6 @@ struct IconChangerView: View {
                 Text(text.composerCaption).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            if service.hasAppManagementAccess {
-                HStack(spacing: 5) {
-                    Image(systemName: "checkmark.circle.fill")
-                    Text("\(FeatureStrings.settingsCategories(l10n.language).appManagement): \(l10n.s.permissionGranted)")
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.green)
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(Color.green.opacity(0.12), in: Capsule())
-            } else {
-                Button { Permissions.shared.openAppManagementSettings() } label: {
-                    Label(l10n.s.permissionOpenSettings, systemImage: "lock.shield")
-                }
-                .controlSize(.small)
-                .help(text.statusPermissionNeeded)
-            }
         }
     }
 

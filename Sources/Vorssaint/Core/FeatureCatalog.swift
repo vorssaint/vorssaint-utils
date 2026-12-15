@@ -404,18 +404,27 @@ extension AppFeature {
         }
     }
 
-    /// Broad grants worth explaining during first run. Permissions used only
-    /// by an optional sub-feature stay contextual, at the moment that control
-    /// is actually used.
+    /// Core permissions worth requesting during first run when the user chooses
+    /// this feature. Permissions used only by an optional sub-feature stay
+    /// contextual, at the moment that control is actually used.
     var onboardingPermissions: [AppPermission] {
         switch self {
         case .keepAwake, .brightness, .radialMenu, .quickToggles, .cleaner,
-             .uninstaller, .homebrew, .appUpdates, .iconChanger, .mixer, .cameraPreview,
+             .uninstaller, .homebrew, .appUpdates, .mixer, .cameraPreview,
              .micMute, .musicBlock, .notchWatch:
             return []
+        case .iconChanger:
+            return [.appManagement]
         default:
             return permissions.filter { $0 == .accessibility || $0 == .screenRecording }
         }
+    }
+
+    /// Deduplicated onboarding permissions for a selection of features, in
+    /// canonical `AppPermission.allCases` display order.
+    static func onboardingPermissions(for features: Set<AppFeature>) -> [AppPermission] {
+        let needed = Set(features.flatMap(\.onboardingPermissions))
+        return AppPermission.allCases.filter { needed.contains($0) }
     }
 
     static func features(in group: FeatureGroup) -> [AppFeature] {
@@ -629,6 +638,12 @@ extension AppFeature {
 }
 
 extension AppPermission {
+    /// Whether this permission can change while System Settings is open and
+    /// needs periodic polling while a permission surface is visible.
+    var monitorsActivePolling: Bool {
+        self == .accessibility || self == .screenRecording
+    }
+
     var symbolName: String {
         switch self {
         case .accessibility: return "accessibility"
