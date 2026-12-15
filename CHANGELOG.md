@@ -120,6 +120,7 @@ All notable changes to this project are documented here. The format follows
 - Super key tracks changes separately on each keyboard. It skips remapping if macOS cannot identify the keyboards safely.
 - If you quit just after stopping a video, the app shows that it is still saving. You can quit or retry a settings import once the video is ready. A new quit request after 20 seconds can still interrupt a stalled save.
 - The Features list keeps your place when the restart or unused features notice changes twice in a row. Thanks to @COMEBACKISREAL.
+- Text Snippets skips an expansion when the last key has already reached the app. It also checks the destination before a delayed paste.
 
 ## [3.4.6] - 2026-12-05
 
