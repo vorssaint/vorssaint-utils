@@ -422,10 +422,20 @@ struct NotchActionTile: View {
     var compactTitle: String?
     var active = false
     var accent: NotchTileAccent = .selection
+    /// Choices a press and hold offers, named for VoiceOver by `holdTitle`.
+    /// A click still runs `action`.
+    var holdItems: [NotchMenuItem]?
+    var holdTitle: String?
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var holdAnchor = NotchMenuAnchor()
+    @State private var heldForMenu = false
     var body: some View {
-        Button(action: action) {
+        Button {
+            // The release that ends a hold is not a click.
+            if heldForMenu { heldForMenu = false; return }
+            action()
+        } label: {
             // The highlight follows the title's actual height. Keep the circles
             // level across the row and leave room for a reading above the title.
             VStack(spacing: 4) {
@@ -448,6 +458,22 @@ struct NotchActionTile: View {
         .accessibilityValue(reading ?? "")
         .accessibilityAddTraits(active ? .isSelected : [])
         .help(title)
+        .background { if holdItems != nil { NotchMenuAnchorView(anchor: holdAnchor) } }
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in showHoldMenu() },
+                             including: holdItems == nil ? .none : .all)
+        .accessibilityActions {
+            if let holdTitle, holdItems != nil {
+                Button(holdTitle) { holdAnchor.popUp(holdItems ?? []) }
+            }
+        }
+    }
+
+    private func showHoldMenu() {
+        guard let holdItems else { return }
+        heldForMenu = true
+        holdAnchor.popUp(holdItems)
+        // The menu may take the release itself; then no click follows to clear the flag.
+        DispatchQueue.main.async { heldForMenu = false }
     }
 
     @ViewBuilder private var label: some View {
@@ -604,7 +630,18 @@ private struct NotchAwakeButton: View {
     var body: some View {
         NotchActionTile(symbol: service.isActive ? "cup.and.saucer.fill" : "cup.and.saucer",
                         title: l10n.s.keepAwakeTitle, active: service.isActive,
-                        accent: .awake, action: service.toggle)
+                        accent: .awake, holdItems: durationItems, holdTitle: l10n.s.durationLabel,
+                        action: service.toggle)
+    }
+
+    /// The panel's session durations; the running pick is checked.
+    private var durationItems: [NotchMenuItem] {
+        let current = service.isActive && service.sessionTrigger != .automation ? service.sessionMinutes : nil
+        return DurationPicker.choices.map { minutes in
+            NotchMenuItem(title: DurationPicker.title(for: minutes, l10n.s), checked: current == minutes) {
+                service.activate(minutes: minutes)
+            }
+        }
     }
 }
 
