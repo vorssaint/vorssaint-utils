@@ -44,6 +44,10 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private var lastMissionControlCheck: TimeInterval = -.infinity
     private var lastMissionControlProbe: TimeInterval = -.infinity
     private var overviewWasVisible = false
+    /// Until when a Dock overview event keeps the fast checks running, in
+    /// system uptime. The notification can arrive before the overview window.
+    private var overviewExpectedUntil: TimeInterval = -.infinity
+    private var overviewEvents: NotchOverviewEvents.Subscription?
     /// How long past the last file drop it accepted the island still counts
     /// as holding it, in system uptime.
     private var fileDropHeldUntil: TimeInterval = -.infinity
@@ -103,6 +107,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         appliedFrame = panel.frame
         overlaySpace?.add(panel)
         panel.visibilityDidChange = { [weak self] in self?.syncMissionControlMonitoring() }
+        overviewEvents = NotchOverviewEvents.shared.subscribe { [weak self] in self?.overviewEventArrived() }
     }
 
     /// Whether leaving content is fading out with the shape rather than hidden at once.
@@ -679,12 +684,25 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         if panel.isVisible { refreshMissionControlState(now: true) }
     }
 
-    private var missionControlCheckInterval: TimeInterval {
-        overviewWasVisible || concealedForMissionControl ? 0.08 : 0.25
+    /// An overview opened or closed, or the Dock's notifications started or
+    /// stopped. Check now and keep checking quickly for a moment.
+    private func overviewEventArrived() {
+        overviewExpectedUntil = ProcessInfo.processInfo.systemUptime + 1
+        syncMissionControlMonitoring()
     }
 
+    private var awaitsOverview: Bool {
+        overviewWasVisible || concealedForMissionControl
+            || ProcessInfo.processInfo.systemUptime < overviewExpectedUntil
+    }
+
+    private var missionControlCheckInterval: TimeInterval {
+        awaitsOverview ? 0.08 : 0.25
+    }
+
+    /// While the Dock reports overviews, a resting island has nothing to poll.
     private func updateMissionControlTimer() {
-        guard panel.isVisible || concealedForMissionControl else {
+        guard panel.isVisible || concealedForMissionControl, awaitsOverview || !NotchOverviewEvents.observing else {
             missionControlTimer?.invalidate()
             missionControlTimer = nil
             return
@@ -912,6 +930,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     }
 
     func close() {
+        overviewEvents?.invalidate()
+        overviewEvents = nil
         missionControlTimer?.invalidate()
         missionControlTimer = nil
         panel.visibilityDidChange = nil
