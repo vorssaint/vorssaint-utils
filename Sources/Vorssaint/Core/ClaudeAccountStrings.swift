@@ -24,6 +24,13 @@ extension FeatureStrings {
             duplicateFolder: "This profile folder is already in the list.",
             noLimits: "Claude Code has not returned limits for this account yet.",
             signInHelp: "How to sign in to another Claude account")
+        case .nl: return ClaudeAccountStrings(
+            accountsTitle: "Claude-accounts", allAccounts: "Alle accounts",
+            multipleExplanation: "Alle vermelde profielen worden tegelijk gevolgd. Kies een account op de AI-pagina om het gebruik ervan te zien, of Alle accounts voor de gecombineerde totalen. Het eerste account levert de limieten van het eiland in rust en de limietmeldingen. De accounts moeten al zijn ingelogd via Claude Code.",
+            defaultAccount: "Standaardaccount", invalidFolder: "Kies een bestaande Claude Code-profielmap die van jou is en een eigen .claude.json-bestand bevat. Anderen mogen niet in de map kunnen schrijven en het bestand mag geen koppeling zijn.",
+            duplicateFolder: "Deze profielmap staat al in de lijst.",
+            noLimits: "Claude Code heeft nog geen limieten voor dit account teruggegeven.",
+            signInHelp: "Inloggen met een ander Claude-account")
         case .ptBR: return ClaudeAccountStrings(
             accountsTitle: "Contas do Claude", allAccounts: "Todas as contas",
             multipleExplanation: "Todos os perfis listados são monitorados juntos. Escolha uma conta na página de IA para ver seu uso ou Todas as contas para os totais combinados. A primeira conta fornece os limites da ilha em repouso e os alertas de limite. As contas já devem estar conectadas pelo Claude Code.",
@@ -52,6 +59,13 @@ extension FeatureStrings {
             duplicateFolder: "Esta carpeta de perfil ya está en la lista.",
             noLimits: "Claude Code aún no ha devuelto los límites de esta cuenta.",
             signInHelp: "Cómo iniciar sesión en otra cuenta de Claude")
+        case .ca: return ClaudeAccountStrings(
+            accountsTitle: "Comptes del Claude", allAccounts: "Tots els comptes",
+            multipleExplanation: "Tots els perfils de la llista se supervisen alhora. Tria un compte a la pàgina d’IA per veure’n l’ús, o Tots els comptes per als totals combinats. El primer compte proporciona els límits de l’illa en repòs i els avisos de límit. Els comptes ja han de tenir la sessió iniciada al Claude Code.",
+            defaultAccount: "Compte per omissió", invalidFolder: "Tria una carpeta de perfil del Claude Code que ja existeixi, que sigui teva i que contingui el seu propi arxiu .claude.json. Ningú més no hi ha de poder escriure i l’arxiu no ha de ser un enllaç.",
+            duplicateFolder: "Aquesta carpeta de perfil ja és a la llista.",
+            noLimits: "El Claude Code encara no ha retornat els límits d’aquest compte.",
+            signInHelp: "Com iniciar la sessió en un altre compte del Claude")
         case .sk: return ClaudeAccountStrings(
             accountsTitle: "Účty Claude", allAccounts: "Všetky účty",
             multipleExplanation: "Všetky uvedené profily sa sledujú súčasne. Na stránke AI vyberte účet pre jeho používanie alebo Všetky účty pre spoločné súčty. Prvý účet poskytuje limity ostrovčeka v pokoji a upozornenia na limity. Účty už musia byť prihlásené cez Claude Code.",
@@ -59,6 +73,13 @@ extension FeatureStrings {
             duplicateFolder: "Tento priečinok profilu už je v zozname.",
             noLimits: "Claude Code zatiaľ nevrátil limity tohto účtu.",
             signInHelp: "Ako sa prihlásiť do iného účtu Claude")
+        case .cs: return ClaudeAccountStrings(
+            accountsTitle: "Účty Claude", allAccounts: "Všechny účty",
+            multipleExplanation: "Všechny uvedené profily se sledují současně. Na stránce AI vyberte účet pro jeho využití nebo Všechny účty pro společné součty. První účet poskytuje limity ostrova v klidu a upozornění na limity. Účty už musí být přihlášené přes Claude Code.",
+            defaultAccount: "Výchozí účet", invalidFolder: "Vyberte existující složku profilu Claude Code, která vám patří a obsahuje vlastní soubor .claude.json. Ostatní do složky nesmí zapisovat a soubor nesmí být odkazem.",
+            duplicateFolder: "Tato složka profilu už je v seznamu.",
+            noLimits: "Claude Code zatím nevrátil limity tohoto účtu.",
+            signInHelp: "Jak se přihlásit k jinému účtu Claude")
         case .de: return ClaudeAccountStrings(
             accountsTitle: "Claude-Konten", allAccounts: "Alle Konten",
             multipleExplanation: "Alle aufgeführten Profile werden gleichzeitig überwacht. Wählen Sie auf der KI-Seite ein Konto für dessen Nutzung oder Alle Konten für die Gesamtsummen. Das erste Konto liefert die Limits der ruhenden Insel und die Limitwarnungen. Die Konten müssen bereits in Claude Code angemeldet sein.",

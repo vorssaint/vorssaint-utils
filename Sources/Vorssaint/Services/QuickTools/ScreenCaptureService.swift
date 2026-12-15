@@ -66,6 +66,7 @@ final class ScreenCaptureService: ObservableObject {
     private var countdown: DispatchWorkItem?
     private var countdownTools: [ScreenCaptureTool]?
     private var countdownRemaining = 0
+    private var countdownGeneration = 0
 
     var protectedWindowIDs: Set<CGWindowID> {
         selection?.protectedWindowIDs ?? []
@@ -178,6 +179,8 @@ final class ScreenCaptureService: ObservableObject {
             action()
             return
         }
+        guard countdown == nil else { return }
+        countdownGeneration &+= 1
         countdownRemaining = delay
         countdownTools = tools
         tickCountdown(action: action)
@@ -187,16 +190,21 @@ final class ScreenCaptureService: ObservableObject {
         guard countdownRemaining > 0 else {
             countdown = nil
             countdownTools = nil
+            QuickToolHUD.endCountdown(for: .screenshot)
             action()
             return
         }
-        QuickToolHUD.showCountdown(countdownRemaining)
+        let generation = countdownGeneration
         let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
+            guard let self, self.countdownGeneration == generation, self.countdown != nil else { return }
             self.countdownRemaining -= 1
             self.tickCountdown(action: action)
         }
         countdown = work
+        QuickToolHUD.showCountdown(countdownRemaining, for: .screenshot) { [weak self] in
+            guard let self, self.countdownGeneration == generation else { return }
+            _ = self.cancelCountdownIfActive()
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
     }
 
@@ -344,6 +352,7 @@ final class ScreenCaptureService: ObservableObject {
         countdown = nil
         countdownTools = nil
         countdownRemaining = 0
+        QuickToolHUD.endCountdown(for: .screenshot)
         return true
     }
 

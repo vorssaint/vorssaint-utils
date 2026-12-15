@@ -114,10 +114,10 @@ final class AgentUsageService: ObservableObject {
     private var publishScheduled = false
     /// The last snapshot handed over, to tell when time alone changes it.
     private var published = AgentUsageSnapshot()
-    private var claudePlan: AgentPlan?
+    private var claudePlan: AgentPlan? { claudeProfileReading.plan }
     /// The organization Claude Code signs in to, when its profile says.
-    private var claudeOrganization: String?
-    private var claudeIdentity: ClaudeAccountProfile.Identity?
+    private var claudeOrganization: String? { claudeIdentity?.organization }
+    private var claudeIdentity: ClaudeAccountProfile.Identity? { claudeProfileReading.identity }
     private var readerClaudeProfile = ClaudeAccountProfile()
     private var readerClaudeAccounts: [ClaudeMonitoredAccount] = []
     private var readerClaudeScopes: [String: String] = [:]
@@ -126,12 +126,12 @@ final class AgentUsageService: ObservableObject {
     /// Accounts whose folder turned out to be an earlier account's.
     private var readerClaudeAliases: Set<String> = []
     private var readerClaudeFilter: String?
-    private var claudeProfileModified: Date?
+    private var claudeProfileReading = ClaudeAccountProfile.Reading()
     /// A plan's price comes from the price list as well as the profile.
     private var claudePlanPrices: AgentPriceList?
     private var additionalClaudePlans: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?, login: ClaudeProfileLimitsState.Login)] = [:]
-    private var claudeAppModified: Date?
-    private var claudeAppSamples: [AgentClaudeAppUsage.Sample] = []
+    private var claudeAppHistory: AgentClaudeAppUsage.History?
+    private var claudeAppSamples: [AgentClaudeAppUsage.Sample] { claudeAppHistory?.samples ?? [] }
     private var claudeAccountLimits: AgentLimits?
     private var shippedPrices: AgentPriceList?
     private var previousLimits: [AgentProvider: AgentLimits] = [:]
@@ -220,6 +220,9 @@ final class AgentUsageService: ObservableObject {
             guard readerSession >= 0 else { return }
             // A projects folder relinked during the pause moves history between accounts.
             _ = refreshClaudeOwnership()
+            readClaudePlan()
+            readAdditionalClaudePlans()
+            readClaudeApp(now: Date())
             watch(AgentLogRoot.all(home: home, claudeProfile: readerClaudeProfile,
                 additionalClaudeProfiles: readerClaudeAccounts.dropFirst().map(\.profile), providers: enabled))
             _ = retireUnwatchedClaudeLogs()
@@ -323,14 +326,10 @@ final class AgentUsageService: ObservableObject {
             previousLimits.removeAll()
             warned.removeAll()
             budgetDay = nil
-            claudePlan = nil
-            claudeOrganization = nil
-            claudeIdentity = nil
-            claudeProfileModified = nil
+            claudeProfileReading = ClaudeAccountProfile.Reading()
             claudePlanPrices = nil
             additionalClaudePlans.removeAll()
-            claudeAppModified = nil
-            claudeAppSamples = []
+            claudeAppHistory = nil
             claudeAccountLimits = nil
             savedMark = nil
             lastSave = .distantPast
@@ -858,9 +857,7 @@ final class AgentUsageService: ObservableObject {
         }
         let snapshots = accountSnapshots
         checkBudget(next)
-        let checked = enabled.contains(.claude) ? claudeAppSamples.last(where: {
-            claudeOrganization == nil || $0.organization == nil || $0.organization == claudeOrganization
-        })?.date : nil
+        let checked = enabled.contains(.claude) ? claudeAppSamples.last?.date : nil
         let listed = AgentPricing.list.updated
         let prices = listed == AgentPriceList.empty.updated ? nil : listed
         let identity = claudeIdentity
@@ -951,32 +948,22 @@ final class AgentUsageService: ObservableObject {
     /// fields are discarded, and the identity stays out of the usage archive.
     private func readClaudePlan() {
         guard enabled.contains(.claude) else { return }
-        let url = readerClaudeProfile.profileURL(home: home)
-        let modified = (try? url.resourceValues(forKeys: [.attributeModificationDateKey]))?.attributeModificationDate
         // A corrected list can keep its date, so the whole list is compared.
         let prices = AgentPricing.list
-        guard modified != claudeProfileModified || prices != claudePlanPrices
-                || !readerClaudeProfile.isAvailable(home: home) else { return }
-        claudeProfileModified = modified
+        let reading = readerClaudeProfile.read(home: home,
+            reusing: prices == claudePlanPrices ? claudeProfileReading : nil)
         claudePlanPrices = prices
-        let reading = readerClaudeProfile.read(home: home)
-        if reading.identity != claudeIdentity {
-            claudeAccountLimits = nil
-            store.clearLimits(.claude)
+        guard reading != claudeProfileReading else { return }
+        if reading.identity != claudeIdentity || reading.rejected {
+            claudeAppHistory = nil
             previousLimits[.claude] = nil
             warned = warned.filter { $0.value.provider != .claude }
         }
-        guard let identity = reading.identity else {
-            claudePlan = nil
-            claudeOrganization = nil
-            claudeIdentity = nil
+        if reading.identity != claudeIdentity || reading.identity == nil {
             claudeAccountLimits = nil
             store.clearLimits(.claude)
-            return
         }
-        claudeIdentity = identity
-        claudeOrganization = identity.organization
-        claudePlan = reading.plan
+        claudeProfileReading = reading
     }
 
     /// Caches each additional Claude account's plan by profile modification date
@@ -1015,19 +1002,18 @@ final class AgentUsageService: ObservableObject {
     /// places them at `now` on every call, since a session ages out between
     /// saves. Runs on `queue`.
     private func readClaudeApp(now: Date) {
-        guard enabled.contains(.claude) else {
+        // A refused profile cannot authorize an unfiltered Desktop fallback.
+        guard enabled.contains(.claude), !claudeProfileReading.rejected else {
             store.clearLimits(.claude)
             claudeAccountLimits = nil
-            claudeAppModified = nil
-            claudeAppSamples = []
+            claudeAppHistory = nil
             return
         }
         // Desktop history identifies an organization, not an individual
         // account. A chosen profile uses only its own CLI reading, even if
         // the default app happens to be signed in to the same organization.
         if !readerClaudeProfile.isDefault {
-            claudeAppModified = nil
-            claudeAppSamples = []
+            claudeAppHistory = nil
             if let reading = AgentClaudeServer.current(claudeAccountLimits, now: now) {
                 store.setLimits(reading)
             } else {
@@ -1035,18 +1021,18 @@ final class AgentUsageService: ObservableObject {
             }
             return
         }
-        let url = AgentClaudeAppUsage.historyURL(home: home)
-        let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        if modified != claudeAppModified {
-            claudeAppModified = modified
-            claudeAppSamples = modified == nil ? []
-                : (try? Data(contentsOf: url)).flatMap(AgentClaudeAppUsage.samples) ?? []
+        let previous = claudeAppSamples.last
+        claudeAppHistory = AgentClaudeAppUsage.history(home: home, profile: claudeProfileReading, reusing: claudeAppHistory)
+        // With Desktop alone, the history is the only sign of an account
+        // switch. Comparing two organizations would invent alerts or resets.
+        if claudeIdentity == nil, previousLimits[.claude]?.source == .claudeApp,
+           let previous, previous.organization != claudeAppSamples.last?.organization {
+            previousLimits[.claude] = nil
+            warned = warned.filter { $0.value.provider != .claude }
         }
         // Claude Code's own first request can place the session's start.
-        let start = AgentClaudeAppUsage.sessionStart(store.claudeRecords(roots: ClaudeMonitoredAccount(directory: readerClaudeProfile.directory).logURLs(home: home)), samples: claudeAppSamples,
-                                                     organization: claudeOrganization)
-        let desktop = AgentClaudeAppUsage.limits(from: claudeAppSamples, now: now, sessionStart: start,
-                                                 organization: claudeOrganization)
+        let start = AgentClaudeAppUsage.sessionStart(store.claudeRecords(roots: ClaudeMonitoredAccount(directory: readerClaudeProfile.directory).logURLs(home: home)), samples: claudeAppSamples)
+        let desktop = AgentClaudeAppUsage.limits(from: claudeAppSamples, now: now, sessionStart: start)
         let account = AgentClaudeServer.current(claudeAccountLimits, now: now)
         // One source while the account answers. The app's session renewal is
         // the latest the session can end, so trading places with the exact
@@ -1088,10 +1074,13 @@ final class AgentUsageService: ObservableObject {
                 case .success(let summary):
                     self.noteClaudeCheck(nil)
                     self.queue.async {
-                        guard self.readerSession == session, self.enabled.contains(.claude) else { return }
+                        guard self.readerSession == session, self.enabled.contains(.claude),
+                              self.readerClaudeProfile == profile else { return }
                         self.readClaudePlan()
-                        guard self.readerClaudeProfile == profile, self.claudeIdentity == summary.identity else { return }
-                        self.claudeAccountLimits = summary.limits
+                        // Publish a refusal or account change even when it invalidates the answer.
+                        if !self.claudeProfileReading.rejected, self.claudeIdentity == summary.identity {
+                            self.claudeAccountLimits = summary.limits
+                        }
                         self.readClaudeApp(now: Date())
                         self.checkLimits()
                         self.schedulePublish()
