@@ -240,9 +240,14 @@ final class DictationAudioRecorder: DictationAudioRecording, @unchecked Sendable
             onChunk?(Array(samples))
         }
         engine.prepare()
-        do { try engine.start() }
-        catch { input.removeTap(onBus: 0); throw DictationError.underlying("audio engine did not start: \(error)") }
         self.engine = engine
+        // The input tap can deliver the first buffer before start() returns.
+        try lock.withLock {
+            guard generation == session, !cancelled else { throw DictationError.cancelled }
+            acceptsSamples = true
+        }
+        do { try engine.start() }
+        catch { throw DictationError.underlying("audio engine did not start: \(error)") }
         configObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
                 self?.queue.async {
@@ -252,9 +257,6 @@ final class DictationAudioRecorder: DictationAudioRecording, @unchecked Sendable
                     catch { self.haltEngine(); self.endAutomatically(session: session) }
                 }
             }
-        guard lock.withLock({ guard generation == session, !cancelled else { return false }; acceptsSamples = true; return true }) else {
-            throw DictationError.cancelled
-        }
     }
 
     private func haltEngine() {

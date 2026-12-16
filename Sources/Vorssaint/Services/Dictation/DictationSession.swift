@@ -18,7 +18,8 @@ struct DictationTriggerInterpreter: Equatable, Sendable {
     private var pressedAt: TimeInterval = 0
     private var startedByThisPress = false
 
-    init(activationMode: DictationActivationMode, minimumHoldDuration: TimeInterval = DictationAudio.minimumDuration) {
+    // Ignore accidental key taps independently of how much audio the mic captured.
+    init(activationMode: DictationActivationMode, minimumHoldDuration: TimeInterval = 0.3) {
         self.activationMode = activationMode; self.minimumHoldDuration = minimumHoldDuration
     }
 
@@ -352,7 +353,7 @@ final class DictationSession {
             let audio = try await recorder.stop()
             guard generation == id else { return }
             self.recorder = nil
-            if audio.isTooShort { throw DictationError.audioTooShort }
+            guard audio.hasAudio else { throw DictationError.cancelled }
             if audio.rootMeanSquare < Self.silenceLevel { throw DictationError.nothingRecognized }
             guard await ready?.value ?? false, generation == id else { return }
             // `language` is the one actually used, which the corrector gets.
@@ -492,7 +493,6 @@ extension DictationControlStrings {
         case .modelMissing: return errorModelMissing
         case .speechModelNotInstalled: return errorSpeechModelNotInstalled
         case .engineUnavailable: return errorEngineUnavailable
-        case .audioTooShort: return errorAudioTooShort
         case .nothingRecognized: return errorNothingRecognized
         case .secureInputActive: return errorSecureInput
         case .insertionFailed: return errorInsertionFailed

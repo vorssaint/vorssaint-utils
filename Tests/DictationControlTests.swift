@@ -327,16 +327,24 @@ enum DictationControlTests {
                      && multi.texts == ["Hello, world."],
                      "several languages reach the engine and the corrector gets the language actually used")
 
-        // Failures: short audio, silence, empty transcript, secure input on insert, mic open error
-        let short = Harness(); short.audio = DictationAudio(samples: [Float](repeating: 0.2, count: 1_600))
-        short.tapTwice(); short.settleIdle()
-        suite.expect(short.session.phase == .failed(.audioTooShort) && short.engines.last?.transcribeCount == 0
-                     && short.fire(DictationSession.errorDisplayDuration) && short.session.phase == .idle,
-                     "short audio fails before engine and error auto-hides")
+        // A three-second hold can yield less audio when the microphone starts late.
+        for count in [48_000, 1_600] {
+            let short = Harness(quietPrefs)
+            short.audio = DictationAudio(samples: [Float](repeating: 0.2, count: count))
+            short.press(0); short.release(3); short.settleIdle()
+            suite.expect(short.session.phase == .idle && short.engines.last?.transcribeCount == 1
+                         && short.texts == ["hello world"], "dictation inserts speech from \(count) captured samples")
+        }
+        let empty = Harness(); empty.audio = DictationAudio(samples: [])
+        empty.tapTwice(); empty.settleIdle()
+        suite.expect(empty.session.phase == .idle && empty.engines.last?.transcribeCount == 0
+                     && empty.texts.isEmpty && !empty.cues.contains(.failure), "empty capture ends quietly")
+
         let silent = Harness(); silent.audio = DictationAudio(samples: [Float](repeating: 0, count: 16_000))
         silent.tapTwice(); silent.settleIdle()
-        suite.expect(silent.session.phase == .failed(.nothingRecognized) && silent.engines.last?.transcribeCount == 0,
-                     "silence fails before engine")
+        suite.expect(silent.session.phase == .failed(.nothingRecognized) && silent.engines.last?.transcribeCount == 0
+                     && silent.fire(DictationSession.errorDisplayDuration) && silent.session.phase == .idle,
+                     "silence fails before engine and error auto-hides")
         let secInsert = Harness(); secInsert.insertError = .secureInputActive
         secInsert.tapTwice(); secInsert.settleIdle()
         suite.expect(secInsert.session.phase == .failed(.secureInputActive), "insertion refusal surfaces error")
@@ -483,7 +491,7 @@ enum DictationControlTests {
 
         let errors: [DictationError] = [
             .microphonePermissionDenied, .speechPermissionDenied, .accessibilityPermissionDenied, .noInputDevice,
-            .noModelSelected, .modelMissing, .speechModelNotInstalled, .engineUnavailable, .audioTooShort,
+            .noModelSelected, .modelMissing, .speechModelNotInstalled, .engineUnavailable,
             .nothingRecognized, .secureInputActive, .insertionFailed,
         ]
         for lang in AppLanguage.allCases {
@@ -1035,7 +1043,7 @@ enum DictationControlTests {
         spinUntil { tester.phase == .result("") }
         suite.expect(tester.phase == .result(""), "nothingRecognized maps to empty transcript result")
 
-        // Error paths: no model selected, speech permission denied, mic permission denied, too short
+        // Error paths: no model selected, speech permission denied, mic permission denied
         engine = FakeEngine(.whisper, nil)
         engine.avail = .unsupported(.noModelSelected)
         prefs.engine = .whisper
@@ -1064,8 +1072,8 @@ enum DictationControlTests {
         tester.start()
         spinUntil { tester.phase == .recording }
         tester.stop()
-        spinUntil { tester.phase == .failed(.audioTooShort) }
-        suite.expect(tester.phase == .failed(.audioTooShort), "very short recording reports audioTooShort")
+        spinUntil { tester.phase == .result("hello world") }
+        suite.expect(tester.phase == .result("hello world"), "very short recordings reach the transcription engine")
 
         // Cancellation mid-transcription ignores late result
         audio = DictationAudio(samples: [Float](repeating: 0.2, count: 16_000))

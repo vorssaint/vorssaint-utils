@@ -250,8 +250,7 @@ final class DictationTranscriptionTester: ObservableObject {
             let audio = try await recorder.stop()
             guard generation == id else { return }
             activeRecorder = nil
-            if audio.isTooShort { throw DictationError.audioTooShort }
-            if audio.rootMeanSquare < DictationSession.silenceLevel {
+            if !audio.hasAudio || audio.rootMeanSquare < DictationSession.silenceLevel {
                 finish(withResult: "")
                 return
             }

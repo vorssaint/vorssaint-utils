@@ -153,7 +153,6 @@ enum DictationMicrophoneTestPhase: Equatable, Sendable {
 @MainActor
 final class DictationMicrophoneTester: ObservableObject {
     static let maxDuration: TimeInterval = 10
-    static let minimumAudioDuration: TimeInterval = 0.05
     static let recordingTickInterval: TimeInterval = 0.1
     static let playbackTickInterval: TimeInterval = 1.0 / 30
 
@@ -361,7 +360,7 @@ final class DictationMicrophoneTester: ObservableObject {
             self.recorder = nil
             isStopping = false
             inputLevel = 0
-            guard !audio.samples.isEmpty, audio.duration >= Self.minimumAudioDuration else {
+            guard audio.hasAudio else {
                 fail(.noAudioRecorded)
                 return
             }

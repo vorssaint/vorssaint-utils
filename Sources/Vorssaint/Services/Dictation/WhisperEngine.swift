@@ -96,6 +96,16 @@ enum WhisperEngineSupport {
         return sysctlbyname("hw.perflevel0.physicalcpu", &value, &size, nil, 0) == 0 && value > 0 ? Int(value) : nil
     }
 
+    /// Some encoders need several frames. Pad only the decoder input, after checking for silence.
+    static func decoderSamples(for audio: DictationAudio) -> [Float] {
+        var samples = resampled(audio.samples, from: audio.sampleRate)
+        let halfSecond = Int(DictationAudio.targetSampleRate / 2)
+        if !samples.isEmpty, samples.count < halfSecond {
+            samples.append(contentsOf: repeatElement(0, count: halfSecond - samples.count))
+        }
+        return samples
+    }
+
     static func resampled(_ samples: [Float], from sampleRate: Double) -> [Float] {
         let target = DictationAudio.targetSampleRate
         guard sampleRate > 0, sampleRate != target, samples.count > 1 else { return samples }
@@ -269,8 +279,7 @@ final class WhisperEngine: DictationEngine, @unchecked Sendable {
     /// language. Long recordings are chunked cleanly for models that don't handle long-form audio.
     func transcribe(_ audio: DictationAudio, languages: [DictationLanguage]) async throws -> (text: String, language: DictationLanguage) {
         if Task.isCancelled { throw DictationError.cancelled }
-        guard !audio.isTooShort else { throw DictationError.audioTooShort }
-        guard audio.rootMeanSquare >= WhisperEngineSupport.silenceRootMeanSquare else { throw DictationError.nothingRecognized }
+        guard audio.hasAudio, audio.rootMeanSquare >= WhisperEngineSupport.silenceRootMeanSquare else { throw DictationError.nothingRecognized }
         guard let token = CancelToken() else { throw DictationError.underlying("transcribe.cpp: out of memory") }
         let lookup = modelLookup()
         let vocabEntries = vocabulary()
@@ -283,8 +292,7 @@ final class WhisperEngine: DictationEngine, @unchecked Sendable {
                 let model = try self.loadModel(for: lookup)
                 self.idleUnload?.cancel()
                 defer { self.scheduleIdleUnload() }
-                let samples = audio.sampleRate == DictationAudio.targetSampleRate
-                    ? audio.samples : WhisperEngineSupport.resampled(audio.samples, from: audio.sampleRate)
+                let samples = WhisperEngineSupport.decoderSamples(for: audio)
                 guard !samples.isEmpty else { throw DictationError.nothingRecognized }
 
                 let requested = WhisperEngineSupport.languageRequest(

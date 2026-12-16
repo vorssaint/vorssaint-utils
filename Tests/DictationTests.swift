@@ -165,8 +165,8 @@ enum DictationTests {
                      "a saved single language migrates to a one-element list, deduplicated, with the first as primary")
 
         let second = DictationAudio(samples: [Float](repeating: 0.5, count: 16_000))
-        suite.expect(abs(second.duration - 1) < 0.0001 && !second.isTooShort && abs(second.rootMeanSquare - 0.5) < 0.0001
-                     && DictationAudio(samples: []).isTooShort && DictationAudio(samples: [], sampleRate: 0).duration == 0
+        suite.expect(abs(second.duration - 1) < 0.0001 && second.hasAudio && abs(second.rootMeanSquare - 0.5) < 0.0001
+                     && !DictationAudio(samples: []).hasAudio && DictationAudio(samples: [], sampleRate: 0).duration == 0
                      && DictationAudio(samples: []).rootMeanSquare == 0
                      && abs(DictationAudio.rootMeanSquare([0.5, .nan, -0.5, 0.5]) - (0.75 / 4).squareRoot()) < 0.0001,
                      "DictationAudio duration and SIMD/NaN-safe RMS are accurate")
@@ -584,6 +584,14 @@ enum DictationTests {
                      "chunking passes long-form through, splits bounded audio on pauses, and joins cleanly")
 
         let ramp = (0..<48).map(Float.init)
+        let brief = DictationAudio(samples: [0.1, -0.2, 0.3])
+        let padded = WhisperEngineSupport.decoderSamples(for: brief)
+        let threeSeconds = DictationAudio(samples: [Float](repeating: 0.2, count: 48_000))
+        suite.expect(padded.count == 8_000 && padded.starts(with: brief.samples)
+                     && padded.dropFirst(brief.samples.count).allSatisfy { $0 == 0 }
+                     && WhisperEngineSupport.decoderSamples(for: threeSeconds) == threeSeconds.samples
+                     && WhisperEngineSupport.decoderSamples(for: DictationAudio(samples: [])).isEmpty,
+                     "local decoders get trailing silence for tiny clips and unchanged three-second audio")
         let down = WhisperEngineSupport.resampled(ramp, from: 48_000)
         let up = WhisperEngineSupport.resampled([0, 1, 2, 3], from: 8_000)
         suite.expect(down.count == 16 && down[1] == 3 && up.count == 8 && up[1] == 0.5
@@ -610,9 +618,9 @@ enum DictationTests {
         let none = WhisperEngine { .noModelSelected }
         suite.expect(runAsync { await none.availability() } == .unsupported(.noModelSelected)
                      && runAsyncError { try await none.prepare() } == .noModelSelected
-                     && runAsyncError { try await none.transcribe(DictationAudio(samples: Array(tone.prefix(1_600))), language: .automatic) } == .audioTooShort
+                     && runAsyncError { try await none.transcribe(DictationAudio(samples: Array(tone.prefix(1_600))), language: .automatic) } == .noModelSelected
                      && runAsyncError { try await none.transcribe(DictationAudio(samples: [Float](repeating: 0, count: 16_000)), language: .automatic) } == .nothingRecognized,
-                     "WhisperEngine rejects missing model, short audio and silence before decoding")
+                     "WhisperEngine checks the model even for short audio and skips silence")
 
         let garbageURL = FileManager.default.temporaryDirectory.appendingPathComponent("vorssaint-garbage-\(UUID().uuidString).gguf")
         defer { try? FileManager.default.removeItem(at: garbageURL) }

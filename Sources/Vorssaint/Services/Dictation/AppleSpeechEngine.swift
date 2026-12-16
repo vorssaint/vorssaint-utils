@@ -284,7 +284,7 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
     }
 
     func transcribe(_ audio: DictationAudio, language: DictationLanguage) async throws -> String {
-        guard !audio.isTooShort else { throw DictationError.audioTooShort }
+        guard audio.hasAudio else { throw DictationError.nothingRecognized }
         if Task.isCancelled { throw DictationError.cancelled }
         let text: String?
         do {

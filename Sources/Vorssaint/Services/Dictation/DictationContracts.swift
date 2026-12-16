@@ -99,7 +99,6 @@ struct DictationVocabularyEntry: Codable, Hashable, Sendable {
 
 struct DictationAudio: Sendable, Equatable {
     static let targetSampleRate: Double = 16_000
-    static let minimumDuration: TimeInterval = 0.3
 
     var samples: [Float]
     var sampleRate: Double
@@ -110,7 +109,7 @@ struct DictationAudio: Sendable, Equatable {
     }
 
     var duration: TimeInterval { sampleRate > 0 ? Double(samples.count) / sampleRate : 0 }
-    var isTooShort: Bool { duration < Self.minimumDuration }
+    var hasAudio: Bool { !samples.isEmpty && sampleRate.isFinite && sampleRate > 0 }
     var rootMeanSquare: Float { Self.rootMeanSquare(samples) }
 
     static func rootMeanSquare(_ buffer: UnsafeBufferPointer<Float>) -> Float {
@@ -217,7 +216,7 @@ extension DictationTextCorrector {
 enum DictationError: Error, Equatable, Sendable {
     case microphonePermissionDenied, speechPermissionDenied, accessibilityPermissionDenied
     case noInputDevice, noModelSelected, modelMissing, speechModelNotInstalled, engineUnavailable
-    case audioTooShort, nothingRecognized, secureInputActive, insertionFailed, cancelled
+    case nothingRecognized, secureInputActive, insertionFailed, cancelled
     case underlying(String)
 }
 
