@@ -91,6 +91,11 @@ enum NotchAgentSupport {
         }
     }
 
+    static func showsDeepSeekCompressionWarning(enabled: Bool, rootExists: Bool,
+                                               supportsCompression: @autoclosure () -> Bool = AgentDeepSeekLogReader.supportsCompression) -> Bool {
+        enabled && rootExists && !supportsCompression()
+    }
+
     static func pageProviders(snapshot: AgentUsageSnapshot, hasCodexAccounts: Bool, hasClaudeAccount: Bool,
                               in defaults: UserDefaults = .standard) -> [AgentProvider] {
         providers(in: defaults).filter { provider in
@@ -108,6 +113,7 @@ enum NotchAgentSupport {
         case .opencode: return DefaultsKey.notchAgentsOpenCode
         case .copilot: return DefaultsKey.notchAgentsCopilot
         case .cursor: return DefaultsKey.notchAgentsCursor
+        case .deepseek: return DefaultsKey.notchAgentsDeepSeek
         }
     }
 
