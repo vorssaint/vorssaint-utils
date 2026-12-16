@@ -7,11 +7,14 @@ struct GraphScaleStrings {
     static func localized(_ language: AppLanguage) -> GraphScaleStrings {
         switch language {
         case .enUS: return .init(title: "Show graph scale")
+        case .nl: return .init(title: "Toon grafiekschaal")
         case .ptBR: return .init(title: "Mostrar escala dos gráficos")
         case .tr: return .init(title: "Grafik ölçeğini göster")
         case .ru: return .init(title: "Показывать шкалу графиков")
         case .es: return .init(title: "Mostrar escala de las gráficas")
+        case .ca: return .init(title: "Mostra l’escala dels gràfics")
         case .sk: return .init(title: "Zobraziť mierku grafov")
+        case .cs: return .init(title: "Zobrazit měřítko grafů")
         case .de: return .init(title: "Diagrammskala anzeigen")
         case .fr: return .init(title: "Afficher l’échelle des graphiques")
         case .it: return .init(title: "Mostra la scala dei grafici")
