@@ -1312,6 +1312,21 @@ enum ScreenshotSupport {
         return min(max(zoom, editorZoomRange.lowerBound), editorZoomRange.upperBound)
     }
 
+    /// Vertical wheel movement for editor zoom. High-resolution mouse drivers
+    /// can report sub-notch movement only in the fixed-point field, where
+    /// `scrollingDeltaY` rounds to zero; fall back to that and then to line
+    /// deltas so those notches still zoom. Horizontal swipes leave both zero.
+    static func editorWheelDelta(scrollingDelta: CGFloat,
+                                 lineDelta: Int64,
+                                 fixedPointDelta: Double) -> CGFloat {
+        if scrollingDelta.isFinite, scrollingDelta != 0 { return scrollingDelta }
+        if fixedPointDelta.isFinite, fixedPointDelta != 0 {
+            return CGFloat(fixedPointDelta)
+        }
+        if lineDelta != 0 { return CGFloat(lineDelta) }
+        return scrollingDelta.isFinite ? scrollingDelta : 0
+    }
+
     /// Zoom multiplier for one scroll-wheel event, or nil when the event
     /// should keep scrolling the canvas. Control-scroll always zooms; plain
     /// wheel zoom is opt-in so long captures still scroll by default.

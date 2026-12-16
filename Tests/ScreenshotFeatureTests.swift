@@ -1769,6 +1769,17 @@ enum ScreenshotFeatureTests {
         suite.expect(wheelFactor(0, plainWheelZoom: true) == nil
                 && wheelFactor(.nan, plainWheelZoom: true) == nil,
                "a plain wheel with no vertical delta is a horizontal scroll and keeps panning")
+        suite.expect(ScreenshotSupport.editorWheelDelta(
+                scrollingDelta: 2, lineDelta: 5, fixedPointDelta: 7) == 2
+                && ScreenshotSupport.editorWheelDelta(
+                    scrollingDelta: 0, lineDelta: 0, fixedPointDelta: 0.25) == 0.25
+                && ScreenshotSupport.editorWheelDelta(
+                    scrollingDelta: 0, lineDelta: -1, fixedPointDelta: 0) == -1
+                && ScreenshotSupport.editorWheelDelta(
+                    scrollingDelta: .nan, lineDelta: 0, fixedPointDelta: 0) == 0
+                && ScreenshotSupport.editorWheelDelta(
+                    scrollingDelta: 0, lineDelta: 0, fixedPointDelta: 0) == 0,
+               "sub-notch mouse movement from the fixed-point and line fields still zooms the editor")
         typealias RailLayout = ScreenshotSupport.ToolRailLayout
         let railTools = ScreenshotSupport.Tool.editorTools.count
         func railFits(_ layout: RailLayout, toolCount: Int, height: CGFloat) -> Bool {

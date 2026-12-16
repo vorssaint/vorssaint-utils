@@ -1534,8 +1534,18 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             else { return event }
             let modifiers = event.modifierFlags
                 .intersection([.control, .shift, .option, .command])
+            let delta: CGFloat
+            if let cgEvent = event.cgEvent {
+                delta = ScreenshotSupport.editorWheelDelta(
+                    scrollingDelta: event.scrollingDeltaY,
+                    lineDelta: cgEvent.getIntegerValueField(.scrollWheelEventDeltaAxis1),
+                    fixedPointDelta: cgEvent.getDoubleValueField(
+                        .scrollWheelEventFixedPtDeltaAxis1))
+            } else {
+                delta = event.scrollingDeltaY
+            }
             guard let factor = ScreenshotSupport.editorWheelZoomFactor(
-                scrollingDeltaY: event.scrollingDeltaY,
+                scrollingDeltaY: delta,
                 control: modifiers.contains(.control),
                 shift: modifiers.contains(.shift),
                 option: modifiers.contains(.option),
