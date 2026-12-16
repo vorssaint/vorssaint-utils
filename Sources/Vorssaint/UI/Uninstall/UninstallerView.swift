@@ -39,6 +39,8 @@ struct UninstallerView: View {
             UninstallerHomebrewLastLog(compact: false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(CleanupPresentation(presentations: uninstaller.presentations,
+                                      dismissSuccess: uninstaller.endHostedSession))
         .onAppear { uninstaller.clearRefusal() }
         .onDisappear { uninstaller.clearRefusal() }
         .alert(l10n.s.homebrewConfirmUninstallTitle,
@@ -139,7 +141,7 @@ struct UninstallerView: View {
         }
         .padding(28)
         .sheet(isPresented: $showingAppPicker) {
-            AppPickerView(emptyNote: l10n.s.uninstallerPickerHiddenNote) {
+            AppPickerView(emptyNote: l10n.s.uninstallerPickerHiddenNote, showsUsage: true) {
                 showingAppPicker = false
             } onSelect: { url in
                 showingAppPicker = false

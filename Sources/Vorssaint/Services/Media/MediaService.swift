@@ -143,6 +143,21 @@ private final class AsyncResultBox<T>: @unchecked Sendable {
     }
 }
 
+/// The containing window keeps its own export accessible when the user
+/// leaves the media page and opens it again.
+final class MediaWorkspaceHost {
+    var lastExport: MediaWorkspaceSelection?
+
+    func resumeExport() -> MediaWorkspaceSelection? {
+        switch lastExport?.state {
+        case .running, .completed: return lastExport
+        default:
+            lastExport = nil
+            return nil
+        }
+    }
+}
+
 /// A workspace can outlive its visible panel while its requested export runs.
 final class MediaWorkspaceSelection: ObservableObject {
     @Published var inputURLs: [URL] = []
@@ -150,9 +165,21 @@ final class MediaWorkspaceSelection: ObservableObject {
     @Published var outputURL: URL?
     @Published var outputWasChosenManually = false
     @Published var tool: MediaTool?
+    @Published var trimStart = 0.0
+    @Published var trimEnd = 0.0
+    @Published fileprivate(set) var state: MediaServiceState = .idle
     var pendingDrop: UUID?
     var loadedInitialInputs = false
     var durationLoading = MediaDurationLoading()
+
+    func matches(_ result: MediaResult) -> Bool {
+        let inputs = result.imageBatchItems.isEmpty ? [result.inputURL] : result.imageBatchItems.map(\.inputURL)
+        return tool == result.tool && inputURLs == inputs
+    }
+
+    func rejectUnsupportedInput() {
+        state = .failed(.unsupported)
+    }
 }
 
 final class MediaService: ObservableObject {
@@ -163,6 +190,7 @@ final class MediaService: ObservableObject {
     private let queue = DispatchQueue(label: "com.vorssaint.media", qos: .userInitiated)
     private let lock = NSLock()
     private var operationID: UUID?
+    private var workspace: MediaWorkspaceSelection?
     private var token: MediaCancellationToken?
     private var activeProcess: Process?
     private var activeVisionRequest: VNRequest?
@@ -173,42 +201,56 @@ final class MediaService: ObservableObject {
         self.replacesExistingOutputs = replacesExistingOutputs
     }
 
-    func reset() {
-        cancel()
-        publish(.idle)
+    func reset(for workspace: MediaWorkspaceSelection? = nil) {
+        stop(with: .idle, for: workspace, immediately: false)
     }
 
-    func cancel(immediately: Bool = false) {
+    func cancel(immediately: Bool = false, for workspace: MediaWorkspaceSelection? = nil) {
+        stop(with: .cancelled, for: workspace, immediately: immediately)
+    }
+
+    private func stop(with state: MediaServiceState, for requester: MediaWorkspaceSelection?, immediately: Bool) {
         lock.lock()
+        if let requester, requester !== workspace {
+            lock.unlock()
+            if state == .idle { requester.state = .idle }
+            return
+        }
         token?.cancel()
         if let activeProcess, activeProcess.isRunning {
             if immediately { kill(activeProcess.processIdentifier, SIGKILL) }
             else { activeProcess.terminate() }
         }
         activeVisionRequest?.cancel()
-        operationID = nil
+        // A queued progress update or stop must never replace a newer job.
+        let id = UUID()
+        operationID = id
+        token = nil
         activeProcess = nil
         activeVisionRequest = nil
         lock.unlock()
-        publish(.cancelled)
+        publish(state, operationID: id)
     }
 
-    func compressVideo(inputURL: URL, outputURL: URL, options: MediaVideoOptions) {
-        run(.videoCompressor) { [weak self] id, token in
+    func compressVideo(inputURL: URL, outputURL: URL, options: MediaVideoOptions,
+                       workspace: MediaWorkspaceSelection? = nil) {
+        run(.videoCompressor, workspace: workspace) { [weak self] id, token in
             try self?.compressVideoWork(inputURL: inputURL, outputURL: outputURL, options: options,
                                         operationID: id, token: token)
         }
     }
 
-    func makeGIF(inputURL: URL, outputURL: URL, options: MediaGIFOptions) {
-        run(.gifMaker) { [weak self] id, token in
+    func makeGIF(inputURL: URL, outputURL: URL, options: MediaGIFOptions,
+                 workspace: MediaWorkspaceSelection? = nil) {
+        run(.gifMaker, workspace: workspace) { [weak self] id, token in
             try self?.makeGIFWork(inputURL: inputURL, outputURL: outputURL, options: options,
                                   operationID: id, token: token)
         }
     }
 
-    func compressImage(inputURL: URL, outputURL: URL, options: MediaImageOptions) {
-        run(.imageCompressor) { [weak self] id, token in
+    func compressImage(inputURL: URL, outputURL: URL, options: MediaImageOptions,
+                       workspace: MediaWorkspaceSelection? = nil) {
+        run(.imageCompressor, workspace: workspace) { [weak self] id, token in
             try self?.processImagesWork(inputURLs: [inputURL],
                                         outputDirectory: outputURL.deletingLastPathComponent(),
                                         explicitOutputURL: outputURL,
@@ -218,8 +260,9 @@ final class MediaService: ObservableObject {
         }
     }
 
-    func processImages(inputURLs: [URL], outputDirectory: URL, options: MediaImageOptions) {
-        run(.imageCompressor) { [weak self] id, token in
+    func processImages(inputURLs: [URL], outputDirectory: URL, options: MediaImageOptions,
+                       workspace: MediaWorkspaceSelection? = nil) {
+        run(.imageCompressor, workspace: workspace) { [weak self] id, token in
             try self?.processImagesWork(inputURLs: inputURLs,
                                         outputDirectory: outputDirectory,
                                         explicitOutputURL: nil,
@@ -229,25 +272,27 @@ final class MediaService: ObservableObject {
         }
     }
 
-    func extractText(inputURL: URL, outputURL: URL?, options: MediaTextOptions) {
-        run(.textExtractor) { [weak self] id, token in
+    func extractText(inputURL: URL, outputURL: URL?, options: MediaTextOptions,
+                     workspace: MediaWorkspaceSelection? = nil) {
+        run(.textExtractor, workspace: workspace) { [weak self] id, token in
             try self?.extractTextWork(inputURL: inputURL, outputURL: outputURL, options: options,
                                       operationID: id, token: token)
         }
     }
 
-    private func run(_ tool: MediaTool,
+    private func run(_ tool: MediaTool, workspace: MediaWorkspaceSelection?,
                      _ work: @escaping (UUID, MediaCancellationToken) throws -> Void) {
         let id = UUID()
         let token = MediaCancellationToken()
         lock.lock()
-        self.token?.cancel()
-        self.activeProcess?.terminate()
-        self.activeVisionRequest?.cancel()
+        // The UI can deliver two actions before SwiftUI redraws its disabled buttons.
+        guard operationID == nil else {
+            lock.unlock()
+            return
+        }
+        self.workspace = workspace
         self.operationID = id
         self.token = token
-        self.activeProcess = nil
-        self.activeVisionRequest = nil
         lock.unlock()
         publish(.running(progress: 0, message: tool.rawValue), operationID: id)
 
@@ -752,12 +797,6 @@ final class MediaService: ObservableObject {
         publish(.completed(result), operationID: operationID)
     }
 
-    /// A dropped file that does not fit the selected tool: surface the same
-    /// "unsupported" message a failed run would, instead of accepting it.
-    func rejectUnsupportedInput() {
-        state = .failed(.unsupported)
-    }
-
     private func stagedOutput(inputURL: URL, outputURL: URL) throws -> URL {
         guard !MediaSupport.fileURLsReferToSameItem(inputURL, outputURL) else {
             throw MediaFailureBox(.sameOutput)
@@ -1178,31 +1217,24 @@ final class MediaService: ObservableObject {
         activeVisionRequest = request
     }
 
-    private func clearOperation(_ id: UUID) {
-        lock.lock()
-        if operationID == id {
-            operationID = nil
-            token = nil
-            activeProcess = nil
-            activeVisionRequest = nil
-        }
-        lock.unlock()
-    }
-
-    private func publish(_ state: MediaServiceState, operationID: UUID? = nil) {
-        DispatchQueue.main.async { [weak self] in
+    private func publish(_ state: MediaServiceState, operationID id: UUID) {
+        let deliver = { [weak self] in
             guard let self else { return }
-            if let operationID {
-                self.lock.lock()
-                let isCurrent = self.operationID == operationID
-                self.lock.unlock()
-                guard isCurrent else { return }
+            self.lock.lock()
+            guard self.operationID == id else { self.lock.unlock(); return }
+            let owner = self.workspace
+            if state.isTerminal || state == .idle {
+                self.operationID = nil
+                self.token = nil
+                self.activeProcess = nil
+                self.activeVisionRequest = nil
+                self.workspace = nil
             }
+            self.lock.unlock()
+            owner?.state = state
             self.state = state
-            if let operationID, state.isTerminal {
-                self.clearOperation(operationID)
-            }
         }
+        if Thread.isMainThread { deliver() } else { DispatchQueue.main.async(execute: deliver) }
     }
 }
 
