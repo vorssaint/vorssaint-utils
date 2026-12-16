@@ -404,10 +404,19 @@ enum CommandBarCatalog {
                 id: "action.screenOCR",
                 title: s.ocrName,
                 subtitle: area(.screenOCR, under: s.ocrName),
+                keywords: "OCR recognize text copy text text recognition",
                 icon: .symbol("text.viewfinder"),
                 shortcut: roleShortcut(.screenOCR),
                 trouble: Permissions.shared.screenRecording ? nil : .needsPermission,
                 run: { _ in afterBeat { ScreenTextService.shared.capture() } }))
+            entries.append(CommandBarEntry(
+                id: "action.screenQR",
+                title: s.qrScanName,
+                subtitle: area(.screenOCR, under: s.qrScanName),
+                icon: .symbol("qrcode"),
+                shortcut: roleShortcut(.screenQR),
+                trouble: Permissions.shared.screenRecording ? nil : .needsPermission,
+                run: { _ in afterBeat { ScreenTextService.shared.captureQR() } }))
         }
         if AppFeature.colorPicker.isAvailable {
             entries.append(CommandBarEntry(
@@ -809,7 +818,7 @@ enum CommandBarCatalog {
             keywords: bar.kindEmoji,
             icon: .symbol("face.smiling"),
             keepsBarOpen: true,
-            run: { _ in CommandBarService.shared.setCategory(.emoji) }))
+            run: { _ in CommandBarService.shared.openEmojiGrid() }))
         if AppFeature.killProcess.isAvailable,
            UserDefaults.standard.bool(forKey: DefaultsKey.killProcessCommandBarEnabled) {
             let killStrings = FeatureStrings.killProcess(language)
@@ -1831,20 +1840,22 @@ enum CommandBarCatalog {
         case .image: icon = entry.imageFile.map { .clipboardImage(name: $0) } ?? .symbol("photo")
         case .files: icon = entry.filePaths.first.map { .filePath($0) } ?? .symbol("folder")
         }
-        let id = entry.id
         return CommandBarEntry(
             id: "clipboard.\(entry.id.uuidString)",
             title: entry.kind == .image
-                ? entry.searchableText(imageLabel: imageLabel)
+                ? entry.contentSearchText(imageLabel: imageLabel)
                 : entry.preview,
             subtitle: bar.kindClipboard,
             keywords: matchingQuery,
             icon: icon,
             trouble: Permissions.shared.accessibility ? nil : .needsPermission,
             countsUsage: false,
+            // The pick validates its own presentation and captures the target
+            // and clipboard count before dismissing the bar.
+            keepsBarOpen: true,
             run: { _ in
-                guard let current = ClipboardHistoryService.shared.entries.first(where: { $0.id == id }) else { return }
-                paste(current)
+                guard ClipboardHistoryService.shared.containsCommandBarEntry(entry) else { return }
+                paste(entry)
             })
     }
 

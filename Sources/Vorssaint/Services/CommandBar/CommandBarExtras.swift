@@ -42,37 +42,8 @@ enum CommandBarTyping {
 ///
 /// Each one is small on purpose and nothing here runs, polls or holds a
 /// resource while the bar is closed.
-enum CommandBarExtras {
+extension CommandBarExtras {
     // MARK: - Power
-
-    /// What the Mac itself can be told to do. Everything below sleep asks
-    /// first, in the bar, because losing unsaved work to a search field would
-    /// be unforgivable.
-    enum PowerAction: String, CaseIterable {
-        case sleep, restart, shutDown, logOut
-
-        var symbolName: String {
-            switch self {
-            case .sleep: return "moon.zzz"
-            case .restart: return "arrow.clockwise.circle"
-            case .shutDown: return "power"
-            case .logOut: return "rectangle.portrait.and.arrow.right"
-            }
-        }
-
-        /// Sleep is instant and harmless; the rest close everything, so they
-        /// are confirmed on the row before anything happens.
-        var needsConfirmation: Bool { self != .sleep }
-
-        fileprivate var appleScript: String? {
-            switch self {
-            case .sleep: return nil
-            case .restart: return "tell application \"System Events\" to restart"
-            case .shutDown: return "tell application \"System Events\" to shut down"
-            case .logOut: return "tell application \"System Events\" to log out"
-            }
-        }
-    }
 
     /// Runs the action. Sleep goes through pmset, which needs no permission
     /// at all; the others go through the system's own Apple Event, the same
