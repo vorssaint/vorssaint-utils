@@ -39,6 +39,11 @@ enum SafariTabMixerTests {
         suite.expect(SafariTabMixerSupport.plan(enabled: true, tabs: tabs, issue: .automationUndetermined).hint == nil,
                      "an undecided Automation prompt shows no hint")
 
+        suite.expect(SafariTabMixerSupport.Hint.accessibility.settingsPane == .accessibility,
+                     "the Accessibility hint opens the Accessibility pane")
+        suite.expect(SafariTabMixerSupport.Hint.automation.settingsPane == .automation,
+                     "the Automation hint opens the Automation pane")
+
         suite.expect(SafariTabMixerSupport.isSafariRow(bundleIdentifier: "com.apple.Safari", ownerPid: 1, safariPID: nil),
                      "Safari is recognised by its bundle identifier")
         suite.expect(SafariTabMixerSupport.isSafariRow(bundleIdentifier: nil, ownerPid: 7, safariPID: 7),

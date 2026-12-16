@@ -9,6 +9,18 @@ import Foundation
 enum SafariTabMixerSupport {
     enum Hint: Equatable {
         case accessibility, automation
+
+        /// The System Settings pane that fixes it.
+        var settingsPane: SettingsPane {
+            switch self {
+            case .accessibility: return .accessibility
+            case .automation: return .automation
+            }
+        }
+    }
+
+    enum SettingsPane: Equatable {
+        case accessibility, automation
     }
 
     struct Plan: Equatable {

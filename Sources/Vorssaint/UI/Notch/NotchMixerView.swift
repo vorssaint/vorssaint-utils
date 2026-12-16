@@ -885,6 +885,9 @@ private struct NotchSafariTabHint: View {
                 .font(.system(size: 9)).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.85)
+                .lineLimit(5)
+            Button(l10n.s.permissionOpenSettings) { hint.settingsPane.open() }
+                .buttonStyle(.borderless).font(.system(size: 9))
         }
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity)

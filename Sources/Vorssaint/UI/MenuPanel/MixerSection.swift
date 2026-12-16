@@ -529,12 +529,16 @@ struct MixerSection: View {
                                   glassEnabled: glassEnabled)
             }
             if let hint = plan.hint {
-                Label(hint == .accessibility ? text.accessibilityHint : text.automationHint,
-                      systemImage: "info.circle")
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, SafariTabMixerRow.indent)
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(hint == .accessibility ? text.accessibilityHint : text.automationHint,
+                          systemImage: "info.circle")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(l10n.s.permissionOpenSettings) { hint.settingsPane.open() }
+                        .controlSize(.small)
+                }
+                .padding(.leading, SafariTabMixerRow.indent)
             }
         }
     }
@@ -1701,3 +1705,13 @@ private struct LiquidGlassMixerSlider: View {
     }
 }
 #endif
+
+extension SafariTabMixerSupport.SettingsPane {
+    /// Opens the matching System Settings pane.
+    func open() {
+        switch self {
+        case .accessibility: Permissions.shared.openAccessibilitySettings()
+        case .automation: Permissions.shared.openAutomationSettings()
+        }
+    }
+}
