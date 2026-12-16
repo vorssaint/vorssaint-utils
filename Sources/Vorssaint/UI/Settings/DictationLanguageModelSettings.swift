@@ -10,6 +10,11 @@ struct DictationLanguageModelList: View {
     @ObservedObject private var store: LocalLanguageModelStore
     @State private var rowHeights: [String: CGFloat] = [:]
     @State private var pendingDelete: LocalLanguageModelDescriptor?
+    @State private var query = ""
+    @State private var filterLanguagesOverride: [String]?
+    @State private var sort: WhisperModelSort = .recommended
+    @State private var downloadedOnly = false
+    @AppStorage(DefaultsKey.dictationLanguage) private var languageRaw = DictationLanguage.automatic.storageValue
 
     private static let visibleModelRows = 6
 
@@ -21,11 +26,30 @@ struct DictationLanguageModelList: View {
     private var strings: DictationStrings { FeatureStrings.dictation(l10n.language) }
 
     var body: some View {
-        let ordered = LocalLanguageModelCatalog.ordered(store.catalog, installed: store.installedModelIDs)
-        let recommendedID = LocalLanguageModelCatalog.recommendedID(in: store.catalog)
+        let catalog = store.catalog
+        let languages = [DictationLanguage](storageValue: languageRaw)
+        let catalogLanguages = WhisperModelCatalog.languageIdentities()
+        let orderedLanguages = DictationSettingsSupport.orderCatalogLanguages(
+            catalogLanguages, dictationLanguages: languages, language: l10n.language)
+        let defaultFilter = languages.compactMap(WhisperModelCatalog.languageIdentity)
+            .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        let activeFilter = filterLanguagesOverride ?? defaultFilter
+        let activeLanguages = activeFilter.map { DictationLanguage(identifier: $0) }
+        let fitting = catalog.filter { LocalLanguageModelCatalog.supports($0, languages: activeFilter) }
+        let recommendedID = LocalLanguageModelCatalog.recommendedID(in: fitting.isEmpty ? catalog : fitting)
+        let matches = LocalLanguageModelCatalog.filterAndSort(
+            catalog, filterLanguages: activeFilter, downloadedOnly: downloadedOnly, sort: sort,
+            recommendedID: recommendedID, selectedID: store.selectedModelID,
+            installed: store.installedModelIDs,
+            busy: Set(catalog.map(\.id).filter { store.state(for: $0).isBusy })) { matchesQuery($0) }
+        // Like the speech list, the active model stays reachable when a search or filter hides it.
+        let active = store.selectedModelIsInstalled
+            ? LocalLanguageModelCatalog.model(id: store.selectedModelID, in: catalog) : nil
+        let ordered = active.map { model in matches.contains { $0.id == model.id } ? matches : [model] + matches } ?? matches
         let helperAvailable = LocalLanguageModelRunner.shared.helperURL != nil
 
         return Group {
+            Text(strings.modelsSectionTitle).font(.headline)
             if !helperAvailable {
                 Text(strings.correctorLocalHelperMissing)
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -35,6 +59,28 @@ struct DictationLanguageModelList: View {
                     : strings.modelsNoneSelectedHint
                 Label(prompt, systemImage: "arrow.down.circle")
                     .font(.callout).foregroundStyle(Color.accentColor).fixedSize(horizontal: false, vertical: true)
+            }
+            if !activeLanguages.isEmpty {
+                Text(String(format: strings.modelsRecommendedForFormat,
+                            DictationSettingsSupport.languagesText(activeLanguages, language: l10n.language)))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            DictationModelCatalogToolbar(
+                search: $query,
+                languages: orderedLanguages,
+                selectedLanguages: activeFilter,
+                onSelectLanguages: { filterLanguagesOverride = $0 },
+                sort: $sort,
+                accuracyLanguage: nil,
+                downloadedOnly: $downloadedOnly,
+                strings: strings,
+                appLanguage: l10n.language
+            )
+            if matches.isEmpty {
+                Text(strings.modelNoMatches)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 12)
             }
 
             ScrollView(.vertical) {
@@ -111,7 +157,7 @@ struct DictationLanguageModelList: View {
                         Text(strings.modelInUse).font(.caption).foregroundStyle(.green)
                     }
                 }
-                Text("\(sizeText) · \(memoryText)")
+                statsLine(descriptor, sizeText: sizeText, memoryText: memoryText)
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text(profileHint(descriptor.profile))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -166,6 +212,21 @@ struct DictationLanguageModelList: View {
             .controlSize(.small)
         }
         .padding(.vertical, 2)
+    }
+
+    /// "🌐 140+ · 806 MB · 1.3 GB of memory", as the speech models' line reads.
+    private func statsLine(_ descriptor: LocalLanguageModelDescriptor, sizeText: String, memoryText: String) -> Text {
+        let tail = Text("\(sizeText) · \(memoryText)")
+        guard !descriptor.languageCountText.isEmpty else { return tail }
+        return Text(Image(systemName: "globe")) + Text(" \(descriptor.languageCountText) · ") + tail
+    }
+
+    private func matchesQuery(_ model: LocalLanguageModelDescriptor) -> Bool {
+        let query = query.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return true }
+        let fields = [model.displayName, model.id, model.repository, profileHint(model.profile)]
+            + (model.languages ?? []) + (model.languages ?? []).map { DictationSettingsSupport.languageName($0, language: l10n.language) }
+        return fields.contains { $0.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
     }
 
     private func badge(_ title: String, color: Color) -> some View {

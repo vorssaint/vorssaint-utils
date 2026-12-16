@@ -12,7 +12,8 @@ struct DictationModelCatalogToolbar: View {
     let selectedLanguages: [String]
     let onSelectLanguages: ([String]) -> Void
     @Binding var sort: WhisperModelSort
-    let accuracyLanguage: String
+    /// The language "Most accurate" ranks by; nil when the models have no per-language scores.
+    let accuracyLanguage: String?
     @Binding var downloadedOnly: Bool
     let strings: DictationStrings
     let appLanguage: AppLanguage
@@ -36,7 +37,7 @@ struct DictationModelCatalogToolbar: View {
     }
 
     private func menuSortLabel(_ option: WhisperModelSort) -> String {
-        guard option == .accuracy else { return shortSortLabel(option) }
+        guard option == .accuracy, let accuracyLanguage else { return shortSortLabel(option) }
         return String(
             format: strings.modelSortMostAccurateInFormat,
             DictationSettingsSupport.languageName(accuracyLanguage, language: appLanguage)

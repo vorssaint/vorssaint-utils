@@ -45,6 +45,31 @@ enum LocalLanguageModelTests {
         suite.expect(ordered.first?.id == biggest.id
                      && ordered.dropFirst().map(\.sizeBytes) == ordered.dropFirst().map(\.sizeBytes).sorted(),
                      "catalog ordering puts installed local models first, then ascending by size")
+
+        func listed(_ sort: WhisperModelSort, filter: [String] = [], downloadedOnly: Bool = false,
+                 installed: Set<String> = [], selected: String? = nil,
+                 matches: (LocalLanguageModelDescriptor) -> Bool = { _ in true }) -> [String] {
+            LocalLanguageModelCatalog.filterAndSort(all, filterLanguages: filter, downloadedOnly: downloadedOnly, sort: sort,
+                                                    recommendedID: "qwen3.5-2b-q4_k_m", selectedID: selected,
+                                                    installed: installed, physicalMemory: 16 * 1_000_000_000,
+                                                    matches: matches).map(\.id)
+        }
+        let recommended = listed(.recommended, installed: ["gemma-3-1b-it-q4_k_m", "qwen3-4b-instruct-2507-q4_k_m"],
+                              selected: "qwen3-4b-instruct-2507-q4_k_m")
+        suite.expect(Array(recommended.prefix(3)) == ["qwen3-4b-instruct-2507-q4_k_m", "gemma-3-1b-it-q4_k_m", "qwen3.5-2b-q4_k_m"]
+                     && recommended.count == all.count,
+                     "language model list puts the active model, then downloaded ones, then the recommendation first")
+        suite.expect(listed(.size).map { id in all.first { $0.id == id }!.sizeBytes } == all.map(\.sizeBytes).sorted()
+                     && listed(.accuracy).first == "gemma-3-4b-it-qat-q4_0"
+                     && listed(.speed).first == "gemma-3-1b-it-q4_k_m",
+                     "language model sort orders by size, accuracy and speed")
+        suite.expect(listed(.recommended, filter: ["ca"]).contains("llama-3.2-3b-instruct-q4_k_m") == false
+                     && listed(.recommended, filter: ["es"]).count == all.count
+                     && listed(.recommended, downloadedOnly: true, installed: ["gemma-3-1b-it-q4_k_m"]) == ["gemma-3-1b-it-q4_k_m"]
+                     && listed(.recommended) { $0.displayName.contains("Llama") } == ["llama-3.2-3b-instruct-q4_k_m"],
+                     "language model list filters by language, downloaded state and search")
+        suite.expect(all.allSatisfy { !$0.languageCountText.isEmpty },
+                     "every local language model states how many languages it covers")
     }
 
     // MARK: - Store
