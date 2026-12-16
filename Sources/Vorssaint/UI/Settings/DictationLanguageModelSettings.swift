@@ -95,6 +95,8 @@ struct DictationLanguageModelList: View {
                     .foregroundStyle(isSelected ? Color.accentColor : .secondary)
             }
             .buttonStyle(.borderless).disabled(!onDisk)
+            // Only a downloaded model can be chosen; the space stays so names line up.
+            .opacity(onDisk ? 1 : 0).accessibilityHidden(!onDisk)
             .accessibilityLabel(isSelected ? strings.modelInUse : strings.modelUseButton)
 
             VStack(alignment: .leading, spacing: 4) {
