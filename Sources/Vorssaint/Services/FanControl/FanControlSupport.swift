@@ -301,6 +301,24 @@ enum FanControlPolicy {
         return updated
     }
 
+    static func addingCurvePoint(to points: [FanControlCurvePoint],
+                                 at temperature: Int) -> [FanControlCurvePoint]? {
+        guard points.count < maximumCurvePointCount,
+              let index = points.firstIndex(where: { $0.temperature > temperature }),
+              index > 0 else { return nil }
+        let lower = points[index - 1]
+        let upper = points[index]
+        guard lower.temperature < temperature else { return nil }
+
+        let progress = Double(temperature - lower.temperature)
+            / Double(upper.temperature - lower.temperature)
+        let level = Double(lower.coolingLevel) + Double(upper.coolingLevel - lower.coolingLevel) * progress
+        let steppedLevel = Int((level / Double(coolingLevelStep)).rounded()) * coolingLevelStep
+        var updated = points
+        updated.insert(FanControlCurvePoint(temperature: temperature, coolingLevel: steppedLevel), at: index)
+        return updated
+    }
+
     static func curveCoolingLevel(curves: [FanControlCurve],
                                   temperatures: [FanControlTemperatureReading],
                                   gpuPoweredDown: Bool = false,

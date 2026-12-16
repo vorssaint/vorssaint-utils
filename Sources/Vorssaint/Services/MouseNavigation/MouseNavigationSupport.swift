@@ -191,4 +191,70 @@ enum MouseNavigationSupport {
         return !bundleIdentifier.hasPrefix("com.apple.")
             && webURLHandlers.contains(bundleIdentifier)
     }
+
+    /// AppKit's Accessibility identifiers for its open and save dialogs (#4635).
+    static let filePanelIdentifiers: Set<String> = ["open-panel", "save-panel"]
+
+    static func isFilePanel(identifier: String?) -> Bool {
+        identifier.map(filePanelIdentifiers.contains) ?? false
+    }
+
+    /// A sheet can share its window number with its parent. Keep the actual
+    /// focused element too, so a new sheet cannot inherit a queued press.
+    struct FilePanel: Equatable {
+        let pid: pid_t
+        let windowID: UInt32
+        let identifier: String
+        let element: CFTypeRef
+
+        init?(pid: pid_t, windowID: UInt32?, identifier: String?, element: CFTypeRef) {
+            guard pid > 0, let windowID, windowID > 0,
+                  let identifier, isFilePanel(identifier: identifier) else { return nil }
+            self.pid = pid
+            self.windowID = windowID
+            self.identifier = identifier
+            self.element = element
+        }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.pid == rhs.pid && lhs.windowID == rhs.windowID && lhs.identifier == rhs.identifier
+                && CFEqual(lhs.element, rhs.element)
+        }
+
+        func accepts(frontPID: pid_t?, receiver: UInt32?, owner: pid_t?) -> Bool {
+            frontPID == pid && receiver == windowID && owner == pid
+        }
+    }
+
+    enum Route: Equatable {
+        case native
+        case menu
+        case panel(FilePanel)
+
+        static func press(native: Bool, excluded: Bool, frontPID: pid_t?, panel: FilePanel?,
+                          receiver: UInt32?, owner: @autoclosure () -> pid_t?) -> Self {
+            guard !excluded, let frontPID, frontPID > 0 else { return .native }
+            guard let panel else { return native ? .native : .menu }
+            return panel.accepts(frontPID: frontPID, receiver: receiver, owner: owner()) ? .panel(panel) : .native
+        }
+
+        func stillTargets(_ focus: FilePanel?, frontPID: pid_t?, receiver: UInt32?, owner: pid_t?) -> Bool {
+            guard case .panel(let panel) = self, panel == focus else { return false }
+            return panel.accepts(frontPID: frontPID, receiver: receiver, owner: owner)
+        }
+    }
+
+    /// A mapping or focus change during a drag cannot split the button pair.
+    struct Gestures {
+        private var swallowed: Set<Int64> = []
+
+        mutating func begin(_ button: Int64, route: Route) {
+            if route == .native { swallowed.remove(button) }
+            else { swallowed.insert(button) }
+        }
+
+        mutating func consumes(_ button: Int64, released: Bool) -> Bool {
+            released ? swallowed.remove(button) != nil : swallowed.contains(button)
+        }
+    }
 }
