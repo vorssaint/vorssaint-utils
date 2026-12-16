@@ -43,14 +43,14 @@ private struct NotchDisplayArrangementTile: View {
     private var isQuiet: Bool { service.isQuiet(tile.id) }
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 6, style: .continuous)
+        // The background and its label collapse into one VoiceOver element;
+        // the quiet toggle is overlaid after that collapse so it stays its
+        // own reachable element instead of disappearing into the tile.
+        let box = RoundedRectangle(cornerRadius: 6, style: .continuous)
             .fill(.white.opacity(dragging ? 0.18 : 0.1))
             .overlay {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .strokeBorder(.white.opacity(0.25), lineWidth: 1)
-            }
-            .overlay(alignment: .topTrailing) {
-                quietButton
             }
             .overlay {
                 Text(service.name(for: tile.id))
@@ -60,6 +60,11 @@ private struct NotchDisplayArrangementTile: View {
                     .minimumScaleFactor(0.6)
                     .padding(4)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text.tileAccessibilityLabel(service.name(for: tile.id)))
+
+        box
+            .overlay(alignment: .topTrailing) { quietButton }
             .frame(width: max(tile.frame.width, 1), height: max(tile.frame.height, 1))
             .position(x: tile.frame.midX, y: tile.frame.midY)
             .gesture(
@@ -79,8 +84,6 @@ private struct NotchDisplayArrangementTile: View {
                         service.endDrag(tile.id)
                     }
             )
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(text.tileAccessibilityLabel(service.name(for: tile.id)))
     }
 
     private var quietButton: some View {
