@@ -23,7 +23,7 @@ final class ShelfSharePresenter: NSObject, NSSharingServicePickerDelegate {
     /// closes. It never runs when there was no window to show the sheet
     /// from, which the result reports as false.
     @discardableResult
-    func present(for urls: [URL], from view: NSView, completion: ((Bool) -> Void)? = nil) -> Bool {
+    func present(for urls: [Any], from view: NSView, completion: ((Bool) -> Void)? = nil) -> Bool {
         guard view.window != nil else { return false }
         let picker = makePicker(for: urls)
         self.completion = completion
@@ -58,7 +58,7 @@ final class ShelfSharePresenter: NSObject, NSSharingServicePickerDelegate {
         service.title == NSSharingService(named: .sendViaAirDrop)?.title
     }
 
-    private func makePicker(for urls: [URL]) -> NSSharingServicePicker {
+    private func makePicker(for urls: [Any]) -> NSSharingServicePicker {
         let picker = NSSharingServicePicker(items: urls)
         picker.delegate = self
         self.picker = picker
