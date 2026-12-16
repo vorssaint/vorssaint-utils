@@ -14,6 +14,8 @@ struct NotchMusicView: View {
     @AppStorage(DefaultsKey.notchLyricsEnabled) private var lyricsEnabled = true
     @AppStorage(DefaultsKey.notchQueueEnabled) private var queueEnabled = true
     @AppStorage(DefaultsKey.notchMusicShowVolume) private var showVolume = false
+    @AppStorage(DefaultsKey.notchMusicShowAllSources) private var showAllSources = true
+    @ObservedObject private var soundSources = NotchSoundSourcesService.shared
     @State private var extra: MusicExtra?
     private enum MusicExtra { case lyrics, queue }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -38,16 +40,32 @@ struct NotchMusicView: View {
     /// cover tucks in beside it; without one the cover leads the page.
     private var bandHeight: CGFloat { band.besideCamera ? band.height : 0 }
 
+    /// The player and extra split, and the room left to the other sources.
+    /// The list only shows where the player still fits beside it.
+    private func pageLayout(resting: CGFloat, keepsPlayer: Bool, rows: Int)
+        -> (split: (player: CGFloat, extra: CGFloat, showsPlayer: Bool), sources: CGFloat) {
+        let full = NotchLayout.musicSplit(height: size.height, extras: extrasHeight, resting: resting,
+                                          keepsPlayer: keepsPlayer, extraOpen: openExtra != nil)
+        guard full.showsPlayer else { return (full, 0) }
+        let share = NotchSoundSourcesSupport.pageShare(height: size.height, resting: resting, rows: rows)
+        guard share > 0 else { return (full, 0) }
+        let split = NotchLayout.musicSplit(height: size.height - share, extras: extrasHeight, resting: resting,
+                                           keepsPlayer: keepsPlayer, extraOpen: openExtra != nil)
+        return split.showsPlayer ? (split, share) : (full, 0)
+    }
+
     var body: some View {
         // A custom size can be too short to hold both, and the player yields
         // there; elsewhere the island grows by the extra and the player keeps
         // its height. That height comes from the geometry, not from this page,
         // which is still the idle page when music starts with lyrics chosen.
         let geometry = NotchService.shared.geometry
-        let split = NotchLayout.musicSplit(
-            height: size.height, extras: extrasHeight,
-            resting: NotchLayout.musicPlayerHeight(band: bandHeight, playing: service.playback != nil, showVolume: showsVolume),
-            keepsPlayer: !preview && geometry.layout != .custom, extraOpen: openExtra != nil)
+        let resting = NotchLayout.musicPlayerHeight(band: bandHeight, playing: service.playback != nil, showVolume: showsVolume)
+        let keepsPlayer = !preview && geometry.layout != .custom
+        // The other sound sources sit between the player and the extra, in
+        // the room the island grew for them; the extra takes what is left.
+        let otherSources = showAllSources ? soundSources.sources : []
+        let (split, sourcesShare) = pageLayout(resting: resting, keepsPlayer: keepsPlayer, rows: otherSources.count)
         // With the player gone the list starts below the camera's row, which
         // keeps its toggles; without that row they come back in one of their
         // own above the list, to close it.
@@ -61,6 +79,9 @@ struct NotchMusicView: View {
                     idle
                 } else {
                     Color.clear.frame(height: split.player)
+                }
+                if sourcesShare > 0 {
+                    NotchMusicSourcesList(sources: otherSources, height: sourcesShare - NotchLayout.rowSpacing)
                 }
             } else if band.besideCamera {
                 // The cover's side of the row is free while the player is away.
@@ -92,6 +113,10 @@ struct NotchMusicView: View {
             syncExtras()
             service.refreshAutomation()
             shuffle.refresh(for: service.playback)
+            soundSources.setPageVisible(showAllSources)
+        }
+        .onChange(of: showAllSources) { _, show in
+            if !preview { soundSources.setPageVisible(show) }
         }
         .onChange(of: extra) { syncExtras() }
         .onChange(of: service.playback.map(NotchMusicIdentity.init)) {
@@ -113,6 +138,7 @@ struct NotchMusicView: View {
             NotchLyricsService.shared.hide()
             service.setQueueVisible(false)
             shuffle.stop()
+            soundSources.setPageVisible(false)
         }
     }
 

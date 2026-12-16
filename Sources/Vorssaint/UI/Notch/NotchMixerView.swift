@@ -15,8 +15,12 @@ struct NotchMixerView: View {
     @ObservedObject private var mixer = AppVolumeMixer.shared
     @ObservedObject private var input = AudioInputDeviceManager.shared
     @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var safariTabs = SafariTabAudioService.shared
     @AppStorage(DefaultsKey.mixerAppArrangement) private var arrangementValue = ""
     @AppStorage(DefaultsKey.mixerHideInactiveApps) private var hideInactiveApps = false
+    @AppStorage(DefaultsKey.mixerSplitSafariTabs) private var splitSafariTabs = true
+    @State private var onScreen = false
+    @State private var tabsRegistered = false
     @State private var showingOptions = false
     @State private var editingVolumeID: String?
     @State private var draggingAppID: String?
@@ -68,13 +72,45 @@ struct NotchMixerView: View {
                             title: showingOptions ? l10n.s.menuClose : l10n.s.keepAwakeOptions,
                             selected: showingOptions, action: toggleOptions)
         })
-        .onAppear { mixer.refreshApps() }
+        .onAppear {
+            mixer.refreshApps()
+            onScreen = true
+            syncTabVisibility()
+        }
+        .onChange(of: splitSafariTabs) { _, _ in syncTabVisibility() }
         // Escape closes the options before the island.
         .onChange(of: showingOptions) { _, showing in
             guard !preview else { return }
             NotchService.shared.setPageLayer(.mixer, close: showing ? closeOptions : nil)
         }
-        .onDisappear { if !preview { NotchService.shared.setPageLayer(.mixer, close: nil) } }
+        .onDisappear {
+            onScreen = false
+            syncTabVisibility()
+            if !preview { NotchService.shared.setPageLayer(.mixer, close: nil) }
+        }
+    }
+
+    /// The tab list is scanned only while this page shows and the setting is on.
+    private func syncTabVisibility() {
+        let wanted = onScreen && splitSafariTabs && !preview
+        guard wanted != tabsRegistered else { return }
+        tabsRegistered = wanted
+        SafariTabAudioService.shared.setViewVisible(wanted, token: "notchMixer")
+    }
+
+    /// The apps in order, with Safari's tabs as columns right after Safari.
+    private func deskItems(_ apps: [MixerApp]) -> [NotchDeskItem] {
+        var items = apps.map(NotchDeskItem.app)
+        guard splitSafariTabs,
+              let at = SafariTabMixerSupport.insertionIndex(in: apps, isSafari: {
+                  SafariTabMixerSupport.isSafariRow(bundleIdentifier: $0.persistenceID, ownerPid: $0.ownerPid,
+                                                    safariPID: safariTabs.safariPID)
+              }) else { return items }
+        let plan = SafariTabMixerSupport.plan(enabled: true, tabs: safariTabs.tabs, issue: safariTabs.issue)
+        var extra = plan.tabs.map(NotchDeskItem.tab)
+        if let hint = plan.hint { extra.append(.hint(hint)) }
+        items.insert(contentsOf: extra, at: at)
+        return items
     }
 
     private func toggleOptions() {
@@ -98,30 +134,42 @@ struct NotchMixerView: View {
         } else {
             let apps = apps
             let ids = apps.compactMap(\.persistenceID)
-            NotchRail(items: apps, rows: 1, itemWidth: Self.columnWidth,
-                      width: size.width - leadingWidth - 21) { app in
-                NotchAppFader(app: app, height: faderHeight, editingVolumeID: $editingVolumeID,
-                              isPinned: arrangement.isPinned(app.persistenceID),
-                              togglePin: { updateArrangement { $0.togglePin(app.persistenceID ?? "") } },
-                              moveBack: moveAction(for: app, offset: -1, ids: ids),
-                              moveForward: moveAction(for: app, offset: 1, ids: ids))
-                    .modifier(MixerAppReorderModifier(
-                        id: app.persistenceID,
-                        icon: ResponsibleProcess.icon(for: app.ownerPid, pointSize: 32),
-                        draggingID: $draggingAppID,
-                        target: $dropTarget,
-                        dragChanged: { NotchService.shared.fileDragChanged($0, internalDrag: true) },
-                        canMove: { source, target in
-                            ids.contains(source) && ids.contains(target)
-                                && arrangement.isPinned(source) == arrangement.isPinned(target)
-                        },
-                        move: { source, target, after in
-                            updateArrangement { $0.move(source, to: target, after: after, visibleIDs: ids) }
-                        },
-                        sideways: true))
-                    .help(app.name + "\n" + FeatureStrings.mixer(l10n.language).arrange)
+            NotchRail(items: deskItems(apps), rows: 1, itemWidth: Self.columnWidth,
+                      width: size.width - leadingWidth - 21) { item in
+                switch item {
+                case .app(let app):
+                    appColumn(app, ids: ids)
+                case .tab(let tab):
+                    NotchSafariTabFader(tab: tab, height: faderHeight,
+                                        javaScriptAvailable: safariTabs.javaScriptAvailable)
+                case .hint(let hint):
+                    NotchSafariTabHint(hint: hint, height: faderHeight)
+                }
             }
         }
+    }
+
+    private func appColumn(_ app: MixerApp, ids: [String]) -> some View {
+        NotchAppFader(app: app, height: faderHeight, editingVolumeID: $editingVolumeID,
+                      isPinned: arrangement.isPinned(app.persistenceID),
+                      togglePin: { updateArrangement { $0.togglePin(app.persistenceID ?? "") } },
+                      moveBack: moveAction(for: app, offset: -1, ids: ids),
+                      moveForward: moveAction(for: app, offset: 1, ids: ids))
+            .modifier(MixerAppReorderModifier(
+                id: app.persistenceID,
+                icon: ResponsibleProcess.icon(for: app.ownerPid, pointSize: 32),
+                draggingID: $draggingAppID,
+                target: $dropTarget,
+                dragChanged: { NotchService.shared.fileDragChanged($0, internalDrag: true) },
+                canMove: { source, target in
+                    ids.contains(source) && ids.contains(target)
+                        && arrangement.isPinned(source) == arrangement.isPinned(target)
+                },
+                move: { source, target, after in
+                    updateArrangement { $0.move(source, to: target, after: after, visibleIDs: ids) }
+                },
+                sideways: true))
+            .help(app.name + "\n" + FeatureStrings.mixer(l10n.language).arrange)
     }
 
     private func updateArrangement(_ change: (inout MixerAppArrangement) -> Void) {
@@ -151,6 +199,21 @@ struct NotchMixerView: View {
             }
         }
         .padding(.horizontal, 8)
+    }
+}
+
+/// What the desk's rail holds: an app, or what Safari adds right after it.
+private enum NotchDeskItem: Identifiable {
+    case app(MixerApp)
+    case tab(SafariAudioTab)
+    case hint(SafariTabMixerSupport.Hint)
+
+    var id: String {
+        switch self {
+        case .app(let app): return "app:\(app.id)"
+        case .tab(let tab): return "tab:\(tab.id)"
+        case .hint: return "safari-hint"
+        }
     }
 }
 
@@ -698,5 +761,133 @@ private struct NotchAppFader: View {
                                          for: app)
             }
         )
+    }
+}
+
+/// One Safari tab: a narrower sibling of the app column beside it, with the
+/// tab's name over its own fader and mute. A tab whose page cannot be
+/// scripted shows the fader full and still.
+private struct NotchSafariTabFader: View {
+    let tab: SafariAudioTab
+    let height: CGFloat
+    let javaScriptAvailable: Bool
+    @ObservedObject private var l10n = L10n.shared
+    private var text: SafariTabAudioStrings { SafariTabAudioStrings.localized(l10n.language) }
+    private var name: String { SafariTabAudioSupport.displayName(title: tab.title, pid: tab.webContentPID) }
+    private var canSetVolume: Bool { SafariTabMixerSupport.canSetVolume(tab) }
+    private var level: Double { SafariTabMixerSupport.sliderValue(for: tab) }
+    private var percent: Int { Int((level * 100).rounded()) }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            header
+                .frame(height: 32)
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { SafariTabAudioService.shared.reveal(tab.id) }
+                .help(name)
+            NotchLevelSlider(value: Binding(get: { level },
+                                            set: { SafariTabAudioService.shared.setVolume($0, for: tab.id) }),
+                             label: text.tabVolume(name), vertical: true, trackThickness: 28,
+                             valueLabel: "\(percent)%")
+                .frame(width: 40, height: NotchMixerFaderLayout.trackHeight(in: height))
+                .disabled(!canSetVolume)
+                .opacity(canSetVolume ? 1 : 0.45)
+                .help(canSetVolume ? "" : text.javaScriptHint)
+            ZStack {
+                Text("\(percent)%")
+                    .font(.system(size: 10, weight: .medium)).monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .opacity(canSetVolume ? 1 : 0.45)
+                    .accessibilityHidden(true)
+                Button { SafariTabAudioService.shared.toggleMute(tab.id) } label: {
+                    NotchFaderSpeaker(volume: level, maximum: 1, muted: tab.isMuted, tint: .secondary)
+                        .font(.system(size: 12, weight: .medium))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(NotchButtonStyle(cornerRadius: 5))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityLabel(tab.isMuted ? text.unmuteTab : text.muteTab)
+                .help(tab.isMuted ? text.unmuteTab : text.muteTab)
+            }
+            .frame(height: 28)
+        }
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity)
+        .frame(height: height, alignment: .top)
+        .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contextMenu { actions }
+    }
+
+    private var header: some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 0) {
+                Color.clear.frame(width: 24, height: 16)
+                ZStack(alignment: .bottomTrailing) {
+                    Image(systemName: "safari")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .frame(width: 16, height: 16)
+                    if tab.isAudible {
+                        Circle().fill(.green).frame(width: 6, height: 6)
+                            .overlay(Circle().stroke(.black, lineWidth: 1))
+                            .offset(x: 2, y: 2)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityHidden(true)
+                Menu { actions } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .frame(width: 24, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("\(text.goToTab): \(name)")
+            }
+            Text(name)
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(.white.opacity(0.85))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        Button { SafariTabAudioService.shared.reveal(tab.id) } label: {
+            Label(text.goToTab, systemImage: "arrow.up.forward.app")
+        }
+        if SafariTabMixerSupport.canTogglePlayPause(javaScriptAvailable: javaScriptAvailable) {
+            Button { SafariTabAudioService.shared.togglePlayPause(tab.id) } label: {
+                Label(tab.isPaused == true ? text.play : text.pause,
+                      systemImage: tab.isPaused == true ? "play.fill" : "pause.fill")
+            }
+        }
+    }
+}
+
+/// Why Safari's tabs are missing, in the place they would take.
+private struct NotchSafariTabHint: View {
+    let hint: SafariTabMixerSupport.Hint
+    let height: CGFloat
+    @ObservedObject private var l10n = L10n.shared
+
+    var body: some View {
+        let text = SafariTabAudioStrings.localized(l10n.language)
+        VStack(spacing: 6) {
+            Image(systemName: "info.circle").font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(hint == .accessibility ? text.accessibilityHint : text.automationHint)
+                .font(.system(size: 9)).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.85)
+        }
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity)
+        .frame(height: height, alignment: .top)
     }
 }

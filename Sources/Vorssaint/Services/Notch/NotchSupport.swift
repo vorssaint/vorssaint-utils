@@ -2780,7 +2780,7 @@ struct NotchGeometry: Equatable {
                       detailHeight: CGFloat? = nil, shortcutCount: Int = 4,
                       sliderCount: Int = 2, controlsHaveMusic: Bool = true, musicHasContent: Bool = true,
                       musicShowsVolume: Bool = false,
-                      musicExtraHeight: CGFloat = 0,
+                      musicExtraHeight: CGFloat = 0, musicSourcesHeight: CGFloat = 0,
                       fileMediaHeight: CGFloat? = nil, systemCards: Int = 6, toolCount: Int? = 8,
                       capturePreviewHeight: CGFloat? = nil,
                       timerHasSession: Bool = false, timerMode: NotchTimerMode = .timer,
@@ -2821,7 +2821,9 @@ struct NotchGeometry: Equatable {
                 // its limit and the page can scroll to the controls.
                 let volume = musicShowsVolume ? NotchLayout.rowSpacing + NotchLayout.levelRowHeight : 0
                 let room = budget + (layout == .custom ? 0 : volume)
-                contentHeight = min(room, player + volume) + max(0, musicExtraHeight)
+                // The other sound sources grow the island as the extras do;
+                // the limits below still bound it and the list scrolls.
+                contentHeight = min(room, player + volume) + max(0, musicExtraHeight) + max(0, musicSourcesHeight)
             case .system:
                 let cards = max(0, systemCards)
                 contentHeight = min(budget, cards == 0 ? NotchLayout.emptyHeight
