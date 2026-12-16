@@ -32,11 +32,13 @@ extension FeatureStrings {
     static func pastePlain(_ language: AppLanguage) -> PastePlainStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -46,6 +48,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .ca: return .ca
         }
     }
 }
@@ -66,6 +69,23 @@ extension PastePlainStrings {
         excludedAddButton: "Add an app…",
         excludedRemoveButton: "Remove",
         excludedCaption: "Copies from these apps keep their formatting. Nothing is ever stripped from files, images, PDFs or password managers."
+    )
+
+    static let nl = PastePlainStrings(
+        pasteWithFormatting: "Plakken met oorspronkelijke opmaak",
+        clearFormatting: "Opmaak nu wissen",
+        keepClipboardPlainToggle: "Klembord als platte tekst houden",
+        keepClipboardPlainCaption: "Herschrijft elke opgemaakte kopie tijdens het kopiëren naar platte tekst, zodat ⌘V in elke app zonder opmaak plakt. De sneltoets plakt daarna het origineel met zijn opmaak.",
+        cleanInvisibleToggle: "Onzichtbare tekens verwijderen",
+        cleanInvisibleCaption: "Haalt zero-width spaties, woordvoegers, zachte koppeltekens en AI-watermerken uit de platte tekst.",
+        trimWhitespaceToggle: "Spaties aan begin en einde verwijderen",
+        trimWhitespaceCaption: "Verwijdert spaties en regeleinden aan het begin en einde van de gekopieerde tekst.",
+        cleanLinksToggle: "Trackingparameters uit links verwijderen",
+        cleanLinksCaption: "Past dezelfde opschoning van trackingparameters toe op een kopie die één link is.",
+        excludedListTitle: "Apps om over te slaan",
+        excludedAddButton: "App toevoegen…",
+        excludedRemoveButton: "Verwijder",
+        excludedCaption: "Kopieën uit deze apps behouden hun opmaak. Bestanden, afbeeldingen, pdf’s en wachtwoordmanagers worden nooit aangepast."
     )
 
     static let ptBR = PastePlainStrings(
@@ -151,6 +171,23 @@ extension PastePlainStrings {
         excludedAddButton: "Pridať aplikáciu…",
         excludedRemoveButton: "Odstrániť",
         excludedCaption: "Kópie z týchto apiek si ponechajú formátovanie. Zo súborov, obrázkov, PDF a správcov hesiel sa nič neodstraňuje."
+    )
+
+    static let cs = PastePlainStrings(
+        pasteWithFormatting: "Vložit s původním formátováním",
+        clearFormatting: "Teď odstranit formátování",
+        keepClipboardPlainToggle: "Udržovat schránku jako prostý text",
+        keepClipboardPlainCaption: "Při kopírování přepíše každou formátovanou kopii na prostý text, takže ⌘V vkládá v jakékoli aplikaci bez formátování. Klávesová zkratka pak vloží originál s jeho formátováním.",
+        cleanInvisibleToggle: "Odstranit neviditelné znaky",
+        cleanInvisibleCaption: "Odstraní z prostého textu mezery s nulovou šířkou, spojovače slov, měkké spojovníky a vodoznaky AI.",
+        trimWhitespaceToggle: "Oříznout mezery na začátku a konci",
+        trimWhitespaceCaption: "Odstraní mezery a konce řádků na začátku a konci zkopírovaného textu.",
+        cleanLinksToggle: "Odstranit sledovací parametry z odkazů",
+        cleanLinksCaption: "Na kopii, která je jediným odkazem, použije stejné čištění sledovacích parametrů.",
+        excludedListTitle: "Aplikace k přeskočení",
+        excludedAddButton: "Přidat aplikaci…",
+        excludedRemoveButton: "Odstranit",
+        excludedCaption: "Kopie z těchto aplikací si zachovají formátování. Ze souborů, obrázků, PDF a správců hesel se nikdy nic neodstraňuje."
     )
 
     static let de = PastePlainStrings(
@@ -287,6 +324,23 @@ extension PastePlainStrings {
         excludedAddButton: "加入 App…",
         excludedRemoveButton: "移除",
         excludedCaption: "這些 App 拷貝的內容會保留格式。檔案、影像、PDF 和密碼管理器的內容永遠不會被更動。"
+    )
+
+    static let ca = PastePlainStrings(
+        pasteWithFormatting: "Enganxa amb el format original",
+        clearFormatting: "Esborra el format ara",
+        keepClipboardPlainToggle: "Mantén el porta-retalls en text pla",
+        keepClipboardPlainCaption: "Reescriu cada còpia amb format com a text pla quan la copies, de manera que ⌘V enganxi sense format a qualsevol app. Llavors, la drecera enganxa l’original amb el seu format.",
+        cleanInvisibleToggle: "Elimina els caràcters invisibles",
+        cleanInvisibleCaption: "Treu del text pla els espais d’amplada zero, els enllaçadors de paraules, els guions tous i les marques d’aigua d’IA.",
+        trimWhitespaceToggle: "Retalla els espais del principi i del final",
+        trimWhitespaceCaption: "Descarta els espais i els salts de línia del principi i del final del text copiat.",
+        cleanLinksToggle: "Elimina els paràmetres de seguiment dels enllaços",
+        cleanLinksCaption: "Aplica la mateixa neteja de paràmetres de seguiment a una còpia que és un sol enllaç.",
+        excludedListTitle: "Apps que s’ometen",
+        excludedAddButton: "Afegeix una app…",
+        excludedRemoveButton: "Elimina",
+        excludedCaption: "Les còpies d’aquestes apps conserven el format. No es treu mai res dels arxius, les imatges, els PDF ni els gestors de contrasenyes."
     )
 
     static let uk = PastePlainStrings(
