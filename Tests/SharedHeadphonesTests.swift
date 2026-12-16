@@ -153,6 +153,9 @@ enum SharedHeadphonesTests {
                      && subDevices.map { $0[kAudioSubDeviceUIDKey] as? String } == ["sony", "buds", "jack"]
                      && subDevices.map { $0[kAudioSubDeviceDriftCompensationKey] as? Int } == [0, 1, 1],
                      "the first member is the clock and every other member is resampled to it")
+        suite.expect(subDevices.allSatisfy { $0[kAudioSubDeviceDriftCompensationQualityKey] as? Int
+                                             == Int(kAudioSubDeviceDriftCompensationMediumQuality) },
+                     "resampling uses medium quality, so a pair that joins later keeps time without losing sound")
         suite.expect(MixerRoutingSupport.sharedHeadphonesSpareUID(inUse: MixerRoutingSupport.sharedHeadphonesDeviceUIDs[0])
                      == MixerRoutingSupport.sharedHeadphonesDeviceUIDs[1]
                      && MixerRoutingSupport.sharedHeadphonesSpareUID(inUse: MixerRoutingSupport.sharedHeadphonesDeviceUIDs[1])

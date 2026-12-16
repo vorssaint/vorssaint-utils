@@ -1351,8 +1351,14 @@ extension MixerRoutingSupport {
         let subDevices: [[String: Any]] = members.enumerated().map { index, member in
             // Each wireless pair runs on its own clock. Every member but the
             // clock source is resampled to it so they do not drift apart.
+            // Medium resampler quality: at the default maximum, a Bluetooth
+            // pair that joined second played up to a second behind the first;
+            // at the minimum it kept time but sounded worse. Medium kept both,
+            // judged by ear with two pairs worn at once. Only this shared device
+            // resamples: one pair on its own plays directly, untouched.
             [kAudioSubDeviceUIDKey: member,
-             kAudioSubDeviceDriftCompensationKey: index == 0 ? 0 : 1]
+             kAudioSubDeviceDriftCompensationKey: index == 0 ? 0 : 1,
+             kAudioSubDeviceDriftCompensationQualityKey: Int(kAudioSubDeviceDriftCompensationMediumQuality)]
         }
         return [
             kAudioAggregateDeviceNameKey: sharedHeadphonesDeviceName,
