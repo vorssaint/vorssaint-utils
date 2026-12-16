@@ -279,6 +279,13 @@ struct TrackpadEdgeSliderEngine {
             let target = config.action(for: edge).target
             let travel = TrackpadEdgeSliderSupport.stepTravel(for: target) / config.sensitivity
             let now = edge.isVertical ? position.y : position.x
+            // Only the edge adjusts. A finger that drifts inward pauses the
+            // slide, and coming back goes on from there without a jump.
+            guard TrackpadEdgeSliderSupport.isStillInside(edge, x: position.x, y: position.y, zone: config.zone) else {
+                phase = .sliding(edge: edge, last: now)
+                carry = 0
+                return output(for: edge)
+            }
             carry += now - last
             phase = .sliding(edge: edge, last: now)
             let whole = Int((carry / travel).rounded(.towardZero))

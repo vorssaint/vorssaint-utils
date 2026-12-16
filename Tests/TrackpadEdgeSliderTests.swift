@@ -117,11 +117,19 @@ enum TrackpadEdgeSliderTests {
         suite.expect(touch(&slide, x: 0.95, y: lastY + 0.5).steps == Support.maxStepsPerFrame,
                "one frame changes at most \(Support.maxStepsPerFrame) steps")
 
-        // The finger may drift inward once the slide has started.
+        // Only the edge adjusts, also once the slide has started.
         (slide, lastY) = committedSlide()
-        let drifting = touch(&slide, x: 0.55, y: lastY + stepTravel * 2.2)
-        suite.expect(drifting.steps == 2 && drifting.holdsPointer,
-               "a committed slide survives the finger drifting off the edge")
+        let drifting = touch(&slide, x: 0.55, y: lastY + stepTravel * 6.2)
+        suite.expect(drifting.steps == 0 && !drifting.haptic && drifting.holdsPointer,
+               "a finger that drifts off the edge stops changing the level")
+        suite.expect(touch(&slide, x: 0.95, y: lastY + stepTravel * 6.3).steps == 0,
+               "coming back to the edge does not catch up on the travel made outside it")
+        suite.expect(touch(&slide, x: 0.95, y: lastY + stepTravel * 8.5).steps == 2,
+               "back on the edge the slide goes on")
+        (slide, lastY) = committedSlide()
+        suite.expect(touch(&slide, x: 1 - defaultZone - Support.zoneExitMargin + 0.005,
+                           y: lastY + stepTravel * 2.2).steps == 2,
+               "a slight wobble past the edge does not interrupt the slide")
 
         // MARK: Sensitivity, direction and width
 
@@ -398,6 +406,8 @@ enum TrackpadEdgeSliderTests {
                          y: 0.035)
         suite.expect(back.steps == -2,
                "sliding left seeks back")
+        suite.expect(touch(&engine, x: seekStart + Support.seekStepTravel * 4, y: 0.40).steps == 0,
+               "a finger that moves up off the bottom edge stops seeking")
         engine = readyEngine(seeking)
         _ = touch(&engine, x: 0.40, y: 0.03)
         suite.expect(touch(&engine, x: 0.40, y: defaultZone + Support.zoneExitMargin + 0.02) == .idle,
