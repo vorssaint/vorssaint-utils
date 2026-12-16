@@ -67,5 +67,25 @@ enum DisplayArrangementTests {
                      "dragging cancels the countdown")
         suite.expect(DisplayArrangementSupport.countdownAction(duration: 0, hovering: false, dragging: false) == nil,
                      "a duration of 0 means auto-dismiss is off")
+
+        // Regression for the AppKit/CoreGraphics coordinate mismatch: the
+        // service now feeds `layout`/`unlayout` CoreGraphics-space bounds
+        // (origin top-left, y grows down), via `CGDisplayBounds` instead of
+        // `NSScreen.frame`. A display physically above the main one has a
+        // *smaller* y in that convention, and its tile must land above
+        // (smaller y than) the main display's tile on the map too.
+        let belowMain = DisplayArrangementSupport.ScreenInfo(
+            id: a, bounds: CGRect(x: 0, y: 0, width: 1512, height: 982), isMirrored: false)
+        let aboveMain = DisplayArrangementSupport.ScreenInfo(
+            id: b, bounds: CGRect(x: 0, y: -1080, width: 1920, height: 1080), isMirrored: false)
+        let verticalTiles = DisplayArrangementSupport.layout(
+            [belowMain, aboveMain], fitting: CGSize(width: 300, height: 200), padding: 10)
+        guard let belowTile = verticalTiles.first(where: { $0.id == a }),
+              let aboveTile = verticalTiles.first(where: { $0.id == b }) else {
+            suite.expect(false, "layout produced tiles for both screens")
+            return
+        }
+        suite.expect(aboveTile.frame.minY < belowTile.frame.minY,
+                     "a display physically above the main one draws above it on the map (smaller y), not below")
     }
 }

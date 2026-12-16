@@ -11,6 +11,31 @@ final class NotchDisplayArrangementService: ObservableObject {
     static let shared = NotchDisplayArrangementService()
 
     @Published private(set) var tiles: [DisplayArrangementSupport.ArrangementTile] = []
+    /// Mirrors the `notchDisplayArrangementQuietList` default. Published so
+    /// the view's quiet-list toggle actually redraws — `isQuiet` used to
+    /// re-read `UserDefaults` on every call with no observable change.
+    @Published private(set) var quietKeys: Set<String> = []
+
+    /// Set by the view's `onAppear`/`onDisappear`, the same shape as
+    /// `NotchWatchService.pageVisible` — true exactly while `.displays` is
+    /// the selected, expanded module. Drives the countdown on every way the
+    /// page can become visible (not just the auto-open-on-connect path) and
+    /// clears stuck hover/drag state when the page goes away without a
+    /// matching `onHover(false)`/drag-end (e.g. switching modules).
+    var pageVisible = false {
+        didSet {
+            guard pageVisible != oldValue else { return }
+            if pageVisible {
+                applyCountdown()
+            } else {
+                hovering = false
+                dragging = false
+                draggingID = nil
+                pendingDragPoint = nil
+                dismissWork?.cancel(); dismissWork = nil
+            }
+        }
+    }
 
     /// Fixed box the map lays tiles into, sized for the island's expanded
     /// width, matching other modules' `pageSize` in `NotchView.swift`.
@@ -44,6 +69,8 @@ final class NotchDisplayArrangementService: ObservableObject {
         // Seeds `knownIdentities`/`tiles` from the current topology without
         // treating every already-connected display as a new connection.
         seedKnownIdentities()
+        quietKeys = DisplayArrangementSupport.parseQuietList(
+            UserDefaults.standard.string(forKey: DefaultsKey.notchDisplayArrangementQuietList) ?? "")
     }
 
     func stop() {
@@ -53,6 +80,8 @@ final class NotchDisplayArrangementService: ObservableObject {
         dismissWork?.cancel(); dismissWork = nil
         hovering = false
         dragging = false
+        draggingID = nil
+        pendingDragPoint = nil
     }
 
     func syncWithPreferences() {
@@ -79,8 +108,13 @@ final class NotchDisplayArrangementService: ObservableObject {
                 serial: CGDisplaySerialNumber(number), name: screen.localizedName)
             names[id] = screen.localizedName
             displayIDs[id] = number
+            // `screen.frame` is AppKit space (origin bottom-left, y up);
+            // `CGConfigureDisplayOrigin` below expects CoreGraphics space
+            // (origin top-left, y down). Using `CGDisplayBounds` here keeps
+            // the whole feature in CG space end to end, so `layout()` and
+            // `unlayout()` never need their own conversion.
             return DisplayArrangementSupport.ScreenInfo(
-                id: id, bounds: screen.frame, isMirrored: CGDisplayMirrorsDisplay(number) != 0)
+                id: id, bounds: CGDisplayBounds(number), isMirrored: CGDisplayMirrorsDisplay(number) != 0)
         }
         screenNames = names
         screenDisplayIDs = displayIDs
@@ -102,9 +136,7 @@ final class NotchDisplayArrangementService: ObservableObject {
         let current = Set(visible.map(\.id))
         let newOnes = DisplayArrangementSupport.newlyConnected(previous: knownIdentities, current: current)
         knownIdentities = current
-        let quiet = DisplayArrangementSupport.parseQuietList(
-            UserDefaults.standard.string(forKey: DefaultsKey.notchDisplayArrangementQuietList) ?? "")
-        guard newOnes.contains(where: { !DisplayArrangementSupport.isQuiet($0, quietList: quiet) }) else { return }
+        guard newOnes.contains(where: { !DisplayArrangementSupport.isQuiet($0, quietList: quietKeys) }) else { return }
         let service = NotchService.shared
         guard DisplayArrangementSupport.shouldAutoOpen(acceptsUserInteraction: service.acceptsUserInteraction,
                                                         expanded: service.expanded, currentModule: service.selected) else { return }
@@ -119,15 +151,13 @@ final class NotchDisplayArrangementService: ObservableObject {
     }
 
     func isQuiet(_ id: DisplayArrangementSupport.DisplayIdentity) -> Bool {
-        let quiet = DisplayArrangementSupport.parseQuietList(
-            UserDefaults.standard.string(forKey: DefaultsKey.notchDisplayArrangementQuietList) ?? "")
-        return DisplayArrangementSupport.isQuiet(id, quietList: quiet)
+        DisplayArrangementSupport.isQuiet(id, quietList: quietKeys)
     }
 
     func toggleQuiet(_ id: DisplayArrangementSupport.DisplayIdentity) {
-        var quiet = DisplayArrangementSupport.parseQuietList(
-            UserDefaults.standard.string(forKey: DefaultsKey.notchDisplayArrangementQuietList) ?? "")
+        var quiet = quietKeys
         if quiet.contains(id.key) { quiet.remove(id.key) } else { quiet.insert(id.key) }
+        quietKeys = quiet
         UserDefaults.standard.set(DisplayArrangementSupport.encodeQuietList(quiet),
                                    forKey: DefaultsKey.notchDisplayArrangementQuietList)
     }
@@ -172,7 +202,15 @@ final class NotchDisplayArrangementService: ObservableObject {
             dismissWork?.cancel(); dismissWork = nil
         case let .schedule(delay):
             dismissWork?.cancel()
-            let work = DispatchWorkItem { NotchService.shared.collapse() }
+            // Guarded again when the timer actually fires: by then the user
+            // may have navigated away from `.displays` (or closed the
+            // island) without ever triggering `pointerExited`/`endDrag`, and
+            // this must not collapse an unrelated module out from under them.
+            let work = DispatchWorkItem {
+                let notch = NotchService.shared
+                guard notch.expanded, notch.selected == .displays else { return }
+                notch.collapse()
+            }
             dismissWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         }
