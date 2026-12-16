@@ -25,6 +25,8 @@ struct NotchDisplayArrangementView: View {
         .onHover { inside in
             if inside { service.pointerEntered() } else { service.pointerExited() }
         }
+        .onAppear { service.pageVisible = true }
+        .onDisappear { service.pageVisible = false }
     }
 }
 
