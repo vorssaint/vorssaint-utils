@@ -328,6 +328,7 @@ enum InstalledApps {
 
     private static let folderScanLock = NSLock()
     private static var folderScans: [FolderScanKey: FolderScan] = [:]
+    private static var folderScanGeneration = 0
     private static var folderWatcher: ApplicationFolderWatcher?
 
     private static func cachedApplicationFolderScan(includeSystemApplications: Bool,
@@ -336,15 +337,23 @@ enum InstalledApps {
                                 includeBundledApplications: includeBundledApplications)
         // The watcher normally clears the cache the moment a folder changes;
         // the age limit is the fallback for a volume that delivers no events.
-        if let cached = folderScanLock.withLock({ folderScans[key] }),
-           Date().timeIntervalSince(cached.storedAt) < folderScanMaximumAge {
+        let (cached, generation) = folderScanLock.withLock {
+            (folderScans[key], folderScanGeneration)
+        }
+        if let cached, Date().timeIntervalSince(cached.storedAt) < folderScanMaximumAge {
             return cached
         }
         let scan = applicationFolderScan(includeSystemApplications: includeSystemApplications,
                                          includeBundledApplications: includeBundledApplications,
                                          roots: nil)
         folderScanLock.withLock {
-            folderScans[key] = scan
+            // A folder change or an uninstall that landed while the walk ran
+            // makes this answer already stale. Leave it out of the cache so
+            // the next caller walks again instead of hiding the change for
+            // the full age limit.
+            if folderScanGeneration == generation {
+                folderScans[key] = scan
+            }
             if folderWatcher == nil {
                 folderWatcher = ApplicationFolderWatcher(paths: [
                     "/Applications",
@@ -365,7 +374,10 @@ enum InstalledApps {
     /// Drops every remembered walk. Called when one of the application folders
     /// changes, and by anything that knows it altered an installed app.
     static func invalidateApplicationFolders() {
-        folderScanLock.withLock { folderScans.removeAll(keepingCapacity: true) }
+        folderScanLock.withLock {
+            folderScanGeneration &+= 1
+            folderScans.removeAll(keepingCapacity: true)
+        }
         nameCache.removeAllObjects()
         iconCache.removeAllObjects()
         urlCache.removeAllObjects()
