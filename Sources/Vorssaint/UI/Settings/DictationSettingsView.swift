@@ -31,6 +31,7 @@ struct DictationSettingsView: View {
     @State private var modelFilterLanguagesOverride: [String]?
     @State private var modelSort: WhisperModelSort = .recommended
     @State private var modelDownloadedOnly = false
+    @State private var modelVendor: DictationModelVendor?
     @State private var modelRowHeights: [String: CGFloat] = [:]
     @AppStorage(DefaultsKey.dictationHUDPosition) private var hudPositionRaw = DictationHUDPosition.defaultValue.rawValue
     @AppStorage(DefaultsKey.dictationSoundTheme) private var soundThemeRaw = DictationSoundTheme.defaultValue.rawValue
@@ -255,6 +256,7 @@ struct DictationSettingsView: View {
             catalog,
             search: modelQuery,
             filterLanguages: activeFilterLanguages,
+            vendor: modelVendor,
             downloadedOnly: modelDownloadedOnly,
             sort: modelSort,
             accuracyLanguage: accuracyLanguage,
@@ -284,6 +286,8 @@ struct DictationSettingsView: View {
                 languages: orderedCatalogLanguages,
                 selectedLanguages: activeFilterLanguages,
                 onSelectLanguages: { modelFilterLanguagesOverride = $0 },
+                vendors: DictationSettingsSupport.vendorChoices(catalog.map(WhisperModelCatalog.vendor(of:)), strings: strings),
+                vendor: $modelVendor,
                 sort: $modelSort,
                 accuracyLanguage: accuracyLanguage,
                 downloadedOnly: $modelDownloadedOnly,
@@ -356,6 +360,8 @@ struct DictationSettingsView: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     Text(descriptor.displayName).fontWeight(.medium)
+                    Text(DictationSettingsSupport.vendorName(WhisperModelCatalog.vendor(of: descriptor), strings: strings))
+                        .font(.caption).foregroundStyle(.secondary)
                     Text(DictationSettingsSupport.compatibilityBadgeText(compat, strings: strings))
                         .font(.caption2.weight(.semibold)).foregroundStyle(badgeColor)
                         .padding(.horizontal, 6).padding(.vertical, 1)

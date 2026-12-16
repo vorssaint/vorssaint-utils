@@ -701,6 +701,29 @@ enum DictationControlTests {
                      && browse(sort: .recommended, selected: nil).prefix(2) == [whisperSmall.id, parakeet.id],
                      "catalog toolbar filters by all selected languages/downloaded/search and sorts by recommended, size, accuracy and speed")
 
+        func vendorOf(_ id: String) -> DictationModelVendor? { WhisperModelCatalog.model(id: id).map(WhisperModelCatalog.vendor(of:)) }
+        suite.expect(vendorOf("whisper-large-v3-turbo") == .openAI && vendorOf("parakeet-tdt-0.6b-v3") == .nvidia
+                     && vendorOf("canary-1b-v2") == .nvidia && vendorOf("cohere-transcribe-2.0") == .cohere
+                     && vendorOf("Qwen3-ASR-0.6B") == .alibaba && vendorOf("granite-speech-4.1-2b") == .ibm
+                     && vendorOf("Voxtral-Mini-3B-2507") == .mistral && vendorOf("gigaam-v3-e2e-rnnt") == .sber
+                     && vendorOf("medasr") == .google && vendorOf("Breeze-ASR-25") == .mediaTek
+                     && vendorOf("parakeet-ultra") == .community && vendorOf("orukeet") == .community,
+                     "speech models are credited to the company behind their family, fine-tunes to whoever made them")
+        suite.expect(WhisperModelCatalog.bundled.models.filter { WhisperModelCatalog.vendor(of: $0) == .community }.count == 3,
+                     "only the three community fine-tunes in the bundled speech catalog have no company")
+        suite.expect(S.filterAndSortModels(
+                         sample, search: "", filterLanguages: [], vendor: .openAI, downloadedOnly: false,
+                         sort: .recommended, accuracyLanguage: "en", selectedID: nil,
+                         state: { states[$0] ?? .notInstalled }, compatibilities: compat,
+                         benchmark: { sampleBench[$0.id] }, appLanguage: .enUS).map(\.id) == [whisperSmall.id]
+                     && browse(search: "nvidia") == [parakeet.id],
+                     "the company filter and search narrow speech models to one company")
+        let choices = S.vendorChoices([.openAI, .community, .nvidia, .openAI, .alibaba], strings: .enUS)
+        suite.expect(choices.map(\.vendor) == [.nvidia, .openAI, .alibaba, .community]
+                     && choices.map(\.count) == [1, 2, 1, 1]
+                     && S.vendorName(.community, strings: .es) == "Comunidad",
+                     "company filter choices are alphabetical with counts, community last and translated")
+
         suite.expect(S.includingActiveModel([cohere], active: whisperSmall) == [whisperSmall, cohere]
                      && S.includingActiveModel([cohere, whisperSmall], active: whisperSmall) == [cohere, whisperSmall]
                      && S.includingActiveModel([], active: nil).isEmpty,

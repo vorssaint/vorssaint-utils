@@ -42,6 +42,7 @@
 #include <iostream>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -119,17 +120,34 @@ long long elapsedMs(std::chrono::steady_clock::time_point since) {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - since).count();
 }
 
-/// Removes every <think>…</think> block (an unclosed one at the end, or a
-/// closing </think> whose opening tag was part of the chat template prompt).
+/// Removes every <think>…</think> block and Gemma 4's <|channel>…<channel|>
+/// thought block (an unclosed one at the end, or a closing tag whose opening
+/// tag was part of the chat template prompt), and keeps only gpt-oss's final
+/// channel when it wrote another one first.
 std::string strippingThoughts(std::string text) {
-    for (size_t open; (open = text.find("<think>")) != std::string::npos;) {
-        const size_t close = text.find("</think>", open);
-        text.erase(open, close == std::string::npos ? std::string::npos : close + 8 - open);
+    static const std::string finalChannel = "<|channel|>final<|message|>";
+    const size_t answer = text.rfind(finalChannel);
+    if (answer != std::string::npos) text.erase(0, answer + finalChannel.size());
+    const std::pair<std::string, std::string> blocks[] = {{"<think>", "</think>"}, {"<|channel>", "<channel|>"}};
+    for (const auto &[openTag, closeTag] : blocks) {
+        for (size_t open; (open = text.find(openTag)) != std::string::npos;) {
+            const size_t close = text.find(closeTag, open);
+            text.erase(open, close == std::string::npos ? std::string::npos : close + closeTag.size() - open);
+        }
+        const size_t strayClose = text.rfind(closeTag);
+        if (strayClose != std::string::npos) text.erase(0, strayClose + closeTag.size());
     }
-    const size_t strayClose = text.rfind("</think>");
-    if (strayClose != std::string::npos) text.erase(0, strayClose + 8);
     return text;
 }
+
+/// Chat formats this llama.cpp's built-in templates don't cover as the model expects.
+enum class Dialect {
+    standard,
+    /// Gemma 4's <|turn>role … <turn|> turns, which llama_chat_apply_template doesn't know.
+    gemma4,
+    /// gpt-oss's harmony format: reasoning in an analysis channel before the final one.
+    harmony,
+};
 
 struct Engine {
     llama_model *model = nullptr;
@@ -138,7 +156,8 @@ struct Engine {
     llama_batch_ext *batch = nullptr;
     const llama_vocab *vocab = nullptr;
     std::string path, chatTemplate;
-    bool usesFallbackTemplate = false, thinks = false;
+    Dialect dialect = Dialect::standard;
+    bool usesFallbackTemplate = false, thinks = false, emptyThoughtChannel = false;
     std::vector<llama_token> evaluated;   // the tokens in the KV cache, in order
     long long running = -1;               // the request being served
 
@@ -186,17 +205,30 @@ struct Engine {
 
         const char *embedded = llama_model_chat_template(model, nullptr);
         chatTemplate = embedded ? embedded : "";
+        auto mentions = [&](const char *text) { return chatTemplate.find(text) != std::string::npos; };
+        dialect = mentions("<|turn>") && mentions("<turn|>") ? Dialect::gemma4
+            : mentions("<|start|>") && mentions("<|channel|>") ? Dialect::harmony
+            : Dialect::standard;
+        // The larger Gemma 4 models are prompted with an empty thought when thinking is off.
+        emptyThoughtChannel = dialect == Dialect::gemma4 && mentions("<|channel>thought\\n<channel|>");
         llama_chat_message probe{"user", "x"};
-        usesFallbackTemplate = chatTemplate.empty()
-            || llama_chat_apply_template(chatTemplate.c_str(), &probe, 1, true, nullptr, 0) < 0;
-        thinks = chatTemplate.find("<think>") != std::string::npos
-            || chatTemplate.find("enable_thinking") != std::string::npos;
+        usesFallbackTemplate = dialect != Dialect::gemma4 && (chatTemplate.empty()
+            || llama_chat_apply_template(chatTemplate.c_str(), &probe, 1, true, nullptr, 0) < 0);
+        thinks = dialect == Dialect::standard && (mentions("<think>") || mentions("enable_thinking"));
         if (usesFallbackTemplate) chatTemplate = "chatml";
         path = file;
         return "";
     }
 
     bool format(const std::string &system, const std::string &user, bool noThink, std::string &out) const {
+        if (dialect == Dialect::gemma4) {
+            // What Gemma 4's own template writes; the tokenizer adds <bos>.
+            out.clear();
+            if (!system.empty()) out += "<|turn>system\n" + system + "<turn|>\n";
+            out += "<|turn>user\n" + user + "<turn|>\n<|turn>model\n";
+            if (noThink && emptyThoughtChannel) out += "<|channel>thought\n<channel|>";
+            return true;
+        }
         llama_chat_message messages[2];
         size_t count = 0;
         if (!system.empty()) messages[count++] = {"system", system.c_str()};
@@ -211,6 +243,11 @@ struct Engine {
         }
         if (length < 0) return false;
         out.assign(buffer.data(), static_cast<size_t>(length));
+        // gpt-oss always reasons first: an empty analysis message moves it straight to its answer.
+        if (noThink && dialect == Dialect::harmony) {
+            out += "<|channel|>analysis<|message|><|end|><|start|>assistant<|channel|>final<|message|>";
+            return true;
+        }
         // What the model's own template writes when enable_thinking is false.
         if (noThink && thinks) {
             auto endsWith = [&](const char *suffix) {

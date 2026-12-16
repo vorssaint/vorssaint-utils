@@ -12,6 +12,7 @@ struct DictationLanguageModelList: View {
     @State private var pendingDelete: LocalLanguageModelDescriptor?
     @State private var query = ""
     @State private var filterLanguagesOverride: [String]?
+    @State private var vendor: DictationModelVendor?
     @State private var sort: WhisperModelSort = .recommended
     @State private var downloadedOnly = false
     @AppStorage(DefaultsKey.dictationLanguage) private var languageRaw = DictationLanguage.automatic.storageValue
@@ -38,7 +39,7 @@ struct DictationLanguageModelList: View {
         let fitting = catalog.filter { LocalLanguageModelCatalog.supports($0, languages: activeFilter) }
         let recommendedID = LocalLanguageModelCatalog.recommendedID(in: fitting.isEmpty ? catalog : fitting)
         let matches = LocalLanguageModelCatalog.filterAndSort(
-            catalog, filterLanguages: activeFilter, downloadedOnly: downloadedOnly, sort: sort,
+            catalog, filterLanguages: activeFilter, vendor: vendor, downloadedOnly: downloadedOnly, sort: sort,
             recommendedID: recommendedID, selectedID: store.selectedModelID,
             installed: store.installedModelIDs,
             busy: Set(catalog.map(\.id).filter { store.state(for: $0).isBusy })) { matchesQuery($0) }
@@ -70,6 +71,8 @@ struct DictationLanguageModelList: View {
                 languages: orderedLanguages,
                 selectedLanguages: activeFilter,
                 onSelectLanguages: { filterLanguagesOverride = $0 },
+                vendors: DictationSettingsSupport.vendorChoices(catalog.map(\.vendor), strings: strings),
+                vendor: $vendor,
                 sort: $sort,
                 accuracyLanguage: nil,
                 downloadedOnly: $downloadedOnly,
@@ -132,6 +135,8 @@ struct DictationLanguageModelList: View {
         let onDisk = state == .installed
         let isSelected = onDisk && store.selectedModelID == descriptor.id
         let isHeavy = LocalLanguageModelCatalog.isHeavy(descriptor)
+        let tooBig = LocalLanguageModelCatalog.exceedsMemory(descriptor)
+        let physical = Int64(clamping: ProcessInfo.processInfo.physicalMemory)
         let sizeText = DictationSettingsSupport.fileSizeText(descriptor.sizeBytes)
         let memoryText = String(format: strings.localModelMemoryFormat,
                                 DictationSettingsSupport.memorySizeText(descriptor.requiredMemoryBytes))
@@ -149,6 +154,8 @@ struct DictationLanguageModelList: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(descriptor.displayName).fontWeight(.medium)
+                    Text(DictationSettingsSupport.vendorName(descriptor.vendor, strings: strings))
+                        .font(.caption).foregroundStyle(.secondary)
                     if isRecommended {
                         badge(strings.badgeRecommended, color: .accentColor)
                     } else if isHeavy {
@@ -162,8 +169,12 @@ struct DictationLanguageModelList: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text(profileHint(descriptor.profile))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if isHeavy {
-                    let physical = Int64(clamping: ProcessInfo.processInfo.physicalMemory)
+                if tooBig && !onDisk {
+                    Text(String(format: strings.reasonInsufficientMemoryFormat,
+                                DictationSettingsSupport.memorySizeText(descriptor.requiredMemoryBytes),
+                                DictationSettingsSupport.memorySizeText(physical)))
+                        .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                } else if isHeavy {
                     Text(String(format: strings.reasonLimitedMemoryFormat,
                                 DictationSettingsSupport.memorySizeText(descriptor.requiredMemoryBytes),
                                 DictationSettingsSupport.memorySizeText(physical)))
@@ -206,7 +217,7 @@ struct DictationLanguageModelList: View {
                     Button { store.download(descriptor.id) } label: {
                         Image(systemName: "arrow.down.circle").font(.title3).foregroundStyle(.primary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).disabled(tooBig)
                     .help(strings.downloadButton).accessibilityLabel(strings.downloadButton)
                 }
             }
@@ -225,7 +236,8 @@ struct DictationLanguageModelList: View {
     private func matchesQuery(_ model: LocalLanguageModelDescriptor) -> Bool {
         let query = query.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return true }
-        let fields = [model.displayName, model.id, model.repository, profileHint(model.profile)]
+        let fields = [model.displayName, model.id, model.repository, profileHint(model.profile),
+                      DictationSettingsSupport.vendorName(model.vendor, strings: strings)]
             + (model.languages ?? []) + (model.languages ?? []).map { DictationSettingsSupport.languageName($0, language: l10n.language) }
         return fields.contains { $0.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
     }
@@ -243,6 +255,7 @@ struct DictationLanguageModelList: View {
         case .fast: return strings.localModelHintFast
         case .balanced: return strings.localModelHintBalanced
         case .quality: return strings.localModelHintQuality
+        case .large: return strings.localModelHintLarge
         }
     }
 

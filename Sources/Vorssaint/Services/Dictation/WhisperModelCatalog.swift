@@ -108,6 +108,32 @@ enum WhisperModelCatalog {
         Set(models.flatMap(\.languages)).sorted()
     }
 
+    // MARK: Vendors
+
+    /// Models of a known family that someone else fine-tuned (Hugging Face `base_model` of the GGUF).
+    private static let fineTunedVendors: [String: DictationModelVendor] = [
+        "breeze-asr-25": .mediaTek,
+        "parakeet-ultra": .community, "parakeet-primeline": .community, "orukeet": .community,
+    ]
+
+    /// Who made a speech model: the company behind its family, unless it's a known fine-tune.
+    static func vendor(of model: WhisperModelDescriptor) -> DictationModelVendor {
+        if let vendor = fineTunedVendors[model.id.lowercased()] { return vendor }
+        switch model.family {
+        case "whisper": return model.id.hasPrefix("whisper") ? .openAI : .community
+        case "parakeet", "canary", "canary_qwen": return .nvidia
+        case "cohere_asr", "cohere_v2": return .cohere
+        case "qwen3_asr", "funasr_nano", "sensevoice": return .alibaba
+        case "granite_speech", "granite_speech5_ctc", "granite5_ctc", "granite_speech_nar": return .ibm
+        case "voxtral", "voxtral_realtime": return .mistral
+        case "moonshine", "moonshine_streaming": return .moonshine
+        case "gigaam": return .sber
+        case "medasr": return .google
+        case "moss": return .openMOSS
+        default: return .community
+        }
+    }
+
     // MARK: Ordering
 
     /// Most accurate first among models fast enough to dictate with, for when the catalog has

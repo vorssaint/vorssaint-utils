@@ -67,18 +67,24 @@ enum LocalLanguageModelProtocol {
         return lines
     }
 
-    /// Removes reasoning a "thinking" model wrote despite being asked not to.
+    /// Removes reasoning a "thinking" model wrote despite being asked not to: <think> blocks,
+    /// Gemma 4's <|channel>…<channel|> thought, and anything gpt-oss wrote before its final channel.
     static func strippingThoughts(_ text: String) -> String {
         var result = text
-        while let open = result.range(of: "<think>") {
-            if let close = result.range(of: "</think>", range: open.upperBound..<result.endIndex) {
-                result.removeSubrange(open.lowerBound..<close.upperBound)
-            } else {
-                result.removeSubrange(open.lowerBound..<result.endIndex)
-            }
+        if let answer = result.range(of: "<|channel|>final<|message|>", options: .backwards) {
+            result.removeSubrange(result.startIndex..<answer.upperBound)
         }
-        if let strayClose = result.range(of: "</think>", options: .backwards) {
-            result.removeSubrange(result.startIndex..<strayClose.upperBound)
+        for (openTag, closeTag) in [("<think>", "</think>"), ("<|channel>", "<channel|>")] {
+            while let open = result.range(of: openTag) {
+                if let close = result.range(of: closeTag, range: open.upperBound..<result.endIndex) {
+                    result.removeSubrange(open.lowerBound..<close.upperBound)
+                } else {
+                    result.removeSubrange(open.lowerBound..<result.endIndex)
+                }
+            }
+            if let strayClose = result.range(of: closeTag, options: .backwards) {
+                result.removeSubrange(result.startIndex..<strayClose.upperBound)
+            }
         }
         return result
     }

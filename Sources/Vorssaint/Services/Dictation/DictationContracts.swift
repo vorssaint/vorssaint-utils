@@ -250,6 +250,35 @@ enum DictationPhase: Equatable, Sendable {
 // MARK: - Whisper catalog types
 
 /// A local speech model transcribe.cpp runs: one GGUF file from the speech catalog.
+/// The company or lab that made a downloadable model, so the speech and language model lists
+/// can be filtered by it. Fine-tunes by individuals and small groups count as community.
+enum DictationModelVendor: String, CaseIterable, Hashable, Sendable {
+    case alibaba, cohere, deepSeek, google, huggingFace, ibm, mediaTek, meta, microsoft, mistral
+    case moonshine, nvidia, openAI, openMOSS, sber, community
+
+    /// The brand as the company writes it; nil for community, which is translated.
+    var brandName: String? {
+        switch self {
+        case .alibaba: "Qwen (Alibaba)"
+        case .cohere: "Cohere"
+        case .deepSeek: "DeepSeek"
+        case .google: "Google"
+        case .huggingFace: "Hugging Face"
+        case .ibm: "IBM"
+        case .mediaTek: "MediaTek"
+        case .meta: "Meta"
+        case .microsoft: "Microsoft"
+        case .mistral: "Mistral AI"
+        case .moonshine: "Moonshine AI"
+        case .nvidia: "NVIDIA"
+        case .openAI: "OpenAI"
+        case .openMOSS: "OpenMOSS"
+        case .sber: "Sber"
+        case .community: nil
+        }
+    }
+}
+
 struct WhisperModelDescriptor: Identifiable, Hashable, Codable, Sendable {
     let id: String
     let displayName: String

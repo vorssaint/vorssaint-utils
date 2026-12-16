@@ -281,6 +281,7 @@ enum DictationSettingsSupport {
         let query = query.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return true }
         let fields = [model.displayName, model.id, model.family, model.summary]
+            + [WhisperModelCatalog.vendor(of: model).brandName].compactMap { $0 }
             + model.languages
             + model.languages.map { languageName($0, language: language) }
         return fields.contains { $0.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
@@ -321,6 +322,7 @@ enum DictationSettingsSupport {
     static func filterAndSortModels(_ models: [WhisperModelDescriptor],
                                     search: String,
                                     filterLanguages: [String],
+                                    vendor: DictationModelVendor? = nil,
                                     downloadedOnly: Bool,
                                     sort: WhisperModelSort,
                                     accuracyLanguage: String,
@@ -344,6 +346,7 @@ enum DictationSettingsSupport {
 
         let filtered = models.filter { model in
             filterLanguages.allSatisfy(model.languages.contains)
+                && (vendor == nil || WhisperModelCatalog.vendor(of: model) == vendor)
                 && (!downloadedOnly || state(model.id) == .installed)
                 && modelMatches(model, benchmark: benchmark(model), query: search, language: appLanguage)
         }
@@ -374,6 +377,24 @@ enum DictationSettingsSupport {
                 if leftState != rightState { return leftState < rightState }
                 return leftRank < rightRank
             }
+        }
+    }
+
+    // MARK: Vendors
+
+    static func vendorName(_ vendor: DictationModelVendor, strings: DictationStrings) -> String {
+        vendor.brandName ?? strings.modelVendorCommunity
+    }
+
+    /// The companies behind `vendors` for the company filter, each with how many models it made:
+    /// alphabetical, community last.
+    static func vendorChoices(_ vendors: [DictationModelVendor],
+                              strings: DictationStrings) -> [(vendor: DictationModelVendor, count: Int)] {
+        let counts = vendors.reduce(into: [DictationModelVendor: Int]()) { $0[$1, default: 0] += 1 }
+        return counts.map { (vendor: $0.key, count: $0.value) }.sorted { left, right in
+            if (left.vendor == .community) != (right.vendor == .community) { return right.vendor == .community }
+            return vendorName(left.vendor, strings: strings)
+                .localizedStandardCompare(vendorName(right.vendor, strings: strings)) == .orderedAscending
         }
     }
 

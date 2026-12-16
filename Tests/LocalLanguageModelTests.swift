@@ -32,8 +32,23 @@ enum LocalLanguageModelTests {
         let rec8 = LocalLanguageModelCatalog.recommendedID(physicalMemory: 8 * 1_000_000_000)
         let rec16 = LocalLanguageModelCatalog.recommendedID(physicalMemory: 16 * 1_000_000_000)
         let rec4 = LocalLanguageModelCatalog.recommendedID(physicalMemory: 4 * 1_000_000_000)
-        suite.expect(rec8 == "qwen3.5-2b-q4_k_m" && rec16 == "gemma-3-4b-it-qat-q4_0" && rec4 == "gemma-3-1b-it-q4_k_m",
-                     "recommended local language model scales with physical memory and falls back to lightest")
+        let rec2 = LocalLanguageModelCatalog.recommendedID(physicalMemory: 2 * 1_000_000_000)
+        let rec128 = LocalLanguageModelCatalog.recommendedID(physicalMemory: 128 * 1_000_000_000)
+        suite.expect(rec8 == "qwen3.5-2b-q4_k_m" && rec16 == "gemma-3-4b-it-qat-q4_0" && rec4 == "qwen3.5-0.8b-q4_k_m"
+                     && rec2 == "qwen3.5-0.8b-q4_k_m" && rec128 == "gemma-3-4b-it-qat-q4_0",
+                     "recommended local language model scales with physical memory, never picks a large one and falls back to lightest")
+
+        let vendors = Set(all.map(\.vendor))
+        suite.expect(vendors.isSuperset(of: [.openAI, .google, .alibaba, .meta, .deepSeek, .nvidia, .mistral,
+                                             .microsoft, .ibm, .huggingFace])
+                     && !vendors.contains(.community) && !vendors.contains(.cohere),
+                     "local language models come from the major open-weight companies, none with a non-commercial license")
+        let gptOSS = LocalLanguageModelCatalog.model(id: "gpt-oss-20b-mxfp4")!
+        suite.expect(gptOSS.vendor == .openAI && gptOSS.profile == .large
+                     && LocalLanguageModelCatalog.exceedsMemory(gptOSS, physicalMemory: 8 * 1_000_000_000)
+                     && !LocalLanguageModelCatalog.exceedsMemory(gptOSS, physicalMemory: 16 * 1_000_000_000)
+                     && all.filter { $0.profile == .large }.allSatisfy { $0.requiredMemoryBytes > 4_500_000_000 },
+                     "large local language models are flagged and can't be downloaded on Macs without the memory")
 
         let biggest = all.max(by: { $0.requiredMemoryBytes < $1.requiredMemoryBytes })!
         let smallest = all.min(by: { $0.requiredMemoryBytes < $1.requiredMemoryBytes })!
@@ -46,10 +61,11 @@ enum LocalLanguageModelTests {
                      && ordered.dropFirst().map(\.sizeBytes) == ordered.dropFirst().map(\.sizeBytes).sorted(),
                      "catalog ordering puts installed local models first, then ascending by size")
 
-        func listed(_ sort: WhisperModelSort, filter: [String] = [], downloadedOnly: Bool = false,
-                 installed: Set<String> = [], selected: String? = nil,
+        func listed(_ sort: WhisperModelSort, filter: [String] = [], vendor: DictationModelVendor? = nil,
+                 downloadedOnly: Bool = false, installed: Set<String> = [], selected: String? = nil,
                  matches: (LocalLanguageModelDescriptor) -> Bool = { _ in true }) -> [String] {
-            LocalLanguageModelCatalog.filterAndSort(all, filterLanguages: filter, downloadedOnly: downloadedOnly, sort: sort,
+            LocalLanguageModelCatalog.filterAndSort(all, filterLanguages: filter, vendor: vendor,
+                                                    downloadedOnly: downloadedOnly, sort: sort,
                                                     recommendedID: "qwen3.5-2b-q4_k_m", selectedID: selected,
                                                     installed: installed, physicalMemory: 16 * 1_000_000_000,
                                                     matches: matches).map(\.id)
@@ -60,16 +76,23 @@ enum LocalLanguageModelTests {
                      && recommended.count == all.count,
                      "language model list puts the active model, then downloaded ones, then the recommendation first")
         suite.expect(listed(.size).map { id in all.first { $0.id == id }!.sizeBytes } == all.map(\.sizeBytes).sorted()
-                     && listed(.accuracy).first == "gemma-3-4b-it-qat-q4_0"
-                     && listed(.speed).first == "gemma-3-1b-it-q4_k_m",
+                     && listed(.accuracy).first == "gpt-oss-20b-mxfp4"
+                     && listed(.speed).first == "qwen3.5-0.8b-q4_k_m",
                      "language model sort orders by size, accuracy and speed")
         suite.expect(listed(.recommended, filter: ["ca"]).contains("llama-3.2-3b-instruct-q4_k_m") == false
-                     && listed(.recommended, filter: ["es"]).count == all.count
+                     && listed(.recommended, filter: ["es"]) == listed(.recommended).filter { $0 != "nemotron-3-nano-4b-q4_k_m" }
                      && listed(.recommended, downloadedOnly: true, installed: ["gemma-3-1b-it-q4_k_m"]) == ["gemma-3-1b-it-q4_k_m"]
-                     && listed(.recommended) { $0.displayName.contains("Llama") } == ["llama-3.2-3b-instruct-q4_k_m"],
+                     && Set(listed(.recommended) { $0.displayName.contains("Llama") })
+                        == ["llama-3.2-1b-instruct-q4_k_m", "llama-3.2-3b-instruct-q4_k_m", "llama-3.1-8b-instruct-q4_k_m"],
                      "language model list filters by language, downloaded state and search")
-        suite.expect(all.allSatisfy { !$0.languageCountText.isEmpty },
-                     "every local language model states how many languages it covers")
+        let googleModels = listed(.recommended, vendor: .google)
+        suite.expect(googleModels.count == all.filter { $0.vendor == .google }.count && googleModels.count > 3
+                     && googleModels.allSatisfy { id in all.first { $0.id == id }?.vendor == .google },
+                     "language model list filters by company")
+        // gpt-oss and DeepSeek R1's model cards don't say which languages they cover.
+        let unstated: Set<String> = ["gpt-oss-20b-mxfp4", "deepseek-r1-0528-qwen3-8b-q4_k_m"]
+        suite.expect(all.allSatisfy { !$0.languageCountText.isEmpty || unstated.contains($0.id) },
+                     "every local language model whose card lists its languages states how many it covers")
     }
 
     // MARK: - Store
@@ -97,10 +120,10 @@ enum LocalLanguageModelTests {
         let shaB = SHA256.hash(data: payloadB).map { String(format: "%02x", $0) }.joined()
 
         let modelA = LocalLanguageModelDescriptor(
-            id: "test-a", displayName: "Test A", repository: "org/a", revision: "rev1", fileName: "a.gguf",
+            id: "test-a", displayName: "Test A", vendor: .google, repository: "org/a", revision: "rev1", fileName: "a.gguf",
             sizeBytes: Int64(payloadA.count), sha256: shaA, requiredMemoryBytes: 100_000_000, profile: .fastest, qualityRank: 1)
         let modelB = LocalLanguageModelDescriptor(
-            id: "test-b", displayName: "Test B", repository: "org/b", revision: "rev2", fileName: "b.gguf",
+            id: "test-b", displayName: "Test B", vendor: .meta, repository: "org/b", revision: "rev2", fileName: "b.gguf",
             sizeBytes: Int64(payloadB.count), sha256: shaB, requiredMemoryBytes: 200_000_000, profile: .quality, qualityRank: 2)
 
         let suiteName = "com.vorssaint.tests.llm-store.\(UUID().uuidString)"
@@ -215,6 +238,11 @@ enum LocalLanguageModelTests {
         suite.expect(lines.count == 2 && String(decoding: buffer, as: UTF8.self) == "{\"partial",
                      "line framing extracts complete non-empty lines and keeps trailing partial data")
 
+        suite.expect(P.strippingThoughts("<|channel>thought\nhmm<channel|>Clean text.") == "Clean text."
+                     && P.strippingThoughts("<|channel|>analysis<|message|>plan<|end|><|start|>assistant<|channel|>final<|message|>Clean text.")
+                        == "Clean text."
+                     && P.strippingThoughts("Clean text.") == "Clean text.",
+                     "Gemma 4 thought channels and gpt-oss analysis are removed from local model replies")
         suite.expect(P.strippingThoughts("<think>reasoning</think>Clean text.") == "Clean text."
                      && P.strippingThoughts("<think>a</think>Hello <think>b</think>world.") == "Hello world."
                      && P.strippingThoughts("Start<think>unclosed reasoning") == "Start"

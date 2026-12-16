@@ -4,13 +4,15 @@
 import AppKit
 import SwiftUI
 
-/// Search, language filter, and sort controls for the local speech models list.
+/// Search, language and company filters, and sort controls for the local speech models list.
 struct DictationModelCatalogToolbar: View {
     @Binding var search: String
     /// Every language supported by the catalog, in display order.
     let languages: [String]
     let selectedLanguages: [String]
     let onSelectLanguages: ([String]) -> Void
+    let vendors: [(vendor: DictationModelVendor, count: Int)]
+    @Binding var vendor: DictationModelVendor?
     @Binding var sort: WhisperModelSort
     /// The language "Most accurate" ranks by; nil when the models have no per-language scores.
     let accuracyLanguage: String?
@@ -48,6 +50,7 @@ struct DictationModelCatalogToolbar: View {
         HStack(spacing: 8) {
             searchField
             languageFilterButton
+            DictationVendorFilterMenu(choices: vendors, selection: $vendor, strings: strings, compact: true)
             sortMenuButton
         }
     }
@@ -121,6 +124,45 @@ struct DictationModelCatalogToolbar: View {
         }
         .menuIndicator(.hidden)
         .fixedSize()
+    }
+}
+
+/// Shows only the models one company made. Compact, it is just an icon until a company is chosen.
+struct DictationVendorFilterMenu: View {
+    let choices: [(vendor: DictationModelVendor, count: Int)]
+    @Binding var selection: DictationModelVendor?
+    let strings: DictationStrings
+    var compact = false
+
+    private var title: String {
+        selection.map { DictationSettingsSupport.vendorName($0, strings: strings) } ?? strings.modelFilterAllCompanies
+    }
+
+    var body: some View {
+        Menu {
+            Picker(strings.modelFilterAllCompanies, selection: $selection) {
+                Text(strings.modelFilterAllCompanies).tag(DictationModelVendor?.none)
+                Divider()
+                ForEach(choices, id: \.vendor) { choice in
+                    Text("\(DictationSettingsSupport.vendorName(choice.vendor, strings: strings)) (\(choice.count))")
+                        .tag(DictationModelVendor?.some(choice.vendor))
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "building.2")
+                if !compact || selection != nil {
+                    Text(title).lineLimit(1).truncationMode(.tail)
+                }
+            }
+            .frame(maxWidth: 150, alignment: .leading)
+        }
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(title)
+        .accessibilityLabel(title)
     }
 }
 
