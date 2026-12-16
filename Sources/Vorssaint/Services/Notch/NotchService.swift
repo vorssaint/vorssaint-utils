@@ -2940,7 +2940,7 @@ final class NotchService: ObservableObject {
                           host.restsAtCamera(camera) else { return }
                     host.panel.setPresentationLevel(NotchPanel.normalLevel)
                 }
-            } else if open || resting == nil {
+            } else if resting == nil {
                 panel?.setPresentationLevel(NotchPanel.normalLevel)
             } else {
                 // As with hidden-until-hover, closing keeps the open panel's
