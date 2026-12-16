@@ -22,6 +22,10 @@ extension FeatureStrings {
             title: "Dynamic Island Gestures",
             description: "Open and close the Dynamic Island with scrolling, and swipe to change tracks or pages.",
             hint: "Scroll down to open. Scroll up over the top row to close. Swipe left or right over the music to change tracks. Swipe sideways over the top row or any other page to move between pages. Lists keep their own scrolling.")
+        case .nl: return NotchGestureStrings(
+            title: "Dynamic Island-gebaren",
+            description: "Open en sluit Dynamic Island door te scrollen en veeg om van nummer of pagina te wisselen.",
+            hint: "Scrol omlaag om te openen. Scrol omhoog boven de bovenste rij om te sluiten. Veeg links of rechts over de muziek om van nummer te wisselen. Veeg opzij over de bovenste rij of een andere pagina om tussen pagina’s te wisselen. Lijsten behouden hun eigen scrolgedrag.")
         case .ptBR: return NotchGestureStrings(
             title: "Gestos do Dynamic Island",
             description: "Abra e feche o Dynamic Island com a rolagem e deslize para trocar de música ou de página.",
@@ -30,10 +34,18 @@ extension FeatureStrings {
             title: "Gestos del Dynamic Island",
             description: "Abre y cierra el Dynamic Island al desplazarte y desliza para cambiar de canción o de página.",
             hint: "Desplázate hacia abajo para abrir. Hacia arriba sobre la fila superior para cerrar. Desliza a los lados sobre la música para cambiar de pista. Desliza a los lados sobre la fila superior u otra página para cambiar de página. Las listas conservan su desplazamiento.")
+        case .ca: return NotchGestureStrings(
+            title: "Gestos de la Dynamic Island",
+            description: "Obre i tanca la Dynamic Island amb el desplaçament i fes lliscar els dits per canviar de pista o de pàgina.",
+            hint: "Desplaça’t cap avall per obrir. Desplaça’t cap amunt sobre la fila superior per tancar. Fes lliscar els dits cap a l’esquerra o cap a la dreta sobre la música per canviar de pista. Fes lliscar els dits cap als costats sobre la fila superior o sobre una altra pàgina per canviar de pàgina. Les llistes conserven el seu desplaçament.")
         case .sk: return NotchGestureStrings(
             title: "Gestá Dynamic Island",
             description: "Otvorte a zatvorte Dynamic Island posúvaním a potiahnutím zmeňte skladbu alebo stránku.",
             hint: "Posunutím nadol otvoríte. Posunutím nahor nad horným riadkom zatvoríte. Potiahnutím doľava alebo doprava nad hudbou zmeníte skladbu. Potiahnutím do strán nad horným riadkom alebo inou stránkou prejdete na susednú stránku. Zoznamy si zachovávajú vlastné posúvanie.")
+        case .cs: return NotchGestureStrings(
+            title: "Gesta Dynamic Island",
+            description: "Otevírejte a zavírejte Dynamic Island posouváním a přejetím změňte skladbu nebo stránku.",
+            hint: "Posunutím dolů otevřete. Posunutím nahoru nad horním řádkem zavřete. Přejetím doleva nebo doprava nad hudbou změníte skladbu. Přejetím do stran nad horním řádkem nebo jinou stránkou přejdete na sousední stránku. Seznamy si zachovávají vlastní posouvání.")
         case .de: return NotchGestureStrings(
             title: "Dynamic Island-Gesten",
             description: "Öffne und schließe den Dynamic Island durch Scrollen und wechsle Titel oder Seiten durch Wischen.",
@@ -101,6 +113,11 @@ struct NotchLowBatteryStrings {
                          threshold: "Red level", early: "Turn amber first",
                          earlyCaption: "Shows the charge in amber at or below a higher level, as an early warning.",
                          earlyThreshold: "Amber level", menuBar: "Also in the menu bar")
+        case .nl:
+            return .init(title: "Kleur rood bij lage lading", caption: "Toont de lading rood op of onder dit niveau bij gebruik van de batterij.",
+                         threshold: "Rood niveau", early: "Kleur eerst oranje",
+                         earlyCaption: "Toont de lading oranje op of onder een hoger niveau als vroege waarschuwing.",
+                         earlyThreshold: "Oranje niveau", menuBar: "Ook in de menubalk")
         case .ptBR:
             return .init(title: "Ficar vermelho com pouca bateria", caption: "Mostra a carga em vermelho neste nível ou abaixo dele enquanto estiver na bateria.",
                          threshold: "Nível vermelho", early: "Ficar âmbar antes",
@@ -121,11 +138,21 @@ struct NotchLowBatteryStrings {
                          threshold: "Nivel rojo", early: "Poner en ámbar antes",
                          earlyCaption: "Muestra la carga en ámbar en un nivel más alto o por debajo, como primer aviso.",
                          earlyThreshold: "Nivel ámbar", menuBar: "También en la barra de menús")
+        case .ca:
+            return .init(title: "Vermell amb poca bateria", caption: "Mostra la càrrega en vermell quan és igual o inferior a aquest nivell mentre el Mac funciona amb la bateria.",
+                         threshold: "Nivell vermell", early: "Avís previ en ambre",
+                         earlyCaption: "Mostra la càrrega en ambre quan és igual o inferior a un nivell més alt, com a primer avís.",
+                         earlyThreshold: "Nivell ambre", menuBar: "També a la barra de menús")
         case .sk:
             return .init(title: "Sčervenať pri nízkej batérii", caption: "Pri napájaní z batérie zobrazí nabitie červenou na tejto úrovni alebo pod ňou.",
                          threshold: "Červená úroveň", early: "Najprv jantárová",
                          earlyCaption: "Ako včasné upozornenie zobrazí nabitie jantárovou na vyššej úrovni alebo pod ňou.",
                          earlyThreshold: "Jantárová úroveň", menuBar: "Aj na lište ponúk")
+        case .cs:
+            return .init(title: "Zčervenat při slabé baterii", caption: "Při napájení z baterie zobrazí nabití červeně na této úrovni nebo pod ní.",
+                         threshold: "Červená úroveň", early: "Nejprve jantarová",
+                         earlyCaption: "Jako včasné upozornění zobrazí nabití jantarově na vyšší úrovni nebo pod ní.",
+                         earlyThreshold: "Jantarová úroveň", menuBar: "I na řádku nabídek")
         case .de:
             return .init(title: "Bei niedrigem Akku rot färben", caption: "Zeigt die Ladung im Akkubetrieb ab dieser Stufe und darunter in Rot.",
                          threshold: "Rote Stufe", early: "Zuerst bernsteinfarben",
@@ -189,12 +216,18 @@ extension FeatureStrings {
         switch language {
         case .enUS: return NotchTourStrings(preview: "Preview for 3.4",
             caption: "Control music, timers, volume and brightness. Choose the floating shortcuts you use most.")
+        case .nl: return NotchTourStrings(preview: "Voorproefje van 3.4",
+            caption: "Bedien muziek, timers, volume en helderheid. Kies de zwevende snelkoppelingen die je het meest gebruikt.")
         case .ptBR: return NotchTourStrings(preview: "Prévia da 3.4",
             caption: "Controle música, temporizadores, volume e brilho. Escolha os atalhos flutuantes que você mais usa.")
         case .es: return NotchTourStrings(preview: "Vista previa de 3.4",
             caption: "Controla la música, los temporizadores, el volumen y el brillo. Elige los accesos flotantes que más usas.")
+        case .ca: return NotchTourStrings(preview: "Previsualització de la 3.4",
+            caption: "Controla la música, els temporitzadors, el volum i la brillantor. Tria les dreceres flotants que més fas servir.")
         case .sk: return NotchTourStrings(preview: "Ukážka verzie 3.4",
             caption: "Ovládajte hudbu, časovače, hlasitosť a jas. Vyberte plávajúce skratky, ktoré používate najčastejšie.")
+        case .cs: return NotchTourStrings(preview: "Ukázka verze 3.4",
+            caption: "Ovládejte hudbu, časovače, hlasitost a jas. Vyberte plovoucí zkratky, které používáte nejčastěji.")
         case .de: return NotchTourStrings(preview: "Vorschau auf 3.4",
             caption: "Steuere Musik, Timer, Lautstärke und Helligkeit. Wähle die schwebenden Kurzbefehle, die du am häufigsten nutzt.")
         case .fr: return NotchTourStrings(preview: "Aperçu de la version 3.4",
@@ -249,11 +282,14 @@ extension FeatureStrings {
     static func portManager(_ language: AppLanguage) -> PortManagerFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -283,11 +319,16 @@ extension PortManagerFeatureStrings {
     )
 
     static let enUS = PortManagerFeatureStrings(title: "Port Manager", filter: "Filter by port, process, or PID", openFormat: "%d open", empty: "No listening ports found", emptyHint: "Try refreshing or changing your search.", listeningCaption: "Your listening ports", kill: "Kill", forceKill: "Force Kill", loadFailed: "Could not read listening ports. Try refreshing.", refresh: "Refresh", copyPort: "Copy port", copyAddress: "Copy address:port", terminateFormat: "Terminate %@?", terminateMessageFormat: "This closes port %d by terminating PID %d.", hubDescription: "View active listening ports and, with Kill Process installed, terminate the processes using them", allInterfaces: "All interfaces", allInterfacesHelp: "Listening on every network interface, so other devices on the network may be able to connect.")
+
+    static let nl = PortManagerFeatureStrings(title: "Poortbeheer", filter: "Filter op poort, proces of PID", openFormat: "%d open", empty: "Geen luisterende poorten gevonden", emptyHint: "Probeer te vernieuwen of je zoekopdracht aan te passen.", listeningCaption: "Je luisterende poorten", kill: "Beëindig", forceKill: "Forceer beëindiging", loadFailed: "Luisterende poorten konden niet worden gelezen. Probeer te vernieuwen.", refresh: "Vernieuw", copyPort: "Kopieer poort", copyAddress: "Kopieer adres:poort", terminateFormat: "%@ beëindigen?", terminateMessageFormat: "Dit sluit poort %d door PID %d te beëindigen.", hubDescription: "Bekijk actieve luisterende poorten en beëindig de processen die ze gebruiken als ‘Beëindig proces’ is geïnstalleerd", allInterfaces: "Alle interfaces", allInterfacesHelp: "Luistert op elke netwerkinterface, waardoor andere apparaten op het netwerk mogelijk verbinding kunnen maken.")
     static let ptBR = PortManagerFeatureStrings(title: "Gerenciador de portas", filter: "Filtrar por porta, processo ou PID", openFormat: "%d abertas", empty: "Nenhuma porta de escuta encontrada", emptyHint: "Atualize ou altere a busca.", listeningCaption: "Suas portas de escuta", kill: "Encerrar", forceKill: "Forçar encerramento", loadFailed: "Não foi possível consultar as portas. Tente atualizar.", refresh: "Atualizar", copyPort: "Copiar porta", copyAddress: "Copiar endereço:porta", terminateFormat: "Encerrar %@?", terminateMessageFormat: "Isso fecha a porta %d encerrando o PID %d.", hubDescription: "Visualize portas de escuta ativas e, com Encerrar Processo instalado, encerre os processos que as utilizam", allInterfaces: "Todas as interfaces", allInterfacesHelp: "Escutando em todas as interfaces de rede, então outros dispositivos na rede podem conseguir se conectar.")
     static let tr = PortManagerFeatureStrings(title: "Port Yöneticisi", filter: "Port, işlem veya PID ile filtrele", openFormat: "%d açık", empty: "Dinleyen port bulunamadı", emptyHint: "Yenilemeyi veya aramanızı değiştirmeyi deneyin.", listeningCaption: "Kullanıcınızın dinleyen portları", kill: "Sonlandır", forceKill: "Zorla sonlandır", loadFailed: "Dinleyen portlar okunamadı. Yenilemeyi deneyin.", refresh: "Yenile", copyPort: "Portu kopyala", copyAddress: "Adres:port kopyala", terminateFormat: "%@ sonlandırılsın mı?", terminateMessageFormat: "Bu işlem PID %2$d sonlandırılarak %1$d portunu kapatır.", hubDescription: "Etkin dinleyen portları görüntüleyin ve İşlemi Sonlandır kuruluysa bunları kullanan işlemleri sonlandırın", allInterfaces: "Tüm arayüzler", allInterfacesHelp: "Tüm ağ arayüzlerinde dinliyor, bu yüzden ağdaki diğer cihazlar bağlanabilir.")
     static let ru = PortManagerFeatureStrings(title: "Диспетчер портов", filter: "Фильтр по порту, процессу или PID", openFormat: "%d открыто", empty: "Прослушиваемые порты не найдены", emptyHint: "Обновите список или измените поиск.", listeningCaption: "Ваши прослушиваемые порты", kill: "Завершить", forceKill: "Завершить принудительно", loadFailed: "Не удалось прочитать список портов. Попробуйте обновить.", refresh: "Обновить", copyPort: "Копировать порт", copyAddress: "Копировать адрес:порт", terminateFormat: "Завершить %@?", terminateMessageFormat: "Порт %d будет закрыт завершением PID %d.", hubDescription: "Просмотр активных прослушиваемых портов и, если установлен «Завершить процесс», завершение использующих их процессов", allInterfaces: "Все интерфейсы", allInterfacesHelp: "Прослушивает все сетевые интерфейсы, поэтому другие устройства в сети могут подключиться.")
     static let es = PortManagerFeatureStrings(title: "Gestor de puertos", filter: "Filtrar por puerto, proceso o PID", openFormat: "%d abiertos", empty: "No se encontraron puertos de escucha", emptyHint: "Actualiza o cambia la búsqueda.", listeningCaption: "Tus puertos de escucha", kill: "Cerrar", forceKill: "Forzar cierre", loadFailed: "No se pudieron consultar los puertos. Intenta actualizar.", refresh: "Actualizar", copyPort: "Copiar puerto", copyAddress: "Copiar dirección:puerto", terminateFormat: "¿Cerrar %@?", terminateMessageFormat: "Esto cierra el puerto %d terminando el PID %d.", hubDescription: "Consulta los puertos de escucha activos y, con Finalizar Proceso instalado, finaliza los procesos que los utilizan", allInterfaces: "Todas las interfaces", allInterfacesHelp: "Escucha en todas las interfaces de red, así que otros dispositivos de la red podrían conectarse.")
+    static let ca = PortManagerFeatureStrings(title: "Gestor de ports", filter: "Filtra per port, procés o PID", openFormat: "Oberts: %d", empty: "No s’ha trobat cap port en escolta", emptyHint: "Prova d’actualitzar o de canviar la cerca.", listeningCaption: "Ports en escolta", kill: "Finalitza", forceKill: "Força la finalització", loadFailed: "No s’han pogut llegir els ports en escolta. Prova d’actualitzar.", refresh: "Actualitza", copyPort: "Copia el port", copyAddress: "Copia l’adreça:port", terminateFormat: "Vols finalitzar %@?", terminateMessageFormat: "Això tanca el port %d perquè finalitza el PID %d.", hubDescription: "Mostra els ports actius en escolta i, amb la funció “Finalitza processos” instal·lada, finalitza els processos que els fan servir", allInterfaces: "Totes les interfícies", allInterfacesHelp: "En escolta a totes les interfícies de xarxa, de manera que altres dispositius de la xarxa s’hi poden connectar.")
     static let sk = PortManagerFeatureStrings(title: "Správca portov", filter: "Filtrovať podľa portu, procesu alebo PID", openFormat: "Otvorené: %d", empty: "Nenašli sa žiadne počúvajúce porty", emptyHint: "Skúste obnoviť alebo zmeniť vyhľadávanie.", listeningCaption: "Vaše počúvajúce porty", kill: "Ukončiť", forceKill: "Vynútiť ukončenie", loadFailed: "Nepodarilo sa načítať počúvajúce porty. Skúste obnoviť.", refresh: "Obnoviť", copyPort: "Kopírovať port", copyAddress: "Kopírovať adresu:port", terminateFormat: "Ukončiť %@?", terminateMessageFormat: "Týmto sa zatvorí port %d ukončením PID %d.", hubDescription: "Zobrazte aktívne počúvajúce porty a s nainštalovanou funkciou Ukončiť proces ukončite procesy, ktoré ich používajú", allInterfaces: "Všetky rozhrania", allInterfacesHelp: "Počúva na všetkých sieťových rozhraniach, takže sa môžu pripojiť aj iné zariadenia v sieti.")
+
+    static let cs = PortManagerFeatureStrings(title: "Správce portů", filter: "Filtrovat podle portu, procesu nebo PID", openFormat: "Otevřené: %d", empty: "Nebyly nalezeny žádné naslouchající porty", emptyHint: "Zkuste obnovit nebo změnit vyhledávání.", listeningCaption: "Vaše naslouchající porty", kill: "Ukončit", forceKill: "Vynutit ukončení", loadFailed: "Nepodařilo se načíst naslouchající porty. Zkuste obnovit.", refresh: "Obnovit", copyPort: "Kopírovat port", copyAddress: "Kopírovat adresu:port", terminateFormat: "Ukončit %@?", terminateMessageFormat: "Tímto se zavře port %d ukončením PID %d.", hubDescription: "Zobrazte aktivní naslouchající porty a s nainstalovanou funkcí Ukončit proces ukončete procesy, které je používají", allInterfaces: "Všechna rozhraní", allInterfacesHelp: "Naslouchá na všech síťových rozhraních, takže se mohou připojit i jiná zařízení v síti.")
     static let de = PortManagerFeatureStrings(title: "Portverwaltung", filter: "Nach Port, Prozess oder PID filtern", openFormat: "%d offen", empty: "Keine lauschenden Ports gefunden", emptyHint: "Aktualisiere die Liste oder ändere die Suche.", listeningCaption: "Deine lauschenden Ports", kill: "Beenden", forceKill: "Sofort beenden", loadFailed: "Die Ports konnten nicht abgefragt werden. Versuche es erneut.", refresh: "Aktualisieren", copyPort: "Port kopieren", copyAddress: "Adresse:Port kopieren", terminateFormat: "%@ beenden?", terminateMessageFormat: "Port %d wird durch Beenden von PID %d geschlossen.", hubDescription: "Aktive lauschende Ports anzeigen und, wenn Prozess beenden installiert ist, die zugehörigen Prozesse beenden", allInterfaces: "Alle Schnittstellen", allInterfacesHelp: "Lauscht auf allen Netzwerkschnittstellen, daher können sich andere Geräte im Netzwerk möglicherweise verbinden.")
     static let fr = PortManagerFeatureStrings(title: "Gestionnaire de ports", filter: "Filtrer par port, processus ou PID", openFormat: "%d ouverts", empty: "Aucun port en écoute trouvé", emptyHint: "Actualisez ou modifiez votre recherche.", listeningCaption: "Vos ports en écoute", kill: "Quitter", forceKill: "Forcer l’arrêt", loadFailed: "Impossible de consulter les ports. Essayez d’actualiser.", refresh: "Actualiser", copyPort: "Copier le port", copyAddress: "Copier l’adresse:port", terminateFormat: "Arrêter %@ ?", terminateMessageFormat: "Le port %d sera fermé en arrêtant le PID %d.", hubDescription: "Affichez les ports en écoute actifs et, avec Forcer à quitter installé, arrêtez les processus qui les utilisent", allInterfaces: "Toutes les interfaces", allInterfacesHelp: "En écoute sur toutes les interfaces réseau, d’autres appareils du réseau peuvent donc s’y connecter.")
     static let it = PortManagerFeatureStrings(title: "Gestore porte", filter: "Filtra per porta, processo o PID", openFormat: "%d aperte", empty: "Nessuna porta in ascolto trovata", emptyHint: "Aggiorna o modifica la ricerca.", listeningCaption: "Le tue porte in ascolto", kill: "Termina", forceKill: "Termina forzatamente", loadFailed: "Impossibile leggere le porte in ascolto. Prova ad aggiornare.", refresh: "Aggiorna", copyPort: "Copia porta", copyAddress: "Copia indirizzo:porta", terminateFormat: "Terminare %@?", terminateMessageFormat: "La porta %d verrà chiusa terminando il PID %d.", hubDescription: "Visualizza le porte in ascolto attive e, con Termina Processo installato, termina i processi che le utilizzano", allInterfaces: "Tutte le interfacce", allInterfacesHelp: "In ascolto su tutte le interfacce di rete, quindi altri dispositivi della rete potrebbero connettersi.")
@@ -312,6 +353,10 @@ struct MixerScreenSharingStrings {
             allowVolumeControl: "Allow volume control",
             protectedCaption: "Volume control is off to prevent echo when sharing audio.",
             sharingWarning: "Turn off volume control before sharing audio to avoid echo.")
+        case .nl: return .init(
+            allowVolumeControl: "Sta volumeregeling toe",
+            protectedCaption: "Volumeregeling staat uit om echo bij het delen van audio te voorkomen.",
+            sharingWarning: "Schakel volumeregeling uit voordat je audio deelt om echo te voorkomen.")
         case .ptBR: return .init(
             allowVolumeControl: "Permitir controle de volume",
             protectedCaption: "O controle de volume está desativado para evitar eco ao compartilhar áudio.",
@@ -328,10 +373,18 @@ struct MixerScreenSharingStrings {
             allowVolumeControl: "Permitir el control de volumen",
             protectedCaption: "El control de volumen está desactivado para evitar eco al compartir audio.",
             sharingWarning: "Desactiva el control de volumen antes de compartir audio para evitar eco.")
+        case .ca: return .init(
+            allowVolumeControl: "Permet el control de volum",
+            protectedCaption: "El control de volum està desactivat per evitar l’eco en compartir àudio.",
+            sharingWarning: "Desactiva el control de volum abans de compartir àudio per evitar l’eco.")
         case .sk: return .init(
             allowVolumeControl: "Povoliť ovládanie hlasitosti",
             protectedCaption: "Ovládanie hlasitosti je vypnuté, aby pri zdieľaní zvuku nevznikala ozvena.",
             sharingWarning: "Pred zdieľaním zvuku vypnite ovládanie hlasitosti, aby nevznikala ozvena.")
+        case .cs: return .init(
+            allowVolumeControl: "Povolit ovládání hlasitosti",
+            protectedCaption: "Ovládání hlasitosti je vypnuté, aby při sdílení zvuku nevznikala ozvěna.",
+            sharingWarning: "Před sdílením zvuku vypněte ovládání hlasitosti, aby nevznikala ozvěna.")
         case .de: return .init(
             allowVolumeControl: "Lautstärkeregelung erlauben",
             protectedCaption: "Die Lautstärkeregelung ist aus, um Echo beim Teilen von Audio zu vermeiden.",
@@ -381,11 +434,14 @@ struct GraphScaleStrings {
     static func localized(_ language: AppLanguage) -> GraphScaleStrings {
         switch language {
         case .enUS: return .init(title: "Show graph scale")
+        case .nl: return .init(title: "Toon grafiekschaal")
         case .ptBR: return .init(title: "Mostrar escala dos gráficos")
         case .tr: return .init(title: "Grafik ölçeğini göster")
         case .ru: return .init(title: "Показывать шкалу графиков")
         case .es: return .init(title: "Mostrar escala de las gráficas")
+        case .ca: return .init(title: "Mostra l’escala dels gràfics")
         case .sk: return .init(title: "Zobraziť mierku grafov")
+        case .cs: return .init(title: "Zobrazit měřítko grafů")
         case .de: return .init(title: "Diagrammskala anzeigen")
         case .fr: return .init(title: "Afficher l’échelle des graphiques")
         case .it: return .init(title: "Mostra la scala dei grafici")
@@ -417,6 +473,10 @@ extension FeatureStrings {
             return RecorderExportStrings(
                 speed: "Export speed", custom: "Custom speed", duration: "Export duration",
                 previewNote: "Applies to video, GIF and shared links. The editing preview stays at 1×; the original recording is unchanged.")
+        case .nl:
+            return RecorderExportStrings(
+                speed: "Exportsnelheid", custom: "Aangepaste snelheid", duration: "Exportduur",
+                previewNote: "Geldt voor video, GIF en gedeelde links. De bewerkingsvoorvertoning blijft op 1×. De oorspronkelijke opname blijft ongewijzigd.")
         case .ptBR:
             return RecorderExportStrings(
                 speed: "Velocidade de exportação", custom: "Velocidade personalizada", duration: "Duração exportada",
@@ -433,10 +493,18 @@ extension FeatureStrings {
             return RecorderExportStrings(
                 speed: "Velocidad de exportación", custom: "Velocidad personalizada", duration: "Duración exportada",
                 previewNote: "Se aplica a vídeos, GIF y enlaces compartidos. La vista previa sigue a 1×; la grabación original no cambia.")
+        case .ca:
+            return RecorderExportStrings(
+                speed: "Velocitat del vídeo", custom: "Velocitat personalitzada", duration: "Durada del vídeo",
+                previewNote: "S’aplica als vídeos, als GIF i als enllaços compartits. La previsualització d’edició es manté a 1×; la gravació original no canvia.")
         case .sk:
             return RecorderExportStrings(
                 speed: "Rýchlosť exportu", custom: "Vlastná rýchlosť", duration: "Dĺžka exportu",
                 previewNote: "Platí pre video, GIF a zdieľané odkazy. Náhľad úprav zostáva na 1×, pôvodná nahrávka sa nemení.")
+        case .cs:
+            return RecorderExportStrings(
+                speed: "Rychlost exportu", custom: "Vlastní rychlost", duration: "Délka exportu",
+                previewNote: "Platí pro video, GIF a sdílené odkazy. Náhled úprav zůstává na 1×, původní nahrávka se nemění.")
         case .de:
             return RecorderExportStrings(
                 speed: "Exportgeschwindigkeit", custom: "Eigene Geschwindigkeit", duration: "Exportdauer",
@@ -493,6 +561,9 @@ struct SettingsNavigationStrings {
         case .enUS:
             return Self(go: "Go", back: "Back", forward: "Forward",
                         showSidebar: "Show Sidebar", hideSidebar: "Hide Sidebar")
+        case .nl:
+            return Self(go: "Ga", back: "Vorige", forward: "Volgende",
+                        showSidebar: "Toon navigatiekolom", hideSidebar: "Verberg navigatiekolom")
         case .ptBR:
             return Self(go: "Ir", back: "Voltar", forward: "Avançar",
                         showSidebar: "Mostrar Barra Lateral", hideSidebar: "Ocultar Barra Lateral")
@@ -505,9 +576,15 @@ struct SettingsNavigationStrings {
         case .es:
             return Self(go: "Ir", back: "Atrás", forward: "Adelante",
                         showSidebar: "Mostrar barra lateral", hideSidebar: "Ocultar barra lateral")
+        case .ca:
+            return Self(go: "Ves‑hi", back: "Enrere", forward: "Endavant",
+                        showSidebar: "Mostra la barra lateral", hideSidebar: "Oculta la barra lateral")
         case .sk:
             return Self(go: "Prejsť", back: "Späť", forward: "Vpred",
                         showSidebar: "Zobraziť postranný panel", hideSidebar: "Skryť postranný panel")
+        case .cs:
+            return Self(go: "Přejít", back: "Zpět", forward: "Vpřed",
+                        showSidebar: "Zobrazit boční panel", hideSidebar: "Skrýt boční panel")
         case .de:
             return Self(go: "Gehe zu", back: "Zurück", forward: "Vorwärts",
                         showSidebar: "Seitenleiste einblenden", hideSidebar: "Seitenleiste ausblenden")
@@ -550,6 +627,9 @@ extension FeatureStrings {
         case .enUS:
             return .init(allWindows: "All windows",
                          allWindowsCaption: "Use a separate shortcut to cycle through windows from all apps in any layout. Your window filters still apply.")
+        case .nl:
+            return .init(allWindows: "Alle vensters",
+                         allWindowsCaption: "Gebruik een aparte sneltoets om vensters van alle apps in elke indeling te doorlopen. Je vensterfilters blijven gelden.")
         case .ptBR:
             return .init(allWindows: "Todas as janelas",
                          allWindowsCaption: "Use um atalho separado para percorrer janelas de todos os apps em qualquer layout. Os filtros de janelas continuam valendo.")
@@ -562,9 +642,15 @@ extension FeatureStrings {
         case .es:
             return .init(allWindows: "Todas las ventanas",
                          allWindowsCaption: "Usa un atajo independiente para recorrer las ventanas de todas las apps con cualquier diseño. Los filtros de ventanas siguen aplicándose.")
+        case .ca:
+            return .init(allWindows: "Totes les finestres",
+                         allWindowsCaption: "Utilitza una drecera a part per recórrer les finestres de totes les apps amb qualsevol disposició. Els filtres de finestres continuen actius.")
         case .sk:
             return .init(allWindows: "Všetky okná",
                          allWindowsCaption: "Samostatnou skratkou prepínajte medzi oknami všetkých aplikácií v ľubovoľnom rozložení. Filtre okien platia naďalej.")
+        case .cs:
+            return .init(allWindows: "Všechna okna",
+                         allWindowsCaption: "Samostatnou zkratkou přepínejte mezi okny všech aplikací v libovolném rozložení. Filtry oken platí nadále.")
         case .de:
             return .init(allWindows: "Alle Fenster",
                          allWindowsCaption: "Mit einem eigenen Tastenkürzel durch die Fenster aller Apps wechseln, in jedem Layout. Deine Fensterfilter gelten weiterhin.")
@@ -606,11 +692,14 @@ struct WindowDirectionalStrings {
     static func localized(_ language: AppLanguage) -> WindowDirectionalStrings {
         switch language {
         case .enUS: return .init(title: "Shortcut + pointer layout", caption: "Hold the shortcut, move the pointer toward an edge or corner, then release to place the active window.")
+        case .nl: return .init(title: "Vensterindeling met sneltoets en aanwijzer", caption: "Houd de sneltoets ingedrukt, beweeg de aanwijzer naar een rand of hoek en laat los om het actieve venster te plaatsen.")
         case .ptBR: return .init(title: "Atalho + ponteiro", caption: "Segure o atalho, mova o ponteiro para uma borda ou canto e solte para posicionar a janela ativa.")
         case .tr: return .init(title: "Kestirme + işaretçi düzeni", caption: "Kestirmeyi basılı tutun, işaretçiyi bir kenara veya köşeye götürün ve etkin pencereyi yerleştirmek için bırakın.")
         case .ru: return .init(title: "Сочетание + указатель", caption: "Удерживайте сочетание, переместите указатель к краю или углу и отпустите, чтобы разместить активное окно.")
         case .es: return .init(title: "Atajo + puntero", caption: "Mantén el atajo, mueve el puntero hacia un borde o esquina y suéltalo para colocar la ventana activa.")
+        case .ca: return .init(title: "Disposició amb drecera + punter", caption: "Mantén premuda la drecera, mou el punter cap a una vora o un angle i deixa-la anar per col·locar la finestra activa.")
         case .sk: return .init(title: "Skratka + kurzor", caption: "Podržte skratku, presuňte kurzor k okraju alebo rohu a uvoľnením umiestnite aktívne okno.")
+        case .cs: return .init(title: "Zkratka + kurzor", caption: "Podržte zkratku, přesuňte kurzor k okraji nebo rohu a uvolněním umístěte aktivní okno.")
         case .de: return .init(title: "Kürzel + Zeiger", caption: "Kürzel halten, Zeiger zu einem Rand oder einer Ecke bewegen und loslassen, um das aktive Fenster anzuordnen.")
         case .fr: return .init(title: "Raccourci + pointeur", caption: "Maintenez le raccourci, déplacez le pointeur vers un bord ou un coin, puis relâchez pour placer la fenêtre active.")
         case .it: return .init(title: "Scorciatoia + puntatore", caption: "Tieni premuta la scorciatoia, sposta il puntatore verso un bordo o angolo e rilascia per posizionare la finestra attiva.")
@@ -634,11 +723,14 @@ struct WindowStageManagerStrings {
     static func localized(_ language: AppLanguage) -> WindowStageManagerStrings {
         switch language {
         case .enUS: return .init(title: "Reserve space for Stage Manager", caption: "Keep recent apps visible when maximizing or arranging windows, while Stage Manager and Show recent apps are on.")
+        case .nl: return .init(title: "Reserveer ruimte voor Stage Manager", caption: "Houd recente apps zichtbaar bij maximaliseren of ordenen van vensters zolang Stage Manager en ‘Toon recente apps’ aanstaan.")
         case .ptBR: return .init(title: "Reservar espaço para o Organizador Visual", caption: "Mantenha os apps recentes visíveis ao maximizar ou organizar janelas, quando o Organizador Visual e Mostrar apps recentes estiverem ativados.")
         case .tr: return .init(title: "Sahne Yöneticisi için yer ayır", caption: "Sahne Yöneticisi ve Son uygulamaları göster açıkken pencereleri büyütürken veya düzenlerken son uygulamaları görünür tutar.")
         case .ru: return .init(title: "Оставлять место для Постановщика", caption: "Сохраняет недавние приложения видимыми при разворачивании и размещении окон, если Постановщик и показ недавних приложений включены.")
         case .es: return .init(title: "Reservar espacio para el Organizador Visual", caption: "Mantiene las apps recientes visibles al maximizar u organizar ventanas, cuando el Organizador Visual y Mostrar apps recientes están activados.")
+        case .ca: return .init(title: "Reserva espai per a l’organitzador visual", caption: "Manté visibles les apps recents en maximitzar o organitzar finestres, mentre l’organitzador visual i “Mostra les apps recents” estan activats.")
         case .sk: return .init(title: "Vyhradiť miesto pre Stage Manager", caption: "Pri maximalizovaní alebo usporiadaní okien ponechá nedávne apky viditeľné, keď je zapnutý Stage Manager a zobrazovanie nedávnych apiek.")
+        case .cs: return .init(title: "Vyhradit místo pro Stage Manager", caption: "Při maximalizaci nebo uspořádání oken ponechá nedávné aplikace viditelné, když je zapnutý Stage Manager a zobrazování nedávných aplikací.")
         case .de: return .init(title: "Platz für Stage Manager reservieren", caption: "Hält zuletzt verwendete Apps beim Maximieren oder Anordnen von Fenstern sichtbar, wenn Stage Manager und die Anzeige letzter Apps aktiviert sind.")
         case .fr: return .init(title: "Réserver de l’espace pour Stage Manager", caption: "Garde les apps récentes visibles lors de l’agrandissement ou de l’organisation des fenêtres, si Stage Manager et l’affichage des apps récentes sont activés.")
         case .it: return .init(title: "Riserva spazio per Stage Manager", caption: "Mantiene visibili le app recenti quando ingrandisci o disponi le finestre, se Stage Manager e Mostra app recenti sono attivi.")
@@ -662,11 +754,13 @@ struct WindowEdgeSnapRestoreStrings {
     static func localized(_ language: AppLanguage) -> WindowEdgeSnapRestoreStrings {
         switch language {
         case .enUS: return .init(title: "Restore size when dragging a snapped window away", caption: "Drag a snapped window out of its place and it returns to the size it had before snapping, with the pointer kept at the same spot on its title bar. Apps listed under Ignore apps are skipped.")
+        case .nl: return .init(title: "Herstel grootte bij wegslepen van een uitgelijnd venster", caption: "Sleep een uitgelijnd venster van zijn plek om de grootte van vóór het uitlijnen te herstellen. De aanwijzer blijft op dezelfde plek op de titelbalk. Apps in de lijst ‘Negeer apps’ worden overgeslagen.")
         case .ptBR: return .init(title: "Restaurar o tamanho ao arrastar uma janela encaixada", caption: "Ao arrastar uma janela encaixada para fora do lugar, ela volta ao tamanho que tinha antes de encaixar, com o ponteiro na mesma posição da barra de título. Apps listados em Ignorar apps são ignorados.")
         case .tr: return .init(title: "Yerleştirilmiş pencere sürüklenince boyutu geri yükle", caption: "Yerleştirilmiş bir pencereyi yerinden sürüklediğinizde, yerleştirilmeden önceki boyutuna döner ve imleç başlık çubuğundaki aynı noktada kalır. Yoksayılacak uygulamalar bölümündeki uygulamalar atlanır.")
         case .ru: return .init(title: "Возвращать размер при вытягивании привязанного окна", caption: "Если вытянуть привязанное окно из его места, оно вернётся к размеру, который был до привязки, а указатель останется в той же точке заголовка. Приложения из раздела «Игнорируемые приложения» пропускаются.")
         case .es: return .init(title: "Restaurar el tamaño al arrastrar una ventana ajustada", caption: "Al arrastrar una ventana ajustada fuera de su sitio, vuelve al tamaño que tenía antes de ajustarse y el puntero se mantiene en el mismo punto de la barra de título. Se omiten las apps de la lista Ignorar apps.")
         case .sk: return .init(title: "Obnoviť veľkosť pri odtiahnutí pritiahnutého okna", caption: "Keď pritiahnuté okno odtiahnete z jeho miesta, vráti sa na veľkosť, akú malo pred pritiahnutím, a ukazovateľ zostane na rovnakom mieste záhlavia. Aplikácie v sekcii Ignorované aplikácie sa preskakujú.")
+        case .cs: return .init(title: "Obnovit velikost při odtažení přichyceného okna", caption: "Když přichycené okno odtáhnete z jeho místa, vrátí se na velikost, jakou mělo před přichycením, a ukazatel zůstane na stejném místě záhlaví. Aplikace v sekci Ignorované aplikace se přeskakují.")
         case .de: return .init(title: "Größe beim Wegziehen eines eingerasteten Fensters wiederherstellen", caption: "Ziehst du ein eingerastetes Fenster von seinem Platz weg, erhält es die Größe zurück, die es vor dem Einrasten hatte, und der Zeiger bleibt an derselben Stelle der Titelleiste. Apps unter „Apps ignorieren“ bleiben außen vor.")
         case .fr: return .init(title: "Restaurer la taille en éloignant une fenêtre ancrée", caption: "Quand vous faites glisser une fenêtre ancrée hors de sa place, elle retrouve la taille qu’elle avait avant l’ancrage, et le pointeur reste au même endroit de la barre de titre. Les apps de la liste « Apps à ignorer » sont exclues.")
         case .it: return .init(title: "Ripristina la dimensione trascinando via una finestra allineata", caption: "Se trascini una finestra allineata fuori dal suo posto, torna alla dimensione che aveva prima dell’allineamento e il puntatore resta nello stesso punto della barra del titolo. Le app nell’elenco «Ignora app» vengono saltate.")
@@ -676,6 +770,7 @@ struct WindowEdgeSnapRestoreStrings {
         case .zhTW: return .init(title: "拖離貼齊的視窗時還原原本大小", caption: "將貼齊的視窗拖離原位時，視窗會還原為貼齊前的大小，指標保持在標題列的同一位置。「忽略的 App」中的 App 不受影響。")
         case .zhHK: return .init(title: "拖離貼齊的視窗時還原原本大小", caption: "將貼齊的視窗拖離原位時，視窗會還原為貼齊前的大小，指標保持在標題列的同一位置。「忽略的 App」中的 App 不受影響。")
         case .uk: return .init(title: "Повертати розмір, коли витягуєте прикріплене вікно", caption: "Якщо витягти прикріплене вікно з його місця, воно повернеться до розміру, який мало до прикріплення, а вказівник залишиться в тій самій точці заголовка. Програми з розділу «Ігноровані програми» пропускаються.")
+        case .ca: return .init(title: "Restaura la mida en arrossegar una finestra ancorada", caption: "Si arrossegues una finestra ancorada per treure-la de la seva posició, torna a la mida que tenia abans d’ancorar-la, i el punter es manté al mateix lloc de la barra de títol. No s’aplica a les apps de la llista “Apps ignorades”.")
         }
     }
 }
@@ -690,11 +785,14 @@ struct PointerDisplayStrings {
     static func localized(_ language: AppLanguage) -> PointerDisplayStrings {
         switch language {
         case .enUS: return .init(title: "Move pointer to next display", caption: "Puts the pointer in the center of the next display.")
+        case .nl: return .init(title: "Verplaats aanwijzer naar volgend beeldscherm", caption: "Plaatst de aanwijzer in het midden van het volgende beeldscherm.")
         case .ptBR: return .init(title: "Mover ponteiro para o próximo display", caption: "Coloca o ponteiro no centro do próximo display.")
         case .tr: return .init(title: "İşaretçiyi sonraki ekrana taşı", caption: "İşaretçiyi sonraki ekranın ortasına götürür.")
         case .ru: return .init(title: "Переместить указатель на следующий дисплей", caption: "Ставит указатель в центр следующего дисплея.")
         case .es: return .init(title: "Mover puntero a la siguiente pantalla", caption: "Coloca el puntero en el centro de la siguiente pantalla.")
+        case .ca: return .init(title: "Mou el punter a la pantalla següent", caption: "Col·loca el punter al centre de la pantalla següent.")
         case .sk: return .init(title: "Presunúť kurzor na ďalší displej", caption: "Umiestni kurzor do stredu ďalšieho displeja.")
+        case .cs: return .init(title: "Přesunout kurzor na další displej", caption: "Umístí kurzor do středu dalšího displeje.")
         case .de: return .init(title: "Zeiger auf nächstes Display bewegen", caption: "Setzt den Zeiger in die Mitte des nächsten Displays.")
         case .fr: return .init(title: "Déplacer le pointeur vers l’écran suivant", caption: "Place le pointeur au centre de l’écran suivant.")
         case .it: return .init(title: "Sposta il puntatore al display successivo", caption: "Porta il puntatore al centro del display successivo.")
@@ -724,11 +822,14 @@ extension FeatureStrings {
     static func windowLayoutIgnoredApps(_ language: AppLanguage) -> WindowLayoutIgnoredAppsStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -744,11 +845,16 @@ extension FeatureStrings {
 
 extension WindowLayoutIgnoredAppsStrings {
     static let enUS = WindowLayoutIgnoredAppsStrings(sectionTitle: "Ignore apps", listTitle: "Pause in these apps", addButton: "Add an app…", removeButton: "Remove", caption: "Window Layout does not use mouse or keyboard input while one of these apps is focused.")
+
+    static let nl = WindowLayoutIgnoredAppsStrings(sectionTitle: "Negeer apps", listTitle: "Pauzeer in deze apps", addButton: "Voeg een app toe…", removeButton: "Verwijder", caption: "Vensterindeling gebruikt geen muis- of toetsenbordinvoer zolang een van deze apps focus heeft.")
     static let ptBR = WindowLayoutIgnoredAppsStrings(sectionTitle: "Ignorar apps", listTitle: "Pausar nestes apps", addButton: "Adicionar app…", removeButton: "Remover", caption: "O Layout de janelas não usa entrada do mouse ou teclado enquanto um destes apps está em foco.")
     static let tr = WindowLayoutIgnoredAppsStrings(sectionTitle: "Yoksayılacak uygulamalar", listTitle: "Bu uygulamalarda duraklat", addButton: "Uygulama ekle…", removeButton: "Kaldır", caption: "Bu uygulamalardan biri odaktayken Pencere yerleşimi fare veya klavye girdisini kullanmaz.")
     static let ru = WindowLayoutIgnoredAppsStrings(sectionTitle: "Игнорируемые приложения", listTitle: "Приостанавливать в этих приложениях", addButton: "Добавить приложение…", removeButton: "Удалить", caption: "Раскладка окон не использует мышь или клавиатуру, пока одно из этих приложений в фокусе.")
     static let es = WindowLayoutIgnoredAppsStrings(sectionTitle: "Ignorar apps", listTitle: "Pausar en estas apps", addButton: "Añadir app…", removeButton: "Quitar", caption: "Diseño de ventanas no usa el ratón ni el teclado mientras una de estas apps tiene el foco.")
+    static let ca = WindowLayoutIgnoredAppsStrings(sectionTitle: "Apps ignorades", listTitle: "Pausa en aquestes apps", addButton: "Afegeix una app…", removeButton: "Elimina", caption: "La funció “Organitza finestres” no utilitza l’entrada del ratolí ni del teclat mentre una d’aquestes apps està activa.")
     static let sk = WindowLayoutIgnoredAppsStrings(sectionTitle: "Ignorované aplikácie", listTitle: "Pozastaviť v týchto aplikáciách", addButton: "Pridať aplikáciu…", removeButton: "Odstrániť", caption: "Rozloženie okien nepoužíva vstup z myši ani klávesnice, kým je jedna z týchto aplikácií v popredí.")
+
+    static let cs = WindowLayoutIgnoredAppsStrings(sectionTitle: "Ignorované aplikace", listTitle: "Pozastavit v těchto aplikacích", addButton: "Přidat aplikaci…", removeButton: "Odstranit", caption: "Rozložení oken nepoužívá vstup z myši ani klávesnice, dokud je jedna z těchto aplikací v popředí.")
     static let de = WindowLayoutIgnoredAppsStrings(sectionTitle: "Apps ignorieren", listTitle: "In diesen Apps pausieren", addButton: "App hinzufügen…", removeButton: "Entfernen", caption: "Fensterlayout verwendet keine Maus- oder Tastatureingaben, solange eine dieser Apps fokussiert ist.")
     static let fr = WindowLayoutIgnoredAppsStrings(sectionTitle: "Apps à ignorer", listTitle: "Mettre en pause dans ces apps", addButton: "Ajouter une app…", removeButton: "Retirer", caption: "Disposition des fenêtres n’utilise ni la souris ni le clavier tant que l’une de ces apps est active.")
     static let it = WindowLayoutIgnoredAppsStrings(sectionTitle: "Ignora app", listTitle: "Sospendi in queste app", addButton: "Aggiungi app…", removeButton: "Rimuovi", caption: "Layout finestre non usa mouse o tastiera finché una di queste app è attiva.")
