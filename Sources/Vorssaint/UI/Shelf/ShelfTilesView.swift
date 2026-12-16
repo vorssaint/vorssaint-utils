@@ -646,6 +646,10 @@ final class ShelfTileView: NSView, NSDraggingSource {
         }
 
         menu.addItem(sharePresenter.shareMenuItem(for: files.currentReferences, title: strings.shelfActionShare))
+        if let tools = ShelfFileToolsMenu.item(for: files.urls, target: self, run: #selector(runFileTool(_:)),
+                                               cancel: #selector(cancelFileTool)) {
+            menu.addItem(tools)
+        }
         menu.addItem(.separator())
 
         let reveal = NSMenuItem(title: strings.cleanerRevealInFinder,
@@ -751,6 +755,15 @@ final class ShelfTileView: NSView, NSDraggingSource {
         guard let files = actionFiles, ShelfInteractionSupport.editableImage(in: files.urls) != nil,
               let reference = files.currentReferences.first else { return }
         ScreenshotService.shared.editImage(at: reference)
+    }
+
+    @objc private func runFileTool(_ sender: NSMenuItem) {
+        guard let request = sender.representedObject as? ShelfFileToolsMenu.Request else { return }
+        ShelfFileToolsService.shared.run(request.tool, title: request.title, inputs: request.urls)
+    }
+
+    @objc private func cancelFileTool() {
+        ShelfFileToolsService.shared.cancel()
     }
 
     @objc private func revealFiles() {

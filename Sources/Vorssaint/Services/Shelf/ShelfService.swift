@@ -1776,7 +1776,7 @@ final class ShelfService: ObservableObject {
                 ShelfFilePromiseTransfer.discard(result.urls, in: store)
                 self.discardOwnedPayloads(in: additions)
                 let strings = ShelfPromiseDeliveryStrings.localized(L10n.shared.language)
-                self.reportPromiseDeliveryProblem(title: strings.fullTitle, body: strings.fullBody)
+                self.reportProblem(title: strings.fullTitle, body: strings.fullBody)
                 return
             }
             let combined = additions + result.urls.map { self.fileItem(for: .init(shelving: $0), deferImageThumbnail: true) }
@@ -1794,14 +1794,14 @@ final class ShelfService: ObservableObject {
             if !added { ShelfFilePromiseTransfer.discard(result.urls, in: store) }
             let strings = ShelfPromiseDeliveryStrings.localized(L10n.shared.language)
             if !added {
-                self.reportPromiseDeliveryProblem(title: strings.fullTitle, body: strings.fullBody)
+                self.reportProblem(title: strings.fullTitle, body: strings.fullBody)
             } else if result.failed {
-                self.reportPromiseDeliveryProblem(title: strings.failedTitle, body: strings.failedBody)
+                self.reportProblem(title: strings.failedTitle, body: strings.failedBody)
             }
         }) else {
             discardOwnedPayloads(in: additions)
             let strings = ShelfPromiseDeliveryStrings.localized(L10n.shared.language)
-            reportPromiseDeliveryProblem(title: strings.failedTitle, body: strings.failedBody)
+            reportProblem(title: strings.failedTitle, body: strings.failedBody)
             return false
         }
         promiseTransfers[id] = (targetID, transfer, additions)
@@ -1833,7 +1833,8 @@ final class ShelfService: ObservableObject {
         }
     }
 
-    private func reportPromiseDeliveryProblem(title: String, body: String) {
+    /// Background work reports on the shelf it belongs to.
+    func reportProblem(title: String, body: String) {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = title
@@ -1859,6 +1860,13 @@ final class ShelfService: ObservableObject {
         defer { pasteboard.releaseGlobally() }
         pasteboard.writeObjects(urls.map { $0 as NSURL })
         return accept(pasteboard: pasteboard)
+    }
+
+    /// Text another feature found, like a QR code's content, kept as a note.
+    @discardableResult
+    func addText(_ text: String) -> Bool {
+        guard let item = textItem(for: text) else { return false }
+        return append(item)
     }
 
     /// A picture another feature made, like a capture or an edited

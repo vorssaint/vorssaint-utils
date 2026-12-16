@@ -1653,20 +1653,7 @@ struct MediaWorkspaceView: View {
     }
 
     private func message(for failure: MediaFailure) -> String {
-        switch failure {
-        case .noInput: return l10n.s.mediaErrorNoFile
-        case .noVideoTrack: return l10n.s.mediaErrorNoVideo
-        case .sameOutput: return l10n.s.mediaErrorSameOutput
-        case .unsupported: return l10n.s.mediaErrorUnsupported
-        case .imageTooLarge: return imageText.tooLarge
-        case let .gifTooLong(maxSeconds):
-            return String(format: FeatureStrings.recorder(l10n.language).gifTooLongFormat,
-                          maxSeconds)
-        case .targetTooSmall: return l10n.s.mediaErrorTargetTooSmall
-        case .watermarkUnavailable: return imageText.noLogo
-        case .cancelled: return l10n.s.mediaCancelled
-        case let .failed(message): return message.isEmpty ? l10n.s.mediaErrorUnsupported : message
-        }
+        failure.localizedMessage
     }
 
     private func chooseWatermarkLogo() {

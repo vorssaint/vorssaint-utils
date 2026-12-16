@@ -100,6 +100,29 @@ enum MediaFailure: Equatable {
     case failed(String)
 }
 
+extension MediaFailure {
+    /// What the Media workspace, and the shelf's File Tools that reuse its
+    /// encoders, tell the person when a job fails.
+    var localizedMessage: String {
+        let l10n = L10n.shared
+        let imageText = MediaImageConverterStrings.localized(l10n.language)
+        switch self {
+        case .noInput: return l10n.s.mediaErrorNoFile
+        case .noVideoTrack: return l10n.s.mediaErrorNoVideo
+        case .sameOutput: return l10n.s.mediaErrorSameOutput
+        case .unsupported: return l10n.s.mediaErrorUnsupported
+        case .imageTooLarge: return imageText.tooLarge
+        case let .gifTooLong(maxSeconds):
+            return String(format: FeatureStrings.recorder(l10n.language).gifTooLongFormat,
+                          maxSeconds)
+        case .targetTooSmall: return l10n.s.mediaErrorTargetTooSmall
+        case .watermarkUnavailable: return imageText.noLogo
+        case .cancelled: return l10n.s.mediaCancelled
+        case let .failed(message): return message.isEmpty ? l10n.s.mediaErrorUnsupported : message
+        }
+    }
+}
+
 enum MediaServiceState: Equatable {
     case idle
     case ready

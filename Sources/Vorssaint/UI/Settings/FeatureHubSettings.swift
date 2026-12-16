@@ -1251,6 +1251,7 @@ extension AppFeature {
         case .finderRename: return FeatureStrings.finderRename(language).hubTitle
         case .finderNewFile: return FeatureStrings.finderNewFile(language).title
         case .shelf: return s.shelfName
+        case .shelfFileTools: return ShelfFileToolsStrings.localized(language).title
         case .urlCleaner: return s.urlCleanerName
         case .diskImageInstaller:
             return FeatureStrings.diskImageInstaller(language).title
@@ -1339,6 +1340,7 @@ extension AppFeature {
         case .finderRename: return FeatureStrings.finderRename(L10n.shared.language).hubDescription
         case .finderNewFile: return FeatureStrings.finderNewFile(L10n.shared.language).description
         case .shelf: return hub.descShelf
+        case .shelfFileTools: return ShelfFileToolsStrings.localized(L10n.shared.language).hubDescription
         case .urlCleaner: return hub.descURLCleaner
         case .diskImageInstaller:
             return FeatureStrings.diskImageInstaller(L10n.shared.language).hubDescription

@@ -373,6 +373,8 @@ extension AppFeature {
         case .finderNewFile:
             return FeatureSettingsDestination(.cutPaste, sectionAnchor: .finderNewFile)
         case .shelf: return FeatureSettingsDestination(.shelf)
+        // No settings of its own: quality comes from the Media tools.
+        case .shelfFileTools: return FeatureSettingsDestination(.features)
         case .urlCleaner: return FeatureSettingsDestination(.urlCleaner)
         case .diskImageInstaller: return FeatureSettingsDestination(.features)
 

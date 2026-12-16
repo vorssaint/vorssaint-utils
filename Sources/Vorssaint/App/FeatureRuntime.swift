@@ -309,7 +309,9 @@ final class FeatureRuntime: ObservableObject {
         .shelf: {
             ShelfService.shared.syncWithPreferences()
             NotchFileToolsService.shared.syncWithPreferences()
+            ShelfFileToolsService.shared.syncWithPreferences()
         },
+        .shelfFileTools: { ShelfFileToolsService.shared.syncWithPreferences() },
         .urlCleaner: { URLCleanerService.shared.syncWithPreferences() },
         .diskImageInstaller: { DiskImageInstallerService.shared.syncWithPreferences() },
         .mixer: {
