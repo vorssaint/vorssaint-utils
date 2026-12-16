@@ -935,6 +935,9 @@ enum DefaultsKey {
     static let notchPomodoroTotalSessions = "notchPomodoroTotalSessions"
     static let notchCameraEnabled = "notchCameraEnabled"
     static let notchAccessoriesEnabled = "notchAccessoriesEnabled"
+    static let notchDisplayArrangementEnabled = "notchDisplayArrangementEnabled"
+    static let notchDisplayArrangementDismissDelay = "notchDisplayArrangementDismissDelay"
+    static let notchDisplayArrangementQuietList = "notchDisplayArrangementQuietList"
     static let notchLyricsEnabled = "notchLyricsEnabled"
     static let notchLyricsOnline = "notchLyricsOnline"
     static let notchBrowserCovers = "notchBrowserCovers"
@@ -1572,6 +1575,9 @@ enum Defaults {
         DefaultsKey.notchPomodoroTotalSessions: 4,
         DefaultsKey.notchCameraEnabled: true,
         DefaultsKey.notchAccessoriesEnabled: true,
+        DefaultsKey.notchDisplayArrangementEnabled: true,
+        DefaultsKey.notchDisplayArrangementDismissDelay: 6.0,
+        DefaultsKey.notchDisplayArrangementQuietList: "",
         DefaultsKey.notchCalendarEnabled: true,
         DefaultsKey.notchCalendarCountdown: false,
         DefaultsKey.notchCalendarCountdownLead: NotchCalendarSupport.defaultCountdownLeadMinutes,
