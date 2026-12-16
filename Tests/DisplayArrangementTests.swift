@@ -29,6 +29,11 @@ enum DisplayArrangementTests {
         suite.expect(tiles.count == 1 && tiles[0].frame.width <= 300 && tiles[0].frame.height <= 200,
                      "a single screen's tile fits inside the box")
 
+        let smallScreen = DisplayArrangementSupport.ScreenInfo(id: a, bounds: CGRect(x: 0, y: 0, width: 100, height: 100), isMirrored: false)
+        let scaledTiles = DisplayArrangementSupport.layout([smallScreen], fitting: CGSize(width: 300, height: 200), padding: 10)
+        suite.expect(scaledTiles.count == 1 && scaledTiles[0].frame.width > 100,
+                     "a small screen scales up to fit the available box")
+
         suite.expect(DisplayArrangementSupport.shouldAutoOpen(acceptsUserInteraction: true, expanded: false, currentModule: nil),
                      "a closed island always accepts the auto-open")
         suite.expect(DisplayArrangementSupport.shouldAutoOpen(acceptsUserInteraction: true, expanded: true, currentModule: .displays),

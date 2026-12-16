@@ -67,7 +67,7 @@ enum DisplayArrangementSupport {
         let availableHeight = box.height - 2 * padding
         let scaleX = availableWidth / unionWidth
         let scaleY = availableHeight / unionHeight
-        let scale = min(scaleX, scaleY, 1.0)  // Don't scale up
+        let scale = min(scaleX, scaleY)
 
         // Create tiles with translated and scaled frames
         return visible.map { screen in

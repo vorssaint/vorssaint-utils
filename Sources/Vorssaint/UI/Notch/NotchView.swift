@@ -584,6 +584,7 @@ struct NotchView: View {
             case .scratchpad: NotchScratchpadView(service: service)
             case .agents: NotchAgentsView(size: pageSize)
             case .watch: NotchWatchView(size: pageSize)
+            case .displays: EmptyView()  // Stub until live service is built
             }
         }
     }
