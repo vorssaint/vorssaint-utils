@@ -648,6 +648,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Dictation/DictationTranscriptionTester.swift
         Sources/Vorssaint/UI/Dictation/DictationHUD.swift
         Sources/Vorssaint/UI/Settings/DictationSettingsSupport.swift
+        Sources/Vorssaint/UI/Settings/ScrollContainment.swift
         Sources/Vorssaint/Services/Metrics/NetworkProcessSupport.swift
         Sources/Vorssaint/Services/Metrics/NetworkSampler.swift
         Sources/Vorssaint/Services/Metrics/NetworkAddressService.swift

@@ -98,6 +98,7 @@ struct DictationLanguageModelList: View {
                     }
                 }
                 .padding(.trailing, ordered.count > Self.visibleModelRows ? 12 : 0)
+                .containsScroll()
             }
             .frame(height: listHeight(ordered))
             .onPreferenceChange(LocalModelRowHeightsKey.self) { rowHeights.merge($0) { $1 } }

@@ -5,8 +5,23 @@ import Combine
 import Foundation
 
 enum DictationControlTests {
+    private static func scrollContainment(_ suite: TestSuite) {
+        func blocks(_ deltaY: CGFloat, minY: CGFloat, doc: CGFloat = 1000, flipped: Bool = true, deltaX: CGFloat = 0) -> Bool {
+            ScrollContainment.blocks(deltaX: deltaX, deltaY: deltaY, visibleMinY: minY, visibleHeight: 400,
+                                     documentHeight: doc, flipped: flipped)
+        }
+        suite.expect(blocks(5, minY: 0) && blocks(-5, minY: 600) && !blocks(5, minY: 300) && !blocks(-5, minY: 0),
+                     "a scrolling model list stops the wheel at its top and bottom instead of scrolling the page")
+        suite.expect(blocks(5, minY: 600, flipped: false) && blocks(-5, minY: 0, flipped: false)
+                     && !blocks(-5, minY: 600, flipped: false),
+                     "scroll containment reads the edges of unflipped content too")
+        suite.expect(!blocks(5, minY: 0, doc: 400) && !blocks(1, minY: 0, deltaX: 8) && !blocks(0, minY: 0),
+                     "a list that fits, sideways scrolling and empty events still reach the page")
+    }
+
     static func run(_ suite: TestSuite) {
         triggerInterpreter(suite)
+        scrollContainment(suite)
         MainActor.assumeIsolated { sessionPipeline(suite) }
         MainActor.assumeIsolated { liveTranscription(suite) }
         MainActor.assumeIsolated { vocabularyPipeline(suite) }

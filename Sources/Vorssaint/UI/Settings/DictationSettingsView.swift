@@ -313,6 +313,7 @@ struct DictationSettingsView: View {
                         }
                     }
                     .padding(.trailing, shown.count > Self.visibleModelRows ? 12 : 0)
+                    .containsScroll()
                 }
                 .frame(height: modelListHeight(shown))
                 .onPreferenceChange(ModelRowHeightsKey.self) { modelRowHeights.merge($0) { $1 } }
