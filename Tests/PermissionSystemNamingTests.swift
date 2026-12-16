@@ -33,9 +33,9 @@ enum PermissionSystemNamingTests {
 
         suite.expect(AccessibilityPermissionNaming.symbolName(for: version(26, 6)) == "accessibility",
                      "legacy icon stays accessibility")
-        suite.expect(AccessibilityPermissionNaming.symbolName(for: version(27, 0)) == "slider.horizontal.3",
+        suite.expect(AccessibilityPermissionNaming.symbolName(for: version(27, 0)) == "folder.badge.gearshape",
                      "renamed permission gets a different icon")
-        suite.expect(AccessibilityPermissionNaming.symbolName(for: version(27, 3)) == "shield.lefthalf.filled",
+        suite.expect(AccessibilityPermissionNaming.symbolName(for: version(27, 3)) == "square.stack.3d.up.fill",
                      "override permission gets its own icon")
 
         suite.expect(AccessibilityPermissionNaming.guideOverride(for: version(26, 6)) == nil,
@@ -47,7 +47,9 @@ enum PermissionSystemNamingTests {
         let overrideGuide = AccessibilityPermissionNaming.guideOverride(for: version(27, 3))
         suite.expect(overrideGuide?.stepOpen.contains("System & App Protection Override") == true
                 && overrideGuide?.stepToggle.contains("+") == true
-                && overrideGuide?.stepToggle.contains("Vorssaint") == true,
+                && overrideGuide?.stepToggle.contains("Vorssaint") == true
+                && overrideGuide?.extraSteps.contains { $0.contains("Override System Protections") } == true
+                && overrideGuide?.extraSteps.contains { $0.contains("Touch ID") } == true,
                      "27.3+ guide explains the manual add and override flow")
 
         suite.expect(AccessibilityPermissionNaming.instruction(for: version(26, 6)) == nil,
@@ -63,18 +65,33 @@ enum PermissionSystemNamingTests {
         suite.expect(AccessibilityPermissionNaming.requiresManualAdd(for: version(27, 3)),
                      "27.3+ requires adding the app manually")
 
+        suite.expect(AccessibilityPermissionNaming.settingsDestination(for: version(26, 6)) == .accessibilityPane
+                && AccessibilityPermissionNaming.settingsDestination(for: version(27, 2)) == .accessibilityPane,
+                     "legacy anchor still serves macOS 26 and 27.0-27.2")
+        suite.expect(AccessibilityPermissionNaming.settingsDestination(for: version(27, 3)) == .privacySecurityRoot,
+                     "27.3+ avoids the old anchor and lands on Privacy & Security")
+
         let localizedGuide = PermissionGuideStrings.enUS
         let legacyGuide = localizedGuide.applying(nil)
         suite.expect(legacyGuide.stepOpen == localizedGuide.stepOpen
                 && legacyGuide.stepToggle == localizedGuide.stepToggle
                 && legacyGuide.staleHint == localizedGuide.staleHint,
                      "nil override preserves the localized guide")
-        let overrideGuideStrings = localizedGuide.applying(AccessibilityPermissionNaming.guideOverride(for: version(27, 3)))
+        let appliedOverride = AccessibilityPermissionNaming.guideOverride(for: version(27, 3))
+        let overrideGuideStrings = localizedGuide.applying(appliedOverride)
         suite.expect(overrideGuideStrings.stepOpen == overrideGuide?.stepOpen
                 && overrideGuideStrings.stepToggle == overrideGuide?.stepToggle
                 && overrideGuideStrings.title == localizedGuide.title
                 && overrideGuideStrings.granted == localizedGuide.granted,
                      "guide override replaces only the destination and action steps")
+        let overrideSteps = localizedGuide.steps(with: appliedOverride)
+        suite.expect(overrideSteps.count == 7
+                && overrideSteps.first == overrideGuide?.stepOpen
+                && overrideSteps.last == localizedGuide.stepReturn,
+                     "27.3+ card shows the manual approval steps plus the localized return")
+        suite.expect(localizedGuide.steps(with: nil) == [localizedGuide.stepOpen,
+                localizedGuide.stepToggle, localizedGuide.stepReturn],
+                     "legacy card keeps its three localized steps")
 
         // Feature hub strings keep their per-language layout while the
         // current-system name helper falls back to the localized legacy copy.

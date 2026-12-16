@@ -16,9 +16,25 @@ enum AccessibilityPermissionNaming {
         case systemAppProtectionOverride
     }
 
+    enum SettingsDestination: Equatable {
+        /// Legacy `Privacy_Accessibility` anchor.
+        case accessibilityPane
+        /// General Privacy & Security root, used when the old anchor points
+        /// at a section that no longer holds this permission.
+        case privacySecurityRoot
+    }
+
     struct GuideOverride: Equatable {
         let stepOpen: String
         let stepToggle: String
+        /// Extra steps between the action and the localized return step.
+        let extraSteps: [String]
+
+        init(stepOpen: String, stepToggle: String, extraSteps: [String] = []) {
+            self.stepOpen = stepOpen
+            self.stepToggle = stepToggle
+            self.extraSteps = extraSteps
+        }
     }
 
     static let deviceControlDataAccessLabel = "Device Control & Data Access"
@@ -45,8 +61,8 @@ enum AccessibilityPermissionNaming {
     static func symbolName(for version: OperatingSystemVersion) -> String {
         switch variant(for: version) {
         case .accessibility: return "accessibility"
-        case .deviceControlDataAccess: return "slider.horizontal.3"
-        case .systemAppProtectionOverride: return "shield.lefthalf.filled"
+        case .deviceControlDataAccess: return "folder.badge.gearshape"
+        case .systemAppProtectionOverride: return "square.stack.3d.up.fill"
         }
     }
 
@@ -62,8 +78,27 @@ enum AccessibilityPermissionNaming {
                 stepToggle: "Turn Vorssaint on in the Device Control & Data Access list.")
         case .systemAppProtectionOverride:
             return GuideOverride(
-                stepOpen: "macOS opened System Settings to Privacy & Security › System & App Protection Override.",
-                stepToggle: "Click + to add Vorssaint, then turn on its override and confirm.")
+                stepOpen: "System Settings is open on Privacy & Security. Choose System & App Protection Override.",
+                stepToggle: "Click + to add Vorssaint.",
+                extraSteps: [
+                    "Select Vorssaint in the list.",
+                    "Click Override System Protections.",
+                    "Click OK on all confirmation warnings.",
+                    "Select Allow, then authenticate with Touch ID or a password.",
+                ])
+        }
+    }
+
+    /// Where `openAccessibilitySettings()` should send the person. Keep the
+    /// legacy `Privacy_Accessibility` anchor for macOS 26 and the 27.0-27.2
+    /// rename. On 27.3+ the issue reports that the old anchor lands on the
+    /// Accessibility section reserved for entitled assistive tools, so open
+    /// the general Privacy & Security page and let the guide name the new
+    /// section.
+    static func settingsDestination(for version: OperatingSystemVersion) -> SettingsDestination {
+        switch variant(for: version) {
+        case .accessibility, .deviceControlDataAccess: return .accessibilityPane
+        case .systemAppProtectionOverride: return .privacySecurityRoot
         }
     }
 
@@ -104,6 +139,10 @@ enum AccessibilityPermissionNaming {
 
     static var currentInstruction: String? {
         instruction(for: currentVersion)
+    }
+
+    static var currentSettingsDestination: SettingsDestination {
+        settingsDestination(for: currentVersion)
     }
 
     static func currentLabel(localizedLegacy: String) -> String {

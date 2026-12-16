@@ -256,13 +256,18 @@ final class Permissions: ObservableObject {
         return gatedDirs.contains { (try? fm.contentsOfDirectory(atPath: $0)) != nil }
     }
 
-    /// Shows the system Accessibility/override prompt (once per TCC reset)
-    /// and floats the little guide card for the System Settings round trip.
-    /// On macOS 27.3+ the system may require the person to add the app
-    /// manually under System & App Protection Override; the guide explains it.
+    /// Shows the system Accessibility prompt (once per TCC reset) and floats
+    /// the little guide card for the System Settings round trip. On macOS
+    /// 27.3+ the grant moved to a manual add-and-override flow, so open
+    /// Privacy & Security and let the guide walk through the steps.
     func requestAccessibility() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        AXIsProcessTrustedWithOptions(options)
+        if AccessibilityPermissionNaming.requiresManualAdd(
+            for: AccessibilityPermissionNaming.currentVersion) {
+            openAccessibilitySettings()
+        } else {
+            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            AXIsProcessTrustedWithOptions(options)
+        }
         refreshActivePermissions()
         if !accessibility {
             PermissionGuideOverlay.shared.show(for: .accessibility)
@@ -304,11 +309,14 @@ final class Permissions: ObservableObject {
         }
     }
 
-    // The Privacy_Accessibility anchor keeps opening the same pane after the
-    // macOS 27 rename ("Device Control & Data Access") and split
-    // ("System & App Protection Override" on 27.3+).
     func openAccessibilitySettings() {
-        open(pane: "Privacy_Accessibility")
+        switch AccessibilityPermissionNaming.currentSettingsDestination {
+        case .accessibilityPane:
+            open(pane: "Privacy_Accessibility")
+        case .privacySecurityRoot:
+            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security")!
+            NSWorkspace.shared.open(url)
+        }
     }
 
     func openScreenRecordingSettings() {

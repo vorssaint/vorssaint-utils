@@ -44,6 +44,8 @@ You can review or change every grant in System Settings, under Privacy and Secur
 
 **Optional.** Yes. macOS shows its prompt the first time a feature needs it, and you can also grant it later in System Settings, under Privacy and Security, Accessibility.
 
+**macOS 27 naming and flow.** macOS 27.0–27.2 lists the same permission as Device Control & Data Access. On macOS 27.3 and later it lives under Privacy and Security, System & App Protection Override: click `+` to add Vorssaint, select it, click Override System Protections, click OK on all confirmation warnings, select Allow, and authenticate with Touch ID or a password. Full Disk Access uses the same manual add-and-override flow on those versions.
+
 ## Screen Recording
 
 **Why it comes up.** On macOS, reading other windows' titles and grabbing their thumbnails counts as screen recording.
