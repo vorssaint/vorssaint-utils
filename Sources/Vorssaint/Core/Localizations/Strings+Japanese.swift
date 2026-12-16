@@ -673,6 +673,8 @@ extension Strings {
         audioPriorityRemove: "削除",
         audioPriorityCurrent: "使用中",
         audioPriorityCaption: "デバイスは優先順位に従って選択されます。優先順位の高いデバイスが接続されると、そのデバイスに切り替わります。使用中のデバイスが切断されると、次に利用可能なデバイスに切り替わります。",
+        audioPriorityEnforceOrder: "この順序を強制",
+        audioPriorityEnforceOrderHelp: "デバイスの接続時だけでなく、デバイスが変わるたびに最も優先度の高い使用可能なデバイスに戻します。Vorssaint で選んだデバイスは先頭に移動します。",
 
         updatesSection: "アップデート",
         autoCheckToggle: "アップデートを自動的に確認",

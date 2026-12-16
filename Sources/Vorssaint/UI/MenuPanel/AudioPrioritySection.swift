@@ -5,7 +5,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The Audio priority disclosure shown inside the shared audio device card.
+/// The Audio priority disclosure shown beside the mixer's Options.
 /// Contains independent Output and Microphone priority subsections. Each one
 /// is a complete ordered list of discovered devices, and its position is the
 /// priority used by automatic selection.
@@ -28,19 +28,17 @@ struct AudioPriorityDisclosure: View {
                 Button {
                     expanded.toggle()
                 } label: {
+                    // Matches the mixer's Options header, which it sits beside.
                     HStack(spacing: 7) {
-                        Image(systemName: "list.number")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                        Text(l10n.s.audioPrioritySection)
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(.secondary)
                             .frame(width: 12)
                             .rotationEffect(.degrees(expanded ? 90 : 0))
+                        Text(l10n.s.audioPrioritySection)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
                     }
                     .contentShape(Rectangle())
                 }
@@ -70,6 +68,9 @@ struct AudioPriorityDisclosure: View {
                            systemImage: "speaker.wave.2.fill",
                            enabled: outputPriorityEnabledBinding,
                            help: l10n.s.audioPriorityOutputEnable)
+            if priority.outputPriorityEnabled {
+                enforceOrderToggle(isOn: outputPriorityStrictBinding)
+            }
             PriorityDeviceList(
                 priorityUIDs: priority.outputPriorityUIDs,
                 isAvailable: priority.isOutputAvailable,
@@ -99,6 +100,20 @@ struct AudioPriorityDisclosure: View {
         }
     }
 
+    /// Opt-in (#2985): any change of the default goes back to the list's
+    /// choice, not only a change in which devices are connected.
+    private func enforceOrderToggle(isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            Text(l10n.s.audioPriorityEnforceOrder)
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+        }
+        .toggleStyle(.checkbox)
+        .controlSize(.small)
+        .help(l10n.s.audioPriorityEnforceOrderHelp)
+        .accessibilityHint(l10n.s.audioPriorityEnforceOrderHelp)
+    }
+
     // MARK: - Input priority
 
     private var inputPrioritySubsection: some View {
@@ -107,6 +122,9 @@ struct AudioPriorityDisclosure: View {
                            systemImage: "mic.fill",
                            enabled: inputPriorityEnabledBinding,
                            help: l10n.s.audioPriorityInputEnable)
+            if priority.inputPriorityEnabled {
+                enforceOrderToggle(isOn: inputPriorityStrictBinding)
+            }
             PriorityDeviceList(
                 priorityUIDs: priority.inputPriorityUIDs,
                 isAvailable: priority.isInputAvailable,
@@ -124,6 +142,20 @@ struct AudioPriorityDisclosure: View {
         Binding(
             get: { priority.outputPriorityEnabled },
             set: { priority.setOutputPriorityEnabled($0) }
+        )
+    }
+
+    private var outputPriorityStrictBinding: Binding<Bool> {
+        Binding(
+            get: { priority.outputPriorityStrict },
+            set: { priority.setOutputPriorityStrict($0) }
+        )
+    }
+
+    private var inputPriorityStrictBinding: Binding<Bool> {
+        Binding(
+            get: { priority.inputPriorityStrict },
+            set: { priority.setInputPriorityStrict($0) }
         )
     }
 
@@ -317,7 +349,7 @@ struct AudioPrioritySection: View {
     var collapsible = true
 
     var body: some View {
-        PanelSection(.mixer, title: l10n.s.audioPrioritySection, collapsible: collapsible) {
+        PanelSection(.audioPriority, title: l10n.s.audioPrioritySection, collapsible: collapsible) {
             AudioPriorityDisclosure(initiallyExpanded: true, showsHeader: false)
                 .panelCard()
         }
