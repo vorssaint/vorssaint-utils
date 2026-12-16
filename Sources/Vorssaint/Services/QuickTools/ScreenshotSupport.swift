@@ -4,6 +4,7 @@
 import Accelerate
 import Carbon.HIToolbox
 import CoreGraphics
+import Darwin
 import Foundation
 
 /// The actions that share the screen-selection surface. Availability is read
@@ -15,11 +16,19 @@ enum ScreenCaptureTool: String, CaseIterable {
     case text
     case color
     case scrolling
+    // Append tools. ScreenCaptureService assigns Carbon hotkey ids from this
+    // order, starting at 25, so inserting a case would renumber the rest.
+    case qr
 
     var settingsDestination: FeatureSettingsDestination {
-        self == .scrolling
-            ? FeatureSettingsDestination(.screenshot, sectionAnchor: .screenshotScrolling)
-            : feature.settingsDestination
+        switch self {
+        case .scrolling:
+            return FeatureSettingsDestination(.screenshot, sectionAnchor: .screenshotScrolling)
+        case .qr:
+            return FeatureSettingsDestination(.screenshot, sectionAnchor: .screenQR)
+        case .screenshot, .recording, .text, .color:
+            return feature.settingsDestination
+        }
     }
 
     var shortcutKey: String {
@@ -29,6 +38,7 @@ enum ScreenCaptureTool: String, CaseIterable {
         case .text: return "3"
         case .color: return "4"
         case .scrolling: return "5"
+        case .qr: return "6"
         }
     }
 
@@ -43,6 +53,7 @@ enum ScreenCaptureTool: String, CaseIterable {
         case .recording: return .screenRecorder
         case .text: return .screenOCR
         case .color: return .colorPicker
+        case .qr: return .screenOCR
         }
     }
 
@@ -74,6 +85,9 @@ enum ScreenCaptureTool: String, CaseIterable {
         case .text:
             return DedicatedShortcut(role: .screenOCR,
                                      enabledKey: DefaultsKey.screenOCRShortcutEnabled)
+        case .qr:
+            return DedicatedShortcut(role: .screenQR,
+                                     enabledKey: DefaultsKey.screenQRShortcutEnabled)
         case .color:
             return DedicatedShortcut(role: .colorPicker,
                                      enabledKey: DefaultsKey.colorPickerShortcutEnabled)
@@ -86,12 +100,34 @@ enum ScreenCaptureTool: String, CaseIterable {
         case .scrolling: return DefaultsKey.screenshotScrollingShowCaptureMenuOnShortcut
         case .recording: return DefaultsKey.recorderShowCaptureMenuOnShortcut
         case .text: return DefaultsKey.screenOCRShowCaptureMenuOnShortcut
+        case .qr: return DefaultsKey.screenQRShowCaptureMenuOnShortcut
         case .color: return DefaultsKey.colorPickerShowCaptureMenuOnShortcut
         }
     }
 
     func showsCaptureMenu(fromShortcut: Bool, defaults: UserDefaults = .standard) -> Bool {
         !fromShortcut || (defaults.object(forKey: showCaptureMenuOnShortcutKey) as? Bool ?? true)
+    }
+
+    /// How a finished text or QR selection should read the picture.
+    /// The Copy text shortcut is OCR only. Read QR codes stays the combined
+    /// mode for text captures that were not opened by that shortcut. The QR
+    /// tool never reads text, whether or not the session started on text.
+    enum TextCaptureRead: Equatable {
+        case text
+        case qr
+        case combined
+    }
+
+    func textCaptureRead(dedicatedTextShortcut: Bool) -> TextCaptureRead? {
+        switch self {
+        case .qr:
+            return .qr
+        case .text:
+            return dedicatedTextShortcut ? .text : .combined
+        case .screenshot, .recording, .color, .scrolling:
+            return nil
+        }
     }
 
     /// A running recording blocks the capture menu, because picking recording
@@ -107,6 +143,7 @@ enum ScreenCaptureTool: String, CaseIterable {
         case .scrolling: return "rectangle.stack"
         case .recording: return "record.circle"
         case .text: return "text.viewfinder"
+        case .qr: return "qrcode"
         case .color: return "eyedropper"
         }
     }
@@ -122,6 +159,7 @@ enum ScreenCaptureTool: String, CaseIterable {
         case .scrolling: return FeatureStrings.screenshot(language).scrollingCaptureTitle
         case .recording: return FeatureStrings.recorder(language).pageTitle
         case .text: return strings.ocrName
+        case .qr: return strings.qrScanName
         case .color: return strings.colorPickerName
         }
     }
@@ -362,6 +400,27 @@ enum ScreenshotSupport {
         let duration = (defaults.object(forKey: DefaultsKey.screenshotPreviewDuration) as? NSNumber)?
             .intValue ?? defaultConfirmationPreviewDuration
         return .shown(dismissInterval: confirmationPreviewDismissInterval(duration))
+    }
+
+    /// Whether `route` should start the background automatic copy. When the
+    /// default action already copies synchronously (`copy`, or `saveAndCopy`
+    /// once its save succeeds), a second background copy would encode the
+    /// capture twice and discard its temporary file once the synchronous copy
+    /// advances the pasteboard. If `saveAndCopy` fails before saving, it never
+    /// reaches `copyFile`, so background automatic copy still runs as fallback.
+    static func shouldRunBackgroundAutoCopy(autoCopyEnabled: Bool,
+                                            defaultAction: ScreenshotDefaultAction,
+                                            saved: Bool = false,
+                                            copied: Bool = false) -> Bool {
+        guard autoCopyEnabled else { return false }
+        switch defaultAction {
+        case .none, .save, .edit:
+            return true
+        case .copy:
+            return false
+        case .saveAndCopy:
+            return !saved && !copied
+        }
     }
 
     /// Captures go to the shelf on their own only while the shelf is
@@ -1298,16 +1357,59 @@ enum ScreenshotSupport {
             throw CocoaError(.fileWriteOutOfSpace)
         }
         return try copiedFileLock.withLock {
-            let manager = FileManager.default
-            try preparePrivateCacheDirectory(directory, manager: manager)
             let safeName = (name as NSString).lastPathComponent
-            let uniqueName = uniqueFileName(safeName) { candidate in
-                manager.fileExists(atPath: directory.appendingPathComponent(candidate).path)
+            guard !safeName.isEmpty, safeName != ".", safeName != "..",
+                  !safeName.contains("/"), !safeName.utf8.contains(0),
+                  let path = copiedCachePath(directory) else { throw CocoaError(.fileWriteInvalidFileName) }
+            let folder = openCopiedDirectory(path, create: true)
+            guard folder >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+            defer { close(folder) }
+            var info = stat()
+            guard fstat(folder, &info) == 0, info.st_uid == geteuid(), info.st_mode & 0o700 == 0o700,
+                  info.st_mode & 0o077 == 0 || fchmod(folder, 0o700) == 0 else {
+                throw CocoaError(.fileWriteNoPermission)
             }
-            let url = directory.appendingPathComponent(uniqueName)
-            try data.write(to: url, options: .atomic)
-            try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-            return url
+
+            // Keep the payload private from the first byte. Publish the complete
+            // file in the same opened folder without replacing any existing name.
+            let temporary = ".\(UUID().uuidString)"
+            let fd = openat(folder, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
+            let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            var created = stat()
+            guard fstat(fd, &created) == 0 else { throw CocoaError(.fileWriteUnknown) }
+            var pending: String? = temporary
+            defer {
+                if let pending { removeCopy(pending, in: folder, matching: created) }
+            }
+            guard created.st_mode & 0o777 == 0o600 else { throw CocoaError(.fileWriteNoPermission) }
+            try file.write(contentsOf: data)
+            try file.close()
+            let uniqueName = uniqueFileName(safeName) { candidate in
+                var existing = stat()
+                return fstatat(folder, candidate, &existing, AT_SYMLINK_NOFOLLOW) == 0
+            }
+            guard renameatx_np(folder, temporary, folder, uniqueName, UInt32(RENAME_EXCL)) == 0 else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            pending = uniqueName
+            guard let saved = copyInfo(uniqueName, in: folder),
+                  saved.st_dev == created.st_dev, saved.st_ino == created.st_ino,
+                  saved.st_nlink == 1, saved.st_mode & 0o777 == 0o600,
+                  saved.st_size == data.count else { throw CocoaError(.fileWriteUnknown) }
+            let version = CopyVersion(saved)
+            recordCopy(uniqueName, version: version, in: folder, directory: info)
+
+            // A rename of an ancestor must not hand the caller a redirected URL.
+            let check = open(path + "/" + uniqueName, O_EVTONLY | O_NOFOLLOW_ANY | O_CLOEXEC)
+            guard check >= 0 else { throw CocoaError(.fileWriteUnknown) }
+            defer { close(check) }
+            var published = stat()
+            guard fstat(check, &published) == 0, CopyVersion(published) == version else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            pending = nil
+            return directory.appendingPathComponent(uniqueName, isDirectory: false)
         }
     }
 
@@ -1320,18 +1422,10 @@ enum ScreenshotSupport {
     }
 
     static func isCopiedScreenshot(_ url: URL, in directory: URL) -> Bool {
-        let file = url.standardizedFileURL
-        let root = directory.standardizedFileURL
-        guard file.deletingLastPathComponent().path == root.path,
-              file.pathExtension.lowercased() == "png",
-              let rootValues = try? root.resourceValues(
-                forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
-              rootValues.isDirectory == true,
-              rootValues.isSymbolicLink != true,
-              let values = try? file.resourceValues(
-                forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-        else { return false }
-        return values.isRegularFile == true && values.isSymbolicLink != true
+        let folder = openCopyParent(of: url, in: directory)
+        guard folder >= 0 else { return false }
+        defer { close(folder) }
+        return copyInfo(url.lastPathComponent, in: folder) != nil
     }
 
     struct CopiedFilePruneCandidate: Equatable {
@@ -1344,15 +1438,101 @@ enum ScreenshotSupport {
     private static let copiedFileMaximumCount = 100
     private static let copiedFileMaximumBytes: Int64 = 256 * 1024 * 1024
 
-    private static func preparePrivateCacheDirectory(_ directory: URL,
-                                                     manager: FileManager) throws {
-        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
-        let values = try directory.resourceValues(
-            forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-        guard values.isDirectory == true, values.isSymbolicLink != true else {
-            throw CocoaError(.fileWriteInvalidFileName)
+    // Keep ownership on the private directory, never on the PNG a paste target receives.
+    // The name alone can be reused, and an edit can leave the inode unchanged.
+    private struct CopyVersion: Codable, Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let seconds: Int
+        let nanoseconds: Int
+
+        init(_ info: stat) {
+            device = info.st_dev
+            inode = info.st_ino
+            seconds = info.st_ctimespec.tv_sec
+            nanoseconds = info.st_ctimespec.tv_nsec
         }
-        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+    }
+
+    private static let copyIndexAttribute = "com.vorssaint.utils.copiedScreenshots"
+    private static let copyIndexLimit = 64 * 1024
+    // Accessed only under copiedFileLock. A volume without extended attributes
+    // can still retain this session's copies in the same opened directory.
+    private static var sessionCopyIndex: (device: dev_t, inode: ino_t, files: [String: CopyVersion])?
+
+    private static func copyIndex(in folder: Int32) -> [String: CopyVersion] {
+        if let session = sessionCopyIndex {
+            var directory = stat()
+            if fstat(folder, &directory) == 0, directory.st_dev == session.device,
+               directory.st_ino == session.inode { return session.files }
+        }
+        var data = Data(count: copyIndexLimit)
+        let count = data.withUnsafeMutableBytes {
+            fgetxattr(folder, copyIndexAttribute, $0.baseAddress, $0.count, 0, 0)
+        }
+        // Old or unreadable indexes give us no authority to delete existing files.
+        guard count > 0 else { return [:] }
+        data.count = count
+        return (try? PropertyListDecoder().decode([String: CopyVersion].self, from: data)) ?? [:]
+    }
+
+    private static func recordCopy(_ name: String, version: CopyVersion, in folder: Int32, directory: stat) {
+        var index = copyIndex(in: folder)
+        // Reclaim records for pruned, cancelled or moved copies in batches.
+        if index.count >= 2 * copiedFileMaximumCount {
+            index = index.filter { name, version in
+                copyInfo(name, in: folder).map(CopyVersion.init) == version
+            }
+        }
+        index[name] = version
+        if let data = try? PropertyListEncoder().encode(index), data.count <= copyIndexLimit,
+           data.withUnsafeBytes({ fsetxattr(folder, copyIndexAttribute, $0.baseAddress, $0.count, 0, 0) }) == 0 {
+            sessionCopyIndex = nil
+        } else {
+            sessionCopyIndex = (directory.st_dev, directory.st_ino, index)
+        }
+    }
+
+    private static func copiedCachePath(_ directory: URL) -> String? {
+        let path = directory.path
+        guard directory.isFileURL, path.hasPrefix("/"), path != "/", !path.utf8.contains(0),
+              !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else { return nil }
+        // Map only macOS's fixed temporary roots. Never resolve links in the user's path.
+        if path.hasPrefix("/var/") || path.hasPrefix("/tmp/") { return "/private" + path }
+        return path
+    }
+
+    private static func openCopiedDirectory(_ path: String, create: Bool = false) -> Int32 {
+        let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC
+        let fd = open(path, flags)
+        guard fd < 0, create, errno == ENOENT, path != "/" else { return fd }
+        let parent = openCopiedDirectory((path as NSString).deletingLastPathComponent, create: true)
+        guard parent >= 0 else { return -1 }
+        defer { close(parent) }
+        let name = (path as NSString).lastPathComponent
+        guard mkdirat(parent, name, 0o700) == 0 || errno == EEXIST else { return -1 }
+        return openat(parent, name, flags)
+    }
+
+    private static func openCopyParent(of url: URL, in directory: URL) -> Int32 {
+        guard url.isFileURL, url.pathExtension.lowercased() == "png",
+              let path = copiedCachePath(directory),
+              copiedCachePath(url.deletingLastPathComponent()) == path else { return -1 }
+        return openCopiedDirectory(path)
+    }
+
+    private static func copyInfo(_ name: String, in folder: Int32) -> stat? {
+        var info = stat()
+        guard !name.contains("/"), !name.utf8.contains(0),
+              fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+              info.st_mode & S_IFMT == S_IFREG else { return nil }
+        return info
+    }
+
+    private static func removeCopy(_ name: String, in folder: Int32, matching expected: stat) {
+        guard let info = copyInfo(name, in: folder), info.st_dev == expected.st_dev,
+              info.st_ino == expected.st_ino else { return }
+        unlinkat(folder, name, 0)
     }
 
     static func copiedFilePruneVictims(_ files: [CopiedFilePruneCandidate],
@@ -1390,22 +1570,26 @@ enum ScreenshotSupport {
     static func pruneCopiedFiles(in directory: URL, preserving current: URL,
                                  now: Date = Date()) {
         copiedFileLock.withLock {
-            let manager = FileManager.default
-            guard isCopiedScreenshot(current, in: directory) else { return }
-            let keys: Set<URLResourceKey> = [
-                .contentModificationDateKey, .fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey,
-            ]
-            guard let children = try? manager.contentsOfDirectory(
-                at: directory, includingPropertiesForKeys: Array(keys)) else { return }
-            let files = children.compactMap { url -> CopiedFilePruneCandidate? in
-                guard url.pathExtension.lowercased() == "png",
-                      let values = try? url.resourceValues(forKeys: keys),
-                      values.isRegularFile == true,
-                      values.isSymbolicLink != true else { return nil }
-                return CopiedFilePruneCandidate(
-                    url: url,
-                    date: values.contentModificationDate ?? .distantPast,
-                    bytes: Int64(values.fileSize ?? 0))
+            let folder = openCopyParent(of: current, in: directory)
+            guard folder >= 0 else { return }
+            guard let stream = fdopendir(folder) else { close(folder); return }
+            defer { closedir(stream) }
+            let index = copyIndex(in: folder)
+            guard let published = copyInfo(current.lastPathComponent, in: folder),
+                  index[current.lastPathComponent] == CopyVersion(published) else { return }
+            var files: [CopiedFilePruneCandidate] = []
+            while let entry = readdir(stream) {
+                let length = Int(entry.pointee.d_namlen)
+                let name = withUnsafeBytes(of: &entry.pointee.d_name) {
+                    String(bytes: $0.prefix(length), encoding: .utf8)
+                }
+                guard let name, (name as NSString).pathExtension.lowercased() == "png",
+                      let version = index[name], let info = copyInfo(name, in: folder),
+                      version == CopyVersion(info) else { continue }
+                let url = directory.appendingPathComponent(name, isDirectory: false)
+                let time = info.st_mtimespec
+                let date = Date(timeIntervalSince1970: Double(time.tv_sec) + Double(time.tv_nsec) / 1e9)
+                files.append(CopiedFilePruneCandidate(url: url, date: date, bytes: info.st_size))
             }
             let currentPath = current.standardizedFileURL.path
             let cutoff = now.addingTimeInterval(-24 * 3600)
@@ -1421,7 +1605,10 @@ enum ScreenshotSupport {
                 maximumBytes: copiedFileMaximumBytes
             )
             for victim in expired.map(\.url) + budgetVictims {
-                try? manager.removeItem(at: victim)
+                let name = victim.lastPathComponent
+                guard let info = copyInfo(name, in: folder), info.st_ino != published.st_ino,
+                      index[name] == CopyVersion(info) else { continue }
+                unlinkat(folder, name, 0)
             }
         }
     }
