@@ -1776,6 +1776,20 @@ enum CommandBarCatalog {
                 countsUsage: false,
                 run: { _ in copyAnswer(value) })
         }
+        if let tool = CommandBarDevTools.answer(for: query) {
+            return CommandBarEntry(
+                id: "devtool.result",
+                title: tool.display,
+                subtitle: tool.label + " · " + bar.copyHint,
+                icon: .symbol(tool.symbol),
+                isAnswer: true,
+                countsUsage: false,
+                run: { _ in
+                    // Copied once, so the next "uuid" brings a fresh one.
+                    CommandBarDevTools.forgetGenerated()
+                    copyAnswer(tool.value)
+                })
+        }
         // Dates last: a sum and a conversion are stricter, and "3" alone must
         // never become a date.
         if let dated = CommandBarDates.evaluate(query) {
