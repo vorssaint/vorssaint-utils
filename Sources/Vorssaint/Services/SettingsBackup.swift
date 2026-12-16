@@ -24,7 +24,8 @@ enum SettingsBackup {
     }
 
     /// Writes the backup file; false when it could not be saved.
-    static func write(to url: URL, from defaults: UserDefaults = .standard) -> Bool {
+    static func write(to url: URL, from defaults: UserDefaults = .standard,
+                      requiresOwnerRead: Bool = false) -> Bool {
         // object(forKey:) sees through to registered defaults, so the file is
         // a complete snapshot: importing it reproduces this exact setup even
         // where the user never touched a control.
@@ -73,6 +74,7 @@ enum SettingsBackup {
             var hasACL: Int32 = 0
             guard fstatx_np(descriptor, &info, security) == 0,
                   info.st_uid == geteuid(), info.st_mode & 0o7777 & ~allowedMode == 0,
+                  !requiresOwnerRead || info.st_mode & 0o400 != 0,
                   filesec_query_property(security, FILESEC_ACL, &hasACL) == 0, hasACL == 0,
                   fstatfs(descriptor, &volume) == 0,
                   volume.f_flags & UInt32(MNT_IGNORE_OWNERSHIP) == 0 else { return false }
@@ -125,6 +127,8 @@ enum SettingsBackup {
 
     /// Applies the file's values and relaunches.
     static func applyAndRelaunch(settings: [String: Any]) {
+        // A declined restart would leave an open scratchpad unable to save edits.
+        guard !ScreenRecorderService.shared.shouldCancelTerminationForVideo() else { return }
         ScratchpadService.shared.prepareForSettingsRestore()
         apply(settings: settings)
         FeatureRuntime.shared.relaunchApp()
@@ -151,16 +155,22 @@ enum SettingsBackup {
             }
         let windowLayoutPaths = SettingsBackupSupport.pathIdentities(
             in: defaults.stringArray(forKey: DefaultsKey.windowLayoutIgnoredApps) ?? [])
+        // Never split existing levels from their units while clearing a
+        // backup. Convert the incoming map before replacing the local one.
+        let mixerKeys: Set<String> = [DefaultsKey.appVolumes, DefaultsKey.appVolumesArePositions]
         if replacingMissing {
-            for key in SettingsBackupSupport.keysToClear(whenImporting: settings) {
+            for key in SettingsBackupSupport.keysToClear(whenImporting: settings).subtracting(mixerKeys) {
                 defaults.removeObject(forKey: key)
             }
-        } else if settings[DefaultsKey.appVolumes] != nil && settings[DefaultsKey.appVolumesArePositions] == nil {
-            // Portable volume values are gains. Let the normal migration convert
-            // just the values supplied by this file, even on an upgraded Mac.
-            defaults.removeObject(forKey: DefaultsKey.appVolumesArePositions)
         }
-        for (key, value) in settings {
+        if let positions = SettingsBackupSupport.importedAppVolumePositions(settings) {
+            defaults.set(true, forKey: DefaultsKey.appVolumesArePositions)
+            defaults.set(true, forKey: DefaultsKey.appVolumeBoostFollowsCurve)
+            defaults.set(positions, forKey: DefaultsKey.appVolumes)
+        } else if replacingMissing {
+            defaults.removeObject(forKey: DefaultsKey.appVolumes)
+        }
+        for (key, value) in settings where !mixerKeys.contains(key) {
             defaults.set(value, forKey: key)
         }
         if replacingMissing, let shared = SettingsBackupSupport.sharedSwitcherPauseList(in: settings) {
@@ -238,10 +248,9 @@ enum SettingsBackup {
     }
 
     /// The Advanced page's explicit save to the settings file. The app never
-    /// writes it on its own; this is the same complete snapshot as an export,
-    /// with the same refusal to replace a read-only or non-regular target.
+    /// writes it on its own. The next launch must be able to read the snapshot.
     static func writeConfigFile(to url: URL = configFileURL, from defaults: UserDefaults = .standard) -> Bool {
-        write(to: url, from: defaults)
+        write(to: url, from: defaults, requiresOwnerRead: true)
     }
 
     /// A normal app launch overlays the declared keys after migrating local
@@ -267,23 +276,23 @@ enum SettingsBackup {
         var changed = settings.filter { key, value in
             !SettingsBackupSupport.matchesPortableValue(value, local: portable[key], key: key)
         }
-        // Treat mixer values and their units as one declaration. A file that
-        // explicitly stores slider positions can compare them without a gain conversion.
-        if let positions = settings[DefaultsKey.appVolumesArePositions] as? Bool, positions,
-           local[DefaultsKey.appVolumesArePositions] as? Bool == true,
-           settings[DefaultsKey.appVolumes] as? NSDictionary == local[DefaultsKey.appVolumes] as? NSDictionary {
-            changed.removeValue(forKey: DefaultsKey.appVolumes)
-            changed.removeValue(forKey: DefaultsKey.appVolumesArePositions)
-        } else if changed[DefaultsKey.appVolumes] != nil || changed[DefaultsKey.appVolumesArePositions] != nil {
-            changed[DefaultsKey.appVolumes] = settings[DefaultsKey.appVolumes]
-            changed[DefaultsKey.appVolumesArePositions] = settings[DefaultsKey.appVolumesArePositions]
+        // Compare the same units. An old position of 2 plays at 2x even
+        // when this Mac already has a new position of 2 playing at 4x.
+        if let positions = SettingsBackupSupport.importedAppVolumePositions(settings) {
+            let samePositions = positions == local[DefaultsKey.appVolumes] as? [String: Double]
+            let sameGains = settings[DefaultsKey.appVolumesArePositions] as? Bool != true
+                && changed[DefaultsKey.appVolumes] == nil
+            if samePositions || sameGains {
+                changed.removeValue(forKey: DefaultsKey.appVolumes)
+                changed.removeValue(forKey: DefaultsKey.appVolumesArePositions)
+            } else {
+                changed[DefaultsKey.appVolumes] = settings[DefaultsKey.appVolumes]
+                changed[DefaultsKey.appVolumesArePositions] = settings[DefaultsKey.appVolumesArePositions]
+            }
         }
         if !changed.isEmpty {
             let incoming = SettingsBackupSupport.keepingLocalMediaLogos(changed, local: local)
             apply(settings: incoming, replacingMissing: false, in: defaults)
-            if incoming[DefaultsKey.appVolumes] != nil {
-                Defaults.migrateAppVolumesToPositions(in: defaults)
-            }
         }
         return managedFeatures
     }

@@ -194,6 +194,10 @@ struct GlobalShortcut: Equatable, Hashable {
                                                    modifiers: [.control, .option, .command])
     static let screenOCRDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_T),
                                                  modifiers: [.control, .option, .command])
+    // B for a barcode, on the same free control-option-command layer. Off
+    // until the person turns the shortcut on, so an update takes no key.
+    static let screenQRDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_B),
+                                                modifiers: [.control, .option, .command])
     static let micMuteDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_M),
                                                modifiers: [.control, .option, .command])
     // Fallback for Quit all apps (issue #855). The shortcut stays off until the
@@ -251,6 +255,10 @@ struct GlobalShortcut: Equatable, Hashable {
     // layer, matching how the system numbers its own capture keys.
     static let screenRecorderDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_5),
                                                       modifiers: [.control, .option, .command])
+    // The emoji grid's key: the system picker's own ⌃⌘Space, so the person who
+    // takes it over keeps the muscle memory and only the grid changes.
+    static let commandBarEmojiDefault = GlobalShortcut(keyCode: Int64(kVK_Space),
+                                                       modifiers: [.control, .command])
 
     static func saved(for key: String, fallback: GlobalShortcut) -> GlobalShortcut {
         if let raw = UserDefaults.standard.string(forKey: key),
@@ -351,8 +359,10 @@ struct GlobalShortcut: Equatable, Hashable {
     /// Paste as plain text ultimately posts the standard paste command. When
     /// that same command is its configured global shortcut, the registration
     /// must be released briefly or it catches the synthesized paste again.
+    /// The key is the one the synthesized paste presses on the current
+    /// keyboard, which is not always the QWERTY V key.
     var isStandardPasteCommand: Bool {
-        keyCode == Int64(kVK_ANSI_V) && modifiers == [.command]
+        keyCode == Int64(Self.pasteKeyCode) && modifiers == [.command]
     }
 
     /// `tolerating` lists modifiers that may be held beyond the shortcut's own
@@ -573,6 +583,26 @@ struct GlobalShortcut: Equatable, Hashable {
         return nil
     }
 
+    /// The key that types `letter` with Command on the current keyboard, the
+    /// one a synthesized Command shortcut has to press for an app to read
+    /// that letter. The QWERTY V key is ⌘K on Dvorak and ⌘C on Turkish F
+    /// (issue #4683). `ansiKeyCode`, the QWERTY position, stands in when no
+    /// key types the letter under Command or the layout is not known yet.
+    /// Answered from the layout cache, so any thread may ask.
+    static func commandKeyCode(
+        typing letter: String,
+        ansiKeyCode: Int64,
+        label: (Int64) -> String? = { GlobalShortcut.layoutKeyLabel(for: $0, usesCommand: true) }
+    ) -> Int64 {
+        if label(ansiKeyCode) == letter { return ansiKeyCode }
+        return (Int64(0)...127).first { label($0) == letter } ?? ansiKeyCode
+    }
+
+    /// The key a synthesized paste presses with Command.
+    static var pasteKeyCode: CGKeyCode {
+        CGKeyCode(commandKeyCode(typing: "V", ansiKeyCode: Int64(kVK_ANSI_V)))
+    }
+
     private struct LayoutLabelKey: Hashable {
         let keyCode: Int64
         let usesCommand: Bool
@@ -719,6 +749,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     case finderRename
     case colorPicker
     case screenOCR
+    case screenQR
     case micMute
     case quitAll
     case quitAllExceptFront
@@ -735,6 +766,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     case scratchpad
     case snippetLibrary
     case commandBar
+    case commandBarEmoji
     case screenRecorder
     case displayBrightnessDecrease
     case displayBrightnessIncrease
@@ -758,6 +790,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .finderRename: return DefaultsKey.finderRenameShortcut
         case .colorPicker: return DefaultsKey.colorPickerShortcut
         case .screenOCR: return DefaultsKey.screenOCRShortcut
+        case .screenQR: return DefaultsKey.screenQRShortcut
         case .micMute: return DefaultsKey.micMuteShortcut
         case .quitAll: return DefaultsKey.quitAppsShortcut
         case .quitAllExceptFront: return DefaultsKey.quitAppsExceptFrontShortcut
@@ -774,6 +807,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .scratchpad: return DefaultsKey.scratchpadShortcut
         case .snippetLibrary: return DefaultsKey.snippetLibraryShortcut
         case .commandBar: return DefaultsKey.commandBarShortcut
+        case .commandBarEmoji: return DefaultsKey.commandBarEmojiShortcut
         case .screenRecorder: return DefaultsKey.recorderShortcut
         case .displayBrightnessDecrease: return DefaultsKey.displayBrightnessDecreaseShortcut
         case .displayBrightnessIncrease: return DefaultsKey.displayBrightnessIncreaseShortcut
@@ -797,6 +831,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .finderRename: return .finderRenameDefault
         case .colorPicker: return .colorPickerDefault
         case .screenOCR: return .screenOCRDefault
+        case .screenQR: return .screenQRDefault
         case .micMute: return .micMuteDefault
         case .quitAll: return .quitAllDefault
         case .quitAllExceptFront: return .quitAllExceptFrontDefault
@@ -813,6 +848,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .scratchpad: return .scratchpadDefault
         case .snippetLibrary: return .snippetLibraryDefault
         case .commandBar: return .commandBarDefault
+        case .commandBarEmoji: return .commandBarEmojiDefault
         case .screenRecorder: return .screenRecorderDefault
         case .displayBrightnessDecrease: return .displayBrightnessDecreaseDefault
         case .displayBrightnessIncrease: return .displayBrightnessIncreaseDefault
@@ -840,6 +876,11 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
 
     /// The switcher's event tap can handle its native combinations without
     /// changing the system takeover setting. Other system actions stay reserved.
+    /// The emoji grid's default key is the system picker's own ⌃⌘Space, but it
+    /// is not pre-permitted: taking the picker's key over is an offer the
+    /// person must accept, so until the claim is held the combination stays
+    /// macOS's and the recorder asks. Permitted ids name shortcuts a feature
+    /// answers without any take-over at all, which the picker's key is not.
     var permittedSystemShortcutIDs: Set<Int32> {
         switch self {
         case .switcher:
@@ -868,6 +909,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .finderRename: return FeatureStrings.finderRename(L10n.shared.language).hubTitle
         case .colorPicker: return strings.colorPickerName
         case .screenOCR: return strings.ocrName
+        case .screenQR: return strings.qrScanName
         case .micMute: return strings.micMuteName
         case .quitAll: return FeatureStrings.quickToggles(L10n.shared.language).quitAllTitle
         case .quitAllExceptFront:
@@ -892,6 +934,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .scratchpad: return FeatureStrings.scratchpad(L10n.shared.language).pageTitle
         case .snippetLibrary: return FeatureStrings.snippets(L10n.shared.language).libraryTitle
         case .commandBar: return FeatureStrings.commandBar(L10n.shared.language).pageTitle
+        case .commandBarEmoji: return FeatureStrings.commandBar(L10n.shared.language).sourceEmoji
         case .screenRecorder: return FeatureStrings.recorder(L10n.shared.language).pageTitle
         case .displayBrightnessDecrease:
             return FeatureStrings.brightness(L10n.shared.language).displayBrightnessDecrease
@@ -944,6 +987,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .finderRename: return [DefaultsKey.finderRenameEnabled]
         case .colorPicker: return [DefaultsKey.colorPickerShortcutEnabled]
         case .screenOCR: return [DefaultsKey.screenOCRShortcutEnabled]
+        case .screenQR: return [DefaultsKey.screenQRShortcutEnabled]
         case .micMute: return [DefaultsKey.micMuteShortcutEnabled]
         case .quitAll: return [DefaultsKey.quitAppsShortcutEnabled]
         case .quitAllExceptFront: return [DefaultsKey.quitAppsExceptFrontShortcutEnabled]
@@ -960,6 +1004,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .scratchpad: return [DefaultsKey.scratchpadShortcutEnabled]
         case .snippetLibrary: return [DefaultsKey.snippetLibraryEnabled]
         case .commandBar: return [DefaultsKey.commandBarShortcutEnabled]
+        case .commandBarEmoji: return [DefaultsKey.commandBarEmojiShortcutEnabled]
         case .screenRecorder: return [DefaultsKey.recorderShortcutEnabled]
         case .displayBrightnessDecrease, .displayBrightnessIncrease:
             return [DefaultsKey.brightnessControlEnabled, DefaultsKey.displayBrightnessShortcutsEnabled]
@@ -983,7 +1028,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .pastePlain: return .pastePlain
         case .finderRename: return .finderRename
         case .colorPicker: return .colorPicker
-        case .screenOCR: return .screenOCR
+        case .screenOCR, .screenQR: return .screenOCR
         case .micMute: return .micMute
         case .quitAll, .quitAllExceptFront: return .quitApps
         case .quickLauncher: return .quickLauncher
@@ -995,6 +1040,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .scratchpad: return .scratchpad
         case .snippetLibrary: return .textSnippets
         case .commandBar: return .commandBar
+        case .commandBarEmoji: return .commandBar
         case .screenRecorder: return .screenRecorder
         case .displayBrightnessDecrease, .displayBrightnessIncrease: return .brightness
         case .keyboardBrightnessDecrease, .keyboardBrightnessIncrease: return .brightness
@@ -1065,9 +1111,15 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
                             storedValue: (String) -> String? = { UserDefaults.standard.string(forKey: $0) })
         -> [GlobalShortcutRole] {
         allCases.filter { role in
-            role.isAvailable(using: isAvailable) && role.requiredEnableKeys.allSatisfy(isOn)
-                && role.assignedShortcut(storedValue: storedValue) != nil
+            role.isAvailable(using: isAvailable) && role.isActive(isOn: isOn, storedValue: storedValue)
         }
+    }
+
+    func isActive(isOn: (String) -> Bool = { UserDefaults.standard.bool(forKey: $0) },
+                  storedValue: (String) -> String? = { UserDefaults.standard.string(forKey: $0) }) -> Bool {
+        guard requiredEnableKeys.allSatisfy(isOn), assignedShortcut(storedValue: storedValue) != nil else { return false }
+        guard self == .commandBarEmoji else { return true }
+        return CommandBarPreferences.isEnabled(.emoji, disabledRaw: storedValue(DefaultsKey.commandBarDisabledSources) ?? "")
     }
 
     /// Every shortcut belonging to an installed feature, including choices
@@ -1085,7 +1137,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
 
     /// Chooser tools first, in chooser order, then shared history and screenshot extras.
     static let captureDisplayOrder: [GlobalShortcutRole] = [
-        .screenshot, .screenRecorder, .screenOCR, .colorPicker, .screenshotScrolling,
+        .screenshot, .screenRecorder, .screenOCR, .screenQR, .colorPicker, .screenshotScrolling,
         .recentCaptures, .screenshotFullScreen, .screenshotLastCapture, .screenshotClipboard, .screenshotUpload,
     ]
 

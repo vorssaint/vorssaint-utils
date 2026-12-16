@@ -17,7 +17,8 @@ enum NotchVolumeRoutingTests {
         static let standard = UserDefaults.self
         static var precise = false
         static func bool(forKey key: String) -> Bool {
-            key == DefaultsKey.preciseVolumeRollerEnabled && precise
+            if key == DefaultsKey.preciseVolumeRollerEnabled { return precise }
+            return DisplaySpeakerVolumeTests.UserDefaults.bool(forKey: key)
         }
     }
     enum AppFeature {
@@ -74,7 +75,9 @@ enum NotchVolumeRoutingTests {
         func renewNativeKeyDrain() { drainRenewals += 1 }
         var pendingNotchKeys = 0
         var feedbackStep = 0
-        var feedback: (key: Int32, step: Int, released: Bool, applied: Bool)?
+        var feedback: (key: Int32, step: Int, monitorTarget: BrightnessSupport.SpeakerTarget?,
+                       applied: Bool, released: Bool)?
+        static let volumeFeedback = DisplaySpeakerVolumeTests.PreciseVolumeRollerService.volumeFeedback
         static var forwardedReleases: [Int32] = []
         static var forwardedReleaseFlags: [CGEventFlags] = []
         static func postForwardedRelease(_ code: Int32, flags: CGEventFlags) {
@@ -89,7 +92,6 @@ enum NotchVolumeRoutingTests {
             fineStepFlags = flags
             return true
         }
-        func playFeedbackIfReady() {}
     }
 
     static func run(_ suite: TestSuite) {
@@ -97,6 +99,7 @@ enum NotchVolumeRoutingTests {
         func reset() -> Service {
             DispatchQueue.main = MixerOutputAdjustmentContract.Queue()
             Hardware.reset()
+            BrightnessService.shared.clickDeviceUIDs = []
             UserDefaults.precise = false
             Hardware.volume = 0.5
             AppVolumeMixer.shared = MixerOutputAdjustmentContract.Mixer()
@@ -254,7 +257,8 @@ enum NotchVolumeRoutingTests {
         suite.expect(nativeUp.events.allSatisfy { $0.posts == 0 && $0.flags.isEmpty && $0.marker == nil }
                      && Service.forwardedReleases.isEmpty && Service.fineSteps.isEmpty
                      && Hardware.writes.isEmpty && Hardware.queries.isEmpty
-                     && mixer.systemOutputVolume == 0.5 && NotchService.shared.shownLevels.isEmpty,
+                     && mixer.systemOutputVolume == 0.5 && NotchService.shared.shownLevels.isEmpty
+                     && BrightnessService.shared.clicks == 0,
                      "native keys do not synthesize a pair, plan a write or announce an unobserved level")
         Hardware.volume = 0.5625
         mixer.readSnapshot(volume: 0.5625, muted: false)
@@ -365,7 +369,8 @@ enum NotchVolumeRoutingTests {
         drain()
         suite.expect(pendingMute.events[0].posts == 1 && followingVolume.events[0].posts == 1
                      && Service.forwardedReleases == [PreciseVolumeMediaKey.mute.rawValue, PreciseVolumeMediaKey.volumeUp.rawValue]
-                     && NotchService.shared.nativeKeys == [.mute, .volumeUp] && Hardware.writes.isEmpty,
+                     && NotchService.shared.nativeKeys == [.mute, .volumeUp] && Hardware.writes.isEmpty
+                     && BrightnessService.shared.clicks == 0,
                      "both native replays and their feedback intents arrive once in physical press order")
         NotchService.shared.showsSystemFeedback = false
         UserDefaults.precise = true
@@ -412,12 +417,141 @@ enum NotchVolumeRoutingTests {
             let roundedKey = CGEvent()
             _ = press(.volumeUp, service: service, event: roundedKey)
             drain()
-            let expectedPercent = initiallyMuted ? 6.0 : 56.0
             suite.expect(Hardware.muted == false && roundedKey.posts == 0
                          && Hardware.writes.compactMap(\.volume).count == 1
-                         && NotchService.shared.shownLevels.map { ($0 * 100).rounded() } == [expectedPercent],
-                         "a regular output reporting whole percentages confirms its accepted level, including unmuting")
+                         && NotchService.shared.shownLevels.map { ($0 * 100).rounded() } == [56],
+                         "a regular output reporting whole percentages confirms its accepted level, including unmuting from the stored level")
         }
+        for key in [PreciseVolumeMediaKey.volumeUp, .volumeDown] {
+            service = reset()
+            Hardware.muted = true
+            AppVolumeMixer.shared.selectOutput(1, volume: 0.5, muted: true)
+            let mutedKey = CGEvent()
+            _ = press(key, service: service, event: mutedKey)
+            drain()
+            let expected: Double = key == .volumeUp ? 0.5625 : 0.4375
+            suite.expect(Hardware.muted == false && mutedKey.posts == 0
+                         && AppVolumeMixer.shared.systemOutputVolume == expected
+                         && AppVolumeMixer.shared.systemOutputMuted == false
+                         && NotchService.shared.shownLevels == [expected],
+                         "\(key) on a muted output steps from the stored level and unmutes, as macOS does")
+        }
+
+        // One person's presses in order, each landing before the next. Mute
+        // is a switch beside the level: the mute key returns the level it
+        // left, and a volume key steps from that level and unmutes.
+        func keys(_ sequence: [PreciseVolumeMediaKey], flags: CGEventFlags = []) -> Bool {
+            sequence.allSatisfy { key in
+                let pressed = route(key, states: tap, flags: flags)
+                drain()
+                return pressed.consumed == [true, true] && pressed.events.allSatisfy { $0.posts == 0 }
+            }
+        }
+        service = reset()
+        suite.expect(keys([.mute, .mute])
+                     && Hardware.writes == [.init(device: 1, volume: nil, muted: true),
+                                            .init(device: 1, volume: nil, muted: false)]
+                     && Hardware.volume == 0.5 && AppVolumeMixer.shared.systemOutputMuted == false
+                     && NotchService.shared.shownLevels == [0, 0.5],
+                     "mute pressed twice returns the level it left, without a volume write")
+        for (key, level) in [(PreciseVolumeMediaKey.volumeUp, 0.5625), (.volumeDown, 0.4375)] {
+            service = reset()
+            suite.expect(keys([.mute, key]) && Hardware.muted == false && Hardware.volume == Float32(level)
+                         && NotchService.shared.shownLevels == [0, level],
+                         "mute then \(key) unmutes one step from the level mute left")
+            suite.expect(keys([.mute, .mute]) && Hardware.muted == false && Hardware.volume == Float32(level)
+                         && NotchService.shared.shownLevels.suffix(2) == [0, level],
+                         "a later mute and unmute return the level \(key) reached")
+        }
+        service = reset()
+        suite.expect(keys([.mute]) && keys([.volumeDown], flags: fineFlags)
+                     && Hardware.muted == false && Hardware.volume == 0.484375
+                     && NotchService.shared.shownLevels == [0, 0.484375],
+                     "a fine key after mute takes its quarter step from the level mute left")
+        service = reset()
+        Hardware.volume = 1
+        AppVolumeMixer.shared.selectOutput(1, volume: 1, muted: false)
+        suite.expect(keys([.mute, .volumeUp]) && Hardware.muted == false && Hardware.volume == 1
+                     && Hardware.writes.compactMap(\.volume).isEmpty
+                     && NotchService.shared.shownLevels == [0, 1],
+                     "volume up on an output muted at its full level unmutes it there")
+
+        service = reset()
+        Hardware.volume = 0.0625
+        AppVolumeMixer.shared.selectOutput(1, volume: 0.0625, muted: false)
+        suite.expect(keys([.volumeDown]) && Hardware.volume == 0 && Hardware.muted == true,
+                     "the key that reaches zero mutes the output")
+        Hardware.writes = []
+        suite.expect(keys([.volumeDown, .mute, .mute]) && Hardware.volume == 0 && Hardware.muted == true
+                     && Hardware.writes.compactMap(\.volume).isEmpty
+                     && NotchService.shared.shownLevels.allSatisfy { $0 == 0 },
+                     "at a silent level, volume down and the mute key leave the level at zero")
+        suite.expect(keys([.volumeUp]) && Hardware.volume == 0.0625 && Hardware.muted == false
+                     && NotchService.shared.shownLevels.last == 0.0625,
+                     "volume up from a muted silent level unmutes at the first step")
+        service = reset()
+        Hardware.volume = 0.03
+        Hardware.muted = true
+        AppVolumeMixer.shared.selectOutput(1, volume: 0.03, muted: true)
+        suite.expect(keys([.volumeDown]) && Hardware.volume == 0 && Hardware.muted == true
+                     && NotchService.shared.shownLevels == [0],
+                     "volume down from a muted level below one step reaches zero and stays muted")
+
+        // The output is the only record of the level. Nothing remembered
+        // from the mute press can go stale.
+        service = reset()
+        suite.expect(keys([.mute]) && Hardware.muted == true, "the mute key mutes an audible output")
+        Hardware.volume = 0.75
+        suite.expect(keys([.volumeUp]) && Hardware.volume == 0.8125 && Hardware.muted == false
+                     && NotchService.shared.shownLevels.last == 0.8125,
+                     "a key after mute steps from the level the output reports now, even if it moved while muted")
+        service = reset()
+        Hardware.muted = true
+        suite.expect(keys([.mute]) && Hardware.muted == false && Hardware.volume == 0.5
+                     && NotchService.shared.shownLevels == [0.5],
+                     "the mute key toggles the state the output reports, not a published one that went stale")
+
+        // Each output keeps its own level and mute. The fixture holds one
+        // device's state, set here to what the selected output would report.
+        service = reset()
+        suite.expect(keys([.mute]) && Hardware.muted == true, "the first output is muted at its level")
+        Hardware.device = 2
+        Hardware.volume = 0.25
+        Hardware.muted = false
+        AppVolumeMixer.shared.selectOutput(2, volume: 0.25, muted: false)
+        Hardware.writes = []
+        NotchService.shared.shownLevels = []
+        suite.expect(keys([.volumeUp]) && Hardware.volume == 0.3125 && Hardware.muted == false
+                     && Hardware.writes == [.init(device: 2, volume: 0.3125, muted: nil)]
+                     && NotchService.shared.shownLevels == [0.3125],
+                     "after a switch, a key steps from the new output's level and leaves its mute alone")
+        suite.expect(keys([.mute]) && Hardware.muted == true
+                     && Hardware.writes.last == .init(device: 2, volume: nil, muted: true),
+                     "the mute key mutes the output selected now")
+        Hardware.device = 1
+        Hardware.volume = 0.5
+        Hardware.muted = true
+        AppVolumeMixer.shared.selectOutput(1, volume: 0.5, muted: true)
+        Hardware.writes = []
+        suite.expect(keys([.mute]) && Hardware.muted == false && Hardware.volume == 0.5
+                     && Hardware.writes == [.init(device: 1, volume: nil, muted: false)]
+                     && NotchService.shared.shownLevels.last == 0.5,
+                     "back on the first output, the mute key returns the level it was muted at")
+
+        // Headphones with a mute switch take the path above. An output
+        // without one leaves mute to macOS and has no mute to lift.
+        service = reset()
+        Hardware.muted = nil
+        AppVolumeMixer.shared.selectOutput(1, volume: 0.5, muted: nil)
+        let unswitched = route(.mute, states: tap)
+        drain()
+        suite.expect(unswitched.consumed == [false, false] && unswitched.events.allSatisfy { $0.posts == 0 }
+                     && Hardware.writes.isEmpty && NotchService.shared.shownLevels.isEmpty,
+                     "an output without a mute switch leaves the whole mute press to macOS")
+        suite.expect(keys([.volumeDown]) && Hardware.volume == 0.4375
+                     && Hardware.writes == [.init(device: 1, volume: 0.4375, muted: nil)],
+                     "its volume keys step from its level with no mute write")
+
         service = reset()
         Hardware.volume = 0.3
         Hardware.requiresQuantizedKeys = true
@@ -453,10 +587,10 @@ enum NotchVolumeRoutingTests {
         fineUnmute.flags = [.maskAlternate, .maskShift]
         _ = press(.volumeUp, service: service, event: fineUnmute)
         drain()
-        suite.expect(Hardware.volume == 0.05 && Hardware.muted == false && fineUnmute.posts == 0
+        suite.expect(Hardware.volume == 0.45 && Hardware.muted == false && fineUnmute.posts == 0
                      && Hardware.writes.compactMap(\.volume).count == 1
-                     && NotchService.shared.shownLevels.map { ($0 * 100).rounded() } == [5],
-                     "one fine USB key leaves muted stored volume at the first audible step and announces it")
+                     && NotchService.shared.shownLevels.map { ($0 * 100).rounded() } == [45],
+                     "one fine USB key steps muted stored volume to the next audible level and announces it")
 
         service = reset()
         Hardware.requiresQuantizedKeys = true
@@ -593,13 +727,13 @@ enum NotchVolumeRoutingTests {
                      "initially unsupported mute passes through without scheduling or reposting")
 
         service = reset()
-        AppVolumeMixer.shared.monitorOutput = BrightnessSupport.MonitorSpeakerOutput(target: .init(displayID: 7, path: "port-a"), volume: 0.4, muted: nil)
+        AppVolumeMixer.shared.monitorOutput = BrightnessSupport.MonitorSpeakerOutput(target: .init(displayID: 7, path: "port-a"), volume: 0.4, muted: nil, canToggleMute: false)
         let monitorUp = CGEvent()
         suite.expect(!press(.volumeUp, service: service, event: monitorUp)
                      && monitorUp.posts == 0 && DispatchQueue.main.jobs.isEmpty && Hardware.writes.isEmpty,
                      "monitor speakers with keys off pass volume keys through to macOS")
         service = reset()
-        AppVolumeMixer.shared.monitorOutput = BrightnessSupport.MonitorSpeakerOutput(target: .init(displayID: 7, path: "port-a"), volume: 0.4, muted: false)
+        AppVolumeMixer.shared.monitorOutput = BrightnessSupport.MonitorSpeakerOutput(target: .init(displayID: 7, path: "port-a"), volume: 0.4, muted: false, canToggleMute: true)
         let monitorMute = CGEvent()
         suite.expect(!press(.mute, service: service, event: monitorMute)
                      && monitorMute.posts == 0 && DispatchQueue.main.jobs.isEmpty,
@@ -613,36 +747,86 @@ enum NotchVolumeRoutingTests {
         let fine: CGEventFlags = [.maskAlternate, .maskShift]
         suite.expect(monitorPress(0x0a00, flags: fine), "the matched display claims the fine volume key")
         speakers.finish()
-        suite.expect(speakers.raw == 3 && NotchService.shared.shownLevels == [0.03],
-                     "monitor feedback uses the confirmed fine level")
-        speakers.selectedAudioOutput = (32, "Monitor B")
+        suite.expect(speakers.raw == 3 && NotchService.shared.shownLevels == [0.03] && speakers.clicks == 0,
+                     "the monitor shows the confirmed fine level and holds its click until release")
+        speakers.selectedAudioOutput = (32, "Monitor B", "monitor-b")
         speakers.actualDevice = 32
         speakers.audioRoutes[8] = .init(path: "port-b", fingerprint: "fixture-identity",
                                         service: NSObject(), registryEntryID: 2, chipAddress: BrightnessSupport.chipAddress,
                                         hasNativeMute: true, unmutesLeavingZero: false)
-        speakers.displays.append(.init(id: 8, name: "Monitor B", audio: .init(target: .init(displayID: 8, path: "port-b"), volume: 0.4, muted: false)))
+        speakers.displays.append(.init(id: 8, name: "Monitor B", audio: .init(target: .init(displayID: 8, path: "port-b"), volume: 0.4, muted: false, canToggleMute: true)))
         suite.expect(monitorPress(0x0a01) && monitorPress(0x0b00), "the old hold owns its repeats and release")
         speakers.finish()
-        suite.expect(speakers.writes.count == 1 && NotchService.shared.shownLevels.count == 1,
-                     "a held key does not transfer writes or feedback to the new monitor")
+        suite.expect(speakers.writes.count == 1 && NotchService.shared.shownLevels.count == 1 && speakers.clicks == 0,
+                     "a held key does not transfer writes or its release click to the new monitor")
         suite.expect(monitorPress(0x0a00, flags: fine) && monitorPress(0x0b00),
                      "a fresh press can start on the newly selected monitor")
         speakers.finish()
-        suite.expect(speakers.writtenIDs == [7, 8] && NotchService.shared.shownLevels.last == 0.04,
-                     "the new press and its feedback use the new selection")
+        suite.expect(speakers.writtenIDs == [7, 8] && NotchService.shared.shownLevels.last == 0.04
+                     && speakers.clickDeviceUIDs == ["monitor-b"],
+                     "a fresh press released before confirmation clicks once when the new monitor confirms")
+        suite.expect(monitorPress(0x0a00, flags: fine) && monitorPress(0x0a01, flags: fine),
+                     "the same monitor claims the press and its repeat")
+        speakers.finish()
+        suite.expect(speakers.raw == 6 && speakers.clicks == 1, "confirmed repeats wait for release")
+        suite.expect(monitorPress(0x0b00) && speakers.clicks == 1, "the release waits for the default-output check")
+        speakers.finish()
+        suite.expect(speakers.clickDeviceUIDs == ["monitor-b", "monitor-b"], "the held key clicks once on the same monitor")
         speakers.displays[0].name = "Monitor B"
         suite.expect(!monitorPress(0x0a00) && !monitorPress(0x0a01) && !monitorPress(0x0b00),
                      "identical names pass a whole press through even if only one endpoint can write")
         speakers.finish()
+        suite.expect(speakers.clicks == 2, "a press left to macOS adds no monitor click")
         speakers.displays[0].name = "Monitor A"
-        speakers.selectedAudioOutput = (31, "Monitor A")
+        speakers.selectedAudioOutput = (31, "Monitor A", "monitor-a")
         speakers.actualDevice = 31
         AppVolumeMixer.shared.monitorOutput = speakers.monitorSpeakerOutput()
         speakers.rejectVolume = true
-        suite.expect(monitorPress(0x0a00, flags: fine), "the current target can claim a new press")
+        suite.expect(monitorPress(0x0a00, flags: fine) && monitorPress(0x0b00), "the current target can claim a new press")
         speakers.finish()
-        suite.expect(NotchService.shared.shownLevels.count == 2 && Hardware.writes.isEmpty,
-                     "a rejected DDC transaction never announces a new level or writes HAL")
+        suite.expect(NotchService.shared.shownLevels.count == 4 && Hardware.writes.isEmpty && speakers.clicks == 2,
+                     "a rejected DDC transaction never announces a level, writes HAL or plays a click")
+        DisplaySpeakerVolumeTests.PreciseVolumeRollerService.playVolumeFeedback()
+        suite.expect(speakers.clickDeviceUIDs == ["monitor-b", "monitor-b", nil],
+                     "ordinary volume feedback uses the default output again")
 
+        enum ReleaseChange: CaseIterable {
+            case defaultBeforeRelease, reusedDeviceID, missingUID, newKeyAfterRead, routeAfterRead, defaultAfterRead
+        }
+        for change in ReleaseChange.allCases {
+            service = reset()
+            let mixer = AppVolumeMixer.shared
+            let display = DisplaySpeakerVolumeTests.connect(mixer, raw: 2)
+            let down = route(.volumeUp, states: [0x0a00], flags: fine)
+            display.finish()
+            suite.expect(down.consumed == [true] && display.writtenIDs == [7] && display.raw == 3 && display.clicks == 0,
+                         "the held monitor key confirms its write before the output changes (\(change))")
+            if change == .defaultBeforeRelease { display.actualDevice = 32 }
+            if change == .reusedDeviceID { display.outputUIDs[31] = "monitor-b" }
+            if change == .missingUID { display.outputUIDs[31] = nil }
+            let up = route(.volumeUp, states: [0x0b00])
+            suite.expect(up.consumed == [true] && mixer.monitorOutput?.target.deviceID == 31
+                         && display.defaultOutputReads == 0 && display.clicks == 0 && display.audioOutputQueue.jobs.count == 1,
+                         "release queues the hardware check without reading CoreAudio in the event tap (\(change))")
+            if !display.audioOutputQueue.jobs.isEmpty { display.audioOutputQueue.runOne() }
+            suite.expect(display.defaultOutputReads > 0 && display.clicks == 0, "the HAL reply waits for the main queue (\(change))")
+            switch change {
+            case .newKeyAfterRead:
+                let shortcut = route(.volumeDown, states: tap, flags: [.maskAlternate])
+                suite.expect(shortcut.consumed == [false, false] && shortcut.events.allSatisfy { $0.posts == 0 },
+                             "the newer Option-volume shortcut still reaches macOS")
+            case .routeAfterRead:
+                display.selectedAudioOutput = nil
+                mixer.monitorOutput = display.monitorSpeakerOutput()
+            case .defaultAfterRead:
+                // The listener has not published the new default yet.
+                display.actualDevice = 32
+            case .defaultBeforeRelease, .reusedDeviceID, .missingUID: break
+            }
+            display.finish()
+            let clickedOnConfirmedOutput = change == .defaultAfterRead && display.clickDeviceUIDs == ["monitor-a"]
+            suite.expect((display.clicks == 0 || clickedOnConfirmedOutput) && display.writtenIDs == [7],
+                         "a current release can play only on the UID confirmed for its write (\(change))")
+        }
     }
 }
