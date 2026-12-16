@@ -460,6 +460,16 @@ enum FanControlPolicy {
         return speeds.map { String(Int($0.rounded())) }.joined(separator: "/")
     }
 
+    /// The single value the System card's read-only fan cell shows: the
+    /// fastest fan, so the cell follows whichever fan is working hardest and
+    /// stays one short number on Macs with two fans. Stopped fans read 0.
+    /// `nil` while there is no complete, plausible reading to show.
+    static func panelReading(for speeds: [Double]) -> Int? {
+        guard !speeds.isEmpty, speeds.allSatisfy(validReading),
+              let fastest = speeds.max() else { return nil }
+        return Int(fastest.rounded())
+    }
+
     static func menuBarWidthUnits(fanCount: Int) -> Int {
         guard (1...maximumFanCount).contains(fanCount) else { return 0 }
         return 7 + fanCount * 5 + (fanCount - 1)
