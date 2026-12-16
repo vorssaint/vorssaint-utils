@@ -52,11 +52,13 @@ extension FeatureStrings {
     static func browserPicker(_ language: AppLanguage) -> BrowserPickerStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -66,6 +68,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .ca: return .ca
         }
     }
 }
@@ -744,5 +747,140 @@ extension BrowserPickerStrings {
         targetMissingFormat: "%@ недоступний. Виберіть, де відкрити посилання.",
         openFailedFormat: "%@ не зміг відкрити посилання.",
         profilesWithheldFormat: "macOS не дозволила Vorssaint прочитати профілі %@, тому кожен показано одним браузером. Дозвольте доступ, коли macOS запитає, або ввімкніть «Повний доступ до диска»."
+    )
+
+    static let nl = BrowserPickerStrings(
+        featureName: "Browserkiezer",
+        featureDescription: "Kies voor elke link die je aanklikt de browser of het profiel, of stuur websites automatisch naar een ervan",
+        searchKeywords: ["browser", "standaardbrowser", "links", "profiel", "Chrome", "regels"],
+        statusOn: "Links uit andere apps gaan via Vorssaint open",
+        statusOff: "Vorssaint is nog niet de standaardbrowser",
+        makeDefault: "Stel in als standaardbrowser…",
+        restoreFormat: "Geef links terug aan %@",
+        defaultBrowserCaption: "Om de links te zien die je aanklikt, wordt Vorssaint de standaardbrowser en geeft het elke link door aan de browser die je kiest. macOS vraagt je om bevestiging. Als je de links teruggeeft of deze functie verwijdert, wordt de vorige browser weer de standaard.",
+        rulesTitle: "Regels",
+        rulesCaption: "Een link die overeenkomt met een regel gaat direct open, zonder de kiezer. De eerste passende regel geldt. Sleep regels om de volgorde te wijzigen.",
+        noRules: "Nog geen regels, dus elke link toont de kiezer.",
+        addRule: "Voeg regel toe…",
+        editRule: "Wijzig…",
+        deleteRule: "Verwijder",
+        moveUp: "Verplaats omhoog",
+        moveDown: "Verplaats omlaag",
+        ruleEnabled: "Regel aan",
+        ruleActions: "Regelacties",
+        unavailableTargetFormat: "%@ (niet beschikbaar)",
+        newRuleTitle: "Nieuwe regel",
+        siteLabel: "Website",
+        pathLabel: "Alleen onder pad",
+        pathPlaceholder: "Optioneel, zoals /team",
+        openInLabel: "Open in",
+        chooseBrowser: "Kies…",
+        siteHint: "Voer een website in, zoals example.com. De subdomeinen horen erbij.",
+        invalidSite: "Dit is geen websiteadres. Voer er een in, zoals example.com.",
+        coversSiteFormat: "Geldt voor elke pagina van %@ en de subdomeinen.",
+        coversPathFormat: "Geldt voor pagina’s van %1$@ onder %2$@.",
+        linkMatches: "Deze link komt overeen.",
+        linkDoesNotMatch: "Deze link komt niet overeen.",
+        cancel: "Annuleer",
+        save: "Bewaar",
+        saveAndOpen: "Bewaar en open",
+        noBrowsers: "Geen browsers gevonden",
+        moreLinksFormat: "nog %d",
+        addRuleFromLink: "Regel voor deze website…",
+        copyLink: "Kopieer link",
+        rememberHint: "Houd ⌥ ingedrukt om deze website altijd hier te openen",
+        targetMissingFormat: "%@ is niet beschikbaar. Kies waar je deze link wilt openen.",
+        openFailedFormat: "%@ kon deze link niet openen.",
+        profilesWithheldFormat: "macOS liet Vorssaint de profielen van %@ niet lezen, dus elke browser verschijnt als één keuze. Sta toegang toe wanneer macOS erom vraagt of schakel volledige schijftoegang in."
+    )
+
+    static let cs = BrowserPickerStrings(
+        featureName: "Výběr prohlížeče",
+        featureDescription: "Vyberte prohlížeč nebo profil pro každý odkaz, na který kliknete, nebo do něj posílejte weby automaticky",
+        searchKeywords: ["prohlížeč", "výchozí prohlížeč", "odkazy", "profil", "Chrome", "pravidla"],
+        statusOn: "Odkazy z jiných aplikací se otevírají přes Vorssaint",
+        statusOff: "Vorssaint zatím není výchozí prohlížeč",
+        makeDefault: "Nastavit jako výchozí prohlížeč…",
+        restoreFormat: "Vrátit odkazy do %@",
+        defaultBrowserCaption: "Aby Vorssaint viděl odkazy, na které klikáte, stane se výchozím prohlížečem a každý odkaz předá prohlížeči, který vyberete. macOS vás požádá o potvrzení. Když odkazy vrátíte nebo tuto funkci odeberete, výchozím bude znovu předchozí prohlížeč.",
+        rulesTitle: "Pravidla",
+        rulesCaption: "Odkaz, který odpovídá pravidlu, se otevře hned, bez výběru. Platí první odpovídající pravidlo. Pořadí změníte přetažením pravidel.",
+        noRules: "Zatím žádná pravidla, takže se výběr zobrazí u každého odkazu.",
+        addRule: "Přidat pravidlo…",
+        editRule: "Upravit…",
+        deleteRule: "Smazat",
+        moveUp: "Přesunout nahoru",
+        moveDown: "Přesunout dolů",
+        ruleEnabled: "Pravidlo zapnuto",
+        ruleActions: "Akce pravidla",
+        unavailableTargetFormat: "%@ (není k dispozici)",
+        newRuleTitle: "Nové pravidlo",
+        siteLabel: "Web",
+        pathLabel: "Jen pod cestou",
+        pathPlaceholder: "Volitelné, například /team",
+        openInLabel: "Otevřít v",
+        chooseBrowser: "Vybrat…",
+        siteHint: "Zadejte web, například example.com. Platí i pro jeho subdomény.",
+        invalidSite: "Toto není adresa webu. Zadejte například example.com.",
+        coversSiteFormat: "Platí pro všechny stránky %@ a jeho subdomén.",
+        coversPathFormat: "Platí pro stránky %1$@ pod %2$@.",
+        linkMatches: "Tento odkaz odpovídá.",
+        linkDoesNotMatch: "Tento odkaz neodpovídá.",
+        cancel: "Zrušit",
+        save: "Uložit",
+        saveAndOpen: "Uložit a otevřít",
+        noBrowsers: "Nenalezeny žádné prohlížeče",
+        moreLinksFormat: "další: %d",
+        addRuleFromLink: "Pravidlo pro tento web…",
+        copyLink: "Kopírovat odkaz",
+        rememberHint: "Podržením ⌥ se tento web bude vždy otevírat zde",
+        targetMissingFormat: "%@ není k dispozici. Vyberte, kde tento odkaz otevřít.",
+        openFailedFormat: "%@ nemůže otevřít tento odkaz.",
+        profilesWithheldFormat: "macOS nedovolil Vorssaintu číst profily %@, takže se každý prohlížeč zobrazuje jako jedna položka. Povolte přístup, až se macOS zeptá, nebo zapněte Plný přístup k disku."
+    )
+
+    static let ca = BrowserPickerStrings(
+        featureName: "Selector de navegador",
+        featureDescription: "Tria el navegador o el perfil per a cada enllaç que obris, o envia-hi llocs web automàticament",
+        searchKeywords: ["navegador", "navegador per omissió", "enllaços", "perfil", "Chrome", "regles"],
+        statusOn: "Els enllaços d’altres apps s’obren amb el Vorssaint",
+        statusOff: "El Vorssaint encara no és el navegador per omissió",
+        makeDefault: "Defineix com a navegador per omissió…",
+        restoreFormat: "Torna els enllaços a %@",
+        defaultBrowserCaption: "Per veure els enllaços on fas clic, el Vorssaint passa a ser el navegador per omissió i envia cada enllaç al navegador que triïs. El macOS et demana confirmació. Si tornes els enllaços o elimines aquesta funció, el navegador anterior torna a ser el navegador per omissió.",
+        rulesTitle: "Regles",
+        rulesCaption: "Un enllaç que coincideix amb una regla s’obre de seguida, sense el selector. S’aplica la primera regla que coincideix. Arrossega les regles per canviar-ne l’ordre.",
+        noRules: "Encara no hi ha cap regla, així que cada enllaç mostra el selector.",
+        addRule: "Afegeix una regla…",
+        editRule: "Edita…",
+        deleteRule: "Elimina",
+        moveUp: "Mou cap amunt",
+        moveDown: "Mou cap avall",
+        ruleEnabled: "Regla activada",
+        ruleActions: "Accions de la regla",
+        unavailableTargetFormat: "%@ (no disponible)",
+        newRuleTitle: "Regla nova",
+        siteLabel: "Lloc web",
+        pathLabel: "Només dins del camí",
+        pathPlaceholder: "Opcional, com ara /team",
+        openInLabel: "Obre amb",
+        chooseBrowser: "Tria…",
+        siteHint: "Escriu un lloc web, com ara example.com. Els subdominis també hi entren.",
+        invalidSite: "Això no és l’adreça d’un lloc web. Escriu-ne una, com ara example.com.",
+        coversSiteFormat: "Inclou totes les pàgines de %@ i els seus subdominis.",
+        coversPathFormat: "Inclou les pàgines de %1$@ dins de %2$@.",
+        linkMatches: "Aquest enllaç coincideix.",
+        linkDoesNotMatch: "Aquest enllaç no coincideix.",
+        cancel: "Cancel·la",
+        save: "Desa",
+        saveAndOpen: "Desa i obre",
+        noBrowsers: "No s’ha trobat cap navegador",
+        moreLinksFormat: "%d més",
+        addRuleFromLink: "Regla per a aquest lloc web…",
+        copyLink: "Copia l’enllaç",
+        rememberHint: "Mantén premuda ⌥ per obrir sempre aquest lloc web aquí",
+        targetMissingFormat: "%@ no està disponible. Tria on vols obrir aquest enllaç.",
+        openFailedFormat: "%@ no ha pogut obrir aquest enllaç.",
+        profilesWithheldFormat: "El macOS no ha permès que el Vorssaint llegeixi els perfils de %@, així que cada navegador apareix com una sola opció. Permet l’accés quan el macOS ho demani o activa “Accés complet al disc”."
     )
 }
