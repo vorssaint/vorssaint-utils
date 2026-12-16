@@ -111,7 +111,8 @@ enum DockPreviewPositionTests {
         SwitcherItem(id: "w.\(id)", title: "Window", appName: "App", pid: pid,
                      windowOwnerPID: WindowEnumerator.helperPID ?? pid,
                      windowID: id, isOnScreen: true, isAppHidden: false, isMinimized: false,
-                     isFullscreen: false, isOnHiddenSpace: false, frame: .zero)
+                     isFullscreen: false, isOnHiddenSpace: false, frame: .zero,
+                     spaceIndex: nil, displayIndex: nil)
     }
     final class WindowPreviewProvider {
         static let shared = WindowPreviewProvider()
