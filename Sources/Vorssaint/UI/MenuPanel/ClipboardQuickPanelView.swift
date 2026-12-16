@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Vorssaint
 
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct ClipboardQuickPanelView: View {
     @ObservedObject private var l10n = L10n.shared
@@ -565,33 +564,6 @@ private struct QuickEntryView: View, Equatable {
 
     private var isRow: Bool { layout == .list }
 
-    /// Offer the stored file to file pickers and PNG data to image editors.
-    private func imageDragProvider(named name: String) -> NSItemProvider {
-        guard let directory = ClipboardImageStore.directory,
-              name == (name as NSString).lastPathComponent,
-              name.hasSuffix(".png") else { return NSItemProvider() }
-
-        let url = directory.appendingPathComponent(name)
-        guard FileManager.default.isReadableFile(atPath: url.path) else {
-            return NSItemProvider()
-        }
-
-        let provider = NSItemProvider(object: url as NSURL)
-        provider.suggestedName = url.lastPathComponent
-        provider.registerDataRepresentation(
-            forTypeIdentifier: UTType.png.identifier,
-            visibility: .all
-        ) { completion in
-            do {
-                completion(try Data(contentsOf: url), nil)
-            } catch {
-                completion(nil, error)
-            }
-            return nil
-        }
-        return provider
-    }
-
     private func dragProvider() -> NSItemProvider {
         switch entry.kind {
         case .text:
@@ -602,8 +574,19 @@ private struct QuickEntryView: View, Equatable {
             }
             return NSItemProvider(object: entry.text as NSString)
         case .image:
-            guard let name = entry.imageFile else { return NSItemProvider() }
-            return imageDragProvider(named: name)
+            guard let directory = ClipboardImageStore.directory,
+                  let name = entry.imageFile,
+                  !name.isEmpty,
+                  name != ".",
+                  name != "..",
+                  name == (name as NSString).lastPathComponent else {
+                return NSItemProvider()
+            }
+            let url = directory.appendingPathComponent(name)
+            guard FileManager.default.isReadableFile(atPath: url.path) else {
+                return NSItemProvider()
+            }
+            return NSItemProvider(object: url as NSURL)
         case .files:
             guard entry.filePaths.count == 1, let path = entry.filePaths.first,
                   path.hasPrefix("/") else { return NSItemProvider() }
