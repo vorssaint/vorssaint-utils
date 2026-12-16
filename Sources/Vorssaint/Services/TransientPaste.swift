@@ -376,6 +376,7 @@ final class TransientPaste {
         // either the shortcut or a fallback key to another app.
         guard prepare?() != false else { completion(); return }
         willPost?()
+        NotificationCenter.default.post(name: Notification.Name("VorssaintDidPaste"), object: nil)
         keyDown.post(tap: .cghidEventTap)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
             keyUp.post(tap: .cghidEventTap)
