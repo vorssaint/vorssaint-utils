@@ -64,6 +64,18 @@ enum WindowEdgeSnapRuntimeTests {
     static let windowID: CGWindowID = 7
     static let processID: pid_t = 1001
     static let launch = Date(timeIntervalSince1970: 100)
+    static var processGeneration = 1
+    static var windowGeneration = 1
+    /// The process start time the window key records. It is fixed instead of
+    /// looked up: pid 1001 need not exist on the runner, and substituting zero
+    /// for a missing process never matches the missing start time the drag
+    /// check reads. A test sets it to nil for a key made while the lookup failed.
+    static var processStart: TimeInterval? = 100
+    /// The process start time the extracted drag check reads now. It stands in
+    /// for the kernel lookup so the fixture's identity never depends on which
+    /// processes the runner happens to have.
+    static var readProcessStart: TimeInterval? = 100
+    static func readProcessStartTime(of pid: pid_t) -> TimeInterval? { readProcessStart }
 
     enum SessionActivity {
         final class State { var isActive = true }
@@ -211,7 +223,7 @@ enum WindowEdgeSnapRuntimeTests {
             return windowExists && id == windowID ? currentFrame : nil
         }
     }
-    final class NSRunningApplication {
+    final class NSRunningApplication: NSObject {
         enum ActivationPolicy { case regular }
         let processIdentifier: pid_t
         let launchDate: Date? = launch
@@ -221,9 +233,16 @@ enum WindowEdgeSnapRuntimeTests {
         struct ActivationOptions: OptionSet { let rawValue: Int }
         func activate(options: ActivationOptions) -> Bool { true }
         var isTerminated: Bool { !windowExists }
-        init?(processIdentifier: pid_t) {
+        let generation = processGeneration
+        override func isEqual(_ object: Any?) -> Bool {
+            guard let other = object as? NSRunningApplication else { return false }
+            return processIdentifier == other.processIdentifier && generation == other.generation
+        }
+        override var hash: Int { generation }
+        init(pid: pid_t) { processIdentifier = pid }
+        convenience init?(processIdentifier: pid_t) {
             guard windowExists, processIdentifier == processID else { return nil }
-            self.processIdentifier = processIdentifier
+            self.init(pid: processIdentifier)
         }
     }
     final class WindowLayoutIgnoredApps {
@@ -235,6 +254,7 @@ enum WindowEdgeSnapRuntimeTests {
     struct Window {
         let pid: pid_t
         let id: CGWindowID
+        let generation = windowGeneration
     }
     typealias AXUIElement = Window
     enum AXError { case success }
@@ -247,7 +267,7 @@ enum WindowEdgeSnapRuntimeTests {
     enum AXWindowResolver {
         static func windowID(for window: Window) -> CGWindowID? {
             countAX()
-            return windowIDReadable ? window.id : nil
+            return windowIDReadable && window.generation == windowGeneration ? window.id : nil
         }
     }
     struct EnhancedUserInterfaceSuspension {
@@ -282,11 +302,13 @@ enum WindowEdgeSnapRuntimeTests {
     class Fixture {
         static let syntheticEventMarker: Int64 = 0x564F5253
         static let ownProcessID: Int64 = 999
-        var edgeSnapTap: CFMachPort?
+        var pointerTap: CFMachPort?
+        var pointerTapDemand: WindowLayoutPointerDemand = .edgeSnap
         var edgeSnapPressOrigin: CGPoint?
         var edgeSnapPressCandidate: WindowServerWindowCandidate?
         var edgeSnapSequenceSuppressed = false
         var edgeSnapSystemDrag = WindowEdgeSnapSystemDrag.idle
+        var edgeSnapOptionClaims: UInt64 = 0
         var edgeSnapResolveAttempts = 0
         var edgeSnapLastResolveAt: TimeInterval = 0
         var edgeSnapDrag: WindowEdgeSnapDrag?
@@ -300,7 +322,6 @@ enum WindowEdgeSnapRuntimeTests {
         let edgeSnapResolveQueue = DispatchQueue(label: "test lookup", qos: .userInitiated)
         var activeGesture: WindowPointerGesture?
         var pendingGesture: PendingWindowGesture?
-        var gestureTap: CFMachPort?
         var gestureAssistiveMode: EnhancedUserInterfaceSuspension?
         let moveGestureUpdateInterval: TimeInterval = 0
         let resizeGestureUpdateInterval: TimeInterval = 0
@@ -322,7 +343,6 @@ enum WindowEdgeSnapRuntimeTests {
         var settleTimers: [CGWindowID: SettleTimer] = [:]
 
         func syncWithPreferences() {}
-        func edgeSnapConflictsWithWindowGesture(flags: CGEventFlags) -> Bool { false }
         func edgeSnapQuartzScreenFrames() -> [CGRect] { [CGRect(x: 0, y: 0, width: 1440, height: 900)] }
         var menuBarScreenTopY: CGFloat { NSScreen.primary.frame.maxY }
         static var uptimeSeconds: TimeInterval { clockStart + clock }
@@ -345,8 +365,9 @@ enum WindowEdgeSnapRuntimeTests {
             guard windowExists, canBePlaced else { return nil }
             return WindowLayoutTarget(window: window,
                                       key: WindowLayoutWindowKey(processID: processID,
-                                                                 processLaunchTime: launch.timeIntervalSinceReferenceDate,
-                                                                 windowID: windowID),
+                                                                 processLaunchTime: readProcessStart,
+                                                                 windowID: windowID, application: app,
+                                                                 element: NSNumber(value: window.generation)),
                                       frame: WindowLayoutFrame(origin: currentFrame.origin, size: currentFrame.size))
         }
         func frame(of window: Window) -> WindowLayoutFrame? {
@@ -434,6 +455,10 @@ enum WindowEdgeSnapRuntimeTests {
         zoneActions = nil
         appIgnored = false
         windowIDReadable = true
+        processStart = 100
+        readProcessStart = 100
+        processGeneration = 1
+        windowGeneration = 1
         reserveStageManager = false
         restoreEnabled = false
         edgeSnappingEnabled = true
@@ -454,9 +479,16 @@ enum WindowEdgeSnapRuntimeTests {
         DispatchQueue.lookup.jobs.removeAll()
     }
 
-    private static func event(_ type: CGEventType, at point: CGPoint) -> CGEvent {
-        let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point,
-                            mouseButton: .left)!
+    private static func event(_ type: CGEventType, at point: CGPoint, flags: CGEventFlags = []) -> CGEvent {
+        let event: CGEvent
+        if type == .flagsChanged {
+            event = CGEvent(source: nil)!
+            event.type = type
+            event.location = point
+        } else {
+            event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)!
+        }
+        event.flags = flags
         event.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(processID))
         event.setIntegerValueField(.eventSourceUserData, value: 0)
         event.timestamp = stampsEvents ? CGEventTimestamp(((clockStart + clock) * 1e9).rounded()) : 0
@@ -475,17 +507,21 @@ enum WindowEdgeSnapRuntimeTests {
     /// window before the delayed check that follows it runs.
     private static func releaseOnly(_ host: Host, at point: CGPoint) {
         buttonDown = false
-        _ = host.observeEdgeSnapEvent(type: .leftMouseUp, event: event(.leftMouseUp, at: point))
+        _ = host.handlePointerTapEvent(proxy: nil, type: .leftMouseUp, event: event(.leftMouseUp, at: point))
         DispatchQueue.main.jobs.removeFirst()()
     }
 
-    /// One event through the callback and what it leaves, with no time
-    /// passing, so no timer comes due.
-    private static func hand(_ host: Host, _ type: CGEventType, _ point: CGPoint) {
+    /// Deliver one event without advancing the clock. Queued work normally
+    /// runs before the next event, unless the main queue is being held up.
+    @discardableResult
+    private static func hand(_ host: Host, _ type: CGEventType, _ point: CGPoint,
+                             flags: CGEventFlags = [], runQueuedJobs: Bool = true) -> Bool {
         if type == .leftMouseDown { buttonDown = true }
         if type == .leftMouseUp { buttonDown = false }
-        _ = host.observeEdgeSnapEvent(type: type, event: event(type, at: point))
-        DispatchQueue.main.runDue()
+        let input = event(type, at: point, flags: flags)
+        let passed = host.handlePointerTapEvent(proxy: nil, type: type, event: input) != nil
+        if runQueuedJobs { DispatchQueue.main.runDue() }
+        return passed
     }
 
     /// A drag step the window follows, while the pointer is still on its way.
@@ -554,8 +590,9 @@ enum WindowEdgeSnapRuntimeTests {
     }
 
     private static var restoreKey: WindowLayoutWindowKey {
-        WindowLayoutWindowKey(processID: processID, processLaunchTime: launch.timeIntervalSinceReferenceDate,
-                              windowID: windowID)
+        WindowLayoutWindowKey(processID: processID, processLaunchTime: processStart,
+                              windowID: windowID, application: NSRunningApplication(pid: processID),
+                              element: NSNumber(value: windowGeneration))
     }
 
     private static let snappedFrame = CGRect(x: 0, y: 25, width: 720, height: 875)
@@ -616,6 +653,31 @@ enum WindowEdgeSnapRuntimeTests {
                      "a title bar drag restores the saved size once and records the confirmed frame")
         hand(ordinary, .leftMouseDragged, CGPoint(x: ordinaryPoint.x + 20, y: ordinaryPoint.y))
         suite.expect(sizeWrites.count == 1, "later events in the same drag never repeat the resize")
+
+        reset()
+        processStart = nil
+        let unidentified = Host()
+        prepareRestore(unidentified)
+        pullRestorable(unidentified)
+        suite.expect(sizeWrites == [restoreSize] && unidentified.restoreFrames[restoreKey] == nil,
+                     "a drag restores the saved size when the process start time was unreadable")
+
+        reset()
+        let nowUnreadable = Host()
+        prepareRestore(nowUnreadable)
+        readProcessStart = nil
+        pullRestorable(nowUnreadable)
+        suite.expect(sizeWrites == [restoreSize], "a missing live start time still restores the same AX window")
+
+        for replacedProcess in [true, false] {
+            reset()
+            let replacement = Host()
+            processStart = nil
+            prepareRestore(replacement)
+            if replacedProcess { processGeneration += 1 } else { windowGeneration += 1 }
+            pullRestorable(replacement)
+            suite.expect(sizeWrites.isEmpty, "reusing the process or window number never resizes its replacement")
+        }
 
         reset()
         let widened = Host()
@@ -767,18 +829,24 @@ enum WindowEdgeSnapRuntimeTests {
                          : "disabling only restoration preserves the valid snap and its confirmed history")
         }
 
-        reset()
-        let interrupted = Host()
-        prepareRestore(interrupted)
-        resizeResponse = .delayed
-        let interruptedPoint = pullRestorable(interrupted)
-        releaseOnly(interrupted, at: edgePoint)
-        hand(interrupted, .leftMouseDown, interruptedPoint)
-        currentFrame.size = pendingSize!
-        DispatchQueue.main.drain()
-        suite.expect(positionWrites.isEmpty && interrupted.restoreFrames[restoreKey] != nil
-                && interrupted.placements.isEmpty,
-                     "a late resize confirmation never repositions or snaps a newer gesture")
+        for chordPress in [false, true] {
+            reset()
+            let interrupted = Host()
+            interrupted.pointerTapDemand = [.gesture, .edgeSnap]
+            prepareRestore(interrupted)
+            resizeResponse = .delayed
+            let interruptedPoint = pullRestorable(interrupted)
+            releaseOnly(interrupted, at: edgePoint)
+            let passed = hand(interrupted, .leftMouseDown, interruptedPoint,
+                              flags: chordPress ? [.maskControl, .maskCommand] : [])
+            currentFrame.size = pendingSize!
+            DispatchQueue.main.drain()
+            suite.expect(passed == !chordPress && positionWrites.isEmpty
+                    && interrupted.restoreFrames[restoreKey] != nil && interrupted.placements.isEmpty,
+                         chordPress
+                         ? "a press held by the move gesture cancels the previous drag's delayed restoration and snap"
+                         : "a late resize confirmation never repositions or snaps a newer gesture")
+        }
 
         reset()
         let quick = Host()
@@ -934,9 +1002,7 @@ enum WindowEdgeSnapRuntimeTests {
             reset()
             let host = Host()
             if !optionAtPress { pressAndTrack(host) }
-            let option = event(.leftMouseDown, at: pressPoint)
-            option.flags = .maskAlternate
-            _ = host.observeEdgeSnapEvent(type: optionAtPress ? .leftMouseDown : .flagsChanged, event: option)
+            hand(host, optionAtPress ? .leftMouseDown : .flagsChanged, pressPoint, flags: .maskAlternate)
             DispatchQueue.main.drain()
             currentFrame = movedToEdge
             send(host, .leftMouseDragged, edgePoint)
@@ -1034,7 +1100,7 @@ enum WindowEdgeSnapRuntimeTests {
         DispatchQueue.main.drain()
         let previewedOnArrival = resting.previews == 1 && resting.edgeSnapDrag?.isMoving == true
         let topEdge = event(.leftMouseDragged, at: CGPoint(x: 700, y: 0))
-        _ = resting.observeEdgeSnapEvent(type: .leftMouseDragged, event: topEdge)
+        _ = resting.handlePointerTapEvent(proxy: nil, type: .leftMouseDragged, event: topEdge)
         DispatchQueue.main.drain()
         suite.expect(previewedOnArrival && topEdge.location.y > 0,
                      "a lookup landing while the window rests at an edge shows the preview and protects the next top-edge event")
@@ -1043,7 +1109,7 @@ enum WindowEdgeSnapRuntimeTests {
         let cancelled = Host()
         send(cancelled, .leftMouseDown, pressPoint)
         send(cancelled, .leftMouseDragged, CGPoint(x: 240, y: 200))
-        _ = cancelled.observeEdgeSnapEvent(type: .tapDisabledByTimeout, event: CGEvent(source: nil)!)
+        _ = cancelled.handlePointerTapEvent(proxy: nil, type: .tapDisabledByTimeout, event: CGEvent(source: nil)!)
         DispatchQueue.main.drain()
         DispatchQueue.drainLookups()
         DispatchQueue.main.drain()
@@ -1277,7 +1343,7 @@ enum WindowEdgeSnapRuntimeTests {
         titleBarDuringGesture.pendingGesture = PendingWindowGesture(
             down: event(.leftMouseDown, at: pressPoint), button: .primary, kind: .move,
             window: Window(pid: processID, id: windowID), app: NSRunningApplication(processIdentifier: processID)!,
-            originalFrame: initialFrame, origin: pressPoint)
+            originalFrame: initialFrame, origin: pressPoint, optionClaimsAtPress: nil)
         currentFrame = initialFrame.offsetBy(dx: 40, dy: 0)
         send(titleBarDuringGesture, .leftMouseDragged, CGPoint(x: 240, y: 200))
         DispatchQueue.drainLookups()
@@ -1318,36 +1384,24 @@ enum WindowEdgeSnapRuntimeTests {
         suite.expect(mainLookupsAfterRelease == 0 && modifierUnplaceable.placements.isEmpty,
                      "a modifier move whose window every lookup turned down is not looked up again at release")
 
-        // The gesture tap's own callback, with real events carrying the chord.
+        // Send the chord through the same shared callback as a native drag.
         let chord: CGEventFlags = [.maskControl, .maskCommand]
-        let dummyTap = CFMachPortCreate(nil, { _, _, _, _ in }, nil, nil)
-        /// One event through the move gesture's callback and the jobs it
-        /// leaves. Returns whether the event went on to the app.
-        func gestureEvent(_ host: Host, _ type: CGEventType, _ point: CGPoint,
-                          flags: CGEventFlags = chord) -> Bool {
-            if type == .leftMouseDown { buttonDown = true }
-            if type == .leftMouseUp { buttonDown = false }
-            let pointerEvent = event(type, at: point)
-            pointerEvent.flags = flags
-            let passed = host.handleGestureEvent(proxy: nil, type: type, event: pointerEvent) != nil
-            DispatchQueue.main.runDue()
-            return passed
-        }
-        func chordDrag(_ host: Host, flags: CGEventFlags = chord) -> (heldPress: Bool, preview: Bool) {
-            let pressPassed = gestureEvent(host, .leftMouseDown, pressPoint, flags: flags)
-            _ = gestureEvent(host, .leftMouseDragged, CGPoint(x: 240, y: 200), flags: flags)
+        func chordDrag(_ host: Host, from start: CGPoint = pressPoint,
+                       flags: CGEventFlags = chord) -> (heldPress: Bool, preview: Bool) {
+            let pressPassed = hand(host, .leftMouseDown, start, flags: flags)
+            hand(host, .leftMouseDragged, CGPoint(x: start.x + 40, y: start.y), flags: flags)
             DispatchQueue.drainLookups()
             DispatchQueue.main.runDue()
             clock += 0.05
-            _ = gestureEvent(host, .leftMouseDragged, edgePoint, flags: flags)
+            hand(host, .leftMouseDragged, edgePoint, flags: flags)
             return (!pressPassed, host.previewShown)
         }
 
         reset()
         let tapMove = Host()
-        tapMove.edgeSnapTap = dummyTap
+        tapMove.pointerTapDemand = [.gesture, .edgeSnap]
         let tapMoveDrag = chordDrag(tapMove)
-        let releaseSwallowed = !gestureEvent(tapMove, .leftMouseUp, edgePoint)
+        let releaseSwallowed = !hand(tapMove, .leftMouseUp, edgePoint, flags: chord)
         DispatchQueue.main.drain()
         suite.expect(tapMoveDrag.heldPress && tapMoveDrag.preview && releaseSwallowed
                         && tapMove.placedActions == [.rightHalf]
@@ -1356,10 +1410,70 @@ enum WindowEdgeSnapRuntimeTests {
                      "a chord drag through the gesture tap previews the zone, snaps on release and keeps its starting frame for Restore")
 
         reset()
+        let optionMove = Host()
+        optionMove.pointerTapDemand = [.gesture, .edgeSnap]
+        let moveBeforeOption = chordDrag(optionMove)
+        hand(optionMove, .flagsChanged, edgePoint, flags: chord.union(.maskAlternate))
+        let previewHidden = !optionMove.previewShown
+        hand(optionMove, .flagsChanged, edgePoint, flags: chord)
+        let dropPoint = CGPoint(x: edgePoint.x, y: edgePoint.y + 20)
+        hand(optionMove, .leftMouseDragged, dropPoint, flags: chord)
+        hand(optionMove, .leftMouseUp, dropPoint, flags: chord)
+        DispatchQueue.main.drain()
+        suite.expect(moveBeforeOption.heldPress && moveBeforeOption.preview && previewHidden
+                     && optionMove.previews == 1 && optionMove.placements.isEmpty,
+                     "Option cancels the snap of a modifier move even when released before the mouse")
+
+        for (optionTilingEnabled, releaseBeforePromotion) in [(true, true), (true, false), (false, false)] {
+            reset()
+            WindowEdgeSnapSupport.optionTilingEnabled = optionTilingEnabled
+            let host = Host()
+            host.pointerTapDemand = [.gesture, .edgeSnap]
+            let withOption = chord.union(.maskAlternate)
+            let pressHeld = !hand(host, .leftMouseDown, pressPoint, flags: chord)
+            hand(host, .flagsChanged, pressPoint, flags: withOption)
+            if releaseBeforePromotion { hand(host, .flagsChanged, pressPoint, flags: chord) }
+            let firstStep = CGPoint(x: pressPoint.x + 40, y: pressPoint.y)
+            // The tap can receive the release before the main queue handles
+            // the start of the move and the steps forwarded by the gesture.
+            let waitForRelease = optionTilingEnabled && releaseBeforePromotion
+            hand(host, .leftMouseDragged, firstStep, flags: releaseBeforePromotion ? chord : withOption,
+                 runQueuedJobs: !waitForRelease)
+            if !releaseBeforePromotion { hand(host, .flagsChanged, firstStep, flags: chord) }
+            clock += 0.05
+            hand(host, .leftMouseDragged, edgePoint, flags: chord, runQueuedJobs: !waitForRelease)
+            if !waitForRelease {
+                DispatchQueue.drainLookups()
+                DispatchQueue.main.drain()
+            }
+            let previewAtEdge = host.previewShown
+            hand(host, .leftMouseUp, edgePoint, flags: chord, runQueuedJobs: false)
+            DispatchQueue.main.runDue()
+            DispatchQueue.drainLookups()
+            DispatchQueue.main.drain()
+            if !optionTilingEnabled {
+                suite.expect(pressHeld && previewAtEdge && host.placedActions == [.rightHalf],
+                             "with macOS Option tiling off, holding Option across the first drag step still previews and snaps")
+                continue
+            }
+            suite.expect(pressHeld && currentFrame == movedToEdge && host.previews == 0 && host.placements.isEmpty,
+                         releaseBeforePromotion
+                         ? "Option released before the move starts keeps that drag moving freely through the snap zone"
+                         : "Option held across the first drag step keeps that drag moving freely through the snap zone")
+
+            let nextPress = CGPoint(x: currentFrame.minX + 20, y: edgePoint.y)
+            let nextMove = chordDrag(host, from: nextPress)
+            hand(host, .leftMouseUp, edgePoint, flags: chord)
+            DispatchQueue.main.drain()
+            suite.expect(nextMove.heldPress && nextMove.preview && host.placedActions == [.rightHalf],
+                         "the next modifier move can snap the same window after Option interrupted the previous press")
+        }
+
+        reset()
         let tapResize = Host()
-        tapResize.edgeSnapTap = dummyTap
+        tapResize.pointerTapDemand = [.gesture, .edgeSnap]
         let tapResizeDrag = chordDrag(tapResize, flags: chord.union(.maskShift))
-        _ = gestureEvent(tapResize, .leftMouseUp, edgePoint, flags: chord.union(.maskShift))
+        hand(tapResize, .leftMouseUp, edgePoint, flags: chord.union(.maskShift))
         DispatchQueue.main.drain()
         suite.expect(tapResizeDrag.heldPress && !tapResizeDrag.preview && tapResize.placements.isEmpty
                         && mainAXWhileHeld + lookupQueueAX + mainAXAfterRelease == 0,
@@ -1367,8 +1481,9 @@ enum WindowEdgeSnapRuntimeTests {
 
         reset()
         let tapSnapOff = Host()
+        tapSnapOff.pointerTapDemand = .gesture
         let tapSnapOffDrag = chordDrag(tapSnapOff)
-        _ = gestureEvent(tapSnapOff, .leftMouseUp, edgePoint)
+        hand(tapSnapOff, .leftMouseUp, edgePoint, flags: chord)
         DispatchQueue.main.drain()
         suite.expect(tapSnapOffDrag.heldPress && !tapSnapOffDrag.preview && tapSnapOff.placements.isEmpty
                         && mainAXWhileHeld + lookupQueueAX + mainAXAfterRelease == 0,
@@ -1376,9 +1491,9 @@ enum WindowEdgeSnapRuntimeTests {
 
         reset()
         let tapClick = Host()
-        tapClick.edgeSnapTap = dummyTap
-        _ = gestureEvent(tapClick, .leftMouseDown, pressPoint)
-        _ = gestureEvent(tapClick, .leftMouseUp, pressPoint)
+        tapClick.pointerTapDemand = [.gesture, .edgeSnap]
+        hand(tapClick, .leftMouseDown, pressPoint, flags: chord)
+        hand(tapClick, .leftMouseUp, pressPoint, flags: chord)
         DispatchQueue.main.drain()
         suite.expect(tapClick.replayedClicks == 1 && mainAXWhileHeld + mainAXAfterRelease == 0,
                      "a plain chord click is handed back without asking for the window's server ID")
@@ -1386,21 +1501,21 @@ enum WindowEdgeSnapRuntimeTests {
         reset()
         windowIDReadable = false
         let tapNoID = Host()
-        tapNoID.edgeSnapTap = dummyTap
+        tapNoID.pointerTapDemand = [.gesture, .edgeSnap]
         let tapNoIDDrag = chordDrag(tapNoID)
-        _ = gestureEvent(tapNoID, .leftMouseUp, edgePoint)
+        hand(tapNoID, .leftMouseUp, edgePoint, flags: chord)
         DispatchQueue.main.drain()
         suite.expect(!tapNoIDDrag.preview && tapNoID.placements.isEmpty,
                      "a chord drag whose window has no readable server ID moves without snapping")
 
         reset()
         let tapCutOff = Host()
-        tapCutOff.edgeSnapTap = dummyTap
+        tapCutOff.pointerTapDemand = [.gesture, .edgeSnap]
         let tapCutOffDrag = chordDrag(tapCutOff)
-        _ = tapCutOff.handleGestureEvent(proxy: nil, type: .tapDisabledByTimeout, event: CGEvent(source: nil)!)
+        _ = tapCutOff.handlePointerTapEvent(proxy: nil, type: .tapDisabledByTimeout, event: CGEvent(source: nil)!)
         DispatchQueue.main.runDue()
         let hiddenOnCutOff = !tapCutOff.previewShown
-        _ = gestureEvent(tapCutOff, .leftMouseUp, edgePoint)
+        hand(tapCutOff, .leftMouseUp, edgePoint, flags: chord)
         DispatchQueue.main.drain()
         suite.expect(tapCutOffDrag.preview && hiddenOnCutOff && tapCutOff.placements.isEmpty,
                      "a chord drag the system cuts off through the gesture tap hides the preview and never snaps")

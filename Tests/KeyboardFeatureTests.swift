@@ -115,6 +115,33 @@ enum KeyboardFeatureTests {
                         "Dvorak with QWERTY Command keeps the rest on the Dvorak cap")
         }
 
+        // The standard paste command is the key a synthesized paste presses on
+        // the current keyboard. Plain-text paste releases its own hotkey for
+        // that key and no other, or the hotkey catches the paste it just sent
+        // (issue #4683).
+        if let usData = testLayoutData(for: "com.apple.keylayout.US"),
+           let dvorakData = testLayoutData(for: "com.apple.keylayout.Dvorak"),
+           let turkishData = testLayoutData(for: "com.apple.keylayout.Turkish") {
+            func isStandardPaste(_ keyCode: Int) -> Bool {
+                GlobalShortcut(keyCode: Int64(keyCode), modifiers: [.command]).isStandardPasteCommand
+            }
+            GlobalShortcut.refreshLayoutLabels(layoutData: usData)
+            suite.expect(isStandardPaste(kVK_ANSI_V) && !isStandardPaste(kVK_ANSI_C)
+                         && !isStandardPaste(kVK_ANSI_Period),
+                         "on U.S., Command with the V key is the standard paste command")
+            suite.expect(!GlobalShortcut(keyCode: Int64(kVK_ANSI_V), modifiers: [.shift, .command])
+                            .isStandardPasteCommand,
+                         "a shortcut with more than Command is never the standard paste command")
+            GlobalShortcut.refreshLayoutLabels(layoutData: dvorakData)
+            suite.expect(isStandardPaste(kVK_ANSI_Period) && !isStandardPaste(kVK_ANSI_V),
+                         "on Dvorak, the standard paste command is the key that types V, not the QWERTY V key")
+            GlobalShortcut.refreshLayoutLabels(layoutData: turkishData)
+            suite.expect(isStandardPaste(kVK_ANSI_C) && !isStandardPaste(kVK_ANSI_V),
+                         "on Turkish F, the standard paste command is the key that types V, not the QWERTY V key")
+        } else {
+            suite.expect(false, "keyboard layout fixtures for the standard paste command are unavailable")
+        }
+
         // The ANSI table answers when no layout can be read at all. On a live
         // system that is a caller off the main thread meeting a cold cache:
         // Text Input Services cannot be asked from there, so nothing derives a

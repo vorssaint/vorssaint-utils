@@ -13,6 +13,7 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsCodex) private var codex = true
     @AppStorage(DefaultsKey.notchAgentsOpenCode) private var opencode = true
     @AppStorage(DefaultsKey.notchAgentsCopilot) private var copilot = true
+    @AppStorage(DefaultsKey.notchAgentsCursor) private var cursor = true
     @AppStorage(DefaultsKey.notchAgentsCardOrder) private var cardOrder = ""
     @AppStorage(DefaultsKey.notchAgentsHiddenCards) private var hiddenCards = ""
     @AppStorage(DefaultsKey.notchAgentsLimitDisplay) private var limitDisplay = NotchAgentLimitDisplay.remaining.rawValue
@@ -27,9 +28,11 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsPriceUpdates) private var priceUpdates = true
     @State private var dragging: NotchAgentCard?
     @State private var roots: [AgentProvider: Bool] = [:]
+    @State private var rootsReadID = UUID()
     @State private var claudeApp: URL?
     /// Read from the file while the section is off and the service is idle.
     @State private var claudeAppFileCheck: Date?
+    @State private var claudeAppReadID = UUID()
 
     private var text: NotchAgentStrings { FeatureStrings.notchAgents(l10n.language) }
     private var locale: Locale { l10n.language.formattingLocale() }
@@ -50,6 +53,7 @@ struct NotchAgentsSettingsControls: View {
             providerRow(.codex, isOn: $codex)
             providerRow(.opencode, isOn: $opencode)
             providerRow(.copilot, isOn: $copilot)
+            providerRow(.cursor, isOn: $cursor)
             if claude { ClaudeAccountSettings() }
             if codex { CodexAccountsSettings() }
 
@@ -100,7 +104,8 @@ struct NotchAgentsSettingsControls: View {
                 NotchAgentStripSample(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
                                       display: NotchAgentLimitDisplay(rawValue: limitDisplay) ?? .remaining,
                                       focus: NotchAgentLimitFocus(rawValue: limitFocus) ?? .mostUsed,
-                                      provider: claude ? .claude : codex ? .codex : opencode ? .opencode : .copilot)
+                                      provider: claude ? .claude : codex ? .codex : opencode ? .opencode
+                                        : copilot ? .copilot : .cursor)
                     .padding(.leading, settingsRowTextInset)
             }
 
@@ -150,22 +155,22 @@ struct NotchAgentsSettingsControls: View {
             }
         }
         .toggleStyle(.switch)
-        .onAppear {
-            findRoots()
-            // An agent turned off is not read at all, not even for its status.
-            if claude { findClaudeApp() }
+        .onAppear { findRoots() }
+        .onChange(of: [claude, claudeProfile.isEmpty, usage.snapshot.loaded], initial: true) { _, _ in
+            findClaudeApp()
         }
-        .onChange(of: claude) { _, on in if on { findClaudeApp() } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if claude && !claudeProfile.isEmpty { findRoots() }
+            if !usage.snapshot.loaded { findClaudeApp() }
+        }
         .onChange(of: claudeProfile) { _, _ in
-            claudeAppFileCheck = nil
             findRoots()
-            if claude { findClaudeApp() }
             NotchService.shared.syncWithPreferences()
         }
         // Cards and agents set the page's height, and the live reading the
         // closed island's width, which the island follows.
         .onChange(of: [cardOrder, hiddenCards, String(claude), String(codex), String(opencode), String(copilot),
-                       String(liveActivity), readout, limitDisplay, limitFocus]) { _, _ in
+                       String(cursor), String(liveActivity), readout, limitDisplay, limitFocus]) { _, _ in
             NotchService.shared.syncWithPreferences()
         }
     }
@@ -180,7 +185,7 @@ struct NotchAgentsSettingsControls: View {
     /// Claude Code, why its last check failed shows beneath.
     @ViewBuilder private func claudeLimitsStatus(now: Date) -> some View {
         let account = usage.snapshot.limits[.claude].flatMap { $0.source == .account ? $0.observedAt : nil }
-        let checked = account ?? usage.claudeAppChecked ?? claudeAppFileCheck
+        let checked = account ?? (usage.snapshot.loaded ? usage.claudeAppChecked : claudeAppFileCheck)
         let failure = account.map { now.timeIntervalSince($0) < AgentClaudeAppUsage.freshness } == true ? nil
             : usage.claudeAccountFailure.map { text.claudeCode($0) }
         HStack(alignment: .top, spacing: 10) {
@@ -233,14 +238,21 @@ struct NotchAgentsSettingsControls: View {
         min(date, now).formatted(.relative(presentation: .named).locale(locale))
     }
 
-    /// The app and the file are looked up when the page opens, off the main
-    /// thread for the file, never on every draw.
+    /// Invalidate an idle lookup when the provider, profile or service changes.
     private func findClaudeApp() {
-        guard claudeProfile.isEmpty else { claudeApp = nil; claudeAppFileCheck = nil; return }
-        claudeApp = NSWorkspace.shared.urlForApplication(withBundleIdentifier: AgentClaudeAppUsage.bundleIdentifier)
+        let id = UUID()
+        claudeAppReadID = id
+        claudeAppFileCheck = nil
+        guard claude, claudeProfile.isEmpty else { claudeApp = nil; return }
+        let idle = !usage.snapshot.loaded
         DispatchQueue.global(qos: .utility).async {
-            let checked = AgentClaudeAppUsage.lastCheck()
-            DispatchQueue.main.async { if claudeProfile.isEmpty { claudeAppFileCheck = checked } }
+            let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: AgentClaudeAppUsage.bundleIdentifier)
+            let checked = idle ? AgentClaudeAppUsage.lastCheck() : nil
+            DispatchQueue.main.async {
+                guard claudeAppReadID == id, claude, claudeProfile.isEmpty else { return }
+                claudeApp = app
+                claudeAppFileCheck = usage.snapshot.loaded ? nil : checked
+            }
         }
     }
 
@@ -260,14 +272,22 @@ struct NotchAgentsSettingsControls: View {
             Spacer(minLength: 12)
             // One agent stays on; turning the section off stops all.
             Toggle(provider.displayName, isOn: isOn).labelsHidden().toggleStyle(.switch)
-                .disabled(isOn.wrappedValue && [claude, codex, opencode, copilot].filter { $0 }.count <= 1)
+                .disabled(isOn.wrappedValue && [claude, codex, opencode, copilot, cursor].filter { $0 }.count <= 1)
         }
     }
 
-    /// Where the logs live is checked when the page opens, not on every draw.
+    /// A saved profile can require several directory and permission checks.
     private func findRoots() {
-        let found = AgentLogRoot.all(claudeProfile: ClaudeAccountProfile(directory: claudeProfile)).filter(\.exists).map(\.provider)
-        roots = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
+        let id = UUID()
+        rootsReadID = id
+        let profile = ClaudeAccountProfile(directory: claudeProfile)
+        DispatchQueue.global(qos: .utility).async {
+            let found = AgentLogRoot.all(claudeProfile: profile).filter(\.exists).map(\.provider)
+            DispatchQueue.main.async {
+                guard rootsReadID == id, claudeProfile == profile.directory else { return }
+                roots = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
+            }
+        }
     }
 
     private func switchRow(_ symbol: String, _ title: String, isOn: Binding<Bool>) -> some View {

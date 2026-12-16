@@ -26,7 +26,11 @@ enum SwitcherWindowCloseTests {
     static var hasCloseButton = true
     static var pressResult = AXError.success
     static var rawWindows: [[String: Any]]? = []
+    static var publishedID: CGWindowID = 77
+    static var publishedPID: pid_t = 30
+    static var onButtonRead: (() -> Void)?
     static var nextPress: (() -> Void)?
+    static var instance = 0
     static let appElement = Element("app")
     static let windowElement = Element("window")
     static let buttonElement = Element("button")
@@ -38,6 +42,10 @@ enum SwitcherWindowCloseTests {
     }
     final class App {
         let processIdentifier: pid_t
+        let incarnation = instance
+        func isEqual(_ other: App?) -> Bool {
+            other?.processIdentifier == processIdentifier && other?.incarnation == incarnation
+        }
         var isHidden: Bool { hidden }
         var isTerminated = false
         var isActive: Bool { foregroundPID == processIdentifier }
@@ -58,10 +66,12 @@ enum SwitcherWindowCloseTests {
             init(_ callback: @escaping (Notification) -> Void) { self.callback = callback }
         }
         var observers: [Observer] = []
+        var onRegister: (() -> Void)?
         func addObserver(forName: Notification.Name?, object: Any?, queue: OperationQueue?,
                          using callback: @escaping (Notification) -> Void) -> NSObjectProtocol {
             let observer = Observer(callback)
             observers.append(observer)
+            onRegister?()
             return observer
         }
         func removeObserver(_ observer: NSObjectProtocol) {
@@ -105,6 +115,10 @@ enum SwitcherWindowCloseTests {
         static func isParkedOnHiddenSpace(_ windowID: CGWindowID) -> Bool { parked }
     }
     enum Resolver {
+        static func publishedElement(for windowID: CGWindowID, in app: Element, deadline: TimeInterval) -> Element? {
+            events.append("published:\(windowID)")
+            return windowPublished && windowID == publishedID ? windowElement : nil
+        }
         static func elementOnHiddenSpace(windowID: CGWindowID, pid: pid_t) -> Element? {
             events.append("remote:\(windowID):\(pid)")
             return remoteAvailable ? windowElement : nil
@@ -158,6 +172,10 @@ enum SwitcherWindowCloseTests {
             events.append("app:\(pid)")
             return appElement
         }
+        static func AXUIElementGetPid(_ element: Element, _ pid: inout pid_t) -> AXError {
+            pid = publishedPID
+            return .success
+        }
         @discardableResult
         static func AXUIElementSetMessagingTimeout(_ element: Element, _ timeout: Float) -> AXError {
             element.timeout = timeout
@@ -171,6 +189,7 @@ enum SwitcherWindowCloseTests {
         }
         static func elementAttribute(_ element: Element, _ attribute: String) -> Element? {
             events.append("button-read")
+            onButtonRead?()
             return hasCloseButton ? buttonElement : nil
         }
         static func boolAttribute(_ element: Element, _ attribute: String, default value: Bool) -> Bool {
@@ -207,6 +226,7 @@ enum SwitcherWindowCloseTests {
         Activator.pendingWindowClose = nil
         Activator.windowCloseGeneration = 0
         Workspace.shared.notificationCenter.observers = []
+        Workspace.shared.notificationCenter.onRegister = nil
         Clock.time = 0
         Clock.jobs = []
         events = []
@@ -221,12 +241,17 @@ enum SwitcherWindowCloseTests {
         hasCloseButton = true
         pressResult = .success
         rawWindows = [windowInfo()]
+        publishedID = 77
+        publishedPID = 30
+        onButtonRead = nil
         nextPress = nil
+        instance = 0
         Bridge.parked = true
         Permissions.shared.accessibility = true
         [appElement, windowElement, buttonElement].forEach { $0.timeout = 0 }
     }
     static func run(_ suite: TestSuite) {
+        checkDelayedClose(suite)
         reset()
         windowPublished = false
         pressResult = .cannotComplete
@@ -259,6 +284,19 @@ enum SwitcherWindowCloseTests {
         rawWindows = nil
         suite.expect(Activator.windowExistsForClose(windowID: 77, ownerPID: 30) == nil,
                      "an unavailable window-server snapshot is unknown, not a confirmed close")
+        for change in ["empty", "unavailable", "different window", "different process", "conflicting owner", "remote only"] {
+            reset()
+            rawWindows = change == "unavailable" ? nil : []
+            if change == "different window" { publishedID = 78 }
+            if change == "different process" { publishedPID = 31 }
+            if change == "conflicting owner" { rawWindows = [windowInfo(owner: 31)] }
+            if change == "remote only" { windowPublished = false }
+            let valid = Activator.windowExistsForClose(windowID: 77, ownerPID: 30, verifyPublished: true)
+            suite.expect((valid == true) == (change == "empty" || change == "unavailable")
+                         && !events.contains("remote:77:30")
+                         && (change != "conflicting owner" || !events.contains("published:77")),
+                         "only a matching published window can supply missing ownership evidence (\(change))")
+        }
 
         for supersession in ["generation", "foreground", "round-trip", "sibling-window", "unknown-window"] {
             reset()
@@ -404,6 +442,83 @@ enum SwitcherWindowCloseTests {
         suite.expect(results == [false] && !events.contains("press")
                      && Activator.pendingWindowClose == nil,
                      "a fullscreen window whose close button never becomes enabled stops retrying")
+        reset()
+    }
+
+    private static func checkDelayedClose(_ suite: TestSuite) {
+        for hop in [false, true] {
+            for change in ["cancel", "focus", "new activation", "expired"] {
+                reset()
+                Bridge.parked = hop
+                hidden = !hop
+                windowPublished = false
+                remoteAvailable = false
+                let center = Workspace.shared.notificationCenter
+                center.onRegister = {
+                    switch change {
+                    case "cancel": Activator.pendingWindowClose?.cancel()
+                    case "focus": center.activate(55)
+                    case "new activation": generation += 1
+                    default: Clock.time = 5
+                    }
+                }
+                var results: [Bool] = []
+                Activator.closeWindowIncludingHiddenState(item(isHidden: hidden), isCurrent: { true }) {
+                    results.append($0)
+                }
+                center.onRegister = nil
+                windowPublished = true
+                Clock.advance(to: 6)
+                suite.expect(results == [false] && center.observers.isEmpty && Activator.pendingWindowClose == nil
+                             && !events.contains("unhide") && !events.contains("activate:77") && !events.contains("press"),
+                             "observer registration rechecks \(change) before revealing a window (hop: \(hop))")
+            }
+        }
+        for path in ["visible", "fullscreen", "hidden", "space"] {
+            reset()
+            Bridge.parked = path == "space"
+            hidden = path == "hidden"
+            fullscreen = path == "fullscreen"
+            buttonEnabled = path == "visible"
+            var results: [Bool] = []
+            var decisions = 0
+            Activator.closeWindowIncludingHiddenState(item(), isCurrent: { true }, claim: {
+                decisions += 1
+                return false
+            }) { results.append($0) }
+            Clock.advance(to: 5)
+            suite.expect(results == [false] && decisions == 1 && Activator.pendingWindowClose == nil
+                         && events.allSatisfy { !["intent:20", "press", "unhide", "leave-fullscreen", "activate:77"].contains($0) },
+                         "a lost \(path) event cannot trigger even the first side effect")
+        }
+
+        for change in ["none", "cancel", "during lookup", "replace app", "activation", "deadline"] {
+            reset()
+            hidden = true
+            Bridge.parked = false
+            windowPublished = false
+            remoteAvailable = false
+            var current = true
+            var results: [Bool] = []
+            var decisions = 0
+            Activator.closeWindowIncludingHiddenState(item(isHidden: true), isCurrent: { current }, claim: {
+                decisions += 1
+                return true
+            }) { results.append($0) }
+            if change == "cancel" { current = false }
+            if change == "replace app" { instance += 1; current = false }
+            if change == "activation" { generation += 1 }
+            if change == "during lookup" { onButtonRead = { current = false } }
+            if change == "deadline" { onButtonRead = { Clock.time = 5 } }
+            windowPublished = true
+            Clock.advance(to: 6)
+            let delivered = change == "none"
+            suite.expect(results == [delivered] && decisions == 1 && events.contains("unhide")
+                         && events.contains("intent:20") == delivered && events.contains("press") == delivered
+                         && !events.contains("leave-fullscreen") && (change != "replace app" || !events.contains("hide"))
+                         && Activator.pendingWindowClose == nil && Workspace.shared.notificationCenter.observers.isEmpty,
+                         "a delayed hidden close rechecks its target and deadline after AX reads (\(change))")
+        }
         reset()
     }
 }
