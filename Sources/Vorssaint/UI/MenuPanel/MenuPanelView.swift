@@ -1116,7 +1116,7 @@ struct UtilitiesSection: View {
 private enum ControlPanelItem: String, PanelOrderItem, Identifiable {
     case mouseScroll, smoothScroll, linearScroll, focusFollowsMouse, mouseAcceleration, mouseNavigation, switcher, cutPaste, autoQuit, shelf, windowMaximize, dockPreview, keyDebounce,
          dockClick, dockClickHide, dockClickCycle, middleClick, textSnippets, radialMenu, mouseButtonShortcuts, superKey,
-         mouseClickDebounce, notch, spacesOrder
+         mouseClickDebounce, notch, spacesOrder, middleClickAutoscroll
 
     var id: String { rawValue }
 
@@ -1139,6 +1139,7 @@ private enum ControlPanelItem: String, PanelOrderItem, Identifiable {
         case .keyDebounce: return .keyboardDebounce
         case .dockClick, .dockClickHide, .dockClickCycle: return .dockClick
         case .middleClick: return .middleClick
+        case .middleClickAutoscroll: return .middleClickAutoscroll
         case .textSnippets: return .textSnippets
         case .notch: return .notch
         case .spacesOrder: return .spacesOrder
@@ -1163,7 +1164,7 @@ private enum ControlCategory: String, CaseIterable, Identifiable {
              .spacesOrder:
             return .windows
         case .mouseScroll, .smoothScroll, .linearScroll, .focusFollowsMouse, .mouseAcceleration, .mouseNavigation, .mouseButtonShortcuts, .middleClick, .keyDebounce,
-             .textSnippets, .radialMenu, .superKey, .mouseClickDebounce:
+             .textSnippets, .radialMenu, .superKey, .mouseClickDebounce, .middleClickAutoscroll:
             return .inputDevices
         case .cutPaste, .shelf:
             return .files
@@ -1214,6 +1215,7 @@ struct QuickControlsSection: View {
     @AppStorage(DefaultsKey.mouseAccelerationDisabled) private var mouseAccelerationDisabled = false
     @AppStorage(DefaultsKey.linearScrollEnabled) private var linearScrollEnabled = false
     @AppStorage(DefaultsKey.smoothScrollEnabled) private var smoothScrollEnabled = false
+    @AppStorage(DefaultsKey.middleClickAutoscrollEnabled) private var middleClickAutoscrollEnabled = false
     @AppStorage(DefaultsKey.mouseClickDebounceEnabled) private var mouseClickDebounceEnabled = false
     @AppStorage(DefaultsKey.superKeyModifiers) private var superKeyModifierStorage =
         SuperKeySupport.defaultModifierStorageValue
@@ -1241,6 +1243,7 @@ struct QuickControlsSection: View {
     @AppStorage(DefaultsKey.panelControlMouseButtonShortcuts) private var showMouseButtonShortcuts = true
     @AppStorage(DefaultsKey.panelControlSuperKey) private var showSuperKey = true
     @AppStorage(DefaultsKey.panelControlMouseAcceleration) private var showMouseAcceleration = true
+    @AppStorage(DefaultsKey.panelControlMiddleClickAutoscroll) private var showMiddleClickAutoscroll = true
     @AppStorage(DefaultsKey.panelControlMouseClickDebounce) private var showMouseClickDebounce = true
     @AppStorage(DefaultsKey.panelControlWindowsExpanded) private var windowsExpanded = false
     @AppStorage(DefaultsKey.panelControlInputExpanded) private var inputExpanded = false
@@ -1360,6 +1363,7 @@ struct QuickControlsSection: View {
         case .dockClickCycle: return dockClickCycleEnabled
         case .spacesOrder: return spacesOrderEnabled
         case .middleClick: return middleClickEnabled
+        case .middleClickAutoscroll: return middleClickAutoscrollEnabled
         case .textSnippets: return textSnippetsEnabled
         case .notch: return notchEnabled
         case .radialMenu: return radialMenuEnabled
@@ -1441,6 +1445,7 @@ struct QuickControlsSection: View {
         case .dockClickCycle: return showDockClickCycle
         case .spacesOrder: return showSpacesOrder
         case .middleClick: return showMiddleClick
+        case .middleClickAutoscroll: return showMiddleClickAutoscroll
         case .textSnippets: return showTextSnippets
         case .notch: return showNotch
         case .radialMenu: return showRadialMenu
@@ -1882,6 +1887,23 @@ struct QuickControlsSection: View {
                 .onChange(of: spacesOrderEnabled) { _, _ in
                     SpacesOrderHold.shared.syncWithPreferences()
                 }
+        case .middleClickAutoscroll:
+            let autoscrollStrings = FeatureStrings.middleClickAutoscroll(l10n.language)
+            PanelToggleRow(title: autoscrollStrings.title,
+                           caption: caption(autoscrollStrings.caption,
+                                            needsAccessibility: middleClickAutoscrollEnabled),
+                           systemImage: AppFeature.middleClickAutoscroll.symbolName,
+                           isOn: $middleClickAutoscrollEnabled,
+                           isEditing: editing,
+                           showsDragHandle: true,
+                           visibility: $showMiddleClickAutoscroll,
+                           needsAttention: middleClickAutoscrollEnabled && !permissions.accessibility,
+                           permissionButtonTitle: l10n.s.permissionRequest,
+                           permissionAction: accessibilityPermissionAction(middleClickAutoscrollEnabled))
+                .onChange(of: middleClickAutoscrollEnabled) { _, enabled in
+                    MiddleClickAutoscrollService.shared.syncWithPreferences()
+                    requestAccessibilityIfNeeded(enabled)
+                }
         case .mouseClickDebounce:
             let debounceStrings = FeatureStrings.mouseClickDebounce(l10n.language)
             PanelToggleRow(title: debounceStrings.title,
@@ -1937,6 +1959,7 @@ struct QuickControlsSection: View {
         showLinearScroll = true
         showSmoothScroll = true
         showMouseClickDebounce = true
+        showMiddleClickAutoscroll = true
         windowsExpanded = false
         inputExpanded = false
         filesExpanded = false

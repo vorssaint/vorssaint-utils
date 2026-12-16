@@ -519,6 +519,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Finder/FinderCutPasteKeySupport.swift
         Sources/Vorssaint/Services/Finder/FinderPasteImageSupport.swift
         Sources/Vorssaint/Services/MiddleClick/MiddleClickSupport.swift
+        Sources/Vorssaint/Services/MiddleClickAutoscroll/MiddleClickAutoscrollSupport.swift
         Sources/Vorssaint/Services/MouseNavigation/MouseNavigationSupport.swift
         Sources/Vorssaint/Services/MouseNavigation/MouseNavigationKeys.swift
         Sources/Vorssaint/Services/MouseButtons/MouseButtonShortcutSupport.swift
@@ -530,6 +531,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/WindowMaximizerSupport.swift
         Sources/Vorssaint/Core/MouseButtonStrings.swift
         Sources/Vorssaint/Core/MouseClickDebounceStrings.swift
+        Sources/Vorssaint/Core/MiddleClickAutoscrollStrings.swift
         Sources/Vorssaint/Core/MouseExceptionStrings.swift
         Sources/Vorssaint/Core/ClipboardIgnoredAppsStrings.swift
         Sources/Vorssaint/Core/ClipboardRetentionStrings.swift
