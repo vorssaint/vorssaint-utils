@@ -146,12 +146,7 @@ struct DictationSettingsView: View {
                 caption(engine == .apple ? strings.engineAppleCaption : strings.engineWhisperCaption)
             }
             if engine == .apple { appleStatusRow }
-            if engine.supportsLiveTranscription {
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle(strings.liveTranscriptionToggle, isOn: syncedBinding(get: { liveTranscription }, set: { liveTranscription = $0 }))
-                    caption(strings.liveTranscriptionCaption)
-                }
-            }
+            liveTranscriptionRow
             DictationTranscriptionTestRow(engine: engine, isEnabled: enabled && !controller.phase.isBusy,
                                           active: $transcriptionTesting)
                 .disabled(microphoneTesting)
@@ -159,6 +154,22 @@ struct DictationSettingsView: View {
             if engine == .whisper { modelsSection }
         }
         .disabled(!enabled)
+    }
+
+    /// Apple always streams; a local model only when it's marked Live.
+    private var liveTranscriptionRow: some View {
+        let note = DictationSettingsSupport.liveTranscriptionNote(
+            engine: engine, selectedModel: model.models?.selectedModel, strings: strings)
+        return VStack(alignment: .leading, spacing: 4) {
+            Toggle(strings.liveTranscriptionToggle, isOn: note == nil
+                   ? syncedBinding(get: { liveTranscription }, set: { liveTranscription = $0 }) : .constant(false))
+                .disabled(note != nil)
+            if let note {
+                Text(note).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            } else {
+                caption(strings.liveTranscriptionCaption)
+            }
+        }
     }
 
     private var appleStatusRow: some View {
@@ -327,6 +338,12 @@ struct DictationSettingsView: View {
                         .font(.caption2.weight(.semibold)).foregroundStyle(badgeColor)
                         .padding(.horizontal, 6).padding(.vertical, 1)
                         .background(Capsule().fill(badgeColor.opacity(0.14)))
+                    if descriptor.supportsStreaming {
+                        Label(strings.modelLiveBadge, systemImage: "waveform")
+                            .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(Capsule().strokeBorder(Color.secondary.opacity(0.4)))
+                    }
                     if isSelected { Text(strings.modelInUse).font(.caption).foregroundStyle(.green) }
                 }
                 statsLine(descriptor, benchmark: benchmark, gradedLanguages: gradedLanguages)

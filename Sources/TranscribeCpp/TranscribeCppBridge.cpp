@@ -18,6 +18,8 @@ struct TranscribeCppModel {
     transcribe_model *model = nullptr;
     transcribe_session *session = nullptr;
     bool onGPU = false;
+    /// Open streams hold sessions on `model`, so it can't be reloaded under them.
+    int streams = 0;
 
     void release() {
         transcribe_session_free(session);
@@ -210,7 +212,7 @@ TranscribeCppStatus TranscribeCppTranscribe(TranscribeCppModel *model, const flo
             }
             transcribe_set_abort_callback(model->session, nullptr, nullptr);
             // A GPU failure is recoverable: reload on the CPU and run again, once.
-            if (status != TRANSCRIBE_ERR_BACKEND || !model->onGPU || shouldAbort(token)) break;
+            if (status != TRANSCRIBE_ERR_BACKEND || !model->onGPU || model->streams > 0 || shouldAbort(token)) break;
             model->release();
             if (!open(*model, TRANSCRIBE_BACKEND_CPU)) return TranscribeCppStatusFailed;
         }
@@ -241,5 +243,95 @@ TranscribeCppStatus TranscribeCppTranscribe(TranscribeCppModel *model, const flo
 }
 
 void TranscribeCppFreeText(char *text) { std::free(text); }
+
+struct TranscribeCppStream {
+    TranscribeCppModel *owner = nullptr;
+    transcribe_session *session = nullptr;
+};
+
+TranscribeCppStream *TranscribeCppStreamBegin(TranscribeCppModel *model, const char *language,
+    const TranscribeCppCancelToken *cancelToken) {
+    if (model == nullptr || model->model == nullptr) return nullptr;
+    try {
+        transcribe_capabilities caps;
+        transcribe_capabilities_init(&caps);
+        if (transcribe_model_get_capabilities(model->model, &caps) != TRANSCRIBE_OK || !caps.supports_streaming) {
+            return nullptr;
+        }
+        transcribe_session_params sessionParams;
+        transcribe_session_params_init(&sessionParams);
+        sessionParams.n_threads = model->threadCount > 0 ? model->threadCount : 0;
+        transcribe_session *session = nullptr;
+        if (transcribe_session_init(model->model, &sessionParams, &session) != TRANSCRIBE_OK || session == nullptr) {
+            return nullptr;
+        }
+        transcribe_set_abort_callback(session, shouldAbort, const_cast<TranscribeCppCancelToken *>(cancelToken));
+
+        transcribe_run_params params;
+        transcribe_run_params_init(&params);
+        params.task = TRANSCRIBE_TASK_TRANSCRIBE;
+        params.timestamps = TRANSCRIBE_TIMESTAMPS_NONE;
+        params.language = language != nullptr && language[0] != '\0' ? language : nullptr;
+        transcribe_stream_params streamParams;
+        transcribe_stream_params_init(&streamParams);
+        transcribe_status status = transcribe_stream_begin(session, &params, &streamParams);
+        if (status == TRANSCRIBE_ERR_UNSUPPORTED_LANGUAGE && params.language != nullptr) {
+            params.language = nullptr;
+            status = transcribe_stream_begin(session, &params, &streamParams);
+        }
+        auto *stream = status == TRANSCRIBE_OK ? new (std::nothrow) TranscribeCppStream() : nullptr;
+        if (stream == nullptr) {
+            transcribe_session_free(session);
+            return nullptr;
+        }
+        stream->owner = model;
+        stream->session = session;
+        model->streams++;
+        return stream;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+TranscribeCppStatus TranscribeCppStreamFeed(TranscribeCppStream *stream, const float *samples,
+    size_t sampleCount, char **text) {
+    if (text == nullptr) return TranscribeCppStatusInvalidArgument;
+    *text = nullptr;
+    if (stream == nullptr || stream->session == nullptr || samples == nullptr || sampleCount == 0
+        || sampleCount > static_cast<size_t>(INT32_MAX)) {
+        return TranscribeCppStatusInvalidArgument;
+    }
+    try {
+        transcribe_stream_update update;
+        transcribe_stream_update_init(&update);
+        const transcribe_status status = transcribe_stream_feed(stream->session, samples,
+                                                                static_cast<int>(sampleCount), &update);
+        if (status != TRANSCRIBE_OK) return bridgeStatus(status);
+        if (!update.committed_changed && !update.tentative_changed && !update.result_changed) {
+            return TranscribeCppStatusOK;
+        }
+        transcribe_stream_text snapshot;
+        transcribe_stream_text_init(&snapshot);
+        if (transcribe_stream_get_text(stream->session, &snapshot) != TRANSCRIBE_OK) return TranscribeCppStatusOK;
+        // Committed bytes never flicker; the tentative tail may change on every feed.
+        std::string visible;
+        if (snapshot.committed_text != nullptr) visible.append(snapshot.committed_text, snapshot.committed_text_bytes);
+        if (snapshot.tentative_text != nullptr) visible.append(snapshot.tentative_text, snapshot.tentative_text_bytes);
+        if (visible.empty() && snapshot.full_text != nullptr) visible.append(snapshot.full_text, snapshot.full_text_bytes);
+        *text = copy(visible.c_str());
+        return *text == nullptr ? TranscribeCppStatusOutOfMemory : TranscribeCppStatusOK;
+    } catch (const std::bad_alloc &) {
+        return TranscribeCppStatusOutOfMemory;
+    } catch (...) {
+        return TranscribeCppStatusFailed;
+    }
+}
+
+void TranscribeCppStreamFree(TranscribeCppStream *stream) {
+    if (stream == nullptr) return;
+    transcribe_session_free(stream->session);
+    if (stream->owner != nullptr && stream->owner->streams > 0) stream->owner->streams--;
+    delete stream;
+}
 
 } // extern "C"

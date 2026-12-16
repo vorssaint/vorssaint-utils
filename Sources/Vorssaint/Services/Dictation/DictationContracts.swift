@@ -180,10 +180,6 @@ struct DictationLiveTranscription: Sendable {
     let stop: @Sendable () -> Void
 }
 
-extension DictationEngineKind {
-    /// Whether Settings offers live transcription for this engine.
-    var supportsLiveTranscription: Bool { self == .apple }
-}
 
 enum DictationCorrectorAvailability: Equatable, Sendable {
     case available, appleIntelligenceDisabled, deviceNotEligible, modelNotReady, unsupportedOS, unknown

@@ -267,6 +267,14 @@ enum DictationSettingsSupport {
         return String(first).uppercased(with: locale) + name.dropFirst()
     }
 
+    /// Why live transcription is off for this engine and model, or nil when it works.
+    static func liveTranscriptionNote(engine: DictationEngineKind, selectedModel: WhisperModelDescriptor?,
+                                      strings: DictationStrings) -> String? {
+        guard engine == .whisper else { return nil }
+        guard let selectedModel else { return strings.liveNeedsModel }
+        return selectedModel.supportsStreaming ? nil : String(format: strings.liveUnsupportedFormat, selectedModel.displayName)
+    }
+
     /// Whether a model matches the search: its name, id, family, summary, or any language it understands.
     static func modelMatches(_ model: WhisperModelDescriptor, benchmark: WhisperBenchmark? = nil,
                              query: String, language: AppLanguage) -> Bool {

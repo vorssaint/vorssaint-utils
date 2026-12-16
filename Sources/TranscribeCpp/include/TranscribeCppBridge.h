@@ -78,6 +78,22 @@ TranscribeCppStatus TranscribeCppTranscribe(TranscribeCppModel *model, const flo
     size_t sampleCount, TranscribeCppOptions options, char **text, char **detectedLanguage);
 void TranscribeCppFreeText(char *text);
 
+/// A live transcription on its own session of a loaded model, for a preview while recording.
+/// Not thread-safe: use it from the thread that uses its model, and free it before the model.
+typedef struct TranscribeCppStream TranscribeCppStream;
+
+/// Opens a stream when the model streams (`supportsStreaming`); NULL otherwise. `language` as in
+/// `TranscribeCppOptions` (a language the model doesn't list falls back to none). `cancelToken`
+/// may be NULL and must outlive the stream.
+TranscribeCppStream *TranscribeCppStreamBegin(TranscribeCppModel *model, const char *language,
+    const TranscribeCppCancelToken *cancelToken);
+/// Feeds 16 kHz mono float samples. When the visible text changed, `*text` holds the stable text
+/// followed by the tentative tail; free it with `TranscribeCppFreeText`. Any status other than OK
+/// ends the stream: free it.
+TranscribeCppStatus TranscribeCppStreamFeed(TranscribeCppStream *stream, const float *samples,
+    size_t sampleCount, char **text);
+void TranscribeCppStreamFree(TranscribeCppStream *stream);
+
 #ifdef __cplusplus
 }
 #endif

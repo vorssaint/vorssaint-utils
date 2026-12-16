@@ -655,6 +655,32 @@ enum DictationTests {
                 suite.expect(false, "real transcribe.cpp transcription failed: \(result)")
             }
             suite.expect(engine.isModelLoaded, "model stays loaded after transcription")
+            if env["VORSSAINT_WHISPER_TEST_LIVE"] != nil {
+                final class Latest: @unchecked Sendable {
+                    private let lock = NSLock()
+                    private var text = "", at = Date.distantPast
+                    func set(_ value: String) { lock.withLock { text = value; at = Date() } }
+                    func get() -> String { lock.withLock { text } }
+                    func changed(within seconds: TimeInterval) -> Bool { lock.withLock { Date().timeIntervalSince(at) < seconds } }
+                }
+                let latest = Latest()
+                let start = Date()
+                if let live = engine.startLiveTranscription(language: lang, onText: { latest.set($0) }) {
+                    let step = Int(DictationAudio.targetSampleRate / 10)
+                    let samples = WhisperEngineSupport.resampled(audio.samples, from: audio.sampleRate)
+                    for offset in stride(from: 0, to: samples.count, by: step) {
+                        live.append(Array(samples[offset..<min(offset + step, samples.count)]))
+                        Thread.sleep(forTimeInterval: 0.02)
+                    }
+                    let end = Date().addingTimeInterval(10)
+                    while Date() < end, latest.get().isEmpty || latest.changed(within: 0.5) { Thread.sleep(forTimeInterval: 0.05) }
+                    live.stop()
+                    print("transcribe.cpp live preview (\(String(format: "%.2f", Date().timeIntervalSince(start))) s): \(latest.get())")
+                    suite.expect(!latest.get().isEmpty, "a streaming model shows a live preview")
+                } else {
+                    suite.expect(false, "live transcription did not start")
+                }
+            }
             let cancelled = runAsyncError { () async throws -> String in
                 let task = Task { try await engine.transcribe(audio, language: lang) }
                 task.cancel()

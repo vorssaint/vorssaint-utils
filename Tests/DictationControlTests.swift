@@ -474,8 +474,21 @@ enum DictationControlTests {
                      && transcript.update("how are", isFinal: false) == "Hello there. how are"
                      && transcript.update("How are you?", isFinal: true) == "Hello there. How are you?",
                      "live transcript keeps finalized text and swaps the volatile tail")
-        suite.expect(DictationEngineKind.apple.supportsLiveTranscription && !DictationEngineKind.whisper.supportsLiveTranscription,
-                     "only the Apple engine offers live transcription")
+        func local(_ id: String, streams: Bool) -> WhisperModelDescriptor {
+            WhisperModelDescriptor(
+                id: id, displayName: id, summary: "", family: "parakeet", fileName: "\(id).gguf",
+                downloadURL: URL(string: "https://huggingface.co/handy-computer/\(id)-gguf/resolve/main/\(id).gguf")!,
+                sizeBytes: 1, sha256: "", requiredMemoryBytes: 1, languages: ["en"],
+                supportsLanguageDetection: false, supportsStreaming: streams, isCurated: true)
+        }
+        let strings = DictationStrings.enUS
+        let note = { (engine: DictationEngineKind, model: WhisperModelDescriptor?) in
+            DictationSettingsSupport.liveTranscriptionNote(engine: engine, selectedModel: model, strings: strings)
+        }
+        suite.expect(note(.apple, nil) == nil && note(.whisper, local("nemotron", streams: true)) == nil
+                     && note(.whisper, nil) == strings.liveNeedsModel
+                     && note(.whisper, local("canary", streams: false)) == "canary can’t transcribe live. Models marked Live can.",
+                     "live transcription works with Apple and local models that stream, and says why otherwise")
     }
 
     // MARK: - HUD & control strings

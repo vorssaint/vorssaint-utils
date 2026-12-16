@@ -328,6 +328,108 @@ final class WhisperEngine: DictationEngine, @unchecked Sendable {
         queue.async { self.idleUnload?.cancel(); self.idleUnload = nil; self.loaded = nil }
     }
 
+    /// Streams the microphone into the selected model's own live session, for models that stream
+    /// (`WhisperModelDescriptor.supportsStreaming`). Preview only: the inserted text still comes from
+    /// `transcribe`. A model that can't stream, or a stream that fails, just shows nothing.
+    func startLiveTranscription(language: DictationLanguage, onText: @escaping @Sendable (String) -> Void) -> DictationLiveTranscription? {
+        #if arch(arm64)
+        let lookup = modelLookup()
+        guard case .installed = lookup, let token = CancelToken() else { return nil }
+        let live = LiveStream(token: token, onText: onText)
+        let drain: @Sendable () -> Void = { [weak self, live] in
+            guard let self else { return }
+            self.queue.async { self.feed(live, lookup: lookup, language: language) }
+        }
+        return DictationLiveTranscription(
+            append: { chunk in if live.enqueue(chunk) { drain() } },
+            stop: { [weak self, live] in
+                live.stop()
+                // After any feed already queued, and before a transcription queued later.
+                self?.queue.async { live.close() }
+            })
+        #else
+        return nil
+        #endif
+    }
+
+    /// Runs on `queue`, like every other use of the loaded model.
+    private func feed(_ live: LiveStream, lookup: WhisperModelLookup, language: DictationLanguage) {
+        guard let samples = live.takePending() else { return }
+        if live.stream == nil {
+            guard let model = try? loadModel(for: lookup), model.info.supportsStreaming else { return live.fail() }
+            scheduleIdleUnload()
+            let code = WhisperEngineSupport.nativeLanguage(for: language, advertised: model.languages)
+            guard let stream = Self.withCString(code, { TranscribeCppStreamBegin(model.pointer, $0, live.token.pointer) })
+            else { return live.fail() }
+            live.open(stream, model: model)
+        }
+        guard let stream = live.stream else { return }
+        var textPtr: UnsafeMutablePointer<CChar>?
+        defer { TranscribeCppFreeText(textPtr) }
+        let status = samples.withUnsafeBufferPointer { TranscribeCppStreamFeed(stream, $0.baseAddress, $0.count, &textPtr) }
+        guard status == TranscribeCppStatusOK else { return live.fail() }
+        if let textPtr { live.publish(WhisperEngineSupport.cleanedTranscript(String(cString: textPtr))) }
+    }
+
+    /// One live preview. The microphone thread queues audio; `queue` feeds it in batches, so a slow
+    /// model takes bigger bites instead of falling behind one buffer at a time.
+    private final class LiveStream: @unchecked Sendable {
+        /// Past this backlog the preview gives up rather than buffer an unlimited recording.
+        static let maximumBacklog = 30 * Int(DictationAudio.targetSampleRate)
+        let token: CancelToken
+        private let onText: @Sendable (String) -> Void
+        private let lock = NSLock()
+        private var pending: [Float] = []
+        private var scheduled = false, finished = false
+        private var lastText = ""
+        // Touched only on the engine's queue.
+        private(set) var stream: OpaquePointer?
+        private var model: LoadedModel?
+
+        init(token: CancelToken, onText: @escaping @Sendable (String) -> Void) { self.token = token; self.onText = onText }
+
+        /// Queues a chunk; true when the caller should schedule a feed.
+        func enqueue(_ chunk: [Float]) -> Bool {
+            lock.withLock {
+                guard !finished, !chunk.isEmpty else { return false }
+                pending.append(contentsOf: chunk.lazy.map { $0.isFinite ? $0 : 0 })
+                if pending.count > Self.maximumBacklog { finished = true; pending = []; token.cancel(); return false }
+                guard !scheduled else { return false }
+                scheduled = true
+                return true
+            }
+        }
+
+        func takePending() -> [Float]? {
+            lock.withLock {
+                scheduled = false
+                guard !finished, !pending.isEmpty else { return nil }
+                defer { pending = [] }
+                return pending
+            }
+        }
+
+        func publish(_ text: String) {
+            let changed = lock.withLock { () -> Bool in
+                guard !finished, text != lastText else { return false }
+                lastText = text
+                return true
+            }
+            if changed, !text.isEmpty { onText(text) }
+        }
+
+        func open(_ stream: OpaquePointer, model: LoadedModel) { self.stream = stream; self.model = model }
+        func stop() { lock.withLock { finished = true; pending = [] }; token.cancel() }
+        func fail() { stop(); close() }
+
+        func close() {
+            if let stream { TranscribeCppStreamFree(stream) }
+            stream = nil; model = nil
+        }
+
+        deinit { if let stream { TranscribeCppStreamFree(stream) } }
+    }
+
     private func perform<T: Sendable>(_ work: @escaping () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { cont in queue.async { cont.resume(with: Result(catching: work)) } }
     }
