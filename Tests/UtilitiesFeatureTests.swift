@@ -13,6 +13,7 @@ import VMStatisticsCompat
 
 enum UtilitiesFeatureTests {
     static func run(_ suite: TestSuite) {
+        FinderNewFileTests.run(suite)
         // MARK: Port manager parser
 
         let lsofFixture = """
@@ -24,15 +25,30 @@ enum UtilitiesFeatureTests {
         n[::1]:3000
         n*:3001
         p456
+        cDNS Resolver
+        PUDP
+        n*:5353
+        n[::]:5353
+        n192.168.1.5:61234->1.1.1.1:443
+        n[fe80::1%en0]:50000->[2606:4700::1111]:443
+        p789
         cOther Server
         PTCP
         n*:3000
         """
         let parsedPorts = PortManagerSupport.parseLsof(lsofFixture)
-        suite.expect(parsedPorts.map(\.port) == [3000, 3000, 3000, 3001],
-               "port parser keeps every distinct listening endpoint and removes exact duplicates")
+        suite.expect(parsedPorts.map(\.port) == [3000, 3000, 3000, 3001, 5353, 5353].sorted(),
+               "port parser keeps distinct TCP and UDP endpoints and removes exact duplicates")
         suite.expect(parsedPorts.filter { $0.pid == 123 }.count == 3,
                "port parser keeps multiple ports and address families for one process")
+        suite.expect(parsedPorts.filter { $0.protocolName == "TCP" }.count == 4
+                     && parsedPorts.filter { $0.protocolName == "UDP" }.count == 2,
+               "port parser preserves each socket's protocol")
+        suite.expect(!parsedPorts.contains { $0.port == 443 || $0.port == 61234 || $0.port == 50000 },
+               "connected UDP sockets are not listed, and never under their peer's port")
+        suite.expect(PortManagerSupport.lsofArguments.contains("-iUDP")
+                     && PortManagerSupport.lsofArguments.contains("-sTCP:LISTEN"),
+               "port snapshot includes UDP without broadening TCP beyond listeners")
 
         let invalidEndpointFixture = """
         p789
@@ -174,6 +190,18 @@ enum UtilitiesFeatureTests {
                "macOS has shown Tink as Boop in Sound settings since Big Sur")
         suite.expect(AlertSoundStrings.displayName(for: "Ping", language: .enUS) == "Sonar",
                "macOS has shown Ping as Sonar in Sound settings since Big Sur")
+        suite.expect(AlertSoundStrings.displayName(for: "Tink", language: .nl) == "Tik"
+                && AlertSoundStrings.displayName(for: "Bottle", language: .nl) == "Kiezel",
+               "Dutch alert sounds use Apple's localized macOS display names")
+        suite.expect(AlertSoundStrings.displayName(for: "Bottle", language: .cs) == "Oblázky"
+                && AlertSoundStrings.displayName(for: "Glass", language: .cs) == "Krystal"
+                && AlertSoundStrings.displayName(for: "Purr", language: .cs) == "Vyškubnutí",
+               "Czech alert sounds use Apple's localized macOS display names")
+        suite.expect(AlertSoundStrings.displayName(for: "Bottle", language: .ca) == "Còdol"
+                && AlertSoundStrings.displayName(for: "Hero", language: .ca) == "Heroïna"
+                && AlertSoundStrings.displayName(for: "Tink", language: .ca) == "Destapar"
+                && AlertSoundStrings.sortedNames(["Tink", "Bottle", "Blow"], language: .ca) == ["Blow", "Bottle", "Tink"],
+               "Catalan alert sounds sort by their macOS names, including accents")
         suite.expect(AlertSoundStrings.displayName(for: "Tink", language: .fr) == "Boop",
                "a supported language other than English gets its own translated name")
         suite.expect(AlertSoundStrings.displayName(for: "Ping", language: .ru) == "Сонар",
