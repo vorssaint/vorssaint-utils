@@ -116,6 +116,11 @@ final class RecorderButton: NSButton {
     /// the same key-view traversal to the next main run loop turn moves focus
     /// outside that event transaction. Newer systems keep the native path.
     var defersKeyViewTraversal = ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 15
+    /// nil follows the system keyboard-navigation setting; tests override it.
+    var keyboardNavigationEnabled: Bool?
+    private var allowsKeyViewTraversal: Bool {
+        keyboardNavigationEnabled ?? NSApp?.isFullKeyboardAccessEnabled ?? true
+    }
 
     deinit {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
@@ -201,12 +206,13 @@ final class RecorderButton: NSButton {
     /// field is not recording, hand that traversal to the next main run loop
     /// turn instead of letting it run inside this keyDown/SwiftUI event.
     private func deferKeyViewTraversalIfNeeded(_ event: NSEvent) -> Bool {
-        guard defersKeyViewTraversal, event.keyCode == UInt16(kVK_Tab) else { return false }
+        guard defersKeyViewTraversal, allowsKeyViewTraversal,
+              event.keyCode == UInt16(kVK_Tab) else { return false }
         let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
         guard event.modifierFlags.intersection(blocked).isEmpty else { return false }
         let backwards = event.modifierFlags.contains(.shift)
         DispatchQueue.main.async { [weak self] in
-            guard let self, !self.isRecording,
+            guard let self, !self.isRecording, self.allowsKeyViewTraversal,
                   let window = self.window, window.firstResponder === self else { return }
             if backwards {
                 window.selectPreviousKeyView(nil)

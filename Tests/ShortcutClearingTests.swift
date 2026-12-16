@@ -448,11 +448,20 @@ enum ShortcutClearingTests {
                              characters: "\t", charactersIgnoringModifiers: "\t",
                              isARepeat: false, keyCode: keyCode)!
         }
+        // Other suites can leave sources that return a single run-loop turn
+        // early, so wait until a sentinel queued behind the deferred block runs.
         func drainMainQueue() {
-            RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
+            var drained = false
+            DispatchQueue.main.async { drained = true }
+            let deadline = Date().addingTimeInterval(1)
+            while !drained && Date() < deadline {
+                RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.001))
+            }
+            suite.expect(drained, "the main queue drains during the Tab traversal test")
         }
         let focused = RecorderButton()
         focused.defersKeyViewTraversal = true
+        focused.keyboardNavigationEnabled = true
         let focusedWindow = focused.window!
         _ = focusedWindow.makeFirstResponder(focused)
         focused.keyDown(with: keyEvent(UInt16(kVK_Tab)))
@@ -464,6 +473,7 @@ enum ShortcutClearingTests {
 
         let backwards = RecorderButton()
         backwards.defersKeyViewTraversal = true
+        backwards.keyboardNavigationEnabled = true
         let backwardsWindow = backwards.window!
         _ = backwardsWindow.makeFirstResponder(backwards)
         backwards.keyDown(with: keyEvent(UInt16(kVK_Tab), modifiers: .shift))
@@ -473,6 +483,7 @@ enum ShortcutClearingTests {
 
         let modified = RecorderButton()
         modified.defersKeyViewTraversal = true
+        modified.keyboardNavigationEnabled = true
         let modifiedWindow = modified.window!
         _ = modifiedWindow.makeFirstResponder(modified)
         modified.keyDown(with: keyEvent(UInt16(kVK_Tab), modifiers: .command))
@@ -482,6 +493,7 @@ enum ShortcutClearingTests {
 
         let native = RecorderButton()
         native.defersKeyViewTraversal = false
+        native.keyboardNavigationEnabled = true
         let nativeWindow = native.window!
         _ = nativeWindow.makeFirstResponder(native)
         native.keyDown(with: keyEvent(UInt16(kVK_Tab)))
@@ -491,6 +503,7 @@ enum ShortcutClearingTests {
 
         let moved = RecorderButton()
         moved.defersKeyViewTraversal = true
+        moved.keyboardNavigationEnabled = true
         let movedWindow = moved.window!
         _ = movedWindow.makeFirstResponder(moved)
         moved.keyDown(with: keyEvent(UInt16(kVK_Tab)))
@@ -500,8 +513,20 @@ enum ShortcutClearingTests {
         suite.expect(movedWindow.nextSelections == 0,
                      "deferred traversal does not steal focus after it moved elsewhere")
 
+        let gated = RecorderButton()
+        gated.defersKeyViewTraversal = true
+        gated.keyboardNavigationEnabled = false
+        let gatedWindow = gated.window!
+        _ = gatedWindow.makeFirstResponder(gated)
+        gated.keyDown(with: keyEvent(UInt16(kVK_Tab)))
+        drainMainQueue()
+        suite.expect(gatedWindow.nextSelections == 0 && gatedWindow.previousSelections == 0
+                     && gated.keyDownCalls == 1,
+                     "keyboard navigation off keeps plain Tab on the ordinary inert path")
+
         let listening = RecorderButton()
         listening.defersKeyViewTraversal = true
+        listening.keyboardNavigationEnabled = true
         let listeningWindow = listening.window!
         _ = listeningWindow.makeFirstResponder(listening)
         var invalid = 0
