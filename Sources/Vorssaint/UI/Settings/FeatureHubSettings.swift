@@ -1275,9 +1275,7 @@ extension AppFeature {
         case .notchGestures: return FeatureStrings.notchGestures(language).title
         case .notchTimer: return FeatureStrings.notchActivities(language).timer
         case .notchAccessories: return FeatureStrings.notchActivities(language).accessories
-        // Placeholder, same as NotchView.swift's module-title stub: swap for
-        // Task 4's dedicated FeatureStrings.notchDisplayArrangement(_:).title.
-        case .notchDisplayArrangement: return FeatureStrings.brightness(language).pageTitle
+        case .notchDisplayArrangement: return FeatureStrings.notchDisplayArrangement(language).title
         case .notchNotifications: return FeatureStrings.notchNotifications(language).title
         case .notchLyrics: return FeatureStrings.notchMusicExtras(language).lyrics
         case .notchQueue: return FeatureStrings.notchMusicExtras(language).queue
@@ -1366,9 +1364,7 @@ extension AppFeature {
         case .notchGestures: return FeatureStrings.notchGestures(L10n.shared.language).description
         case .notchTimer: return FeatureStrings.notchActivities(L10n.shared.language).timerDescription
         case .notchAccessories: return FeatureStrings.notchActivities(L10n.shared.language).accessoryDescription
-        // Placeholder description reusing the existing displaysSummary copy
-        // Task 1 added; Task 4 is expected to give this its own dedicated string.
-        case .notchDisplayArrangement: return FeatureStrings.notchEditor(L10n.shared.language).displaysSummary
+        case .notchDisplayArrangement: return FeatureStrings.notchDisplayArrangement(L10n.shared.language).hubDescription
         case .notchNotifications: return FeatureStrings.notchNotifications(L10n.shared.language).description
         case .notchLyrics: return FeatureStrings.notchMusicExtras(L10n.shared.language).lyricsDescription
         case .notchQueue: return FeatureStrings.notchMusicExtras(L10n.shared.language).queueDescription

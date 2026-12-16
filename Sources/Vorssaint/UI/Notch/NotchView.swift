@@ -584,7 +584,7 @@ struct NotchView: View {
             case .scratchpad: NotchScratchpadView(service: service)
             case .agents: NotchAgentsView(size: pageSize)
             case .watch: NotchWatchView(size: pageSize)
-            case .displays: EmptyView()  // Stub until live service is built
+            case .displays: NotchDisplayArrangementView(size: pageSize)
             }
         }
     }
@@ -820,7 +820,7 @@ extension NotchModule: PanelOrderItem {
         case .scratchpad: return FeatureStrings.scratchpad(language).pageTitle
         case .agents: return FeatureStrings.notchAgents(language).title
         case .watch: return FeatureStrings.notchWatch(language).title
-        case .displays: return FeatureStrings.brightness(language).pageTitle
+        case .displays: return FeatureStrings.notchDisplayArrangement(language).title
         }
     }
 }

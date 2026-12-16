@@ -382,7 +382,7 @@ extension FeatureStrings {
             scratchpadSummary: "Notas rápidas que se guardan solas.",
             agentsSummary: "Uso, límites y costes de Claude Code, Codex, OpenCode, GitHub Copilot y Cursor.",
             watchSummary: "Cualquier parte de una ventana, leída en directo, con aviso cuando cambie.",
-            displaysSummary: "Arrange external displays and control their brightness."
+            displaysSummary: "Organiza las pantallas externas y controla su brillo."
         )
         case .ca: return NotchEditorStrings(
             layout: "Disposició",
@@ -452,7 +452,7 @@ extension FeatureStrings {
             scratchpadSummary: "Notes ràpides que es desen soles.",
             agentsSummary: "Ús, límits i costos del Claude Code, el Codex, l’OpenCode, el GitHub Copilot i el Cursor.",
             watchSummary: "Qualsevol part d’una finestra, llegida en directe, amb un avís quan canvia.",
-            displaysSummary: "Arrange external displays and control their brightness."
+            displaysSummary: "Organitza les pantalles externes i controla la brillantor."
         )
         case .sk: return NotchEditorStrings(
             layout: "Rozloženie",
@@ -522,7 +522,7 @@ extension FeatureStrings {
             scratchpadSummary: "Rýchle poznámky, ktoré sa ukladajú samy.",
             agentsSummary: "Využitie, limity a náklady Claude Code, Codexu, OpenCode, GitHub Copilot a Cursor.",
             watchSummary: "Ľubovoľná časť okna čítaná naživo s upozornením, keď sa zmení.",
-            displaysSummary: "Arrange external displays and control their brightness."
+            displaysSummary: "Usporiadajte externé displeje a ovládajte ich jas."
         )
         case .cs: return NotchEditorStrings(
             layout: "Rozložení",
@@ -592,7 +592,7 @@ extension FeatureStrings {
             scratchpadSummary: "Rychlé poznámky, které se ukládají samy.",
             agentsSummary: "Využití, limity a náklady Claude Code, Codexu, OpenCode, GitHub Copilot a Cursor.",
             watchSummary: "Libovolná část okna čtená živě s upozorněním, když se změní.",
-            displaysSummary: "Arrange external displays and control their brightness."
+            displaysSummary: "Uspořádejte externí displeje a ovládejte jejich jas."
         )
         case .de: return NotchEditorStrings(
             layout: "Layout",
@@ -662,7 +662,7 @@ extension FeatureStrings {
             scratchpadSummary: "Schnelle Notizen, die sich selbst sichern.",
             agentsSummary: "Nutzung, Limits und Kosten von Claude Code, Codex, OpenCode, GitHub Copilot und Cursor.",
             watchSummary: "Ein beliebiger Teil eines Fensters, live gelesen, mit Hinweis bei Änderungen.",
-            displaysSummary: "Arrange external displays and control their brightness."
+            displaysSummary: "Ordne externe Bildschirme an und steuere ihre Helligkeit."
         )
         case .fr: return NotchEditorStrings(
             layout: "Disposition",
@@ -732,7 +732,7 @@ extension FeatureStrings {
             scratchpadSummary: "Des notes rapides qui s’enregistrent seules.",
             agentsSummary: "Utilisation, limites et coûts de Claude Code, Codex, OpenCode, GitHub Copilot et Cursor.",
             watchSummary: "N’importe quelle partie d’une fenêtre, lue en direct, avec une alerte quand elle change.",
-            displaysSummary: "Arrange external displays and control their brightness."
+            displaysSummary: "Disposez les écrans externes et réglez leur luminosité."
         )
         case .it: return NotchEditorStrings(
             layout: "Layout",
@@ -802,7 +802,7 @@ extension FeatureStrings {
             scratchpadSummary: "Note veloci che si salvano da sole.",
             agentsSummary: "Uso, limiti e costi di Claude Code, Codex, OpenCode, GitHub Copilot e Cursor.",
             watchSummary: "Qualsiasi parte di una finestra, letta dal vivo, con un avviso quando cambia.",
-            displaysSummary: "Arrange external displays and control their brightness."
+            displaysSummary: "Disponi gli schermi esterni e controlla la loro luminosità."
         )
         case .ru: return NotchEditorStrings(
             layout: "Макет",
@@ -872,7 +872,7 @@ extension FeatureStrings {
             scratchpadSummary: "Быстрые заметки, которые сохраняются сами.",
             agentsSummary: "Использование, лимиты и стоимость Claude Code, Codex, OpenCode, GitHub Copilot и Cursor.",
             watchSummary: "Любая часть окна, читаемая вживую, с оповещением об изменениях.",
-            displaysSummary: "Arrange external displays and control their brightness."
+            displaysSummary: "Располагайте внешние дисплеи и управляйте их яркостью."
         )
         case .tr: return NotchEditorStrings(
             layout: "Yerleşim",
@@ -942,7 +942,7 @@ extension FeatureStrings {
             scratchpadSummary: "Kendi kendine kaydedilen hızlı notlar.",
             agentsSummary: "Claude Code, Codex, GitHub Copilot, OpenCode ve Cursor kullanımı, sınırları ve maliyetleri.",
             watchSummary: "Bir pencerenin herhangi bir bölümü, canlı okunur ve değişince haber verilir.",
-            displaysSummary: "Arrange external displays and control their brightness."
+            displaysSummary: "Harici ekranları düzenleyin ve parlaklıklarını ayarlayın."
         )
         case .ja: return NotchEditorStrings(
             layout: "レイアウト",
@@ -1012,7 +1012,7 @@ extension FeatureStrings {
             scratchpadSummary: "自動で保存されるクイックメモ。",
             agentsSummary: "Claude Code、Codex、OpenCode、GitHub Copilot、Cursorの使用量、上限、コスト。",
             watchSummary: "ウインドウの好きな部分をライブで読み取り、変化したら知らせます。",
-            displaysSummary: "Arrange external displays and control their brightness."
+            displaysSummary: "外部ディスプレイの配置と明るさの調整。"
         )
         case .ko: return NotchEditorStrings(
             layout: "레이아웃",
@@ -1082,7 +1082,7 @@ extension FeatureStrings {
             scratchpadSummary: "저절로 저장되는 빠른 메모.",
             agentsSummary: "Claude Code, Codex, OpenCode, GitHub Copilot, Cursor의 사용량, 한도, 비용.",
             watchSummary: "윈도우의 원하는 부분을 실시간으로 읽고 바뀌면 알려 줍니다.",
-            displaysSummary: "Arrange external displays and control their brightness."
+            displaysSummary: "외장 디스플레이 배치와 밝기 조절."
         )
         case .zhHans: return NotchEditorStrings(
             layout: "布局",
@@ -1152,7 +1152,7 @@ extension FeatureStrings {
             scratchpadSummary: "自动保存的快速笔记。",
             agentsSummary: "Claude Code、Codex、OpenCode、GitHub Copilot 和 Cursor 的用量、限额和费用。",
             watchSummary: "实时读取窗口的任意部分，变化时提醒你。",
-            displaysSummary: "Arrange external displays and control their brightness."
+            displaysSummary: "排列外接显示器并调节亮度。"
         )
         case .zhTW: return NotchEditorStrings(
             layout: "佈局",
@@ -1222,7 +1222,7 @@ extension FeatureStrings {
             scratchpadSummary: "自動儲存的快速筆記。",
             agentsSummary: "Claude Code、Codex、OpenCode、GitHub Copilot 和 Cursor 的用量、限額和費用。",
             watchSummary: "即時讀取視窗的任何部分，變化時提醒你。",
-            displaysSummary: "Arrange external displays and control their brightness."
+            displaysSummary: "排列外接螢幕並調整亮度。"
         )
         case .zhHK: return NotchEditorStrings(
             layout: "佈局",
@@ -1292,7 +1292,7 @@ extension FeatureStrings {
             scratchpadSummary: "自動儲存的快速筆記。",
             agentsSummary: "Claude Code、Codex、OpenCode、GitHub Copilot 和 Cursor 的用量、限額和費用。",
             watchSummary: "即時讀取視窗的任何部分，變化時提醒你。",
-            displaysSummary: "Arrange external displays and control their brightness."
+            displaysSummary: "排列外置螢幕並調整亮度。"
         )
         case .uk: return NotchEditorStrings(
             layout: "Розкладка",
@@ -1362,7 +1362,7 @@ extension FeatureStrings {
             scratchpadSummary: "Швидкі нотатки, що зберігаються автоматично.",
             agentsSummary: "Використання Claude Code, Codex, OpenCode, GitHub Copilot і Cursor, ліміти й витрати.",
             watchSummary: "Будь-яка частина вікна, яку читають наживо, зі сповіщенням про зміни.",
-            displaysSummary: "Arrange external displays and control their brightness."
+            displaysSummary: "Розташуйте зовнішні дисплеї та керуйте їхньою яскравістю."
         )
         }
     }
