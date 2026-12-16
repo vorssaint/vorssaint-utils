@@ -388,6 +388,8 @@ enum DefaultsKey {
     static let dictationHUDPosition = "dictationHUDPosition"            // DictationHUDPosition.rawValue
     static let dictationSoundTheme = "dictationSoundTheme"              // DictationSoundTheme.rawValue
     static let dictationLiveTranscription = "dictationLiveTranscription"
+    static let dictationSpeechKeepLoaded = "dictationSpeechKeepLoaded"        // DictationKeepLoaded.rawValue
+    static let dictationCorrectorKeepLoaded = "dictationCorrectorKeepLoaded"  // DictationKeepLoaded.rawValue
     static let dictationVocabulary = "dictationVocabulary"              // JSON [DictationVocabularyEntry]
     static let panelUtilityMedia = "panelUtilityMedia"
     static let panelUtilityClipboard = "panelUtilityClipboard"
@@ -1733,6 +1735,8 @@ enum Defaults {
         DefaultsKey.dictationHUDPosition: DictationHUDPosition.defaultValue.rawValue,
         DefaultsKey.dictationSoundTheme: DictationSoundTheme.defaultValue.rawValue,
         DefaultsKey.dictationLiveTranscription: false,
+        DefaultsKey.dictationSpeechKeepLoaded: DictationKeepLoaded.speechDefault.rawValue,
+        DefaultsKey.dictationCorrectorKeepLoaded: DictationKeepLoaded.correctorDefault.rawValue,
         DefaultsKey.dictationVocabulary: "[]",
         DefaultsKey.panelUtilityMedia: true,
         DefaultsKey.panelUtilityClipboard: true,

@@ -417,6 +417,14 @@ enum DictationSettingsSupport {
         return String(format: strings.downloadRemainingFormat, formatter.string(from: max(seconds.rounded(), 1)) ?? "")
     }
 
+    /// "3 minutes", in the app's language.
+    static func keepLoadedText(_ option: DictationKeepLoaded, language: AppLanguage) -> String {
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .full; formatter.allowedUnits = [.minute]
+        var calendar = Calendar.current; calendar.locale = language.formattingLocale(); formatter.calendar = calendar
+        return formatter.string(from: option.seconds) ?? option.rawValue
+    }
+
     static func fileSizeText(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: max(0, bytes), countStyle: .file) }
     static func memorySizeText(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: max(0, bytes), countStyle: .memory) }
 }

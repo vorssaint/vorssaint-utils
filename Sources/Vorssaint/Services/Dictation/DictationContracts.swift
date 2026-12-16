@@ -190,6 +190,15 @@ enum DictationCorrectorAvailability: Equatable, Sendable {
     var isAvailable: Bool { self == .available }
 }
 
+/// How long a local model stays loaded after its last use, so the next dictation starts right away.
+enum DictationKeepLoaded: String, CaseIterable, Codable, Sendable {
+    case minutes3 = "3", minutes5 = "5", minutes10 = "10", minutes15 = "15"
+    static let speechDefault: Self = .minutes10
+    static let correctorDefault: Self = .minutes5
+    static func sanitized(_ raw: String?, default fallback: Self) -> Self { Self(rawValue: raw ?? "") ?? fallback }
+    var seconds: TimeInterval { (Double(rawValue) ?? 5) * 60 }
+}
+
 /// Which language model corrects and tidies the transcript.
 enum DictationCorrectorKind: String, CaseIterable, Codable, Sendable {
     case appleIntelligence, local
@@ -290,6 +299,8 @@ struct DictationPreferences: Equatable, Sendable {
     var hudPosition: DictationHUDPosition = .defaultValue
     var soundTheme: DictationSoundTheme = .defaultValue
     var liveTranscriptionEnabled: Bool = false
+    var speechKeepLoaded: DictationKeepLoaded = .speechDefault
+    var correctorKeepLoaded: DictationKeepLoaded = .correctorDefault
     var vocabulary: [DictationVocabularyEntry] = []
 
     /// The primary (first) language: Apple speech recognizes one locale at a time.
@@ -311,6 +322,8 @@ struct DictationPreferences: Equatable, Sendable {
             hudPosition: .sanitized(stringFor(DefaultsKey.dictationHUDPosition)),
             soundTheme: .sanitized(stringFor(DefaultsKey.dictationSoundTheme)),
             liveTranscriptionEnabled: boolFor(DefaultsKey.dictationLiveTranscription),
+            speechKeepLoaded: .sanitized(stringFor(DefaultsKey.dictationSpeechKeepLoaded), default: .speechDefault),
+            correctorKeepLoaded: .sanitized(stringFor(DefaultsKey.dictationCorrectorKeepLoaded), default: .correctorDefault),
             vocabulary: DictationVocabulary.decode(stringFor(DefaultsKey.dictationVocabulary)))
     }
 

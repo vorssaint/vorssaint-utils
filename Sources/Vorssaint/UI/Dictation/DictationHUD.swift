@@ -31,6 +31,7 @@ final class DictationHUD {
             meter = DictationHUDMeter()
             model.levels = nil
             model.transcript = nil
+            model.ready = false
         }
         model.position = position
         model.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -49,6 +50,12 @@ final class DictationHUD {
         guard isVisible, model.content?.indicator == .level else { return }
         meter.append(level)
         if meter.expanded, model.levels != meter.history { model.levels = meter.history }
+    }
+
+    /// The microphone turns from pink to white once speech is being heard.
+    func showRecordingReady() {
+        guard isVisible, model.content?.indicator == .level, !model.ready else { return }
+        model.ready = true
     }
 
     func showLiveTranscript(_ text: String?) {
@@ -153,6 +160,7 @@ private final class DictationHUDModel: ObservableObject {
     @Published var transcript: String?
     @Published var position = DictationHUDPosition.defaultValue
     @Published var reduceMotion = false
+    @Published var ready = false
 }
 
 private struct DictationHUDView: View {
@@ -193,15 +201,21 @@ private struct DictationHUDView: View {
             .background(DictationGlass())
         } else {
             let working = content.indicator == .progress
-            let width: CGFloat = working ? 66 : model.levels == nil ? DictationHUDPosition.pillHeight : 128
+            let width: CGFloat = working ? 66 : model.levels == nil ? DictationHUDPosition.pillHeight : 150
+            let microphone = Image(systemName: content.symbolName)
+                .foregroundStyle(model.ready ? Color.white : Color.pink)
+                .animation(model.reduceMotion ? nil : .easeOut(duration: 0.2), value: model.ready)
             ZStack {
                 if working {
                     Image(systemName: model.reduceMotion ? content.symbolName : "waveform")
                         .symbolEffect(.variableColor.iterative, options: .repeating, isActive: !model.reduceMotion)
                 } else if let levels = model.levels {
-                    waveform(levels)
+                    HStack(spacing: 8) {
+                        microphone.font(.system(size: 13, weight: .semibold))
+                        waveform(levels)
+                    }
                 } else {
-                    Image(systemName: content.symbolName).foregroundStyle(.pink)
+                    microphone
                 }
             }
             .font(.system(size: 17, weight: .medium))

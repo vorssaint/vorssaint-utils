@@ -218,7 +218,8 @@ enum WhisperEngineSupport {
 final class WhisperEngine: DictationEngine, @unchecked Sendable {
     struct Configuration: Equatable, Sendable {
         var usesGPU = true
-        var idleUnloadDelay: TimeInterval? = 10 * 60
+        /// How long the model stays loaded after its last use; nil follows the Keep loaded setting.
+        var idleUnloadDelay: TimeInterval? = nil
         static let standard = Configuration()
     }
 
@@ -521,7 +522,7 @@ final class WhisperEngine: DictationEngine, @unchecked Sendable {
 
     private func scheduleIdleUnload() {
         idleUnload?.cancel(); idleUnload = nil
-        guard let delay = configuration.idleUnloadDelay else { return }
+        let delay = configuration.idleUnloadDelay ?? DictationPreferences.load().speechKeepLoaded.seconds
         let item = DispatchWorkItem { [weak self] in self?.loaded = nil; self?.idleUnload = nil }
         idleUnload = item
         queue.asyncAfter(deadline: .now() + delay, execute: item)

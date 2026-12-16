@@ -18,6 +18,8 @@ struct DictationSettingsView: View {
     @AppStorage(DefaultsKey.dictationCorrector) private var correctorRaw = DictationCorrectorKind.defaultValue.rawValue
     @AppStorage(DefaultsKey.dictationCorrectionPrompt) private var correctionGuide = ""
     @AppStorage(DefaultsKey.dictationLiveTranscription) private var liveTranscription = false
+    @AppStorage(DefaultsKey.dictationSpeechKeepLoaded) private var speechKeepLoadedRaw = DictationKeepLoaded.speechDefault.rawValue
+    @AppStorage(DefaultsKey.dictationCorrectorKeepLoaded) private var correctorKeepLoadedRaw = DictationKeepLoaded.correctorDefault.rawValue
     @AppStorage(DefaultsKey.dictationActivationMode) private var activationRaw = DictationActivationMode.defaultValue.rawValue
     @AppStorage(DefaultsKey.dictationMicrophone) private var microphoneUID = ""
     @State private var microphones: [DictationMicrophone.Device] = []
@@ -147,6 +149,11 @@ struct DictationSettingsView: View {
             }
             if engine == .apple { appleStatusRow }
             liveTranscriptionRow
+            if engine == .whisper {
+                keepLoadedRow(selection: syncedBinding(
+                    get: { DictationKeepLoaded.sanitized(speechKeepLoadedRaw, default: .speechDefault) },
+                    set: { speechKeepLoadedRaw = $0.rawValue }))
+            }
             DictationTranscriptionTestRow(engine: engine, isEnabled: enabled && !controller.phase.isBusy,
                                           active: $transcriptionTesting)
                 .disabled(microphoneTesting)
@@ -154,6 +161,18 @@ struct DictationSettingsView: View {
             if engine == .whisper { modelsSection }
         }
         .disabled(!enabled)
+    }
+
+    private func keepLoadedRow(selection: Binding<DictationKeepLoaded>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Picker(strings.keepLoadedLabel, selection: selection) {
+                ForEach(DictationKeepLoaded.allCases, id: \.self) {
+                    Text(DictationSettingsSupport.keepLoadedText($0, language: l10n.language)).tag($0)
+                }
+            }
+            .pickerStyle(.menu)
+            caption(strings.keepLoadedCaption)
+        }
     }
 
     /// Apple always streams; a local model only when it's marked Live.
@@ -481,7 +500,12 @@ struct DictationSettingsView: View {
                         caption(corrector == .appleIntelligence ? strings.correctorAppleCaption : strings.correctorLocalCaption)
                     }
                 }
-                if corrector == .local { DictationLanguageModelList() }
+                if corrector == .local {
+                    keepLoadedRow(selection: syncedBinding(
+                        get: { DictationKeepLoaded.sanitized(correctorKeepLoadedRaw, default: .correctorDefault) },
+                        set: { correctorKeepLoadedRaw = $0.rawValue }))
+                    DictationLanguageModelList()
+                }
             }
         }
         .disabled(!enabled)

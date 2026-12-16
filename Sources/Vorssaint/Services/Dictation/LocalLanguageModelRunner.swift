@@ -106,7 +106,9 @@ enum LocalLanguageModelRunnerError: Error, Equatable, Sendable {
 /// Everything that touches the process runs on `queue`.
 final class LocalLanguageModelRunner: @unchecked Sendable {
     static let helperName = "vorssaint-llm"
-    static let shared = LocalLanguageModelRunner(helperURL: bundledHelperURL())
+    static let shared = LocalLanguageModelRunner(helperURL: bundledHelperURL()) {
+        DictationPreferences.load().correctorKeepLoaded.seconds
+    }
 
     /// `Contents/Helpers/vorssaint-llm` inside the app.
     static func bundledHelperURL(bundle: Bundle = .main) -> URL? {
@@ -115,7 +117,8 @@ final class LocalLanguageModelRunner: @unchecked Sendable {
     }
 
     let helperURL: URL?
-    private let idleTimeout: TimeInterval
+    /// Read each time the helper goes quiet, so a changed setting applies to the next wait.
+    private let idleTimeout: @Sendable () -> TimeInterval
     /// How long a cancelled request may take to stop before the helper is ended.
     private let cancelGrace: TimeInterval
     private let queue = DispatchQueue(label: "com.vorssaint.dictation.local-language-model", qos: .userInitiated)
@@ -134,8 +137,12 @@ final class LocalLanguageModelRunner: @unchecked Sendable {
     private var idleTimer: DispatchWorkItem?
     private var observesTermination = false
 
-    init(helperURL: URL?, idleTimeout: TimeInterval = 5 * 60, cancelGrace: TimeInterval = 3) {
+    init(helperURL: URL?, cancelGrace: TimeInterval = 3, idleTimeout: @escaping @Sendable () -> TimeInterval) {
         self.helperURL = helperURL; self.idleTimeout = idleTimeout; self.cancelGrace = cancelGrace
+    }
+
+    convenience init(helperURL: URL?, idleTimeout: TimeInterval = DictationKeepLoaded.correctorDefault.seconds, cancelGrace: TimeInterval = 3) {
+        self.init(helperURL: helperURL, cancelGrace: cancelGrace) { idleTimeout }
     }
 
     var isRunning: Bool { queue.sync { process != nil } }
@@ -296,7 +303,7 @@ final class LocalLanguageModelRunner: @unchecked Sendable {
             self.stop()
         }
         idleTimer = timer
-        queue.asyncAfter(deadline: .now() + idleTimeout, execute: timer)
+        queue.asyncAfter(deadline: .now() + idleTimeout(), execute: timer)
     }
 
     private func observeTerminationIfNeeded() {

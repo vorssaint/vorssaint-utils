@@ -138,7 +138,8 @@ final class DictationController: ObservableObject {
                       app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
                 return app.localizedName
             },
-            showLiveTranscript: { [weak self] in self?.hud.showLiveTranscript($0) }))
+            showLiveTranscript: { [weak self] in self?.hud.showLiveTranscript($0) },
+            showRecordingReady: { [weak self] in self?.hud.showRecordingReady() }))
         session.onPhaseChange = { [weak self] phase in
             if let self, self.phase != phase { self.phase = phase }
             if case .failed(.speechPermissionDenied) = phase {

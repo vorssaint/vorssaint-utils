@@ -207,6 +207,7 @@ enum DictationControlTests {
         var micReqs = 0, axReqs = 0, correctorBuilds = 0, escapeArmed = false
         var texts: [String] = [], phases: [DictationPhase] = [], levels: [Float] = [], cues: [DictationSoundCue] = []
         var liveTexts: [String?] = []
+        var readyCount = 0
         var recorders: [FakeRecorder] = [], engines: [FakeEngine] = []
         let corrector = FakeCorrector()
         var configureEngine: (FakeEngine) -> Void = { _ in }
@@ -243,7 +244,8 @@ enum DictationControlTests {
                 },
                 setEscapeArmed: { [unowned self] in self.escapeArmed = $0 },
                 frontmostAppName: { "Notes" },
-                showLiveTranscript: { [unowned self] in self.liveTexts.append($0) }))
+                showLiveTranscript: { [unowned self] in self.liveTexts.append($0) },
+                showRecordingReady: { [unowned self] in self.readyCount += 1 }))
         }
 
         func isPending(_ delay: TimeInterval) -> Bool { jobs.contains { $0.delay == delay } }
@@ -285,13 +287,15 @@ enum DictationControlTests {
         let h = Harness()
         h.press(0); h.release(0.1)
         h.settle(until: { h.recorders.last?.startCount == 1 })
+        h.settle(until: { h.readyCount == 1 })
+        suite.expect(h.readyCount == 1, "the HUD hears it once the microphone is open and the model is loaded")
         h.recorders.last?.onLevel?(0.4); h.recorders.last?.onLevel?(3)
         h.press(2); h.release(2.1); h.settleIdle()
         suite.expect(h.texts == ["hello world"] && h.session.phase == .idle && !h.escapeArmed
                      && h.phases == [.recording(.toggle), .transcribing, .inserting, .idle]
                      && h.levels == [0.4, 1] && h.cues == [.start, .stop]
                      && h.engines.last?.lastLanguage == DictationLanguage(identifier: "it")
-                     && h.fire(DictationSession.engineIdleUnloadDelay) && h.engines.last?.unloadCount == 1,
+                     && h.fire(DictationKeepLoaded.speechDefault.seconds) && h.engines.last?.unloadCount == 1,
                      "tap dictation records, streams clamped levels, inserts text and schedules idle unload")
 
         // Hold & quiet mode
@@ -474,6 +478,23 @@ enum DictationControlTests {
                      && transcript.update("how are", isFinal: false) == "Hello there. how are"
                      && transcript.update("How are you?", isFinal: true) == "Hello there. How are you?",
                      "live transcript keeps finalized text and swaps the volatile tail")
+        var keep = Harness.defaultPrefs
+        keep.speechKeepLoaded = .minutes3
+        let loaded = Harness(keep)
+        loaded.press(0); loaded.release(0.1); loaded.settle(until: { loaded.recorders.last?.startCount == 1 })
+        loaded.recorders.last?.onLevel?(0.4)
+        loaded.press(2); loaded.release(2.1); loaded.settleIdle()
+        suite.expect(loaded.isPending(180) && !loaded.isPending(DictationKeepLoaded.speechDefault.seconds)
+                     && loaded.fire(180) && loaded.engines.last?.unloadCount == 1,
+                     "the speech model stays loaded for the chosen time")
+        let stored = DictationPreferences.load(boolFor: { _ in false }, stringFor: {
+            [DefaultsKey.dictationSpeechKeepLoaded: "15", DefaultsKey.dictationCorrectorKeepLoaded: "nonsense"][$0]
+        })
+        suite.expect(stored.speechKeepLoaded == .minutes15 && stored.correctorKeepLoaded == .correctorDefault
+                     && DictationKeepLoaded.minutes3.seconds == 180 && DictationKeepLoaded.allCases.map(\.rawValue) == ["3", "5", "10", "15"]
+                     && DictationSettingsSupport.keepLoadedText(.minutes15, language: .enUS) == "15 minutes",
+                     "keep loaded reads 3, 5, 10 or 15 minutes and falls back to the default")
+
         func local(_ id: String, streams: Bool) -> WhisperModelDescriptor {
             WhisperModelDescriptor(
                 id: id, displayName: id, summary: "", family: "parakeet", fileName: "\(id).gguf",

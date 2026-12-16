@@ -159,10 +159,11 @@ final class DictationSession {
         var frontmostAppName: @MainActor () -> String? = { nil }
         /// Live (partial) transcript shown above the HUD; nil hides it.
         var showLiveTranscript: @MainActor (String?) -> Void = { _ in }
+        /// The microphone is open and the speech model is loaded: what's said now is heard.
+        var showRecordingReady: @MainActor () -> Void = {}
     }
 
     static let errorDisplayDuration: TimeInterval = 2.5
-    static let engineIdleUnloadDelay: TimeInterval = 5 * 60
     static let silenceLevel: Float = 0.000_5
     /// At most about 12 live transcript updates a second.
     static let liveTranscriptInterval: TimeInterval = 1.0 / 12
@@ -262,8 +263,13 @@ final class DictationSession {
         if preferences.soundTheme != .none { env.playSound(.start) }
         armEscape(true)
         startLiveTranscription(engine, recorder: recorder, generation: id)
-        microphoneTask = Task { [weak self] in await self?.openMicrophone(recorder, generation: id) ?? false }
-        engineTask = Task { [weak self] in await self?.prepareEngine(engine, generation: id) ?? false }
+        let microphone = Task { [weak self] in await self?.openMicrophone(recorder, generation: id) ?? false }
+        let prepared = Task { [weak self] in await self?.prepareEngine(engine, generation: id) ?? false }
+        microphoneTask = microphone; engineTask = prepared
+        Task { [weak self] in
+            guard await microphone.value, await prepared.value, let self, self.generation == id, self.isRecording else { return }
+            self.env.showRecordingReady()
+        }
         if preferences.correctionEnabled, let c = currentCorrector(), c.availability().isAvailable {
             c.prewarm(language: preferences.language, appName: targetAppName)
         }
@@ -422,7 +428,7 @@ final class DictationSession {
     private func scheduleIdleUnload() {
         cancelIdleUnload?(); cancelIdleUnload = nil
         guard engine != nil else { return }
-        cancelIdleUnload = env.schedule(Self.engineIdleUnloadDelay) { [weak self] in
+        cancelIdleUnload = env.schedule(preferences.speechKeepLoaded.seconds) { [weak self] in
             guard let self else { return }
             self.cancelIdleUnload = nil
             if !self.phase.isBusy { self.engine?.unload() }
