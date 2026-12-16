@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Vorssaint
+
+import Foundation
+
+enum DisplayArrangementTests {
+    static func run(_ suite: TestSuite) {
+        let a = DisplayArrangementSupport.identity(vendor: 1, model: 2, serial: 100, name: "LG UltraFine")
+        let b = DisplayArrangementSupport.identity(vendor: 1, model: 2, serial: 101, name: "LG UltraFine")
+        suite.expect(a != b, "two identical monitors with different serials are different identities")
+
+        let noSerial1 = DisplayArrangementSupport.identity(vendor: 0, model: 0, serial: 0, name: "AirPlay TV")
+        let noSerial2 = DisplayArrangementSupport.identity(vendor: 0, model: 0, serial: 0, name: "AirPlay TV")
+        suite.expect(noSerial1 == noSerial2, "two no-serial displays with the same name fall back to one identity")
+
+        let newOnes = DisplayArrangementSupport.newlyConnected(previous: [a], current: [a, b])
+        suite.expect(newOnes == [b], "newlyConnected is current minus previous")
+
+        let quiet = DisplayArrangementSupport.parseQuietList(DisplayArrangementSupport.encodeQuietList([a.key, b.key]))
+        suite.expect(quiet == [a.key, b.key], "quiet list round-trips through encode/parse")
+        suite.expect(DisplayArrangementSupport.isQuiet(a, quietList: [a.key]), "a quiet-listed identity is quiet")
+        suite.expect(!DisplayArrangementSupport.isQuiet(b, quietList: [a.key]), "an identity not on the list is not quiet")
+
+        let main = DisplayArrangementSupport.ScreenInfo(id: a, bounds: CGRect(x: 0, y: 0, width: 1512, height: 982), isMirrored: false)
+        let mirror = DisplayArrangementSupport.ScreenInfo(id: b, bounds: CGRect(x: 1512, y: 0, width: 1920, height: 1080), isMirrored: true)
+        suite.expect(DisplayArrangementSupport.visibleTiles([main, mirror]) == [main], "a mirrored display has no tile of its own")
+
+        let tiles = DisplayArrangementSupport.layout([main], fitting: CGSize(width: 300, height: 200), padding: 10)
+        suite.expect(tiles.count == 1 && tiles[0].frame.width <= 300 && tiles[0].frame.height <= 200,
+                     "a single screen's tile fits inside the box")
+
+        suite.expect(DisplayArrangementSupport.shouldAutoOpen(acceptsUserInteraction: true, expanded: false, currentModule: nil),
+                     "a closed island always accepts the auto-open")
+        suite.expect(DisplayArrangementSupport.shouldAutoOpen(acceptsUserInteraction: true, expanded: true, currentModule: .displays),
+                     "a second connection while displays is already open folds in")
+        suite.expect(!DisplayArrangementSupport.shouldAutoOpen(acceptsUserInteraction: true, expanded: true, currentModule: .mixer),
+                     "an island open on something unrelated is not interrupted")
+        suite.expect(!DisplayArrangementSupport.shouldAutoOpen(acceptsUserInteraction: false, expanded: false, currentModule: nil),
+                     "an island that cannot accept interaction never auto-opens")
+
+        suite.expect(DisplayArrangementSupport.countdownAction(duration: 6, hovering: false, dragging: false) == .schedule(6),
+                     "idle with auto-dismiss on schedules the full duration")
+        suite.expect(DisplayArrangementSupport.countdownAction(duration: 6, hovering: true, dragging: false) == .cancel,
+                     "hovering cancels the countdown")
+        suite.expect(DisplayArrangementSupport.countdownAction(duration: 6, hovering: false, dragging: true) == .cancel,
+                     "dragging cancels the countdown")
+        suite.expect(DisplayArrangementSupport.countdownAction(duration: 0, hovering: false, dragging: false) == nil,
+                     "a duration of 0 means auto-dismiss is off")
+    }
+}
