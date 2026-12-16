@@ -122,11 +122,20 @@ struct NotchAgentStrings {
     func pricesFrom(_ day: String) -> String { String(format: pricesFromFormat, day) }
     func resetsExpiry(_ when: String) -> String { String(format: resetsExpiryFormat, when) }
 
-    /// The balance in whole credits, rounded half up as Codex shows it.
     func creditBalance(_ credits: AgentCreditBalance, locale: Locale) -> String {
         if credits.unlimited { return creditBalanceUnlimited }
         guard let balance = credits.balance else { return creditBalanceAvailable }
-        return String(format: creditBalanceFormat, Int(balance.rounded()).formatted(.number.locale(locale)))
+        return String(format: creditBalanceFormat, Self.creditAmount(balance, locale: locale))
+    }
+
+    /// A balance in whole credits, rounded half up as Codex shows it. The
+    /// balance is above zero, so one that rounds to 0 reads as under one
+    /// credit instead.
+    static func creditAmount(_ balance: Double, compact: Bool = false, locale: Locale) -> String {
+        let style = IntegerFormatStyle<Int>.number.locale(locale)
+        let whole = Int(balance.rounded())
+        guard whole > 0 else { return "< " + 1.formatted(style) }
+        return whole.formatted(compact ? style.notation(.compactName) : style)
     }
 
     /// Why Claude Code could not check the account's limits.

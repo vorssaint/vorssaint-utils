@@ -80,6 +80,12 @@ enum AgentCodexResetTests {
             AgentCreditBalance(unlimited: false, balance: 812.5), locale: Locale(identifier: "en_US"))
         suite.expect(half.contains("813") && !half.contains("812"),
                      "a half credit rounds up, as Codex shows the balance")
+        func amount(_ balance: Double, compact: Bool = false) -> String {
+            NotchAgentStrings.creditAmount(balance, compact: compact, locale: Locale(identifier: "en_US"))
+        }
+        suite.expect(amount(0.3) == "< 1" && amount(0.49) == "< 1" && amount(0.49, compact: true) == "< 1"
+                        && amount(0.5) == "1" && amount(1234.6) == "1,235" && amount(1234.6, compact: true) == "1.2K",
+                     "a balance under half a credit reads as under one credit, never 0")
 
         let countOnly = AgentCodexServer.summary(json(#"{"rateLimitResetCredits":{"availableCount":2,"credits":null}}"#), now: now)
         let none = AgentCodexServer.summary(json(#"{"rateLimitResetCredits":null}"#), now: now)

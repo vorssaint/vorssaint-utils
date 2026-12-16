@@ -351,7 +351,7 @@ private struct NotchAgentLimitsCard: View {
         if let reading = limits, let credits = reading.creditBalance {
             let words = creditsDescription(credits, observed: reading.observedAt)
             let amount = credits.unlimited ? "∞" : credits.balance.map {
-                Int($0.rounded()).formatted(.number.notation(.compactName).locale(locale))
+                NotchAgentStrings.creditAmount($0, compact: true, locale: locale)
             } ?? ""
             ViewThatFits(in: .horizontal) {
                 NotchAgentChip(text: amount, symbol: "creditcard", tint: provider.tint).fixedSize()
