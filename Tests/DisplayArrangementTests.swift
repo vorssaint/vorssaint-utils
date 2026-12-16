@@ -34,6 +34,22 @@ enum DisplayArrangementTests {
         suite.expect(scaledTiles.count == 1 && scaledTiles[0].frame.width > 100,
                      "a small screen scales up to fit the available box")
 
+        let unlaidOrigin = DisplayArrangementSupport.unlayout(
+            tiles[0].frame.origin, screens: [main], fitting: CGSize(width: 300, height: 200), padding: 10)
+        suite.expect(abs(unlaidOrigin.x - main.bounds.origin.x) < 0.001 && abs(unlaidOrigin.y - main.bounds.origin.y) < 0.001,
+                     "unlayout inverts layout's scale/translate back to the screen's own origin")
+
+        let secondary = DisplayArrangementSupport.ScreenInfo(id: b, bounds: CGRect(x: 1512, y: 0, width: 1920, height: 1080), isMirrored: false)
+        let multiTiles = DisplayArrangementSupport.layout([main, secondary], fitting: CGSize(width: 300, height: 200), padding: 10)
+        guard let secondaryTile = multiTiles.first(where: { $0.id == b }) else {
+            suite.expect(false, "layout produced a tile for the secondary screen")
+            return
+        }
+        let unlaidSecondary = DisplayArrangementSupport.unlayout(
+            secondaryTile.frame.origin, screens: [main, secondary], fitting: CGSize(width: 300, height: 200), padding: 10)
+        suite.expect(abs(unlaidSecondary.x - secondary.bounds.origin.x) < 0.001 && abs(unlaidSecondary.y - secondary.bounds.origin.y) < 0.001,
+                     "unlayout round-trips a second screen's tile back to its own screen-space origin")
+
         suite.expect(DisplayArrangementSupport.shouldAutoOpen(acceptsUserInteraction: true, expanded: false, currentModule: nil),
                      "a closed island always accepts the auto-open")
         suite.expect(DisplayArrangementSupport.shouldAutoOpen(acceptsUserInteraction: true, expanded: true, currentModule: .displays),

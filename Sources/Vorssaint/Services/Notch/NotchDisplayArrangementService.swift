@@ -26,6 +26,8 @@ final class NotchDisplayArrangementService: ObservableObject {
     private var dismissWork: DispatchWorkItem?
     private var hovering = false
     private var dragging = false
+    private var draggingID: DisplayArrangementSupport.DisplayIdentity?
+    private var pendingDragPoint: CGPoint?
 
     private init() {}
 
@@ -144,11 +146,18 @@ final class NotchDisplayArrangementService: ObservableObject {
 
     func beginDrag(_ id: DisplayArrangementSupport.DisplayIdentity) {
         dragging = true
+        draggingID = id
+        pendingDragPoint = nil
         applyCountdown()
     }
 
     func endDrag(_ id: DisplayArrangementSupport.DisplayIdentity) {
         dragging = false
+        if draggingID == id, let point = pendingDragPoint {
+            commitDrag(id, to: point)
+        }
+        draggingID = nil
+        pendingDragPoint = nil
         applyCountdown()
     }
 
@@ -175,35 +184,42 @@ final class NotchDisplayArrangementService: ObservableObject {
 
     // MARK: - Live repositioning
 
-    /// Maps a dragged tile's map-space point back to a screen-space origin —
-    /// the inverse of `DisplayArrangementSupport.layout`'s scale/translate —
-    /// and applies it live via the same `CGBeginDisplayConfiguration` /
-    /// `CGCompleteDisplayConfiguration` transaction `BrightnessService`
-    /// already uses for display reconfiguration. `endDrag` carries no final
-    /// point, so this is where every frame's position is actually committed.
+    /// Each drag frame only moves the in-memory tile for live visual
+    /// feedback and caches the latest map-space point; no real display
+    /// moves yet. Committing on every frame risked an actual monitor
+    /// snapping position on every mouse-move (flicker, and redundant
+    /// `screensChanged()` calls both explicit and from the OS's own
+    /// screen-parameters notification firing in response). The real move
+    /// happens once, in `endDrag`, via `commitDrag`.
     func updateDrag(_ id: DisplayArrangementSupport.DisplayIdentity, to point: CGPoint) {
-        guard let displayID = screenDisplayIDs[id], let unionFrame = unionOfVisibleScreens(),
-              unionFrame.width > 0, unionFrame.height > 0 else { return }
-        let availableWidth = mapBoxSize.width - 2 * mapPadding
-        let availableHeight = mapBoxSize.height - 2 * mapPadding
-        let scale = min(availableWidth / unionFrame.width, availableHeight / unionFrame.height)
-        guard scale.isFinite, scale > 0 else { return }
-        let originX = (point.x - mapPadding) / scale + unionFrame.origin.x
-        let originY = (point.y - mapPadding) / scale + unionFrame.origin.y
+        guard draggingID == id, let size = tiles.first(where: { $0.id == id })?.frame.size else { return }
+        pendingDragPoint = point
+        tiles = tiles.map { tile in
+            guard tile.id == id else { return tile }
+            return DisplayArrangementSupport.ArrangementTile(id: tile.id, frame: CGRect(origin: point, size: size))
+        }
+    }
+
+    /// Maps the dropped map-space point back to a screen-space origin via
+    /// `DisplayArrangementSupport.unlayout` — the tested inverse of
+    /// `layout`'s scale/translate — and applies it with the same
+    /// `CGBeginDisplayConfiguration`/`CGConfigureDisplayOrigin`/
+    /// `CGCompleteDisplayConfiguration` transaction `BrightnessService`
+    /// already uses for display reconfiguration. `screensChanged()`
+    /// afterward refreshes `tiles` from the new live layout, correcting any
+    /// tentative frame `updateDrag` drew during the drag.
+    private func commitDrag(_ id: DisplayArrangementSupport.DisplayIdentity, to point: CGPoint) {
+        defer { screensChanged() }
+        guard let displayID = screenDisplayIDs[id] else { return }
+        let origin = DisplayArrangementSupport.unlayout(point, screens: visibleScreens, fitting: mapBoxSize, padding: mapPadding)
 
         var reference: CGDisplayConfigRef?
         guard CGBeginDisplayConfiguration(&reference) == .success, let configuration = reference else { return }
-        let configured = CGConfigureDisplayOrigin(configuration, displayID, Int32(originX.rounded()), Int32(originY.rounded()))
+        let configured = CGConfigureDisplayOrigin(configuration, displayID, Int32(origin.x.rounded()), Int32(origin.y.rounded()))
         guard configured == .success else {
             CGCancelDisplayConfiguration(configuration)
             return
         }
         CGCompleteDisplayConfiguration(configuration, .forSession)
-        screensChanged()
-    }
-
-    private func unionOfVisibleScreens() -> CGRect? {
-        guard let first = visibleScreens.first else { return nil }
-        return visibleScreens.reduce(first.bounds) { $0.union($1.bounds) }
     }
 }

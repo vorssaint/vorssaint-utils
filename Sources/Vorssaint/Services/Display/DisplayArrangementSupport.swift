@@ -83,6 +83,27 @@ enum DisplayArrangementSupport {
         }
     }
 
+    /// Inverts `layout`'s scale/translate: maps a map-space point (e.g. a
+    /// dragged tile's frame origin) back to the matching screen-space point,
+    /// using the same union frame and `min(scaleX, scaleY)` the forward
+    /// transform computes.
+    static func unlayout(_ point: CGPoint, screens: [ScreenInfo], fitting box: CGSize, padding: CGFloat) -> CGPoint {
+        let visible = visibleTiles(screens)
+        guard let first = visible.first else { return point }
+        let unionFrame = visible.reduce(first.bounds) { union, screen in
+            union.union(screen.bounds)
+        }
+        let availableWidth = box.width - 2 * padding
+        let availableHeight = box.height - 2 * padding
+        let scaleX = availableWidth / unionFrame.width
+        let scaleY = availableHeight / unionFrame.height
+        let scale = min(scaleX, scaleY)
+        guard scale.isFinite, scale > 0 else { return point }
+        let screenX = (point.x - padding) / scale + unionFrame.origin.x
+        let screenY = (point.y - padding) / scale + unionFrame.origin.y
+        return CGPoint(x: screenX, y: screenY)
+    }
+
     static func shouldAutoOpen(acceptsUserInteraction: Bool, expanded: Bool, currentModule: NotchModule?) -> Bool {
         guard acceptsUserInteraction else { return false }
         if !expanded { return true }
