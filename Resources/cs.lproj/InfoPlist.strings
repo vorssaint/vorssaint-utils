@@ -2,13 +2,13 @@
 "NSAppleEventsUsageDescription" = "Vorssaint používá Automatizaci k přesouvání souborů, přesunu položek do Koše, otevírání vyžádaných příkazů a k ovládání přehrávání ve vašich multimediálních aplikacích.";
 
 /* macOS Screen & System Audio Recording permission prompt. */
-"NSAudioCaptureUsageDescription" = "Vorssaint používá zvuk každé aplikace k nastavení její hlasitosti v mixéru, k rozpohybování hudebních sloupců Dynamic Island a k přidání zvuku Macu do nahrávek obrazovky, které spustíte. Nic neopustí váš Mac.";
+"NSAudioCaptureUsageDescription" = "Vorssaint používá zvuk aplikací pro mixér hlasitosti a hudební sloupce Dynamic Island. Sami rozhodujete, zda zvuk Macu zahrnete do zvukové nahrávky nebo záznamu obrazovky, přehrajete ho přes AirPlay nebo budete sdílet nahrávku.";
 
 /* macOS Bluetooth permission prompt. */
 "NSBluetoothAlwaysUsageDescription" = "Vorssaint používá Bluetooth jen ke čtení stavu baterie připojeného příslušenství. Nic neopustí váš Mac.";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "Vorssaint nahrává váš mikrofon jen tehdy, když ho zapnete pro nahrávání obrazovky. Zvuk zůstává na vašem Macu, pokud se nerozhodnete vytvořit dočasný odkaz.";
+"NSMicrophoneUsageDescription" = "Vorssaint používá mikrofon pouze tehdy, když ho zapnete při nahrávání zvuku nebo obrazovky. Sami rozhodujete, zda budete nahrávku sdílet. Při vytvoření dočasného odkazu se odešle video se zvukem, který jste v něm ponechali.";
 
 /* macOS Camera permission prompt. */
 "NSCameraUsageDescription" = "Vorssaint zobrazuje vaši kameru jen v okně náhledu, které otevřete, abyste před hovorem viděli, jak vypadáte. Nic se nenahrává a nic neopustí váš Mac.";

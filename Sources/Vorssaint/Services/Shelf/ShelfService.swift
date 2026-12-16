@@ -1283,8 +1283,8 @@ final class ShelfService: ObservableObject {
         // The tile swap rebuilds the tiles view; deferring it keeps the
         // rebuild away from the drag session or menu being built around the
         // old tile right now.
-        for healed in applied.healed {
-            DispatchQueue.main.async { [weak self] in self?.replaceItem(healed) }
+        if !applied.healed.isEmpty {
+            DispatchQueue.main.async { [weak self] in self?.applyHealedFiles(resolution, to: items) }
         }
         return applied.living
     }
@@ -1375,7 +1375,7 @@ final class ShelfService: ObservableObject {
             guard case let .file(url) = item.payload else {
                 return ShelfActionLeaf(id: item.id, path: nil)
             }
-            return ShelfActionLeaf(id: item.id, path: url.path)
+            return ShelfActionLeaf(id: item.id, path: url.path, bookmark: item.bookmark)
         }
     }
 
@@ -1428,30 +1428,38 @@ final class ShelfService: ObservableObject {
     /// Pin acts on the clicked tile even when Open acts on the whole selection.
     /// Keep that tile and its window until the menu returns, then apply any heal.
     func resolveTileMenu(startingAt item: Item, from origin: ShelfActionOrigin, event: NSEvent,
-                         present: @escaping ([URL], [ShelfMenuApplication], NSEvent) -> Void) {
+                         present: @escaping (ShelfMenuFiles, [ShelfMenuApplication], NSEvent) -> Void) {
         let leaves = dragItems(for: selection.contains(item.id) ? selectedItems() : [item])
-        let key = ShelfActionRequest(presentation: .contextMenu, leaves: Self.actionLeaves(leaves), origin: origin)
+        let key = ShelfActionRequest(presentation: .contextMenu, leaves: Self.actionLeaves(leaves),
+                                     origin: origin, selection: selection)
         guard let ticket = menuRequests.begin(event, for: key) else { return }
+        let isCurrent = { [weak self, id = item.id] in
+            // Switching from A to B leaves A as the sole target of a click
+            // on an unselected tile until SwiftUI replaces the old view.
+            guard let self, origin.isCurrent, self.selection == key.selection else { return false }
+            return Self.actionLeaves(self.dragItemsForTile(id)) == key.leaves
+        }
         menuResolution?.cancel()
         menuApplications?.cancel()
-        menuResolution = ShelfFileResolution.resolve(Self.resolutionCandidates(leaves), on: Self.fileResolutionQueue) {
+        menuResolution = ShelfFileResolution.resolve(Self.resolutionCandidates(leaves), on: Self.fileResolutionQueue,
+                                                     bindMenuFiles: true) {
             [weak self] result in
+            let files = ShelfMenuFiles(result, isCurrent: isCurrent)
             DispatchQueue.main.async {
                 guard let self, self.menuRequests.owns(ticket) else { return }
                 self.menuResolution = nil
-                guard origin.isCurrent, !result.cancelled else {
+                guard isCurrent(), !result.cancelled else {
                     _ = self.menuRequests.finish(ticket)
                     return
                 }
-                let urls = result.livingURLs
-                self.menuApplications = ShelfMenuSupport.prepare(for: urls, on: Self.menuPreparationQueue) {
+                self.menuApplications = ShelfMenuSupport.prepare(for: files.urls, on: Self.menuPreparationQueue) {
                     [weak self] applications in
                     DispatchQueue.main.async {
                         guard let self, let event = self.menuRequests.finish(ticket) else { return }
                         self.menuApplications = nil
-                        guard origin.isCurrent else { return }
-                        present(urls, applications, event)
-                        self.applyHealedFiles(result, to: leaves)
+                        guard isCurrent() else { return }
+                        present(files, applications, event)
+                        if isCurrent() { self.applyHealedFiles(result, to: leaves) }
                     }
                 }
             }
@@ -1543,7 +1551,8 @@ final class ShelfService: ObservableObject {
         if !prepared.replacements.isEmpty {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                for pair in prepared.replacements where self.item(withID: pair.original.id)?.payload == pair.original.payload {
+                for pair in prepared.replacements {
+                    guard self.item(withID: pair.original.id)?.fileCandidate == pair.original.fileCandidate else { continue }
                     self.replaceItem(pair.healed)
                 }
             }
@@ -1770,7 +1779,7 @@ final class ShelfService: ObservableObject {
                 self.reportPromiseDeliveryProblem(title: strings.fullTitle, body: strings.fullBody)
                 return
             }
-            let combined = additions + result.urls.map { self.fileItem(for: $0, deferImageThumbnail: true) }
+            let combined = additions + result.urls.map { self.fileItem(for: .init(shelving: $0), deferImageThumbnail: true) }
             let receivedItems = ShelfPasteboardSupport.mergedItemIndices(
                 companionPositions: positions, receiverIndices: result.receiverIndices,
                 promisePositions: promisePositions).map { combined[$0] }
@@ -1845,7 +1854,7 @@ final class ShelfService: ObservableObject {
     /// Generated files reuse the shelf's ordinary acceptance, capacity and thumbnails.
     @discardableResult
     func addFiles(_ urls: [URL]) -> Bool {
-        guard !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
+        guard !urls.isEmpty, urls.allSatisfy(ShelfFileResolution.isLocalFile) else { return false }
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
         pasteboard.writeObjects(urls.map { $0 as NSURL })
@@ -1866,7 +1875,7 @@ final class ShelfService: ObservableObject {
         guard let url = ShelfPersistenceSupport.writeGeneratedFile(data, named: name, in: store) else {
             return nil
         }
-        let item = fileItem(for: url, deferImageThumbnail: true)
+        let item = fileItem(for: .init(shelving: url), deferImageThumbnail: true)
         guard append(item) else {
             ShelfFilePromiseTransfer.discard([url], in: store)
             return nil
@@ -1906,8 +1915,9 @@ final class ShelfService: ObservableObject {
     /// interactive drop decodes inline instead, which is one file's worth of
     /// work and shows the real thumbnail immediately, unless the file is one
     /// `decodesCheaplyInline` rules out.
-    private func fileItem(for url: URL, id: UUID = UUID(), title: String? = nil,
-                          bookmark: Data? = nil, deferImageThumbnail: Bool = false) -> Item {
+    private func fileItem(for file: ShelfFileResolution.Candidate, title: String? = nil,
+                          deferImageThumbnail: Bool = false) -> Item {
+        let url = file.url
         let isImage = Self.contentThumbnailKind(for: url) == .image
         let fallbackIcon = NSWorkspace.shared.icon(forFile: url.path)
         let inlineThumbnail = isImage && !deferImageThumbnail && Self.decodesCheaplyInline(url)
@@ -1916,13 +1926,11 @@ final class ShelfService: ObservableObject {
         let icon = inlineThumbnail
             ?? ImageThumbnailer.thumbnail(for: fallbackIcon)
             ?? fallbackIcon
-        // Made once when the item is shelved (or upgrading a legacy entry),
-        // so a later move or rename of the file cannot orphan the tile.
         // The flag tracks the icon actually in hand, so an unreadable image
         // (or one still decoding) is not sized as though it had a thumbnail.
-        return Item(id: id, payload: .file(url), title: title ?? url.lastPathComponent,
+        return Item(id: file.id, payload: .file(url), title: title ?? url.lastPathComponent,
                     icon: icon, isImage: isImage, hasContentThumbnail: inlineThumbnail != nil,
-                    bookmark: bookmark ?? ShelfFileResolution.bookmark(for: url))
+                    bookmark: file.bookmark)
     }
 
     /// Starts a real thumbnail decode for anything shelved wearing a fallback
@@ -2099,11 +2107,7 @@ final class ShelfService: ObservableObject {
     private func items(from item: NSPasteboardItem) -> [Item] {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
-        let copy = NSPasteboardItem()
-        for type in item.types where ShelfPasteboardSupport.isDroppablePasteboardType(type.rawValue)
-            && !ShelfPasteboardSupport.isFilePromiseType(type.rawValue) {
-            if let data = item.data(forType: type) { copy.setData(data, forType: type) }
-        }
+        let copy = ShelfPasteboardSupport.copyForDrop(item)
         guard !copy.types.isEmpty, board.writeObjects([copy]) else { return [] }
         return singlePasteboardItems(from: board)
     }
@@ -2111,7 +2115,7 @@ final class ShelfService: ObservableObject {
     private func singlePasteboardItems(from pasteboard: NSPasteboard) -> [Item] {
         let fileURLs = fileURLs(from: pasteboard)
         if !fileURLs.isEmpty {
-            return fileURLs.map { fileItem(for: $0) }
+            return fileURLs.map { fileItem(for: .init(shelving: $0)) }
         }
         if let gif = gifData(from: pasteboard),
            let item = gifItem(for: gif) {
@@ -2136,11 +2140,11 @@ final class ShelfService: ObservableObject {
         let fileOptions: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: fileOptions) as? [NSURL],
            !urls.isEmpty {
-            return unique(urls.map { $0 as URL }.filter(\.isFileURL))
+            return unique(urls.map { $0 as URL }.filter(ShelfFileResolution.isLocalFile))
         }
         if let paths = pasteboard.propertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String],
            !paths.isEmpty {
-            return unique(paths.map { URL(fileURLWithPath: $0) })
+            return unique(paths.filter(ShelfFileResolution.isAbsolutePath).map { URL(fileURLWithPath: $0) })
         }
         return []
     }
@@ -2577,7 +2581,8 @@ final class ShelfService: ObservableObject {
         switch item.payload {
         case let .file(url):
             return ShelfPersistedItem(id: item.id, kind: .file, title: item.title,
-                                      path: url.path, bookmark: item.bookmark, pinned: pinned)
+                                      path: ShelfFileResolution.isLocalFile(url) ? url.path : nil,
+                                      bookmark: item.bookmark, pinned: pinned)
         case let .text(text):
             return ShelfPersistedItem(id: item.id, kind: .text, title: item.title, text: text,
                                       pinned: pinned)
@@ -2601,10 +2606,9 @@ final class ShelfService: ObservableObject {
     private func restoredItem(from persisted: ShelfPersistedItem) -> Item? {
         switch persisted.kind {
         case .file:
-            guard let path = persisted.path else { return nil }
-            return fileItem(for: URL(fileURLWithPath: path), id: persisted.id,
+            guard let file = persisted.restoredFile else { return nil }
+            return fileItem(for: file,
                             title: persisted.title.isEmpty ? nil : persisted.title,
-                            bookmark: persisted.bookmark,
                             deferImageThumbnail: true)
         case .text:
             guard let text = persisted.text else { return nil }

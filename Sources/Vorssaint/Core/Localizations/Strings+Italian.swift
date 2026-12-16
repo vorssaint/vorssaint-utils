@@ -1046,6 +1046,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "L’elemento di login è registrato, ma macOS richiede ancora la tua autorizzazione. In Impostazioni di Sistema, consenti a Vorssaint di aprirsi all’accesso e di funzionare in background.",
         ocrRemoveLineBreaksToggle: "Rimuovi interruzioni di riga",
         ocrRemoveLineBreaksCaption: "Rimuove le interruzioni di riga, così il testo copiato viene incollato come un unico paragrafo.",
+        ocrShowCopyConfirmationToggle: "Mostra una conferma dopo aver copiato il testo",
         ocrQRToggle: "Leggi i codici QR",
         ocrQRCaption: "Se l’area contiene un codice QR, il suo contenuto viene mostrato per copiarlo o aprirlo.",
         ocrQRCopied: "Codice QR copiato",

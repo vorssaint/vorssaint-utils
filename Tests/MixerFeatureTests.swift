@@ -68,6 +68,32 @@ enum MixerFeatureTests {
         suite.expect(MixerRoutingSupport.displayPercent(forVolume: -.infinity) == 0, "negative infinity shows as 0%")
         suite.expect(MixerRoutingSupport.displayPercent(forVolume: .nan) == 0, "NaN shows as 0%")
         suite.expect(MixerRoutingSupport.displayPercent(forVolume: 1e300) == 100_000, "a huge finite volume cannot overflow")
+
+        for maximum in [1.0, 2.0] {
+            let first = maximum / 3, second = 2 * maximum / 3
+            for (level, waves) in [(0.0, 1), (first.nextDown, 1), (first, 2), (second.nextDown, 2),
+                                   (second, 3), (maximum, 3)] {
+                let symbol = MixerRoutingSupport.speakerSymbol(volume: level, maximum: maximum, muted: false)
+                suite.expect(symbol == "speaker.wave.\(waves).fill"
+                             && NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil,
+                             "a fader at \(level) of \(maximum) has a native symbol for its third")
+            }
+        }
+        for (level, percent, waves) in [(1.0, 100, 2), (1.003, 101, 2), (1.25, 125, 2),
+                                        (1.33, 133, 2), (1.34, 134, 3), (2.0, 200, 3)] {
+            let symbol = MixerRoutingSupport.speakerSymbol(volume: level, maximum: 2, muted: false)
+            suite.expect(MixerRoutingSupport.displayPercent(forAppVolume: level) == percent
+                         && symbol == "speaker.wave.\(waves).fill",
+                         "the app shows \(percent)% with \(waves) waves on its 200% scale")
+        }
+        for level: Double? in [nil, Double.nan, 0, 1] {
+            suite.expect(MixerRoutingSupport.speakerSymbol(volume: level, maximum: 1, muted: true) == "speaker.slash.fill",
+                         "mute takes precedence even if the device reports a stored or unavailable level")
+        }
+        suite.expect(MixerRoutingSupport.speakerSymbol(volume: nil, maximum: 1, muted: false) == "speaker.wave.2.fill"
+                     && MixerRoutingSupport.speakerSymbol(volume: .nan, maximum: 1, muted: false) == "speaker.wave.2.fill",
+                     "an unavailable level keeps the neutral output icon")
+
         suite.expectClose(MixerRoutingSupport.volume(forGain: 0.25), 0.5,
                     "a saved gain moves to the slider position that plays it")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.appVolumesArePositions),
@@ -679,23 +705,24 @@ enum MixerFeatureTests {
                                                   defaultOutputDeviceUID: "BuiltInSpeakerDevice"),
                "a row routed to another output is tapped")
 
+        let buildTarget = MixerEngineRecovery.Configuration(objects: [41], outputDeviceUID: "speakers")
         var mixerBuilds = MixerEngineBuilds()
         suite.expect(mixerBuilds.isEmpty, "a mixer with nothing being built has no builds in flight")
         // No real token is ever negative, so the sentinel cannot pass a check.
-        let firstBuild = mixerBuilds.begin("com.example.Player") ?? -1
+        let firstBuild = mixerBuilds.begin("com.example.Player", configuration: buildTarget, volume: 2)?.token ?? -1
         suite.expect(firstBuild > 0, "the first engine build for a row starts")
-        suite.expect(mixerBuilds.begin("com.example.Player") == nil,
+        suite.expect(mixerBuilds.begin("com.example.Player", configuration: buildTarget, volume: 2)?.token == nil,
                "a second engine build for the same row is refused while one is in flight")
         suite.expect(mixerBuilds.isCurrent("com.example.Player", token: firstBuild),
                "a build that nothing invalidated is the one to install")
         mixerBuilds.finish("com.example.Player", token: firstBuild)
         suite.expect(mixerBuilds.isEmpty,
                "finishing a build frees the row for the next one")
-        let staleBuild = mixerBuilds.begin("com.example.Player") ?? -1
+        let staleBuild = mixerBuilds.begin("com.example.Player", configuration: buildTarget, volume: 2)?.token ?? -1
         mixerBuilds.invalidateAll()
         suite.expect(!mixerBuilds.isCurrent("com.example.Player", token: staleBuild),
                "an engine build that lands after everything was invalidated is discarded")
-        let freshBuild = mixerBuilds.begin("com.example.Player") ?? -1
+        let freshBuild = mixerBuilds.begin("com.example.Player", configuration: buildTarget, volume: 2)?.token ?? -1
         suite.expect(freshBuild > 0 && freshBuild != staleBuild
                && mixerBuilds.isCurrent("com.example.Player", token: freshBuild),
                "the build started after an invalidation is the one to install")
@@ -703,8 +730,8 @@ enum MixerFeatureTests {
         suite.expect(mixerBuilds.isCurrent("com.example.Player", token: freshBuild),
                "a stale build landing late leaves the current build alone")
         var manyBuilds = MixerEngineBuilds()
-        let firstRow = manyBuilds.begin("com.example.Player") ?? -1
-        let secondRow = manyBuilds.begin("com.example.Radio") ?? -1
+        let firstRow = manyBuilds.begin("com.example.Player", configuration: buildTarget, volume: 2)?.token ?? -1
+        let secondRow = manyBuilds.begin("com.example.Radio", configuration: buildTarget, volume: 2)?.token ?? -1
         manyBuilds.invalidateAll()
         suite.expect(manyBuilds.isEmpty,
                "invalidating clears every engine build in flight")
@@ -892,16 +919,16 @@ enum MixerFeatureTests {
                      && mixerCode.contains("let currentGain = box.value * ramp.next(toward: compensation.value, hostTime: now.pointee.mHostTime)")
                      && mixerCode.components(separatedBy: "let ramp = TapLevelRamp()").count == 3,
                      "both engines give back the level the tap's mixdown took, eased")
-        suite.expect(mixerCode.components(separatedBy: "MixerRoutingSupport.gain(forVolume:").count == 5
+        suite.expect(mixerCode.contains("var gain: Float { MixerRoutingSupport.gain(forVolume: routedVolume) }")
+                     && mixerCode.components(separatedBy: "gainBox: build.gainBox").count == 3
                      && !mixerCode.contains("Float(app.volume)")
                      && !mixerCode.contains("Float(latestApp.volume)"),
-                     "every engine plays an app's slider through the same loudness curve")
+                     "both engines use the current slider curve and the pending build's gain box")
         suite.expect(mixerCode.contains("static let maxVolume: Double = 2.0")
                      && mixerCode.components(separatedBy: "gainBox.value = MixerRoutingSupport.engineGain(newValue)").count == 3
-                     && mixerCode.contains("gainBox.value = MixerRoutingSupport.engineGain(gain)")
-                     && mixerCode.contains("gainBox = AtomicFloatBox(MixerRoutingSupport.engineGain(gain))")
+                     && mixerCode.components(separatedBy: "self.gainBox = gainBox").count == 3
                      && !mixerCode.contains("Float(AppVolumeMixer.maxVolume)"),
-                     "every engine clamps to the gain the top of the slider plays")
+                     "every engine retains its bounded starting gain and clamps subsequent writes")
         let levelWatch = mixerCode.range(of: "final class LevelCompensationWatch")
             .flatMap { start in
                 mixerCode.range(of: "\n}\n", range: start.upperBound..<mixerCode.endIndex)
@@ -911,8 +938,8 @@ enum MixerFeatureTests {
                      && levelWatch.contains("mScope: kAudioObjectPropertyScopeOutput")
                      && mixerCode.components(separatedBy: "LevelCompensationWatch.started(objects: objects").count == 3,
                      "both engines follow the app to another output, on the scope the HAL announces it")
-        let engineInits = ["init?(objects: [AudioObjectID], gain: Float, outputDeviceUID: String)",
-                           "init?(appID: String, objects: [AudioObjectID], gain: Float, clockDeviceUID: String)"]
+        let engineInits = ["init?(objects: [AudioObjectID], gainBox: MixerGainBox, outputDeviceUID: String)",
+                           "init?(appID: String, objects: [AudioObjectID], gainBox: MixerGainBox, clockDeviceUID: String)"]
             .map { signature in
                 mixerCode.range(of: signature).flatMap { start in
                     mixerCode.range(of: "\n    }\n", range: start.upperBound..<mixerCode.endIndex)
@@ -986,7 +1013,7 @@ enum MixerFeatureTests {
                 mixerBody.range(of: "\n    }\n", range: start.upperBound..<mixerBody.endIndex)
                     .map { String(mixerBody[start.upperBound..<$0.lowerBound]) }
             } ?? ""
-        suite.expect(appearsInOrder(applyBody, ["let next = applyingCurrentVolumes(to: readApps)", "apps = next",
+        suite.expect(appearsInOrder(applyBody, ["var next = applyingCurrentVolumes(to: readApps)", "apps = next",
                                                 "reconcileEngines(with: next)"]),
                      "a refresh pass publishes and reconciles the current saved volumes, not the ones captured at request time")
 
