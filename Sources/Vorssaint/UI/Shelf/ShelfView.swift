@@ -260,9 +260,15 @@ struct ShelfView: View {
     }
 
     private func shareAction() {
-        let urls = shelf.fileURLsForActions()
-        guard !urls.isEmpty else { return }
-        shareAnchor.present(urls)
+        // The share sheet needs the living files, and resolving them is disk
+        // work: the service does it off the main thread and ignores a repeat
+        // request while the first one is still resolving.
+        let anchor = shareAnchor
+        guard let origin = anchor.origin else { return }
+        shelf.resolveActionFiles(.shareSheet, from: origin) { urls in
+            guard !urls.isEmpty else { return }
+            anchor.present(urls)
+        }
     }
 
     private func trashAction() {
@@ -280,6 +286,7 @@ struct ShelfView: View {
 struct ShelfSharePickerAnchor: NSViewRepresentable {
     final class Anchor {
         fileprivate weak var view: NSView?
+        var origin: ShelfActionOrigin? { ShelfActionOrigin(view) }
         private let presenter = ShelfSharePresenter()
 
         @discardableResult
