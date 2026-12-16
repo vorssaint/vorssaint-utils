@@ -178,6 +178,10 @@ enum SettingsBackupSupport {
         DefaultsKey.whatsAppOrganizerLastMoved,
         DefaultsKey.whatsAppOrganizerLastDuplicates,
         DefaultsKey.whatsAppOrganizerLastFailed,
+        // A teleprompter script is private writing, not configuration: it is
+        // never registered, and listed here so no later change exports it and
+        // an imported backup never clears it.
+        DefaultsKey.teleprompterScript,
         // What one person runs most is habit, not configuration.
         DefaultsKey.commandBarUsage,
         DefaultsKey.commandBarQueryHabits,

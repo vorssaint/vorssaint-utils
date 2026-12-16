@@ -8,7 +8,10 @@
 "NSBluetoothAlwaysUsageDescription" = "Vorssaint používa Bluetooth len na načítanie stavu batérie pripojeného príslušenstva. Nič neopustí váš Mac.";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "Vorssaint používa mikrofón iba vtedy, keď ho zapnete pri nahrávaní zvuku alebo obrazovky. Sami rozhodujete, či budete nahrávku zdieľať. Pri vytvorení dočasného odkazu sa odošle video so zvukom, ktorý ste v ňom ponechali.";
+"NSMicrophoneUsageDescription" = "Vorssaint používa mikrofón iba vtedy, keď ho zapnete pri nahrávaní zvuku alebo obrazovky. Čítacie zariadenie ho tiež počúva, ale iba keď sleduje váš hlas. Sami rozhodujete, či budete nahrávku zdieľať. Pri vytvorení dočasného odkazu sa odošle video so zvukom, ktorý ste v ňom ponechali.";
+
+/* macOS Speech Recognition permission prompt. */
+"NSSpeechRecognitionUsageDescription" = "Vorssaint používa rozpoznávanie reči iba vtedy, keď čítacie zariadenie sleduje vaše slová. Reč sa rozpoznáva v tomto Macu a neopúšťa ho.";
 
 /* macOS Camera permission prompt. */
 "NSCameraUsageDescription" = "Vorssaint zobrazuje vašu kameru len v okne náhľadu, ktoré otvoríte, aby ste pred hovorom videli, ako vyzeráte. Nič sa nenahráva a nič neopustí váš Mac.";

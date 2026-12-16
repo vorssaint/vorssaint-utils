@@ -321,6 +321,10 @@ struct QuickToolsSettings: View {
                 .settingsFormSectionAnchor(.scratchpad)
             }
 
+            if AppFeature.teleprompter.isAvailable {
+                TeleprompterSettingsSection()
+            }
+
             if AppFeature.cleaningMode.isAvailable {
                 Section {
                     Button {

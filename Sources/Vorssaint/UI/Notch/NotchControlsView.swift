@@ -110,6 +110,7 @@ struct NotchControlsView: View {
             NotchActionTile(symbol: item.symbol, title: item.title(l10n)) { service.perform { CommandBarService.shared.show() } }
         case .scratchpad:
             NotchActionTile(symbol: item.symbol, title: item.title(l10n), action: service.openScratchpad)
+        case .teleprompter: NotchTeleprompterTile(service: service)
         case .timer: NotchTimerTile(service: service)
         case .calendar: NotchCalendarTile(service: service)
         case .volume, .brightness, .keyboardLight, .music: EmptyView()
@@ -132,6 +133,7 @@ extension NotchControlItem {
         case .mixer: return l10n.s.mixerSection
         case .commandBar: return FeatureStrings.commandBar(l10n.language).pageTitle
         case .scratchpad: return FeatureStrings.scratchpad(l10n.language).pageTitle
+        case .teleprompter: return FeatureStrings.teleprompter(l10n.language).pageTitle
         case .music: return NotchModule.music.title(l10n.language)
         case .timer: return NotchModule.timer.title(l10n.language)
         case .calendar: return NotchModule.calendar.title(l10n.language)
@@ -628,6 +630,21 @@ private struct NotchRecorderButton: View {
                         title: FeatureStrings.recorder(l10n.language).pageTitle,
                         active: recorder.isRecording, accent: .alert) {
             service.perform { recorder.toggle() }
+        }
+    }
+}
+
+/// Lit while the script is on screen; a click shows or hides it.
+private struct NotchTeleprompterTile: View {
+    @ObservedObject var service: NotchService
+    @ObservedObject private var teleprompter = TeleprompterService.shared
+    @ObservedObject private var l10n = L10n.shared
+
+    var body: some View {
+        NotchActionTile(symbol: NotchControlItem.teleprompter.symbol,
+                        title: NotchControlItem.teleprompter.title(l10n),
+                        active: teleprompter.isVisible) {
+            service.perform { TeleprompterService.shared.toggle() }
         }
     }
 }

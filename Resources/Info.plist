@@ -73,7 +73,9 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Vorssaint uses Bluetooth only to read the battery level of connected peripherals. Nothing leaves your Mac.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Vorssaint uses your microphone only when you turn it on for an audio-only or screen recording. You choose whether to share the recording. Creating a temporary link uploads the video with the audio you keep.</string>
+	<string>Vorssaint uses your microphone only when you turn it on for an audio-only or screen recording, or while the teleprompter follows your voice. You choose whether to share the recording. Creating a temporary link uploads the video with the audio you keep.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Vorssaint uses speech recognition only while the teleprompter follows your words. Speech is recognized on this Mac and does not leave it.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Show your upcoming appointments in the notch. Calendar events stay on this Mac.</string>
 	<key>NSCameraUsageDescription</key>

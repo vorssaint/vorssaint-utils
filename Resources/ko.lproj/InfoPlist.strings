@@ -8,7 +8,10 @@
 "NSBluetoothAlwaysUsageDescription" = "Vorssaint는 연결된 주변 기기의 배터리 잔량을 읽는 데만 Bluetooth를 사용합니다. 어떤 데이터도 Mac 밖으로 전송되지 않습니다.";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "Vorssaint는 녹음이나 화면 녹화를 위해 마이크를 켠 경우에만 마이크를 사용합니다. 녹음이나 녹화 파일을 공유할지는 직접 선택할 수 있습니다. 임시 링크를 만들면 남겨 둔 오디오와 함께 동영상이 업로드됩니다.";
+"NSMicrophoneUsageDescription" = "Vorssaint는 녹음이나 화면 녹화를 위해 마이크를 켠 경우에만 마이크를 사용합니다. 텔레프롬프터도 목소리를 따라가는 동안에만 마이크를 사용합니다. 녹음이나 녹화 파일을 공유할지는 직접 선택할 수 있습니다. 임시 링크를 만들면 남겨 둔 오디오와 함께 동영상이 업로드됩니다.";
+
+/* macOS Speech Recognition permission prompt. */
+"NSSpeechRecognitionUsageDescription" = "Vorssaint는 텔레프롬프터가 내 말을 따라가는 동안에만 음성 인식을 사용합니다. 음성은 이 Mac에서 인식되며 밖으로 나가지 않습니다.";
 
 /* macOS Camera permission prompt. */
 "NSCameraUsageDescription" = "Vorssaint는 사용자가 연 미리보기 윈도우에만 카메라를 표시하여 통화 전에 모습을 확인할 수 있도록 합니다. 아무것도 녹화되지 않으며 Mac 밖으로 전송되지 않습니다.";

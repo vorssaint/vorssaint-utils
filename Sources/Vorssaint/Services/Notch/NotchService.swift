@@ -2103,6 +2103,7 @@ final class NotchService: ObservableObject {
             case .timer: select(.timer)
             case .calendar: select(.calendar)
             case .commandBar: perform { CommandBarService.shared.show() }
+            case .teleprompter: perform { TeleprompterService.shared.toggle() }
             case .scratchpad: openScratchpad()
             case .volume, .brightness, .keyboardLight: select(.controls)
             }
