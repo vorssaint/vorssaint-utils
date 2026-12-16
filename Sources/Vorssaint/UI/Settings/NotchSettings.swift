@@ -19,6 +19,9 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchHideTimerCountdown) private var hideTimerCountdown = false
     @AppStorage(DefaultsKey.notchCameraEnabled) private var cameraEnabled = true
     @AppStorage(DefaultsKey.notchAccessoriesEnabled) private var accessoriesEnabled = true
+    @AppStorage(DefaultsKey.notchDisplayArrangementEnabled) private var displayArrangementEnabled = true
+    @AppStorage(DefaultsKey.notchDisplayArrangementDismissDelay) private var displayArrangementDismissDelay = 6.0
+    @AppStorage(DefaultsKey.notchDisplayArrangementQuietList) private var displayArrangementQuietList = ""
     @AppStorage(DefaultsKey.notchCalendarEnabled) private var calendarEnabled = true
     @AppStorage(DefaultsKey.notchCalendarCountdown) private var calendarCountdown = false
     @AppStorage(DefaultsKey.notchCalendarCountdownLead) private var calendarCountdownLead = NotchCalendarSupport.defaultCountdownLeadMinutes
@@ -565,10 +568,52 @@ struct NotchSettings: View {
         case .watch:
             NotchWatchSettingsControls()
                 .toggleStyle(TrailingSwitchToggleStyle())
-        case .mixer, .system, .tools, .displays:
+        case .displays:
+            let arrangement = FeatureStrings.notchDisplayArrangement(l10n.language)
+            SettingsMenuRow(symbol: "timer", title: editor.closeTime, selection: Binding(
+                get: { displayArrangementDismissDelay }, set: { displayArrangementDismissDelay = $0 })) {
+                ForEach(Self.displayArrangementDismissDelayOptions, id: \.self) { seconds in
+                    Text(seconds == 0 ? FeatureStrings.notchAgents(l10n.language).off
+                         : AgentFormat.duration(seconds, locale: l10n.language.formattingLocale(), style: .short)).tag(seconds)
+                }
+            }
+            let quietKeys = DisplayArrangementSupport.parseQuietList(displayArrangementQuietList).sorted()
+            if !quietKeys.isEmpty {
+                Divider()
+                ForEach(quietKeys, id: \.self) { key in
+                    let name = NotchDisplayArrangementService.shared.name(
+                        for: DisplayArrangementSupport.DisplayIdentity(key: key))
+                    // Not a SettingsRow: its title would be the display's own
+                    // name, which Settings search cannot index (it names no
+                    // fixed setting, only whichever monitor is plugged in).
+                    HStack(spacing: 12) {
+                        Image(systemName: "display")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 26, height: 26)
+                            .background(Color.accentColor.opacity(0.12),
+                                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        Text(name)
+                        Spacer(minLength: 12)
+                        Button {
+                            var quiet = DisplayArrangementSupport.parseQuietList(displayArrangementQuietList)
+                            quiet.remove(key)
+                            displayArrangementQuietList = DisplayArrangementSupport.encodeQuietList(quiet)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help(arrangement.quietListRemove)
+                        .accessibilityLabel("\(arrangement.quietListRemove), \(name)")
+                    }
+                }
+            }
+        case .mixer, .system, .tools:
             EmptyView()
         }
     }
+
+    private static let displayArrangementDismissDelayOptions: [Double] = [3, 6, 10, 20, 0]
 
     private var activityPage: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -609,9 +654,10 @@ struct NotchSettings: View {
                     && NotchSupport.modules().contains(.clipboard)
                 let capturesAvailable = AppFeature.screenshot.isAvailable && NotchSupport.modules().contains(.captures)
                 let musicAvailable = NotchSupport.modules().contains(.music)
+                let displayArrangementAvailable = AppFeature.notchDisplayArrangement.isAvailable
                 let reserves = ![volumeAvailable, brightnessAvailable, keyboardLightAvailable, microphoneAvailable,
                                  batteryAvailable || !hasBattery, accessoriesAvailable, clipboardAvailable, capturesAvailable,
-                                 musicAvailable].allSatisfy { $0 }
+                                 musicAvailable, displayArrangementAvailable].allSatisfy { $0 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 116), spacing: 10)], spacing: 10) {
                     toggleCard(text.volume, symbol: "speaker.wave.2", value: $volume, available: volumeAvailable,
                                reason: AppFeature.mixer.enableReason(l10n), reservesReason: reserves,
@@ -659,6 +705,10 @@ struct NotchSettings: View {
                     // this card never waits on another feature.
                     toggleCard(text.inputSource, symbol: "keyboard", value: $inputSource,
                                available: true, reservesReason: reserves)
+                    toggleCard(FeatureStrings.notchDisplayArrangement(l10n.language).title, symbol: "display.2",
+                               value: $displayArrangementEnabled, available: displayArrangementAvailable,
+                               reason: AppFeature.notchDisplayArrangement.enableReason(l10n), reservesReason: reserves,
+                               unavailableAction: { AppFeature.notchDisplayArrangement.showInFeatures() })
                 }
                 if accessoriesEnabled { Text(FeatureStrings.notchActivities(l10n.language).accessoryDescription).font(.caption).foregroundStyle(.secondary) }
                 if (volume && volumeAvailable) || (brightness && brightnessAvailable) || (keyboardLight && keyboardLightAvailable) {
