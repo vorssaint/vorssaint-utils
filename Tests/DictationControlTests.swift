@@ -8,36 +8,19 @@ enum DictationControlTests {
     static func run(_ suite: TestSuite) {
         triggerInterpreter(suite)
         MainActor.assumeIsolated { sessionPipeline(suite) }
+        MainActor.assumeIsolated { liveTranscription(suite) }
+        MainActor.assumeIsolated { vocabularyPipeline(suite) }
         hudAndStrings(suite)
         settingsSupport(suite)
         MainActor.assumeIsolated { settingsViewModel(suite) }
+        testHelpersAndWAV(suite)
+        MainActor.assumeIsolated { microphoneTester(suite) }
+        MainActor.assumeIsolated { transcriptionTester(suite) }
     }
 
     // MARK: - Trigger interpreter
 
     private static func triggerInterpreter(_ suite: TestSuite) {
-        let t = DictationActivationMode.holdThreshold
-
-        var tap = DictationTriggerInterpreter(activationMode: .holdOrTap)
-        suite.expect(tap.handle(.keyDown(at: 10)) == .start(.pending)
-                     && tap.handle(.keyDown(at: 10.05)) == .none
-                     && tap.handle(.keyUp(at: 10 + t / 2)) == .resolve(.toggle)
-                     && tap.handle(.tick(at: 11)) == .none
-                     && tap.handle(.keyDown(at: 14)) == .stop && !tap.isRecording
-                     && tap.handle(.keyUp(at: 14.1)) == .none,
-                     "holdOrTap latches on short press and stops on next press")
-
-        var hold = DictationTriggerInterpreter(activationMode: .holdOrTap)
-        suite.expect(hold.handle(.keyDown(at: 0)) == .start(.pending)
-                     && hold.handle(.tick(at: t - 0.01)) == .none
-                     && hold.handle(.tick(at: t)) == .resolve(.hold)
-                     && hold.handle(.keyUp(at: 2)) == .stop,
-                     "holdOrTap resolves to push-to-talk after threshold and stops on release")
-
-        var late = DictationTriggerInterpreter(activationMode: .holdOrTap)
-        _ = late.handle(.keyDown(at: 0))
-        suite.expect(late.handle(.keyUp(at: t + 0.2)) == .stop, "late release stops even without tick")
-
         var holdOnly = DictationTriggerInterpreter(activationMode: .holdOnly)
         suite.expect(holdOnly.handle(.keyDown(at: 0)) == .start(.hold) && holdOnly.handle(.keyUp(at: 1)) == .stop
                      && holdOnly.handle(.keyDown(at: 5)) == .start(.hold) && holdOnly.handle(.keyUp(at: 5.05)) == .cancel,
@@ -45,39 +28,116 @@ enum DictationControlTests {
 
         var tapOnly = DictationTriggerInterpreter(activationMode: .tapOnly)
         suite.expect(tapOnly.handle(.keyDown(at: 0)) == .start(.toggle)
-                     && tapOnly.handle(.keyUp(at: 3)) == .none && tapOnly.handle(.keyDown(at: 4)) == .stop,
+                     && tapOnly.handle(.keyDown(at: 0.1)) == .none
+                     && tapOnly.handle(.keyUp(at: 3)) == .none && tapOnly.handle(.keyDown(at: 4)) == .stop
+                     && tapOnly.handle(.keyUp(at: 4.1)) == .none && !tapOnly.isRecording,
                      "tapOnly toggles regardless of hold length")
 
-        var esc = DictationTriggerInterpreter(activationMode: .holdOrTap)
+        var esc = DictationTriggerInterpreter(activationMode: .holdOnly)
         _ = esc.handle(.keyDown(at: 0))
         suite.expect(esc.handle(.escape) == .cancel && esc.handle(.keyUp(at: 0.5)) == .none
                      && esc.handle(.keyDown(at: 1), canStart: false) == .none,
                      "escape cancels and busy blocks new starts")
 
-        var reset = DictationTriggerInterpreter(activationMode: .holdOrTap)
+        var reset = DictationTriggerInterpreter(activationMode: .holdOnly)
         _ = reset.handle(.keyDown(at: 0))
         reset.reset()
         suite.expect(reset.isKeyDown && reset.handle(.keyUp(at: 1)) == .none, "reset preserves physical key state")
         _ = reset.handle(.keyDown(at: 2))
         reset.releaseKey()
-        suite.expect(!reset.isKeyDown && reset.handle(.keyDown(at: 3)) == .start(.pending), "releaseKey clears key state")
+        suite.expect(!reset.isKeyDown && reset.handle(.keyDown(at: 3)) == .start(.hold), "releaseKey clears key state")
+
+        var chord = DictationTriggerInterpreter(activationMode: .holdOnly)
+        suite.expect(chord.handle(.keyDown(at: 0)) == .start(.hold) && chord.handle(.interrupt) == .cancel
+                     && !chord.isRecording && chord.handle(.keyUp(at: 1)) == .none,
+                     "interrupt cancels a recording its own press started")
+        var stopping = DictationTriggerInterpreter(activationMode: .tapOnly)
+        _ = stopping.handle(.keyDown(at: 0)); _ = stopping.handle(.keyUp(at: 0.1))
+        suite.expect(stopping.handle(.keyDown(at: 2)) == .stop && stopping.handle(.interrupt) == .none,
+                     "interrupt leaves alone a press that only stopped a recording")
+
+        modifierKeyTrigger(suite)
+    }
+
+    private static func modifierKeyTrigger(_ suite: TestSuite) {
+        let rightCommand = Int64(54), rightOption = Int64(61)
+        let rCmd: UInt64 = 0x100000 | 0x10, lCmd: UInt64 = 0x100000 | 0x08, rOpt: UInt64 = 0x80000 | 0x40
+        let shift: UInt64 = 0x20000 | 0x02
+
+        suite.expect(GlobalShortcut(storageValue: ":54")?.isModifierKeyTrigger == true
+                     && GlobalShortcut(storageValue: ":55") == nil
+                     && GlobalShortcut(keyCode: rightCommand, modifiers: [.command]).isModifierKeyTrigger == false
+                     && GlobalShortcutRole.dictation.allowsModifierKeyTrigger
+                     && !GlobalShortcutRole.keepAwake.allowsModifierKeyTrigger
+                     && GlobalShortcutRole.dictation.assignedShortcut(storedValue: { _ in ":54" })?.isModifierKeyTrigger == true
+                     && GlobalShortcutRole.keepAwake.assignedShortcut(storedValue: { _ in ":54" }) == GlobalShortcutRole.keepAwake.defaultShortcut,
+                     "only right-hand modifiers on their own parse as a trigger and only dictation accepts them")
+
+        var hold = DictationModifierHold(keyCode: rightCommand)
+        suite.expect(hold.flagsChanged(flags: rCmd, at: 1) == [] && hold.armedAt == 1
+                     && hold.soloDelayElapsed() == [.press(at: 1)]
+                     && hold.flagsChanged(flags: 0, at: 3) == [.release(at: 3)],
+                     "held alone presses after the delay and releases on key up")
+
+        var tap = DictationModifierHold(keyCode: rightCommand)
+        _ = tap.flagsChanged(flags: rCmd, at: 1)
+        suite.expect(tap.flagsChanged(flags: 0, at: 1.1) == [.press(at: 1), .release(at: 1.1)]
+                     && tap.soloDelayElapsed() == [],
+                     "a quick tap presses and releases at once")
+
+        var combo = DictationModifierHold(keyCode: rightCommand)
+        _ = combo.flagsChanged(flags: rCmd, at: 1)
+        suite.expect(combo.otherInput() == [] && combo.soloDelayElapsed() == []
+                     && combo.flagsChanged(flags: 0, at: 1.3) == [],
+                     "Right ⌘ 9 typed quickly never reaches dictation")
+
+        var late = DictationModifierHold(keyCode: rightCommand)
+        _ = late.flagsChanged(flags: rCmd, at: 1); _ = late.soloDelayElapsed()
+        suite.expect(late.otherInput() == [.interrupt] && late.flagsChanged(flags: 0, at: 2) == [],
+                     "a key after the delay interrupts and the release stays silent")
+
+        var withShift = DictationModifierHold(keyCode: rightCommand)
+        _ = withShift.flagsChanged(flags: rCmd, at: 1)
+        suite.expect(withShift.flagsChanged(flags: rCmd | shift, at: 1.1) == []
+                     && withShift.flagsChanged(flags: rCmd, at: 1.2) == [] && withShift.armedAt == nil
+                     && withShift.flagsChanged(flags: 0, at: 1.3) == [],
+                     "another modifier spoils the press until the trigger comes up")
+
+        var otherSide = DictationModifierHold(keyCode: rightCommand)
+        suite.expect(otherSide.flagsChanged(flags: lCmd, at: 1) == [] && otherSide.armedAt == nil
+                     && otherSide.flagsChanged(flags: lCmd | 0x10, at: 1.1) == [] && otherSide.armedAt == nil,
+                     "left ⌘ does not trigger and does not count as alone")
+
+        var recording = ModifierKeyRecording()
+        suite.expect(recording.flagsChanged(keyCode: rightOption, flags: rOpt) == nil
+                     && recording.flagsChanged(keyCode: rightOption, flags: 0) == rightOption,
+                     "recording captures a right-hand modifier pressed alone")
+        recording = ModifierKeyRecording()
+        _ = recording.flagsChanged(keyCode: rightCommand, flags: rCmd)
+        recording.keyPressed()
+        suite.expect(recording.flagsChanged(keyCode: rightCommand, flags: 0) == nil
+                     && recording.flagsChanged(keyCode: 55, flags: lCmd) == nil
+                     && recording.flagsChanged(keyCode: 55, flags: 0) == nil,
+                     "a combination or a left-hand modifier records nothing")
     }
 
     // MARK: - Session doubles & harness
 
     private final class FakeRecorder: DictationAudioRecording {
         var audio: DictationAudio, startError: Error?
-        var startCount = 0, stopCount = 0, cancelCount = 0, maxDuration: TimeInterval?
+        var startCount = 0, stopCount = 0, cancelCount = 0
         var onLevel: (@Sendable (Float) -> Void)?, onEnded: (@Sendable () -> Void)?
         init(_ audio: DictationAudio) { self.audio = audio }
-        func start(maxDuration: TimeInterval, levelHandler: @escaping @Sendable (Float) -> Void,
+        func start(levelHandler: @escaping @Sendable (Float) -> Void,
                    endedHandler: @escaping @Sendable () -> Void) async throws {
-            startCount += 1; self.maxDuration = maxDuration
+            startCount += 1
             if let startError { throw startError }
             onLevel = levelHandler; onEnded = endedHandler
         }
         func stop() async throws -> DictationAudio { stopCount += 1; return audio }
         func cancel() { cancelCount += 1 }
+        var onChunk: (@Sendable ([Float]) -> Void)?
+        func setChunkHandler(_ handler: (@Sendable ([Float]) -> Void)?) { onChunk = handler }
     }
 
     private final class FakeEngine: DictationEngine {
@@ -101,23 +161,43 @@ enum DictationControlTests {
             if holdsTranscribe { await withCheckedContinuation { transCont = $0 } }
             return try transcript.get()
         }
+        /// Like Whisper with several languages: reports `detects` as the language used.
+        var detects: DictationLanguage?, lastLanguages: [DictationLanguage] = []
+        func transcribe(_ audio: DictationAudio, languages: [DictationLanguage]) async throws -> (text: String, language: DictationLanguage) {
+            lastLanguages = languages
+            let text = try await transcribe(audio, language: languages.first ?? .automatic)
+            return (text, detects ?? languages.first ?? .automatic)
+        }
         func unload() { unloadCount += 1 }
+        /// nil: the engine can't stream (like Whisper).
+        var live: LiveFeed?
+        func startLiveTranscription(language: DictationLanguage, onText: @escaping @Sendable (String) -> Void) -> DictationLiveTranscription? {
+            guard let live else { return nil }
+            live.starts += 1; live.onText = onText
+            return DictationLiveTranscription(append: { chunk in live.lock.withLock { live.chunks.append(chunk) } },
+                                              stop: { live.lock.withLock { live.stops += 1 } })
+        }
+    }
+
+    private final class LiveFeed: @unchecked Sendable {
+        let lock = NSLock()
+        var starts = 0, stops = 0, chunks: [[Float]] = [], onText: (@Sendable (String) -> Void)?
     }
 
     private final class FakeCorrector: DictationTextCorrector {
         var avail: DictationCorrectorAvailability = .available
         var result: Result<String, Error> = .success("Hello, world.")
         var inputs: [String] = [], appNames: [String?] = [], prewarms: [(DictationLanguage, String?)] = []
+        var languages: [DictationLanguage] = []
         func availability() -> DictationCorrectorAvailability { avail }
         func correct(_ text: String, language: DictationLanguage, appName: String?) async throws -> String {
-            inputs.append(text); appNames.append(appName); return try result.get()
+            inputs.append(text); appNames.append(appName); languages.append(language); return try result.get()
         }
         func prewarm(language: DictationLanguage, appName: String?) { prewarms.append((language, appName)) }
     }
 
     @MainActor
     private final class Harness {
-        var now: TimeInterval = 0
         private var jobs: [(id: Int, delay: TimeInterval, action: @MainActor () -> Void)] = []
         private var nextJobID = 0
         var audio = DictationAudio(samples: [Float](repeating: 0.2, count: 16_000))
@@ -126,14 +206,15 @@ enum DictationControlTests {
         var mic: DictationAuthorization = .granted, ax = true, secure = false
         var micReqs = 0, axReqs = 0, correctorBuilds = 0, escapeArmed = false
         var texts: [String] = [], phases: [DictationPhase] = [], levels: [Float] = [], cues: [DictationSoundCue] = []
+        var liveTexts: [String?] = []
         var recorders: [FakeRecorder] = [], engines: [FakeEngine] = []
         let corrector = FakeCorrector()
         var configureEngine: (FakeEngine) -> Void = { _ in }
         var session: DictationSession!
 
         nonisolated static let defaultPrefs = DictationPreferences(
-            isEnabled: true, engine: .apple, whisperModelID: nil, language: DictationLanguage(identifier: "it"),
-            correctionEnabled: false, activationMode: .holdOrTap, playsSounds: true, maxRecordingDuration: 60)
+            isEnabled: true, engine: .apple, whisperModelID: nil, languages: [DictationLanguage(identifier: "it")],
+            correctionEnabled: false, activationMode: .tapOnly)
 
         init(_ prefs: DictationPreferences = Harness.defaultPrefs) {
             session = DictationSession(preferences: prefs, environment: .init(
@@ -155,29 +236,47 @@ enum DictationControlTests {
                 showPhase: { [unowned self] in self.phases.append($0) },
                 showInputLevel: { [unowned self] in self.levels.append($0) },
                 playSound: { [unowned self] in self.cues.append($0) },
-                now: { [unowned self] in self.now },
                 schedule: { [unowned self] delay, action in
                     self.nextJobID += 1; let id = self.nextJobID
                     self.jobs.append((id, delay, action))
                     return { [weak self] in self?.jobs.removeAll { $0.id == id } }
                 },
                 setEscapeArmed: { [unowned self] in self.escapeArmed = $0 },
-                frontmostAppName: { "Notes" }))
+                frontmostAppName: { "Notes" },
+                showLiveTranscript: { [unowned self] in self.liveTexts.append($0) }))
         }
 
         func isPending(_ delay: TimeInterval) -> Bool { jobs.contains { $0.delay == delay } }
+        var pendingDelays: [TimeInterval] { jobs.map(\.delay) }
         @discardableResult func fire(_ delay: TimeInterval) -> Bool {
             guard let i = jobs.firstIndex(where: { $0.delay == delay }) else { return false }
             jobs.remove(at: i).action(); return true
         }
-        func press(_ t: TimeInterval) { now = t; session.handle(.keyDown(at: t)) }
-        func release(_ t: TimeInterval) { now = t; session.handle(.keyUp(at: t)) }
+        func press(_ t: TimeInterval) { session.handle(.keyDown(at: t)) }
+        func release(_ t: TimeInterval) { session.handle(.keyUp(at: t)) }
         func tapTwice() { press(0); release(0.1); settle(); press(2); release(2.1) }
         func settle(until done: () -> Bool = { false }, timeout: TimeInterval = 0.15) {
             let end = Date().addingTimeInterval(done() ? 0 : timeout)
             while !done(), Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.002)) }
         }
         func settleIdle() { settle(until: { !self.session.phase.isBusy }, timeout: 2) }
+    }
+
+    @MainActor
+    private static func vocabularyPipeline(_ suite: TestSuite) {
+        var prefs = Harness.defaultPrefs
+        prefs.vocabulary = [DictationVocabularyEntry(term: "Vorssaint", soundsLike: ["four saint"])]
+        let plain = Harness(prefs)
+        plain.configureEngine = { $0.transcript = .success("open four saint now") }
+        plain.tapTwice(); plain.settleIdle()
+        prefs.correctionEnabled = true
+        let corrected = Harness(prefs)
+        corrected.configureEngine = { $0.transcript = .success("open four saint now") }
+        corrected.corrector.result = .success("Open vorssaint now.")
+        corrected.tapTwice(); corrected.settleIdle()
+        suite.expect(plain.texts == ["open Vorssaint now"]
+                     && corrected.corrector.inputs == ["open Vorssaint now"] && corrected.texts == ["Open Vorssaint now."],
+                     "the custom dictionary fixes the transcript before correction and the correction after it")
     }
 
     @MainActor
@@ -189,17 +288,18 @@ enum DictationControlTests {
         h.recorders.last?.onLevel?(0.4); h.recorders.last?.onLevel?(3)
         h.press(2); h.release(2.1); h.settleIdle()
         suite.expect(h.texts == ["hello world"] && h.session.phase == .idle && !h.escapeArmed
-                     && h.phases == [.recording(.pending), .recording(.toggle), .transcribing, .inserting, .idle]
+                     && h.phases == [.recording(.toggle), .transcribing, .inserting, .idle]
                      && h.levels == [0.4, 1] && h.cues == [.start, .stop]
                      && h.engines.last?.lastLanguage == DictationLanguage(identifier: "it")
                      && h.fire(DictationSession.engineIdleUnloadDelay) && h.engines.last?.unloadCount == 1,
                      "tap dictation records, streams clamped levels, inserts text and schedules idle unload")
 
         // Hold & quiet mode
-        var quietPrefs = Harness.defaultPrefs; quietPrefs.playsSounds = false
+        var quietPrefs = Harness.defaultPrefs; quietPrefs.soundTheme = .none
+        quietPrefs.activationMode = .holdOnly
         let hold = Harness(quietPrefs)
-        hold.press(0); hold.now = DictationActivationMode.holdThreshold; hold.fire(DictationActivationMode.holdThreshold)
-        suite.expect(hold.session.phase == .recording(.hold), "hold threshold transitions to push-to-talk")
+        hold.press(0)
+        suite.expect(hold.session.phase == .recording(.hold), "hold starts push-to-talk immediately")
         hold.release(1.5); hold.settleIdle()
         suite.expect(hold.texts == ["hello world"] && hold.cues.isEmpty, "hold inserts silently when sounds off")
 
@@ -216,6 +316,16 @@ enum DictationControlTests {
         corr.corrector.avail = .appleIntelligenceDisabled
         corr.tapTwice(); corr.settleIdle()
         suite.expect(corr.texts.last == "hello world", "unavailable corrector is skipped")
+
+        // Several languages: the engine gets them all, Apple's primary is the first, the corrector the one used
+        let it = DictationLanguage(identifier: "it"), es = DictationLanguage(identifier: "es")
+        var multiPrefs = corrPrefs; multiPrefs.languages = [it, es]
+        let multi = Harness(multiPrefs); multi.configureEngine = { $0.detects = es }
+        multi.tapTwice(); multi.settleIdle()
+        suite.expect(multi.engines.last?.lastLanguages == [it, es] && multi.engines.last?.lastLanguage == it
+                     && multi.corrector.prewarms.first?.0 == it && multi.corrector.languages == [es]
+                     && multi.texts == ["Hello, world."],
+                     "several languages reach the engine and the corrector gets the language actually used")
 
         // Failures: short audio, silence, empty transcript, secure input on insert, mic open error
         let short = Harness(); short.audio = DictationAudio(samples: [Float](repeating: 0.2, count: 1_600))
@@ -275,10 +385,12 @@ enum DictationControlTests {
         slow.engines.last?.prepCont?.resume(); slow.settleIdle()
         suite.expect(slow.texts == ["hello world"], "transcription finishes once slow engine is ready")
 
-        // Time limit, engine switch, shutdown & residency
-        let lim = Harness(); lim.press(0); lim.settle(until: { lim.recorders.last?.startCount == 1 })
-        lim.fire(60); lim.settleIdle()
-        suite.expect(lim.texts == ["hello world"], "max duration triggers transcription")
+        // No time limit, engine switch, shutdown & residency
+        let lim = Harness(); lim.press(0); lim.release(0.1); lim.settle(until: { lim.recorders.last?.startCount == 1 })
+        let nothingScheduled = lim.pendingDelays.isEmpty
+        lim.recorders.last?.onEnded?(); lim.settleIdle()
+        suite.expect(nothingScheduled && lim.texts == ["hello world"],
+                     "a recording has no time limit, and a microphone that ends on its own still gets transcribed")
         var sw = Harness.defaultPrefs; sw.engine = .whisper; sw.whisperModelID = "base"
         lim.session.apply(sw)
         suite.expect(lim.engines.first?.unloadCount == 1 && !lim.session.hasEngine, "engine change unloads previous engine")
@@ -286,6 +398,76 @@ enum DictationControlTests {
                      && DictationWhisperModelResidency.change(from: nil, to: "base", isLaunch: false) == .load
                      && DictationWhisperModelResidency.change(from: "base", to: nil, isLaunch: false) == .release,
                      "Whisper model residency loads on selection change, skips launch, releases on clear")
+    }
+
+    // MARK: - Live transcription
+
+    @MainActor
+    private static func liveTranscription(_ suite: TestSuite) {
+        let flush = DictationSession.liveTranscriptInterval
+        var livePrefs = Harness.defaultPrefs; livePrefs.liveTranscriptionEnabled = true
+
+        // Partials are throttled to the latest one, then hidden when recording ends
+        let feed = LiveFeed(), h = Harness(livePrefs)
+        h.configureEngine = { $0.live = feed }
+        h.press(0); h.release(0.1)
+        h.settle(until: { h.recorders.last?.startCount == 1 })
+        h.recorders.last?.onChunk?([0.1, 0.2])
+        feed.onText?("hel"); feed.onText?("hello")
+        h.settle()
+        let beforeFlush = h.liveTexts
+        h.fire(flush)
+        feed.onText?("hello world"); h.settle(until: { h.isPending(flush) }); h.fire(flush)
+        h.press(2); h.release(2.1); h.settleIdle()
+        feed.onText?("late"); h.settle()
+        suite.expect(feed.starts == 1 && feed.chunks == [[0.1, 0.2]] && beforeFlush.isEmpty
+                     && h.liveTexts == ["hello", "hello world", nil] && feed.stops == 1 && h.recorders.last?.onChunk == nil
+                     && !h.isPending(flush) && h.texts == ["hello world"],
+                     "live partials reach the HUD throttled, stop with the recording, and the final transcript is inserted")
+
+        // Escape while recording hides the bubble and stops the stream
+        let cancelFeed = LiveFeed(), c = Harness(livePrefs)
+        c.configureEngine = { $0.live = cancelFeed }
+        c.press(0); c.release(0.1)
+        c.settle(until: { c.recorders.last?.startCount == 1 })
+        cancelFeed.onText?("hi"); c.settle(until: { c.isPending(flush) }); c.fire(flush)
+        c.session.handle(.escape)
+        cancelFeed.onText?("hi there"); c.settle()
+        suite.expect(c.liveTexts == ["hi", nil] && cancelFeed.stops == 1 && c.session.phase == .idle && !c.isPending(flush),
+                     "cancelling hides the live transcript and ignores later partials")
+
+        // A failure while recording also hides it
+        let failFeed = LiveFeed(), f = Harness(livePrefs)
+        f.configureEngine = { $0.live = failFeed; $0.prepareError = DictationError.engineUnavailable }
+        f.press(0); f.settle(until: { f.session.phase == .failed(.engineUnavailable) }, timeout: 2)
+        suite.expect(f.liveTexts == [nil] && failFeed.stops == 1, "a failed dictation hides the live transcript")
+
+        // The custom dictionary spells the user's words live too
+        var vocabPrefs = livePrefs; vocabPrefs.vocabulary = [DictationVocabularyEntry(term: "Vorssaint", soundsLike: ["four saint"])]
+        let vocabFeed = LiveFeed(), v = Harness(vocabPrefs)
+        v.configureEngine = { $0.live = vocabFeed }
+        v.press(0); v.settle(until: { v.recorders.last?.startCount == 1 })
+        vocabFeed.onText?("open four saint"); v.settle(until: { v.isPending(flush) }); v.fire(flush)
+        suite.expect(v.liveTexts == ["open Vorssaint"], "live transcript applies the custom dictionary")
+
+        // Toggle off, or an engine that can't stream: never touched
+        let offFeed = LiveFeed(), off = Harness()
+        off.configureEngine = { $0.live = offFeed }
+        off.tapTwice(); off.settleIdle()
+        let unsupported = Harness(livePrefs)
+        unsupported.tapTwice(); unsupported.settleIdle()
+        suite.expect(offFeed.starts == 0 && off.liveTexts.isEmpty && off.recorders.last?.onChunk == nil && off.texts == ["hello world"]
+                     && unsupported.liveTexts.isEmpty && unsupported.recorders.last?.onChunk == nil && unsupported.texts == ["hello world"],
+                     "live transcription stays off when disabled or unsupported by the engine")
+
+        var transcript = AppleSpeechLiveTranscript()
+        suite.expect(transcript.update("Hello", isFinal: false) == "Hello"
+                     && transcript.update("Hello there.", isFinal: true) == "Hello there."
+                     && transcript.update("how are", isFinal: false) == "Hello there. how are"
+                     && transcript.update("How are you?", isFinal: true) == "Hello there. How are you?",
+                     "live transcript keeps finalized text and swaps the volatile tail")
+        suite.expect(DictationEngineKind.apple.supportsLiveTranscription && !DictationEngineKind.whisper.supportsLiveTranscription,
+                     "only the Apple engine offers live transcription")
     }
 
     // MARK: - HUD & control strings
@@ -306,10 +488,13 @@ enum DictationControlTests {
         ]
         for lang in AppLanguage.allCases {
             let cs = FeatureStrings.dictationControl(lang)
+            let ds = FeatureStrings.dictation(lang)
+            let positions = DictationHUDPosition.allCases.map(ds.hudPositionName(for:))
+            suite.expect(!ds.hudPositionLabel.isEmpty && !positions.contains("") && Set(positions).count == positions.count,
+                         "HUD position choices are distinct in \(lang)")
             let msgs = errors.map(cs.message(for:))
             suite.expect(Set(msgs).count == errors.count && !msgs.contains("") && cs.message(for: .underlying("secret")) == cs.errorGeneric,
                          "control error messages are distinct and hide diagnostics in \(lang)")
-            let ds = FeatureStrings.dictation(lang)
             let vals = Mirror(reflecting: ds).children.compactMap { $0.value as? String }
             suite.expect(!vals.isEmpty && vals.allSatisfy { !$0.isEmpty && !$0.contains("\u{2014}") && !$0.contains("...") },
                          "dictation settings strings are filled and formatted cleanly in \(lang)")
@@ -320,6 +505,38 @@ enum DictationControlTests {
         suite.expect(hist.bars == [1, 0, 0], "HUD level history clamps and scrolls")
         hist.reset()
         suite.expect(hist.bars == [0, 0, 0], "HUD level history resets")
+
+        var meter = DictationHUDMeter(), input = DictationInputLevelMeter()
+        meter.append(input.update(rms: 1))
+        for _ in 0..<10 { meter.append(input.update(rms: 0)) }
+        suite.expect(!meter.expanded, "HUD ignores the smoothed tail of a loud click")
+        for _ in 0..<8 { meter.append(input.update(rms: 0.02)) }
+        suite.expect(meter.expanded && (meter.history.bars.last ?? 0) > 0, "sustained speech expands the HUD")
+        meter.append(0)
+        suite.expect(meter.expanded && meter.history.bars.allSatisfy { $0 == 0 }, "silence leaves an expanded row of dots")
+
+        let longText = String(repeating: "older words ", count: 200) + "most recent 🗣️"
+        let tail = DictationHUD.transcriptTail(longText) ?? ""
+        suite.expect(tail.count <= 512 && tail.hasSuffix("most recent 🗣️")
+                     && DictationHUD.transcriptTail(" revised ") == "revised"
+                     && DictationHUD.transcriptTail(" \n") == nil && DictationHUD.transcriptTail(nil) == nil,
+                     "HUD limits layout to the latest transcript, accepts rewrites and clears empty partials")
+
+        let screen = CGRect(x: -1440, y: 100, width: 1440, height: 880)
+        let bottom = DictationHUDPosition.bottom.panelFrame(in: screen)
+        let top = DictationHUDPosition.top.panelFrame(in: screen)
+        let center = DictationHUDPosition.center.panelFrame(in: screen)
+        let left = DictationHUDPosition.left.panelFrame(in: screen)
+        let right = DictationHUDPosition.right.panelFrame(in: screen)
+        let inset = DictationHUDPosition.inset
+        suite.expect(bottom.midX == screen.midX && top.midX == screen.midX
+                     && bottom.minY + inset == screen.minY + 28 && top.maxY - inset == screen.maxY - 28,
+                     "HUD top and bottom respect visible screen margins on a secondary display")
+        suite.expect(center.midX == screen.midX && left.minX + inset == screen.minX + 28
+                     && right.maxX - inset == screen.maxX - 28
+                     && [center, left, right].allSatisfy { $0.minY + inset + DictationHUDPosition.pillHeight / 2 == screen.midY }
+                     && DictationHUDPosition.hidden.panelFrame(in: screen) == .zero,
+                     "HUD centers the pill independently of transcript space and omits a hidden panel")
     }
 
     // MARK: - Settings support & view model
@@ -338,36 +555,129 @@ enum DictationControlTests {
                      && S.appleInstallTitle(.needsInstall(estimatedBytes: 250_000_000), strings: en).contains(S.fileSizeText(250_000_000)),
                      "Apple status folding and install button title work")
 
-        let catalog = [WhisperModelCatalog.model(id: "tiny")!, WhisperModelCatalog.model(id: "base.en")!, WhisperModelCatalog.model(id: "large-v3")!]
-        suite.expect(S.meterLevel(rank: 1, worstRank: 10) == 5 && S.meterLevel(rank: 10, worstRank: 10) == 1
-                     && S.compatibilityBadgeText(.recommended, strings: en) == en.badgeRecommended
+        let catalog = [WhisperModelCatalog.model(id: "whisper-tiny")!, WhisperModelCatalog.model(id: "whisper-base.en")!, WhisperModelCatalog.model(id: "whisper-large-v3")!]
+        let medium = WhisperBenchmark(errorPercent: ["en": 4.64, "es": 3.8], secondsPer30s: 7.34, languageCount: 99)
+        suite.expect(S.modelMatches(WhisperModelCatalog.model(id: "whisper-medium")!, benchmark: medium, query: "", language: .enUS)
+                     && S.modelMatches(WhisperModelCatalog.model(id: "whisper-medium")!, benchmark: medium, query: "medi", language: .enUS)
+                     && S.modelMatches(WhisperModelCatalog.model(id: "whisper-medium")!, benchmark: medium, query: "spanish", language: .enUS)
+                     && S.modelMatches(WhisperModelCatalog.model(id: "whisper-medium")!, benchmark: medium, query: "español", language: .es)
+                     && S.modelMatches(WhisperModelCatalog.model(id: "parakeet-unified-en-0.6b")!, benchmark: nil, query: "parakeet", language: .enUS)
+                     && S.modelMatches(WhisperModelCatalog.model(id: "whisper-small.en")!, benchmark: nil, query: "english", language: .enUS)
+                     && !S.modelMatches(WhisperModelCatalog.model(id: "whisper-small.en")!, benchmark: nil, query: "Spanish", language: .enUS),
+                     "model search matches names, families and supported languages")
+        suite.expect(WhisperModelStore.remainingSeconds(elapsed: 10, downloaded: 100, left: 300) == 30
+                     && WhisperModelStore.remainingSeconds(elapsed: 0.5, downloaded: 100, left: 300) == nil
+                     && WhisperModelStore.remainingSeconds(elapsed: 10, downloaded: 0, left: 300) == nil
+                     && S.remainingText(125, strings: en, language: .enUS).hasPrefix("About 2")
+                     && S.remainingText(40, strings: en, language: .enUS).hasPrefix("About 40"),
+                     "download time left comes from the average speed, in whole units")
+        suite.expect(S.compatibilityBadgeText(.recommended, strings: en) == en.badgeRecommended
                      && S.compatibilityBadgeText(.compatible, strings: en) == en.badgeWorks
-                     && S.compatibilityReasonText(.incompatible(.insufficientMemory(requiredBytes: 3_900_000_000, physicalBytes: 8_589_934_592)), strings: en) != nil
-                     && S.compatibilityReasonText(.compatible, strings: en) == nil
+                     && S.compatibilityReasonText(.incompatible(.insufficientMemory(requiredBytes: 3_900_000_000, physicalBytes: 8_589_934_592)), strings: en, language: .enUS) != nil
+                     && S.compatibilityReasonText(.compatible, strings: en, language: .enUS) == nil
+                     && S.unsupportedLanguagesText(WhisperModelCatalog.model(id: "whisper-small.en")!,
+                                                   languages: [DictationLanguage(identifier: "en"), DictationLanguage(identifier: "es"), DictationLanguage(identifier: "it")],
+                                                   strings: en, language: .enUS) == "Doesn’t support Spanish and Italian."
+                     && S.unsupportedLanguagesText(WhisperModelCatalog.model(id: "whisper-small")!, languages: [DictationLanguage(identifier: "es")],
+                                                   strings: en, language: .enUS) == nil
                      && S.storeErrorText(.checksumMismatch, strings: en) == en.downloadVerificationFailed
                      && S.storeErrorText(.httpStatus(500), strings: en) == en.downloadFailed,
                      "model badges, compatibility reasons, store errors and ratings map cleanly")
 
-        suite.expect(S.whisperPrompt(selectedID: nil, installedIDs: []) == .downloadOne
-                     && S.whisperPrompt(selectedID: nil, installedIDs: ["tiny"]) == .chooseOne
-                     && S.whisperPrompt(selectedID: "large", installedIDs: ["tiny"]) == .selectedMissing
-                     && S.whisperPrompt(selectedID: "tiny", installedIDs: ["tiny"]) == .none,
-                     "Whisper section prompts match installed/selected state")
+        // Model catalog toolbar: language ordering, accuracy language, filtering and sorting
+        let orderedLangs = S.orderCatalogLanguages(
+            ["fr", "en", "es", "de", "ja"],
+            dictationLanguages: [DictationLanguage(identifier: "es-ES")],
+            preferredIdentifiers: ["ja-JP", "en-US"],
+            language: .enUS)
+        suite.expect(orderedLangs == ["es", "ja", "en", "fr", "de"]
+                     && S.accuracyLanguage(filterLanguages: ["fr", "en"], dictationLanguages: [DictationLanguage(identifier: "es")]) == "fr"
+                     && S.accuracyLanguage(filterLanguages: [], dictationLanguages: [DictationLanguage(identifier: "es-ES")]) == "es"
+                     && S.accuracyLanguage(filterLanguages: [], dictationLanguages: []) == "en",
+                     "catalog language ordering and accuracy language follow user selection and system locales")
 
+        let parakeet = WhisperModelCatalog.model(id: "parakeet-unified-en-0.6b")!
+        let cohere = WhisperModelCatalog.model(id: "cohere-transcribe-2.0-nano")!
+        let whisperSmall = WhisperModelCatalog.model(id: "whisper-small")!
+        let gigaam = WhisperModelCatalog.model(id: "gigaam-v3-e2e-rnnt")!
+        let sample = [parakeet, cohere, whisperSmall, gigaam]
+        let sampleBench: [String: WhisperBenchmark] = [
+            parakeet.id: .init(errorPercent: ["en": 3.99], secondsPer30s: 1.19, languageCount: 1),
+            cohere.id: .init(errorPercent: ["en": 4.05, "es": 3.31], secondsPer30s: 0.96, languageCount: 14),
+            whisperSmall.id: .init(errorPercent: ["en": 6.51, "es": 5.92], secondsPer30s: 2.57, languageCount: 99),
+        ]
+        let states: [String: WhisperModelInstallState] = [
+            whisperSmall.id: .installed,
+            parakeet.id: .downloading(receivedBytes: 100, expectedBytes: 1_000),
+        ]
+        let compat = Dictionary(uniqueKeysWithValues: sample.map { ($0.id, WhisperModelCompatibility.compatible) })
+        func browse(search: String = "", langs: [String] = [], downloadedOnly: Bool = false,
+                    sort: WhisperModelSort = .recommended, accLang: String = "en", selected: String? = nil) -> [String] {
+            S.filterAndSortModels(
+                sample, search: search, filterLanguages: langs, downloadedOnly: downloadedOnly,
+                sort: sort, accuracyLanguage: accLang, selectedID: selected,
+                state: { states[$0] ?? .notInstalled }, compatibilities: compat,
+                benchmark: { sampleBench[$0.id] }, appLanguage: .enUS
+            ).map(\.id)
+        }
+        suite.expect(browse(langs: ["en", "es"]) == [whisperSmall.id, cohere.id]
+                     && browse(downloadedOnly: true) == [whisperSmall.id]
+                     && browse(search: "russian") == [whisperSmall.id, gigaam.id]
+                     && browse(sort: .size) == [whisperSmall.id, gigaam.id, cohere.id, parakeet.id]
+                     && browse(sort: .accuracy, accLang: "es") == [cohere.id, whisperSmall.id, parakeet.id, gigaam.id]
+                     && browse(sort: .speed) == [cohere.id, parakeet.id, whisperSmall.id, gigaam.id]
+                     && browse(sort: .recommended, selected: whisperSmall.id).first == whisperSmall.id
+                     && browse(sort: .recommended, selected: nil).prefix(2) == [whisperSmall.id, parakeet.id],
+                     "catalog toolbar filters by all selected languages/downloaded/search and sorts by recommended, size, accuracy and speed")
+
+        suite.expect(S.includingActiveModel([cohere], active: whisperSmall) == [whisperSmall, cohere]
+                     && S.includingActiveModel([cohere, whisperSmall], active: whisperSmall) == [cohere, whisperSmall]
+                     && S.includingActiveModel([], active: nil).isEmpty,
+                     "the active speech model remains visible exactly once when filtering")
+        suite.expect(S.whisperPrompt(selectedID: nil, installedIDs: []) == .downloadOne
+                     && S.whisperPrompt(selectedID: nil, installedIDs: ["whisper-tiny"]) == .chooseOne
+                     && S.whisperPrompt(selectedID: "whisper-large-v3", installedIDs: ["whisper-tiny"]) == .selectedMissing
+                     && S.whisperPrompt(selectedID: "whisper-tiny", installedIDs: ["whisper-tiny"]) == .none,
+                     "model section prompts match installed/selected state")
+
+        let it = DictationLanguage(identifier: "it"), es = DictationLanguage(identifier: "es")
         let appleLangs = S.languageOptions(engine: .apple, appleLocaleIdentifiers: ["it-IT", "en-US"],
-                                           current: DictationLanguage(identifier: "fr-CA"), strings: en, language: .enUS)
-        suite.expect(appleLangs.map(\.id).sorted() == ["auto", "en", "fr-CA", "it"]
-                     && S.languageNoteShowsEnglishOnly(engine: .whisper, selectedModel: catalog[1], language: DictationLanguage(identifier: "it"))
-                     && !S.languageNoteShowsEnglishOnly(engine: .whisper, selectedModel: catalog[1], language: DictationLanguage(identifier: "en-GB")),
-                     "language options filter for Apple, keep saved choice and warn for English-only Whisper models")
+                                           selected: [DictationLanguage(identifier: "fr-CA"), it], language: .enUS)
+        suite.expect(appleLangs.map(\.id) == ["en", "fr-CA", "it"]
+                     && S.languageOptions(engine: .whisper, appleLocaleIdentifiers: [], selected: [], language: .enUS).count == WhisperModelCatalog.languageIdentities().count
+                     && S.languageNoteShowsEnglishOnly(engine: .whisper, selectedModel: catalog[1], languages: [it])
+                     && S.languageNoteShowsEnglishOnly(engine: .whisper, selectedModel: catalog[1], languages: [])
+                     && S.languageNoteShowsEnglishOnly(engine: .whisper, selectedModel: catalog[1], languages: [DictationLanguage(identifier: "en"), es])
+                     && !S.languageNoteShowsEnglishOnly(engine: .whisper, selectedModel: catalog[1], languages: [DictationLanguage(identifier: "en-GB")]),
+                     "language options filter for Apple, keep saved choices and warn when selected model misses a language")
+
+        suite.expect(S.toggling(es, in: [it]) == [it, es] && S.toggling(it, in: [it, es]) == [es]
+                     && S.languagesText([it, es], language: .enUS) == "Italian and Spanish"
+                     && S.languagesText([es], language: .es) == "Español",
+                     "language toggles keep selection order")
+        let fr = DictationLanguage(identifier: "fr")
+        let selected = [it, es, fr]
+        let reordered = S.movingLanguage(fr, to: 0, in: selected)
+        suite.expect(reordered == [fr, it, es]
+                     && S.movingLanguage(it, to: 2, in: selected) == [es, fr, it]
+                     && S.movingLanguage(fr, to: 1, in: selected) == [it, fr, es]
+                     && S.movingLanguage(es, to: 1, in: selected) == selected,
+                     "dragging in either direction lands at the intended priority and preserves the other languages")
+        suite.expect(S.movingLanguage(fr, to: -5, in: selected) == reordered
+                     && S.movingLanguage(it, to: 10, in: selected) == [es, fr, it]
+                     && S.movingLanguage(fr, to: 0, in: [it]) == [it],
+                     "moves clamp to the ends and ignore a removed language")
+        let restored = DictationPreferences.load(boolFor: { _ in false },
+            stringFor: { $0 == DefaultsKey.dictationLanguage ? reordered.storageValue : nil })
+        suite.expect(restored.languages == reordered && restored.language == fr
+                     && S.accuracyLanguage(filterLanguages: [], dictationLanguages: restored.languages) == "fr"
+                     && S.toggling(fr, in: restored.languages).first == it,
+                     "the saved order drives the primary language and accuracy ranking, including after removal")
 
         suite.expect(S.correctorExplanation(.available, strings: en) == nil
                      && S.correctorExplanation(.appleIntelligenceDisabled, strings: en) != nil
-                     && S.maxDurationOptions(current: 90).contains(90)
-                     && S.maxDurationOptions(current: 100_000).last == DictationPreferences.maxRecordingSecondsRange.upperBound
-                     && S.durationText(seconds: 120, language: .enUS).contains("2")
                      && S.percentText(0.425, language: .enUS).contains("42"),
-                     "correction explanation, recording limits and formatters work")
+                     "correction explanation and formatters work")
     }
 
     @MainActor
@@ -430,5 +740,349 @@ enum DictationControlTests {
         model.refreshApple(language: DictationLanguage(identifier: "de"))
         spin { model.appleAvailability != nil }; spin({ false }, for: 0.35)
         suite.expect(model.appleAvailability == .needsInstall(estimatedBytes: 7), "latest language wins over slower previous check")
+    }
+
+    // MARK: - Microphone & transcription test tools
+
+    private static func testHelpersAndWAV(_ suite: TestSuite) {
+        suite.expect(DictationTestFormatting.formatDuration(-5) == "0:00"
+                     && DictationTestFormatting.formatDuration(.nan) == "0:00"
+                     && DictationTestFormatting.formatDuration(.infinity) == "0:00"
+                     && DictationTestFormatting.formatDuration(0) == "0:00"
+                     && DictationTestFormatting.formatDuration(3.9) == "0:03"
+                     && DictationTestFormatting.formatDuration(10) == "0:10"
+                     && DictationTestFormatting.formatDuration(65.4) == "1:05"
+                     && DictationTestFormatting.formatDuration(600) == "10:00",
+                     "test duration formatter handles bounds, non-finite values and mm:ss layout")
+
+        var wave = DictationTestWaveformHistory(count: 4)
+        wave.append(0.25); wave.append(1.5); wave.append(.nan); wave.append(-0.4)
+        suite.expect(wave.bars == [0.25, 1, 0, 0], "test waveform history scrolls and clamps values")
+        wave.reset()
+        suite.expect(wave.bars == [0, 0, 0, 0], "test waveform history resets to zeros")
+
+        let wav = DictationWAVEncoder.encode(samples: [-1.5, 0, 1.5, .nan], sampleRate: 16_000)
+        func u16(_ offset: Int) -> UInt16 {
+            UInt16(wav[offset]) | (UInt16(wav[offset + 1]) << 8)
+        }
+        func u32(_ offset: Int) -> UInt32 {
+            UInt32(wav[offset]) | (UInt32(wav[offset + 1]) << 8)
+                | (UInt32(wav[offset + 2]) << 16) | (UInt32(wav[offset + 3]) << 24)
+        }
+        func i16(_ offset: Int) -> Int16 { Int16(bitPattern: u16(offset)) }
+        let riff = String(data: wav.subdata(in: 0..<4), encoding: .ascii)
+        let format = String(data: wav.subdata(in: 8..<12), encoding: .ascii)
+        let fmtChunk = String(data: wav.subdata(in: 12..<16), encoding: .ascii)
+        let dataChunk = String(data: wav.subdata(in: 36..<40), encoding: .ascii)
+        suite.expect(wav.count == 44 + 8
+                     && riff == "RIFF" && format == "WAVE" && fmtChunk == "fmt " && dataChunk == "data"
+                     && u32(4) == 44 && u32(16) == 16 && u16(20) == 1 && u16(22) == 1
+                     && u32(24) == 16_000 && u32(28) == 32_000 && u16(32) == 2 && u16(34) == 16
+                     && u32(40) == 8
+                     && i16(44) == -32_767 && i16(46) == 0 && i16(48) == 32_767 && i16(50) == 0,
+                     "WAV encoder writes a canonical 16-bit mono PCM header and clamped samples")
+
+        let emptyWav = DictationWAVEncoder.encode(samples: [], sampleRate: 16_000)
+        suite.expect(emptyWav.count == 44, "WAV encoder handles empty sample arrays")
+
+    }
+
+    @MainActor
+    private final class FakePlayback: DictationAudioPlayback {
+        let data: Data
+        var duration: TimeInterval
+        var currentTime: TimeInterval = 0
+        var isPlaying = false
+        var onFinish: (@MainActor () -> Void)?
+        var playSucceeds = true
+        var playCalls = 0, pauseCalls = 0, stopCalls = 0
+
+        init(data: Data, duration: TimeInterval = 3.0) {
+            self.data = data
+            self.duration = duration
+        }
+        func play() -> Bool {
+            playCalls += 1
+            guard playSucceeds else { return false }
+            isPlaying = true
+            return true
+        }
+        func pause() { pauseCalls += 1; isPlaying = false }
+        func stop() { stopCalls += 1; isPlaying = false }
+    }
+
+    @MainActor
+    private static func spinUntil(_ cond: () -> Bool, for sec: TimeInterval = 2) {
+        let end = Date().addingTimeInterval(sec)
+        while !cond() && Date() < end {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+    }
+
+    @MainActor
+    private static func microphoneTester(_ suite: TestSuite) {
+        var now: TimeInterval = 100
+        var timers: [(id: Int, action: @MainActor () -> Void)] = []
+        var nextTimerID = 0
+        var recorders: [FakeRecorder] = []
+        var playbacks: [FakePlayback] = []
+        var audio = DictationAudio(samples: [Float](repeating: 0.25, count: 48_000)) // 3s at 16 kHz
+        var buildsRecorder = true
+        var recorderError: Error?
+        var playbackThrows = false
+        var accessCount = 0
+        var deniedCount = 0
+
+        let tester = DictationMicrophoneTester(environment: .init(
+            makeRecorder: {
+                guard buildsRecorder else { return nil }
+                let r = FakeRecorder(audio)
+                r.startError = recorderError
+                recorders.append(r)
+                return r
+            },
+            makePlayback: { data in
+                if playbackThrows { throw DictationError.underlying("cannot decode") }
+                let p = FakePlayback(data: data, duration: 3.0)
+                playbacks.append(p)
+                return p
+            },
+            now: { now },
+            scheduleRepeating: { _, action in
+                nextTimerID += 1
+                let id = nextTimerID
+                timers.append((id, action))
+                return { timers.removeAll { $0.id == id } }
+            },
+            onMicrophoneAccess: { accessCount += 1 },
+            onMicrophonePermissionDenied: { deniedCount += 1 }
+        ))
+
+        func tickTimers() {
+            for entry in timers { entry.action() }
+        }
+
+        // Record, receive levels, auto-stop at 10s, play, seek, finish, replay, discard
+        tester.start()
+        spinUntil { tester.phase == .recording }
+        suite.expect(tester.phase == .recording && accessCount == 1 && recorders.count == 1,
+                     "microphone tester starts recording and notifies microphone access")
+
+        recorders.last?.onLevel?(0.75)
+        suite.expect(tester.inputLevel == 0.75 && tester.waveform.bars.last == 0.75,
+                     "microphone tester updates live input level and waveform history")
+
+        now = 104.2
+        tickTimers()
+        suite.expect(tester.elapsed > 4.0 && tester.phase == .recording,
+                     "microphone tester updates elapsed recording time")
+
+        now = 110.0
+        tickTimers()
+        spinUntil { if case .ready = tester.phase { return true }; return false }
+        guard case .ready(let readyDuration) = tester.phase, let player = playbacks.last else {
+            suite.expect(false, "microphone tester auto-stops at 10 seconds and enters ready state")
+            return
+        }
+        suite.expect(readyDuration == 3.0 && player.data.count == 44 + 2 * audio.samples.count,
+                     "microphone tester auto-stops at 10 seconds and passes an in-memory WAV to playback")
+
+        let decoded = try? DictationAVAudioPlayback(data: player.data)
+        suite.expect(abs((decoded?.duration ?? 0) - readyDuration) < 0.01,
+                     "AVAudioPlayer decodes the in-memory microphone sample with its original duration")
+        tester.togglePlayback()
+        suite.expect(tester.isPlaying && player.playCalls == 1, "togglePlayback starts audio playback")
+        player.currentTime = 1.5
+        tickTimers()
+        suite.expect(tester.playbackPosition == 1.5, "playback timer updates scrubber position")
+
+        tester.seek(to: 2.2)
+        suite.expect(tester.playbackPosition == 2.2 && player.currentTime == 2.2, "seek updates player and position")
+        tester.seek(to: 99)
+        suite.expect(tester.playbackPosition == 3.0 && player.currentTime == 3.0, "seek clamps to duration")
+
+        tester.togglePlayback()
+        suite.expect(!tester.isPlaying && player.pauseCalls == 1, "togglePlayback pauses active playback")
+
+        tester.togglePlayback()
+        player.onFinish?()
+        suite.expect(!tester.isPlaying && tester.playbackPosition == 3.0, "natural end stops playback at duration")
+
+        tester.togglePlayback()
+        suite.expect(tester.isPlaying && player.currentTime == 0, "playing again from the end restarts at 0")
+
+        player.playSucceeds = false
+        tester.togglePlayback() // pause
+        tester.togglePlayback() // try to play -> fail
+        suite.expect(!tester.isPlaying && tester.playbackFailed, "playback failure surfaces inline error")
+
+        tester.cancel()
+        suite.expect(tester.phase == .idle && player.onFinish == nil && player.stopCalls == 1,
+                     "discarding stops playback and clears its callback")
+
+        // Error paths
+        buildsRecorder = false
+        tester.start()
+        suite.expect(tester.phase == .failed(.noInputDevice), "missing input device reports noInputDevice")
+        buildsRecorder = true
+
+        recorderError = DictationError.microphonePermissionDenied
+        tester.start()
+        spinUntil { tester.phase == .failed(.microphonePermissionDenied) }
+        suite.expect(tester.phase == .failed(.microphonePermissionDenied) && deniedCount == 1,
+                     "denied microphone reports error and triggers permission refresh")
+        recorderError = nil
+
+        audio = DictationAudio(samples: [])
+        tester.start()
+        spinUntil { tester.phase == .recording }
+        tester.stopRecording()
+        spinUntil { tester.phase == .failed(.noAudioRecorded) }
+        suite.expect(tester.phase == .failed(.noAudioRecorded), "empty capture reports noAudioRecorded")
+
+        audio = DictationAudio(samples: [Float](repeating: 0.25, count: 16_000))
+        tester.start()
+        spinUntil { tester.phase == .recording }
+        tester.handleSelectedDeviceDisconnected()
+        suite.expect(tester.phase == .failed(.microphoneDisconnected), "selected device disconnect ends recording with error")
+
+        playbackThrows = true
+        tester.start()
+        spinUntil { tester.phase == .recording }
+        tester.stopRecording()
+        spinUntil { tester.phase == .failed(.playbackFailed) }
+        suite.expect(tester.phase == .failed(.playbackFailed) && !tester.isPlaying,
+                     "playback init failure reports playbackFailed without starting playback")
+    }
+
+    @MainActor
+    private static func transcriptionTester(_ suite: TestSuite) {
+        var now: TimeInterval = 50
+        var timers: [(id: Int, action: @MainActor () -> Void)] = []
+        var nextTimerID = 0
+        var prefs = DictationPreferences(
+            isEnabled: true, engine: .apple, whisperModelID: nil,
+            languages: [DictationLanguage(identifier: "en")],
+            correctionEnabled: true, activationMode: .tapOnly,
+            liveTranscriptionEnabled: true,
+            vocabulary: [DictationVocabularyEntry(term: "Vorssaint", soundsLike: ["four saint"])]
+        )
+        var audio = DictationAudio(samples: [Float](repeating: 0.2, count: 16_000))
+        var recorderError: Error?
+        var buildsRecorder = true
+        var recorders: [FakeRecorder] = []
+        var engine = FakeEngine(.apple, nil)
+        let live = LiveFeed()
+        engine.live = live
+        engine.transcript = .success("  hello four saint  ")
+        var micDenied = 0
+        var speechDenied = 0
+
+        let tester = DictationTranscriptionTester(environment: .init(
+            loadPreferences: { prefs },
+            makeRecorder: {
+                guard buildsRecorder else { return nil }
+                let r = FakeRecorder(audio)
+                r.startError = recorderError
+                recorders.append(r)
+                return r
+            },
+            makeEngine: { _ in engine },
+            now: { now },
+            scheduleRepeating: { _, action in
+                nextTimerID += 1
+                let id = nextTimerID
+                timers.append((id, action))
+                return { timers.removeAll { $0.id == id } }
+            },
+            onMicrophonePermissionDenied: { micDenied += 1 },
+            onSpeechPermissionDenied: { speechDenied += 1 }
+        ))
+
+        // Full path with live streaming + dictionary application (cleanup skipped)
+        tester.start()
+        spinUntil { tester.phase == .recording }
+        suite.expect(tester.phase == .recording && live.starts == 1 && recorders.last?.onChunk != nil,
+                     "transcription tester streams live transcription when enabled")
+
+        live.onText?("testing four saint")
+        spinUntil { tester.liveTranscript == "testing Vorssaint" }
+        suite.expect(tester.liveTranscript == "testing Vorssaint",
+                     "live interim transcript applies dictionary and publishes in real time")
+
+        now = 52.5
+        for entry in timers { entry.action() }
+        suite.expect(tester.elapsed == 2.5, "transcription tester tracks recording elapsed time")
+
+        tester.stop()
+        spinUntil { if case .result = tester.phase { return true }; return false }
+        suite.expect(tester.phase == .result("hello Vorssaint") && live.stops == 1 && tester.liveTranscript == nil,
+                     "transcription tester stops live preview, transcribes raw speech and applies dictionary")
+
+        // Silence / nothing recognized maps to empty result ("No speech recognized. Try again.")
+        audio = DictationAudio(samples: [Float](repeating: 0, count: 16_000))
+        tester.start()
+        spinUntil { tester.phase == .recording }
+        tester.stop()
+        spinUntil { tester.phase == .result("") }
+        suite.expect(tester.phase == .result(""), "silent recording produces empty transcript result")
+
+        audio = DictationAudio(samples: [Float](repeating: 0.2, count: 16_000))
+        engine.transcript = .failure(DictationError.nothingRecognized)
+        tester.start()
+        spinUntil { tester.phase == .recording }
+        tester.stop()
+        spinUntil { tester.phase == .result("") }
+        suite.expect(tester.phase == .result(""), "nothingRecognized maps to empty transcript result")
+
+        // Error paths: no model selected, speech permission denied, mic permission denied, too short
+        engine = FakeEngine(.whisper, nil)
+        engine.avail = .unsupported(.noModelSelected)
+        prefs.engine = .whisper
+        tester.start()
+        spinUntil { tester.phase == .failed(.noModelSelected) }
+        suite.expect(tester.phase == .failed(.noModelSelected),
+                     "local model engine with no model selected reports noModelSelected")
+
+        engine = FakeEngine(.apple, nil)
+        engine.prepareError = DictationError.speechPermissionDenied
+        prefs.engine = .apple
+        tester.start()
+        spinUntil { tester.phase == .failed(.speechPermissionDenied) }
+        suite.expect(tester.phase == .failed(.speechPermissionDenied) && speechDenied == 1,
+                     "speech permission failure reports error and refreshes speech permission")
+
+        engine = FakeEngine(.apple, nil)
+        recorderError = DictationError.microphonePermissionDenied
+        tester.start()
+        spinUntil { tester.phase == .failed(.microphonePermissionDenied) }
+        suite.expect(tester.phase == .failed(.microphonePermissionDenied) && micDenied == 1,
+                     "mic permission failure reports error and refreshes microphone permission")
+        recorderError = nil
+
+        audio = DictationAudio(samples: [Float](repeating: 0.2, count: 1_000)) // < 0.3s
+        tester.start()
+        spinUntil { tester.phase == .recording }
+        tester.stop()
+        spinUntil { tester.phase == .failed(.audioTooShort) }
+        suite.expect(tester.phase == .failed(.audioTooShort), "very short recording reports audioTooShort")
+
+        // Cancellation mid-transcription ignores late result
+        audio = DictationAudio(samples: [Float](repeating: 0.2, count: 16_000))
+        engine = FakeEngine(.apple, nil)
+        engine.holdsTranscribe = true
+        engine.transcript = .success("late result")
+        tester.start()
+        spinUntil { tester.phase == .recording }
+        tester.stop()
+        spinUntil { tester.phase == .transcribing && engine.transCont != nil }
+        tester.cancel()
+        engine.transCont?.resume()
+        spinUntil({ false }, for: 0.05)
+        suite.expect(tester.phase == .idle, "cancelling during transcription drops late engine output")
+
+        buildsRecorder = false
+        tester.start()
+        suite.expect(tester.phase == .failed(.noInputDevice), "missing input device fails immediately")
     }
 }

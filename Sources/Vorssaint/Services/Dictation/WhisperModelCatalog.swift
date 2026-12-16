@@ -6,50 +6,285 @@ import Foundation
 
 // MARK: - Catalog
 
+/// The speech models transcribe.cpp runs, from the open `@handy-computer/models` catalog that Handy
+/// and T3 Code also use: a snapshot bundled with the app (`WhisperModelCatalogSnapshot`, so the
+/// list is there offline), refreshed from the live catalog. Each model is one GGUF file pinned to a
+/// Hugging Face revision and checked by size and SHA-256.
 enum WhisperModelCatalog {
-    static let repositoryURL = URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/")!
-    static let heavySpeedRank = 5
+    /// The vendored transcribe.cpp; models that need a newer engine are left out.
+    static let engineVersion = "0.6.0"
+    static let catalogURL = URL(string: "https://cdn.jsdelivr.net/npm/@handy-computer/models@0/catalog.json")!
+    static let cacheFileName = "catalog.json"
+    static let heavyModelBytes: Int64 = 1_500_000_000
 
-    static let all: [WhisperModelDescriptor] = [
-        model("tiny", "Tiny", 77_691_713, "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21", 273, true, .none, 1, 10),
-        model("tiny.en", "Tiny.en", 77_704_715, "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f", 273, false, .none, 1, 10),
-        model("base", "Base", 147_951_465, "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe", 388, true, .none, 2, 9),
-        model("base.en", "Base.en", 147_964_211, "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002", 388, false, .none, 2, 9),
-        model("small-q5_1", "Small Q5_1", 190_085_487, "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", 554, true, .q5_1, 3, 8),
-        model("small", "Small", 487_601_967, "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b", 852, true, .none, 4, 7),
-        model("small.en", "Small.en", 487_614_201, "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d", 852, false, .none, 4, 7),
-        model("large-v3-turbo-q5_0", "Large v3 Turbo Q5_0", 574_041_195, "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", 1_379, true, .q5_0, 5, 4),
-        model("large-v3-turbo-q8_0", "Large v3 Turbo Q8_0", 874_188_075, "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1", 1_679, true, .q8_0, 6, 3),
-        model("large-v3-turbo", "Large v3 Turbo", 1_624_555_275, "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69", 2_430, true, .none, 6, 3),
-        model("medium-q5_0", "Medium Q5_0", 539_212_467, "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f", 1_105, true, .q5_0, 7, 6),
-        model("medium", "Medium", 1_533_763_059, "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208", 2_100, true, .none, 8, 5),
-        model("medium.en", "Medium.en", 1_533_774_781, "cc37e93478338ec7700281a7ac30a10128929eb8f427dda2e865faa8f6da4356", 2_100, false, .none, 8, 5),
-        model("large-v3-q5_0", "Large v3 Q5_0", 1_081_140_203, "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", 1_886, true, .q5_0, 9, 2),
-        model("large-v3", "Large v3", 3_095_033_483, "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2", 3_900, true, .none, 10, 1),
-    ]
+    struct Contents: Equatable, Sendable {
+        var models: [WhisperModelDescriptor]
+        var benchmarks: [String: WhisperBenchmark]
+    }
+
+    static let bundled = parse(Data(WhisperModelCatalogSnapshot.json.utf8)) ?? Contents(models: [], benchmarks: [:])
+    private static let lock = NSLock()
+    private static var live: Contents?
+    private static var cachesRead: Set<String> = []
+
+    /// Every model, the bundled ones plus any the live catalog added.
+    static var all: [WhisperModelDescriptor] { lock.withLock { (live ?? bundled).models } }
+    static var benchmarks: [String: WhisperBenchmark] { lock.withLock { (live ?? bundled).benchmarks } }
 
     static func model(id: String?) -> WhisperModelDescriptor? {
         guard let id, !id.isEmpty else { return nil }
         return all.first { $0.id == id }
     }
 
-    static func isHeavy(_ model: WhisperModelDescriptor) -> Bool { model.speedRank >= heavySpeedRank }
-
-    static func recommendationOrder(for language: DictationLanguage) -> [String] {
-        language.languageCode == "en"
-            ? ["large-v3-turbo-q5_0", "small.en", "base.en", "tiny.en"]
-            : ["large-v3-turbo-q5_0", "small-q5_1", "base", "tiny"]
+    /// Takes in a fetched catalog; false when it isn't one.
+    @discardableResult
+    static func update(with data: Data) -> Bool {
+        guard let fetched = parse(data), !fetched.models.isEmpty else { return false }
+        lock.withLock { live = merged(bundled, fetched) }
+        return true
     }
 
-    private static func model(_ id: String, _ name: String, _ size: Int64, _ sha256: String,
-                              _ memoryMB: Int64, _ multilingual: Bool, _ quantization: WhisperQuantization,
-                              _ speed: Int, _ accuracy: Int) -> WhisperModelDescriptor {
-        let fileName = "ggml-\(id).bin"
+    /// Reads the last fetched catalog saved in `directory`, once per directory.
+    static func loadCache(in directory: URL) {
+        let url = directory.appendingPathComponent(cacheFileName)
+        guard lock.withLock({ cachesRead.insert(url.path).inserted }), let data = try? Data(contentsOf: url) else { return }
+        update(with: data)
+    }
+
+    /// Saves a valid fetched catalog into `directory` so future launches see it offline.
+    static func saveCache(_ data: Data, in directory: URL) {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return }
+        let url = directory.appendingPathComponent(cacheFileName)
+        try? data.write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    /// The fetched catalog's models and measurements, plus bundled models it no longer lists. A model
+    /// the app already knows keeps its bundled file, so a file downloaded against it stays installed.
+    static func merged(_ base: Contents, _ fetched: Contents) -> Contents {
+        let known = Dictionary(base.models.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let fetchedIDs = Set(fetched.models.map(\.id))
+        let models = fetched.models.map { model in known[model.id].map(model.keepingFile(of:)) ?? model }
+            + base.models.filter { !fetchedIDs.contains($0.id) }
+        return Contents(models: models, benchmarks: base.benchmarks.merging(fetched.benchmarks) { $1 })
+    }
+
+    static func isHeavy(_ model: WhisperModelDescriptor) -> Bool { model.sizeBytes >= heavyModelBytes }
+
+    /// RAM a model needs once loaded: its weights plus the encoder, decoder and cache buffers.
+    static func estimatedMemoryBytes(forFileSize size: Int64) -> Int64 { size + max(size / 4, 256_000_000) }
+
+    // MARK: Migration
+
+    /// The whisper.cpp models of earlier versions, which transcribe.cpp replaces with its GGUF files.
+    static let legacyModelIDs: Set<String> = [
+        "tiny", "tiny.en", "base", "base.en", "small", "small.en", "small-q5_1", "medium", "medium.en",
+        "medium-q5_0", "large-v3", "large-v3-q5_0", "large-v3-turbo", "large-v3-turbo-q5_0", "large-v3-turbo-q8_0",
+    ]
+
+    /// The catalog model that replaces an earlier whisper.cpp model ("large-v3-turbo-q5_0" →
+    /// "whisper-large-v3-turbo"); any other id as is.
+    static func migratedModelID(_ id: String) -> String {
+        guard legacyModelIDs.contains(id) else { return id }
+        return "whisper-" + id.replacingOccurrences(of: #"-q\d_\d$"#, with: "", options: .regularExpression)
+    }
+
+    // MARK: Languages
+
+    /// The catalog's identity for a language: its base code, with the codes models and benchmarks
+    /// spell differently made one ("iw" is Hebrew "he", "no" is Norwegian "nb").
+    static func languageIdentity(_ code: String) -> String {
+        let base = code.trimmingCharacters(in: .whitespaces).lowercased()
+            .replacingOccurrences(of: "_", with: "-").split(separator: "-").first.map(String.init) ?? ""
+        return ["tl": "fil", "no": "nb", "iw": "he", "jw": "jv"][base] ?? base
+    }
+
+    static func languageIdentity(_ language: DictationLanguage) -> String? {
+        language.languageCode.map(languageIdentity)
+    }
+
+    /// Every language some model understands, by identity.
+    static func languageIdentities(in models: [WhisperModelDescriptor] = all) -> [String] {
+        Set(models.flatMap(\.languages)).sorted()
+    }
+
+    // MARK: Ordering
+
+    /// Most accurate first among models fast enough to dictate with, for when the catalog has
+    /// no measurements to rank by.
+    static func recommendationOrder(for languages: [DictationLanguage]) -> [String] {
+        languages.isEnglishOnly
+            ? ["parakeet-unified-en-0.6b", "parakeet-tdt-0.6b-v2", "whisper-small.en", "whisper-base.en", "whisper-tiny.en"]
+            : ["whisper-large-v3-turbo", "whisper-medium", "whisper-small", "whisper-base", "whisper-tiny"]
+    }
+
+    /// Moves the Recommended badge to the first model in `ordered` that runs well on this Mac.
+    static func recommendingFirst(_ ordered: [WhisperModelDescriptor],
+                                  compatibilities: [String: WhisperModelCompatibility]) -> [String: WhisperModelCompatibility] {
+        var result = compatibilities.mapValues { $0 == .recommended ? .compatible : $0 }
+        if let best = ordered.first(where: { result[$0.id] == .compatible }) { result[best.id] = .recommended }
+        return result
+    }
+
+    /// Whether `model` understands every selected language (Automatic counts as any).
+    static func supports(_ model: WhisperModelDescriptor, _ languages: [DictationLanguage]) -> Bool {
+        languages.compactMap(languageIdentity).allSatisfy(model.languages.contains)
+    }
+
+    /// Every model, best fit first: those that understand all the selected languages, then those
+    /// that understand the primary (first) language, then the second, and so on. Within a group,
+    /// models that run well on this Mac lead, best benchmark score first (unmeasured ones after),
+    /// then in recommendation order, then smallest first.
+    static func ordered(_ models: [WhisperModelDescriptor], languages: [DictationLanguage],
+                        compatibilities: [String: WhisperModelCompatibility],
+                        benchmark: (WhisperModelDescriptor) -> WhisperBenchmark? = { _ in nil }) -> [WhisperModelDescriptor] {
+        func key(_ model: WhisperModelDescriptor) -> [Double] {
+            let group = supports(model, languages) ? 0
+                : (languages.firstIndex { supports(model, [$0]) }.map { $0 + 1 } ?? languages.count + 1)
+            let fit = switch compatibilities[model.id] {
+            case .slow: 1; case .incompatible: 2; default: 0
+            }
+            let judged = group == 0 ? languages : Array(languages.dropFirst(group - 1).prefix(1))
+            let preferred = recommendationOrder(for: judged)
+            let score = benchmark(model).flatMap { WhisperBenchmarks.score($0, languages: judged) } ?? .infinity
+            return [Double(group), Double(fit), score,
+                    Double(preferred.firstIndex(of: model.id) ?? preferred.count), Double(model.sizeBytes)]
+        }
+        return models.enumerated()
+            .map { (key($0.element) + [Double($0.offset)], $0.element) }
+            .sorted { $0.0.lexicographicallyPrecedes($1.0) }
+            .map(\.1)
+    }
+
+    // MARK: Parsing
+
+    private static let nonCommercial = try! NSRegularExpression(pattern: #"(?:^|[^a-z0-9])nc(?:$|[^a-z0-9])"#, options: .caseInsensitive)
+    private static let communityMoonshine = try! NSRegularExpression(pattern: #"^moonshine-(?:(?:base|tiny)-(?:ar|ja|ko|uk|vi|zh)|base-es)$"#)
+    /// ASR model families compiled into the vendored transcribe.cpp 0.6.0.
+    static let supportedFamilies: Set<String> = [
+        "canary", "canary_qwen", "cohere_asr", "cohere_v2", "funasr_nano", "gigaam",
+        "granite_speech", "granite_speech5_ctc", "granite5_ctc", "granite_speech_nar",
+        "medasr", "moonshine", "moonshine_streaming", "moss", "parakeet", "qwen3_asr",
+        "sensevoice", "voxtral", "voxtral_realtime", "whisper",
+    ]
+
+    private struct Lossy<T: Decodable>: Decodable {
+        let value: T?
+        init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+    }
+
+    private struct Catalog: Decodable {
+        struct File: Decodable { let filename: String; let size: Int64; let sha256: String }
+        struct Capabilities: Decodable { let streaming: Bool?; let languageDetection: Bool? }
+        struct Model: Decodable {
+            let id: String, name: String, repository: String, revision: String, languages: [String]
+            let description: String?, license: String?, family: String?, quant: String?, role: String?, minEngine: String?
+            let curated: Bool?, capabilities: Capabilities?, files: [String: File]?
+        }
+        struct Cell: Decodable { let error: Double? }
+        struct Performance: Decodable { let accelerated: Double? }
+        struct Result: Decodable { let accuracy: [String: Lossy<Cell>]?; let performance: Performance? }
+        let schema: Int, transcribeCpp: String?, models: [Lossy<Model>], results: [String: Lossy<Result>]?
+    }
+
+    /// The speech models in a catalog (schema 2) that this engine can load and the app may offer,
+    /// with their measurements; nil when the data isn't such a catalog.
+    static func parse(_ data: Data) -> Contents? {
+        guard let catalog = try? JSONDecoder().decode(Catalog.self, from: data), catalog.schema == 2 else { return nil }
+        var models: [WhisperModelDescriptor] = [], benchmarks: [String: WhisperBenchmark] = [:], seen = Set<String>()
+        for model in catalog.models.compactMap(\.value) where model.role == "asr" && seen.insert(model.id).inserted {
+            let languages = model.languages.map(languageIdentity).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+            if let result = catalog.results?[model.id]?.value {
+                let errors = (result.accuracy ?? [:]).compactMapValues { $0.value?.error }
+                benchmarks[model.id] = WhisperBenchmark(
+                    errorPercent: Dictionary(errors.map { (languageIdentity($0.key), $0.value) }, uniquingKeysWith: { first, _ in first }),
+                    secondsPer30s: result.performance?.accelerated.flatMap { $0 > 0 ? 30 / $0 : nil },
+                    languageCount: languages.count)
+            }
+            if let descriptor = descriptor(for: model, languages: languages, engine: catalog.transcribeCpp) { models.append(descriptor) }
+        }
+        return Contents(models: models, benchmarks: benchmarks)
+    }
+
+    private static func descriptor(for model: Catalog.Model, languages: [String], engine: String?) -> WhisperModelDescriptor? {
+        func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
+            regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+        }
+        guard !matches(nonCommercial, model.license ?? ""), !matches(communityMoonshine, model.id),
+              supportedFamilies.contains(model.family ?? ""),
+              compareVersions(model.minEngine ?? engine ?? engineVersion, engineVersion) <= 0,
+              let quant = model.quant, let file = model.files?[quant],
+              file.filename.range(of: #"^[^/\\:.][^/\\:]*\.gguf$"#, options: .regularExpression) != nil,
+              model.repository.range(of: #"^\w[\w.-]*/\w[\w.-]*$"#, options: .regularExpression) != nil,
+              model.revision.range(of: #"^[0-9a-f]{40}$"#, options: .regularExpression) != nil,
+              file.sha256.range(of: #"^[0-9a-fA-F]{64}$"#, options: .regularExpression) != nil,
+              file.size > 0, !languages.isEmpty,
+              let url = URL(string: "https://huggingface.co/\(model.repository)/resolve/\(model.revision)/\(file.filename)")
+        else { return nil }
         return WhisperModelDescriptor(
-            id: id, displayName: name, fileName: fileName,
-            downloadURL: repositoryURL.appendingPathComponent(fileName),
-            sizeBytes: size, sha256: sha256, requiredMemoryBytes: memoryMB * 1_000_000,
-            isMultilingual: multilingual, quantization: quantization, speedRank: speed, accuracyRank: accuracy)
+            id: model.id, displayName: model.name, summary: model.description ?? "", family: model.family ?? "",
+            fileName: file.filename, downloadURL: url, sizeBytes: file.size, sha256: file.sha256.lowercased(),
+            requiredMemoryBytes: estimatedMemoryBytes(forFileSize: file.size), languages: languages,
+            supportsLanguageDetection: model.capabilities?.languageDetection ?? false,
+            supportsStreaming: model.capabilities?.streaming ?? false, isCurated: model.curated ?? false)
+    }
+
+    /// Like the catalog's own comparison: numeric major, minor, patch.
+    static func compareVersions(_ left: String, _ right: String) -> Int {
+        func parts(_ version: String) -> [Int] {
+            let trimmed = version.trimmingCharacters(in: .whitespaces)
+            let body = trimmed.hasPrefix("v") ? String(trimmed.dropFirst()) : trimmed
+            return body.split(whereSeparator: { ".+-".contains($0) }).prefix(3).map { Int($0) ?? 0 }
+        }
+        let (a, b) = (parts(left), parts(right))
+        for index in 0..<3 where (index < a.count ? a[index] : 0) != (index < b.count ? b[index] : 0) {
+            return (index < a.count ? a[index] : 0) - (index < b.count ? b[index] : 0)
+        }
+        return 0
+    }
+}
+
+extension WhisperModelDescriptor {
+    /// This model's catalog details with `other`'s file.
+    func keepingFile(of other: WhisperModelDescriptor) -> WhisperModelDescriptor {
+        WhisperModelDescriptor(
+            id: id, displayName: displayName, summary: summary, family: family, fileName: other.fileName,
+            downloadURL: other.downloadURL, sizeBytes: other.sizeBytes, sha256: other.sha256,
+            requiredMemoryBytes: other.requiredMemoryBytes, languages: languages,
+            supportsLanguageDetection: supportsLanguageDetection, supportsStreaming: supportsStreaming, isCurated: isCurated)
+    }
+}
+
+// MARK: - Benchmarks
+
+/// Measured accuracy and speed of a speech model, from the same catalog: FLEURS word error rate
+/// per language, and the seconds its benchmark machine takes to process a 30-second dictation.
+struct WhisperBenchmark: Equatable, Sendable {
+    var errorPercent: [String: Double]
+    var secondsPer30s: Double?
+    var languageCount: Int
+}
+
+enum WhisperBenchmarks {
+    /// The catalog's "Best" score, lower is better: error (half the mean over the languages, half the
+    /// worst one) traded against the wait, so a model three times as fast may make 20% more errors.
+    /// Nil when a language wasn't measured. No languages means English.
+    static func score(_ benchmark: WhisperBenchmark, languages: [DictationLanguage]) -> Double? {
+        let codes = languages.isEmpty ? ["en"] : languages.compactMap(WhisperModelCatalog.languageIdentity)
+        let errors = codes.compactMap { benchmark.errorPercent[$0] }
+        guard !errors.isEmpty, errors.count == codes.count, let wait = benchmark.secondsPer30s else { return nil }
+        let mean = exp(errors.map { log(max($0, 0.01)) }.reduce(0, +) / Double(errors.count))
+        let error = 0.5 * mean + 0.5 * (errors.max() ?? mean)
+        return log(error + 3) + log(1 / 0.8) / log(3) * log(max(wait, 1.5))
+    }
+
+    /// The catalog's letter grade: A under 5% error, B under 10%, C under 20%, D under 30%, F
+    /// beyond; within A to C each + or - step is a factor of ∛2.
+    static func grade(errorPercent error: Double) -> String {
+        for (letter, limit) in [("A", 5.0), ("B", 10), ("C", 20)] where error < limit {
+            return letter + (error < limit / pow(2, 2.0 / 3) ? "+" : error < limit / pow(2, 1.0 / 3) ? "" : "-")
+        }
+        return error < 30 ? "D" : "F"
     }
 }
 
@@ -140,9 +375,9 @@ enum WhisperModelCompatibilityEvaluator {
     static func recommendedModel(in models: [WhisperModelDescriptor],
                                  on capabilities: DictationSystemCapabilities,
                                  installedIDs: Set<String> = [],
-                                 language: DictationLanguage = .automatic) -> WhisperModelDescriptor? {
-        let verdicts = WhisperModelCatalog.recommendationOrder(for: language)
-            .compactMap { id in models.first { $0.id == id } }
+                                 languages: [DictationLanguage] = []) -> WhisperModelDescriptor? {
+        let verdicts = WhisperModelCatalog.recommendationOrder(for: languages)
+            .compactMap { id in models.first { $0.id == id && WhisperModelCatalog.supports($0, languages) } }
             .map { ($0, evaluate($0, on: capabilities, isInstalled: installedIDs.contains($0.id))) }
         return verdicts.first { $0.1 == .compatible }?.0 ?? verdicts.first { $0.1.canRun }?.0
     }
@@ -150,11 +385,11 @@ enum WhisperModelCompatibilityEvaluator {
     static func compatibilities(of models: [WhisperModelDescriptor],
                                 on capabilities: DictationSystemCapabilities,
                                 installedIDs: Set<String> = [],
-                                language: DictationLanguage = .automatic) -> [String: WhisperModelCompatibility] {
+                                languages: [DictationLanguage] = []) -> [String: WhisperModelCompatibility] {
         var result = Dictionary(uniqueKeysWithValues: models.map {
             ($0.id, evaluate($0, on: capabilities, isInstalled: installedIDs.contains($0.id)))
         })
-        if let rec = recommendedModel(in: models, on: capabilities, installedIDs: installedIDs, language: language),
+        if let rec = recommendedModel(in: models, on: capabilities, installedIDs: installedIDs, languages: languages),
            result[rec.id] == .compatible {
             result[rec.id] = .recommended
         }

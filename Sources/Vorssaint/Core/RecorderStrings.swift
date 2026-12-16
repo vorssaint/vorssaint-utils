@@ -2862,7 +2862,7 @@ extension RecorderFeatureStrings {
         restoreAudio: "Відновити",
         microphoneUnavailableHUD: "Мікрофон недоступний",
         microphonePermissionName: "Мікрофон",
-        microphonePermissionExplain: "Дозволяє Диктуванню чути ваш голос, а записам екрана — включати його, коли ви це вмикаєте.",
+        microphonePermissionExplain: "Дозволяє використовувати мікрофон для диктування та записувати ваш голос під час запису екрана, якщо ви це ввімкнете.",
         automaticZoomToggle: "Додавати масштабування автоматично",
         automaticZoomCaption: "Вимкніть це, щоб починати нові записи без масштабувань. Ви все ще можете додати їх у редакторі.",
         pauseButton: "Призупинити запис",

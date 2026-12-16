@@ -372,19 +372,23 @@ enum DefaultsKey {
     static let appUpdatesNotifiedIDs = "appUpdatesNotifiedIDs"
     // Dictation. Values are the raw/storage values of the types in
     // DictationContracts.swift; `DictationPreferences.load` reads them all.
-    // Downloaded Whisper models are files, never preferences, so they stay
-    // out of settings backups by construction. The selected model names one
-    // of those files, so `SettingsBackupSupport.machineStateKeys` keeps it
-    // out too.
+    // Downloaded model IDs and device IDs stay local (SettingsBackupSupport.machineStateKeys).
     static let dictationEnabled = "dictationEnabled"
     static let dictationShortcut = "dictationShortcut"                  // GlobalShortcut storage value
     static let dictationEngine = "dictationEngine"                      // DictationEngineKind.rawValue
     static let dictationWhisperModel = "dictationWhisperModel"          // WhisperModelDescriptor.id; "" = none
-    static let dictationLanguage = "dictationLanguage"                  // DictationLanguage.storageValue
+    static let dictationLanguage = "dictationLanguage"                  // [DictationLanguage].storageValue: comma-separated, "auto" = none
     static let dictationCorrectionEnabled = "dictationCorrectionEnabled"
+    static let dictationCorrector = "dictationCorrector"                // DictationCorrectorKind.rawValue
+    static let dictationCorrectorModel = "dictationCorrectorModel"      // local language model id; "" = none
+    static let dictationCorrectionPrompt = "dictationCorrectionPrompt"  // the user's guide; "" = DictationCorrectionPrompt.defaultGuide
     static let dictationActivationMode = "dictationActivationMode"      // DictationActivationMode.rawValue
-    static let dictationPlaySounds = "dictationPlaySounds"
-    static let dictationMaxRecordingSeconds = "dictationMaxRecordingSeconds"
+    static let dictationPlaySounds = "dictationPlaySounds"              // replaced by dictationSoundTheme, kept so the migration can read it
+    static let dictationMicrophone = "dictationMicrophone"              // CoreAudio device UID; "" = system default
+    static let dictationHUDPosition = "dictationHUDPosition"            // DictationHUDPosition.rawValue
+    static let dictationSoundTheme = "dictationSoundTheme"              // DictationSoundTheme.rawValue
+    static let dictationLiveTranscription = "dictationLiveTranscription"
+    static let dictationVocabulary = "dictationVocabulary"              // JSON [DictationVocabularyEntry]
     static let panelUtilityMedia = "panelUtilityMedia"
     static let panelUtilityClipboard = "panelUtilityClipboard"
     static let panelUtilityWindowLayout = "panelUtilityWindowLayout"
@@ -1721,9 +1725,15 @@ enum Defaults {
         DefaultsKey.dictationWhisperModel: "",
         DefaultsKey.dictationLanguage: DictationLanguage.automatic.storageValue,
         DefaultsKey.dictationCorrectionEnabled: true,
+        DefaultsKey.dictationCorrector: DictationCorrectorKind.defaultValue.rawValue,
+        DefaultsKey.dictationCorrectorModel: "",
+        DefaultsKey.dictationCorrectionPrompt: "",
         DefaultsKey.dictationActivationMode: DictationActivationMode.defaultValue.rawValue,
-        DefaultsKey.dictationPlaySounds: true,
-        DefaultsKey.dictationMaxRecordingSeconds: DictationPreferences.defaultMaxRecordingSeconds,
+        DefaultsKey.dictationMicrophone: "",
+        DefaultsKey.dictationHUDPosition: DictationHUDPosition.defaultValue.rawValue,
+        DefaultsKey.dictationSoundTheme: DictationSoundTheme.defaultValue.rawValue,
+        DefaultsKey.dictationLiveTranscription: false,
+        DefaultsKey.dictationVocabulary: "[]",
         DefaultsKey.panelUtilityMedia: true,
         DefaultsKey.panelUtilityClipboard: true,
         DefaultsKey.panelUtilityWindowLayout: true,
@@ -2176,6 +2186,7 @@ enum Defaults {
         migrateSilentHeadphonesDisconnectVolume(in: defaults)
         migrateAppVolumesToPositions(in: defaults)
         migrateSwitcherWindowlessFinder(in: defaults)
+        migrateDictationPlaySounds(in: defaults)
         recheckBrightnessDDCWriteOnlyPaths(in: defaults)
         recheckBrightnessDDCHDMIConverterPaths(in: defaults)
         hideScratchpadControlOnce(in: defaults)
@@ -2464,6 +2475,16 @@ enum Defaults {
         defaults.set(true, forKey: DefaultsKey.switcherShowWindowlessFinder)
         let mode = SwitcherWindowlessApps.migrated(showsWindowlessFinder: showsWindowlessFinder)
         defaults.set(mode.rawValue, forKey: DefaultsKey.switcherWindowlessApps)
+    }
+
+    /// Dictation's "Play sounds" switch became the None choice of the sound
+    /// theme picker. Only an explicit off has to travel; clearing the old key
+    /// is what makes this run once and never fight a later choice.
+    static func migrateDictationPlaySounds(in defaults: UserDefaults) {
+        guard let playsSounds = defaults.object(forKey: DefaultsKey.dictationPlaySounds) as? Bool else { return }
+        defaults.removeObject(forKey: DefaultsKey.dictationPlaySounds)
+        guard !playsSounds else { return }
+        defaults.set(DictationSoundTheme.none.rawValue, forKey: DefaultsKey.dictationSoundTheme)
     }
 
     /// The "open the editor right after capturing" toggle became the Edit

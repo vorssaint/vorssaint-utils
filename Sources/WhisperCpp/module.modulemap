@@ -1,8 +1,0 @@
-module WhisperCpp {
-    header "include/WhisperCppBridge.h"
-    link "c++"
-    link framework "Accelerate"
-    link framework "Foundation"
-    link framework "Metal"
-    export *
-}

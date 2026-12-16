@@ -9,7 +9,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 | Accessibility | Yes | Scroll direction, Window Layout, the app and window switcher, Dock Preview, Dock click to minimize, middle click, paste as plain text, Finder cut and paste, quit on close, radial menu key actions, Dictation pasting the text, optional notch notification mirroring and keyboard feedback |
 | Screen Recording | Yes | Window previews, screenshots, copy text from screen, magnified color picking, screen recordings and Mac sound in audio-only recordings |
 | System Audio Recording | Yes | Volume Mixer, optional live equalizer and Mac sound in audio-only and screen recordings |
-| Microphone | Yes | Dictation while you hold or tap its shortcut, and microphone audio in audio-only and screen recordings, only when you turn it on |
+| Microphone | Yes | Dictation via its shortcut or a microphone or transcription test in Settings, and microphone audio in audio-only and screen recordings, only when you turn it on |
 | Speech Recognition | Yes | Apple dictation on macOS 14 and 15, and on later versions for languages Apple's newer speech models do not cover |
 | Camera | Yes | The camera preview mirror, floating or inside the notch |
 | Calendars | Yes | Upcoming appointments in the notch |
@@ -76,7 +76,7 @@ If you select both sources for an audio-only recording and only one provides aud
 
 **Why it comes up.** macOS asks before an app can record your microphone.
 
-**What uses it.** The recorder uses the microphone only when you turn it on for an audio-only or screen recording. In the video editor, you can adjust or remove the microphone track separately. Dictation opens the microphone only from the moment you press its shortcut until the recording ends, and releases it right after.
+**What uses it.** The recorder uses the microphone only when you turn it on for an audio-only or screen recording. In the video editor, you can adjust or remove the microphone track separately. Dictation opens the microphone when you use its shortcut or start a microphone or transcription test in Settings. It releases the microphone when recording ends.
 
 **If you say no.** You can still record the screen without the microphone. To record just Mac sound, select **Record the sound of the Mac**, turn off **Record the microphone** and click **Record audio**. Dictation cannot start without the microphone.
 

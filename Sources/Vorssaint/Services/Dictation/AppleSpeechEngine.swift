@@ -114,6 +114,7 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
     let kind: DictationEngineKind = .apple
     @Published private(set) var installState: InstallState = .idle
     var languageProvider: () -> DictationLanguage = { DictationPreferences.load().language }
+    var vocabularyProvider: () -> [DictationVocabularyEntry] = { DictationPreferences.load().vocabulary }
 
     private static let routeLock = NSLock()
     private static var routeCache: [String: Route] = [:]
@@ -335,15 +336,41 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
     }
 
     @available(macOS 26.0, *)
+    private func ensureAnalyzerAssets(modules: [any SpeechModule], route: Route) async throws {
+        guard await AssetInventory.status(forModules: modules) != .installed else { return }
+        guard await Self.assetState(for: route) == .installed else { throw DictationError.modelMissing }
+        try await install(route: route, reportsProgress: false)
+    }
+
+    @available(macOS 26.0, *)
+    private static func applyContext(_ terms: [String], to analyzer: SpeechAnalyzer) async {
+        guard !terms.isEmpty else { return }
+        let context = AnalysisContext()
+        context.contextualStrings[.general] = terms
+        try? await analyzer.setContext(context)
+    }
+
+    private static func makeRecognizerRequest(partial: Bool, terms: [String])
+        -> (request: SFSpeechAudioBufferRecognitionRequest, format: AVAudioFormat) {
+        let req = SFSpeechAudioBufferRecognitionRequest()
+        req.requiresOnDeviceRecognition = true; req.shouldReportPartialResults = partial
+        req.addsPunctuation = true; req.taskHint = .dictation; req.contextualStrings = terms
+        let fmt = DictationAudioConversion.isUsableInput(req.nativeAudioFormat) ? req.nativeAudioFormat : DictationAudioConversion.targetFormat
+        return (req, fmt)
+    }
+
+    private static func makeRecognizerQueue() -> OperationQueue {
+        let queue = OperationQueue(); queue.maxConcurrentOperationCount = 1; queue.qualityOfService = .userInitiated
+        return queue
+    }
+
+    @available(macOS 26.0, *)
     private func transcribeWithAnalyzer(_ audio: DictationAudio, route: Route) async throws -> String {
         guard let mod = Self.analyzerModule(route.backend, locale: Locale(identifier: route.localeIdentifier)) else {
             throw DictationError.engineUnavailable
         }
         let modules = [mod.module]
-        if await AssetInventory.status(forModules: modules) != .installed {
-            guard await Self.assetState(for: route) == .installed else { throw DictationError.modelMissing }
-            try await install(route: route, reportsProgress: false)
-        }
+        try await ensureAnalyzerAssets(modules: modules, route: route)
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: modules, considering: DictationAudioConversion.targetFormat)
         else { throw DictationError.engineUnavailable }
         let (inputs, feed) = AsyncStream<AnalyzerInput>.makeStream()
@@ -354,6 +381,7 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
         let collector = Task { try await mod.collect() }
         return try await withTaskCancellationHandler {
             do {
+                await Self.applyContext(DictationVocabulary.hintTerms(vocabularyProvider()), to: analyzer)
                 try await analyzer.start(inputSequence: inputs)
                 try await analyzer.finalizeAndFinishThroughEndOfInput()
                 let segments = try await collector.value
@@ -367,13 +395,9 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
         guard await Self.requestSpeechAuthorization() else { throw DictationError.speechPermissionDenied }
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: localeIdentifier)),
               recognizer.supportsOnDeviceRecognition else { throw DictationError.engineUnavailable }
-        let req = SFSpeechAudioBufferRecognitionRequest()
-        req.requiresOnDeviceRecognition = true; req.shouldReportPartialResults = false
-        req.addsPunctuation = true; req.taskHint = .dictation
-        let fmt = DictationAudioConversion.isUsableInput(req.nativeAudioFormat) ? req.nativeAudioFormat : DictationAudioConversion.targetFormat
+        let (req, fmt) = Self.makeRecognizerRequest(partial: false, terms: DictationVocabulary.hintTerms(vocabularyProvider()))
         let buffers = try DictationAudioConversion.pcmBuffers(for: audio, in: fmt)
-        let queue = OperationQueue(); queue.maxConcurrentOperationCount = 1; queue.qualityOfService = .userInitiated
-        recognizer.queue = queue
+        recognizer.queue = Self.makeRecognizerQueue()
         let gate = DictationOneShot<String>()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { cont in
@@ -399,5 +423,144 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
         if let e = error as? DictationAudioConversion.ConversionError { return .underlying("audio conversion: \(e)") }
         let ns = error as NSError
         return ns.domain == NSCocoaErrorDomain && ns.code == NSUserCancelledError ? .cancelled : .underlying("\(ns.domain) \(ns.code)")
+    }
+}
+
+// MARK: - Live transcription (preview while recording)
+
+/// Finalized segments plus the current volatile guess, as one string.
+struct AppleSpeechLiveTranscript {
+    private var finalized: [String] = []
+    mutating func update(_ text: String, isFinal: Bool) -> String {
+        if isFinal { finalized.append(text) }
+        return AppleSpeechTranscriptAssembler.assemble(isFinal ? finalized : finalized + [text])
+    }
+}
+
+/// 16 kHz mono chunks into buffers of `format`, through one converter so
+/// resampling stays continuous across chunks.
+final class AppleSpeechLiveConverter {
+    private let format: AVAudioFormat, converter: AVAudioConverter?
+
+    init?(to format: AVAudioFormat) {
+        let source = DictationAudioConversion.targetFormat
+        self.format = format
+        if DictationAudioConversion.isSameLayout(source, format) { converter = nil; return }
+        guard let c = AVAudioConverter(from: source, to: format) else { return nil }
+        c.downmix = true; converter = c
+    }
+
+    func buffer(_ chunk: [Float]) -> AVAudioPCMBuffer? {
+        let source = DictationAudioConversion.targetFormat
+        guard !chunk.isEmpty, let input = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: AVAudioFrameCount(chunk.count)),
+              let channel = input.floatChannelData?[0] else { return nil }
+        chunk.withUnsafeBufferPointer { channel.update(from: $0.baseAddress!, count: chunk.count) }
+        input.frameLength = AVAudioFrameCount(chunk.count)
+        guard let converter else { return input }
+        let capacity = AVAudioFrameCount((Double(chunk.count) * format.sampleRate / source.sampleRate).rounded(.up)) + 64
+        guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return nil }
+        var fed = false, error: NSError?
+        let status = converter.convert(to: out, error: &error) { _, inputStatus in
+            if fed { inputStatus.pointee = .noDataNow; return nil }
+            fed = true; inputStatus.pointee = .haveData; return input
+        }
+        return status == .error || out.frameLength == 0 ? nil : out
+    }
+}
+
+extension AppleSpeechEngine {
+    /// Streams the microphone into a second, preview-only recognizer. Anything
+    /// it can't do (no route, model not installed, no permission) just shows
+    /// nothing; the inserted text still comes from `transcribe`.
+    func startLiveTranscription(language: DictationLanguage, onText: @escaping @Sendable (String) -> Void) -> DictationLiveTranscription? {
+        // Bounded so an unlimited recording never piles up preview audio if recognition stalls.
+        let (chunks, input) = AsyncStream<[Float]>.makeStream(bufferingPolicy: .bufferingNewest(256))
+        let terms = DictationVocabulary.hintTerms(vocabularyProvider())
+        let task = Task(priority: .userInitiated) { [self] in
+            defer { input.finish() }
+            guard let route = await Self.route(for: language), !Task.isCancelled else { return }
+            if #available(macOS 26.0, *), route.backend.usesSpeechAnalyzer {
+                await streamWithAnalyzer(chunks, route: route, terms: terms, onText: onText)
+            } else {
+                await Self.streamWithRecognizer(chunks, localeIdentifier: route.localeIdentifier, terms: terms,
+                                                finish: { input.finish() }, onText: onText)
+            }
+        }
+        return DictationLiveTranscription(append: { input.yield($0) }, stop: { input.finish(); task.cancel() })
+    }
+
+    private static func pumpLiveResults<S: AsyncSequence>(
+        _ results: S, extract: (S.Element) -> (String, Bool), onText: @Sendable (String) -> Void
+    ) async throws {
+        var live = AppleSpeechLiveTranscript()
+        for try await r in results {
+            let (segment, isFinal) = extract(r)
+            let text = live.update(segment, isFinal: isFinal)
+            if !text.isEmpty { onText(text) }
+        }
+    }
+
+    @available(macOS 26.0, *)
+    private static func liveModule(_ backend: AppleSpeechBackend, locale: Locale, onText: @escaping @Sendable (String) -> Void)
+        -> (module: any SpeechModule, read: @Sendable () async throws -> Void)? {
+        switch backend {
+        case .speechTranscriber:
+            let t = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
+            return (t, { try await pumpLiveResults(t.results, extract: { (String($0.text.characters), $0.isFinal) }, onText: onText) })
+        case .dictationTranscriber:
+            let t = DictationTranscriber(locale: locale, contentHints: [], transcriptionOptions: [.punctuation], reportingOptions: [.volatileResults], attributeOptions: [])
+            return (t, { try await pumpLiveResults(t.results, extract: { (String($0.text.characters), $0.isFinal) }, onText: onText) })
+        case .speechRecognizer: return nil
+        }
+    }
+
+    @available(macOS 26.0, *)
+    private func streamWithAnalyzer(_ chunks: AsyncStream<[Float]>, route: Route, terms: [String],
+                                    onText: @escaping @Sendable (String) -> Void) async {
+        guard let mod = Self.liveModule(route.backend, locale: Locale(identifier: route.localeIdentifier), onText: onText) else { return }
+        let modules = [mod.module]
+        guard (try? await ensureAnalyzerAssets(modules: modules, route: route)) != nil,
+              !Task.isCancelled,
+              let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: modules, considering: DictationAudioConversion.targetFormat),
+              let converter = AppleSpeechLiveConverter(to: format) else { return }
+        let (inputs, feed) = AsyncStream<AnalyzerInput>.makeStream()
+        let analyzer = SpeechAnalyzer(modules: modules, options: .init(priority: .userInitiated, modelRetention: .lingering))
+        await Self.applyContext(terms, to: analyzer)
+        guard !Task.isCancelled else { return }
+        let read = mod.read
+        let reader = Task { try? await read() }
+        await withTaskCancellationHandler {
+            if (try? await analyzer.start(inputSequence: inputs)) != nil {
+                for await chunk in chunks {
+                    guard !Task.isCancelled else { break }
+                    if let buf = converter.buffer(chunk) { feed.yield(AnalyzerInput(buffer: buf)) }
+                }
+            }
+            feed.finish(); reader.cancel()
+            await analyzer.cancelAndFinishNow()
+        } onCancel: {
+            feed.finish(); reader.cancel()
+            Task { await analyzer.cancelAndFinishNow() }
+        }
+    }
+
+    private static func streamWithRecognizer(_ chunks: AsyncStream<[Float]>, localeIdentifier: String, terms: [String],
+                                             finish: @escaping @Sendable () -> Void,
+                                             onText: @escaping @Sendable (String) -> Void) async {
+        guard speechAuthorization() == .granted,
+              let recognizer = SFSpeechRecognizer(locale: Locale(identifier: localeIdentifier)),
+              recognizer.supportsOnDeviceRecognition else { return }
+        let (req, fmt) = makeRecognizerRequest(partial: true, terms: terms)
+        guard let converter = AppleSpeechLiveConverter(to: fmt) else { return }
+        recognizer.queue = makeRecognizerQueue()
+        let task = recognizer.recognitionTask(with: req) { result, error in
+            if let text = result?.bestTranscription.formattedString, !text.isEmpty { onText(text) }
+            if error != nil || result?.isFinal == true { finish() }
+        }
+        defer { req.endAudio(); task.cancel() }
+        for await chunk in chunks {
+            guard !Task.isCancelled else { break }
+            if let buf = converter.buffer(chunk) { req.append(buf) }
+        }
     }
 }

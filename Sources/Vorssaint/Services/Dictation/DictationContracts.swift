@@ -13,14 +13,14 @@ enum DictationEngineKind: String, CaseIterable, Codable, Sendable {
 }
 
 enum DictationActivationMode: String, CaseIterable, Codable, Sendable {
-    case holdOrTap, holdOnly, tapOnly
-    static let defaultValue: Self = .holdOrTap
-    static let holdThreshold: TimeInterval = 0.3
+    case holdOnly, tapOnly
+    // Old "holdOrTap" preferences also fall back to push-to-talk, so a tap cannot leave the mic open.
+    static let defaultValue: Self = .holdOnly
     static func sanitized(_ raw: String?) -> Self { Self(rawValue: raw ?? "") ?? defaultValue }
 }
 
 enum DictationRecordingMode: Equatable, Sendable {
-    case pending, hold, toggle
+    case hold, toggle
 }
 
 struct DictationLanguage: Codable, Hashable, Sendable {
@@ -41,6 +41,58 @@ struct DictationLanguage: Codable, Hashable, Sendable {
     var storageValue: String { identifier ?? Self.automaticStorageValue }
     var languageCode: String? { identifier?.split(separator: "-").first.map { $0.lowercased() } }
     func resolvedLocale(current: Locale = .current) -> Locale { identifier.map(Locale.init(identifier:)) ?? current }
+}
+
+/// The languages the user speaks, stored comma-separated in `DefaultsKey.dictationLanguage`.
+/// None means Automatic; a single value saved before the list reads as a one-element list.
+extension Array where Element == DictationLanguage {
+    init(storageValue: String?) {
+        var seen = Set<DictationLanguage>()
+        self = (storageValue ?? "").split(separator: ",").map { DictationLanguage(identifier: String($0)) }
+            .filter { !$0.isAutomatic && seen.insert($0).inserted }
+    }
+
+    var storageValue: String { isEmpty ? DictationLanguage.automaticStorageValue : map(\.storageValue).joined(separator: ",") }
+    var isEnglishOnly: Bool { !isEmpty && allSatisfy { $0.languageCode == "en" } }
+}
+
+/// Where the recording pill appears on screen (`hidden` shows nothing).
+enum DictationHUDPosition: String, CaseIterable, Codable, Sendable {
+    case bottom, top, center, left, right, hidden
+    static let defaultValue: Self = .bottom
+    static func sanitized(_ raw: String?) -> Self { Self(rawValue: raw ?? "") ?? defaultValue }
+}
+
+/// Start/stop sound set, built from the alert sounds every Mac ships (`none` = silent).
+enum DictationSoundTheme: String, CaseIterable, Codable, Sendable {
+    case classic, soft, glass, bubble, none
+    static let defaultValue: Self = .classic
+    /// Cues sit under the system alert volume so they never startle.
+    static let volume: Float = 0.6
+    static func sanitized(_ raw: String?) -> Self { Self(rawValue: raw ?? "") ?? defaultValue }
+
+    /// The `NSSound` name this theme plays for a cue, or nil when silent.
+    func soundName(for cue: DictationSoundCue) -> String? {
+        let names: (start: String, stop: String, failure: String)
+        switch self {
+        case .classic: names = ("Tink", "Pop", "Funk")
+        case .soft: names = ("Purr", "Blow", "Basso")
+        case .glass: names = ("Glass", "Ping", "Sosumi")
+        case .bubble: names = ("Bottle", "Submarine", "Frog")
+        case .none: return nil
+        }
+        switch cue {
+        case .start: return names.start
+        case .stop: return names.stop
+        case .failure: return names.failure
+        }
+    }
+}
+
+/// One custom dictionary term, plus what the engine may mishear it as.
+struct DictationVocabularyEntry: Codable, Hashable, Sendable {
+    var term: String
+    var soundsLike: [String] = []
 }
 
 // MARK: - Audio
@@ -105,15 +157,49 @@ protocol DictationEngine: AnyObject {
     func transcribe(_ audio: DictationAudio, language: DictationLanguage) async throws -> String
     func unload()
     func knownAvailability() -> DictationEngineAvailability?
+    /// Preview-only text while recording; nil when this engine can't stream.
+    /// `onText` gets the whole partial transcript so far, on any thread.
+    func startLiveTranscription(language: DictationLanguage, onText: @escaping @Sendable (String) -> Void) -> DictationLiveTranscription?
+    /// Transcribes in the first of `languages` (Automatic when empty) and returns the language used.
+    /// A local model detects which of several languages was spoken instead.
+    func transcribe(_ audio: DictationAudio, languages: [DictationLanguage]) async throws -> (text: String, language: DictationLanguage)
 }
 
 extension DictationEngine {
     func knownAvailability() -> DictationEngineAvailability? { nil }
+    func transcribe(_ audio: DictationAudio, languages: [DictationLanguage]) async throws -> (text: String, language: DictationLanguage) {
+        let language = languages.first ?? .automatic
+        return (try await transcribe(audio, language: language), language)
+    }
+    func startLiveTranscription(language: DictationLanguage, onText: @escaping @Sendable (String) -> Void) -> DictationLiveTranscription? { nil }
+}
+
+/// A running live transcription. `append` takes 16 kHz mono chunks from any
+/// thread; `stop` tears it down. Both are safe to call after `stop`.
+struct DictationLiveTranscription: Sendable {
+    let append: @Sendable ([Float]) -> Void
+    let stop: @Sendable () -> Void
+}
+
+extension DictationEngineKind {
+    /// Whether Settings offers live transcription for this engine.
+    var supportsLiveTranscription: Bool { self == .apple }
 }
 
 enum DictationCorrectorAvailability: Equatable, Sendable {
     case available, appleIntelligenceDisabled, deviceNotEligible, modelNotReady, unsupportedOS, unknown
+    /// Local model: none chosen, or the chosen one isn't downloaded.
+    case noLocalModel
+    /// Local model: the app's llama.cpp helper is missing.
+    case localRunnerMissing
     var isAvailable: Bool { self == .available }
+}
+
+/// Which language model corrects and tidies the transcript.
+enum DictationCorrectorKind: String, CaseIterable, Codable, Sendable {
+    case appleIntelligence, local
+    static let defaultValue: Self = .appleIntelligence
+    static func sanitized(_ raw: String?) -> Self { Self(rawValue: raw ?? "") ?? defaultValue }
 }
 
 protocol DictationTextCorrector: AnyObject {
@@ -151,22 +237,24 @@ enum DictationPhase: Equatable, Sendable {
 
 // MARK: - Whisper catalog types
 
-enum WhisperQuantization: String, CaseIterable, Codable, Sendable {
-    case none, q5_0, q5_1, q8_0
-}
-
+/// A local speech model transcribe.cpp runs: one GGUF file from the speech catalog.
 struct WhisperModelDescriptor: Identifiable, Hashable, Codable, Sendable {
     let id: String
     let displayName: String
+    let summary: String
+    let family: String
     let fileName: String
     let downloadURL: URL
     let sizeBytes: Int64
     let sha256: String
     let requiredMemoryBytes: Int64
-    let isMultilingual: Bool
-    let quantization: WhisperQuantization
-    let speedRank: Int
-    let accuracyRank: Int
+    /// The languages it understands, by `WhisperModelCatalog.languageIdentity`.
+    let languages: [String]
+    let supportsLanguageDetection: Bool
+    let supportsStreaming: Bool
+    let isCurated: Bool
+
+    var isMultilingual: Bool { languages.count > 1 }
 }
 
 enum WhisperModelCompatibilityReason: Equatable, Sendable {
@@ -192,40 +280,47 @@ enum WhisperModelCompatibility: Equatable, Sendable {
 // MARK: - Preferences snapshot
 
 struct DictationPreferences: Equatable, Sendable {
-    static let defaultMaxRecordingSeconds = 120
-    static let maxRecordingSecondsRange: ClosedRange<Int> = 10...600
-
     var isEnabled: Bool
     var engine: DictationEngineKind
     var whisperModelID: String?
-    var language: DictationLanguage
+    /// The languages the user speaks; empty means Automatic.
+    var languages: [DictationLanguage]
     var correctionEnabled: Bool
+    var corrector: DictationCorrectorKind = .defaultValue
+    /// The local language model's id, when `corrector` is `.local`.
+    var correctorModelID: String? = nil
+    /// The user's correction guide; empty means `DictationCorrectionPrompt.defaultGuide`.
+    var correctionGuide: String = ""
     var activationMode: DictationActivationMode
-    var playsSounds: Bool
-    var maxRecordingDuration: TimeInterval
+    var hudPosition: DictationHUDPosition = .defaultValue
+    var soundTheme: DictationSoundTheme = .defaultValue
+    var liveTranscriptionEnabled: Bool = false
+    var vocabulary: [DictationVocabularyEntry] = []
 
-    static func sanitizedMaxRecordingSeconds(_ seconds: Int) -> Int {
-        seconds <= 0 ? defaultMaxRecordingSeconds
-            : min(max(seconds, maxRecordingSecondsRange.lowerBound), maxRecordingSecondsRange.upperBound)
-    }
+    /// The primary (first) language: Apple speech recognizes one locale at a time.
+    var language: DictationLanguage { languages.first ?? .automatic }
 
-    static func load(boolFor: (String) -> Bool,
-                     stringFor: (String) -> String?,
-                     integerFor: (String) -> Int) -> DictationPreferences {
+    static func load(boolFor: (String) -> Bool, stringFor: (String) -> String?) -> DictationPreferences {
         let model = stringFor(DefaultsKey.dictationWhisperModel)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let correctorModel = stringFor(DefaultsKey.dictationCorrectorModel)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return DictationPreferences(
             isEnabled: boolFor(DefaultsKey.dictationEnabled),
             engine: .sanitized(stringFor(DefaultsKey.dictationEngine)),
-            whisperModelID: model.isEmpty ? nil : model,
-            language: DictationLanguage(storageValue: stringFor(DefaultsKey.dictationLanguage)),
+            whisperModelID: model.isEmpty ? nil : WhisperModelCatalog.migratedModelID(model),
+            languages: [DictationLanguage](storageValue: stringFor(DefaultsKey.dictationLanguage)),
             correctionEnabled: boolFor(DefaultsKey.dictationCorrectionEnabled),
+            corrector: .sanitized(stringFor(DefaultsKey.dictationCorrector)),
+            correctorModelID: correctorModel.isEmpty ? nil : correctorModel,
+            correctionGuide: stringFor(DefaultsKey.dictationCorrectionPrompt) ?? "",
             activationMode: .sanitized(stringFor(DefaultsKey.dictationActivationMode)),
-            playsSounds: boolFor(DefaultsKey.dictationPlaySounds),
-            maxRecordingDuration: TimeInterval(sanitizedMaxRecordingSeconds(integerFor(DefaultsKey.dictationMaxRecordingSeconds))))
+            hudPosition: .sanitized(stringFor(DefaultsKey.dictationHUDPosition)),
+            soundTheme: .sanitized(stringFor(DefaultsKey.dictationSoundTheme)),
+            liveTranscriptionEnabled: boolFor(DefaultsKey.dictationLiveTranscription),
+            vocabulary: DictationVocabulary.decode(stringFor(DefaultsKey.dictationVocabulary)))
     }
 
     static func load(from defaults: UserDefaults = .standard) -> DictationPreferences {
-        load(boolFor: defaults.bool(forKey:), stringFor: defaults.string(forKey:), integerFor: defaults.integer(forKey:))
+        load(boolFor: defaults.bool(forKey:), stringFor: defaults.string(forKey:))
     }
 }
 

@@ -28,6 +28,8 @@ struct ShortcutRecorderButton: NSViewRepresentable {
     var captureWithFlagsAction: ((GlobalShortcut, CGEventFlags) -> Void)? = nil
     /// Only hold-trigger fields opt into recording a chord without a key.
     var captureModifiersAction: ((GlobalShortcutModifiers) -> Void)? = nil
+    /// Dictation also records a right-hand modifier pressed on its own.
+    var capturesModifierKey = false
     let invalidAction: () -> Void
     let captureAction: (GlobalShortcut) -> Void
 
@@ -81,6 +83,7 @@ struct ShortcutRecorderButton: NSViewRepresentable {
         button.recordingChanged = recordingChanged
         button.captureWithFlagsAction = captureWithFlagsAction
         button.captureModifiersAction = captureModifiersAction
+        button.capturesModifierKey = capturesModifierKey
         button.invalidAction = invalidAction
         button.captureAction = captureAction
         button.isEnabled = isEnabled
@@ -99,6 +102,8 @@ final class RecorderButton: NSButton {
     var captureWithFlagsAction: ((GlobalShortcut, CGEventFlags) -> Void)?
     var captureModifiersAction: ((GlobalShortcutModifiers) -> Void)?
     private var modifierRecording = ModifierShortcutRecording()
+    var capturesModifierKey = false
+    private var modifierKeyRecording = ModifierKeyRecording()
     var invalidAction: (() -> Void)?
     var captureAction: ((GlobalShortcut) -> Void)?
     private var isRecording = false
@@ -139,6 +144,7 @@ final class RecorderButton: NSButton {
         isRecording = true
         awaitingKeyForHeldModifiers = false
         modifierRecording = ModifierShortcutRecording()
+        modifierKeyRecording = ModifierKeyRecording()
         ShortcutCapture.begin()
         // The tap keeps the typed combination to the field: without it, a
         // combination the system or another app answers to performs that
@@ -213,6 +219,16 @@ final class RecorderButton: NSButton {
             }
             return
         }
+        if capturesModifierKey,
+           let keyCode = modifierKeyRecording.flagsChanged(keyCode: Int64(event.keyCode),
+                                                           flags: UInt64(event.modifierFlags.rawValue)) {
+            awaitingKeyForHeldModifiers = false
+            let captured = GlobalShortcut(keyCode: keyCode, modifiers: [])
+            shortcut = captured
+            stopRecording()
+            captureAction?(captured)
+            return
+        }
         if modifiers.hasPrimaryModifier {
             awaitingKeyForHeldModifiers = true
         } else if modifiers.isEmpty, awaitingKeyForHeldModifiers {
@@ -244,6 +260,7 @@ final class RecorderButton: NSButton {
         // A key arrived, so the modifiers being held did produce something.
         awaitingKeyForHeldModifiers = false
         modifierRecording.keyPressed()
+        modifierKeyRecording.keyPressed()
 
         if keyCode == Int64(kVK_Escape), !modifiers.hasPrimaryModifier {
             stopRecording()
@@ -379,6 +396,7 @@ struct ShortcutPreferenceRow: View {
                                                        pendingTakeOver = nil
                                                    }
                                                },
+                                               capturesModifierKey: role.allowsModifierKeyTrigger,
                                                invalidAction: {
                                                    errorText = l10n.s.shortcutInvalid
                                                },
@@ -423,6 +441,10 @@ struct ShortcutPreferenceRow: View {
                 Text(ShortcutRecordingCaption.text(l10n.s, canClear: role.supportsClearing))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            } else if let sharedShortcutWarning {
+                Label(sharedShortcutWarning, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.yellow)
             }
             if let pendingTakeOver {
                 SystemShortcutTakeOverOffer(shortcut: pendingTakeOver,
@@ -449,6 +471,25 @@ struct ShortcutPreferenceRow: View {
         role.assignedShortcut(storedValue: { _ in rawValue })
     }
 
+    /// What else answers to dictation's key. Only a warning: dictation listens
+    /// beside it, so both respond.
+    private var sharedShortcutWarning: String? {
+        guard role.allowsSharedShortcut, let shortcut = assignedShortcut else { return nil }
+        let owner: String?
+        if shortcut.isModifierKeyTrigger {
+            owner = superKey.isRunning && superKey.source.keyCode == shortcut.keyCode
+                ? FeatureStrings.superKey(l10n.language).pageTitle : nil
+        } else if let other = GlobalShortcutRole.conflict(for: shortcut, excluding: role,
+                                                          includeInactive: includeInactiveConflicts) {
+            owner = other.title(l10n.s)
+        } else if let other = additionalConflict(shortcut) {
+            owner = other
+        } else {
+            owner = shortcut.conflictsWithSystemShortcut(for: role) ? "macOS" : nil
+        }
+        return owner.map { String(format: FeatureStrings.dictation(l10n.language).shortcutSharedFormat, $0) }
+    }
+
     private func clear() {
         guard role.supportsClearing else { return }
         rawValue = GlobalShortcutRole.clearedShortcutStorageValue
@@ -473,6 +514,16 @@ struct ShortcutPreferenceRow: View {
     }
 
     private func save(_ shortcut: GlobalShortcut) {
+        // Dictation never takes a key from anyone: whatever else uses this
+        // one, it is saved and the row warns instead (`sharedShortcutWarning`).
+        if role.allowsSharedShortcut {
+            rawValue = shortcut.storageValue
+            errorText = nil
+            pendingTakeOver = nil
+            SystemShortcutTakeover.setTakeOver(role.storageKey, false)
+            onChange()
+            return
+        }
         if let conflict = GlobalShortcutRole.conflict(for: shortcut,
                                                       excluding: role,
                                                       includeInactive: includeInactiveConflicts) {

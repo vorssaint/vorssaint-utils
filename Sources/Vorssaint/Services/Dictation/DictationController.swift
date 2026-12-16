@@ -23,10 +23,15 @@ final class DictationController: ObservableObject {
 
     private static let whisperEngine = WhisperEngine(installedFileURL: { WhisperModelFiles.installedURL(forModelID: $0) })
 
+    static func engine(for kind: DictationEngineKind) -> DictationEngine {
+        kind == .apple ? AppleSpeechEngine.shared : whisperEngine
+    }
+
     private init() {
         hotkey.onPress = { [weak self] time in self?.shortcutPressed(at: time) }
         hotkey.onRelease = { [weak self] time in self?.session?.handle(.keyUp(at: time)) }
         hotkey.onEscape = { [weak self] in self?.session?.handle(.escape) }
+        hotkey.onInterrupt = { [weak self] in self?.session?.handle(.interrupt) }
     }
 
     func syncWithPreferences() {
@@ -46,9 +51,16 @@ final class DictationController: ObservableObject {
         case .release: Self.whisperEngine.unload()
         }
         preparedWhisperModelID = modelID
+        if !preferences.correctionEnabled || preferences.corrector != .local {
+            LocalLanguageModelRunner.shared.shutDown()
+        }
         guard !ShortcutCapture.isCapturing else { return }
         if let shortcut = GlobalShortcutRole.dictation.assignedShortcut() {
-            shortcutRegistrationFailed = !hotkey.register(shortcut)
+            // Shared with another shortcut or macOS: listen beside it
+            // rather than take it, so both keep working.
+            let shared = GlobalShortcutRole.conflict(for: shortcut, excluding: .dictation) != nil
+                || shortcut.conflictsWithSystemShortcut(for: .dictation)
+            shortcutRegistrationFailed = !hotkey.register(shortcut, claim: !shared)
         } else {
             hotkey.unregister(); shortcutRegistrationFailed = false
         }
@@ -66,9 +78,11 @@ final class DictationController: ObservableObject {
             session.shutDown(); self.session = nil
             TransientPaste.shared.restorePendingClipboardNow()
             WhisperModelStore.shared.cancelAllDownloads()
+            LocalLanguageModelStore.shared.cancelAllDownloads()
             AppleSpeechEngine.shared.cancelInstall()
             Self.whisperEngine.unload()
             AppleSpeechEngine.shared.unload()
+            LocalLanguageModelRunner.shared.shutDown()
         }
         preparedWhisperModelID = nil
         hud.hide()
@@ -91,7 +105,9 @@ final class DictationController: ObservableObject {
             makeEngine: { kind, _ -> DictationEngine in
                 kind == .apple ? AppleSpeechEngine.shared : Self.whisperEngine
             },
-            makeCorrector: { FoundationModelsCorrector.shared },
+            makeCorrector: { [weak self] in
+                DictationCorrectorChoice.corrector(for: self?.session?.preferences.corrector ?? DictationPreferences.load().corrector)
+            },
             insertText: { try await Self.insertText($0) },
             microphoneAuthorization: {
                 switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -108,11 +124,9 @@ final class DictationController: ObservableObject {
             isSecureInputActive: { IsSecureEventInputEnabled() },
             showPhase: { [weak self] in self?.hud.show($0) },
             showInputLevel: { [weak self] in self?.hud.showInputLevel($0) },
-            playSound: { cue in
-                let name = switch cue { case .start: "Tink"; case .stop: "Pop"; case .failure: "Funk" }
-                NSSound(named: NSSound.Name(name))?.play()
+            playSound: { [weak self] cue in
+                Self.playSound(cue, theme: self?.session?.preferences.soundTheme ?? DictationSoundTheme.none)
             },
-            now: { ProcessInfo.processInfo.systemUptime },
             schedule: { delay, action in
                 let item = DispatchWorkItem { MainActor.assumeIsolated { action() } }
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
@@ -123,7 +137,8 @@ final class DictationController: ObservableObject {
                 guard let app = NSWorkspace.shared.frontmostApplication,
                       app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
                 return app.localizedName
-            }))
+            },
+            showLiveTranscript: { [weak self] in self?.hud.showLiveTranscript($0) }))
         session.onPhaseChange = { [weak self] phase in
             if let self, self.phase != phase { self.phase = phase }
             if case .failed(.speechPermissionDenied) = phase {
@@ -131,6 +146,19 @@ final class DictationController: ObservableObject {
             }
         }
         return session
+    }
+
+    private static var playingSound: NSSound?
+
+    /// Plays a theme's cue; Settings calls it to preview the theme just picked.
+    /// A copy keeps the gentler volume off the shared named sound, and holding
+    /// it lets a quick second cue cut the first instead of being dropped.
+    static func playSound(_ cue: DictationSoundCue, theme: DictationSoundTheme) {
+        guard let name = theme.soundName(for: cue),
+              let sound = NSSound(named: NSSound.Name(name))?.copy() as? NSSound else { return }
+        playingSound?.stop()
+        sound.volume = DictationSoundTheme.volume
+        sound.play(); playingSound = sound
     }
 
     private static func insertText(_ text: String) async throws {
@@ -158,7 +186,13 @@ extension WhisperModelStore {
         onSelectionChange: { DictationController.shared.syncWithPreferences() })
 }
 
-// MARK: - Carbon global hotkey & Escape monitor
+extension LocalLanguageModelStore {
+    static let shared = LocalLanguageModelStore(
+        directory: LocalLanguageModelFiles.defaultDirectory(),
+        onSelectionChange: { DictationController.shared.syncWithPreferences() })
+}
+
+// MARK: - Carbon global hotkey, listener & Escape monitor
 
 private enum DictationHotkeyID { static let signature: OSType = 0x5655_4443; static let shortcut: UInt32 = 1; static let escape: UInt32 = 2 }
 
@@ -167,28 +201,110 @@ private final class DictationHotkey {
     var onPress: ((TimeInterval) -> Void)?
     var onRelease: ((TimeInterval) -> Void)?
     var onEscape: (() -> Void)?
+    var onInterrupt: (() -> Void)?
 
     private var eventHandler: EventHandlerRef?, shortcutRef: EventHotKeyRef?, escapeRef: EventHotKeyRef?
     private var registeredShortcut: GlobalShortcut?
+    private var registeredClaim = false
+    /// Hears the shortcut without claiming it: a lone modifier, or a
+    /// combination something else (this app or another one) already holds.
+    private var listener: EventTap?
+    private var modifierHold: DictationModifierHold?
+    private var soloDelayGeneration = 0
+    private var listenedComboIsDown = false
 
-    func register(_ shortcut: GlobalShortcut) -> Bool {
-        if shortcutRef != nil, registeredShortcut == shortcut { return true }
-        unregister(); installHandlerIfNeeded()
-        var ref: EventHotKeyRef?
-        let status = RegisterEventHotKey(shortcut.carbonKeyCode, shortcut.carbonModifiers,
-                                         EventHotKeyID(signature: DictationHotkeyID.signature, id: DictationHotkeyID.shortcut),
-                                         GetEventDispatcherTarget(), 0, &ref)
-        guard status == noErr, let ref else { return false }
-        shortcutRef = ref; registeredShortcut = shortcut
-        SystemShortcutTakeover.claim(DefaultsKey.dictationShortcut, shortcut: shortcut)
-        return true
+    func register(_ shortcut: GlobalShortcut, claim: Bool) -> Bool {
+        if registeredShortcut == shortcut, registeredClaim == claim, shortcutRef != nil || listener != nil { return true }
+        unregister()
+        if claim, !shortcut.isModifierKeyTrigger {
+            installHandlerIfNeeded()
+            var ref: EventHotKeyRef?
+            let status = RegisterEventHotKey(shortcut.carbonKeyCode, shortcut.carbonModifiers,
+                                             EventHotKeyID(signature: DictationHotkeyID.signature, id: DictationHotkeyID.shortcut),
+                                             GetEventDispatcherTarget(), 0, &ref)
+            if status == noErr, let ref {
+                shortcutRef = ref; registeredShortcut = shortcut; registeredClaim = claim
+                SystemShortcutTakeover.claim(DefaultsKey.dictationShortcut, shortcut: shortcut)
+                return true
+            }
+        }
+        return listen(for: shortcut, claim: claim)
     }
 
     func unregister() {
-        guard let shortcutRef else { return }
-        UnregisterEventHotKey(shortcutRef)
-        SystemShortcutTakeover.release(DefaultsKey.dictationShortcut)
-        self.shortcutRef = nil; registeredShortcut = nil
+        if let listener {
+            listener.stop(); self.listener = nil
+            modifierHold = nil; listenedComboIsDown = false; soloDelayGeneration += 1
+        }
+        if let shortcutRef {
+            UnregisterEventHotKey(shortcutRef)
+            SystemShortcutTakeover.release(DefaultsKey.dictationShortcut)
+            self.shortcutRef = nil
+        }
+        registeredShortcut = nil; registeredClaim = false
+    }
+
+    /// Listen-only: the keys still reach whatever else answers to them.
+    private func listen(for shortcut: GlobalShortcut, claim: Bool) -> Bool {
+        let types: [CGEventType] = shortcut.isModifierKeyTrigger
+            ? [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+            : [.keyDown, .keyUp]
+        let tap = EventTap(options: .listenOnly,
+                           mask: types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) },
+                           handler: { [weak self] type, event in
+                               MainActor.assumeIsolated { self?.heard(type, event) }
+                               return Unmanaged.passUnretained(event)
+                           },
+                           rearm: { true })
+        guard tap.install() else { return false }
+        listener = tap; registeredShortcut = shortcut; registeredClaim = claim
+        modifierHold = shortcut.isModifierKeyTrigger ? DictationModifierHold(keyCode: shortcut.keyCode) : nil
+        return true
+    }
+
+    private func heard(_ type: CGEventType, _ event: CGEvent) {
+        guard listener != nil, !ShortcutCapture.isCapturing, !OwnKeyEvent.isPosted(event),
+              let shortcut = registeredShortcut else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard var hold = modifierHold else {
+            if type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0,
+               shortcut.matches(event: event) {
+                if listenedComboIsDown { onRelease?(now) }
+                listenedComboIsDown = true; onPress?(now)
+            } else if type == .keyUp, listenedComboIsDown,
+                      event.getIntegerValueField(.keyboardEventKeycode) == shortcut.keyCode {
+                listenedComboIsDown = false; onRelease?(now)
+            }
+            return
+        }
+        let wasArmed = hold.armedAt != nil
+        let outputs = type == .flagsChanged ? hold.flagsChanged(flags: event.flags.rawValue, at: now) : hold.otherInput()
+        modifierHold = hold
+        if hold.armedAt != nil, !wasArmed { scheduleSoloDelay() }
+        deliver(outputs)
+    }
+
+    private func scheduleSoloDelay() {
+        soloDelayGeneration += 1
+        let generation = soloDelayGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + DictationModifierHold.soloDelay) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.soloDelayGeneration == generation, var hold = self.modifierHold else { return }
+                let outputs = hold.soloDelayElapsed()
+                self.modifierHold = hold
+                self.deliver(outputs)
+            }
+        }
+    }
+
+    private func deliver(_ outputs: [DictationModifierHold.Output]) {
+        for output in outputs {
+            switch output {
+            case .press(let time): onPress?(time)
+            case .release(let time): onRelease?(time)
+            case .interrupt: onInterrupt?()
+            }
+        }
     }
 
     func setEscapeArmed(_ armed: Bool) {

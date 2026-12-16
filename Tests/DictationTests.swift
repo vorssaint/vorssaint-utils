@@ -4,16 +4,67 @@
 import AVFoundation
 import CryptoKit
 import Foundation
-import WhisperCpp
+import TranscribeCpp
 
 enum DictationTests {
     static func run(_ suite: TestSuite) {
         contracts(suite)
+        vocabulary(suite)
         catalogAndCompatibility(suite)
         MainActor.assumeIsolated { modelStore(suite) }
         whisperEngine(suite)
         DictationAppleTests.run(suite)
         DictationControlTests.run(suite)
+    }
+
+    // MARK: - Custom dictionary
+
+    private static func vocabulary(_ suite: TestSuite) {
+        typealias V = DictationVocabulary
+        typealias E = DictationVocabularyEntry
+        let words = [E(term: "Vorssaint", soundsLike: ["vor saint", "four saint"]), E(term: "C++", soundsLike: ["c plus plus"]),
+                     E(term: "東京", soundsLike: ["とうきょう"]), E(term: "Cafe"), E(term: "Kafka", soundsLike: ["cafe", "calf car"])]
+        suite.expect(V.apply(words, to: "I love four saint and vor   saint, VORSSAINT and vorssaint's site")
+                         == "I love Vorssaint and Vorssaint, Vorssaint and Vorssaint's site"
+                     && V.apply(words, to: "fourth saint, vorssainted, four saintly") == "fourth saint, vorssainted, four saintly"
+                     && V.apply(words, to: "I write c plus plus and c++") == "I write C++ and C++"
+                     && V.apply(words, to: "私はとうきょうに住む") == "私は東京に住む"
+                     && V.apply(words, to: "a cafe, a calf car, a café") == "a Cafe, a Kafka, a café"
+                     && V.apply([], to: "four saint") == "four saint" && V.apply(words, to: "") == "",
+                     "dictionary replaces variants and fixes term case, whole words only, terms winning over variants")
+
+        let nested = [E(term: "Vorssaint", soundsLike: ["saint"]), E(term: "Four Saints", soundsLike: ["four saint"])]
+        let once = V.apply(nested, to: "four saint and saint, four saints")
+        suite.expect(once == "Four Saints and Vorssaint, Four Saints" && V.apply(nested, to: once) == once,
+                     "dictionary prefers the longest phrase and replaces in one stable pass")
+
+        let messy = [E(term: "  Vorssaint\n", soundsLike: ["vorssaint", " vor  saint ", "", "VOR SAINT"]),
+                     E(term: "vorssaint", soundsLike: ["dup"]), E(term: "  ", soundsLike: ["orphan"]), E(term: "Kafka")]
+        let clean = [E(term: "Vorssaint", soundsLike: ["vor saint"]), E(term: "Kafka")]
+        let json = V.encode(messy)
+        suite.expect(V.cleaned(messy) == clean && V.decode(json) == clean && V.decode(V.encode(clean)) == clean
+                     && V.decode(nil).isEmpty && V.decode("not json").isEmpty && V.encode([]) == "[]"
+                     && DictationPreferences.load(boolFor: { _ in false },
+                                                  stringFor: { $0 == DefaultsKey.dictationVocabulary ? json : nil }).vocabulary == clean
+                     && V.variants(from: "vor saint, four saint;  ,\nfor  saint") == ["vor saint", "four saint", "for saint"]
+                     && V.variantsText(["a", "b"]) == "a, b",
+                     "dictionary cleans, round-trips through JSON preferences and parses comma lists")
+
+        let many = (0..<300).map { E(term: "Term" + String(1_000 + $0)) }
+        suite.expect(V.hintTerms([]).isEmpty
+                     && V.hintTerms(words) == ["Vorssaint", "C++", "東京", "Cafe", "Kafka"]
+                     && V.hintTerms(many) == many.prefix(V.maximumHintTerms).map(\.term),
+                     "recognition hints keep whole terms in order up to the cap")
+
+        let plain = DictationCorrectionPrompt.instructions(languageName: "English", appName: nil)
+        let withWords = DictationCorrectionPrompt.instructions(languageName: "English", appName: nil, vocabulary: words)
+        let capped = DictationCorrectionPrompt.instructions(languageName: nil, appName: nil, vocabulary: many)
+        suite.expect(!plain.contains("dictionary") && withWords.hasPrefix(plain)
+                     && withWords.contains("\n- Vorssaint (may be transcribed as: vor saint, four saint)\n- C++")
+                     && withWords.hasSuffix("\n- Kafka (may be transcribed as: cafe, calf car)")
+                     && V.instructionLines(many).joined(separator: "\n").count < V.maximumInstructionCharacters + 200
+                     && capped.count < plain.count + V.maximumInstructionCharacters + 200,
+                     "the corrector's instructions list the dictionary and its variants within a cap")
     }
 
     // MARK: - Contracts & preferences
@@ -40,43 +91,51 @@ enum DictationTests {
                      && reg[DefaultsKey.dictationWhisperModel] as? String == ""
                      && reg[DefaultsKey.dictationLanguage] as? String == "auto"
                      && reg[DefaultsKey.dictationCorrectionEnabled] as? Bool == true
-                     && reg[DefaultsKey.dictationActivationMode] as? String == "holdOrTap"
-                     && reg[DefaultsKey.dictationPlaySounds] as? Bool == true
-                     && reg[DefaultsKey.dictationMaxRecordingSeconds] as? Int == DictationPreferences.defaultMaxRecordingSeconds
+                     && reg[DefaultsKey.dictationActivationMode] as? String == "holdOnly"
+                     && reg[DefaultsKey.dictationSoundTheme] as? String == "classic"
+                     && reg[DefaultsKey.dictationPlaySounds] == nil
                      && reg[DefaultsKey.dictationShortcut] as? String == GlobalShortcut.dictationDefault.storageValue,
-                     "dictation defaults register Apple, no model, auto language and hold-or-tap")
+                     "dictation defaults register Apple, no model, auto language and hold-to-talk")
+
+        suite.expect(DictationActivationMode.allCases == [.holdOnly, .tapOnly]
+                     && DictationActivationMode.sanitized("holdOrTap") == .holdOnly
+                     && DictationActivationMode.sanitized("tapOnly") == .tapOnly,
+                     "old combined mode defaults to Hold and an explicit Tap preference survives")
 
         let exportKeys = SettingsBackupSupport.exportKeys()
         let backupKeys: Set<String> = [
             DefaultsKey.dictationEnabled, DefaultsKey.dictationShortcut, DefaultsKey.dictationEngine,
             DefaultsKey.dictationLanguage, DefaultsKey.dictationCorrectionEnabled, DefaultsKey.dictationActivationMode,
-            DefaultsKey.dictationPlaySounds, DefaultsKey.dictationMaxRecordingSeconds, AppFeature.dictation.availabilityKey,
+            DefaultsKey.dictationSoundTheme, AppFeature.dictation.availabilityKey,
         ]
         suite.expect(backupKeys.isSubset(of: exportKeys)
                      && !exportKeys.contains(DefaultsKey.dictationWhisperModel)
+                     && !exportKeys.contains(DefaultsKey.dictationCorrectorModel)
+                     && !exportKeys.contains(DefaultsKey.dictationMicrophone)
+                     && exportKeys.contains(DefaultsKey.dictationCorrectionPrompt)
                      && SettingsBackupSupport.machineStateKeys.contains(DefaultsKey.dictationWhisperModel)
                      && !SettingsBackupSupport.keysToClear(whenImporting: [:]).contains(DefaultsKey.dictationWhisperModel),
                      "dictation preferences back up while whisper model selection stays local")
 
         let loaded = DictationPreferences.load(boolFor: { reg[$0] as? Bool ?? false },
-                                               stringFor: { reg[$0] as? String },
-                                               integerFor: { reg[$0] as? Int ?? 0 })
-        suite.expect(loaded == DictationPreferences(isEnabled: false, engine: .apple, whisperModelID: nil, language: .automatic,
-                                                    correctionEnabled: true, activationMode: .holdOrTap, playsSounds: true,
-                                                    maxRecordingDuration: TimeInterval(DictationPreferences.defaultMaxRecordingSeconds)),
+                                               stringFor: { reg[$0] as? String })
+        suite.expect(loaded == DictationPreferences(isEnabled: false, engine: .apple, whisperModelID: nil, languages: [],
+                                                    correctionEnabled: true, activationMode: .holdOnly),
                      "registered defaults round-trip through DictationPreferences.load")
 
         let edited: [String: Any] = [
             DefaultsKey.dictationEngine: "cloud", DefaultsKey.dictationWhisperModel: "  base.en ",
             DefaultsKey.dictationLanguage: "pt_BR", DefaultsKey.dictationActivationMode: "bad",
-            DefaultsKey.dictationMaxRecordingSeconds: 100_000,
+            DefaultsKey.dictationSoundTheme: "loud",
         ]
-        let sanitized = DictationPreferences.load(boolFor: { _ in true }, stringFor: { edited[$0] as? String },
-                                                  integerFor: { edited[$0] as? Int ?? 0 })
-        suite.expect(sanitized.engine == .apple && sanitized.activationMode == .holdOrTap
-                     && sanitized.whisperModelID == "base.en" && sanitized.language.identifier == "pt-BR"
-                     && sanitized.maxRecordingDuration == TimeInterval(DictationPreferences.maxRecordingSecondsRange.upperBound),
+        let sanitized = DictationPreferences.load(boolFor: { _ in true }, stringFor: { edited[$0] as? String })
+        suite.expect(sanitized.engine == .apple && sanitized.activationMode == .holdOnly
+                     && sanitized.whisperModelID == "whisper-base.en" && sanitized.languages == [DictationLanguage(identifier: "pt-BR")]
+                     && sanitized.language.identifier == "pt-BR"
+                     && sanitized.soundTheme == .classic,
                      "invalid preference values sanitize safely")
+
+        soundThemes(suite)
 
         let role = GlobalShortcutRole.dictation
         suite.expect(role.feature == .dictation && role.storageKey == DefaultsKey.dictationShortcut
@@ -92,6 +151,19 @@ enum DictationTests {
                      && DictationLanguage.automatic.resolvedLocale(current: Locale(identifier: "fr_FR")).identifier == "fr_FR",
                      "DictationLanguage normalizes BCP-47 and automatic")
 
+        let en = DictationLanguage(identifier: "en"), es = DictationLanguage(identifier: "es")
+        let multi = [DictationLanguage](storageValue: " en, es_ES ,auto,,en ")
+        suite.expect([DictationLanguage](storageValue: "auto").isEmpty && [DictationLanguage](storageValue: nil).isEmpty
+                     && [DictationLanguage](storageValue: "it") == [DictationLanguage(identifier: "it")]
+                     && multi == [en, DictationLanguage(identifier: "es-ES")] && multi.storageValue == "en,es-ES"
+                     && [DictationLanguage]().storageValue == "auto"
+                     && [en, DictationLanguage(identifier: "en-GB")].isEnglishOnly && ![en, es].isEnglishOnly
+                     && ![DictationLanguage]().isEnglishOnly
+                     && DictationPreferences.load(boolFor: { _ in false }, stringFor: { $0 == DefaultsKey.dictationLanguage ? "es,en" : nil })
+                         .language == es
+                     && DictationPreferences.load(boolFor: { _ in false }, stringFor: { _ in nil }).language == .automatic,
+                     "a saved single language migrates to a one-element list, deduplicated, with the first as primary")
+
         let second = DictationAudio(samples: [Float](repeating: 0.5, count: 16_000))
         suite.expect(abs(second.duration - 1) < 0.0001 && !second.isTooShort && abs(second.rootMeanSquare - 0.5) < 0.0001
                      && DictationAudio(samples: []).isTooShort && DictationAudio(samples: [], sampleRate: 0).duration == 0
@@ -100,7 +172,7 @@ enum DictationTests {
                      "DictationAudio duration and SIMD/NaN-safe RMS are accurate")
 
         suite.expect(!DictationPhase.idle.isBusy && !DictationPhase.failed(.cancelled).isBusy
-                     && DictationPhase.recording(.pending).isBusy && DictationPhase.correcting.isBusy
+                     && DictationPhase.recording(.hold).isBusy && DictationPhase.correcting.isBusy
                      && DictationEngineAvailability.available.isAvailable
                      && !DictationEngineAvailability.needsInstall(estimatedBytes: nil).isAvailable
                      && !WhisperModelCompatibility.incompatible(.unsupportedArchitecture).canRun
@@ -108,34 +180,86 @@ enum DictationTests {
                      "phase, availability and compatibility helpers report accurately")
     }
 
-    // MARK: - Whisper catalog & compatibility
+    // MARK: - Sound themes
+
+    private static func soundThemes(_ suite: TestSuite) {
+        let cues: [DictationSoundCue] = [.start, .stop, .failure]
+        let audible = DictationSoundTheme.allCases.filter { $0 != .none }
+        suite.expect(cues.allSatisfy { DictationSoundTheme.none.soundName(for: $0) == nil }
+                     && audible.allSatisfy { theme in Set(cues.compactMap { theme.soundName(for: $0) }).count == cues.count }
+                     && Set(audible.map { $0.soundName(for: .start) }).count == audible.count,
+                     "None is silent, and every other theme has its own start plus distinct start, stop and failure sounds")
+        suite.expect(audible.allSatisfy { theme in cues.allSatisfy { cue in
+                        theme.soundName(for: cue).map { FileManager.default.fileExists(atPath: "/System/Library/Sounds/\($0).aiff") } == true
+                     } },
+                     "every theme sound is an alert sound macOS ships")
+        suite.expect(DictationSoundTheme.defaultValue == .classic
+                     && DictationSoundTheme.classic.soundName(for: .start) == "Tink"
+                     && DictationSoundTheme.classic.soundName(for: .stop) == "Pop",
+                     "the default theme keeps the original Tink and Pop")
+        suite.expect(AppLanguage.allCases.allSatisfy { language in
+                        let s = FeatureStrings.dictation(language)
+                        let names = DictationSoundTheme.allCases.map(s.soundThemeName(for:))
+                        return !s.soundsLabel.isEmpty && Set(names).count == names.count && !names.contains("")
+                     },
+                     "every language names each sound theme distinctly")
+
+        let domain = "vorss.tests.DictationSoundMigration-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        Defaults.migrateDictationPlaySounds(in: defaults)
+        let untouched = defaults.string(forKey: DefaultsKey.dictationSoundTheme) == nil
+        defaults.set(true, forKey: DefaultsKey.dictationPlaySounds)
+        Defaults.migrateDictationPlaySounds(in: defaults)
+        suite.expect(untouched && defaults.string(forKey: DefaultsKey.dictationSoundTheme) == nil
+                     && defaults.object(forKey: DefaultsKey.dictationPlaySounds) == nil,
+                     "sounds left on keep the default theme, and the old switch is cleared")
+        defaults.set(false, forKey: DefaultsKey.dictationPlaySounds)
+        Defaults.migrateDictationPlaySounds(in: defaults)
+        suite.expect(DictationPreferences.load(from: defaults).soundTheme == .none
+                     && defaults.object(forKey: DefaultsKey.dictationPlaySounds) == nil,
+                     "sounds turned off become the No sound theme")
+        defaults.set(DictationSoundTheme.glass.rawValue, forKey: DefaultsKey.dictationSoundTheme)
+        Defaults.migrateDictationPlaySounds(in: defaults)
+        suite.expect(defaults.string(forKey: DefaultsKey.dictationSoundTheme) == "glass",
+                     "the migration runs once and never overrides a later theme choice")
+    }
+
+    // MARK: - Speech catalog & compatibility
 
     private static func catalogAndCompatibility(_ suite: TestSuite) {
         let all = WhisperModelCatalog.all
         let hex = CharacterSet(charactersIn: "0123456789abcdef")
-        let required = ["tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "medium.en",
-                        "large-v3", "large-v3-turbo", "large-v3-turbo-q5_0", "medium-q5_0", "small-q5_1"]
-        suite.expect(Set(all.map(\.id)).count == all.count && Set(all.map(\.sha256)).count == all.count
+        let required = ["parakeet-unified-en-0.6b", "parakeet-tdt_ctc-110m", "cohere-transcribe-2.0",
+                        "cohere-transcribe-2.0-nano", "Qwen3-ASR-0.6B", "canary-180m-flash",
+                        "whisper-tiny", "whisper-tiny.en", "whisper-base", "whisper-base.en",
+                        "whisper-small", "whisper-small.en", "whisper-medium", "whisper-medium.en",
+                        "whisper-large-v3", "whisper-large-v3-turbo", "moonshine-tiny", "gigaam-v3-e2e-rnnt"]
+        suite.expect(all.count >= 40
+                     && Set(all.map(\.id)).count == all.count
+                     && Set(all.map(\.sha256)).count == all.count
                      && required.allSatisfy { WhisperModelCatalog.model(id: $0) != nil },
-                     "catalog ids and digests are unique and cover standard, English-only and quantized models")
+                     "bundled speech catalog has unique ids/digests and covers curated ASR model families")
         for m in all {
-            let suffix = m.id.split(separator: "-").last.map(String.init) ?? ""
-            suite.expect(m.fileName == "ggml-\(m.id).bin"
+            suite.expect(m.fileName.hasSuffix(".gguf")
                          && m.downloadURL.scheme == "https" && m.downloadURL.host == "huggingface.co"
                          && m.sizeBytes > 0 && m.requiredMemoryBytes > m.sizeBytes
                          && m.sha256.count == 64 && m.sha256.unicodeScalars.allSatisfy(hex.contains)
-                         && m.isMultilingual == !m.id.contains(".en")
-                         && m.quantization == (WhisperQuantization(rawValue: suffix) ?? .none),
+                         && !m.languages.isEmpty
+                         && WhisperModelCatalog.supportedFamilies.contains(m.family),
                          "catalog entry \(m.id) metadata is valid")
         }
-        suite.expect(WhisperModelCatalog.model(id: "base")?.sizeBytes == 147_951_465
-                     && WhisperModelCatalog.model(id: "base")?.sha256 == "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"
-                     && WhisperModelCatalog.model(id: "large-v3")?.accuracyRank == all.map(\.accuracyRank).min()
-                     && WhisperModelCatalog.model(id: "tiny")?.speedRank == all.map(\.speedRank).min()
-                     && WhisperModelCatalog.model(id: nil) == nil && WhisperModelCatalog.model(id: "unknown") == nil
-                     && !WhisperModelCatalog.isHeavy(WhisperModelCatalog.model(id: "small")!)
-                     && WhisperModelCatalog.isHeavy(WhisperModelCatalog.model(id: "large-v3-turbo-q5_0")!),
-                     "catalog digests, rankings and heavy classification hold")
+        suite.expect(WhisperModelCatalog.model(id: nil) == nil && WhisperModelCatalog.model(id: "unknown") == nil
+                     && !WhisperModelCatalog.isHeavy(WhisperModelCatalog.model(id: "whisper-small")!)
+                     && WhisperModelCatalog.isHeavy(WhisperModelCatalog.model(id: "whisper-large-v3")!)
+                     && WhisperModelCatalog.migratedModelID("tiny") == "whisper-tiny"
+                     && WhisperModelCatalog.migratedModelID("small-q5_1") == "whisper-small"
+                     && WhisperModelCatalog.migratedModelID("medium-q5_0") == "whisper-medium"
+                     && WhisperModelCatalog.migratedModelID("large-v3-turbo-q5_0") == "whisper-large-v3-turbo"
+                     && WhisperModelCatalog.migratedModelID("large-v3-turbo-q8_0") == "whisper-large-v3-turbo"
+                     && WhisperModelCatalog.migratedModelID("base.en") == "whisper-base.en"
+                     && WhisperModelCatalog.migratedModelID("parakeet-unified-en-0.6b") == "parakeet-unified-en-0.6b",
+                     "heavy classification and legacy whisper.cpp id migration hold")
 
         typealias Eval = WhisperModelCompatibilityEvaluator
         let gib: Int64 = 1_073_741_824
@@ -144,42 +268,79 @@ enum DictationTests {
             DictationSystemCapabilities(physicalMemoryBytes: mem, availableDiskBytes: disk,
                                         architecture: arch, operatingSystemMajorVersion: os, activeProcessorCount: cores)
         }
-        let medium = WhisperModelCatalog.model(id: "medium")!, req = medium.requiredMemoryBytes
-        let neededDisk = Eval.requiredDiskBytes(for: medium)
-        suite.expect(Eval.evaluate(medium, on: mac()) == .compatible
-                     && Eval.evaluate(medium, on: mac(mem: req * 2)) == .slow(.limitedMemory(requiredBytes: req, physicalBytes: req * 2))
-                     && Eval.evaluate(medium, on: mac(mem: req * 2 - 2)) == .incompatible(.insufficientMemory(requiredBytes: req, physicalBytes: req * 2 - 2))
-                     && Eval.evaluate(medium, on: mac(mem: req * 4)) == .compatible
-                     && Eval.evaluate(medium, on: mac(mem: req * 4 - 4)) == .slow(.limitedMemory(requiredBytes: req, physicalBytes: req * 4 - 4))
-                     && Eval.evaluate(medium, on: mac(mem: 0)) == .incompatible(.insufficientMemory(requiredBytes: req, physicalBytes: 0)),
+        let large = WhisperModelCatalog.model(id: "whisper-large-v3")!, req = large.requiredMemoryBytes
+        let neededDisk = Eval.requiredDiskBytes(for: large)
+        suite.expect(Eval.evaluate(large, on: mac()) == .compatible
+                     && Eval.evaluate(large, on: mac(mem: req * 2)) == .slow(.limitedMemory(requiredBytes: req, physicalBytes: req * 2))
+                     && Eval.evaluate(large, on: mac(mem: req * 2 - 2)) == .incompatible(.insufficientMemory(requiredBytes: req, physicalBytes: req * 2 - 2))
+                     && Eval.evaluate(large, on: mac(mem: req * 4)) == .compatible
+                     && Eval.evaluate(large, on: mac(mem: req * 4 - 4)) == .slow(.limitedMemory(requiredBytes: req, physicalBytes: req * 4 - 4))
+                     && Eval.evaluate(large, on: mac(mem: 0)) == .incompatible(.insufficientMemory(requiredBytes: req, physicalBytes: 0)),
                      "memory thresholds classify compatible, slow and incompatible")
-        suite.expect(Eval.evaluate(medium, on: mac(disk: neededDisk)) == .compatible
-                     && Eval.evaluate(medium, on: mac(disk: neededDisk - 1)) == .incompatible(.insufficientDiskSpace(requiredBytes: neededDisk, availableBytes: neededDisk - 1))
-                     && Eval.evaluate(medium, on: mac(disk: 0), isInstalled: true) == .compatible
-                     && Eval.evaluate(medium, on: mac(disk: nil)) == .compatible,
+        suite.expect(Eval.evaluate(large, on: mac(disk: neededDisk)) == .compatible
+                     && Eval.evaluate(large, on: mac(disk: neededDisk - 1)) == .incompatible(.insufficientDiskSpace(requiredBytes: neededDisk, availableBytes: neededDisk - 1))
+                     && Eval.evaluate(large, on: mac(disk: 0), isInstalled: true) == .compatible
+                     && Eval.evaluate(large, on: mac(disk: nil)) == .compatible,
                      "disk checks require headroom unless installed or unknown")
-        suite.expect(Eval.evaluate(medium, on: mac(arch: .intel)) == .slow(.limitedProcessor)
-                     && Eval.evaluate(WhisperModelCatalog.model(id: "small")!, on: mac(arch: .intel)) == .compatible
-                     && Eval.evaluate(medium, on: mac(cores: 3)) == .slow(.limitedProcessor)
-                     && Eval.evaluate(medium, on: mac(arch: .unknown)) == .incompatible(.unsupportedArchitecture)
-                     && Eval.evaluate(medium, on: mac(os: 13)) == .incompatible(.operatingSystemTooOld(minimumMajorVersion: 14))
-                     && Eval.evaluate(medium, on: mac(mem: 1, disk: 0, arch: .unknown, os: 1)) == .incompatible(.unsupportedArchitecture)
-                     && Eval.evaluate(medium, on: mac(mem: 1, disk: 0)) == .incompatible(.insufficientMemory(requiredBytes: req, physicalBytes: 1)),
+        suite.expect(Eval.evaluate(large, on: mac(arch: .intel)) == .slow(.limitedProcessor)
+                     && Eval.evaluate(WhisperModelCatalog.model(id: "whisper-small")!, on: mac(arch: .intel)) == .compatible
+                     && Eval.evaluate(large, on: mac(cores: 3)) == .slow(.limitedProcessor)
+                     && Eval.evaluate(large, on: mac(arch: .unknown)) == .incompatible(.unsupportedArchitecture)
+                     && Eval.evaluate(large, on: mac(os: 13)) == .incompatible(.operatingSystemTooOld(minimumMajorVersion: 14))
+                     && Eval.evaluate(large, on: mac(mem: 1, disk: 0, arch: .unknown, os: 1)) == .incompatible(.unsupportedArchitecture)
+                     && Eval.evaluate(large, on: mac(mem: 1, disk: 0)) == .incompatible(.insufficientMemory(requiredBytes: req, physicalBytes: 1)),
                      "processor, OS and precedence rules hold")
 
-        let turbo = WhisperModelCatalog.model(id: "large-v3-turbo-q5_0")!
+        let turbo = WhisperModelCatalog.model(id: "whisper-large-v3-turbo")!
         let lowDisk = mac(disk: Eval.requiredDiskBytes(for: turbo) - 1)
         let verdicts = Eval.compatibilities(of: all, on: mac())
-        let slowOnly = Eval.compatibilities(of: all, on: mac(mem: 600_000_000))
-        suite.expect(Eval.recommendedModel(in: all, on: mac(mem: 8 * gib))?.id == "large-v3-turbo-q5_0"
-                     && Eval.recommendedModel(in: all, on: mac(arch: .intel))?.id == "small-q5_1"
-                     && Eval.recommendedModel(in: all, on: mac(arch: .intel), language: DictationLanguage(identifier: "en-GB"))?.id == "small.en"
-                     && Eval.recommendedModel(in: all, on: lowDisk)?.id == "small-q5_1"
+        let slowOnly = Eval.compatibilities(of: all, on: mac(mem: 150_000_000))
+        let english = [DictationLanguage(identifier: "en-US")]
+        let mixed = [DictationLanguage(identifier: "en"), DictationLanguage(identifier: "es"), DictationLanguage(identifier: "it")]
+        suite.expect(Eval.recommendedModel(in: all, on: mac(mem: 8 * gib))?.id == "whisper-large-v3-turbo"
+                     && Eval.recommendedModel(in: all, on: mac(), languages: english)?.id == "parakeet-unified-en-0.6b"
+                     && Eval.recommendedModel(in: all, on: lowDisk)?.id == "whisper-medium"
                      && Eval.recommendedModel(in: all, on: lowDisk, installedIDs: [turbo.id])?.id == turbo.id
                      && Eval.recommendedModel(in: all, on: mac(arch: .unknown)) == nil
                      && verdicts.values.filter { $0 == .recommended }.count == 1
-                     && !slowOnly.values.contains(.recommended),
+                     && !slowOnly.values.contains(.recommended)
+                     && Eval.recommendedModel(in: all, on: mac(), languages: mixed)?.id == "whisper-large-v3-turbo",
                      "recommendations choose the best compatible model for the Mac and language")
+
+        // Order: models that understand every language first, then primary language, then rest.
+        let esEn = [DictationLanguage(identifier: "es"), DictationLanguage(identifier: "en")]
+        let orderedEsEn = WhisperModelCatalog.ordered(
+            all, languages: esEn, compatibilities: Eval.compatibilities(of: all, on: mac(), languages: esEn),
+            benchmark: { WhisperModelCatalog.benchmarks[$0.id] })
+        let firstNonBoth = orderedEsEn.firstIndex { !WhisperModelCatalog.supports($0, esEn) }!
+        suite.expect(orderedEsEn.count == all.count && Set(orderedEsEn.map(\.id)) == Set(all.map(\.id))
+                     && orderedEsEn[..<firstNonBoth].allSatisfy { WhisperModelCatalog.supports($0, esEn) }
+                     && orderedEsEn[firstNonBoth...].allSatisfy { !WhisperModelCatalog.supports($0, esEn) },
+                     "ordering puts models supporting all selected languages first")
+
+        // Catalog parsing, filtering (role/license/minEngine/family), grades, and merge.
+        let sha = String(repeating: "a", count: 64)
+        let rev = String(repeating: "1", count: 40)
+        let catalogJSON = Data("""
+        {"schema":2,"transcribeCpp":"0.6.0","models":[
+          {"id":"ok-model","name":"OK Model","repository":"handy/ok","revision":"\(rev)","license":"mit","family":"parakeet","languages":["en","es"],"quant":"Q8_0","role":"asr","minEngine":"0.6.0","files":{"Q8_0":{"filename":"ok-Q8_0.gguf","size":1024,"sha256":"\(sha)"}}},
+          {"id":"too-new","name":"Future","repository":"handy/new","revision":"\(rev)","license":"mit","family":"parakeet","languages":["en"],"quant":"Q8_0","role":"asr","minEngine":"0.7.0","files":{"Q8_0":{"filename":"new.gguf","size":1024,"sha256":"\(sha)"}}},
+          {"id":"nc-model","name":"NC","repository":"handy/nc","revision":"\(rev)","license":"cc-by-nc-4.0","family":"parakeet","languages":["en"],"quant":"Q8_0","role":"asr","minEngine":"0.2.4","files":{"Q8_0":{"filename":"nc.gguf","size":1024,"sha256":"\(sha)"}}},
+          {"id":"vad-model","name":"Silero","repository":"handy/vad","revision":"\(rev)","license":"mit","family":"silero_vad","languages":["en"],"quant":"F32","role":"vad","minEngine":"0.2.4","files":{"F32":{"filename":"vad.gguf","size":1024,"sha256":"\(sha)"}}}
+        ],"results":{"ok-model":{"accuracy":{"en":{"error":4.64},"es":{"error":3.8},"de":{"error":null}},"performance":{"accelerated":4.085}}}}
+        """.utf8)
+        let parsed = WhisperModelCatalog.parse(catalogJSON)
+        let grades = [(2.25, "A+"), (3.12, "A+"), (3.17, "A"), (3.89, "A"), (3.97, "A-"), (4.99, "A-"), (5.04, "B+"), (6.29, "B+"),
+                      (6.3, "B"), (7.91, "B"), (7.97, "B-"), (9.92, "B-"), (10.12, "C+"), (12.59, "C+"), (12.61, "C"), (15.81, "C"),
+                      (15.93, "C-"), (19.89, "C-"), (20.04, "D"), (29.94, "D"), (30.11, "F"), (184.2, "F")]
+        suite.expect(grades.allSatisfy { WhisperBenchmarks.grade(errorPercent: $0.0) == $0.1 }
+                     && parsed?.models.map(\.id) == ["ok-model"]
+                     && parsed?.benchmarks["ok-model"] == WhisperBenchmark(errorPercent: ["en": 4.64, "es": 3.8], secondsPer30s: 30 / 4.085, languageCount: 2)
+                     && WhisperModelCatalog.parse(Data("{}".utf8)) == nil
+                     && WhisperModelCatalog.parse(Data(#"{"schema":3,"models":[],"results":{}}"#.utf8)) == nil
+                     && WhisperBenchmarks.score(parsed!.benchmarks["ok-model"]!, languages: [DictationLanguage(identifier: "de")]) == nil
+                     && WhisperBenchmarks.score(parsed!.benchmarks["ok-model"]!, languages: esEn) != nil,
+                     "catalog parser filters non-ASR/NC/future-engine models and computes grades & scores")
 
         let probe = DictationSystemCapabilities.current(
             modelsDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("WhisperCap-\(UUID().uuidString)/Models"))
@@ -235,11 +396,12 @@ enum DictationTests {
         let otherPayload = Data(repeating: 7, count: 128)
         func desc(_ id: String, _ data: Data) -> WhisperModelDescriptor {
             WhisperModelDescriptor(
-                id: id, displayName: id, fileName: "ggml-\(id).bin",
-                downloadURL: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-\(id).bin")!,
+                id: id, displayName: id, summary: "", family: "whisper", fileName: "\(id)-Q8_0.gguf",
+                downloadURL: URL(string: "https://huggingface.co/handy-computer/\(id)-gguf/resolve/main/\(id)-Q8_0.gguf")!,
                 sizeBytes: Int64(data.count),
                 sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
-                requiredMemoryBytes: 1_000, isMultilingual: true, quantization: .none, speedRank: 1, accuracyRank: 1)
+                requiredMemoryBytes: 1_000, languages: ["en", "es"],
+                supportsLanguageDetection: true, supportsStreaming: false, isCurated: true)
         }
         let m1 = desc("fixture", payload), m2 = desc("fixture.en", otherPayload)
         func staged() -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: WhisperModelFiles.stagingDirectory(in: dir).path)) ?? [] }
@@ -285,12 +447,20 @@ enum DictationTests {
         do { try WhisperModelFiles.verify(fileAt: verifyFile, against: m1) } catch let e as WhisperModelStoreError { verifyErr = e } catch {}
         suite.expect(verifyErr == .sizeMismatch(expectedBytes: m1.sizeBytes, actualBytes: m1.sizeBytes - 1),
                      "short file fails size verification before hashing")
-        try? FileManager.default.removeItem(at: root)
-
         // Download, install, auto-select, second download, relaunch
         var changes = 0
         let dl = StubDownloader(.deliver(payload))
         let store = makeStore(dl, onChange: { changes += 1 })
+        // The new engine cannot use .bin files. A settings refresh must preserve them for rollback.
+        let legacyBin = dir.appendingPathComponent("ggml-medium-q5_0.bin")
+        try? Data([1, 2, 3]).write(to: legacyBin)
+        defaults.set("medium-q5_0", forKey: DefaultsKey.dictationWhisperModel)
+        store.refresh()
+        suite.expect((try? Data(contentsOf: legacyBin)) == Data([1, 2, 3]), "refresh preserves prior downloads")
+        suite.expect(store.selectedModelID == "whisper-medium"
+                     && defaults.string(forKey: DefaultsKey.dictationWhisperModel) == "whisper-medium",
+                     "refresh migrates legacy dictationWhisperModel ids in defaults")
+        defaults.set("", forKey: DefaultsKey.dictationWhisperModel)
         store.refresh()
         suite.expect(store.installedModelIDs.isEmpty && store.selectedModelID == nil, "fresh store has no installed or selected model")
         _ = store.download(m1.id)
@@ -344,7 +514,7 @@ enum DictationTests {
         tightStore.download(m1.id); spin { !staged().isEmpty }
         suite.expect(tightStore.pendingDownloadBytes == m1.sizeBytes
                      && tightStore.download(m2.id) == nil
-                     && tightStore.compatibilities(language: .automatic)[m2.id]?.canRun == false,
+                     && tightStore.compatibilities(languages: [])[m2.id]?.canRun == false,
                      "in-flight download reserves disk space against concurrent downloads")
         tightStore.cancelAllDownloads()
         spin { staged().isEmpty }
@@ -362,33 +532,63 @@ enum DictationTests {
                      "missing directory reports storageUnavailable")
     }
 
-    // MARK: - Whisper engine
+    // MARK: - Transcribe engine
 
     private static func whisperEngine(_ suite: TestSuite) {
-        let url = URL(fileURLWithPath: "/tmp/ggml-base.en.bin")
+        let url = URL(fileURLWithPath: "/tmp/whisper-base.en-Q8_0.gguf")
         suite.expect(WhisperModelLookup.resolve(modelID: nil, installedFileURL: { _ in url }) == .noModelSelected
-                     && WhisperModelLookup.resolve(modelID: " base.en ", installedFileURL: { _ in nil }) == .missing(modelID: "base.en")
-                     && WhisperModelLookup.resolve(modelID: "base.en", installedFileURL: { _ in url }) == .installed(modelID: "base.en", fileURL: url)
+                     && WhisperModelLookup.resolve(modelID: " whisper-base.en ", installedFileURL: { _ in nil }) == .missing(modelID: "whisper-base.en")
+                     && WhisperModelLookup.resolve(modelID: "whisper-base.en", installedFileURL: { _ in url }) == .installed(modelID: "whisper-base.en", fileURL: url)
                      && WhisperEngineSupport.availability(for: .noModelSelected) == .unsupported(.noModelSelected)
                      && WhisperEngineSupport.availability(for: .installed(modelID: "t", fileURL: url), fileExists: { _ in true }) == .available,
-                     "Whisper lookup and availability rules hold")
+                     "model lookup and availability rules hold")
 
-        suite.expect(WhisperEngineSupport.whisperLanguageCode(for: .automatic) == nil
-                     && WhisperEngineSupport.whisperLanguageCode(for: DictationLanguage(identifier: "en-US")) == "en"
-                     && WhisperEngineSupport.whisperLanguageCode(for: DictationLanguage(identifier: "nb-NO")) == "no"
-                     && WhisperEngineSupport.whisperLanguageCode(for: DictationLanguage(identifier: "fil")) == "tl"
-                     && WhisperEngineSupport.whisperLanguageCode(for: DictationLanguage(identifier: "yue-HK")) == "yue"
+        let nemotronLangs = ["en-US", "es-ES", "de-DE", "nb-NO"]
+        let whisperLangs = ["en", "es", "no", "tl", "yue"]
+        suite.expect(WhisperEngineSupport.nativeLanguage(for: .automatic, advertised: whisperLangs) == nil
+                     && WhisperEngineSupport.nativeLanguage(for: DictationLanguage(identifier: "de"), advertised: nemotronLangs) == "de-DE"
+                     && WhisperEngineSupport.nativeLanguage(for: DictationLanguage(identifier: "en-US"), advertised: whisperLangs) == "en"
+                     && WhisperEngineSupport.nativeLanguage(for: DictationLanguage(identifier: "nb-NO"), advertised: whisperLangs) == "no"
+                     && WhisperEngineSupport.nativeLanguage(for: DictationLanguage(identifier: "fil"), advertised: whisperLangs) == "tl"
+                     && WhisperEngineSupport.nativeLanguage(for: DictationLanguage(identifier: "yue-HK"), advertised: whisperLangs) == "yue"
+                     && WhisperEngineSupport.nativeLanguage(for: DictationLanguage(identifier: "ja"), advertised: nemotronLangs) == nil
                      && WhisperEngineSupport.threadCount(performanceCores: 4, activeProcessors: 10) == 4
                      && WhisperEngineSupport.threadCount(performanceCores: 16, activeProcessors: 32) == 8
                      && WhisperEngineSupport.threadCount(performanceCores: nil, activeProcessors: 10) == 5,
-                     "Whisper language codes and thread counts map cleanly")
+                     "native language matching and thread counts map cleanly")
+
+        let picked = [DictationLanguage(identifier: "en-GB"), DictationLanguage(identifier: "nb-NO")]
+        suite.expect(WhisperEngineSupport.languageRequest(for: [], supportsLanguageDetection: true, advertised: whisperLangs) == nil
+                     && WhisperEngineSupport.languageRequest(for: [picked[1]], supportsLanguageDetection: true, advertised: whisperLangs) == "no"
+                     && WhisperEngineSupport.languageRequest(for: picked, supportsLanguageDetection: true, advertised: whisperLangs) == nil
+                     && WhisperEngineSupport.languageRequest(for: picked, supportsLanguageDetection: false, advertised: whisperLangs) == "en"
+                     && WhisperEngineSupport.resolvedLanguage(detected: "no", requested: nil, in: picked) == DictationLanguage(identifier: "nb-NO")
+                     && WhisperEngineSupport.resolvedLanguage(detected: nil, requested: "en", in: picked) == DictationLanguage(identifier: "en-GB")
+                     && WhisperEngineSupport.resolvedLanguage(detected: "fr", requested: nil, in: picked) == .automatic
+                     && WhisperEngineSupport.resolvedLanguage(detected: "es", requested: nil, in: []) == DictationLanguage(identifier: "es"),
+                     "multi-language selection uses language ID when supported and primary language otherwise")
+
+        // Chunking for long-form vs bounded models
+        let longBounds = WhisperEngineSupport.chunkBounds(sampleCount: 16_000 * 120, supportsLongForm: true, maxAudioMilliseconds: 30_000)
+        var audioWithPause = [Float](repeating: 0.25, count: 16_000 * 35)
+        for i in (16_000 * 11)..<(16_000 * 13) { audioWithPause[i] = 0 } // quiet gap around 12 s
+        let bounded = WhisperEngineSupport.chunkBounds(
+            sampleCount: audioWithPause.count, supportsLongForm: false, maxAudioMilliseconds: 30_000, samples: audioWithPause)
+        suite.expect(longBounds == [0..<(16_000 * 120)]
+                     && bounded.count >= 2
+                     && bounded.first?.lowerBound == 0 && bounded.last?.upperBound == audioWithPause.count
+                     && bounded.allSatisfy { $0.count <= 16_000 * 15 }
+                     && (16_000 * 11...16_000 * 13).contains(bounded[0].upperBound)
+                     && WhisperEngineSupport.joinTranscripts(["Hello", "world."]) == "Hello world."
+                     && WhisperEngineSupport.joinTranscripts(["你好", "世界。"]) == "你好世界。",
+                     "chunking passes long-form through, splits bounded audio on pauses, and joins cleanly")
 
         let ramp = (0..<48).map(Float.init)
         let down = WhisperEngineSupport.resampled(ramp, from: 48_000)
         let up = WhisperEngineSupport.resampled([0, 1, 2, 3], from: 8_000)
         suite.expect(down.count == 16 && down[1] == 3 && up.count == 8 && up[1] == 0.5
                      && WhisperEngineSupport.resampled(ramp, from: 16_000) == ramp,
-                     "Whisper resampler scales down, up and passes 16 kHz through")
+                     "resampler scales down, up and passes 16 kHz through")
 
         suite.expect(WhisperEngineSupport.cleanedTranscript(" Hello, world.") == "Hello, world."
                      && WhisperEngineSupport.cleanedTranscript(" [BLANK_AUDIO]") == ""
@@ -396,15 +596,15 @@ enum DictationTests {
                      && WhisperEngineSupport.cleanedTranscript(" ♪ ♪") == ""
                      && WhisperEngineSupport.cleanedTranscript(" Hello [Music]. Again") == "Hello. Again"
                      && WhisperEngineSupport.cleanedTranscript(" Ça va ? Oui !") == "Ça va ? Oui !",
-                     "Whisper transcript cleanup strips annotations and keeps speech")
+                     "transcript cleanup strips annotations and keeps speech")
 
         // Native library checks
-        suite.expect(WhisperEngine.libraryVersion == "1.9.6" && WhisperEngine.hasGPUBackend,
-                     "vendored whisper.cpp 1.9.6 links with Metal backend")
-        let unsafe = ["GGML_BACKTRACE_LLDB", "GGML_BACKEND_PATH", "ANEFORGE_ENCODER"]
+        suite.expect(WhisperEngine.libraryVersion == WhisperModelCatalog.engineVersion && WhisperEngine.hasGPUBackend,
+                     "vendored transcribe.cpp \(WhisperModelCatalog.engineVersion) links with Metal backend")
+        let unsafe = ["GGML_BACKTRACE_LLDB", "GGML_BACKEND_PATH", "TRANSCRIBE_DUMP_DIR"]
         unsafe.forEach { setenv($0, "/tmp/bad", 1) }
-        WhisperCppClearUnsafeEnvironment()
-        suite.expect(unsafe.allSatisfy { getenv($0) == nil }, "unsafe ggml environment variables are cleared")
+        TranscribeCppClearUnsafeEnvironment()
+        suite.expect(unsafe.allSatisfy { getenv($0) == nil }, "unsafe ggml/transcribe environment variables are cleared")
 
         let tone = (0..<16_000).map { 0.2 * sin(Float($0) * 2 * .pi * 440 / 16_000) }
         let none = WhisperEngine { .noModelSelected }
@@ -414,10 +614,10 @@ enum DictationTests {
                      && runAsyncError { try await none.transcribe(DictationAudio(samples: [Float](repeating: 0, count: 16_000)), language: .automatic) } == .nothingRecognized,
                      "WhisperEngine rejects missing model, short audio and silence before decoding")
 
-        let garbageURL = FileManager.default.temporaryDirectory.appendingPathComponent("vorssaint-garbage-\(UUID().uuidString).bin")
+        let garbageURL = FileManager.default.temporaryDirectory.appendingPathComponent("vorssaint-garbage-\(UUID().uuidString).gguf")
         defer { try? FileManager.default.removeItem(at: garbageURL) }
         try? Data("not a model".utf8).write(to: garbageURL)
-        let garbage = WhisperEngine { .installed(modelID: "tiny", fileURL: garbageURL) }
+        let garbage = WhisperEngine { .installed(modelID: "whisper-tiny", fileURL: garbageURL) }
         suite.expect(runAsyncError { try await garbage.prepare() } == .modelMissing && !garbage.isModelLoaded,
                      "corrupt model file fails cleanly as modelMissing")
 
@@ -433,21 +633,22 @@ enum DictationTests {
             }
             let audio = DictationAudio(samples: Array(UnsafeBufferPointer(start: ch, count: Int(buf.frameLength))),
                                        sampleRate: file.processingFormat.sampleRate)
+            let lang = env["VORSSAINT_WHISPER_TEST_LANG"].map { DictationLanguage(identifier: $0) } ?? .automatic
             let engine = WhisperEngine { .installed(modelID: modelURL.lastPathComponent, fileURL: modelURL) }
-            let result = runAsyncResult { try await engine.transcribe(audio, language: .automatic) }
+            let result = runAsyncResult { try await engine.transcribe(audio, language: lang) }
             if case .success(let text) = result {
-                print("whisper transcript: \(text)")
+                print("transcribe.cpp transcript: \(text)")
                 suite.expect(!text.isEmpty && text == text.trimmingCharacters(in: .whitespacesAndNewlines),
-                             "real Whisper transcription is non-empty and trimmed")
+                             "real transcribe.cpp transcription is non-empty and trimmed")
                 if let expected = env["VORSSAINT_WHISPER_TEST_EXPECT"] {
                     suite.expect(text.lowercased().contains(expected.lowercased()), "transcript contains \"\(expected)\"")
                 }
             } else {
-                suite.expect(false, "real Whisper transcription failed: \(result)")
+                suite.expect(false, "real transcribe.cpp transcription failed: \(result)")
             }
             suite.expect(engine.isModelLoaded, "model stays loaded after transcription")
             let cancelled = runAsyncError { () async throws -> String in
-                let task = Task { try await engine.transcribe(audio, language: .automatic) }
+                let task = Task { try await engine.transcribe(audio, language: lang) }
                 task.cancel()
                 return try await task.value
             }
@@ -455,7 +656,7 @@ enum DictationTests {
             engine.unload()
             suite.expect(!engine.isModelLoaded, "unload releases the model")
         } else {
-            print("whisper engine transcription: SKIPPED (set VORSSAINT_WHISPER_TEST_MODEL and VORSSAINT_WHISPER_TEST_AUDIO)")
+            print("transcribe.cpp engine transcription: SKIPPED (set VORSSAINT_WHISPER_TEST_MODEL and VORSSAINT_WHISPER_TEST_AUDIO)")
         }
     }
 

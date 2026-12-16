@@ -8,8 +8,10 @@ enum DictationAppleTests {
     static func run(_ suite: TestSuite) {
         recorderAndConversion(suite)
         appleSpeechSupport(suite)
+        liveConversion(suite)
         correctionPromptAndGuard(suite)
         deadline(suite)
+        LocalLanguageModelTests.run(suite)
     }
 
     private static func recorderAndConversion(_ suite: TestSuite) {
@@ -29,13 +31,6 @@ enum DictationAppleTests {
         for _ in 0..<80 { meter.update(rms: 0) }
         suite.expect(rise > 0.5 && settled > 0.99 && fall > 0.7 && meter.level == 0,
                      "meter rises quickly, settles, falls slowly and returns to zero")
-
-        var acc = DictationSampleAccumulator(maxDuration: 1)
-        let half = [Float](repeating: 0.25, count: 8_000)
-        suite.expect(acc.capacity == 16_000 && !acc.append(contentsOf: half)
-                     && acc.append(contentsOf: half + half) && acc.samples.count == 16_000 && acc.isFull
-                     && !acc.append(contentsOf: half) && DictationSampleAccumulator(maxDuration: -1).capacity == 1,
-                     "sample accumulator caps at maxDuration and reports full once")
 
         let target = DictationAudioConversion.targetFormat
         let tone: [Float] = (0..<40_000).map { (i: Int) -> Float in
@@ -75,6 +70,19 @@ enum DictationAppleTests {
         }
     }
 
+    private static func liveConversion(_ suite: TestSuite) {
+        let chunk: [Float] = (0..<1_600).map { i -> Float in Float(sin(Double(i) * 0.1178) * 0.4) }
+        let passed: [Float] = AppleSpeechLiveConverter(to: DictationAudioConversion.targetFormat)?.buffer(chunk)
+            .map(DictationAudioConversion.samples(of:)) ?? []
+        let int16 = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 48_000, channels: 1, interleaved: false)!
+        var total = 0
+        let conv = AppleSpeechLiveConverter(to: int16)
+        for _ in 0..<10 { total += Int(conv?.buffer(chunk)?.frameLength ?? 0) }
+        let emptyIsNil = conv?.buffer([]) == nil
+        suite.expect(passed == chunk && abs(total - 48_000) < 1_200 && emptyIsNil,
+                     "live converter passes 16 kHz chunks through and resamples them continuously to the analyzer format")
+    }
+
     private static func appleSpeechSupport(_ suite: TestSuite) {
         let supported = ["en-US", "en-GB", "en-AU", "it-CH", "it-IT", "pt-PT", "pt-BR", "zh-CN", "zh-TW", "zh-HK", "de_DE", "fr-CA", "fr-FR"]
         func match(_ req: String, region: String? = nil) -> String? {
@@ -101,7 +109,7 @@ enum DictationAppleTests {
                      && R.availability(assetState: .unsupported, localeIdentifier: "xx", installProgress: nil) == .unsupported(.languageNotSupported("xx"))
                      && R.legacyAvailability(recognizerExists: true, supportsOnDevice: false, localeIdentifier: "en") == .unsupported(.onDeviceRecognitionUnavailable)
                      && R.legacyAvailability(recognizerExists: true, supportsOnDevice: true, localeIdentifier: "en") == .available
-                     && R.timeout(forAudioDuration: 60) == 150
+                     && R.timeout(forAudioDuration: 60) == 150 && R.timeout(forAudioDuration: 1_800) == 3_630
                      && AppleSpeechAssetState.supported.effective(installedOnSystem: true) == .installed
                      && AppleSpeechBackend.choose(speechTranscriberLocale: nil, dictationTranscriberLocale: "ru_RU", recognizerLocale: "ru-RU")?.backend == .dictationTranscriber
                      && AppleSpeechBackend.speechRecognizer.requiresSpeechRecognitionPermission
@@ -134,6 +142,27 @@ enum DictationAppleTests {
                      && G.review(original: "sure i'll be there at five", candidate: "Sure, I'll be there at five.") == .accepted("Sure, I'll be there at five."),
                      "correction guard accepts legitimate spelling, punctuation and short fixes")
 
+        let fillers = "um so like we should meet at five wait no sorry at six tomorrow"
+        let cleanedFillers = "We should meet at six tomorrow."
+        let paragraphsSrc = "first let's review the budget for april then on a different note we need to plan the team offsite in june"
+        let paragraphsOut = "First, let's review the budget for April.\n\nOn a different note, we need to plan the team offsite in June."
+        let listSrc = "we need to buy milk eggs bread and coffee today"
+        let bulletList = "We need to buy today:\n- Milk\n- Eggs\n- Bread\n- Coffee"
+        let numberedList = "We need to buy today:\n1. Milk\n2. Eggs\n3. Bread\n4. Coffee"
+        suite.expect(G.review(original: fillers, candidate: cleanedFillers) == .accepted(cleanedFillers)
+                     && G.review(original: paragraphsSrc, candidate: paragraphsOut) == .accepted(paragraphsOut)
+                     && G.review(original: listSrc, candidate: bulletList) == .accepted(bulletList)
+                     && G.review(original: listSrc, candidate: numberedList) == .accepted(numberedList)
+                     && G.strippingListMarker("  - milk") == "milk"
+                     && G.strippingListMarker("2) eggs") == "eggs"
+                     && G.strippingListMarker("12. bread") == "bread",
+                     "correction guard accepts filler removal, self-corrections, paragraph splits and bullet/numbered lists")
+
+        let customInst = P.instructions(languageName: "Spanish", appName: nil, guide: "Keep it formal.")
+        suite.expect(customInst.contains("Keep it formal.") && !customInst.contains(P.defaultGuide)
+                     && P.instructions(languageName: nil, appName: nil, guide: "   ").contains("Remove filler words"),
+                     "correction prompt uses custom guide when set and default guide when blank")
+
         suite.expect(G.review(original: "Thank you", candidate: "You're welcome!") == .rejected(.replacedShortText)
                      && G.review(original: "Yes", candidate: "No") == .rejected(.replacedShortText)
                      && G.review(original: "send it now", candidate: "Sent.") == .rejected(.replacedShortText)
@@ -145,7 +174,9 @@ enum DictationAppleTests {
                      && G.review(original: raw, candidate: "Meet on Friday.") == .rejected(.lengthRatio)
                      && G.review(original: "can you send me the file", candidate: "Sure! Here is the file.") == .rejected(.replyPreamble)
                      && G.review(original: "hello everyone thanks for coming", candidate: "The transcript says: hello everyone.") == .rejected(.metaCommentary)
-                     && G.review(original: "buy milk and eggs", candidate: "Buy milk and eggs.\nExtra line.") == .rejected(.addedLines)
+                     && G.review(original: "buy milk eggs bread butter and coffee",
+                                 candidate: "Buy milk, eggs, bread, butter, and coffee.\nExtra line.") == .rejected(.addedLines)
+                     && G.review(original: "buy milk and eggs", candidate: "Buy milk and eggs.\nExtra line.") == .rejected(.lengthRatio)
                      && G.review(original: "What is the capital of France?", candidate: "The capital of France is Paris.") == .rejected(.droppedQuestion)
                      && G.review(original: "ciao come stai oggi amico mio", candidate: "Hello, how are you today, my friend?") == .rejected(.lowWordOverlap)
                      && G.review(original: "明天我们去海边吃饭", candidate: "Tomorrow we go to the beach.") != .accepted("Tomorrow we go to the beach."),

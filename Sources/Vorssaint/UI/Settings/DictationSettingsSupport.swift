@@ -117,11 +117,13 @@ enum DictationAppleStatus: Equatable, Sendable {
 
 enum DictationWhisperPrompt: Equatable, Sendable { case none, downloadOne, chooseOne, selectedMissing }
 
+enum WhisperModelSort: String, CaseIterable, Equatable, Sendable {
+    case recommended, size, accuracy, speed
+}
+
 struct DictationLanguageOption: Identifiable, Hashable { let id: String; let title: String }
 
 enum DictationSettingsSupport {
-    static let meterSteps = 5
-    static let maxDurationChoices = [30, 60, 120, 300, 600]
     static let whisperLanguageCodes = [
         "af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs", "ca", "cs", "cy",
         "da", "de", "el", "en", "es", "et", "eu", "fa", "fi", "fo", "fr", "gl", "gu", "ha", "haw",
@@ -184,15 +186,15 @@ enum DictationSettingsSupport {
         }
     }
 
-    static func compatibilityReasonText(_ compat: WhisperModelCompatibility?, strings: DictationStrings) -> String? {
+    static func compatibilityReasonText(_ compat: WhisperModelCompatibility?, strings: DictationStrings, language: AppLanguage) -> String? {
         guard case .slow(let reason)? = compat ?? nil else {
             guard case .incompatible(let reason)? = compat else { return nil }
-            return reasonText(reason, strings: strings)
+            return reasonText(reason, strings: strings, language: language)
         }
-        return reasonText(reason, strings: strings)
+        return reasonText(reason, strings: strings, language: language)
     }
 
-    private static func reasonText(_ reason: WhisperModelCompatibilityReason, strings: DictationStrings) -> String {
+    private static func reasonText(_ reason: WhisperModelCompatibilityReason, strings: DictationStrings, language: AppLanguage) -> String {
         switch reason {
         case .insufficientMemory(let req, let phys): return String(format: strings.reasonInsufficientMemoryFormat, fileSizeText(req), memorySizeText(phys))
         case .limitedMemory(let req, let phys): return String(format: strings.reasonLimitedMemoryFormat, fileSizeText(req), memorySizeText(phys))
@@ -212,11 +214,6 @@ enum DictationSettingsSupport {
         }
     }
 
-    static func meterLevel(rank: Int, worstRank: Int) -> Int {
-        guard worstRank > 1 else { return meterSteps }
-        return meterSteps - Int((Double(min(max(rank, 1), worstRank) - 1) / Double(worstRank - 1) * Double(meterSteps - 1)).rounded())
-    }
-
     static func whisperPrompt(selectedID: String?, installedIDs: Set<String>) -> DictationWhisperPrompt {
         if let selectedID { return installedIDs.contains(selectedID) ? .none : .selectedMissing }
         return installedIDs.isEmpty ? .downloadOne : .chooseOne
@@ -229,15 +226,37 @@ enum DictationSettingsSupport {
         }
     }
 
+    /// Every language the engine offers plus any already selected, by name. No selection means Automatic.
     static func languageOptions(engine: DictationEngineKind, appleLocaleIdentifiers: [String],
-                                current: DictationLanguage, strings: DictationStrings, language: AppLanguage) -> [DictationLanguageOption] {
+                                selected: [DictationLanguage], language: AppLanguage) -> [DictationLanguageOption] {
         var ids = (engine == .apple && !appleLocaleIdentifiers.isEmpty)
             ? Set(appleLocaleIdentifiers.compactMap { DictationLanguage(identifier: $0).languageCode }).sorted()
-            : whisperLanguageCodes
-        if let saved = current.identifier, !ids.contains(saved) { ids.append(saved) }
-        let named = ids.map { DictationLanguageOption(id: $0, title: languageName($0, language: language)) }
+            : WhisperModelCatalog.languageIdentities()
+        for saved in selected.compactMap(\.identifier) where !ids.contains(saved) { ids.append(saved) }
+        return ids.map { DictationLanguageOption(id: $0, title: languageName($0, language: language)) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        return [DictationLanguageOption(id: DictationLanguage.automaticStorageValue, title: strings.languageAutomatic)] + named
+    }
+
+    /// Selection order is kept: the first is the primary language.
+    static func toggling(_ option: DictationLanguage, in selected: [DictationLanguage]) -> [DictationLanguage] {
+        selected.contains(option) ? selected.filter { $0 != option } : selected + [option]
+    }
+
+    /// The destination is the final row index, including when moving down the list.
+    static func movingLanguage(_ choice: DictationLanguage, to index: Int,
+                               in selected: [DictationLanguage]) -> [DictationLanguage] {
+        guard let source = selected.firstIndex(of: choice) else { return selected }
+        var result = selected
+        result.remove(at: source)
+        result.insert(choice, at: min(max(index, 0), result.count))
+        return result
+    }
+
+    static func languagesText(_ languages: [DictationLanguage], language: AppLanguage) -> String {
+        let names = languages.compactMap(\.identifier).map { languageName($0, language: language) }
+        let formatter = ListFormatter()
+        formatter.locale = language.formattingLocale()
+        return formatter.string(from: names) ?? names.joined(separator: ", ")
     }
 
     static func languageName(_ id: String, language: AppLanguage) -> String {
@@ -248,8 +267,120 @@ enum DictationSettingsSupport {
         return String(first).uppercased(with: locale) + name.dropFirst()
     }
 
-    static func languageNoteShowsEnglishOnly(engine: DictationEngineKind, selectedModel: WhisperModelDescriptor?, language: DictationLanguage) -> Bool {
-        engine == .whisper && selectedModel?.isMultilingual == false && language.languageCode != "en"
+    /// Whether a model matches the search: its name, id, family, summary, or any language it understands.
+    static func modelMatches(_ model: WhisperModelDescriptor, benchmark: WhisperBenchmark? = nil,
+                             query: String, language: AppLanguage) -> Bool {
+        let query = query.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return true }
+        let fields = [model.displayName, model.id, model.family, model.summary]
+            + model.languages
+            + model.languages.map { languageName($0, language: language) }
+        return fields.contains { $0.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+    }
+
+    /// Orders catalog languages with the user's configured dictation languages and preferred system
+    /// locales first, then the rest alphabetically by localized name.
+    static func orderCatalogLanguages(_ supported: [String],
+                                      dictationLanguages: [DictationLanguage],
+                                      preferredIdentifiers: [String] = Locale.preferredLanguages,
+                                      language: AppLanguage) -> [String] {
+        let available = Set(supported)
+        var ordered: [String] = []
+        var seen = Set<String>()
+        let prioritized = dictationLanguages.compactMap(WhisperModelCatalog.languageIdentity)
+            + preferredIdentifiers.map(WhisperModelCatalog.languageIdentity)
+        for code in prioritized where available.contains(code) && seen.insert(code).inserted {
+            ordered.append(code)
+        }
+        let remaining = available.subtracting(seen).sorted {
+            languageName($0, language: language).localizedStandardCompare(languageName($1, language: language)) == .orderedAscending
+        }
+        return ordered + remaining
+    }
+
+    /// The language used to rank models when sorting by accuracy.
+    static func accuracyLanguage(filterLanguages: [String], dictationLanguages: [DictationLanguage]) -> String {
+        filterLanguages.first ?? dictationLanguages.compactMap(WhisperModelCatalog.languageIdentity).first ?? "en"
+    }
+
+    static func includingActiveModel(_ matches: [WhisperModelDescriptor],
+                                     active: WhisperModelDescriptor?) -> [WhisperModelDescriptor] {
+        guard let active, !matches.contains(where: { $0.id == active.id }) else { return matches }
+        return [active] + matches
+    }
+
+    /// Filters and sorts the speech catalog, matching T3 Code's `filterSpeechModels`.
+    static func filterAndSortModels(_ models: [WhisperModelDescriptor],
+                                    search: String,
+                                    filterLanguages: [String],
+                                    downloadedOnly: Bool,
+                                    sort: WhisperModelSort,
+                                    accuracyLanguage: String,
+                                    selectedID: String?,
+                                    state: (String) -> WhisperModelInstallState,
+                                    compatibilities: [String: WhisperModelCompatibility],
+                                    benchmark: (WhisperModelDescriptor) -> WhisperBenchmark?,
+                                    appLanguage: AppLanguage) -> [WhisperModelDescriptor] {
+        let rankingLanguages = filterLanguages.map { DictationLanguage(identifier: $0) }
+        let recommended = WhisperModelCatalog.ordered(
+            models, languages: rankingLanguages, compatibilities: compatibilities, benchmark: benchmark)
+        let ranks = Dictionary(uniqueKeysWithValues: recommended.enumerated().map { ($0.element.id, $0.offset) })
+
+        func stateRank(_ model: WhisperModelDescriptor) -> Int {
+            let installState = state(model.id)
+            if installState == .installed && selectedID == model.id { return 0 }
+            if installState == .installed { return 1 }
+            if installState.isBusy { return 2 }
+            return 3
+        }
+
+        let filtered = models.filter { model in
+            filterLanguages.allSatisfy(model.languages.contains)
+                && (!downloadedOnly || state(model.id) == .installed)
+                && modelMatches(model, benchmark: benchmark(model), query: search, language: appLanguage)
+        }
+
+        return filtered.sorted { left, right in
+            let leftRank = ranks[left.id] ?? recommended.count
+            let rightRank = ranks[right.id] ?? recommended.count
+            let leftState = stateRank(left)
+            let rightState = stateRank(right)
+            switch sort {
+            case .recommended:
+                if leftState != rightState { return leftState < rightState }
+                return leftRank < rightRank
+            case .size:
+                if left.sizeBytes != right.sizeBytes { return left.sizeBytes < right.sizeBytes }
+                if leftState != rightState { return leftState < rightState }
+                return leftRank < rightRank
+            case .accuracy:
+                let leftErr = benchmark(left)?.errorPercent[accuracyLanguage] ?? .infinity
+                let rightErr = benchmark(right)?.errorPercent[accuracyLanguage] ?? .infinity
+                if leftErr != rightErr { return leftErr < rightErr }
+                if leftState != rightState { return leftState < rightState }
+                return leftRank < rightRank
+            case .speed:
+                let leftSec = benchmark(left)?.secondsPer30s ?? .infinity
+                let rightSec = benchmark(right)?.secondsPer30s ?? .infinity
+                if leftSec != rightSec { return leftSec < rightSec }
+                if leftState != rightState { return leftState < rightState }
+                return leftRank < rightRank
+            }
+        }
+    }
+
+    /// For a model that can't understand every selected language: which ones it misses.
+    static func unsupportedLanguagesText(_ model: WhisperModelDescriptor, languages: [DictationLanguage],
+                                         strings: DictationStrings, language: AppLanguage) -> String? {
+        let missing = languages.filter { !WhisperModelCatalog.supports(model, [$0]) }
+        guard !missing.isEmpty else { return nil }
+        return String(format: strings.reasonEnglishOnlyFormat, languagesText(missing, language: language))
+    }
+
+    static func languageNoteShowsEnglishOnly(engine: DictationEngineKind, selectedModel: WhisperModelDescriptor?, languages: [DictationLanguage]) -> Bool {
+        guard engine == .whisper, let selectedModel else { return false }
+        if languages.isEmpty { return !selectedModel.isMultilingual }
+        return !WhisperModelCatalog.supports(selectedModel, languages)
     }
 
     static func correctorExplanation(_ availability: DictationCorrectorAvailability, strings: DictationStrings) -> String? {
@@ -260,26 +391,8 @@ enum DictationSettingsSupport {
         case .modelNotReady: return strings.correctorNotReady
         case .unsupportedOS: return strings.correctorOldMacOS
         case .unknown: return strings.correctorUnknown
-        }
-    }
-
-    static func maxDurationOptions(current: Int) -> [Int] {
-        Set(maxDurationChoices + [DictationPreferences.sanitizedMaxRecordingSeconds(current)]).sorted()
-    }
-
-    private static let durationLock = NSLock()
-    private static var durationFormatters: [String: DateComponentsFormatter] = [:]
-
-    static func durationText(seconds: Int, language: AppLanguage) -> String {
-        let key = "\(language.rawValue)-\(seconds >= 60)"
-        return durationLock.withLock {
-            let f = durationFormatters[key] ?? {
-                let fmt = DateComponentsFormatter()
-                var cal = Calendar(identifier: .gregorian); cal.locale = language.formattingLocale()
-                fmt.calendar = cal; fmt.unitsStyle = .full; fmt.allowedUnits = seconds >= 60 ? [.minute, .second] : [.second]
-                durationFormatters[key] = fmt; return fmt
-            }()
-            return f.string(from: TimeInterval(seconds)) ?? "\(seconds) s"
+        case .noLocalModel: return strings.correctorLocalChooseModel
+        case .localRunnerMissing: return strings.correctorLocalHelperMissing
         }
     }
 
@@ -287,6 +400,15 @@ enum DictationSettingsSupport {
     static func percentText(_ fraction: Double, language: AppLanguage) -> String {
         clampedFraction(fraction).formatted(.percent.precision(.fractionLength(0)).locale(language.formattingLocale()))
     }
+    /// "About 2 min left": the largest whole unit, in the app's language.
+    static func remainingText(_ seconds: TimeInterval, strings: DictationStrings, language: AppLanguage) -> String {
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .abbreviated; formatter.maximumUnitCount = 1
+        formatter.allowedUnits = [.hour, .minute, .second]
+        var calendar = Calendar.current; calendar.locale = language.formattingLocale(); formatter.calendar = calendar
+        return String(format: strings.downloadRemainingFormat, formatter.string(from: max(seconds.rounded(), 1)) ?? "")
+    }
+
     static func fileSizeText(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: max(0, bytes), countStyle: .file) }
     static func memorySizeText(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: max(0, bytes), countStyle: .memory) }
 }

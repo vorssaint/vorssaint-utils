@@ -4,7 +4,7 @@
 import AVFoundation
 import Foundation
 
-// MARK: - Level meter, accumulator & audio conversion
+// MARK: - Level meter & audio conversion
 
 struct DictationInputLevelMeter: Equatable {
     static let floorDecibels: Float = -55
@@ -26,27 +26,6 @@ struct DictationInputLevelMeter: Equatable {
     }
 
     mutating func reset() { level = 0 }
-}
-
-struct DictationSampleAccumulator: Equatable {
-    let capacity: Int
-    private(set) var samples: [Float] = []
-
-    init(maxDuration: TimeInterval, sampleRate: Double = DictationAudio.targetSampleRate) {
-        let frames = (max(maxDuration, 0) * max(sampleRate, 0)).rounded(.up)
-        capacity = frames.isFinite ? max(1, Int(min(frames, Double(Int32.max)))) : 1
-    }
-
-    var isFull: Bool { samples.count >= capacity }
-
-    @discardableResult
-    mutating func append<C: Collection>(contentsOf chunk: C) -> Bool where C.Element == Float {
-        guard !isFull, !chunk.isEmpty else { return false }
-        let room = max(capacity - samples.count, 0)
-        if chunk.count <= room { samples.append(contentsOf: chunk) }
-        else { samples.append(contentsOf: chunk.prefix(room)) }
-        return isFull
-    }
 }
 
 enum DictationAudioConversion {
@@ -157,9 +136,11 @@ final class DictationAudioRecorder: DictationAudioRecording, @unchecked Sendable
     private let queue = DispatchQueue(label: "com.vorssaint.dictation.audio", qos: .userInitiated)
     private let lock = NSLock()
 
-    private var accumulator = DictationSampleAccumulator(maxDuration: 0)
+    /// No cap: 16 kHz mono Float is about 3.8 MB a minute, so even a long take stays small.
+    private var recorded: [Float] = []
     private var latestRMS: Float = 0, acceptsSamples = false, cancelled = false, generation: UInt64 = 0
     private var levelHandler: (@Sendable (Float) -> Void)?, endedHandler: (@Sendable () -> Void)?
+    private var chunkHandler: (@Sendable ([Float]) -> Void)?
     private var engine: AVAudioEngine?, configObserver: NSObjectProtocol?
     private var meter = DictationInputLevelMeter(), meterTimer: Timer?, lastPublishedLevel: Float = -1
 
@@ -175,7 +156,7 @@ final class DictationAudioRecorder: DictationAudioRecording, @unchecked Sendable
 
     static func hasInputDevice() -> Bool { AVCaptureDevice.default(for: .audio) != nil }
 
-    func start(maxDuration: TimeInterval, levelHandler: @escaping @Sendable (Float) -> Void,
+    func start(levelHandler: @escaping @Sendable (Float) -> Void,
                endedHandler: @escaping @Sendable () -> Void) async throws {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: break
@@ -186,7 +167,7 @@ final class DictationAudioRecorder: DictationAudioRecording, @unchecked Sendable
         }
         guard let session = lock.withLock({ () -> UInt64? in
             guard !cancelled else { return nil }
-            generation &+= 1; accumulator = DictationSampleAccumulator(maxDuration: maxDuration)
+            generation &+= 1; recorded = []
             latestRMS = 0; self.levelHandler = levelHandler; self.endedHandler = endedHandler; acceptsSamples = false
             return generation
         }) else { throw DictationError.cancelled }
@@ -219,9 +200,9 @@ final class DictationAudioRecorder: DictationAudioRecording, @unchecked Sendable
             queue.async { [self] in
                 haltEngine()
                 let gathered = lock.withLock { () -> [Float] in
-                    acceptsSamples = false; levelHandler = nil; endedHandler = nil; generation &+= 1
-                    defer { accumulator = DictationSampleAccumulator(maxDuration: 0) }
-                    return accumulator.samples
+                    acceptsSamples = false; levelHandler = nil; endedHandler = nil; chunkHandler = nil; generation &+= 1
+                    defer { recorded = [] }
+                    return recorded
                 }
                 cont.resume(returning: gathered)
             }
@@ -230,10 +211,12 @@ final class DictationAudioRecorder: DictationAudioRecording, @unchecked Sendable
         return DictationAudio(samples: samples)
     }
 
+    func setChunkHandler(_ handler: (@Sendable ([Float]) -> Void)?) { lock.withLock { chunkHandler = handler } }
+
     func cancel() {
         lock.withLock {
-            cancelled = true; acceptsSamples = false; levelHandler = nil; endedHandler = nil; generation &+= 1
-            accumulator = DictationSampleAccumulator(maxDuration: 0)
+            cancelled = true; acceptsSamples = false; levelHandler = nil; endedHandler = nil; chunkHandler = nil; generation &+= 1
+            recorded = []
         }
         queue.sync { haltEngine() }
         if Thread.isMainThread { stopMeter() } else { DispatchQueue.main.async { [weak self] in self?.stopMeter() } }
@@ -241,17 +224,20 @@ final class DictationAudioRecorder: DictationAudioRecording, @unchecked Sendable
 
     private func startEngine(session: UInt64) throws {
         guard Self.hasInputDevice() else { throw DictationError.noInputDevice }
-        let engine = AVAudioEngine(), input = engine.inputNode, format = input.outputFormat(forBus: 0)
+        let engine = AVAudioEngine(), input = engine.inputNode
+        DictationMicrophone.select(UserDefaults.standard.string(forKey: DefaultsKey.dictationMicrophone), on: input)
+        let format = input.outputFormat(forBus: 0)
         guard let converter = DictationStreamConverter(inputFormat: format) else { throw DictationError.noInputDevice }
         input.installTap(onBus: 0, bufferSize: 1_024, format: format) { [weak self] buffer, _ in
             guard let self, let samples = converter.convertBuffer(buffer), !samples.isEmpty else { return }
             let rms = DictationAudio.rootMeanSquare(samples)
-            let filled = self.lock.withLock { () -> Bool in
-                guard self.acceptsSamples, self.generation == session else { return false }
+            let onChunk = self.lock.withLock { () -> (@Sendable ([Float]) -> Void)? in
+                guard self.acceptsSamples, self.generation == session else { return nil }
                 self.latestRMS = rms
-                return self.accumulator.append(contentsOf: samples)
+                self.recorded.append(contentsOf: samples)
+                return self.chunkHandler
             }
-            if filled { self.queue.async { [weak self] in self?.endAutomatically(session: session) } }
+            onChunk?(Array(samples))
         }
         engine.prepare()
         do { try engine.start() }
@@ -266,7 +252,7 @@ final class DictationAudioRecorder: DictationAudioRecording, @unchecked Sendable
                     catch { self.haltEngine(); self.endAutomatically(session: session) }
                 }
             }
-        guard lock.withLock({ guard generation == session, !cancelled else { return false }; acceptsSamples = !accumulator.isFull; return true }) else {
+        guard lock.withLock({ guard generation == session, !cancelled else { return false }; acceptsSamples = true; return true }) else {
             throw DictationError.cancelled
         }
     }
@@ -290,4 +276,34 @@ final class DictationAudioRecorder: DictationAudioRecording, @unchecked Sendable
     }
 
     private func stopMeter() { meterTimer?.invalidate(); meterTimer = nil; meter.reset(); lastPublishedLevel = -1 }
+}
+
+/// The microphone Dictation records from. Its id is the CoreAudio device UID; an empty or
+/// disconnected choice falls back to the system default input.
+enum DictationMicrophone {
+    struct Device: Hashable, Identifiable { let id: String; let name: String }
+
+    static func available() -> [Device] {
+        AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified)
+            .devices.map { Device(id: $0.uniqueID, name: $0.localizedName) }
+    }
+
+    static func select(_ uid: String?, on input: AVAudioInputNode) {
+        guard let uid, !uid.isEmpty, let unit = input.audioUnit, var device = deviceID(forUID: uid) else { return }
+        AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
+                             &device, UInt32(MemoryLayout<AudioDeviceID>.size))
+    }
+
+    private static func deviceID(forUID uid: String) -> AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslateUIDToDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var cfUID = uid as CFString, device = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let status = withUnsafePointer(to: &cfUID) {
+            AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address,
+                                       UInt32(MemoryLayout<CFString>.size), $0, &size, &device)
+        }
+        return status == noErr && device != kAudioObjectUnknown ? device : nil
+    }
 }

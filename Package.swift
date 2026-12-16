@@ -4,16 +4,35 @@
 
 import PackageDescription
 
-let whisperHeaderPaths = [
-    "config", "vendor/whisper.cpp/include", "vendor/whisper.cpp/src",
-    "vendor/whisper.cpp/ggml/include", "vendor/whisper.cpp/ggml/src", "vendor/whisper.cpp/ggml/src/ggml-cpu",
+let transcribeHeaderPaths = [
+    "config", "vendor/transcribe.cpp/include", "vendor/transcribe.cpp/src",
+    "vendor/transcribe.cpp/ggml/include", "vendor/transcribe.cpp/ggml/src", "vendor/transcribe.cpp/ggml/src/ggml-cpu",
 ]
-let whisperDefines: [(String, String?)] = [
+let transcribeDefines: [(String, String?)] = [
     ("NDEBUG", nil), ("_XOPEN_SOURCE", "600"), ("_DARWIN_C_SOURCE", nil), ("GGML_SCHED_MAX_COPIES", "4"),
-    ("GGML_USE_CPU", nil), ("GGML_USE_BLAS", nil), ("GGML_USE_ACCELERATE", nil), ("GGML_BLAS_USE_ACCELERATE", nil),
-    ("ACCELERATE_NEW_LAPACK", nil), ("ACCELERATE_LAPACK_ILP64", nil), ("GGML_USE_CPU_REPACK", nil),
-    ("WHISPER_VERSION", "\"1.9.6\""),
+    ("GGML_USE_CPU", nil), ("GGML_USE_ACCELERATE", nil), ("ACCELERATE_NEW_LAPACK", nil), ("GGML_USE_CPU_REPACK", nil),
+    ("GGML_USE_LLAMAFILE", nil), ("TRANSCRIBE_BUILD", nil), ("TRANSCRIBE_STATIC", nil), ("TRANSCRIBE_HAS_BLAS", "1"),
+    ("MINIZ_NO_INFLATE_APIS", nil), ("MINIZ_NO_STDIO", nil), ("MINIZ_NO_TIME", nil), ("MINIZ_NO_ZLIB_COMPATIBLE_NAMES", nil),
 ]
+let ggml = "vendor/transcribe.cpp/ggml/src"
+
+let transcribeSources: [String] = [
+    "TranscribeCppBridge.cpp", "vendor/transcribe.cpp/src",
+    "\(ggml)/ggml.c", "\(ggml)/ggml.cpp", "\(ggml)/ggml-alloc.c", "\(ggml)/ggml-backend.cpp",
+    "\(ggml)/ggml-backend-meta.cpp", "\(ggml)/ggml-opt.cpp", "\(ggml)/ggml-threading.cpp",
+    "\(ggml)/ggml-quants.c", "\(ggml)/gguf.cpp", "\(ggml)/ggml-backend-dl.cpp", "\(ggml)/ggml-backend-reg.cpp",
+    "\(ggml)/ggml-cpu/ggml-cpu.c", "\(ggml)/ggml-cpu/ggml-cpu.cpp", "\(ggml)/ggml-cpu/repack.cpp",
+    "\(ggml)/ggml-cpu/hbm.cpp", "\(ggml)/ggml-cpu/quants.c", "\(ggml)/ggml-cpu/traits.cpp",
+    "\(ggml)/ggml-cpu/amx/amx.cpp", "\(ggml)/ggml-cpu/amx/mmq.cpp", "\(ggml)/ggml-cpu/tiled/tiled.cpp",
+    "\(ggml)/ggml-cpu/tiled/tiled-kernel.cpp", "\(ggml)/ggml-cpu/binary-ops.cpp", "\(ggml)/ggml-cpu/unary-ops.cpp",
+    "\(ggml)/ggml-cpu/vec.cpp", "\(ggml)/ggml-cpu/ops.cpp", "\(ggml)/ggml-cpu/arch/arm/quants.c",
+    "\(ggml)/ggml-cpu/arch/arm/repack.cpp", "\(ggml)/ggml-cpu/llamafile/sgemm.cpp",
+]
+
+let transcribeCSettings: [CSetting] = transcribeHeaderPaths.map { .headerSearchPath($0) }
+    + transcribeDefines.map { .define($0.0, to: $0.1) }
+let transcribeCXXSettings: [CXXSetting] = transcribeHeaderPaths.map { .headerSearchPath($0) }
+    + transcribeDefines.map { .define($0.0, to: $0.1) }
 
 let package = Package(
     name: "Vorssaint",
@@ -38,39 +57,25 @@ let package = Package(
         ),
         // For editors and indexing: CPU and Accelerate only (build.sh also embeds Metal kernels).
         .target(
-            name: "WhisperCpp",
-            path: "Sources/WhisperCpp",
+            name: "TranscribeCpp",
+            path: "Sources/TranscribeCpp",
             exclude: [
-                "module.modulemap", "vendor/VENDORED.md",
-                "vendor/whisper.cpp/LICENSE", "vendor/whisper.cpp/ggml/src/ggml-metal",
+                "module.modulemap", "vendor/VENDORED.md", "vendor/transcribe.cpp/LICENSE",
+                "vendor/transcribe.cpp/THIRD-PARTY-LICENSES.md", "vendor/transcribe.cpp/ggml/LICENSE",
+                "vendor/transcribe.cpp/ggml/UPSTREAM", "vendor/transcribe.cpp/src/third_party/miniz/LICENSE",
+                "vendor/transcribe.cpp/src/third_party/miniz/UPSTREAM", "vendor/transcribe.cpp/src/third_party/silero_vad",
+                "vendor/transcribe.cpp/src/arch/cohere_v2/unicode_data.inc", "\(ggml)/ggml-metal",
             ],
-            sources: [
-                "WhisperCppBridge.cpp", "vendor/whisper.cpp/src/whisper.cpp",
-                "vendor/whisper.cpp/ggml/src/ggml.c", "vendor/whisper.cpp/ggml/src/ggml.cpp",
-                "vendor/whisper.cpp/ggml/src/ggml-alloc.c", "vendor/whisper.cpp/ggml/src/ggml-backend.cpp",
-                "vendor/whisper.cpp/ggml/src/ggml-backend-meta.cpp", "vendor/whisper.cpp/ggml/src/ggml-opt.cpp",
-                "vendor/whisper.cpp/ggml/src/ggml-threading.cpp", "vendor/whisper.cpp/ggml/src/ggml-quants.c",
-                "vendor/whisper.cpp/ggml/src/gguf.cpp", "vendor/whisper.cpp/ggml/src/ggml-backend-dl.cpp",
-                "vendor/whisper.cpp/ggml/src/ggml-backend-reg.cpp",
-                "vendor/whisper.cpp/ggml/src/ggml-cpu/ggml-cpu.c", "vendor/whisper.cpp/ggml/src/ggml-cpu/ggml-cpu.cpp",
-                "vendor/whisper.cpp/ggml/src/ggml-cpu/repack.cpp", "vendor/whisper.cpp/ggml/src/ggml-cpu/hbm.cpp",
-                "vendor/whisper.cpp/ggml/src/ggml-cpu/quants.c", "vendor/whisper.cpp/ggml/src/ggml-cpu/traits.cpp",
-                "vendor/whisper.cpp/ggml/src/ggml-cpu/amx/amx.cpp", "vendor/whisper.cpp/ggml/src/ggml-cpu/amx/mmq.cpp",
-                "vendor/whisper.cpp/ggml/src/ggml-cpu/tiled/tiled.cpp", "vendor/whisper.cpp/ggml/src/ggml-cpu/tiled/tiled-kernel.cpp",
-                "vendor/whisper.cpp/ggml/src/ggml-cpu/binary-ops.cpp", "vendor/whisper.cpp/ggml/src/ggml-cpu/unary-ops.cpp",
-                "vendor/whisper.cpp/ggml/src/ggml-cpu/vec.cpp", "vendor/whisper.cpp/ggml/src/ggml-cpu/ops.cpp",
-                "vendor/whisper.cpp/ggml/src/ggml-cpu/arch/arm/quants.c", "vendor/whisper.cpp/ggml/src/ggml-cpu/arch/arm/repack.cpp",
-                "vendor/whisper.cpp/ggml/src/ggml-blas/ggml-blas.cpp",
-            ],
+            sources: transcribeSources,
             publicHeadersPath: "include",
-            cSettings: whisperHeaderPaths.map(CSetting.headerSearchPath) + whisperDefines.map { CSetting.define($0.0, to: $0.1) },
-            cxxSettings: whisperHeaderPaths.map(CXXSetting.headerSearchPath) + whisperDefines.map { CXXSetting.define($0.0, to: $0.1) },
+            cSettings: transcribeCSettings,
+            cxxSettings: transcribeCXXSettings,
             linkerSettings: [.linkedFramework("Accelerate"), .linkedLibrary("c++")]
         ),
         .executableTarget(
             name: "Vorssaint",
             dependencies: ["VMStatisticsCompat", "HIDEventSystem", "CoreAudioTapCompat", "RecorderGIFCodec",
-                           "WhisperCpp"],
+                           "TranscribeCpp"],
             path: "Sources/Vorssaint"
         )
     ],

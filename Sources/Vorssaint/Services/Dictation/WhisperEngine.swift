@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import Foundation
-import WhisperCpp
+import TranscribeCpp
 
 // MARK: - Support
 
@@ -21,8 +21,8 @@ enum WhisperModelLookup: Equatable, Sendable {
 
 enum WhisperEngineSupport {
     static let silenceRootMeanSquare: Float = 0.001
+    static let minimumBisectSamples = 4_000
 
-    private static let whisperCodeAliases = ["nb": "no", "iw": "he", "jv": "jw", "fil": "tl", "in": "id", "ji": "yi"]
     private static let bracketAnnotation = try! NSRegularExpression(pattern: #"\s*\[[^\]\n]*\]"#)
     private static let whitespaceRun = try! NSRegularExpression(pattern: #"\s+"#)
     private static let soundOnly = try! NSRegularExpression(pattern: #"^(\([^()]*\)|\*[^*]*\*|[♪♫\s]+)$"#)
@@ -42,9 +42,48 @@ enum WhisperEngineSupport {
         #endif
     }
 
-    static func whisperLanguageCode(for language: DictationLanguage) -> String? {
-        guard let primary = language.languageCode, !primary.isEmpty else { return nil }
-        return primary == "yue" ? "yue" : (whisperCodeAliases[primary] ?? primary)
+    /// Maps a user language to the exact spelling the loaded model advertises (e.g. `de` → `de-DE`
+    /// for Nemotron Streaming, or `nb-NO` → `no` for Whisper). Nil for Automatic or unsupported.
+    static func nativeLanguage(for language: DictationLanguage, advertised: [String]) -> String? {
+        guard let raw = language.identifier, !raw.isEmpty else { return nil }
+        guard !advertised.isEmpty else { return language.languageCode }
+        func tag(_ value: String) -> String { value.lowercased().replacingOccurrences(of: "_", with: "-") }
+        let wanted = tag(raw)
+        if let exact = advertised.first(where: { $0 == raw }) { return exact }
+        if let sameTag = advertised.first(where: { tag($0) == wanted }) { return sameTag }
+        let identity = WhisperModelCatalog.languageIdentity(raw)
+        if let sameBase = advertised.first(where: { tag($0).split(separator: "-").first.map(String.init) == wanted }) {
+            return sameBase
+        }
+        if let sameIdentity = advertised.first(where: { WhisperModelCatalog.languageIdentity($0) == identity }) {
+            return sameIdentity
+        }
+        return nil
+    }
+
+    /// The language code to pass to `transcribe_run`, or nil to let the model auto-detect (or use its
+    /// sole language). With several selected languages, families with language detection get nil so
+    /// they detect what was spoken; other families use the primary (first supported) language.
+    static func languageRequest(for languages: [DictationLanguage],
+                                supportsLanguageDetection: Bool,
+                                advertised: [String]) -> String? {
+        guard !languages.isEmpty else { return nil }
+        if languages.count == 1 { return nativeLanguage(for: languages[0], advertised: advertised) }
+        if supportsLanguageDetection { return nil }
+        for language in languages {
+            if let match = nativeLanguage(for: language, advertised: advertised) { return match }
+        }
+        return nil
+    }
+
+    /// Resolves the language the model heard (or was asked for) back to the user's selected list, or
+    /// Automatic when none match.
+    static func resolvedLanguage(detected: String?, requested: String?, in languages: [DictationLanguage]) -> DictationLanguage {
+        let code = (detected?.isEmpty == false ? detected : nil) ?? (requested?.isEmpty == false ? requested : nil)
+        guard let code else { return .automatic }
+        let id = WhisperModelCatalog.languageIdentity(code)
+        if let match = languages.first(where: { WhisperModelCatalog.languageIdentity($0) == id }) { return match }
+        return languages.isEmpty ? DictationLanguage(identifier: code) : .automatic
     }
 
     static func threadCount(performanceCores: Int?, activeProcessors: Int) -> Int32 {
@@ -74,6 +113,88 @@ enum WhisperEngineSupport {
         }
     }
 
+    /// Splits unlimited-length 16 kHz audio into bounded chunks when the model doesn't handle long-form
+    /// audio itself, respecting `maxAudioMilliseconds` with the same half-window headroom T3 Code uses.
+    /// Cuts at the quietest pause window near the target chunk length so words aren't sliced in half.
+    static func chunkBounds(sampleCount: Int, supportsLongForm: Bool, maxAudioMilliseconds: Int64,
+                            samples: [Float]? = nil) -> [Range<Int>] {
+        guard sampleCount > 0 else { return [] }
+        guard !supportsLongForm else { return [0..<sampleCount] }
+        let rate = Int(DictationAudio.targetSampleRate)
+        let capFromModel = maxAudioMilliseconds > 0
+            ? max(1, Int((maxAudioMilliseconds * Int64(rate)) / 2_000))
+            : 40 * rate
+        let maximum = min(40 * rate, capFromModel)
+        guard sampleCount > maximum else { return [0..<sampleCount] }
+        let minimum = min(5 * rate, max(1, maximum / 4))
+        let target = min(30 * rate, max(minimum, Int(Double(maximum) * 0.75)))
+
+        var bounds: [Range<Int>] = []
+        var start = 0
+        while sampleCount - start > maximum {
+            let remaining = sampleCount - start
+            let hard = start + (remaining < maximum + minimum ? remaining / 2 : maximum)
+            let cut: Int
+            if let samples, samples.count >= sampleCount, maximum > minimum {
+                cut = quietestCut(in: samples, start: start, sampleCount: sampleCount,
+                                  minimum: minimum, target: target, maximum: maximum) ?? hard
+            } else {
+                cut = hard
+            }
+            let clamped = max(start + 1, min(cut, sampleCount))
+            bounds.append(start..<clamped)
+            start = clamped
+        }
+        if start < sampleCount { bounds.append(start..<sampleCount) }
+        return bounds
+    }
+
+    private static func quietestCut(in samples: [Float], start: Int, sampleCount: Int,
+                                    minimum: Int, target: Int, maximum: Int) -> Int? {
+        let rate = Int(DictationAudio.targetSampleRate)
+        let window = max(1, rate / 5) // 200 ms window
+        let stride = max(1, rate / 10) // 100 ms step
+        let lo = start + minimum
+        let hi = min(start + maximum, sampleCount - window)
+        guard hi >= lo else { return nil }
+
+        // Prefer a cut that leaves at least `minimum` samples for the tail when possible.
+        let idealHi = min(hi, sampleCount - minimum)
+        var bestPos: Int?
+        var bestScore = Double.infinity
+        var fallbackPos: Int?
+        var fallbackScore = Double.infinity
+
+        var pos = lo
+        while pos <= hi {
+            let rms = samples[pos..<(pos + window)].withUnsafeBufferPointer { DictationAudio.rootMeanSquare($0) }
+            let offTarget = Double(pos - (start + target)) / Double(rate)
+            // Lower is better: quiet window + gentle pull toward the target duration.
+            let score = Double(rms) + abs(offTarget) * (offTarget > 0 ? 0.004 : 0.002)
+            if score < fallbackScore { fallbackScore = score; fallbackPos = pos + window / 2 }
+            if pos <= idealHi, score < bestScore { bestScore = score; bestPos = pos + window / 2 }
+            pos += stride
+        }
+        return bestPos ?? fallbackPos
+    }
+
+    /// Joins chunk transcripts with spaces except between unspaced scripts (CJK, Thai).
+    static func joinTranscripts(_ parts: [String]) -> String {
+        var result = ""
+        for raw in parts {
+            let part = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !part.isEmpty else { continue }
+            if result.isEmpty {
+                result = part
+            } else if result.last?.isUnspacedOrFullWidth == true && part.first?.isUnspacedOrFullWidth == true {
+                result += part
+            } else {
+                result += " " + part
+            }
+        }
+        return result
+    }
+
     static func cleanedTranscript(_ raw: String) -> String {
         var text = bracketAnnotation.stringByReplacingMatches(in: raw, range: NSRange(raw.startIndex..., in: raw), withTemplate: "")
         text = whitespaceRun.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: " ")
@@ -86,18 +207,21 @@ enum WhisperEngineSupport {
 
 final class WhisperEngine: DictationEngine, @unchecked Sendable {
     struct Configuration: Equatable, Sendable {
-        var beamSize: Int32 = 5
         var usesGPU = true
         var idleUnloadDelay: TimeInterval? = 10 * 60
         static let standard = Configuration()
     }
 
     let kind: DictationEngineKind = .whisper
-    static var libraryVersion: String { String(cString: WhisperCppVersion()) }
-    static var hasGPUBackend: Bool { WhisperCppHasGPUBackend() }
+    static var libraryVersion: String { String(cString: TranscribeCppVersion()) }
+    static var hasGPUBackend: Bool {
+        _ = Self.logsSilenced
+        return TranscribeCppHasGPUBackend()
+    }
 
     private let configuration: Configuration
     private let modelLookup: @Sendable () -> WhisperModelLookup
+    private let vocabulary: @Sendable () -> [DictationVocabularyEntry]
     private let threadCount: Int32
     private let queue = DispatchQueue(label: "com.vorssaint.dictation.whisper", qos: .userInitiated)
     private let lock = NSLock()
@@ -105,12 +229,15 @@ final class WhisperEngine: DictationEngine, @unchecked Sendable {
     private var idleUnload: DispatchWorkItem?
     private var activeToken: CancelToken?
 
-    private static let logsSilenced: Void = WhisperCppSilenceLogs()
+    private static let logsSilenced: Void = TranscribeCppSilenceLogs()
 
-    init(configuration: Configuration = .standard, modelLookup: @escaping @Sendable () -> WhisperModelLookup) {
+    init(configuration: Configuration = .standard,
+         vocabulary: @escaping @Sendable () -> [DictationVocabularyEntry] = { DictationPreferences.load().vocabulary },
+         modelLookup: @escaping @Sendable () -> WhisperModelLookup) {
         _ = Self.logsSilenced
         self.configuration = configuration
         self.modelLookup = modelLookup
+        self.vocabulary = vocabulary
         threadCount = WhisperEngineSupport.threadCount(
             performanceCores: WhisperEngineSupport.performanceCoreCount(),
             activeProcessors: ProcessInfo.processInfo.activeProcessorCount)
@@ -134,27 +261,58 @@ final class WhisperEngine: DictationEngine, @unchecked Sendable {
     }
 
     func transcribe(_ audio: DictationAudio, language: DictationLanguage) async throws -> String {
+        try await transcribe(audio, languages: language.isAutomatic ? [] : [language]).text
+    }
+
+    /// Passes the selected language (in the model's own spelling) when one is chosen. With several
+    /// languages, models that support language ID auto-detect what was spoken; others use the primary
+    /// language. Long recordings are chunked cleanly for models that don't handle long-form audio.
+    func transcribe(_ audio: DictationAudio, languages: [DictationLanguage]) async throws -> (text: String, language: DictationLanguage) {
         if Task.isCancelled { throw DictationError.cancelled }
         guard !audio.isTooShort else { throw DictationError.audioTooShort }
         guard audio.rootMeanSquare >= WhisperEngineSupport.silenceRootMeanSquare else { throw DictationError.nothingRecognized }
-        guard let token = CancelToken() else { throw DictationError.underlying("whisper.cpp: out of memory") }
-        let lookup = modelLookup(), code = WhisperEngineSupport.whisperLanguageCode(for: language)
+        guard let token = CancelToken() else { throw DictationError.underlying("transcribe.cpp: out of memory") }
+        let lookup = modelLookup()
+        let vocabEntries = vocabulary()
 
         lock.withLock { activeToken = token }
         defer { lock.withLock { if activeToken === token { activeToken = nil } } }
 
-        let raw = try await withTaskCancellationHandler {
-            try await perform {
+        let (raw, detected, requested) = try await withTaskCancellationHandler {
+            try await perform { () -> (String, String?, String?) in
                 let model = try self.loadModel(for: lookup)
                 self.idleUnload?.cancel()
                 defer { self.scheduleIdleUnload() }
-                return try self.run(model, audio: audio, languageCode: code, token: token)
+                let samples = audio.sampleRate == DictationAudio.targetSampleRate
+                    ? audio.samples : WhisperEngineSupport.resampled(audio.samples, from: audio.sampleRate)
+                guard !samples.isEmpty else { throw DictationError.nothingRecognized }
+
+                let requested = WhisperEngineSupport.languageRequest(
+                    for: languages,
+                    supportsLanguageDetection: model.info.supportsLanguageDetection,
+                    advertised: model.languages)
+                let vocabTerms = model.info.supportsVocabulary ? DictationVocabulary.hintTerms(vocabEntries) : []
+                let chunks = WhisperEngineSupport.chunkBounds(
+                    sampleCount: samples.count,
+                    supportsLongForm: model.info.supportsLongForm,
+                    maxAudioMilliseconds: model.info.maxAudioMilliseconds,
+                    samples: samples)
+
+                var texts: [String] = []
+                var detected: String?
+                for range in chunks {
+                    let (chunkText, chunkLang) = try self.transcribeSlice(
+                        model, samples: samples, range: range, language: requested, vocabulary: vocabTerms, token: token)
+                    if !chunkText.isEmpty { texts.append(chunkText) }
+                    if detected == nil, let chunkLang, !chunkLang.isEmpty { detected = chunkLang }
+                }
+                return (WhisperEngineSupport.joinTranscripts(texts), detected, requested)
             }
         } onCancel: { token.cancel() }
 
         let text = WhisperEngineSupport.cleanedTranscript(raw)
         guard !text.isEmpty else { throw DictationError.nothingRecognized }
-        return text
+        return (text, WhisperEngineSupport.resolvedLanguage(detected: detected, requested: requested, in: languages))
     }
 
     func unload() {
@@ -174,7 +332,9 @@ final class WhisperEngine: DictationEngine, @unchecked Sendable {
             if let loaded, loaded.modelID == modelID, loaded.fileURL == fileURL { return loaded }
             loaded = nil
             guard FileManager.default.fileExists(atPath: fileURL.path),
-                  let ptr = fileURL.withUnsafeFileSystemRepresentation({ $0.flatMap { WhisperCppModelLoad($0, configuration.usesGPU) } })
+                  let ptr = fileURL.withUnsafeFileSystemRepresentation({ $0.flatMap {
+                      TranscribeCppModelLoad($0, configuration.usesGPU, threadCount)
+                  } })
             else { throw DictationError.modelMissing }
             let model = LoadedModel(modelID: modelID, fileURL: fileURL, pointer: ptr)
             loaded = model
@@ -182,26 +342,71 @@ final class WhisperEngine: DictationEngine, @unchecked Sendable {
         }
     }
 
-    private func run(_ model: LoadedModel, audio: DictationAudio, languageCode: String?, token: CancelToken) throws -> String {
-        let samples = audio.sampleRate == DictationAudio.targetSampleRate
-            ? audio.samples : WhisperEngineSupport.resampled(audio.samples, from: audio.sampleRate)
-        guard !samples.isEmpty else { throw DictationError.nothingRecognized }
-        var output: UnsafeMutablePointer<CChar>?
-        defer { WhisperCppFreeText(output) }
-        let invoke: (UnsafePointer<CChar>?) -> WhisperCppStatus = { lang in
+    private func transcribeSlice(_ model: LoadedModel, samples: [Float], range: Range<Int>,
+                                 language: String?, vocabulary: [String],
+                                 token: CancelToken) throws -> (text: String, detectedLanguage: String?) {
+        let outcome = try runOnce(model, samples: samples, range: range, language: language, vocabulary: vocabulary, token: token)
+        switch outcome.status {
+        case TranscribeCppStatusOK:
+            return (outcome.text, outcome.detectedLanguage)
+        case TranscribeCppStatusInputTooLong, TranscribeCppStatusOutputTruncated:
+            if range.count > WhisperEngineSupport.minimumBisectSamples {
+                let mid = range.lowerBound + range.count / 2
+                let left = try transcribeSlice(model, samples: samples, range: range.lowerBound..<mid,
+                                               language: language, vocabulary: vocabulary, token: token)
+                let right = try transcribeSlice(model, samples: samples, range: mid..<range.upperBound,
+                                                language: language, vocabulary: vocabulary, token: token)
+                return (WhisperEngineSupport.joinTranscripts([left.text, right.text]),
+                        left.detectedLanguage ?? right.detectedLanguage)
+            }
+            if outcome.status == TranscribeCppStatusOutputTruncated {
+                return (outcome.text, outcome.detectedLanguage)
+            }
+            throw DictationError.underlying("transcribe.cpp: input too long")
+        case TranscribeCppStatusUnsupportedLanguage where language != nil:
+            return try transcribeSlice(model, samples: samples, range: range, language: nil, vocabulary: vocabulary, token: token)
+        case TranscribeCppStatusCancelled:
+            throw DictationError.cancelled
+        case TranscribeCppStatusOutOfMemory:
+            throw DictationError.underlying("transcribe.cpp: out of memory")
+        default:
+            throw DictationError.underlying("transcribe.cpp: transcription failed (\(outcome.status.rawValue))")
+        }
+    }
+
+    private func runOnce(_ model: LoadedModel, samples: [Float], range: Range<Int>,
+                         language: String?, vocabulary: [String],
+                         token: CancelToken) throws -> (status: TranscribeCppStatus, text: String, detectedLanguage: String?) {
+        var textPtr: UnsafeMutablePointer<CChar>?
+        var langPtr: UnsafeMutablePointer<CChar>?
+        defer { TranscribeCppFreeText(textPtr); TranscribeCppFreeText(langPtr) }
+
+        let cStrings = vocabulary.map { strdup($0) }
+        defer { cStrings.forEach { free($0) } }
+        let vocabPtrs: [UnsafePointer<CChar>?] = cStrings.compactMap { $0.map { UnsafePointer($0) } }
+
+        let status: TranscribeCppStatus = Self.withCString(language) { lang in
             samples.withUnsafeBufferPointer { buf in
-                let opts = WhisperCppOptions(languageCode: lang, threadCount: self.threadCount,
-                                             beamSize: self.configuration.beamSize, cancelToken: token.pointer)
-                return WhisperCppTranscribe(model.pointer, buf.baseAddress, buf.count, opts, &output)
+                let sliceBase = buf.baseAddress?.advanced(by: range.lowerBound)
+                if vocabPtrs.isEmpty {
+                    let opts = TranscribeCppOptions(language: lang, vocabulary: nil, vocabularyCount: 0, cancelToken: token.pointer)
+                    return TranscribeCppTranscribe(model.pointer, sliceBase, range.count, opts, &textPtr, &langPtr)
+                }
+                return vocabPtrs.withUnsafeBufferPointer { vocabBuf in
+                    let opts = TranscribeCppOptions(
+                        language: lang,
+                        vocabulary: vocabBuf.baseAddress,
+                        vocabularyCount: Int32(vocabBuf.count),
+                        cancelToken: token.pointer)
+                    return TranscribeCppTranscribe(model.pointer, sliceBase, range.count, opts, &textPtr, &langPtr)
+                }
             }
         }
-        let status = languageCode.map { $0.withCString(invoke) } ?? invoke(nil)
-        switch status {
-        case WhisperCppStatusOK: return output.map { String(cString: $0) } ?? ""
-        case WhisperCppStatusCancelled: throw DictationError.cancelled
-        case WhisperCppStatusOutOfMemory: throw DictationError.underlying("whisper.cpp: out of memory")
-        default: throw DictationError.underlying("whisper.cpp: transcription failed (\(status.rawValue))")
-        }
+        return (status, textPtr.map { String(cString: $0) } ?? "", langPtr.map { String(cString: $0) })
+    }
+
+    private static func withCString<R>(_ text: String?, _ body: (UnsafePointer<CChar>?) -> R) -> R {
+        text.map { $0.withCString(body) } ?? body(nil)
     }
 
     private func scheduleIdleUnload() {
@@ -214,16 +419,26 @@ final class WhisperEngine: DictationEngine, @unchecked Sendable {
 
     private final class LoadedModel {
         let modelID: String, fileURL: URL, pointer: OpaquePointer
+        let info: TranscribeCppModelInfo
+        let languages: [String]
         init(modelID: String, fileURL: URL, pointer: OpaquePointer) {
             self.modelID = modelID; self.fileURL = fileURL; self.pointer = pointer
+            let info = TranscribeCppModelGetInfo(pointer)
+            self.info = info
+            var langs: [String] = []
+            langs.reserveCapacity(Int(info.languageCount))
+            for i in 0..<info.languageCount {
+                if let cStr = TranscribeCppModelLanguage(pointer, i) { langs.append(String(cString: cStr)) }
+            }
+            self.languages = langs
         }
-        deinit { WhisperCppModelFree(pointer) }
+        deinit { TranscribeCppModelFree(pointer) }
     }
 
     private final class CancelToken: @unchecked Sendable {
         let pointer: OpaquePointer
-        init?() { guard let p = WhisperCppCancelTokenCreate() else { return nil }; pointer = p }
-        func cancel() { WhisperCppCancelTokenCancel(pointer) }
-        deinit { WhisperCppCancelTokenFree(pointer) }
+        init?() { guard let p = TranscribeCppCancelTokenCreate() else { return nil }; pointer = p }
+        func cancel() { TranscribeCppCancelTokenCancel(pointer) }
+        deinit { TranscribeCppCancelTokenFree(pointer) }
     }
 }

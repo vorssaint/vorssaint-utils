@@ -52,9 +52,12 @@ enum WhisperModelFiles {
         return regularFileSize(at: url) == model.sizeBytes ? url : nil
     }
 
-    static func installedURL(forModelID id: String?, catalog: [WhisperModelDescriptor] = WhisperModelCatalog.all,
+    static func installedURL(forModelID id: String?, catalog: [WhisperModelDescriptor]? = nil,
                              directory: URL? = defaultDirectory()) -> URL? {
-        guard let directory, let id, let model = catalog.first(where: { $0.id == id }) else { return nil }
+        guard let directory, let id else { return nil }
+        if catalog == nil { WhisperModelCatalog.loadCache(in: directory) }
+        let models = catalog ?? WhisperModelCatalog.all
+        guard let model = models.first(where: { $0.id == id }) else { return nil }
         return installedURL(for: model, in: directory)
     }
 
@@ -203,14 +206,20 @@ enum WhisperModelInstallState: Equatable, Sendable {
 
 @MainActor
 final class WhisperModelStore: ObservableObject {
-    let catalog: [WhisperModelDescriptor]
+    @Published private(set) var catalog: [WhisperModelDescriptor]
     nonisolated let directory: URL?
 
     @Published private(set) var installedModelIDs: Set<String> = []
     @Published private(set) var transientStates: [String: WhisperModelInstallState] = [:]
     @Published private(set) var selectedModelID: String?
     @Published private(set) var capabilities: DictationSystemCapabilities
+    @Published private(set) var benchmarks: [String: WhisperBenchmark]
+    private var catalogRefreshRequested = false
+    private var downloadStarts: [String: (uptime: TimeInterval, bytes: Int64)] = [:]
 
+    private let usesSharedCatalog: Bool
+    private nonisolated let catalogLock = NSLock()
+    private nonisolated(unsafe) var catalogSnapshot: [WhisperModelDescriptor]
     private let container: URL?, downloader: WhisperModelDownloading, defaults: UserDefaults
     private let capabilitiesProvider: (URL?) -> DictationSystemCapabilities
     private let onSelectionChange: (@MainActor () -> Void)?
@@ -219,15 +228,52 @@ final class WhisperModelStore: ObservableObject {
     private var directoryPrepared = false
 
     init(directory: URL?, container: URL? = PrivateFileStore.containerURL,
-         catalog: [WhisperModelDescriptor] = WhisperModelCatalog.all,
+         catalog: [WhisperModelDescriptor]? = nil,
          downloader: WhisperModelDownloading = URLSessionWhisperModelDownloader(),
          defaults: UserDefaults = .standard,
          capabilitiesProvider: @escaping (URL?) -> DictationSystemCapabilities = DictationSystemCapabilities.current(modelsDirectory:),
          onSelectionChange: (@MainActor () -> Void)? = nil) {
-        self.directory = directory; self.container = container; self.catalog = catalog
+        self.directory = directory; self.container = container
+        self.usesSharedCatalog = catalog == nil
+        if usesSharedCatalog, let directory { WhisperModelCatalog.loadCache(in: directory) }
+        let initialCatalog = catalog ?? WhisperModelCatalog.all
+        self.catalog = initialCatalog
+        self.catalogSnapshot = initialCatalog
+        self.benchmarks = usesSharedCatalog ? WhisperModelCatalog.benchmarks : [:]
         self.downloader = downloader; self.defaults = defaults
         self.capabilitiesProvider = capabilitiesProvider; self.onSelectionChange = onSelectionChange
         capabilities = capabilitiesProvider(directory)
+    }
+
+    func benchmark(for model: WhisperModelDescriptor) -> WhisperBenchmark? { benchmarks[model.id] }
+
+    /// Refreshes the speech catalog and its benchmarks from the CDN once per launch; a failed fetch
+    /// is retried on the next call. Bundled models and benchmarks are already available offline.
+    func loadBenchmarks() {
+        guard usesSharedCatalog, !catalogRefreshRequested else { return }
+        catalogRefreshRequested = true
+        let dir = directory
+        Task { [weak self] in
+            let response = try? await URLSession.shared.data(from: WhisperModelCatalog.catalogURL)
+            guard let self else { return }
+            guard let data = response?.0, WhisperModelCatalog.update(with: data) else {
+                catalogRefreshRequested = false
+                return
+            }
+            if let dir { WhisperModelCatalog.saveCache(data, in: dir) }
+            syncSharedCatalog()
+            if let dir, FileManager.default.fileExists(atPath: dir.path) {
+                installedModelIDs = WhisperModelFiles.scanInstalledModels(in: dir, catalog: catalog)
+            }
+        }
+    }
+
+    private func syncSharedCatalog() {
+        guard usesSharedCatalog else { return }
+        let latest = WhisperModelCatalog.all
+        catalog = latest
+        catalogLock.withLock { catalogSnapshot = latest }
+        benchmarks = WhisperModelCatalog.benchmarks
     }
 
     func model(id: String?) -> WhisperModelDescriptor? { id.flatMap { id in catalog.first { $0.id == id } } }
@@ -242,22 +288,32 @@ final class WhisperModelStore: ObservableObject {
         }
     }
 
-    func compatibilities(language: DictationLanguage) -> [String: WhisperModelCompatibility] {
+    func compatibilities(languages: [DictationLanguage]) -> [String: WhisperModelCompatibility] {
         var free = capabilities
         free.availableDiskBytes = capabilities.availableDiskBytes.map { max($0 - pendingDownloadBytes, 0) }
         return WhisperModelCompatibilityEvaluator.compatibilities(
-            of: catalog, on: free, installedIDs: installedModelIDs.union(downloads.keys), language: language)
+            of: catalog, on: free, installedIDs: installedModelIDs.union(downloads.keys), languages: languages)
     }
 
     nonisolated func modelURL(for id: String) -> URL? {
-        guard let directory, let model = catalog.first(where: { $0.id == id }) else { return nil }
+        let models = catalogLock.withLock { catalogSnapshot }
+        guard let directory, let model = models.first(where: { $0.id == id }) else { return nil }
         return WhisperModelFiles.installedURL(for: model, in: directory)
     }
 
     func refresh() {
         capabilities = capabilitiesProvider(directory)
+        if let raw = defaults.string(forKey: DefaultsKey.dictationWhisperModel)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !raw.isEmpty {
+            let migrated = WhisperModelCatalog.migratedModelID(raw)
+            if migrated != raw { defaults.set(migrated, forKey: DefaultsKey.dictationWhisperModel) }
+        }
         selectedModelID = DictationPreferences.load(from: defaults).whisperModelID
         guard let directory, FileManager.default.fileExists(atPath: directory.path) else { installedModelIDs = []; return }
+        if usesSharedCatalog {
+            WhisperModelCatalog.loadCache(in: directory)
+            syncSharedCatalog()
+        }
         if !directoryPrepared, downloads.isEmpty { directoryPrepared = WhisperModelFiles.prepareDirectory(directory, container: container) }
         installedModelIDs = WhisperModelFiles.scanInstalledModels(in: directory, catalog: catalog)
     }
@@ -288,10 +344,22 @@ final class WhisperModelStore: ObservableObject {
             if avail < req { transientStates[id] = .failed(.insufficientDiskSpace(requiredBytes: req, availableBytes: avail)); return nil }
         }
         let token = UUID()
+        downloadStarts[id] = nil
         transientStates[id] = .downloading(receivedBytes: 0, expectedBytes: model.sizeBytes)
         let task = Task<Void, Never> { [weak self] in await self?.runDownload(model, in: directory, token: token) }
         downloads[id] = (token, task)
         return task
+    }
+
+    /// Seconds left in a download at its average speed so far; nil until there's a second of data.
+    func remainingSeconds(for id: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TimeInterval? {
+        guard case .downloading(let received, let expected)? = transientStates[id], let start = downloadStarts[id] else { return nil }
+        return Self.remainingSeconds(elapsed: now - start.uptime, downloaded: received - start.bytes, left: expected - received)
+    }
+
+    nonisolated static func remainingSeconds(elapsed: TimeInterval, downloaded: Int64, left: Int64) -> TimeInterval? {
+        guard elapsed >= 1, downloaded > 0 else { return nil }
+        return elapsed * Double(max(left, 0)) / Double(downloaded)
     }
 
     func cancelDownload(_ id: String) {
@@ -363,6 +431,7 @@ final class WhisperModelStore: ObservableObject {
 
     private func reportProgress(id: String, token: UUID, received: Int64, expected: Int64) {
         guard downloads[id]?.token == token, case .downloading(let prevRecv, let prevExp)? = transientStates[id] else { return }
+        if downloadStarts[id] == nil { downloadStarts[id] = (ProcessInfo.processInfo.systemUptime, received) }
         let next = WhisperModelInstallState.downloading(receivedBytes: received, expectedBytes: expected > 0 ? expected : prevExp)
         guard Int(next.fraction * 1_000) != Int((transientStates[id]?.fraction ?? 0) * 1_000) || prevRecv == 0 else { return }
         transientStates[id] = next
