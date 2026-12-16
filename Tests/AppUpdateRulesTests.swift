@@ -30,6 +30,8 @@ enum AppUpdateRulesContract {
         var appStoreAvailable = true
         var uncheckedAppNames: [String] = []
         var uncomparableAppNames: [String] = []
+        var uncheckedApps = AppUpdatesSupport.ReportedApps()
+        var uncomparableApps = AppUpdatesSupport.ReportedApps()
         var hasCheckedThisSession = false
         var lastCheck: Date?
         var scans = 0
@@ -71,10 +73,9 @@ enum AppUpdateRulesContract {
                      "rules never match another app by display name or version alone")
         suite.expect(Support.visibleItems([item("2.1.2beta"), item("2.1.20")], rules: [skip]).count == 2,
                      "version pins are exact, not prefixes or ranges")
-        suite.expect(Support.checkedApps([app], rules: [skip]) == [app],
-                     "version-skipped apps are still queried for new releases")
-        suite.expect(Support.checkedApps([app], rules: [exclude]).isEmpty,
-                     "permanent exclusions leave scan candidates before source lookups")
+        suite.expect(Support.excludedBundleIDs(in: [exclude]) == [app.bundleID]
+                     && Support.excludedBundleIDs(in: [skip]).isEmpty,
+                     "only full app exclusions stop checks for new releases")
         let raw = Support.encodedRules([skip])!
         suite.expect(Support.decodedRules(raw) == [skip] && Support.decodedRules("broken").isEmpty,
                      "rules round-trip and corrupt preferences do not hide updates")
@@ -102,10 +103,53 @@ enum AppUpdateRulesContract {
             DefaultsKey.appUpdatesRules] as? String) == [exclude], "app exclusions are portable too")
 
         serviceRules(suite, excludedRaw: excludedRaw)
+        staleChecks(suite, app: app, exclusion: exclude)
         pickedExclusions(suite)
         productVersions(suite)
         listControls(suite)
         sourceIdentity(suite, app: app)
+    }
+
+    private static func staleChecks(_ suite: TestSuite, app: Support.InstalledApp, exclusion: Support.UpdateRule) {
+        let defaults = UserDefaults.standard
+        let initial = Support.CheckPreferences(defaults)
+        let mayQuery = initial.requestGuard(in: defaults) { true }
+        suite.expect(mayQuery(), "the original preferences allow the check to start")
+        let duplicate = Support.InstalledApp(name: app.name, bundleID: "com.example.namesake",
+                                            path: "/Applications/Namesake.app", version: "1", isFromAppStore: true)
+        let service = Service()
+        service.finishCheck(items: [item("2.1.2")], packageManagerAvailable: true,
+                            onlineCatalogAvailable: true, appStoreAvailable: false,
+                            uncheckedAppNames: [app.name], uncomparableAppNames: [app.name],
+                            uncheckedApps: .init([app, duplicate]), uncomparableApps: .init([app]),
+                            automatic: false)
+        service.excludeApp(item("2.1.2"))
+        suite.expect(service.rules == [exclusion] && service.items.isEmpty && service.selection.isEmpty
+                     && service.uncheckedAppNames == [duplicate.name] && service.uncomparableAppNames.isEmpty,
+                     "an exclusion removes old warnings by identity without hiding another app with the same name")
+        var publisher = app
+        publisher.updateFeed = .init(url: URL(string: "https://example.invalid/feed")!, format: .appcast)
+        let queries = AppUpdatesContract.Service()
+        AppUpdatesContract.ResponseProtocol.reset([:])
+        let completed = DispatchGroup()
+        completed.enter()
+        queries.publisherFindings(for: [publisher], mayQuery: mayQuery, operatingSystemVersion: "14.0") { _ in
+            completed.leave()
+        }
+        completed.enter()
+        queries.onlineCatalogFindings(for: [app], mayQuery: mayQuery, operatingSystemVersion: "14.0",
+                                      forceRefresh: true) { _ in completed.leave() }
+        suite.expect(completed.wait(timeout: .now() + 5) == .success && AppUpdatesContract.ResponseProtocol.requestCount == 0,
+                     "a saved exclusion stops pending feed and catalog requests and still completes both sources")
+        service.saveRules([exclusion, .init(bundleID: duplicate.bundleID, name: duplicate.name, version: nil)])
+        suite.expect(service.uncheckedAppNames.isEmpty, "the last excluded namesake clears the warning")
+        defaults.removeObject(forKey: DefaultsKey.appUpdatesRules)
+        suite.expect(!mayQuery(), "restoring the original preferences cannot revive an incomplete scan")
+        let online = DefaultsKey.appUpdatesIncludeOnlineCatalog
+        let nextCheck = initial.requestGuard(in: defaults) { true }
+        defaults.set(!initial.online, forKey: online)
+        suite.expect(!nextCheck(), "source changes invalidate pending queries too")
+        defaults.removeObject(forKey: online)
     }
 
     /// Positron's bundle shows the version of the editor it is built on, so
@@ -151,10 +195,23 @@ enum AppUpdateRulesContract {
         }
         let other = Support.UpdateRule(bundleID: "com.example.other", name: "Other", version: nil)
         let excluded = Support.UpdateRule(bundleID: "com.example.picked", name: "Picked", version: nil)
-        let picked = bundle("Picked", ["CFBundleIdentifier": excluded.bundleID, "CFBundleShortVersionString": "1.0"])
+        let picked = bundle("Picked", ["CFBundleIdentifier": excluded.bundleID, "CFBundleShortVersionString": "1.0",
+                                       "SUFeedURL": "https://example.invalid/updates.xml"])
         let service = Service()
         service.addExclusion(appAt: picked)
         suite.expect(service.rules == [excluded], "a picked app bundle becomes an exclusion with its identity and name")
+        let restored = Service()
+        restored.reloadRules()
+        let excludedIDs = Support.excludedBundleIDs(in: restored.rules)
+        guard let copy = Service.scannedApp(at: picked, includePublisherFeeds: true, excludedBundleIDs: excludedIDs),
+              let eligible = Service.scannedApp(at: picked, includePublisherFeeds: true) else {
+            suite.expect(false, "the excluded bundle still participates in local matching")
+            return
+        }
+        suite.expect(copy.updateFeed == nil && eligible.updateFeed != nil
+                     && Support.onlineCatalogCandidates(apps: [copy], coveredPaths: []).isEmpty
+                     && Support.onlineCatalogCandidates(apps: [eligible], coveredPaths: []) == [eligible],
+                     "a restored exclusion skips the publisher feed and catalog until the next eligible scan")
 
         service.saveRules([Support.UpdateRule(bundleID: excluded.bundleID, name: excluded.name, version: "1.1"), other])
         service.addExclusion(appAt: picked)
@@ -239,6 +296,7 @@ enum AppUpdateRulesContract {
             service.finishCheck(items: items, packageManagerAvailable: true,
                                 onlineCatalogAvailable: true, appStoreAvailable: true,
                                 uncheckedAppNames: [], uncomparableAppNames: uncomparable,
+                                uncheckedApps: .init(), uncomparableApps: .init(),
                                 automatic: automatic)
         }
         finish([], automatic: true, uncomparable: ["Unified Remote"])
