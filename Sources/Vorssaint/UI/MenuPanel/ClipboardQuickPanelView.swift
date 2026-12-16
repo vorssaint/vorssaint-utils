@@ -10,7 +10,7 @@ private enum ClipboardPanelFont {
     static let caption: CGFloat = 11
     /// Timestamps, counts, URLs and card footers.
     static let footnote: CGFloat = 11.5
-    /// Glyphs inside compact toolbar and action buttons.
+    /// Glyphs inside compact toolbar and action buttons, and shortcut badges.
     static let icon: CGFloat = 12
     /// Secondary body text, notes and supporting labels.
     static let secondary: CGFloat = 12.5
@@ -204,7 +204,7 @@ struct ClipboardQuickPanelView: View {
                     searchExpanded = false
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: ClipboardPanelFont.body))
+                        .font(.system(size: ClipboardPanelFont.control))
                         .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
@@ -995,9 +995,11 @@ private struct QuickEntryView: View, Equatable {
                 if let color = entry.color {
                     ColorSwatch(color: color, size: 14)
                 }
-                SearchHighlightText.text(isRow ? entry.preview : entry.cardPreview, tokens: tokens, fontSize: ClipboardPanelFont.body)
+                // Text cards render through textCardBody; entryBody only
+                // draws rows for them.
+                SearchHighlightText.text(entry.preview, tokens: tokens, fontSize: ClipboardPanelFont.body)
                     .font(.system(size: ClipboardPanelFont.body))
-                    .lineLimit(isRow ? 2 : 6)
+                    .lineLimit(2)
                     .truncationMode(.tail)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
