@@ -24,6 +24,7 @@ enum SwitcherScrollContract {
         @Published var simple = false
         @Published var previews: [Int: Int] = [:]
         var sessionItems: [Item] = []
+        var hoveredWindowIndex: Int?
         var searchQuery = ""
         var screenWidth: CGFloat = 1440
         var sessionScope: SwitcherSessionScope = .allApps
@@ -182,7 +183,9 @@ enum SwitcherScrollContract {
             }
             run("\(mode) search") { model, check, _ in
                 model.seed([3,1,1,1,1,1,1], selected: 2, simple: simple); check("initial")
+                model.hoveredWindowIndex = 2
                 model.search("a"); check("narrowed without changing selection")
+                suite.expect(model.hoveredWindowIndex == 2, "search preserves the hover when the same card stays in place")
                 model.search(""); check("cleared search")
                 model.select(index: 0); check("first")
                 model.select(index: 2); check("last")
@@ -195,7 +198,9 @@ enum SwitcherScrollContract {
             run("\(mode) replacing search result") { model, check, _ in
                 model.screenWidth = 640
                 model.seed([8,8], selected: 7, simple: simple); check("initial")
+                model.hoveredWindowIndex = 7
                 model.search("keep"); check("new selection at unchanged index")
+                suite.expect(model.hoveredWindowIndex == nil, "search cannot transfer a middle click to the next app")
             }
             run("\(mode) navigation") { model, check, _ in
                 model.screenWidth = 640
