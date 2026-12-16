@@ -320,6 +320,8 @@ struct DictationSettingsView: View {
                     .containsScroll()
                 }
                 .frame(height: modelListHeight(shown))
+                // The grouped form adds 10 pt above the list, on top of the row padding.
+                .padding(.top, -10)
                 .onPreferenceChange(ModelRowHeightsKey.self) { modelRowHeights.merge($0) { $1 } }
             }
             caption(strings.modelsSourceCaption)
@@ -348,20 +350,19 @@ struct DictationSettingsView: View {
         case .recommended: .accentColor; case .slow: .orange; case .incompatible: .secondary; default: .green
         }
         return HStack(alignment: .top, spacing: 10) {
-            Button { model.models?.select(descriptor.id) } label: {
-                Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+            if onDisk {
+                Button { model.models?.select(descriptor.id) } label: {
+                    Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
+                        .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(isSelected ? strings.modelInUse : strings.modelUseButton)
             }
-            .buttonStyle(.borderless).disabled(!onDisk)
-            // Only a downloaded model can be chosen; the space stays so names line up.
-            .opacity(onDisk ? 1 : 0).accessibilityHidden(!onDisk)
-            .accessibilityLabel(isSelected ? strings.modelInUse : strings.modelUseButton)
 
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     Text(descriptor.displayName).fontWeight(.medium)
-                    Text(DictationSettingsSupport.vendorName(WhisperModelCatalog.vendor(of: descriptor), strings: strings))
-                        .font(.caption).foregroundStyle(.secondary)
+                    DictationVendorLabel(vendor: WhisperModelCatalog.vendor(of: descriptor), strings: strings)
                     Text(DictationSettingsSupport.compatibilityBadgeText(compat, strings: strings))
                         .font(.caption2.weight(.semibold)).foregroundStyle(badgeColor)
                         .padding(.horizontal, 6).padding(.vertical, 1)

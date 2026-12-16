@@ -104,6 +104,8 @@ struct DictationLanguageModelList: View {
                 .containsScroll()
             }
             .frame(height: listHeight(ordered))
+            // The grouped form adds 10 pt above the list, on top of the row padding.
+            .padding(.top, ordered.isEmpty ? 0 : -10)
             .onPreferenceChange(LocalModelRowHeightsKey.self) { rowHeights.merge($0) { $1 } }
             .onAppear { store.refresh() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -142,20 +144,19 @@ struct DictationLanguageModelList: View {
                                 DictationSettingsSupport.memorySizeText(descriptor.requiredMemoryBytes))
 
         return HStack(alignment: .top, spacing: 10) {
-            Button { store.select(descriptor.id) } label: {
-                Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+            if onDisk {
+                Button { store.select(descriptor.id) } label: {
+                    Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
+                        .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(isSelected ? strings.modelInUse : strings.modelUseButton)
             }
-            .buttonStyle(.borderless).disabled(!onDisk)
-            // Only a downloaded model can be chosen; the space stays so names line up.
-            .opacity(onDisk ? 1 : 0).accessibilityHidden(!onDisk)
-            .accessibilityLabel(isSelected ? strings.modelInUse : strings.modelUseButton)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(descriptor.displayName).fontWeight(.medium)
-                    Text(DictationSettingsSupport.vendorName(descriptor.vendor, strings: strings))
-                        .font(.caption).foregroundStyle(.secondary)
+                    DictationVendorLabel(vendor: descriptor.vendor, strings: strings)
                     if isRecommended {
                         badge(strings.badgeRecommended, color: .accentColor)
                     } else if isHeavy {

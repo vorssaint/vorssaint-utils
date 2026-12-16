@@ -6,7 +6,11 @@ JSON for Modern C++ (nlohmann/json), bundled with llama.cpp
 https://github.com/nlohmann/json
 Copyright (c) 2013 - 2025 Niels Lohmann <https://nlohmann.me>
 
-Both components are distributed under the MIT License.
+Model vendor icons from @lobehub/icons-static-svg 1.107.0
+https://github.com/lobehub/lobe-icons
+Copyright (c) 2023 LobeHub
+
+The above components are distributed under the MIT License.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -25,3 +29,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Additional model vendor marks (trademarks of their respective owners)
+MediaTek https://www.mediatek.com/hubfs/fav-icon.ico
+Moonshine AI https://moonshine.ai/assets/favicon.png
+OpenMOSS https://www.open-moss.com/blog/favicon.ico
+Sber https://commons.wikimedia.org/wiki/File:Sberbank_Logo_2020.svg (symbol only)

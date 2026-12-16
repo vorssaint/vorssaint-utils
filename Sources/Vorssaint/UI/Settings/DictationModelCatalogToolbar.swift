@@ -4,6 +4,41 @@
 import AppKit
 import SwiftUI
 
+private extension DictationModelVendor {
+    static let marks: [Self: NSImage] = {
+        var images: [Self: NSImage] = [:]
+        for vendor in allCases where vendor != .community {
+            let ext = [.mediaTek, .moonshine, .openMOSS].contains(vendor) ? "png" : "svg"
+            guard let url = Bundle.main.url(forResource: "model-\(vendor.rawValue)", withExtension: ext,
+                                            subdirectory: "Images"),
+                  let image = NSImage(contentsOf: url) else { continue }
+            image.size = NSSize(width: 13, height: 13)
+            image.isTemplate = vendor == .openAI || vendor == .ibm
+            images[vendor] = image
+        }
+        return images
+    }()
+
+    var icon: Image {
+        if let mark = Self.marks[self] { return Image(nsImage: mark) }
+        return Image(systemName: self == .community ? "person.2.fill" : "building.2")
+    }
+}
+
+struct DictationVendorLabel: View {
+    let vendor: DictationModelVendor
+    let strings: DictationStrings
+
+    var body: some View {
+        HStack(spacing: 3) {
+            vendor.icon.accessibilityHidden(true)
+            Text(DictationSettingsSupport.vendorName(vendor, strings: strings))
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+}
+
 /// Search, language and company filters, and sort controls for the local speech models list.
 struct DictationModelCatalogToolbar: View {
     @Binding var search: String
@@ -144,15 +179,19 @@ struct DictationVendorFilterMenu: View {
                 Text(strings.modelFilterAllCompanies).tag(DictationModelVendor?.none)
                 Divider()
                 ForEach(choices, id: \.vendor) { choice in
-                    Text("\(DictationSettingsSupport.vendorName(choice.vendor, strings: strings)) (\(choice.count))")
-                        .tag(DictationModelVendor?.some(choice.vendor))
+                    Label {
+                        Text("\(DictationSettingsSupport.vendorName(choice.vendor, strings: strings)) (\(choice.count))")
+                    } icon: {
+                        choice.vendor.icon
+                    }
+                    .tag(DictationModelVendor?.some(choice.vendor))
                 }
             }
             .pickerStyle(.inline)
             .labelsHidden()
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: "building.2")
+                selection?.icon ?? Image(systemName: "building.2")
                 if !compact || selection != nil {
                     Text(title).lineLimit(1).truncationMode(.tail)
                 }
