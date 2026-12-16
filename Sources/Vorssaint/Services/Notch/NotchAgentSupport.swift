@@ -65,6 +65,44 @@ struct NotchAgentTile: Identifiable, Equatable {
     var id: String { card.rawValue + (provider.map { "." + $0.rawValue } ?? "") + (accountID.map { "." + $0 } ?? "") }
 }
 
+struct NotchAgentBadgeLayout: Equatable {
+    let visibleCount: Int
+    let overflowCount: Int
+    let iconSize: CGFloat
+    let overflowWidth: CGFloat
+    let width: CGFloat
+
+    static let maximumVisible = 3
+    static let spacing: CGFloat = 2
+    static let overflowFontSize: CGFloat = 9
+
+    init(sessionCount: Int, singleSize: CGFloat, multipleSize: CGFloat,
+         maximumWidth: CGFloat = .infinity) {
+        let count = max(0, sessionCount)
+        let size = count > 1 ? multipleSize : singleSize
+        let slot = size * 1.45 + 1
+        var visible = min(count, Self.maximumVisible)
+        func badgeWidth(_ hidden: Int) -> CGFloat {
+            hidden > 0 ? CGFloat(String(hidden).count + 1) * 6 + 2 : 0
+        }
+        func contentWidth(_ shown: Int) -> CGFloat {
+            let hidden = count - shown
+            let gaps = max(0, shown + (hidden > 0 ? 1 : 0) - 1)
+            return CGFloat(shown) * slot + CGFloat(gaps) * Self.spacing + badgeWidth(hidden)
+        }
+        while visible > 0 && contentWidth(visible) > maximumWidth { visible -= 1 }
+        let hidden = count - visible
+        let fits = contentWidth(visible) <= maximumWidth
+        self.visibleCount = visible
+        self.overflowCount = hidden
+        self.iconSize = size
+        self.overflowWidth = fits ? badgeWidth(hidden) : 0
+        self.width = fits ? contentWidth(visible) : 0
+    }
+
+    var overflowText: String? { overflowWidth > 0 ? "+\(overflowCount)" : nil }
+}
+
 enum NotchAgentSupport {
     static let defaultFinishMinimum: TimeInterval = 60
     static let finishMinimums: [TimeInterval] = [0, 30, 60, 120, 300]
@@ -229,6 +267,34 @@ enum NotchAgentSupport {
     static let stripWingRange: ClosedRange<CGFloat> = 44...80
     /// Air between the camera and what sits beside it.
     static let stripCameraGap: CGFloat = 6
+
+    static func compactSessions(_ live: [AgentLiveSession]) -> [AgentLiveSession] {
+        let ordered = live.sorted { $0.started != $1.started ? $0.started < $1.started : $0.id < $1.id }
+        var providers: Set<AgentProvider> = []
+        var sessions: [AgentLiveSession] = []
+        for session in ordered {
+            if providers.insert(session.provider).inserted {
+                sessions.append(session)
+            }
+        }
+        return sessions
+    }
+
+    static func stripBadgeInset(in geometry: NotchGeometry, iconSize: CGFloat) -> CGFloat {
+        geometry.compactActivityUsesFooter ? 0
+            : geometry.compactActivityEdgeInset(boxHeight: iconSize + 4, radius: (iconSize + 4) / 2)
+    }
+
+    static func stripBadges(sessionCount: Int, geometry: NotchGeometry,
+                           fitsWing: Bool = true) -> NotchAgentBadgeLayout {
+        let height = geometry.compactActivityContentHeight
+        let singleSize = NotchTimerSupport.stripAgentMarkSize(height: height, working: 1)
+        let multipleSize = NotchTimerSupport.stripAgentMarkSize(height: height, working: 2)
+        let inset = stripBadgeInset(in: geometry, iconSize: sessionCount > 1 ? multipleSize : singleSize)
+        let available = geometry.compactActivityWingWidth - inset - stripCameraGap
+        return NotchAgentBadgeLayout(sessionCount: sessionCount, singleSize: singleSize, multipleSize: multipleSize,
+                                     maximumWidth: fitsWing ? max(0, available) : .infinity)
+    }
 
     static func stripTextSize(height: CGFloat) -> CGFloat { min(15, height - 7) }
 
