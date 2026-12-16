@@ -487,6 +487,8 @@ struct NotchSettings: View {
             Text(calendar.permission).font(.callout).foregroundStyle(.secondary)
             if permissions.calendarAccess == .fullAccess {
                 Label(l10n.s.permissionGranted, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            } else if permissions.calendarAccess == nil {
+                ProgressView().controlSize(.small)
             } else {
                 Button(calendar.allow, action: permissions.requestCalendar).disabled(permissions.requestingCalendar)
                 Button(calendar.settings, action: permissions.openCalendarSettings)
