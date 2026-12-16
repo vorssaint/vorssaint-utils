@@ -502,13 +502,27 @@ enum DictationControlTests {
         suite.expect(loaded.isPending(180) && !loaded.isPending(DictationKeepLoaded.speechDefault.seconds)
                      && loaded.fire(180) && loaded.engines.last?.unloadCount == 1,
                      "the speech model stays loaded for the chosen time")
+        var dropKeep = Harness.defaultPrefs
+        dropKeep.speechKeepLoaded = .never
+        let dropped = Harness(dropKeep)
+        dropped.press(0); dropped.release(0.1); dropped.settle(until: { dropped.recorders.last?.startCount == 1 })
+        dropped.recorders.last?.onLevel?(0.4)
+        dropped.press(2); dropped.release(2.1); dropped.settleIdle()
+        suite.expect(dropped.isPending(0) && dropped.fire(0) && dropped.engines.last?.unloadCount == 1,
+                     "don't keep unloads the speech model as soon as the dictation ends")
         let stored = DictationPreferences.load(boolFor: { _ in false }, stringFor: {
             [DefaultsKey.dictationSpeechKeepLoaded: "15", DefaultsKey.dictationCorrectorKeepLoaded: "nonsense"][$0]
         })
         suite.expect(stored.speechKeepLoaded == .minutes15 && stored.correctorKeepLoaded == .correctorDefault
-                     && DictationKeepLoaded.minutes3.seconds == 180 && DictationKeepLoaded.allCases.map(\.rawValue) == ["3", "5", "10", "15"]
+                     && DictationKeepLoaded.minutes3.seconds == 180 && DictationKeepLoaded.allCases.map(\.rawValue) == ["0", "3", "5", "10", "15"]
                      && DictationSettingsSupport.keepLoadedText(.minutes15, language: .enUS) == "15 minutes",
                      "keep loaded reads 3, 5, 10 or 15 minutes and falls back to the default")
+        suite.expect(DictationKeepLoaded.never.seconds == 0
+                     && DictationKeepLoaded.delay(0, afterUse: true) == 0
+                     && DictationKeepLoaded.delay(0, afterUse: false) == DictationKeepLoaded.unusedWarmupLimit
+                     && DictationKeepLoaded.delay(180, afterUse: false) == 180
+                     && DictationSettingsSupport.keepLoadedText(.never, language: .es) == "No mantener",
+                     "don't keep unloads a model right after use but not before the dictation it was loaded for")
 
         func local(_ id: String, streams: Bool) -> WhisperModelDescriptor {
             WhisperModelDescriptor(

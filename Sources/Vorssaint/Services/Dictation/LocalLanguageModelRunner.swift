@@ -119,6 +119,8 @@ final class LocalLanguageModelRunner: @unchecked Sendable {
     let helperURL: URL?
     /// Read each time the helper goes quiet, so a changed setting applies to the next wait.
     private let idleTimeout: @Sendable () -> TimeInterval
+    /// Warmed for a correction that hasn't come yet; with no keep time it still waits for it.
+    private var awaitingUse = false
     /// How long a cancelled request may take to stop before the helper is ended.
     private let cancelGrace: TimeInterval
     private let queue = DispatchQueue(label: "com.vorssaint.dictation.local-language-model", qos: .userInitiated)
@@ -160,6 +162,7 @@ final class LocalLanguageModelRunner: @unchecked Sendable {
             ensureLoaded(model)
             let id = allocateID()
             pending[id] = { _ in }
+            awaitingUse = true
             write(.init(op: "warm", id: id, system: system))
         }
     }
@@ -172,6 +175,7 @@ final class LocalLanguageModelRunner: @unchecked Sendable {
                     unstartedIDs.remove(id)
                     if cancelledBeforeStart.remove(id) != nil { return continuation.resume(throwing: CancellationError()) }
                     if let error = ensureProcess() { return continuation.resume(throwing: error) }
+                    awaitingUse = false
                     ensureLoaded(model)
                     pending[id] = { continuation.resume(with: $0) }
                     write(.init(op: "generate", id: id, system: system, user: user, maxTokens: maxTokens,
@@ -303,7 +307,7 @@ final class LocalLanguageModelRunner: @unchecked Sendable {
             self.stop()
         }
         idleTimer = timer
-        queue.asyncAfter(deadline: .now() + idleTimeout(), execute: timer)
+        queue.asyncAfter(deadline: .now() + DictationKeepLoaded.delay(idleTimeout(), afterUse: !awaitingUse), execute: timer)
     }
 
     private func observeTerminationIfNeeded() {

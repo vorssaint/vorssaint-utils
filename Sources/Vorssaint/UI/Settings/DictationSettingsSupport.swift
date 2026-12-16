@@ -417,8 +417,9 @@ enum DictationSettingsSupport {
         return String(format: strings.downloadRemainingFormat, formatter.string(from: max(seconds.rounded(), 1)) ?? "")
     }
 
-    /// "3 minutes", in the app's language.
+    /// "3 minutes", in the app's language, or "Don't keep".
     static func keepLoadedText(_ option: DictationKeepLoaded, language: AppLanguage) -> String {
+        if option == .never { return FeatureStrings.dictation(language).keepLoadedNever }
         let formatter = DateComponentsFormatter()
         formatter.unitsStyle = .full; formatter.allowedUnits = [.minute]
         var calendar = Calendar.current; calendar.locale = language.formattingLocale(); formatter.calendar = calendar

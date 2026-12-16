@@ -171,7 +171,7 @@ struct DictationSettingsView: View {
                 }
             }
             .pickerStyle(.menu)
-            caption(strings.keepLoadedCaption)
+            caption(selection.wrappedValue == .never ? strings.keepLoadedNeverCaption : strings.keepLoadedCaption)
         }
     }
 

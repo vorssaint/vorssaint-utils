@@ -268,7 +268,7 @@ final class WhisperEngine: DictationEngine, @unchecked Sendable {
 
     func prepare() async throws {
         let lookup = modelLookup()
-        try await perform { _ = try self.loadModel(for: lookup); self.scheduleIdleUnload() }
+        try await perform { _ = try self.loadModel(for: lookup); self.scheduleIdleUnload(afterUse: false) }
     }
 
     func transcribe(_ audio: DictationAudio, language: DictationLanguage) async throws -> String {
@@ -292,7 +292,7 @@ final class WhisperEngine: DictationEngine, @unchecked Sendable {
             try await perform { () -> (String, String?, String?) in
                 let model = try self.loadModel(for: lookup)
                 self.idleUnload?.cancel()
-                defer { self.scheduleIdleUnload() }
+                defer { self.scheduleIdleUnload(afterUse: true) }
                 let samples = WhisperEngineSupport.decoderSamples(for: audio)
                 guard !samples.isEmpty else { throw DictationError.nothingRecognized }
 
@@ -358,7 +358,7 @@ final class WhisperEngine: DictationEngine, @unchecked Sendable {
         guard let samples = live.takePending() else { return }
         if live.stream == nil {
             guard let model = try? loadModel(for: lookup), model.info.supportsStreaming else { return live.fail() }
-            scheduleIdleUnload()
+            scheduleIdleUnload(afterUse: false)
             let code = WhisperEngineSupport.nativeLanguage(for: language, advertised: model.languages)
             guard let stream = Self.withCString(code, { TranscribeCppStreamBegin(model.pointer, $0, live.token.pointer) })
             else { return live.fail() }
@@ -520,9 +520,11 @@ final class WhisperEngine: DictationEngine, @unchecked Sendable {
         text.map { $0.withCString(body) } ?? body(nil)
     }
 
-    private func scheduleIdleUnload() {
+    /// `afterUse` is false while the model waits for the dictation it was loaded for.
+    private func scheduleIdleUnload(afterUse: Bool) {
         idleUnload?.cancel(); idleUnload = nil
-        let delay = configuration.idleUnloadDelay ?? DictationPreferences.load().speechKeepLoaded.seconds
+        let delay = DictationKeepLoaded.delay(
+            configuration.idleUnloadDelay ?? DictationPreferences.load().speechKeepLoaded.seconds, afterUse: afterUse)
         let item = DispatchWorkItem { [weak self] in self?.loaded = nil; self?.idleUnload = nil }
         idleUnload = item
         queue.asyncAfter(deadline: .now() + delay, execute: item)

@@ -191,12 +191,20 @@ enum DictationCorrectorAvailability: Equatable, Sendable {
 }
 
 /// How long a local model stays loaded after its last use, so the next dictation starts right away.
+/// `never` unloads it as soon as the dictation is done.
 enum DictationKeepLoaded: String, CaseIterable, Codable, Sendable {
-    case minutes3 = "3", minutes5 = "5", minutes10 = "10", minutes15 = "15"
+    case never = "0", minutes3 = "3", minutes5 = "5", minutes10 = "10", minutes15 = "15"
+    /// With `never`, a model loaded ahead of a dictation that hasn't used it yet waits at most this
+    /// long, so a recording still finds it ready.
+    static let unusedWarmupLimit: TimeInterval = 15 * 60
     static let speechDefault: Self = .minutes10
     static let correctorDefault: Self = .minutes5
     static func sanitized(_ raw: String?, default fallback: Self) -> Self { Self(rawValue: raw ?? "") ?? fallback }
     var seconds: TimeInterval { (Double(rawValue) ?? 5) * 60 }
+    /// How long to wait before unloading: right away after a use with `never`, otherwise `seconds`.
+    static func delay(_ seconds: TimeInterval, afterUse: Bool) -> TimeInterval {
+        seconds > 0 || afterUse ? seconds : unusedWarmupLimit
+    }
 }
 
 /// Which language model corrects and tidies the transcript.
