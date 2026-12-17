@@ -422,6 +422,7 @@ private struct PurposeStep: View {
         case .sound: return hub.groupSound
         case .energyDisplay: return hub.groupEnergyDisplay
         case .tools: return hub.groupTools
+        case .deepWork: return FocusBlurStrings.localized(l10n.language).groupName
         case .dynamicIsland: return FeatureStrings.notch(l10n.language).title
         case .monitor: return hub.groupMonitor
         }
