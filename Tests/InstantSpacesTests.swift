@@ -54,8 +54,10 @@ enum InstantSpacesTests {
         var shortcuts = [LiveSystemShortcut(id: 81, keyCode: 124, flags: .maskControl, enabled: true)]
         var overview = false
         var actions: [InstantSpacesSupport.Action] = []
-        func suspend() {}
-        func syncWithPreferences() {}
+        var suspensions = 0
+        var synchronizations = 0
+        func suspend() { suspensions += 1 }
+        func syncWithPreferences() { synchronizations += 1 }
         func overviewIsActive() -> Bool? { overview }
         func perform(_ action: InstantSpacesSupport.Action) -> Bool { actions.append(action); return true }
         func handleSwipe(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
@@ -311,6 +313,18 @@ enum InstantSpacesTests {
     }
 
     private static func keyboardRefresh(_ suite: TestSuite) {
+        let recovery = KeyboardHost()
+        let notice = CGEvent(source: nil)!
+        _ = recovery.handle(proxy: nil, type: .tapDisabledByTimeout, event: notice)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        suite.expect(recovery.suspensions == 1 && recovery.synchronizations == 1,
+                     "bounded-handler timeouts recover even when required ports remain healthy")
+        _ = recovery.handle(proxy: nil, type: .tapDisabledByUserInput, event: notice)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        suite.expect(recovery.suspensions == 1 && recovery.synchronizations == 1,
+                     "intentional envelope disables do not restart healthy taps")
+        suite.expect(recovery.handle(proxy: nil, type: .keyDown, event: notice) != nil,
+                     "events without a live proxy retain native handling")
         defer {
             SymbolicHotKeys.table = nil
             SymbolicHotKeys.reads = []

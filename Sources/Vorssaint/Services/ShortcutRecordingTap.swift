@@ -67,7 +67,7 @@ enum ShortcutRecordingTap {
                 | (CGEventMask(1) << CGEventType.flagsChanged.rawValue)
                 | (CGEventMask(1) << 14)
                 | [1, 2, 3, 4, 6, 7, 22, 25, 26, 27].reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1) }
-            guard let created = CGEvent.tapCreate(
+            guard let created = MainHandledTap.create(
                 tap: .cghidEventTap,
                 place: .headInsertEventTap,
                 options: .defaultTap,
@@ -80,7 +80,7 @@ enum ShortcutRecordingTap {
             tap = created
             let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, created, 0)
             runLoopSource = source
-            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+            MainHandledTap.serve(source)
             CGEvent.tapEnable(tap: created, enable: true)
         }
         functionKeyHandler = newFunctionKeyHandler
@@ -191,11 +191,8 @@ enum ShortcutRecordingTap {
         drainGeneration += 1
         if let tap {
             CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
         }
-        if let runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-        }
+        MainHandledTap.retire(tap, source: runLoopSource)
         tap = nil
         runLoopSource = nil
     }
@@ -208,6 +205,8 @@ enum ShortcutRecordingTap {
 
     private static func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            // We may have missed the Super Key release. Keep draining the recorded key.
+            superState.reset()
             if SessionActivity.shared.isActive, AXIsProcessTrusted(), let tap {
                 CGEvent.tapEnable(tap: tap, enable: true)
             } else {

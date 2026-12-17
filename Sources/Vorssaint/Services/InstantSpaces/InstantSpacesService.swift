@@ -5,7 +5,7 @@ import AppKit
 import ApplicationServices
 import Combine
 
-/// Main-run-loop input taps. A background timer refreshes system bindings;
+/// Main-thread input handlers. A background timer refreshes system bindings;
 /// only matching shortcuts and horizontal DockSwipes query Space topology.
 final class InstantSpacesService: ObservableObject {
     static let shared = InstantSpacesService()
@@ -167,7 +167,7 @@ final class InstantSpacesService: ObservableObject {
 
     private func makeTap(types: [UInt32]) -> Tap? {
         let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1) }
-        guard let port = CGEvent.tapCreate(
+        guard let port = MainHandledTap.create(
             tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
             eventsOfInterest: mask,
             callback: { proxy, type, event, context in
@@ -177,7 +177,7 @@ final class InstantSpacesService: ObservableObject {
             }, userInfo: Unmanaged.passUnretained(self).toOpaque()),
               let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0)
         else { return nil }
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: port, enable: true)
         return Tap(port: port, source: source)
     }
@@ -185,8 +185,7 @@ final class InstantSpacesService: ObservableObject {
     private func removeTap(_ tap: inout Tap?) {
         guard let value = tap else { return }
         CGEvent.tapEnable(tap: value.port, enable: false)
-        CFRunLoopRemoveSource(CFRunLoopGetMain(), value.source, .commonModes)
-        CFMachPortInvalidate(value.port)
+        MainHandledTap.retire(value.port, source: value.source)
         tap = nil
     }
 
@@ -195,19 +194,19 @@ final class InstantSpacesService: ObservableObject {
         CGEvent.tapEnable(tap: envelopeTap.port, enable: enabled)
     }
 
-    private func handle(proxy: CGEventTapProxy, type: CGEventType,
+    private func handle(proxy: CGEventTapProxy?, type: CGEventType,
                         event: CGEvent) -> Unmanaged<CGEvent>? {
         let pass = Unmanaged.passUnretained(event)
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            // Disabling the on-demand envelope tap also delivers this notice.
-            // Recheck the live ports after the callback: rebuilding healthy
-            // taps here would turn each intentional disable into a restart loop.
+            // A bounded handler can miss input while its port stays healthy.
+            // Reset after a timeout, but ignore intentional envelope disables
+            // when the required taps are still healthy.
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 guard self.canRun else { self.suspend(); return }
                 let required = [self.keyboardTap, self.swipeTap,
                                 self.swipe == nil ? nil : self.envelopeTap].compactMap { $0 }
-                guard required.contains(where: {
+                guard type == .tapDisabledByTimeout || required.contains(where: {
                     !CFMachPortIsValid($0.port) || !CGEvent.tapIsEnabled(tap: $0.port)
                 }) else { return }
                 self.suspend()
@@ -215,6 +214,7 @@ final class InstantSpacesService: ObservableObject {
             }
             return pass
         }
+        guard let proxy else { return pass }
         guard event.getIntegerValueField(.eventSourceUserData) != InstantSpacesGesture.marker else {
             return pass
         }
@@ -300,7 +300,7 @@ final class InstantSpacesService: ObservableObject {
     private func forwardFnDown(proxy: CGEventTapProxy) {
         guard let fnDown else { return }
         fnDown.setIntegerValueField(.eventSourceUserData, value: InstantSpacesGesture.marker)
-        fnDown.tapPostEvent(proxy)
+        _ = MainHandledTap.post(fnDown, through: proxy)
         self.fnDown = nil
         fnClaimed = false
     }
@@ -464,7 +464,7 @@ final class InstantSpacesService: ObservableObject {
     private func replay(proxy: CGEventTapProxy) {
         for event in swipeBuffer.take(session: sessionGeneration) {
             event.setIntegerValueField(.eventSourceUserData, value: InstantSpacesGesture.marker)
-            event.tapPostEvent(proxy)
+            _ = MainHandledTap.post(event, through: proxy)
         }
     }
 

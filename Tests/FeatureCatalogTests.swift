@@ -384,6 +384,38 @@ enum FeatureCatalogTests {
         }
         MusicLaunchBlockerContract.run(suite)
 
+        // The switch is named after the one launch the blocker can prove, and
+        // its caption names the one it cannot: a wireless headphone's command
+        // reaches the system without a key.
+        let musicBlockWording: [AppLanguage: (keys: String, wireless: String)] = [
+            .enUS: ("media keys", "Wireless headphones"),
+            .nl: ("mediatoetsen", "draadloze koptelefoon"),
+            .ptBR: ("teclas de mídia", "Fones sem fio"),
+            .tr: ("Medya tuşlarının", "Kablosuz kulaklıklar"),
+            .ru: ("медиаклавишам", "Беспроводные наушники"),
+            .es: ("teclas multimedia", "auriculares inalámbricos"),
+            .ca: ("tecles multimèdia", "auriculars sense fil"),
+            .sk: ("multimediálnymi klávesmi", "Bezdrôtové slúchadlá"),
+            .cs: ("multimediální klávesy", "Bezdrátová sluchátka"),
+            .de: ("Medientasten", "Kabellose Kopfhörer"),
+            .fr: ("touches multimédias", "casque sans fil"),
+            .it: ("tasti multimediali", "cuffie wireless"),
+            .ja: ("メディアキー", "ワイヤレスヘッドフォン"),
+            .ko: ("미디어 키", "무선 헤드폰"),
+            .uk: ("медіаклавішам", "Бездротові навушники"),
+            .zhHans: ("媒体键", "无线耳机"),
+            .zhTW: ("媒體鍵", "無線耳機"),
+            .zhHK: ("媒體鍵", "無線耳機"),
+        ]
+        for language in AppLanguage.allCases {
+            let strings = Strings.localized(language)
+            let wording = musicBlockWording[language]
+            suite.expect(wording.map { strings.musicBlockTitle.contains($0.keys) } == true,
+                         "the music blocker's switch promises media keys, not every launch (\(language.rawValue))")
+            suite.expect(wording.map { strings.musicBlockCaption.contains($0.wireless) } == true,
+                         "the music blocker's caption says wireless headphones can still open the app (\(language.rawValue))")
+        }
+
         // MARK: Features hub catalog
 
         suite.expect(AppFeature.allCases.count == 82, "feature catalog has 82 features")
@@ -2112,11 +2144,13 @@ enum FeatureCatalogTests {
             let strings: Strings = {
                 switch language {
                 case .enUS: return .enUS
+                case .nl: return .nl
                 case .ptBR: return .ptBR
                 case .tr: return .tr
                 case .ru: return .ru
                 case .es: return .es
                 case .sk: return .sk
+                case .cs: return .cs
                 case .de: return .de
                 case .fr: return .fr
                 case .it: return .it
@@ -2126,6 +2160,7 @@ enum FeatureCatalogTests {
                 case .zhHans: return .zhHans
                 case .zhTW: return .zhTW
                 case .zhHK: return .zhHK
+                case .ca: return .ca
                 }
             }()
             suite.expect(!strings.obPurposeTitle.isEmpty && !strings.obPurposeBody.isEmpty

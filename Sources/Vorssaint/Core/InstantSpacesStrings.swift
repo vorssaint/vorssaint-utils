@@ -20,6 +20,9 @@ extension FeatureStrings {
     static func instantSpaces(_ language: AppLanguage) -> InstantSpacesStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
+        case .cs: return .cs
+        case .ca: return .ca
         case .ptBR: return .ptBR
         case .de: return .de
         case .fr: return .fr
@@ -39,6 +42,45 @@ extension FeatureStrings {
 }
 
 extension InstantSpacesStrings {
+    static let nl = InstantSpacesStrings(
+        title: "Directe Spaces",
+        description: "Wissel van bureaublad zonder schuifanimatie.",
+        keyboard: "Direct wisselen tussen Spaces",
+        keyboardCaption: "Gebruikt de ingeschakelde Space-sneltoetsen uit Systeeminstellingen. Sneltoetsen naar bureaubladen op een ander beeldscherm behouden hun normale werking.",
+        trackpad: "Direct vegen op het trackpad",
+        trackpadCaption: "Gebruik je ingestelde veeggebaar met drie of vier vingers. Keer vóór het loslaten van richting om om terug te wisselen.",
+        cycle: "Spaces doorlopen",
+        cycleCaption: "Druk op Fn en laat los, of neem een sneltoets op om naar de volgende Space te gaan op het beeldscherm onder de aanwijzer. Na de laatste volgt de eerste. Fn-combinaties wisselen niet; deze modus vervangt de gebruikelijke Fn-actie.",
+        compatibility: "Vereist macOS 15–27. Mission Control en het verslepen van vensters behouden hun normale werking.",
+        unavailable: "De invoerbewaking kon niet worden gestart. Controleer de toestemming voor Toegankelijkheid en schakel de functie daarna uit en weer in."
+    )
+
+    static let cs = InstantSpacesStrings(
+        title: "Okamžité přepínání ploch",
+        description: "Přepínejte mezi plochami bez animace posouvání.",
+        keyboard: "Okamžité přepínání ploch klávesnicí",
+        keyboardCaption: "Používá zapnuté klávesové zkratky ploch z Nastavení systému. Zkratky pro plochy na jiném displeji si zachovají původní chování.",
+        trackpad: "Okamžité přepínání přejetím na trackpadu",
+        trackpadCaption: "Použijte nastavené přejetí třemi nebo čtyřmi prsty. Před zvednutím prstů změňte směr a přepnete zpět.",
+        cycle: "Procházet plochy",
+        cycleCaption: "Stiskněte a uvolněte Fn nebo nahrajte zkratku pro přechod na další plochu na displeji pod ukazatelem. Poslední plocha se vrátí na první. Kombinace s Fn nepřepínají; tento režim nahrazuje běžnou akci Fn.",
+        compatibility: "Vyžaduje macOS 15–27. Mission Control a přetahování oken si zachovají původní chování.",
+        unavailable: "Sledování vstupu se nepodařilo spustit. Zkontrolujte oprávnění Zpřístupnění a poté funkci vypněte a znovu zapněte."
+    )
+
+    static let ca = InstantSpacesStrings(
+        title: "Espais instantanis",
+        description: "Canvia d’escriptori sense l’animació de desplaçament.",
+        keyboard: "Canvi instantani d’espai amb el teclat",
+        keyboardCaption: "Fa servir les dreceres d’espais activades a la Configuració del Sistema. Les dreceres a escriptoris d’una altra pantalla mantenen el comportament natiu.",
+        trackpad: "Canvi instantani amb el trackpad",
+        trackpadCaption: "Fes servir el gest configurat de tres o quatre dits. Inverteix la direcció abans d’aixecar els dits per tornar enrere.",
+        cycle: "Recórrer els espais",
+        cycleCaption: "Prem i deixa anar Fn, o enregistra una drecera, per passar a l’espai següent de la pantalla on és el punter. Després de l’últim es torna al primer. Les combinacions amb Fn no canvien d’espai; aquest mode substitueix l’acció habitual de Fn.",
+        compatibility: "Requereix macOS 15–27. Mission Control i l’arrossegament de finestres mantenen el comportament natiu.",
+        unavailable: "El monitor d’entrada no s’ha pogut iniciar. Comprova el permís d’Accessibilitat i després desactiva i torna a activar la funció."
+    )
+
     static let sk = InstantSpacesStrings(
         title: "Okamžité prepínanie plôch",
         description: "Prepínajte medzi plochami bez animácie posúvania.",
