@@ -830,6 +830,7 @@ extension Strings {
         networkMeasuring: "S’està mesurant…",
         networkApps: "Apps que fan servir la xarxa",
         networkAppsIdle: "Ara cap app no fa servir la xarxa",
+        networkAppsUnavailable: "Dades de xarxa per app no disponibles",
         diskSection: "Discos",
         diskUsed: "en ús",
         diskFree: "lliure",

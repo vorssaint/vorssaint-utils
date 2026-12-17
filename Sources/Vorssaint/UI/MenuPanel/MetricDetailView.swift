@@ -155,6 +155,7 @@ struct MetricDetailView: View {
     let kind: MetricDetailKind
     @State private var processRows: [ProcessUsage] = []
     @State private var processRowsLoading = false
+    @State private var processRowsUnavailable = false
     @State private var lastProcessRefresh = Date.distantPast
     @State private var refreshSerial = 0
     @State private var networkMonitoringActive = false
@@ -190,6 +191,7 @@ struct MetricDetailView: View {
             refreshSerial &+= 1
             processRows = []
             processRowsLoading = false
+            processRowsUnavailable = false
             stopNetworkMonitoringIfNeeded()
         }
     }
@@ -578,7 +580,7 @@ struct MetricDetailView: View {
     private var emptyProcessText: String {
         switch kind {
         case .power: return l10n.s.energyAppsIdle
-        case .network: return l10n.s.networkAppsIdle
+        case .network: return processRowsUnavailable ? l10n.s.networkAppsUnavailable : l10n.s.networkAppsIdle
         default: return l10n.s.breakdownMeasuring
         }
     }
@@ -652,9 +654,12 @@ struct MetricDetailView: View {
             if let cached = ProcessUsageService.shared.cachedTop(processKind, limit: processLimit) {
                 processRows = cached
                 processRowsLoading = false
+                processRowsUnavailable = false
             } else {
                 processRows = []
-                processRowsLoading = true
+                let isUnavailable = processKind == .network && ProcessUsageService.shared.networkMonitoringIsUnavailable
+                processRowsUnavailable = isUnavailable
+                processRowsLoading = !isUnavailable
             }
         }
         guard force || Date().timeIntervalSince(lastProcessRefresh) >= processKind.processRefreshInterval(
@@ -671,7 +676,7 @@ struct MetricDetailView: View {
             guard self.refreshSerial == serial,
                   self.kind.processKind == processKind else { return }
             self.lastProcessRefresh = Date()
-            self.processRowsLoading = self.processRows.isEmpty
+            self.processRowsLoading = self.processRows.isEmpty && !self.processRowsUnavailable
             DispatchQueue.global(qos: .utility).async {
                 let rows = ProcessUsageService.shared.top(processKind,
                                                           limit: processLimit,
@@ -679,10 +684,12 @@ struct MetricDetailView: View {
                                                           cpuPercentage: cpuPercentage,
                                                           gpuPercentage: gpuPercentage)
                 let isWarmingUp = processKind == .network && ProcessUsageService.shared.networkMonitoringIsWarmingUp
+                let isUnavailable = processKind == .network && ProcessUsageService.shared.networkMonitoringIsUnavailable
                 DispatchQueue.main.async {
                     guard self.refreshSerial == serial,
                           self.kind.processKind == processKind else { return }
                     self.processRowsLoading = rows.isEmpty && isWarmingUp
+                    self.processRowsUnavailable = rows.isEmpty && !isWarmingUp && isUnavailable
                     if !rows.isEmpty || self.processRows.isEmpty {
                         self.processRows = rows
                     }
