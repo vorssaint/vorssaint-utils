@@ -64,17 +64,22 @@ struct ClipboardQuickPanelView: View {
         {
             if history.quickActionsPresented
             {
-                ZStack
+                ZStack(alignment: layout == .list ? .bottomTrailing : .topTrailing)
                 {
-                    Color.black.opacity(0.18)
+                    Color.black.opacity(0.08)
                         .ignoresSafeArea()
                         .onTapGesture
                         {
                             history.setQuickActionsPresented(false)
                         }
                     actionsCard
-                        .padding(12)
-                        .transition(.scale(scale: 0.96).combined(with: .opacity))
+                        .padding(.trailing, 10)
+                        .padding(.top, layout == .list ? 12 : 42)
+                        .padding(.bottom, layout == .list ? 42 : 12)
+                        .transition(
+                            .scale(scale: 0.96, anchor: layout == .list ? .bottomTrailing : .topTrailing)
+                                .combined(with: .opacity)
+                        )
                 }
             }
         }
@@ -573,9 +578,8 @@ struct ClipboardQuickPanelView: View {
         .padding(.vertical, 8)
     }
 
-    /// Everything that can be done to the selected entry, presented as a card
-    /// over the window: the target entry at the top and one row per action
-    /// with its direct shortcut on the right.
+    /// Raycast-style action panel anchored to the trailing edge above the ⌘K
+    /// footer button (or below the top-right menu in cards layout).
     private var actionsCard: some View
     {
         let rows = history.quickActionRows
@@ -583,38 +587,38 @@ struct ClipboardQuickPanelView: View {
         {
             if let entry = history.selectedQuickEntry
             {
-                HStack(spacing: 10)
+                HStack(spacing: 8)
                 {
                     actionCardBadge(for: entry)
-                    VStack(alignment: .leading, spacing: 2)
+                    VStack(alignment: .leading, spacing: 1)
                     {
                         Text(entry.kind == .image
                              ? ClipboardCardAppearance.kindTitle(for: entry, language: l10n.language)
                              : entry.preview)
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(.system(size: 11.5, weight: .semibold))
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        HStack(spacing: 5)
+                        HStack(spacing: 4)
                         {
                             Text(ClipboardCardAppearance.kindTitle(for: entry, language: l10n.language))
                             Text("·")
                             Text(entry.copiedAt, style: .time)
                         }
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     }
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 6)
                     Text(layout == .list && arrowOpensActions ? "← ⌘K" : "⌘K")
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(.tertiary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 14)
-                .padding(.bottom, 10)
+                .padding(.horizontal, 10)
+                .padding(.top, 9)
+                .padding(.bottom, 7)
                 Divider()
             }
             ViewThatFits(in: .vertical)
@@ -637,27 +641,43 @@ struct ClipboardQuickPanelView: View {
                 }
             }
         }
-        .frame(width: 330)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .frame(width: 272)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.8)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
         )
-        .shadow(color: .black.opacity(0.22), radius: 22, y: 10)
+        .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
     }
 
     private func actionRowsList(_ rows: [ClipboardHistoryService.QuickAction]) -> some View
     {
         let selectedIndex = rows.isEmpty ? -1 : min(max(history.quickActionIndex, 0), rows.count - 1)
-        return VStack(spacing: 2)
+        return VStack(spacing: 1)
         {
             ForEach(Array(rows.enumerated()), id: \.element.id)
             { index, action in
+                if index > 0, actionNeedsDivider(before: action, previous: rows[index - 1])
+                {
+                    Divider()
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                }
                 actionRow(action, isSelected: index == selectedIndex)
                     .id(action.id)
             }
         }
-        .padding(8)
+        .padding(6)
+    }
+
+    private func actionNeedsDivider(before current: ClipboardHistoryService.QuickAction,
+                                    previous: ClipboardHistoryService.QuickAction) -> Bool
+    {
+        if current.isDestructive && !previous.isDestructive
+        {
+            return true
+        }
+        return current.id == ClipboardQuickActionKind.pin.rawValue
     }
 
     private func actionCardBadge(for entry: ClipboardHistoryEntry) -> some View
@@ -679,20 +699,20 @@ struct ClipboardQuickPanelView: View {
         }
         return ZStack
         {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(tint.opacity(0.16))
             if let color = entry.color
             {
-                ColorSwatch(color: color, size: 16)
+                ColorSwatch(color: color, size: 13)
             }
             else
             {
                 Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(tint)
             }
         }
-        .frame(width: 30, height: 30)
+        .frame(width: 24, height: 24)
     }
 
     private func actionRow(_ action: ClipboardHistoryService.QuickAction, isSelected: Bool) -> some View
@@ -703,41 +723,38 @@ struct ClipboardQuickPanelView: View {
             history.runQuickAction(action)
         } label:
         {
-            HStack(spacing: 11)
+            HStack(spacing: 8)
             {
                 Image(systemName: action.symbolName)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(action.isDestructive ? Color.red : Color.primary.opacity(0.8))
-                    .frame(width: 28, height: 28)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(isSelected ? tint.opacity(0.18) : Color.primary.opacity(0.06))
-                    )
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(action.isDestructive
+                                     ? Color.red
+                                     : isSelected ? tint : Color.secondary)
+                    .frame(width: 18, alignment: .center)
                 Text(action.title)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: 12, weight: isSelected ? .medium : .regular))
                     .foregroundStyle(action.isDestructive ? Color.red : Color.primary)
                     .lineLimit(1)
-                Spacer(minLength: 12)
+                Spacer(minLength: 10)
                 if let hint = action.keyHint
                 {
                     Text(hint)
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(isSelected ? tint : .secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(isSelected ? tint.opacity(0.14) : Color.primary.opacity(0.06))
+                        )
                 }
-                Image(systemName: "return")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .opacity(isSelected ? 1 : 0)
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .padding(.vertical, 5)
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(isSelected ? tint.opacity(0.13) : .clear)
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(isSelected ? tint.opacity(0.14) : .clear)
             )
         }
         .buttonStyle(.plain)
