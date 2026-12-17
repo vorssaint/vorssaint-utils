@@ -1666,6 +1666,11 @@ def main():
               "    func reset()", "    func endHostedSession()", "    func cancelHostedScan(",
               "    func scan(", "    func cleanSelected(",
               "    func setInclude(_ include: Bool, for id:"])
+          + "}\nfinal class Schedule: ScheduleState {\ntypealias JunkCleaner = Scanner\n"
+          + declaration("Sources/Vorssaint/Services/Cleaner/CleanerScheduler.swift",
+                        "    private func runAutomaticCleanup()")
+            .replace("private func", "func", 1)
+            .replace(".receive(on: DispatchQueue.main)\n            .sink {", ".sinkOnQueue {", 1)
           + "}\n}\n")
 
     super_key = "Sources/Vorssaint/Services/SuperKey/SuperKeyService.swift"
