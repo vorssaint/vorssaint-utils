@@ -147,7 +147,7 @@ final class CleanerScheduler: ObservableObject {
         // A page left open on its start screen has nothing under review, and
         // it can stay open for days. Only a view that arrives during the pass
         // is someone coming to look at it.
-        let startedInView = cleaner.presentations.hasViewers
+        let visitsAtStart = cleaner.presentations.visitCount
         let subscription = cleaner.$phase
             .dropFirst()
             .receive(on: DispatchQueue.main)
@@ -159,7 +159,7 @@ final class CleanerScheduler: ObservableObject {
                     // on the main queue. Leave their review and choices intact.
                     guard self.isEnabled else { self.stop(); return }
                     guard cleaner.scanToken == token, cleaner.phase == .results,
-                          startedInView || !cleaner.presentations.hasViewers,
+                          !cleaner.presentations.hasViewers || cleaner.presentations.visitCount == visitsAtStart,
                           cleaner.items.allSatisfy({ $0.include == $0.recommended }) else {
                         self.runObserver = nil
                         self.schedule(at: Date().addingTimeInterval(600))

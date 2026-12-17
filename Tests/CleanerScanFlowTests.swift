@@ -358,6 +358,30 @@ enum CleanerScanFlowTests {
                      "a view that opens during the pass gets its results to review")
         schedule = pass {
             show(true)
+            Scanner.onScan = { if $0 == .caches { show(false); show(true) } }
+        }
+        suite.expect(schedule.finished.isEmpty && schedule.retries == 1
+                        && Scanner.actions.isEmpty && cleaner.phase == .results,
+                     "reopening the same page during a scheduled scan takes over the review")
+        let panel = UUID()
+        schedule = pass {
+            show(true)
+            Scanner.onScan = { if $0 == .caches {
+                cleaner.presentations.update(panel, visible: true, dismissSuccess: cleaner.endHostedSession)
+            } }
+        }
+        suite.expect(schedule.finished.isEmpty && schedule.retries == 1
+                        && Scanner.actions.isEmpty && cleaner.phase == .results,
+                     "a second viewer gets the review even if the first page was already open")
+        cleaner.presentations.update(panel, visible: false, dismissSuccess: cleaner.endHostedSession)
+        schedule = pass {
+            show(true)
+            Scanner.onScan = { if $0 == .caches { show(true) } }
+        }
+        suite.expect(schedule.finished.count == 1 && Scanner.actions == [.emptyTrash],
+                     "repeated visibility notifications for a stationary page do not interrupt the schedule")
+        schedule = pass {
+            show(true)
             // The Trash row arrives before the last category is scanned.
             Scanner.onScan = { if $0 == .deviceBackups { Queue.async {
                 if let item = cleaner.items.first(where: { $0.recommended }) { cleaner.setInclude(false, for: item.id) }
