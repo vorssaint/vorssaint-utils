@@ -310,6 +310,13 @@ struct SystemSection: View {
                 HStack(spacing: 6) {
                     subsectionLabel(l10n.s.temperatures)
                     Spacer(minLength: 0)
+                    // Read when the panel redraws with fresh temperatures; no observer needed.
+                    if MetricFormat.isThermalThrottling(ProcessInfo.processInfo.thermalState) {
+                        Label(FeatureStrings.thermal(l10n.language).throttling,
+                              systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.orange)
+                    }
                     if editing {
                         PanelInlineHideButton(isVisible: $sysTemps)
                     }
