@@ -30,6 +30,7 @@ struct MetricsTests {
             ("clipboard", {
                 ClipboardFeatureTests.run(suite)
                 PastePlainTests.run(suite)
+                ClipboardImportTests.run(suite)
                 ThumbnailCacheTests.run(suite)
             }),
             ("pointer-input", {
