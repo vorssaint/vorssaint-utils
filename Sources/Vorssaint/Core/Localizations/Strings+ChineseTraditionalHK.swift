@@ -760,6 +760,8 @@ extension Strings {
         monitorMenuBarSection: "在選單列中",
         monitorMenuBarPreview: "選單列預覽",
         monitorMenuBarCaption: "選取選單列中圖示旁顯示的內容。",
+        monitorAverageFanRPM: "平均轉速",
+        monitorAverageFanRPMCaption: "顯示一個平均 RPM 數值，而不是每個風扇各顯示一個讀數。",
         monitorCombineTemperatures: "合併使用率和溫度",
         monitorCombineTemperaturesCaption: "同一項目的使用率和溫度都啟用時，在一個區塊中顯示。",
         monitorSeparateMenuBarMetrics: "將指標分開顯示",
