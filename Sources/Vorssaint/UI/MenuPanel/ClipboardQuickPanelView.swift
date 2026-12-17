@@ -588,9 +588,9 @@ struct ClipboardQuickPanelView: View {
                     actionCardBadge(for: entry)
                     VStack(alignment: .leading, spacing: 2)
                     {
-                        Text(entry.kind == .text
-                             ? entry.preview
-                             : ClipboardCardAppearance.kindTitle(for: entry, language: l10n.language))
+                        Text(entry.kind == .image
+                             ? ClipboardCardAppearance.kindTitle(for: entry, language: l10n.language)
+                             : entry.preview)
                             .font(.system(size: 12.5, weight: .semibold))
                             .lineLimit(1)
                             .truncationMode(.middle)
