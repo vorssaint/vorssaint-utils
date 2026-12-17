@@ -389,13 +389,19 @@ def main():
           + declaration("Sources/Vorssaint/UI/Notch/NotchView.swift", "    func title(_ language: AppLanguage)",
                         scope="extension NotchModule: PanelOrderItem {")
           + "}\n")
+    scrolling = declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotScrollingCapture.swift",
+                            "enum ScreenshotScrollingCapture {")
+    # A virtual clock must replace both sides of the sampling interval.
+    # Mixing real sleeps with a frozen clock would hang the capture loop.
+    if scrolling.count("ProcessInfo.processInfo.systemUptime") != 4 or scrolling.count("Task.sleep(nanoseconds:") != 1:
+        raise ValueError("Expected the scrolling capture clock reads and sample delay")
     write("ScrollingCaptureLoop.swift", "import AppKit\nimport CoreGraphics\n"
           + "extension ScreenshotScrollingCaptureTests {\n"
           + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotAutomaticScroller.swift",
                         "final class ScreenshotAutomaticScroller:").replace("event.post(tap:", "Desktop.record(event, tap:")
-          + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotScrollingCapture.swift",
-                        "enum ScreenshotScrollingCapture {").replace(
-                            "    private static func stitch(", "    static func stitch(")
+          + scrolling.replace("    private static func stitch(", "    static func stitch(")
+          .replace("ProcessInfo.processInfo.systemUptime", "source.clock.now")
+          .replace("Task.sleep(nanoseconds:", "source.clock.sleep(nanoseconds:")
           + "}\n")
     write("ClipboardHistoryImageEditor.swift", "import AppKit\nimport UniformTypeIdentifiers\n"
           + "extension ClipboardHistoryImageEditorTests {\nfinal class Host: Fixture {\n"
@@ -1716,7 +1722,9 @@ def main():
     # the drain logic itself — held-key routing, generation guards, settling — is read
     # from production on every build.
     tap = "Sources/Vorssaint/Services/ShortcutRecordingTap.swift"
-    write("ShortcutRecordingTap.swift", "import ApplicationServices\nimport Carbon.HIToolbox\n"
+    # Avoid a #fileID collision with the production path in #sourceLocation.
+    (OUTPUT / "ShortcutRecordingTap.swift").unlink(missing_ok=True)
+    write("ShortcutRecordingTapContract.swift", "import ApplicationServices\nimport Carbon.HIToolbox\n"
           + "import CoreGraphics\nimport Foundation\n"
           + "enum ShortcutRecordingTapContract {\n"
           + "final class SuperKeyStub {\n"
