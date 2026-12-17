@@ -342,10 +342,7 @@ private struct NotchCalendarEventRow: View {
     private var ended: Bool { event.end <= now }
 
     var body: some View {
-        Button(action: open) { card }
-            .buttonStyle(NotchButtonStyle(cornerRadius: 11, lifts: false))
-            .help(text.openCalendar)
-            .accessibilityHint(text.openCalendar)
+        card
             .modifier(NotchCountdownChoice(chosen: countdown, text: text, choose: choose))
     }
 
@@ -395,6 +392,33 @@ private struct NotchCalendarEventRow: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 6) {
+            Button(action: open) { eventDetails }
+                .buttonStyle(.plain)
+                .contentShape(Rectangle())
+                .help(text.openCalendar)
+                .accessibilityHint(text.openCalendar)
+            if showsNotes, !event.notes.isEmpty { notesView }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 12)
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2).fill(event.color.color)
+                .frame(width: 3)
+                .accessibilityHidden(true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(event.color.color.opacity(ongoing ? 0.2 : 0.1),
+                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(.white.opacity(contrast == .increased ? 0.5 : ongoing ? 0.16 : 0.05), lineWidth: 0.75)
+        }
+        .clipped()
+    }
+
+    private var eventDetails: some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(event.title.isEmpty ? text.untitled : event.title)
@@ -426,7 +450,6 @@ private struct NotchCalendarEventRow: View {
                 .multilineTextAlignment(.trailing)
                 .frame(maxWidth: 150, alignment: .trailing)
             }
-            if showsNotes, !event.notes.isEmpty { notesView }
             Text(event.calendar)
                 .font(.system(size: 10)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
             if !event.location.isEmpty {
@@ -435,21 +458,6 @@ private struct NotchCalendarEventRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 12)
-        .overlay(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 2).fill(event.color.color)
-                .frame(width: 3)
-                .accessibilityHidden(true)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(event.color.color.opacity(ongoing ? 0.2 : 0.1),
-                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(.white.opacity(contrast == .increased ? 0.5 : ongoing ? 0.16 : 0.05), lineWidth: 0.75)
-        }
-        .clipped()
     }
 }
 
