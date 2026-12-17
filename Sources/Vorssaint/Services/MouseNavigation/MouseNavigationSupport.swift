@@ -242,6 +242,14 @@ enum MouseNavigationSupport {
             guard case .panel(let panel) = self, panel == focus else { return false }
             return panel.accepts(frontPID: frontPID, receiver: receiver, owner: owner)
         }
+
+        /// Never replay a click that sat in a queue while the Mac was stalled.
+        /// Looking through the menus of the app in front is not that wait: one
+        /// that builds large menus can take over a second the first time, and
+        /// the command it was asked for still has to run.
+        func isCurrent(age: TimeInterval, searched: TimeInterval) -> Bool {
+            age - min(max(searched, 0), 2) < (self == .menu ? 0.75 : 0.25)
+        }
     }
 
     /// A mapping or focus change during a drag cannot split the button pair.

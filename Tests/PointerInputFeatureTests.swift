@@ -54,6 +54,12 @@ enum PointerInputFeatureTests {
         suite.expect(!press(open).stillTargets(save, frontPID: 11, receiver: 20, owner: 11)
                      && !press(nil, native: false).stillTargets(open, frontPID: 11, receiver: 20, owner: 11),
                      "a new panel cannot inherit a pending press")
+        suite.expect(Route.menu.isCurrent(age: 0.7, searched: 0) && !Route.menu.isCurrent(age: 0.8, searched: 0)
+                     && press(open).isCurrent(age: 0.2, searched: 0) && !press(open).isCurrent(age: 0.3, searched: 0),
+                     "a click that waited through a stall is not replayed")
+        suite.expect(Route.menu.isCurrent(age: 1.6, searched: 1.5) && !Route.menu.isCurrent(age: 2.4, searched: 1.5)
+                     && !Route.menu.isCurrent(age: 4, searched: 4),
+                     "a slow look through large menus still runs the command, within a limit")
         for (consumed, raw) in [(Int64(3), Int64(4)), (4, 3)] {
             var gestures = MouseNavigationSupport.Gestures()
             gestures.begin(consumed, route: press(open))

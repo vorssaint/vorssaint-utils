@@ -296,12 +296,11 @@ final class MouseNavigationService: ObservableObject {
         let windowID: CGWindowID?
         let route: MouseNavigationSupport.Route
         let started = ProcessInfo.processInfo.systemUptime
+        /// How long the app in front took to answer for its menus.
+        var searched: TimeInterval = 0
 
         var isCurrent: Bool {
-            let age = ProcessInfo.processInfo.systemUptime - started
-            // Allow for the existing menu traversal, but never replay a
-            // queued click after the app has been stalled.
-            return age < (route == .menu ? 0.75 : 0.25)
+            route.isCurrent(age: ProcessInfo.processInfo.systemUptime - started, searched: searched)
                 && NSWorkspace.shared.frontmostApplication?.processIdentifier == appPID
         }
     }
@@ -346,7 +345,8 @@ final class MouseNavigationService: ObservableObject {
         }
         // A dialog that appeared after a menu press must not inherit it.
         guard focus?.panel == nil else { return }
-        switch pressMenuItem(shortcuts: MouseNavigationKeys.candidates(for: direction), in: app, press: press) {
+        var press = press
+        switch pressMenuItem(shortcuts: MouseNavigationKeys.candidates(for: direction), in: app, press: &press) {
         case .pressed:
             return
         case .pressFailed(let shortcut):
@@ -386,16 +386,18 @@ final class MouseNavigationService: ObservableObject {
     /// shortcut below is only a fallback when an item that read enabled
     /// refuses AXPress.
     private func pressMenuItem(shortcuts: [MouseNavigationKeys.Shortcut],
-                               in app: NSRunningApplication, press: SwallowedPress) -> MenuPressOutcome {
+                               in app: NSRunningApplication, press: inout SwallowedPress) -> MenuPressOutcome {
         let application = AXUIElementCreateApplication(app.processIdentifier)
         // A busy target must not hold Vorssaint's main thread for AX's
         // multi-second default timeout. Child menu elements get the same
         // bound as they are traversed below.
         AXUIElementSetMessagingTimeout(application, 0.35)
         var search = MenuSearch(shortcuts: shortcuts)
+        let searchStarted = ProcessInfo.processInfo.systemUptime
         if let menuBar: AXUIElement = attribute(kAXMenuBarAttribute, from: application, search: &search) {
             findMenuItems(in: menuBar, depth: 0, search: &search)
         }
+        press.searched = ProcessInfo.processInfo.systemUptime - searchStarted
         guard let target = MouseNavigationSupport.itemToPress(enabled: search.enabledMatches,
                                                               disabled: search.disabledMatches,
                                                               searchedInFull: search.answeredInFull) else {
