@@ -9,7 +9,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 | Accessibility | Yes | Scroll direction, Window Layout, the app and window switcher, Dock Preview, Dock click to minimize, middle click, paste as plain text, Finder cut and paste, quit on close, radial menu key actions, optional notch notification mirroring and keyboard feedback |
 | Screen Recording | Yes | Window previews, screenshots, copy text from screen, magnified color picking, screen recordings and Mac sound in audio-only recordings |
 | System Audio Recording | Yes | Volume Mixer, optional live equalizer and Mac sound in audio-only and screen recordings |
-| Microphone | Yes | Microphone audio in audio-only and screen recordings, only when you turn it on |
+| Microphone | Yes | Microphone audio in audio-only and screen recordings, and the optional microphone ring on the camera mirror, only when you turn them on |
 | Camera | Yes | The camera preview mirror, floating or inside the notch |
 | Calendars | Yes | Upcoming appointments in the notch |
 | Bluetooth | Yes | Accessory battery levels in Monitor, optional accessory alerts in the notch and Bluetooth on sleep |
@@ -74,9 +74,9 @@ If you select both sources for an audio-only recording and only one provides aud
 
 **Why it comes up.** macOS asks before an app can record your microphone.
 
-**What uses it.** The recorder uses the microphone only when you turn it on for an audio-only or screen recording. In the video editor, you can adjust or remove the microphone track separately.
+**What uses it.** The recorder uses the microphone only when you turn it on for an audio-only or screen recording. In the video editor, you can adjust or remove the microphone track separately. The camera mirror's optional microphone ring only reads the input level while the mirror is open and records nothing.
 
-**If you say no.** You can still record the screen without the microphone. To record just Mac sound, select **Record the sound of the Mac**, turn off **Record the microphone** and click **Record audio**.
+**If you say no.** You can still record the screen and use the camera mirror without the microphone. To record just Mac sound, select **Record the sound of the Mac**, turn off **Record the microphone** and click **Record audio**.
 
 **Optional.** Yes. Vorssaint saves audio-only recordings to a file without opening the video editor or uploading the recording. You can share the saved file yourself. Temporary recording links are available only for videos.
 
