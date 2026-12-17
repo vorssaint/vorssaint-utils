@@ -365,7 +365,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if AppFeature.notch.isAvailable { NotchService.shared.stop(restoreCapture: false) }
         // A dictation in progress gives the microphone and the user's
         // clipboard back before the process goes away.
-        if AppFeature.dictation.isAvailable { DictationController.shared.tearDown() }
+        if AppFeature.dictation.isAvailable {
+            DictationController.shared.tearDown()
+            TransientPaste.shared.finishHistoryRestoreBeforeTermination()
+        }
         // Quitting properly means the start worked, whenever it happened.
         endStartupWatch()
         if AppFeature.brightness.isAvailable {

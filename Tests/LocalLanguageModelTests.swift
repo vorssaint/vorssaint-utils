@@ -389,7 +389,7 @@ enum LocalLanguageModelTests {
             makeRecorder: { StubRecorder() },
             makeEngine: { _, _ in StubEngine() },
             makeCorrector: { makeCount += 1; return StubCorrector() },
-            insertText: { _ in },
+            captureTarget: { .init(name: nil, isCurrent: { true }, insert: { _ in }) },
             microphoneAuthorization: { .granted },
             requestMicrophone: {},
             isAccessibilityTrusted: { true },

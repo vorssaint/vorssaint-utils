@@ -15,9 +15,6 @@ final class TransientPaste {
     private static let restoreDelay: TimeInterval = 0.5
 
     private var pendingRestore: (snapshot: [NSPasteboardItem], changeCount: Int)?
-    /// A text paste from admission until `pendingRestore` takes over on
-    /// main. A quit in that window still finds the write through it.
-    private var inFlightPaste: InFlightPaste?
     private var restoreWork: DispatchWorkItem?
     private var isPerforming = false
     private let historyRestores = DispatchGroup()
@@ -26,18 +23,18 @@ final class TransientPaste {
         limits: .init(start: 0.05, startAfterStall: 0.01, run: 0.05)
     )
 
-    /// A history pick never takes over another paste's pending restore. Wait
-    /// with the user's clipboard intact, then use the panel's directed keys.
+    /// History and dictation share one directed, local-only paste. Never take
+    /// over another paste's restore. Report success only after both keys go out.
     func pasteHistoryText(_ text: String, targetPID: pid_t, expectedChangeCount: Int,
                           request: ClipboardHistoryPasteRequest,
-                          isCurrent: @escaping () -> Bool, didFail: @escaping () -> Void) {
+                          didPost: @escaping () -> Void = {}, isCurrent: @escaping () -> Bool, didFail: @escaping () -> Void) {
         guard Thread.isMainThread, !text.isEmpty, targetPID > 0, !isPerforming,
               pendingRestore == nil, request.isValid
         else { didFail(); return }
         if Self.modifiersHeld {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) {
                 self.pasteHistoryText(text, targetPID: targetPID, expectedChangeCount: expectedChangeCount,
-                                      request: request, isCurrent: isCurrent, didFail: didFail)
+                                      request: request, didPost: didPost, isCurrent: isCurrent, didFail: didFail)
             }
             return
         }
@@ -58,7 +55,7 @@ final class TransientPaste {
                 return
             }
             self.deliverHistoryText(text, targetPID: targetPID, expected: expectedChangeCount,
-                                    snapshot: snapshot, request: request, isCurrent: isCurrent, didFail: didFail)
+                                    snapshot: snapshot, request: request, didPost: didPost, isCurrent: isCurrent, didFail: didFail)
         })
     }
 
@@ -67,7 +64,7 @@ final class TransientPaste {
     /// directly behind the write. Only the pasteboard queue touches owned.
     private func deliverHistoryText(_ text: String, targetPID: pid_t, expected: Int,
                                     snapshot: [NSPasteboardItem], request: ClipboardHistoryPasteRequest,
-                                    isCurrent: @escaping () -> Bool, didFail: @escaping () -> Void) {
+                                    didPost: @escaping () -> Void, isCurrent: @escaping () -> Bool, didFail: @escaping () -> Void) {
         var owned: Int?
         historyRestores.enter()
         request.onCancel = {
@@ -90,6 +87,7 @@ final class TransientPaste {
             Self.postHistoryShortcut(to: targetPID, changeCount: result.changeCount,
                                      request: request, isCurrent: isCurrent) { sent in
                 guard sent else { request.cancel(); didFail(); return }
+                didPost()
                 DispatchQueue.main.asyncAfter(deadline: .now() + Self.restoreDelay) { request.cancel() }
             }
         }
@@ -203,14 +201,8 @@ final class TransientPaste {
         return true
     }
 
-    /// `marksTransient` also tags the temporary item with the
-    /// nspasteboard.org transient marker, so other clipboard managers skip
-    /// text that was never the user's copy (Dictation's transcripts), and
-    /// keeps it on this Mac: Universal Clipboard does not offer it to the
-    /// user's other devices.
     @discardableResult
     func paste(_ text: String,
-               marksTransient: Bool = false,
                willPostShortcut: (() -> Void)? = nil,
                didPostShortcut: (() -> Void)? = nil,
                didFail: (() -> Void)? = nil) -> Bool {
@@ -221,15 +213,6 @@ final class TransientPaste {
         let previous = pendingRestore
         restoreWork?.cancel()
         restoreWork = nil
-        let flight = InFlightPaste()
-        inFlightPaste = flight
-        let fail = {
-            DispatchQueue.main.async {
-                if self.inFlightPaste === flight { self.inFlightPaste = nil }
-                self.isPerforming = false
-                didFail?()
-            }
-        }
 
         GeneralPasteboardAccess.shared.async {
             let pasteboard = NSPasteboard.general
@@ -240,35 +223,33 @@ final class TransientPaste {
             } else {
                 snapshot = Self.snapshot(of: pasteboard)
             }
-            guard let snapshot, pasteboard.changeCount == originalChangeCount,
-                  // A quit that came first restores instead; write nothing.
-                  flight.mayWrite() else {
-                fail()
+            guard let snapshot else {
+                DispatchQueue.main.async {
+                    self.isPerforming = false
+                    didFail?()
+                }
+                return
+            }
+            guard pasteboard.changeCount == originalChangeCount else {
+                DispatchQueue.main.async {
+                    self.isPerforming = false
+                    didFail?()
+                }
                 return
             }
 
-            if marksTransient {
-                pasteboard.prepareForNewContents(with: .currentHostOnly)
-            } else {
-                pasteboard.clearContents()
-            }
-            guard Self.write(text, to: pasteboard, marksTransient: marksTransient) else {
+            pasteboard.clearContents()
+            guard pasteboard.setString(text, forType: .string) else {
                 if !snapshot.isEmpty { pasteboard.writeObjects(snapshot) }
-                fail()
+                DispatchQueue.main.async {
+                    self.isPerforming = false
+                    didFail?()
+                }
                 return
             }
             let changeCount = pasteboard.changeCount
-            // Recorded on the lane before any restore queued behind it runs.
-            flight.didWrite(snapshot: snapshot, changeCount: changeCount)
 
             DispatchQueue.main.async {
-                if self.inFlightPaste === flight { self.inFlightPaste = nil }
-                // A quit took the clipboard back meanwhile: paste nothing.
-                guard !flight.isAbandoned else {
-                    self.isPerforming = false
-                    didFail?()
-                    return
-                }
                 ClipboardHistoryService.shared.ignoreNextChange(upTo: changeCount)
                 self.pendingRestore = (snapshot, changeCount)
                 Self.postPasteWhenModifiersReleased(
@@ -284,73 +265,6 @@ final class TransientPaste {
             }
         }
         return true
-    }
-
-    private static func write(_ text: String, to board: NSPasteboard, marksTransient: Bool) -> Bool {
-        guard marksTransient else { return board.setString(text, forType: .string) }
-        let item = NSPasteboardItem()
-        guard item.setData(Data(), forType: .init("org.nspasteboard.TransientType")),
-              item.setString(text, forType: .string) else { return false }
-        return board.writeObjects([item])
-    }
-
-    /// Puts the user's clipboard back now instead of after the usual delay,
-    /// for a quit that would otherwise leave the temporary text behind. A
-    /// paste still on its way to the clipboard is stopped before it writes,
-    /// or undone right after: the restore is queued behind it on the lane.
-    /// Waits briefly on the pasteboard lane; never longer than a quarter
-    /// second, even when the lane is stalled.
-    func restorePendingClipboardNow() {
-        guard Thread.isMainThread else { return }
-        let pending = pendingRestore
-        let flight = inFlightPaste
-        guard pending != nil || flight != nil else { return }
-        restoreWork?.cancel()
-        restoreWork = nil
-        pendingRestore = nil
-        inFlightPaste = nil
-        flight?.abandon()
-        let done = DispatchGroup()
-        let restoredCount = RestoredChangeCount()
-        done.enter()
-        GeneralPasteboardAccess.shared.async {
-            defer { done.leave() }
-            let pasteboard = NSPasteboard.general
-            // The newest write wins: a paste in flight replaced the text an
-            // earlier one left, and carries the same user snapshot.
-            guard let target = flight?.written ?? pending,
-                  pasteboard.changeCount == target.changeCount else { return }
-            pasteboard.clearContents()
-            if !target.snapshot.isEmpty { pasteboard.writeObjects(target.snapshot) }
-            restoredCount.set(pasteboard.changeCount)
-        }
-        guard done.wait(timeout: .now() + 0.25) == .success, let count = restoredCount.value else { return }
-        ClipboardHistoryService.shared.ignoreNextChange(upTo: count)
-    }
-
-    /// Shared by main and the pasteboard lane for one paste: whether a quit
-    /// gave it up, and what it wrote.
-    private final class InFlightPaste: @unchecked Sendable {
-        private let lock = NSLock()
-        private var abandoned = false
-        private var write: (snapshot: [NSPasteboardItem], changeCount: Int)?
-
-        var isAbandoned: Bool { lock.withLock { abandoned } }
-        var written: (snapshot: [NSPasteboardItem], changeCount: Int)? { lock.withLock { write } }
-
-        func abandon() { lock.withLock { abandoned = true } }
-        /// False once abandoned. The lane writes only after asking.
-        func mayWrite() -> Bool { lock.withLock { !abandoned } }
-        func didWrite(snapshot: [NSPasteboardItem], changeCount: Int) {
-            lock.withLock { write = (snapshot, changeCount) }
-        }
-    }
-
-    private final class RestoredChangeCount: @unchecked Sendable {
-        private let lock = NSLock()
-        private var stored: Int?
-        var value: Int? { lock.withLock { stored } }
-        func set(_ count: Int) { lock.withLock { stored = count } }
     }
 
     private func scheduleRestore(snapshot: [NSPasteboardItem], changeCount: Int) {

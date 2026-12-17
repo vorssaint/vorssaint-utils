@@ -17,6 +17,8 @@ final class DictationController: ObservableObject {
     private let hotkey = DictationHotkey()
     private let hud = DictationHUD()
     private var session: DictationSession?
+    private weak var pendingPaste: ClipboardHistoryPasteRequest?
+    private var interruptionObservers: [NSObjectProtocol] = []
     private var preparedWhisperModelID: String?
     private var hasSynced = false
     private var promptedForAccessibility = false
@@ -28,6 +30,21 @@ final class DictationController: ObservableObject {
     }
 
     private init() {
+        SessionActivity.shared.onChange { [weak self] active in
+            if active { self?.syncWithPreferences() } else { self?.suspendShortcut() }
+        }
+        func observe(_ center: NotificationCenter, _ name: Notification.Name) {
+            interruptionObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.hotkey.resetInput() }
+            })
+        }
+        observe(NSWorkspace.shared.notificationCenter, NSWorkspace.willSleepNotification)
+        observe(NSWorkspace.shared.notificationCenter, NSWorkspace.screensDidSleepNotification)
+        observe(DistributedNotificationCenter.default(), Notification.Name("com.apple.screenIsLocked"))
+        hotkey.onInputLost = { [weak self] in
+            self?.pendingPaste?.cancel()
+            self?.session?.shortcutWasSuspended()
+        }
         hotkey.onPress = { [weak self] time in self?.shortcutPressed(at: time) }
         hotkey.onRelease = { [weak self] time in self?.session?.handle(.keyUp(at: time)) }
         hotkey.onEscape = { [weak self] in self?.session?.handle(.escape) }
@@ -54,7 +71,7 @@ final class DictationController: ObservableObject {
         if !preferences.correctionEnabled || preferences.corrector != .local {
             LocalLanguageModelRunner.shared.shutDown()
         }
-        guard !ShortcutCapture.isCapturing else { return }
+        guard SessionActivity.shared.isActive, !ShortcutCapture.isCapturing else { return }
         if let shortcut = GlobalShortcutRole.dictation.assignedShortcut() {
             // Shared with another shortcut or macOS: listen beside it
             // rather than take it, so both keep working.
@@ -68,7 +85,6 @@ final class DictationController: ObservableObject {
 
     func suspendShortcut() {
         hotkey.unregister(); shortcutRegistrationFailed = false
-        session?.shortcutWasSuspended()
     }
 
     func tearDown() {
@@ -76,7 +92,6 @@ final class DictationController: ObservableObject {
         hotkey.setEscapeArmed(false)
         if let session {
             session.shutDown(); self.session = nil
-            TransientPaste.shared.restorePendingClipboardNow()
             WhisperModelStore.shared.cancelAllDownloads()
             LocalLanguageModelStore.shared.cancelAllDownloads()
             AppleSpeechEngine.shared.cancelInstall()
@@ -91,6 +106,7 @@ final class DictationController: ObservableObject {
 
     private func shortcutPressed(at time: TimeInterval) {
         guard AppFeature.dictation.isAvailable, DictationPreferences.load().isEnabled else { tearDown(); return }
+        guard Self.sessionIsActive else { return }
         session?.handle(.keyDown(at: time))
     }
 
@@ -108,7 +124,7 @@ final class DictationController: ObservableObject {
             makeCorrector: { [weak self] in
                 DictationCorrectorChoice.corrector(for: self?.session?.preferences.corrector ?? DictationPreferences.load().corrector)
             },
-            insertText: { try await Self.insertText($0) },
+            captureTarget: { [weak self] in self?.captureTarget() },
             microphoneAuthorization: {
                 switch AVCaptureDevice.authorizationStatus(for: .audio) {
                 case .authorized: return .granted; case .notDetermined: return .undetermined; default: return .denied
@@ -133,17 +149,12 @@ final class DictationController: ObservableObject {
                 return { item.cancel() }
             },
             setEscapeArmed: { [weak self] in self?.hotkey.setEscapeArmed($0) },
-            frontmostAppName: {
-                guard let app = NSWorkspace.shared.frontmostApplication,
-                      app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
-                return app.localizedName
-            },
             showLiveTranscript: { [weak self] in self?.hud.showLiveTranscript($0) },
             showRecordingReady: { [weak self] in self?.hud.showRecordingReady() }))
         session.onPhaseChange = { [weak self] phase in
             if let self, self.phase != phase { self.phase = phase }
             if case .failed(.speechPermissionDenied) = phase {
-                Permissions.shared.refresh(.speechRecognition)
+                Permissions.shared.refreshSpeechRecognitionPermission()
             }
         }
         return session
@@ -162,21 +173,45 @@ final class DictationController: ObservableObject {
         sound.play(); playingSound = sound
     }
 
-    private static func insertText(_ text: String) async throws {
-        guard !text.isEmpty else { return }
-        guard AXIsProcessTrusted() else { throw DictationError.accessibilityPermissionDenied }
-        guard !IsSecureEventInputEnabled() else { throw DictationError.secureInputActive }
+    private static var sessionIsActive: Bool {
+        guard SessionActivity.shared.isActive, !ShortcutCapture.isCapturing,
+              let info = CGSessionCopyCurrentDictionary() as? [String: Any],
+              info[kCGSessionOnConsoleKey as String] as? Bool == true else { return false }
+        return !KeepAwakeAutomationSupport.isScreenLocked(sessionDictionary: info)
+    }
+
+    private func captureTarget() -> DictationSession.InsertionTarget? {
+        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier > 0 else { return nil }
+        let pid = app.processIdentifier
+        let current = {
+            Self.sessionIsActive && !app.isTerminated && app.processIdentifier == pid
+                && NSWorkspace.shared.frontmostApplication == app
+                && AXIsProcessTrusted() && !IsSecureEventInputEnabled()
+        }
+        let name = pid == ProcessInfo.processInfo.processIdentifier ? nil : app.localizedName
+        return .init(name: name, isCurrent: current) { [weak self] text in
+            guard let self, current() else { throw DictationError.insertionFailed }
+            try await self.insertText(text, targetPID: pid, isCurrent: current)
+        }
+    }
+
+    private func insertText(_ text: String, targetPID: pid_t, isCurrent: @escaping () -> Bool) async throws {
+        let request = ClipboardHistoryPasteRequest()
+        pendingPaste = request
+        // A preference change can end a session while the clipboard lane is busy.
+        let canInsert = { [weak self] in
+            self?.pendingPaste === request && self?.session?.phase == .inserting && isCurrent()
+        }
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            var resumed = false
-            let resume: (DictationError?) -> Void = { err in
-                guard !resumed else { return }; resumed = true
-                if let err { cont.resume(throwing: err) } else { cont.resume() }
+            let failed = {
+                cont.resume(throwing: IsSecureEventInputEnabled() ? DictationError.secureInputActive : .insertionFailed)
             }
-            if !TransientPaste.shared.paste(
-                text, marksTransient: true,
-                didPostShortcut: { resume(nil) },
-                didFail: { resume(IsSecureEventInputEnabled() ? .secureInputActive : .insertionFailed) }
-            ) { resume(.insertionFailed) }
+            GeneralPasteboardAccess.shared.async(timeout: 1, { _ in NSPasteboard.general.changeCount }, then: { count in
+                guard let count, request.isValid, canInsert() else { failed(); return }
+                TransientPaste.shared.pasteHistoryText(
+                    text, targetPID: targetPID, expectedChangeCount: count, request: request,
+                    didPost: { cont.resume() }, isCurrent: canInsert, didFail: failed)
+            })
         }
     }
 }
@@ -203,6 +238,7 @@ private final class DictationHotkey {
     var onRelease: ((TimeInterval) -> Void)?
     var onEscape: (() -> Void)?
     var onInterrupt: (() -> Void)?
+    var onInputLost: (() -> Void)?
 
     private var eventHandler: EventHandlerRef?, shortcutRef: EventHotKeyRef?, escapeRef: EventHotKeyRef?
     private var registeredShortcut: GlobalShortcut?
@@ -215,7 +251,7 @@ private final class DictationHotkey {
     private var listenedComboIsDown = false
 
     func register(_ shortcut: GlobalShortcut, claim: Bool) -> Bool {
-        if registeredShortcut == shortcut, registeredClaim == claim, shortcutRef != nil || listener != nil { return true }
+        if registeredShortcut == shortcut, registeredClaim == claim, shortcutRef != nil || listener?.isActive == true { return true }
         unregister()
         if claim, !shortcut.isModifierKeyTrigger {
             installHandlerIfNeeded()
@@ -232,10 +268,19 @@ private final class DictationHotkey {
         return listen(for: shortcut, claim: claim)
     }
 
+    /// A release may have gone missing while the tap or session was suspended.
+    func resetInput() {
+        soloDelayGeneration += 1
+        if let hold = modifierHold { modifierHold = DictationModifierHold(keyCode: hold.keyCode) }
+        listenedComboIsDown = false
+        onInputLost?()
+    }
+
     func unregister() {
+        if registeredShortcut != nil { resetInput() }
         if let listener {
             listener.stop(); self.listener = nil
-            modifierHold = nil; listenedComboIsDown = false; soloDelayGeneration += 1
+            modifierHold = nil
         }
         if let shortcutRef {
             UnregisterEventHotKey(shortcutRef)
@@ -256,7 +301,10 @@ private final class DictationHotkey {
                                MainActor.assumeIsolated { self?.heard(type, event) }
                                return Unmanaged.passUnretained(event)
                            },
-                           rearm: { true })
+                           rearm: { [weak self] in
+                               MainActor.assumeIsolated { self?.resetInput() }
+                               return SessionActivity.shared.isActive
+                           })
         guard tap.install() else { return false }
         listener = tap; registeredShortcut = shortcut; registeredClaim = claim
         modifierHold = shortcut.isModifierKeyTrigger ? DictationModifierHold(keyCode: shortcut.keyCode) : nil
@@ -322,7 +370,7 @@ private final class DictationHotkey {
     }
 
     private func deliver(_ which: UInt32, pressed: Bool, time: TimeInterval) {
-        guard !ShortcutCapture.isCapturing else { return }
+        guard SessionActivity.shared.isActive, !ShortcutCapture.isCapturing else { return }
         if which == DictationHotkeyID.shortcut, shortcutRef != nil { pressed ? onPress?(time) : onRelease?(time) }
         else if which == DictationHotkeyID.escape, escapeRef != nil, pressed { onEscape?() }
     }

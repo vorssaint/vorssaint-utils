@@ -29,7 +29,7 @@ Dictation records from the selected microphone when you use the shortcut or star
 
 Apple speech recognition runs on the Mac. On macOS 26 and later, macOS can download on-device speech models from Apple for each language you install. On earlier versions or for languages those models do not cover, Dictation requires Apple's speech recognizer to work on device. Local speech models run through transcribe.cpp. Optional correction uses Apple Intelligence or a separately downloaded language model running through llama.cpp. The corrector receives the transcript, your instructions, dictionary, language and the target app's name locally. If it fails, times out or returns an unrelated answer that the app detects, Dictation keeps the original transcript.
 
-To type the text, Dictation places it on the clipboard for a moment, marked so that clipboard managers skip it and kept off Universal Clipboard, pastes it, then puts your previous clipboard back. Neither the audio nor the text leaves your Mac.
+Dictation sends the paste shortcut only to the app where you started recording. It cancels the paste if that app is no longer in front, secure input is active or Accessibility access is lost. The text briefly goes on the local clipboard, marked as transient for clipboard managers and excluded from Universal Clipboard. Dictation restores the previous clipboard only if you have not copied something else. Dictation processes the audio and text on your Mac.
 
 ## Optional notch features
 

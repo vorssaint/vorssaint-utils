@@ -180,7 +180,7 @@ enum FinderNewFileService {
 
         // The front Finder window may have changed since its toolbar was
         // clicked. Use its folder only as a suggestion for the user's choice.
-        DispatchQueue.global(qos: .userInitiated).async { [panel] in
+        DispatchQueue.global(qos: .userInitiated).async {
             let suggestedPath = FinderBridge.insertionLocationPath(requestPermission: false)
             FinderNewFileIO.onMain {
                 guard destinationPanel === panel else { return }

@@ -554,9 +554,9 @@ struct DictationSettingsView: View {
         if enabled, needsMic || needsAx || needsSpeech {
             Section(l10n.s.permissionRequired) {
                 caption(strings.permissionsCaption)
-                if needsMic { PermissionRow(.microphone) }
-                if needsSpeech { PermissionRow(.speechRecognition, caption: strings.speechPermissionCaption) }
-                if needsAx { PermissionRow(.accessibility) }
+                if needsMic { PermissionRow(kind: .microphone) }
+                if needsSpeech { PermissionsPortalSections(hub: FeatureStrings.hub(l10n.language), visiblePermissions: [.speechRecognition]) }
+                if needsAx { PermissionRow(kind: .accessibility) }
             }
         }
     }

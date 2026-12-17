@@ -71,7 +71,7 @@ enum DictationTests {
 
     private static func contracts(_ suite: TestSuite) {
         let expectedOnboarding: [AppPermission]
-        if #available(macOS 26.0, *) {
+        if AppleSpeechEngine.supportsAnalyzerAPI {
             expectedOnboarding = [.accessibility, .microphone]
         } else {
             expectedOnboarding = [.accessibility, .microphone, .speechRecognition]

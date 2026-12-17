@@ -27,7 +27,7 @@ struct DictationMicrophoneTestRow: View {
                     DispatchQueue.main.async { Permissions.shared.requestMicrophone(completion: completion) }
                 },
                 onMicrophoneAccess: onMicrophoneAccess,
-                onMicrophonePermissionDenied: { Permissions.shared.refresh(.microphone) }
+                onMicrophonePermissionDenied: { Permissions.shared.refreshMicrophonePermission() }
             )
         ))
     }
@@ -214,8 +214,8 @@ struct DictationTranscriptionTestRow: View {
                 requestMicrophone: { completion in
                     DispatchQueue.main.async { Permissions.shared.requestMicrophone(completion: completion) }
                 },
-                onMicrophonePermissionDenied: { Permissions.shared.refresh(.microphone) },
-                onSpeechPermissionDenied: { Permissions.shared.refresh(.speechRecognition) }
+                onMicrophonePermissionDenied: { Permissions.shared.refreshMicrophonePermission() },
+                onSpeechPermissionDenied: { Permissions.shared.refreshSpeechRecognitionPermission() }
             )
         ))
     }

@@ -220,6 +220,7 @@ enum DictationControlTests {
         var buildsRecorder = true, buildsEngine = true, buildsCorrector = true
         var mic: DictationAuthorization = .granted, ax = true, secure = false
         var micReqs = 0, axReqs = 0, correctorBuilds = 0, escapeArmed = false
+        var frontmostPID = 42
         var texts: [String] = [], phases: [DictationPhase] = [], levels: [Float] = [], cues: [DictationSoundCue] = []
         var liveTexts: [String?] = []
         var readyCount = 0
@@ -243,7 +244,13 @@ enum DictationControlTests {
                     let e = FakeEngine(kind, p.whisperModelID); self.configureEngine(e); self.engines.append(e); return e
                 },
                 makeCorrector: { [unowned self] in self.correctorBuilds += 1; return self.buildsCorrector ? self.corrector : nil },
-                insertText: { [unowned self] text in if let err = self.insertError { throw err }; self.texts.append(text) },
+                captureTarget: { [unowned self] in
+                    let pid = self.frontmostPID
+                    return .init(name: "Notes", isCurrent: { [unowned self] in self.frontmostPID == pid }) { [unowned self] text in
+                        if let err = self.insertError { throw err }
+                        self.texts.append(text)
+                    }
+                },
                 microphoneAuthorization: { [unowned self] in self.mic },
                 requestMicrophone: { [unowned self] in self.micReqs += 1 },
                 isAccessibilityTrusted: { [unowned self] in self.ax },
@@ -258,7 +265,6 @@ enum DictationControlTests {
                     return { [weak self] in self?.jobs.removeAll { $0.id == id } }
                 },
                 setEscapeArmed: { [unowned self] in self.escapeArmed = $0 },
-                frontmostAppName: { "Notes" },
                 showLiveTranscript: { [unowned self] in self.liveTexts.append($0) },
                 showRecordingReady: { [unowned self] in self.readyCount += 1 }))
         }
@@ -397,6 +403,41 @@ enum DictationControlTests {
         esc.session.handle(.escape)
         esc.engines.last?.transCont?.resume(); esc.settle()
         suite.expect(esc.session.phase == .idle && esc.texts.isEmpty, "Escape cancels in-flight transcription")
+
+        for expected in [DictationError.insertionFailed, .secureInputActive, .accessibilityPermissionDenied] {
+            let delayed = Harness()
+            delayed.configureEngine = { $0.holdsTranscribe = true }
+            delayed.tapTwice()
+            delayed.settle(until: { delayed.engines.last?.transCont != nil }, timeout: 2)
+            if expected == .insertionFailed { delayed.frontmostPID += 1 }
+            if expected == .secureInputActive { delayed.secure = true }
+            if expected == .accessibilityPermissionDenied { delayed.ax = false }
+            delayed.engines.last?.transCont?.resume()
+            delayed.settleIdle()
+            suite.expect(delayed.texts.isEmpty && delayed.session.phase == .failed(expected),
+                         "a changed destination or permission prevents delayed insertion: \(expected)")
+        }
+        let suspended = Harness()
+        suspended.configureEngine = { $0.holdsTranscribe = true }
+        suspended.tapTwice()
+        suspended.settle(until: { suspended.engines.last?.transCont != nil }, timeout: 2)
+        suspended.session.shortcutWasSuspended()
+        suspended.engines.last?.transCont?.resume()
+        suspended.settle()
+        suite.expect(suspended.session.phase == .idle && suspended.texts.isEmpty,
+                     "session loss cancels delayed transcription before it can paste")
+
+        var holdPrefs = Harness.defaultPrefs
+        holdPrefs.activationMode = .holdOnly
+        let interrupted = Harness(holdPrefs)
+        interrupted.press(0)
+        interrupted.session.shortcutWasSuspended()
+        interrupted.release(1)
+        suite.expect(interrupted.session.phase == .idle && interrupted.texts.isEmpty
+                     && interrupted.recorders.first?.cancelCount == 1, "a lost release cancels hold recording")
+        interrupted.press(2)
+        suite.expect(interrupted.session.isRecording, "a fresh hold works after rearming")
+        interrupted.session.shutDown()
 
         let susp = Harness(); susp.press(0); susp.session.shortcutWasSuspended()
         suite.expect(susp.session.phase == .idle && susp.recorders.last?.cancelCount ?? 0 >= 1, "shortcut suspension cancels recording")

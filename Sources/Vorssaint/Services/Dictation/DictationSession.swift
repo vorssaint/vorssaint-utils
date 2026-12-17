@@ -141,11 +141,19 @@ enum DictationWhisperModelResidency: Equatable {
 
 @MainActor
 final class DictationSession {
+    /// Bound at the start of recording, before transcription or correction
+    /// can give another app time to take focus.
+    struct InsertionTarget {
+        let name: String?
+        let isCurrent: @MainActor () -> Bool
+        let insert: @MainActor (String) async throws -> Void
+    }
+
     struct Environment {
         var makeRecorder: @MainActor () -> DictationAudioRecording?
         var makeEngine: @MainActor (DictationEngineKind, DictationPreferences) -> DictationEngine?
         var makeCorrector: @MainActor () -> DictationTextCorrector?
-        var insertText: @MainActor (String) async throws -> Void
+        var captureTarget: @MainActor () -> InsertionTarget?
         var microphoneAuthorization: @MainActor () -> DictationAuthorization
         var requestMicrophone: @MainActor () -> Void
         var isAccessibilityTrusted: @MainActor () -> Bool
@@ -156,7 +164,6 @@ final class DictationSession {
         var playSound: @MainActor (DictationSoundCue) -> Void
         var schedule: DictationSchedule
         var setEscapeArmed: @MainActor (Bool) -> Void
-        var frontmostAppName: @MainActor () -> String? = { nil }
         /// Live (partial) transcript shown above the HUD; nil hides it.
         var showLiveTranscript: @MainActor (String?) -> Void = { _ in }
         /// The microphone is open and the speech model is loaded: what's said now is heard.
@@ -189,7 +196,7 @@ final class DictationSession {
     /// The corrector kind and local model the cached corrector was made for.
     private var correctorKey: CorrectorKey?
     private var generation = 0
-    private var recorder: DictationAudioRecording?, activeEngine: DictationEngine?, targetAppName: String?
+    private var recorder: DictationAudioRecording?, activeEngine: DictationEngine?, target: InsertionTarget?
     private var microphoneTask: Task<Bool, Never>?, engineTask: Task<Bool, Never>?, pipelineTask: Task<Void, Never>?
     private var escapeArmed = false
     private var cancelErrorHide: (() -> Void)?, cancelIdleUnload: (() -> Void)?
@@ -230,7 +237,10 @@ final class DictationSession {
         endActiveDictation(); setPhase(.idle); scheduleIdleUnload()
     }
 
-    func shortcutWasSuspended() { interpreter.releaseKey(); if isRecording { cancel() } }
+    func shortcutWasSuspended() {
+        interpreter.releaseKey()
+        cancel()
+    }
 
     func shutDown() {
         if phase != .idle { endActiveDictation() }
@@ -254,11 +264,12 @@ final class DictationSession {
         if let err = Self.startRefusal(for: engine.knownAvailability()) {
             refuseStart(err); Task { _ = await engine.availability() }; return
         }
+        guard let destination = env.captureTarget() else { return refuseStart(.insertionFailed) }
         guard let recorder = env.makeRecorder() else { return refuseStart(.noInputDevice) }
 
         cancelIdleUnload?(); cancelIdleUnload = nil
         generation += 1; let id = generation
-        self.recorder = recorder; activeEngine = engine; targetAppName = env.frontmostAppName()
+        self.recorder = recorder; activeEngine = engine; target = destination
         setPhase(.recording(mode))
         if preferences.soundTheme != .none { env.playSound(.start) }
         armEscape(true)
@@ -271,7 +282,7 @@ final class DictationSession {
             self.env.showRecordingReady()
         }
         if preferences.correctionEnabled, let c = currentCorrector(), c.availability().isAvailable {
-            c.prewarm(language: preferences.language, appName: targetAppName)
+            c.prewarm(language: preferences.language, appName: target?.name)
         }
     }
 
@@ -344,7 +355,7 @@ final class DictationSession {
         if preferences.soundTheme != .none { env.playSound(.stop) }
         setPhase(.transcribing)
         let id = generation, mic = microphoneTask, ready = engineTask
-        let langs = preferences.languages, corrects = preferences.correctionEnabled, app = targetAppName
+        let langs = preferences.languages, corrects = preferences.correctionEnabled, app = target?.name
         pipelineTask = Task { [weak self] in
             await self?.process(recorder: recorder, engine: engine, mic: mic, ready: ready,
                                 languages: langs, corrects: corrects, appName: app, generation: id)
@@ -379,8 +390,11 @@ final class DictationSession {
                 } else if generation != id { return }
             }
 
+            guard !env.isSecureInputActive() else { throw DictationError.secureInputActive }
+            guard env.isAccessibilityTrusted() else { throw DictationError.accessibilityPermissionDenied }
+            guard let target, target.isCurrent() else { throw DictationError.insertionFailed }
             setPhase(.inserting); armEscape(false)
-            try await env.insertText(text)
+            try await target.insert(text)
             guard generation == id else { return }
             endActiveDictation(); setPhase(.idle); scheduleIdleUnload()
         } catch {
@@ -392,7 +406,7 @@ final class DictationSession {
         generation += 1
         microphoneTask?.cancel(); microphoneTask = nil; engineTask?.cancel(); engineTask = nil
         pipelineTask?.cancel(); pipelineTask = nil; recorder?.cancel(); recorder = nil
-        activeEngine = nil; targetAppName = nil; stopLiveTranscription()
+        activeEngine = nil; target = nil; stopLiveTranscription()
         armEscape(false); interpreter.reset()
     }
 

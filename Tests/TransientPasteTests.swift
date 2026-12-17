@@ -223,6 +223,7 @@ enum TransientPasteTests {
             let request = newRequest()
             CGEvent.rejectCreation = scenario == "key failure"
             var current = true
+            var delivered = 0
             var failed = 0
             func copy() {
                 pasteboard.clearContents()
@@ -247,7 +248,7 @@ enum TransientPasteTests {
                 if scenario == "last instant copy" { copy() }
             }
             host.pasteHistoryText(text, targetPID: pid, expectedChangeCount: count, request: request,
-                                  isCurrent: { Thread.isMainThread && current }, didFail: { failed += 1 })
+                                  didPost: { delivered += 1 }, isCurrent: { Thread.isMainThread && current }, didFail: { failed += 1 })
             if scenario == "early copy" { copy() }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.04))
             if scenario == "later copy" { copy() }
@@ -264,6 +265,7 @@ enum TransientPasteTests {
             refuseWrite = false
             if scenario == "after paste copy" { copy() }
             let posted = successes.contains(scenario)
+            suite.expect(delivered == (posted ? 1 : 0), "directed paste reports delivery exactly once on success for \(scenario)")
             if posted {
                 suite.expect(failed == 0 && CGEvent.inserted == [text] && CGEvent.commands
                              && CGEvent.destinations == [pid, pid] && CGEvent.keyUps == 1
@@ -410,55 +412,6 @@ enum TransientPasteTests {
                          && pasteboard.data(forType: .rtf) == rich,
                          "the clipboard is restored after pasting \(text.debugDescription)")
         }
-
-        // Dictation's transcripts are marked transient and the clipboard
-        // comes back after them, also when the app quits mid-paste.
-        reset()
-        CGEventSource.held = []
-        posted = 0; failed = 0
-        suite.expect(host.paste("transcript", marksTransient: true, didPostShortcut: { posted += 1 },
-                                didFail: { failed += 1 }),
-                     "a transient paste is admitted")
-        pump { posted + failed == 1 }
-        suite.expect(CGEvent.inserted == ["transcript"] && CGEvent.transient && posted == 1 && failed == 0,
-                     "a transient paste delivers text that clipboard managers skip")
-        pump { pasteboard.string(forType: .string) == "original" }
-        suite.expect(pasteboard.string(forType: .string) == "original" && pasteboard.data(forType: .rtf) == rich,
-                     "the clipboard is restored after a transient paste")
-
-        reset()
-        CGEventSource.held = []
-        CGEvent.inserted = []
-        posted = 0; failed = 0
-        let untouched = pasteboard.changeCount
-        suite.expect(host.paste("too late", marksTransient: true, didPostShortcut: { posted += 1 },
-                                didFail: { failed += 1 }),
-                     "a paste is admitted just before a quit")
-        host.restorePendingClipboardNow()
-        pump { posted + failed == 1 }
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.6))
-        suite.expect(failed == 1 && posted == 0 && CGEvent.inserted.isEmpty
-                     && pasteboard.changeCount == untouched && pasteboard.string(forType: .string) == "original",
-                     "a quit before the paste writes leaves the clipboard untouched and pastes nothing")
-
-        reset()
-        CGEventSource.held = []
-        CGEvent.inserted = []
-        posted = 0; failed = 0
-        duringWrite = {
-            duringWrite = nil
-            host.restorePendingClipboardNow()
-        }
-        suite.expect(host.paste("mid write", marksTransient: true, didPostShortcut: { posted += 1 },
-                                didFail: { failed += 1 }),
-                     "a paste is admitted while the app quits")
-        pump { posted + failed == 1 }
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.6))
-        duringWrite = nil
-        suite.expect(failed == 1 && posted == 0 && CGEvent.inserted.isEmpty,
-                     "a quit while the paste writes pastes nothing")
-        suite.expect(pasteboard.string(forType: .string) == "original" && pasteboard.data(forType: .rtf) == rich,
-                     "a quit while the paste writes still gives the clipboard back")
 
         reset()
         let provider = PromisedImage()

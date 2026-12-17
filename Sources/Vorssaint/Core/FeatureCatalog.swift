@@ -422,7 +422,7 @@ extension AppFeature {
              .micMute, .musicBlock, .notchWatch:
             return []
         case .dictation:
-            if #available(macOS 26.0, *) {
+            if AppleSpeechEngine.supportsAnalyzerAPI {
                 return [.microphone, .accessibility]
             }
             return [.microphone, .speechRecognition, .accessibility]
@@ -620,8 +620,7 @@ extension AppFeature {
                 if let route = AppleSpeechEngine.knownRoute(for: language) {
                     return route.backend.requiresSpeechRecognitionPermission
                 }
-                if #available(macOS 26.0, *) { return false }
-                return true
+                return !AppleSpeechEngine.supportsAnalyzerAPI
             default:
                 return true
             }
@@ -659,12 +658,6 @@ extension AppFeature {
 }
 
 extension AppPermission {
-    /// Whether this permission can change while System Settings is open and
-    /// needs periodic polling while a permission surface is visible.
-    var monitorsActivePolling: Bool {
-        self == .accessibility || self == .screenRecording
-    }
-
     var symbolName: String {
         switch self {
         case .accessibility: return "accessibility"

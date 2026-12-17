@@ -22,8 +22,7 @@ protocol DictationAppleSpeechStatusProviding: AnyObject {
 extension AppleSpeechEngine: DictationAppleSpeechStatusProviding {
     var usesLegacyRecognizer: Bool {
         if let route = Self.knownRoute(for: languageProvider()) { return route.backend == .speechRecognizer }
-        if #available(macOS 26.0, *) { return false }
-        return true
+        return !Self.supportsAnalyzerAPI
     }
     func supportedLocaleIdentifiers() async -> [String] { await Self.supportedLocaleIdentifiers() }
     func speechPermission() -> DictationAuthorization? { usesLegacyRecognizer ? Self.speechAuthorization() : nil }

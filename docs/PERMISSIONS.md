@@ -10,7 +10,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 | Screen Recording | Yes | Window previews, screenshots, copy text from screen, magnified color picking, screen recordings and Mac sound in audio-only recordings |
 | System Audio Recording | Yes | Volume Mixer, optional live equalizer and Mac sound in audio-only and screen recordings |
 | Microphone | Yes | Dictation via its shortcut or a microphone or transcription test in Settings, and microphone audio in audio-only and screen recordings, only when you turn it on |
-| Speech Recognition | Yes | Apple dictation on macOS 14 and 15, and on later versions for languages Apple's newer speech models do not cover |
+| Speech Recognition | Yes | Dictation when the Apple engine uses the older speech recognizer |
 | Camera | Yes | The camera preview mirror, floating or inside the notch |
 | Calendars | Yes | Upcoming appointments in the notch |
 | Bluetooth | Yes | Accessory battery levels in Monitor, optional accessory alerts in the notch and Bluetooth on sleep |
@@ -35,7 +35,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 - **Dock click to minimize**, which spots clicks on the Dock icon of the active app and minimizes or restores its windows.
 - **Middle click**, which turns a three finger press on the trackpad into a middle click.
 - **Paste as plain text**, which presses ⌘V for you after stripping the formatting.
-- **Dictation**, which presses ⌘V for you to paste the transcribed text into the app in front.
+- **Dictation**, which sends ⌘V to the app where you started recording. That app must still be in front when the text is ready.
 - **Finder cut and paste**, which steps in on ⌘X and ⌘V while Finder is in front.
 - **Quit on close**, which spots when an app's last window goes away.
 - **Radial menu**, for wheel actions that press a key combo or a media key
@@ -84,9 +84,9 @@ If you select both sources for an audio-only recording and only one provides aud
 
 ## Speech Recognition
 
-**Why it comes up.** Apple's speech recognizer asks for this permission before it turns speech into text. On macOS 26 and later, Dictation uses Apple's newer on-device speech models, which need no permission, and falls back to the speech recognizer only for a language those models do not cover. Dictation settings show the permission only when the chosen language needs it.
+**Why it comes up.** Apple's speech recognizer asks for this permission before it turns speech into text. On macOS 26 and later, Dictation can use Apple's newer on-device speech models without this permission. Dictation settings show when the older recognizer needs access.
 
-**What uses it.** Dictation with the Apple engine on macOS 14 and 15, and on later versions for languages Apple's newer speech models do not cover. Recognition is required to run on the Mac: a language that macOS can recognize only on a server is shown as unsupported instead.
+**What uses it.** Dictation uses the older Apple recognizer on macOS 14 and 15, in builds made with an older SDK, and for languages the newer models do not cover. Recognition runs on the Mac. Languages that require a server appear as unsupported.
 
 **If you say no.** The Apple engine cannot transcribe the languages that need it. Everything else in the app carries on as normal.
 

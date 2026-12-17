@@ -108,6 +108,15 @@ enum AppleSpeechAvailabilityRules {
 final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sendable {
     static let shared = AppleSpeechEngine()
 
+    // Speech exists on older SDKs too. FoundationModels marks the macOS 26
+    // SDK generation that introduced SpeechAnalyzer. No AI hardware is required.
+    static var supportsAnalyzerAPI: Bool {
+        #if compiler(>=6.2) && canImport(FoundationModels)
+        if #available(macOS 26.0, *) { return true }
+        #endif
+        return false
+    }
+
     enum InstallState: Equatable, Sendable { case idle, installing(progress: Double), failed(DictationError) }
     struct Route: Equatable, Sendable { let backend: AppleSpeechBackend; let localeIdentifier: String }
 
@@ -131,6 +140,7 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
         let key = language.resolvedLocale().identifier
         if let cached = routeLock.withLock({ routeCache[key] }) { return cached }
         var speechLocale: String?, dictationLocale: String?
+        #if compiler(>=6.2) && canImport(FoundationModels)
         if #available(macOS 26.0, *) {
             let req = language.resolvedLocale()
             if SpeechTranscriber.isAvailable {
@@ -142,6 +152,7 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
                                         supported: await DictationTranscriber.supportedLocales)
             }
         }
+        #endif
         let legacyLocale: String? = (speechLocale == nil && dictationLocale == nil) ? {
             guard let id = AppleSpeechLocaleMatcher.bestMatch(
                 for: language.resolvedLocale().identifier, among: SFSpeechRecognizer.supportedLocales().map(\.identifier),
@@ -177,10 +188,12 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
     static func supportedLocaleIdentifiers() async -> [String] {
         var ids = Set(SFSpeechRecognizer.supportedLocales()
             .filter { SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true }.map(\.identifier))
+        #if compiler(>=6.2) && canImport(FoundationModels)
         if #available(macOS 26.0, *) {
             if SpeechTranscriber.isAvailable { ids.formUnion(await SpeechTranscriber.supportedLocales.map(\.identifier)) }
             ids.formUnion(await DictationTranscriber.supportedLocales.map(\.identifier))
         }
+        #endif
         var seen = Set<String>()
         return ids.sorted().filter { seen.insert(AppleSpeechLocaleMatcher.normalized($0)).inserted }
     }
@@ -197,9 +210,13 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
         let result: DictationEngineAvailability
         if let route = await Self.route(for: language) {
             if #available(macOS 26.0, *), route.backend.usesSpeechAnalyzer {
+                #if compiler(>=6.2) && canImport(FoundationModels)
                 result = AppleSpeechAvailabilityRules.availability(
                     assetState: await Self.assetState(for: route), localeIdentifier: route.localeIdentifier,
                     installProgress: lock.withLock { installProgress })
+                #else
+                result = .unsupported(.languageNotSupported(route.localeIdentifier))
+                #endif
             } else {
                 let rec = SFSpeechRecognizer(locale: Locale(identifier: route.localeIdentifier))
                 result = AppleSpeechAvailabilityRules.legacyAvailability(
@@ -236,6 +253,7 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
     }
 
     private func install(route: Route, reportsProgress: Bool) async throws {
+        #if compiler(>=6.2) && canImport(FoundationModels)
         guard #available(macOS 26.0, *), route.backend.usesSpeechAnalyzer else { return }
         let locale = Locale(identifier: route.localeIdentifier)
         if reportsProgress { lock.withLock { installProgress = 0 }; await publishInstall(.installing(progress: 0)) }
@@ -256,6 +274,7 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
         }
         try Task.checkCancellation()
         try await req.downloadAndInstall()
+        #endif
     }
 
     private func finishInstall(_ state: InstallState) async {
@@ -290,7 +309,9 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
         do {
             text = try await DictationDeadline.run(seconds: AppleSpeechAvailabilityRules.timeout(forAudioDuration: audio.duration)) { [self] in
                 guard let route = await Self.route(for: language) else { throw DictationError.engineUnavailable }
+                #if compiler(>=6.2) && canImport(FoundationModels)
                 if #available(macOS 26.0, *), route.backend.usesSpeechAnalyzer { return try await transcribeWithAnalyzer(audio, route: route) }
+                #endif
                 return try await transcribeWithRecognizer(audio, localeIdentifier: route.localeIdentifier)
             }
         } catch { throw Self.dictationError(from: error) }
@@ -302,9 +323,12 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
     }
 
     func unload() {
+        #if compiler(>=6.2) && canImport(FoundationModels)
         if #available(macOS 26.0, *) { Task.detached(priority: .utility) { await SpeechModels.endRetention() } }
+        #endif
     }
 
+    #if compiler(>=6.2) && canImport(FoundationModels)
     @available(macOS 26.0, *)
     private static func analyzerModule(_ backend: AppleSpeechBackend, locale: Locale)
         -> (module: any SpeechModule, installedLocales: () async -> [Locale], collect: @Sendable () async throws -> [String])? {
@@ -349,6 +373,7 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
         context.contextualStrings[.general] = terms
         try? await analyzer.setContext(context)
     }
+    #endif
 
     private static func makeRecognizerRequest(partial: Bool, terms: [String])
         -> (request: SFSpeechAudioBufferRecognitionRequest, format: AVAudioFormat) {
@@ -364,6 +389,7 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
         return queue
     }
 
+    #if compiler(>=6.2) && canImport(FoundationModels)
     @available(macOS 26.0, *)
     private func transcribeWithAnalyzer(_ audio: DictationAudio, route: Route) async throws -> String {
         guard let mod = Self.analyzerModule(route.backend, locale: Locale(identifier: route.localeIdentifier)) else {
@@ -390,6 +416,7 @@ final class AppleSpeechEngine: DictationEngine, ObservableObject, @unchecked Sen
             } catch { collector.cancel(); await analyzer.cancelAndFinishNow(); throw error }
         } onCancel: { collector.cancel(); Task { await analyzer.cancelAndFinishNow() } }
     }
+    #endif
 
     private func transcribeWithRecognizer(_ audio: DictationAudio, localeIdentifier: String) async throws -> String {
         guard await Self.requestSpeechAuthorization() else { throw DictationError.speechPermissionDenied }
@@ -479,16 +506,19 @@ extension AppleSpeechEngine {
         let task = Task(priority: .userInitiated) { [self] in
             defer { input.finish() }
             guard let route = await Self.route(for: language), !Task.isCancelled else { return }
+            #if compiler(>=6.2) && canImport(FoundationModels)
             if #available(macOS 26.0, *), route.backend.usesSpeechAnalyzer {
                 await streamWithAnalyzer(chunks, route: route, terms: terms, onText: onText)
-            } else {
-                await Self.streamWithRecognizer(chunks, localeIdentifier: route.localeIdentifier, terms: terms,
-                                                finish: { input.finish() }, onText: onText)
+                return
             }
+            #endif
+            await Self.streamWithRecognizer(chunks, localeIdentifier: route.localeIdentifier, terms: terms,
+                                            finish: { input.finish() }, onText: onText)
         }
         return DictationLiveTranscription(append: { input.yield($0) }, stop: { input.finish(); task.cancel() })
     }
 
+    #if compiler(>=6.2) && canImport(FoundationModels)
     private static func pumpLiveResults<S: AsyncSequence>(
         _ results: S, extract: (S.Element) -> (String, Bool), onText: @Sendable (String) -> Void
     ) async throws {
@@ -543,6 +573,7 @@ extension AppleSpeechEngine {
             Task { await analyzer.cancelAndFinishNow() }
         }
     }
+    #endif
 
     private static func streamWithRecognizer(_ chunks: AsyncStream<[Float]>, localeIdentifier: String, terms: [String],
                                              finish: @escaping @Sendable () -> Void,

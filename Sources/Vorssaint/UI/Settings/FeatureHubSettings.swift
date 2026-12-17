@@ -925,10 +925,14 @@ struct PermissionsPortalSections: View {
     @ObservedObject private var permissions = Permissions.shared
     let hub: FeatureHubStrings
     let visiblePermissions: [AppPermission]
+    let onboardingFeatures: Set<AppFeature>?
+    @State private var automation: [Permissions.AutomationTarget: Permissions.AutomationStatus] = [:]
     @State private var pollingDemandID = UUID()
 
     init(hub: FeatureHubStrings,
-         visiblePermissions: [AppPermission] = AppPermission.allCases) {
+         visiblePermissions: [AppPermission] = AppPermission.allCases,
+         onboardingFeatures: Set<AppFeature>? = nil) {
+        self.onboardingFeatures = onboardingFeatures
         self.hub = hub
         self.visiblePermissions = visiblePermissions
     }
@@ -937,7 +941,8 @@ struct PermissionsPortalSections: View {
         ForEach(visiblePermissions, id: \.self) { permission in
             PermissionPortalRow(permission: permission,
                                 hub: hub,
-                                status: permissions.status(for: permission))
+                                status: status(for: permission),
+                                onboardingFeatures: onboardingFeatures)
             if permission != visiblePermissions.last {
                 Divider().padding(.leading, 42)
             }
@@ -947,25 +952,99 @@ struct PermissionsPortalSections: View {
             // read the moment the portal shows; automation is checked off the
             // main thread because the AE round trip can block briefly.
             permissions.refresh()
-            if visiblePermissions.contains(where: \.monitorsActivePolling) {
+            if visiblePermissions.contains(.accessibility)
+                || visiblePermissions.contains(.screenRecording) {
                 permissions.setActivePermissionSurface(pollingDemandID, visible: true)
             }
-            if visiblePermissions.contains(.automationFinder) {
-                permissions.refreshFinderAutomation()
+            guard visiblePermissions.contains(.automationFinder) else { return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let finder = Permissions.automationStatus(for: .finder)
+                DispatchQueue.main.async {
+                    automation = [.finder: finder]
+                }
             }
         }
         .onDisappear {
             permissions.setActivePermissionSurface(pollingDemandID, visible: false)
         }
     }
+
+    private func status(for permission: AppPermission) -> PermissionPortalRow.Status {
+        switch permission {
+        case .accessibility: return permissions.accessibility ? .granted : .missing
+        case .screenRecording: return permissions.screenRecording ? .granted : .missing
+        case .fullDiskAccess: return permissions.fullDiskAccess ? .granted : .missing
+        case .filesAndFolders:
+            guard AppFeature.cleaner.isAvailable,
+                  WhatsAppDownloadSupport.isEnabled else {
+                return .unknown
+            }
+            switch WhatsAppDownloadManager.shared.accessStatus {
+            case .available: return .granted
+            case .denied: return .missing
+            case .unknown: return .unknown
+            }
+        case .notifications:
+            switch permissions.notifications {
+            case .granted: return .granted
+            case .denied, .undetermined: return .missing
+            case .unknown: return .unknown
+            }
+        case .automationFinder: return automationStatus(.finder)
+        case .automationPlayback: return .unknown
+        case .audioCapture:
+            // No public check exists for system audio capture; the mixer
+            // reports a failed tap, which is the one readable signal.
+            if AppFeature.mixer.isAvailable, AppVolumeMixer.shared.needsPermission {
+                return .missing
+            }
+            return .unknown
+        case .microphone:
+            switch permissions.microphone {
+            case .granted: return .granted
+            case .denied, .undetermined: return .missing
+            case .unknown: return .unknown
+            }
+        case .speechRecognition:
+            switch permissions.speechRecognition {
+            case .granted: return .granted
+            case .denied, .undetermined: return .missing
+            case .unknown: return .unknown
+            }
+        case .calendar:
+            guard let access = permissions.calendarAccess else { return .unknown }
+            return access == .fullAccess ? .granted : .missing
+        case .camera:
+            switch permissions.camera {
+            case .granted: return .granted
+            case .denied, .undetermined: return .missing
+            case .unknown: return .unknown
+            }
+        case .appManagement:
+            // macOS has no public preflight API for this permission. The
+            // system records the app only after its first protected write.
+            return .unknown
+        }
+    }
+
+    private func automationStatus(_ target: Permissions.AutomationTarget) -> PermissionPortalRow.Status {
+        switch automation[target] {
+        case .granted: return .granted
+        case .denied, .undetermined: return .missing
+        case .notDeterminable, .none: return .unknown
+        }
+    }
 }
 
 private struct PermissionPortalRow: View {
+    enum Status { case granted, missing, unknown }
+
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.colorScheme) private var colorScheme
     let permission: AppPermission
     let hub: FeatureHubStrings
-    let status: Permissions.PermissionStatus
+    let status: Status
+    let onboardingFeatures: Set<AppFeature>?
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -994,15 +1073,25 @@ private struct PermissionPortalRow: View {
                 if status == .granted, activeFeatures.isEmpty {
                     unusedCard
                 }
-                PermissionActionButtons(permission: permission, alwaysShowOpenSettings: true)
-                    .padding(.top, 2)
+                HStack(spacing: 8) {
+                    if status != .granted, hasRequestFlow {
+                        Button(hub.requestButton) { request() }
+                    }
+                    Button(hub.openSystemSettings) { openSystemSettings() }
+                }
+                .controlSize(.small)
+                .padding(.top, 2)
             }
         }
         .accessibilityElement(children: .combine)
     }
 
     private var activeFeatures: [AppFeature] {
-        AppFeature.activeFeatures(using: permission).filter {
+        if let onboardingFeatures {
+            return onboardingFeatures.filter { $0.onboardingPermissions.contains(permission) }
+                .sorted { $0.hubTitle(l10n.s, hub: hub).localizedStandardCompare($1.hubTitle(l10n.s, hub: hub)) == .orderedAscending }
+        }
+        return AppFeature.activeFeatures(using: permission).filter {
             permission != .notifications || $0 != .monitorPower || PowerSampler.hasInternalBattery
         }
     }
@@ -1051,6 +1140,57 @@ private struct PermissionPortalRow: View {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(Color.primary.opacity(0.05))
             )
+    }
+
+    private var hasRequestFlow: Bool {
+        switch permission {
+        case .accessibility, .screenRecording, .fullDiskAccess: return true
+        case .notifications: return Permissions.shared.notifications == .undetermined
+        case .calendar: return Permissions.shared.calendarAccess == .notDetermined
+            || Permissions.shared.calendarAccess == .writeOnly
+        case .camera: return Permissions.shared.camera == .undetermined
+        case .microphone: return Permissions.shared.microphone == .undetermined
+        case .speechRecognition: return Permissions.shared.speechRecognition == .undetermined
+        case .filesAndFolders, .automationFinder, .automationPlayback, .audioCapture,
+             .appManagement: return false
+        }
+    }
+
+    private func request() {
+        switch permission {
+        case .accessibility: Permissions.shared.requestAccessibility()
+        case .screenRecording: Permissions.shared.requestScreenRecording()
+        case .fullDiskAccess: Permissions.shared.requestFullDiskAccess()
+        case .notifications:
+            Notifier.requestPermission()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                Permissions.shared.refresh()
+            }
+        case .calendar: Permissions.shared.requestCalendar()
+        case .camera: Permissions.shared.requestCamera()
+        case .microphone: Permissions.shared.requestMicrophone()
+        case .speechRecognition: Permissions.shared.requestSpeechRecognition()
+        case .filesAndFolders, .automationFinder, .automationPlayback, .audioCapture,
+             .appManagement:
+            break
+        }
+    }
+
+    private func openSystemSettings() {
+        switch permission {
+        case .accessibility: Permissions.shared.openAccessibilitySettings()
+        case .screenRecording: Permissions.shared.openScreenRecordingSettings()
+        case .fullDiskAccess: Permissions.shared.openFullDiskAccessSettings()
+        case .filesAndFolders: Permissions.shared.openFilesAndFoldersSettings()
+        case .notifications: Permissions.shared.openNotificationSettings()
+        case .automationFinder, .automationPlayback: Permissions.shared.openAutomationSettings()
+        case .audioCapture: Permissions.shared.openAudioCaptureSettings()
+        case .microphone: Permissions.shared.openMicrophoneSettings()
+        case .speechRecognition: Permissions.shared.openSpeechRecognitionSettings()
+        case .calendar: Permissions.shared.openCalendarSettings()
+        case .camera: Permissions.shared.openCameraSettings()
+        case .appManagement: Permissions.shared.openAppManagementSettings()
+        }
     }
 }
 
