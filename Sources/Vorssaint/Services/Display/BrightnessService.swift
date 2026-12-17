@@ -843,8 +843,10 @@ final class BrightnessService: ObservableObject {
     /// that shows the level itself passes `announces: false`.
     func setBrightness(_ value: Double, for id: CGDirectDisplayID, target: UUID? = nil,
                        showOSD: Bool = false, smooth: Bool = false, announces: Bool = true) {
-        guard value.isFinite, !displayPowerIsSuspended,
-              let index = displays.firstIndex(where: { $0.id == id }),
+        // macOS drives its own panels as soon as they wake. Other monitors
+        // wait until the scan after a wake has checked their connections.
+        guard value.isFinite, let index = displays.firstIndex(where: { $0.id == id }),
+              !displayPowerIsSuspended || displays[index].method == .system,
               let published = displays[index].brightnessTarget,
               target == nil || target == published else { return }
         let fingerprint = Self.displayFingerprint(id)
@@ -2247,8 +2249,6 @@ final class BrightnessService: ObservableObject {
         rebuildGeneration += 1
         rebuildingTopology = nil
         pendingLevels = [:]
-        let panel = backlights.online.filter { CGDisplayIsBuiltin($0.key) != 0 }
-        _ = backlights.discover(panel)
         stateLock.unlock()
     }
 

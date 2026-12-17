@@ -419,8 +419,7 @@ enum BrightnessReconnectTests {
         scan(isolated, pair, [2: .dead])
         move(isolated, 2, 0.1)
         move(isolated, 3, 0.8)
-        isolated.displaysWillSleep()
-        isolated.displayPowerIsSuspended = false
+        scan(isolated, [:])
         isolated.unreadableGamma = [2]
         isolated.writes = []
         for _ in 0..<5 { scan(isolated, pair, [2: .dead]) }
@@ -494,27 +493,61 @@ enum BrightnessReconnectTests {
         scan(superseded, [5: a])
         suite.expect(superseded.level(5) == 0.6, "a superseded scan cannot replace confirmed hardware memory")
 
-        for monitors: [UInt32: String] in [[2: "1:2:0"], [2: a, 3: a]] {
-            let sleeping = Service()
-            scan(sleeping, monitors, [2: .dead, 3: .dead])
-            move(sleeping, 2, 0.4)
-            sleeping.displaysWillSleep()
-            sleeping.displayPowerIsSuspended = false
-            scan(sleeping, monitors, [2: .dead, 3: .dead])
-            suite.expect(sleeping.gammaBaselines[2]?.red == [1] && sleeping.gamma[2] == 0.4,
-                         "sleep cannot turn the scaled curve into a new baseline")
-            move(sleeping, 2, 1)
-            suite.expect(sleeping.gamma[2] == 1 && sleeping.gamma[3] == nil,
-                         "a display with no unique serial can still return to full brightness after sleep")
-            move(sleeping, 2, 0.3)
-            sleeping.displaysWillSleep()
-            sleeping.displayPowerIsSuspended = false
-            sleeping.gamma[2] = 0.85
-            sleeping.writes = []
-            scan(sleeping, monitors, [2: .dead, 3: .dead])
-            suite.expect(sleeping.level(2) == 1 && sleeping.gamma[2] == 0.85 && sleeping.writes.isEmpty,
-                         "a different curve after sleep is left alone on an uncertain connection")
+        // The same displays are still connected after an ordinary sleep, with
+        // or without a unique serial. A wake also resets the gamma curve.
+        func sleep(_ service: Service) {
+            service.displaysWillSleep()
+            suite.expect(service.displayPowerIsSuspended, "sleep pauses brightness work")
+            service.displayPowerIsSuspended = false
         }
+        for monitors: [UInt32: String] in [[2: a], [2: "1:2:0"], [2: a, 3: a]] {
+            let dead: [UInt32: DDCProbe] = [2: .dead, 3: .dead]
+            for wakeCurve: Float? in [nil, 1] {
+                let sleeping = Service()
+                scan(sleeping, monitors, dead)
+                move(sleeping, 2, 0.1)
+                sleep(sleeping)
+                if let wakeCurve { sleeping.gamma[2] = wakeCurve }
+                scan(sleeping, monitors, dead)
+                suite.expect(sleeping.level(2) == 0.1 && sleeping.gamma[2] == 0.1
+                             && sleeping.gammaBaselines[2]?.red == [1],
+                             "software dimming survives sleep at the level the person chose")
+                move(sleeping, 2, 1)
+                suite.expect(sleeping.gamma[2] == 1 && sleeping.gamma[3] == nil,
+                             "a display can still return to full brightness after sleep")
+                move(sleeping, 2, 0.1)
+                sleep(sleeping)
+                scan(sleeping, [2: b], dead)
+                suite.expect(sleeping.level(2) == 1 && sleeping.gammaBaselines[2]?.fingerprint == b,
+                             "another monitor found after sleep does not inherit the dim")
+            }
+            let writeOnly = Service()
+            scan(writeOnly, monitors)
+            move(writeOnly, 2, 0.9)
+            sleep(writeOnly)
+            scan(writeOnly, monitors)
+            suite.expect(writeOnly.level(2) == 0.9, "a monitor that cannot be read keeps its level after sleep")
+            let combined = Service()
+            combined.extended = [monitors[2]! + "|port2"]
+            let reply: [UInt32: DDCProbe] = [2: .replied(current: 0, maximum: 100)]
+            scan(combined, monitors, reply)
+            move(combined, 2, 0.1)
+            sleep(combined)
+            combined.gamma[2] = 1
+            scan(combined, monitors, reply)
+            suite.expect(combined.level(2) == 0.1, "extended dimming survives sleep")
+        }
+        // Keys work on macOS's own panels before the scan after a wake.
+        let waking = Service()
+        system = [2: 0.5]
+        scan(waking, [2: a, 3: b])
+        waking.writes = []
+        waking.displaysWillSleep()
+        move(waking, 2, 0.6)
+        move(waking, 3, 0.6)
+        suite.expect(waking.level(2) == 0.6 && system[2] == 0.6 && waking.level(3) == 0.5 && waking.writes.isEmpty,
+                     "only a system display accepts a change before the scan after a wake")
+        system = [:]
 
         let failed = Service()
         scan(failed, [2: a])
