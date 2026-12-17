@@ -58,6 +58,19 @@ enum AgentUsageArchiveTests {
         let data = AgentUsageArchive.encode(contents, build: build)
         let decoded = AgentUsageArchive.decode(data, build: build)
         suite.expect(decoded == contents, "saved progress reads back as it was written")
+        // The DeepSeek flag is false in this fixture's codex state. Setting it
+        // here catches a write/read order swap with the Codex flags, which
+        // would otherwise round-trip two falses and look correct.
+        var flagged = contents
+        let saved = flagged.cursors[0]
+        var flaggedState = saved.state
+        flaggedState.dshSubagent = true
+        flagged.cursors[0] = AgentLogCursor.Saved(
+            path: saved.path, provider: saved.provider, offset: saved.offset, identity: saved.identity,
+            discarding: saved.discarding, modified: saved.modified, state: flaggedState,
+            fingerprint: saved.fingerprint, cursorSample: saved.cursorSample)
+        suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(flagged, build: build), build: build) == flagged,
+                     "a cursor's DeepSeek subagent flag survives the archive")
         var sourced = contents
         sourced.store.limits = [AgentLimits.Source.sessionLog, .claudeApp, .account].map {
             AgentLimits(provider: .codex, windows: [AgentLimitWindow(id: "test", kind: .session, minutes: 300,
@@ -353,7 +366,7 @@ enum AgentUsageArchiveTests {
             ("CursorUnmeteredResponse", labels(CursorUnmeteredResponse()), ["minute", "model", "undatedThrough"]),
             ("AgentLogState", labels(cursor.state),
              ["session", "project", "model", "turnOpen", "sawUsageRecords", "lastTotal", "serviceTier",
-              "codexSubagent", "codexHeaderRead", "codexRoot", "codexTotalsSession",
+              "dshSubagent", "codexSubagent", "codexHeaderRead", "codexRoot", "codexTotalsSession",
               "copilotTotals", "copilotRequests", "copilotRequestModels", "copilotReportedRequests",
               "copilotTurnID", "copilotFinalResponse", "cursorPromptCount", "cursorPromptTimestamp", "cursorLastActivity",
               "cursorUnmeteredMinutes", "cursorUnmeteredModelMinutes", "cursorUndatedResponseThrough",
@@ -364,6 +377,60 @@ enum AgentUsageArchiveTests {
             suite.expect(layout.stored == layout.written,
                          "every stored property of \(layout.name) has its place in the archive's layout or is listed as not kept")
         }
+        reportedCost(suite)
+    }
+
+    /// A provider's own charge is not a price-list estimate. The archive keeps
+    /// the flag that says so, and a relaunch that reprices list-derived rows
+    /// leaves the reported amount alone — otherwise a model the list does not
+    /// know loses the money the provider actually billed, zero included.
+    private static func reportedCost(_ suite: TestSuite) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "vorss-archive-cost-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let feed = folder.appending(path: "session-dsh.jsonl")
+        try? Data("{}\n".utf8).write(to: feed)
+
+        let store = AgentUsageStore()
+        let paid = AgentUsageRecord(provider: .dsh, date: Date(timeIntervalSince1970: 1_790_088_000),
+                                    model: "deepseek/unlisted-archive-test", project: "app", session: "s-dsh",
+                                    tokens: AgentTokens(input: 10, cacheRead: 20, output: 5), cost: 0.001,
+                                    savings: 0, reportedCost: true)
+        let zero = AgentUsageRecord(provider: .dsh, date: Date(timeIntervalSince1970: 1_790_088_100),
+                                    model: "deepseek/unlisted-archive-test", project: "app", session: "s-dsh",
+                                    tokens: AgentTokens(input: 1, output: 1), cost: 0, savings: 0, reportedCost: true)
+        for (key, record) in [("dsh:paid", paid), ("dsh:zero", zero)] {
+            store.apply([.usage(key: key, record: record, billable: AgentBillable(tokens: record.tokens))],
+                        file: feed.path, provider: .dsh, tracksTurns: true, modified: Date())
+        }
+        // Reading it once gives the cursor a real inode and fingerprint, which
+        // a resumed launch checks before keeping what the file accounted for.
+        let cursor = AgentLogCursor(path: feed.path, provider: .dsh)
+        AgentLogReader.readAppended(cursor) { _ in }
+        let contents = AgentUsageArchive.Contents(providers: [.dsh], store: store.saved, cursors: [cursor.saved])
+        guard let decoded = AgentUsageArchive.decode(AgentUsageArchive.encode(contents, build: build), build: build) else {
+            suite.expect(false, "a DeepSeek feed's reported charges decode")
+            return
+        }
+        suite.expect(decoded.store.records.allSatisfy { $0.record.reportedCost && $0.record.cost != nil },
+                     "a reported charge round-trips with its flag, a recorded zero included")
+        let resumed = AgentUsageArchive.resume(decoded, logs: [feed.path], since: .distantPast)
+        let costs = resumed.store.saved.records.sorted { $0.record.date < $1.record.date }.compactMap(\.record.cost)
+        suite.expect(costs.count == 2 && abs(costs[0] - 0.001) < 1e-9 && costs[1] == 0,
+                     "a relaunch reprices list-derived rows but keeps the amount DeepSeek reported")
+
+        // A re-read of the same response with larger counts must not turn the
+        // reported charge into a list estimate either.
+        let merged = AgentUsageStore()
+        let updated = AgentUsageRecord(provider: .dsh, date: paid.date, model: paid.model, project: paid.project,
+                                       session: paid.session, tokens: AgentTokens(input: 20, cacheRead: 20, output: 6),
+                                       cost: 0.002, savings: 0, reportedCost: true)
+        for record in [paid, updated] {
+            merged.apply([.usage(key: "dsh:paid", record: record, billable: AgentBillable(tokens: record.tokens))],
+                         file: feed.path, provider: .dsh, tracksTurns: true, modified: Date())
+        }
+        suite.expect(merged.records.count == 1 && merged.records[0].cost == 0.002 && merged.records[0].reportedCost,
+                     "a re-read response keeps the charge DeepSeek reported instead of repricing it")
     }
 
     /// OpenCode's database is read again at each launch. Nothing from it is
