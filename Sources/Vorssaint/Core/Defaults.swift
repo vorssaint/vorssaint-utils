@@ -423,6 +423,7 @@ enum DefaultsKey {
 
     // System monitor — live metrics shown next to the menu bar icon (opt-in).
     static let menuBarCPU = "menuBarCPU"
+    static let menuBarLoadAverage = "menuBarLoadAverage"
     static let menuBarGPU = "menuBarGPU"
     static let menuBarMemory = "menuBarMemory"
     static let menuBarCPUTemperature = "menuBarCPUTemperature"
@@ -1265,7 +1266,7 @@ enum Defaults {
     static let allowedMenuBarMetricSpacings = ["standard", "compact"]
     static let allowedMenuBarMetricAppearances = ["values", "bars"]
     static let defaultMenuBarMetricOrder = [
-        "cpu", "cpuTemperature",
+        "cpu", "cpuTemperature", "loadAverage",
         "gpu", "gpuTemperature",
         "memory",
         "battery", "batteryTime", "batteryTemperature", "peripheralBattery",
@@ -1752,6 +1753,7 @@ enum Defaults {
         DefaultsKey.monitorInterval: 2,
         DefaultsKey.temperatureUnit: TemperatureUnit.celsius.rawValue,
         DefaultsKey.menuBarCPUTemperature: false,
+        DefaultsKey.menuBarLoadAverage: false,
         DefaultsKey.menuBarGPUTemperature: false,
         DefaultsKey.menuBarBatteryTemperature: false,
         DefaultsKey.menuBarBatteryTime: false,
