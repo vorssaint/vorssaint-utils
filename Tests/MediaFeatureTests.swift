@@ -414,6 +414,129 @@ enum MediaFeatureTests {
         suite.expect(MediaSupport.watermarkLogo(atPath: corruptLogo.path) == nil,
                "An unreadable watermark logo is rejected instead of being silently omitted")
 
+        // MARK: PDF compression
+
+        let notchToolDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vorssaint-notch-pdf-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: notchToolDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: notchToolDir) }
+        let notchPDFs = ["a.pdf", "b.pdf"].map { notchToolDir.appendingPathComponent($0) }
+        let notchImage = notchToolDir.appendingPathComponent("c.png")
+        for url in notchPDFs + [notchImage] {
+            FileManager.default.createFile(atPath: url.path, contents: Data([1]), attributes: nil)
+        }
+        suite.expect(MediaTool.pdfCompressor.acceptsInputs(notchPDFs)
+                     && !MediaTool.pdfCompressor.acceptsInputs([notchImage])
+                     && !MediaTool.imageCompressor.acceptsInputs(notchPDFs),
+                     "The PDF tool, also offered by the Notch, accepts several PDFs and nothing else")
+
+        let bestPDF = MediaPDFSupport.options(for: 100)
+        suite.expect(bestPDF == MediaPDFCompressionOptions(quality: 100,
+                                                     maxImagePPI: 300,
+                                                     jpegQuality: 92),
+               "PDF Best quality has the documented anchor")
+        let highPDF = MediaPDFSupport.options(for: 80)
+        suite.expect(highPDF == MediaPDFCompressionOptions(quality: 80,
+                                                     maxImagePPI: 240,
+                                                     jpegQuality: 88),
+               "PDF High quality is the default")
+        let balancedPDF = MediaPDFSupport.options(for: 60)
+        suite.expect(balancedPDF == MediaPDFCompressionOptions(quality: 60,
+                                                         maxImagePPI: 180,
+                                                         jpegQuality: 82),
+               "PDF Balanced quality has the documented anchor")
+        let smallPDF = MediaPDFSupport.options(for: 35)
+        suite.expect(smallPDF == MediaPDFCompressionOptions(quality: 35,
+                                                      maxImagePPI: 120,
+                                                      jpegQuality: 70),
+               "PDF Small quality has the documented anchor")
+        suite.expect(MediaPDFSupport.options(for: -4).quality == 10
+               && MediaPDFSupport.options(for: 400).quality == 100,
+               "PDF quality clamps to the visible slider")
+        suite.expect(MediaPDFSupport.options(for: 70)
+               == MediaPDFCompressionOptions(quality: 70,
+                                             maxImagePPI: 210,
+                                             jpegQuality: 85),
+               "PDF settings interpolate between neighboring anchors")
+        suite.expect(MediaPDFSupport.preset(for: 80) == .high
+               && MediaPDFSupport.preset(for: 79) == nil,
+               "Only exact PDF anchor values display a named preset")
+
+        let pdfArguments = MediaPDFSupport.ghostscriptArguments(
+            inputURL: URL(fileURLWithPath: "/tmp/Input File.pdf"),
+            outputURL: URL(fileURLWithPath: "/tmp/Output File.pdf"),
+            options: highPDF)
+        suite.expect(pdfArguments.contains("-sDEVICE=pdfwrite")
+               && pdfArguments.contains("-dColorImageResolution=240")
+               && pdfArguments.contains("-dGrayImageResolution=240")
+               && !pdfArguments.contains { $0.hasPrefix("-dJPEGQ") }
+               && pdfArguments.contains { $0.contains("/ColorImageDict << /QFactor 0.24 ")
+                   && $0.hasSuffix("setdistillerparams") }
+               && pdfArguments.contains("-sOutputFile=/tmp/Output File.pdf")
+               && Array(pdfArguments.suffix(2)) == ["-f", "/tmp/Input File.pdf"],
+               "PDF Ghostscript arguments preserve paths as process arguments")
+        suite.expect(MediaPDFSupport.jpegQFactor(for: 50) == 1
+               && MediaPDFSupport.jpegQFactor(for: 25) == 2
+               && abs(MediaPDFSupport.jpegQFactor(for: 92) - 0.16) < 0.0001,
+               "PDF JPEG quality reaches pdfwrite as a QFactor on the IJG scale")
+        suite.expect(MediaPDFSupport.progressPage(in: "Page 12\n") == 12
+               && MediaPDFSupport.progressPage(in: "GPL Ghostscript") == nil,
+               "PDF page progress accepts only Ghostscript page lines")
+
+        let pdfInput = URL(fileURLWithPath: "/tmp/report.pdf")
+        let occupiedPDFNames = Set(["report_compressed.pdf", "report_compressed-2.pdf"])
+        let uniquePDFOutput = MediaPDFSupport.outputURL(
+            for: pdfInput,
+            outputDirectory: nil,
+            fileExists: { occupiedPDFNames.contains($0.lastPathComponent) })
+        suite.expect(uniquePDFOutput.path == "/tmp/report_compressed-3.pdf",
+               "PDF output naming never overwrites an existing compressed file")
+        let chosenPDFOutput = MediaPDFSupport.outputURL(
+            for: URL(fileURLWithPath: "/one/report.pdf"),
+            outputDirectory: URL(fileURLWithPath: "/chosen"),
+            fileExists: { _ in false })
+        suite.expect(chosenPDFOutput.path == "/chosen/report_compressed.pdf",
+               "PDF output folder override replaces the source directory")
+
+        let knownGhostscriptLocations = [
+            URL(fileURLWithPath: "/opt/homebrew/bin/gs"),
+            URL(fileURLWithPath: "/usr/local/bin/gs"),
+        ]
+        suite.expect(MediaPDFSupport.ghostscriptURL(
+            knownCandidates: knownGhostscriptLocations,
+            pathCandidates: [URL(fileURLWithPath: "/custom/gs")],
+            isExecutable: { $0.path == "/usr/local/bin/gs" })?.path
+               == "/usr/local/bin/gs",
+               "PDF compressor picks the first executable known location")
+        suite.expect(MediaPDFSupport.ghostscriptURL(
+            knownCandidates: knownGhostscriptLocations,
+            pathCandidates: [URL(fileURLWithPath: "/custom/gs")],
+            isExecutable: { $0.path == "/custom/gs" })?.path == "/custom/gs",
+               "PDF compressor falls back to PATH after known locations")
+
+        let pdfIdentity = MediaPDFInputIdentity(standardizedPath: "/tmp/report.pdf",
+                                                bytes: 1_000,
+                                                modifiedAt: 100)
+        let pdfPreviewKey = MediaPDFPreviewKey(inputs: [pdfIdentity], options: highPDF)
+        suite.expect(pdfPreviewKey != MediaPDFPreviewKey(inputs: [pdfIdentity], options: balancedPDF),
+               "PDF preview cache changes with compression settings")
+
+        suite.expect(MediaPDFStrings.localized(.ko).toolTitle == "PDF 압축"
+               && MediaPDFStrings.localized(.enUS).toolTitle == "Compress PDF",
+               "PDF compressor has native Korean and English titles")
+        suite.expect(pdfPreviewKey != MediaPDFPreviewKey(
+            inputs: [MediaPDFInputIdentity(standardizedPath: "/tmp/report.pdf",
+                                           bytes: 1_001,
+                                           modifiedAt: 100)],
+            options: highPDF),
+               "PDF preview cache changes with input bytes")
+        suite.expect(MediaPDFSupport.validatedPageCount(input: 17, output: 17),
+               "PDF validation accepts an unchanged positive page count")
+        suite.expect(!MediaPDFSupport.validatedPageCount(input: 17, output: 16)
+               && !MediaPDFSupport.validatedPageCount(input: 0, output: 0),
+               "PDF validation rejects changed or empty page counts")
+
+
         for language in AppLanguage.allCases {
             let strings = MediaImageConverterStrings.localized(language)
             suite.expect(strings.filesSelectedFormat.contains("%d")

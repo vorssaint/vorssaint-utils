@@ -386,6 +386,17 @@ enum CommandBarCatalog {
                 trouble: Permissions.shared.screenRecording ? nil : .needsPermission,
                 run: { _ in afterBeat { ScreenRecorderService.shared.toggle() } }))
         }
+        if AppFeature.mediaTools.isAvailable {
+            let pdf = MediaPDFStrings.localized(language)
+            entries.append(CommandBarEntry(
+                id: "action.compressPDF",
+                title: pdf.toolTitle,
+                subtitle: area(.mediaTools, under: pdf.toolTitle),
+                keywords: [pdf.toolTitle, MediaPDFStrings.localized(.enUS).toolTitle,
+                           "shrink reduce size"].joined(separator: " "),
+                icon: .symbol("doc.richtext"),
+                run: { _ in afterBeat { QuickLauncherService.shared.showPDFCompressor() } }))
+        }
         if AppFeature.screenshot.isAvailable || AppFeature.screenRecorder.isAvailable {
             let recent = FeatureStrings.recentCaptures(language)
             entries.append(CommandBarEntry(
