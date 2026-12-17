@@ -445,7 +445,8 @@ def main():
           + "".join(declaration(recent_captures, prefix).replace(
               "ScreenshotSupport.copiedFilesDirectory()", "ScreenshotClipboardTests.copyDirectory")
               for prefix in [
-                  "    func prepareForCopy()", "    private final class CopyRequest {",
+                  "    func showHistoryWindow()", "    func prepareForCopy()",
+                  "    private final class CopyRequest {",
                   "    private final class CopyOutput {", "    func copy(", "    private func publishCopy(",
                   "    private func finishCopy(", "    private func loadScreenshot(",
                   "    private static func isSafeName(", "    func recordScreenshot(",
@@ -1030,6 +1031,8 @@ def main():
               "    func canPastePlainText(", "    func pasteQuickEntryAsPlainText(",
               "    private func invalidatePlainPaste("]).replace("private func invalidatePlainPaste", "func invalidatePlainPaste")
           + declaration(clipboard, "    private var plainPasteSessionIsActive:")
+          + declaration(clipboard, "    private var historySessionIsActive:")
+          + declaration(clipboard, "    var canCopyFromCommandBar:")
           + declaration(clipboard, "    private var anotherWindowHasKeys:").replace("private var", "var", 1)
           + declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift",
                         "    private func pasteIntoPreviousApp(").replace("private func", "func", 1)
