@@ -484,6 +484,65 @@ enum MonitorVolumeKeySettingsTests {
         suite.expect(!claimedMute && service.writes.isEmpty && Keys.NotchService.shared.shownLevels.isEmpty,
                      "the mute key passes through without feedback when only volume is supported")
 
+        service = connect(raw: 10, muted: true, settings: .init(stepPercent: 10))
+        press(.volumeUp)
+        service.finish()
+        suite.expect(service.raw == 20 && service.nativeMuted == false
+                     && service.writes == [Write(volume, 20), Write(mute, 2)]
+                     && Keys.NotchService.shared.shownLevels == [0.2],
+                     "raising a muted monitor steps from its current level instead of resetting to zero")
+
+        service = connect(raw: 10, muted: true, settings: .init(stepPercent: 10))
+        service.ignoreUnmuteReadback = true
+        press(.volumeUp)
+        service.finish()
+        suite.expect(service.raw == 20 && service.writes == [Write(volume, 20), Write(mute, 2)]
+                     && Keys.NotchService.shared.shownLevels == [0.2]
+                     && Keys.AppVolumeMixer.shared.systemOutputMuted == false,
+                     "an accepted unmute with stale muted readback still confirms when level and ceiling hold")
+        press(.volumeUp)
+        service.finish()
+        suite.expect(service.raw == 30
+                     && service.writes == [Write(volume, 20), Write(mute, 2), Write(volume, 30), Write(mute, 2)]
+                     && Keys.NotchService.shared.shownLevels == [0.2, 0.3],
+                     "repeated raises accumulate even when the display keeps reporting muted on 0x8D")
+
+        service = connect(raw: 10, muted: true, settings: .init(stepPercent: 10))
+        service.ignoreUnmuteReadback = true
+        press(.volumeUp)
+        service.finish()
+        DisplaySpeakerVolumeTests.reprobe(service)
+        suite.expect(Keys.AppVolumeMixer.shared.systemOutputMuted == false,
+                     "a later probe keeps the accepted unmute instead of restoring the stale muted reading")
+        press(.volumeDown)
+        service.finish()
+        suite.expect(Keys.NotchService.shared.shownLevels.last == 0.1,
+                     "a volume-down after an accepted unmute reports the real level, not zero")
+
+        service = connect(raw: 10, muted: true, settings: .init(stepPercent: 10))
+        service.ignoreUnmuteReadback = true
+        service.volumeOnUnmute = 80
+        press(.volumeUp)
+        service.finish()
+        suite.expect(service.writes == [Write(volume, 20), Write(mute, 2), Write(mute, 1)]
+                     && Keys.NotchService.shared.shownLevels.isEmpty,
+                     "stale muted readback still rolls back when firmware alters the volume on unmute")
+
+        service = connect(raw: 10, muted: true, settings: .init(stepPercent: 10))
+        service.ignoreUnmuteReadback = true
+        service.rejectUnmute = true
+        press(.volumeUp)
+        service.finish()
+        suite.expect(service.writes == [Write(volume, 20), Write(mute, 2)]
+                     && Keys.NotchService.shared.shownLevels.isEmpty,
+                     "a refused unmute write never confirms a volume raise")
+
+        service = connect(raw: 40, muted: true, settings: .init(stepPercent: 1, maximumPercent: 5))
+        press(.volumeUp)
+        service.finish()
+        suite.expect(service.writes.isEmpty && service.nativeMuted == true && service.raw == 40,
+                     "a muted monitor above the key ceiling stays muted on volume up")
+
         let defaults = MonitorVolumeKeySettings(stepPercent: .nan, minimumPercent: -1, maximumPercent: 0)
         suite.expect(defaults.stepPercent == 6.25 && defaults.minimumPercent == 0 && defaults.maximumPercent == 100,
                      "invalid or missing preferences use the standard grid and full range")
