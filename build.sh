@@ -456,7 +456,6 @@ if (( TEST )); then
         Sources/Vorssaint/Core/FeatureStrings.swift
         Sources/Vorssaint/Core/KillProcessStrings.swift
         Sources/Vorssaint/Core/PortManagerStrings.swift
-        Sources/Vorssaint/Core/IconChangerStrings.swift
         Sources/Vorssaint/Core/WhatsAppDownloadStrings.swift
         Sources/Vorssaint/Core/WhatsAppOrganizerStrings.swift
         Sources/Vorssaint/Core/ReleaseNotes.swift
@@ -484,8 +483,10 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Homebrew/HomebrewManager.swift
         Sources/Vorssaint/UI/MenuPanel/PanelHomebrewFilterPicker.swift
         Sources/Vorssaint/UI/HomebrewOperationStatusView.swift
+        Sources/Vorssaint/Services/IconChanger/IconChangerSupport.swift
         Sources/Vorssaint/Services/AppUpdates/AppUpdatesSupport.swift
         Sources/Vorssaint/Services/AppUpdates/AppUpdateFeedSupport.swift
+        Sources/Vorssaint/Core/IconChangerStrings.swift
         Sources/Vorssaint/Core/AppUpdateStrings.swift
         Sources/Vorssaint/Core/DiskImageInstallerStrings.swift
         Sources/Vorssaint/Services/DiskImageInstaller/DiskImageInstallerSupport.swift
@@ -604,7 +605,6 @@ if (( TEST )); then
         Sources/Vorssaint/Services/DetachedProcess.swift
         Sources/Vorssaint/Services/ShellSupport.swift
         Sources/Vorssaint/Services/PortManager/PortManagerSupport.swift
-        Sources/Vorssaint/Services/IconChanger/IconChangerSupport.swift
         Sources/Vorssaint/Services/Metrics/NetworkProcessSupport.swift
         Sources/Vorssaint/Services/Metrics/NetworkSampler.swift
         Sources/Vorssaint/Services/Metrics/NetworkAddressService.swift

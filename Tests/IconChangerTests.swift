@@ -8,7 +8,8 @@ enum IconChangerTests {
     static func run(_ suite: TestSuite) {
         // MARK: Feature catalog & onboarding permissions
 
-        suite.expect(AppFeature.iconChanger.permissions == [.appManagement]
+        suite.expect(!AppFeature.iconChanger.installedByDefault
+                     && AppFeature.iconChanger.permissions == [.appManagement]
                      && AppFeature.iconChanger.onboardingPermissions == [.appManagement]
                      && AppFeature.onboardingPermissions(for: [.iconChanger]) == [.appManagement],
                      "icon changer declares and surfaces App Management during onboarding")
@@ -284,6 +285,36 @@ enum IconChangerTests {
                 companionPaths: [companionURL.path],
                 iconFileName: "mock.png"
             )
+            var moved = customRule
+            moved.appPath = catalystURL.path
+            let locate: (String) -> URL? = { _ in appURL }
+            if case .found(let url, _) = IconChangerSupport.resolveApp(for: moved, locate: locate) {
+                suite.expect(url == appURL, "a replacement at a saved path is skipped in favor of the moved original")
+            } else { suite.expect(false, "a moved app with the original identifier resolves") }
+            suite.expect(IconChangerSupport.findExistingRuleIndex(in: [moved], bundleID: "replacement", appPath: catalystURL.path) == nil,
+                         "an unrelated app at a saved path gets a separate rule")
+            var cleared: [URL] = []
+            let unavailable = IconChangerSupport.restore(moved, running: [], locate: { _ in nil }) { url, _ in
+                cleared.append(url)
+                return true
+            }
+            suite.expect(unavailable == .appMissing && cleared.isEmpty, "restore never clears a replacement or its companions")
+            let refused = IconChangerSupport.restore(customRule, running: [], locate: locate) { url, _ in
+                cleared.append(url)
+                return false
+            }
+            suite.expect(refused == .writeFailed && cleared == [companionURL.standardizedFileURL],
+                         "a failed companion restore preserves the primary and allows retry")
+            moved.restorePending = true
+            suite.expect(IconChangerSupport.decodeRules(IconChangerSupport.encodeRules([moved])) == [moved],
+                         "a pending restore survives relaunch")
+            cleared = []
+            let retry = IconChangerSupport.restore(moved, running: [], locate: locate) { url, id in
+                cleared.append(url)
+                return id == customRule.bundleID
+            }
+            suite.expect(retry == nil && cleared == [companionURL.standardizedFileURL, appURL],
+                         "retry restores each matching companion and the original")
             let watched = IconChangerSupport.watchedParentDirectories(for: [customRule])
             suite.expect(watched.contains(tempRoot.standardizedFileURL.path)
                          && watched.contains(companionDir.standardizedFileURL.path),

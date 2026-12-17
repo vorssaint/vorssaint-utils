@@ -409,8 +409,8 @@ final class FeatureRuntime: ObservableObject {
                 WhatsAppDownloadOrganizer.shared.stop()
             }
         },
-        .appUpdates: { AppUpdatesService.shared.syncWithPreferences() },
         .iconChanger: { IconChangerService.shared.syncWithPreferences() },
+        .appUpdates: { AppUpdatesService.shared.syncWithPreferences() },
         .uninstaller: { TrashAppWatcher.shared.syncWithPreferences() },
         .monitorCPU: { FeatureRuntime.syncMonitor() },
         .monitorGPU: { FeatureRuntime.syncMonitor() },

@@ -26,11 +26,12 @@ enum IconChangerSupport {
         var roundCorners = false
         var appliedBundleVersion: String?
         var appliedIconInode: UInt64?
+        var restorePending = false
         var reapplyCount = 0
         var allPaths: [String] { [appPath] + companionPaths }
     }
 
-    enum RuleStatus: Equatable, Sendable { case active, needsReapply, appMissing, systemProtected, permissionDenied, iconFileMissing }
+    enum RuleStatus: Equatable, Sendable { case active, needsReapply, appMissing, systemProtected, writeFailed, iconFileMissing }
     enum AppValidationError: Error, Equatable, Sendable { case notAnApp, systemProtected }
 
     struct BundleMetadata: Equatable, Sendable {
@@ -87,6 +88,45 @@ enum IconChangerSupport {
             version: bundleVersionString(from: info), isMacCatalyst: isMacCatalystInfo(info),
             hasDockTilePlugIn: hasDockPlugIn
         ))
+    }
+
+    enum ResolvedApp {
+        case found(URL, BundleMetadata)
+        case unavailable(RuleStatus)
+    }
+
+    /// Paths are hints. Updates can move an app or leave a different app in its place.
+    static func resolveApp(for rule: IconRule, locate: (String) -> URL?) -> ResolvedApp {
+        var blocked = false
+        func match(_ url: URL) -> ResolvedApp? {
+            switch validateAppBundle(at: url) {
+            case .success(let meta):
+                guard rule.bundleID == nil || meta.bundleID == rule.bundleID else { return nil }
+                return .found(url, meta)
+            case .failure(.systemProtected): blocked = true
+            case .failure(.notAnApp): break
+            }
+            return nil
+        }
+        if let result = match(URL(fileURLWithPath: rule.appPath, isDirectory: true)) { return result }
+        if let id = rule.bundleID, let moved = locate(id), let result = match(moved) { return result }
+        return .unavailable(blocked ? .systemProtected : .appMissing)
+    }
+
+    /// Keep the rule and its PNG until every write succeeds. An absent primary
+    /// may just be on a disconnected disk.
+    static func restore(_ rule: IconRule, running: [URL], locate: (String) -> URL?,
+                        clear: (URL, String?) -> Bool) -> RuleStatus? {
+        switch resolveApp(for: rule, locate: locate) {
+        case .unavailable(let reason): return reason
+        case .found(let url, let meta):
+            let companions = companionAppURLs(bundleID: meta.bundleID, primaryPath: meta.appPath,
+                                               runningBundleURLs: running, recordedCompanionPaths: rule.companionPaths)
+            for target in companions + [url] {
+                guard clear(target, meta.bundleID) else { return .writeFailed }
+            }
+            return nil
+        }
     }
 
     /// Companion `.app` bundles sharing the same bundle ID (e.g. Discord Phoenix).
@@ -191,7 +231,7 @@ enum IconChangerSupport {
     static func findExistingRuleIndex(in rules: [IconRule], bundleID: String?, appPath: String) -> Int? {
         if let bundleID, !bundleID.isEmpty, let idx = rules.firstIndex(where: { $0.bundleID == bundleID }) { return idx }
         let clean = normalizedPath(appPath)
-        return rules.firstIndex { normalizedPath($0.appPath) == clean }
+        return rules.firstIndex { $0.bundleID == nil && normalizedPath($0.appPath) == clean }
     }
 
     // MARK: - Icon image loading & normalization
@@ -340,6 +380,7 @@ extension IconChangerSupport.IconRule {
         roundCorners = try c.decodeIfPresent(Bool.self, forKey: .roundCorners) ?? false
         appliedBundleVersion = try c.decodeIfPresent(String.self, forKey: .appliedBundleVersion)
         appliedIconInode = try c.decodeIfPresent(UInt64.self, forKey: .appliedIconInode)
+        restorePending = try c.decodeIfPresent(Bool.self, forKey: .restorePending) ?? false
         reapplyCount = try c.decodeIfPresent(Int.self, forKey: .reapplyCount) ?? 0
     }
 }

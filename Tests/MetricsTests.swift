@@ -62,7 +62,6 @@ struct MetricsTests {
                 AppManagementFeatureTests.run(suite)
                 DiskImageHomebrewTests.run(suite)
                 AppUsageMeasurementTests.run(suite)
-                IconChangerTests.run(suite)
             }),
             ("icon-changer", { IconChangerTests.run(suite) }),
             ("window-layout", { WindowLayoutFeatureTests.run(suite) }),

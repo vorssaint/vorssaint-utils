@@ -605,9 +605,9 @@ struct SettingsView: View {
         case .uninstaller: UninstallerView()
         case .killProcess: KillProcessView()
         case .portManager: PortManagerView()
-        case .iconChanger: IconChangerView()
         case .urlCleaner: URLCleanerSettings()
         case .cleaner: CleanerSettings()
+        case .iconChanger: IconChangerView()
         case .homebrew: HomebrewSettings()
         case .appUpdates: AppUpdatesSettings()
         case .media: MediaSettings(host: mediaHost)
@@ -1047,95 +1047,78 @@ enum PermissionKind {
     case accessibility
     case screenRecording
     case microphone
-
-    var appPermission: AppPermission {
-        switch self {
-        case .accessibility: return .accessibility
-        case .screenRecording: return .screenRecording
-        case .microphone: return .microphone
-        }
-    }
 }
 
-/// Action buttons for any `AppPermission`, shared by `PermissionRow`,
-/// onboarding and the Features permissions portal so labels, request-flow
-/// rules and sizing stay identical everywhere.
-struct PermissionActionButtons: View {
-    @ObservedObject private var l10n = L10n.shared
-    @ObservedObject private var permissions = Permissions.shared
-    let permission: AppPermission
-    /// The permissions portal keeps "Open System Settings…" reachable even
-    /// after a grant so the person can revoke an unused permission.
-    var alwaysShowOpenSettings: Bool = false
-
-    var body: some View {
-        let status = permissions.status(for: permission)
-        if status != .granted || alwaysShowOpenSettings {
-            HStack(spacing: 8) {
-                if status != .granted, permissions.canRequest(permission) {
-                    Button(l10n.s.permissionRequest) {
-                        permissions.request(permission)
-                    }
-                    .disabled(permissions.isRequesting(permission))
-                }
-                Button(l10n.s.permissionOpenSettings) {
-                    permissions.openSettings(for: permission)
-                }
-            }
-            .controlSize(.small)
-        }
-    }
-}
-
-/// Status + actions for any `AppPermission`; shared by Settings and onboarding.
+/// Status + actions for one TCC permission; shared by Settings and onboarding.
 struct PermissionRow: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
     @State private var pollingDemandID = UUID()
-    let permission: AppPermission
-    var caption: String? = nil
+    let kind: PermissionKind
 
-    init(_ permission: AppPermission, caption: String? = nil) {
-        self.permission = permission
-        self.caption = caption
+    private var granted: Bool {
+        switch kind {
+        case .accessibility: return permissions.accessibility
+        case .screenRecording: return permissions.screenRecording
+        case .microphone: return permissions.microphone == .granted
+        }
     }
 
-    init(kind: PermissionKind, caption: String? = nil) {
-        self.permission = kind.appPermission
-        self.caption = caption
+    private var monitorsActivePermission: Bool {
+        switch kind {
+        case .accessibility, .screenRecording: return true
+        case .microphone: return false
+        }
     }
 
-    private var hub: FeatureHubStrings { FeatureStrings.hub(l10n.language) }
+    private var name: String {
+        switch kind {
+        case .accessibility: return l10n.s.permissionAccessibility
+        case .screenRecording: return l10n.s.permissionScreenRecording
+        case .microphone:
+            return FeatureStrings.recorder(l10n.language).microphonePermissionName
+        }
+    }
 
     var body: some View {
-        let status = permissions.status(for: permission)
-        let (symbol, color, statusText): (String, Color, String) = switch status {
-        case .granted: ("checkmark.circle.fill", .green, l10n.s.permissionGranted)
-        case .missing: ("exclamationmark.circle.fill", .orange, l10n.s.permissionMissing)
-        case .unknown: ("questionmark.circle.fill", .secondary, hub.statusUnknown)
-        }
-
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: symbol)
-                    .foregroundStyle(color)
-                Text(permission.name(hub))
+                Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    .foregroundStyle(granted ? .green : .orange)
+                Text(name)
                 Spacer()
-                Text(statusText)
+                Text(granted ? l10n.s.permissionGranted : l10n.s.permissionMissing)
                     .font(.caption)
-                    .foregroundStyle(color)
+                    .foregroundStyle(granted ? .green : .orange)
             }
-            if let caption {
-                Text(caption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            if !granted {
+                HStack(spacing: 8) {
+                    Button(l10n.s.permissionRequest) {
+                        switch kind {
+                        case .accessibility:
+                            permissions.requestAccessibility()
+                        case .screenRecording:
+                            permissions.requestScreenRecording()
+                        case .microphone:
+                            permissions.requestMicrophone()
+                        }
+                    }
+                    Button(l10n.s.permissionOpenSettings) {
+                        switch kind {
+                        case .accessibility:
+                            permissions.openAccessibilitySettings()
+                        case .screenRecording:
+                            permissions.openScreenRecordingSettings()
+                        case .microphone:
+                            permissions.openMicrophoneSettings()
+                        }
+                    }
+                }
+                .controlSize(.small)
             }
-            PermissionActionButtons(permission: permission)
         }
         .onAppear {
-            permissions.refresh(permission)
-            if permission.monitorsActivePolling {
+            if monitorsActivePermission {
                 permissions.setActivePermissionSurface(pollingDemandID, visible: true)
             }
         }

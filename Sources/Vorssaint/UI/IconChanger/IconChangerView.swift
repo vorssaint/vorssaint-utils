@@ -19,7 +19,6 @@ struct IconChangerView: View {
     }
 
     @ObservedObject private var l10n = L10n.shared
-    @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var service = IconChangerService.shared
     @AppStorage(DefaultsKey.iconChangerAutoReapply) private var autoReapply = true
     @AppStorage(DefaultsKey.iconChangerRefreshDock) private var refreshDock = false
@@ -43,10 +42,8 @@ struct IconChangerView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 headerSection
-                if permissions.appManagement != .granted {
-                    SettingsCard(title: l10n.s.permissionRequired) {
-                        PermissionRow(.appManagement, caption: FeatureStrings.hub(l10n.language).explainAppManagement)
-                    }
+                SettingsCard(title: l10n.s.permissionRequired) {
+                    PermissionsPortalSections(hub: FeatureStrings.hub(l10n.language), visiblePermissions: [.appManagement])
                 }
                 if let notice = service.lastNotice { noticeBanner(notice) }
                 composerCard
@@ -70,7 +67,7 @@ struct IconChangerView: View {
             let target = iconImportTarget; iconImportTarget = nil
             guard let url = try? result.get() else { return }
             if case .rule(let rule) = target {
-                service.applyCustomIcon(imageURL: url, toAppAt: URL(fileURLWithPath: rule.appPath, isDirectory: true), roundCorners: rule.roundCorners)
+                service.applyCustomIcon(imageURL: url, toAppAt: URL(fileURLWithPath: rule.appPath, isDirectory: true), expectedID: rule.bundleID, roundCorners: rule.roundCorners)
             } else { selectIconURL(url) }
         }
         .alert(
@@ -79,10 +76,16 @@ struct IconChangerView: View {
             presenting: pendingRestore
         ) { rule in
             Button(l10n.s.uninstallerCancel, role: .cancel) { pendingRestore = nil }
+            if rule.restorePending {
+                Button(text.forgetButton, role: .destructive) {
+                    pendingRestore = nil
+                    service.restoreOriginalIcon(for: rule.id, forgetOnly: true)
+                }
+            }
             Button(text.restoreButton, role: .destructive) { pendingRestore = nil; service.restoreOriginalIcon(for: rule.id) }
         } message: { _ in Text(text.restoreConfirmMessage) }
         .alert(
-            text.statusPermissionNeeded,
+            FeatureStrings.settingsCategories(l10n.language).appManagement,
             isPresented: Binding(get: { service.permissionPromptMessage != nil },
                                  set: { if !$0 { service.permissionPromptMessage = nil } }),
             presenting: service.permissionPromptMessage
@@ -183,7 +186,7 @@ struct IconChangerView: View {
                 Spacer(minLength: 8)
                 Button {
                     if let app = selectedApp, !app.isSystemProtected, let img = selectedIcon?.source {
-                        service.applyCustomIcon(nsImage: img, toAppAt: app.url, roundCorners: roundCorners)
+                        service.applyCustomIcon(nsImage: img, toAppAt: app.url, expectedID: app.metadata?.bundleID, roundCorners: roundCorners)
                     }
                 } label: {
                     HStack(spacing: 6) {
@@ -250,6 +253,7 @@ struct IconChangerView: View {
                     Spacer(minLength: 8)
                     Group {
                         Button(text.reapplyAllButton) { service.verifyAllRules(force: true, notifyUser: true) }
+                            .disabled(service.rules.allSatisfy(\.restorePending))
                         Button(text.refreshDockButton) { service.refreshDock() }.help(text.refreshDockHelp)
                     }
                     .controlSize(.small).disabled(service.isWorking)
@@ -266,8 +270,8 @@ struct IconChangerView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(service.rules.enumerated()), id: \.element.id) { index, rule in
                         if index > 0 { Divider().padding(.vertical, 8) }
-                        let isRunning = rule.bundleID.map(runningBundles.contains) == true
-                            || rule.allPaths.contains { runningPaths.contains(Support.normalizedPath($0)) }
+                        let isRunning = rule.bundleID.map(runningBundles.contains)
+                            ?? rule.allPaths.contains { runningPaths.contains(Support.normalizedPath($0)) }
                         ruleRow(rule, isRunning: isRunning)
                     }
                 }
@@ -285,19 +289,24 @@ struct IconChangerView: View {
                 HStack(spacing: 6) {
                     Text(rule.appName).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     if let version = rule.appliedBundleVersion { Text(version).font(.caption2).foregroundStyle(.tertiary).lineLimit(1) }
-                    statusBadge(for: rule, status: status)
+                    if rule.restorePending && status != .appMissing && status != .systemProtected {
+                        Label(text.restoreButton, systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.orange)
+                    } else {
+                        statusBadge(for: rule, status: status)
+                    }
                 }
                 Text((rule.appPath as NSString).abbreviatingWithTildeInPath)
                     .font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 8)
             HStack(spacing: 6) {
-                if status == .permissionDenied { Button(l10n.s.permissionOpenSettings) { Permissions.shared.openAppManagementSettings() } }
+                if status == .writeFailed { Button(l10n.s.permissionOpenSettings) { Permissions.shared.openAppManagementSettings() } }
                 Group {
                     if isRunning { Button(text.relaunchButton) { service.relaunchApp(for: rule.id) } }
                     Button(text.changeIconButton) { iconImportTarget = .rule(rule) }
                     Button { service.verifyRule(id: rule.id, force: true) } label: { Image(systemName: "arrow.clockwise") }
-                        .help(text.reapplyButton).accessibilityLabel(text.reapplyButton)
+                        .help(text.reapplyButton).accessibilityLabel(text.reapplyButton).disabled(rule.restorePending)
                     Button(role: .destructive) { pendingRestore = rule } label: { Image(systemName: "arrow.uturn.backward") }
                         .help(text.restoreButton).accessibilityLabel(text.restoreButton)
                 }
@@ -314,8 +323,8 @@ struct IconChangerView: View {
         )) { providers in
             let appURL = URL(fileURLWithPath: rule.appPath, isDirectory: true)
             return handleDrop(providers,
-                              onURL: { service.applyCustomIcon(imageURL: $0, toAppAt: appURL, roundCorners: rule.roundCorners) },
-                              onImage: { service.applyCustomIcon(nsImage: $0, toAppAt: appURL, roundCorners: rule.roundCorners) })
+                              onURL: { service.applyCustomIcon(imageURL: $0, toAppAt: appURL, expectedID: rule.bundleID, roundCorners: rule.roundCorners) },
+                              onImage: { service.applyCustomIcon(nsImage: $0, toAppAt: appURL, expectedID: rule.bundleID, roundCorners: rule.roundCorners) })
         }
     }
 
@@ -326,8 +335,8 @@ struct IconChangerView: View {
         case .active: (text.statusActive, .green)
         case .needsReapply: (text.statusNeedsReapply, .orange)
         case .appMissing: (text.statusAppMissing, .secondary)
-        case .systemProtected: (text.statusPermissionNeeded, .orange)
-        case .permissionDenied: (text.statusPermissionNeeded, .red)
+        case .systemProtected: (text.errorSystemApp, .orange)
+        case .writeFailed: (text.errorApplyFailed, .red)
         case .iconFileMissing: (text.statusIconMissing, .red)
         }
         return Text(label).font(.system(size: 10, weight: .semibold)).foregroundStyle(color)

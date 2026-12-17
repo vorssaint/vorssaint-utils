@@ -453,23 +453,8 @@ private struct SelectedPermissionsStep: View {
                           systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.secondary)
                 } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(permissions.enumerated()), id: \.offset) { index, permission in
-                            if index > 0 { Divider().padding(.vertical, 12) }
-                            VStack(alignment: .leading, spacing: 8) {
-                                PermissionRow(permission)
-                                Text(permission.explainer(hub))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Text(String(format: hub.usedByFormat,
-                                            featureNames(for: permission)))
-                                    .font(.caption)
-                                    .foregroundStyle(.tertiary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
+                    PermissionsPortalSections(hub: hub, visiblePermissions: permissions,
+                                              onboardingFeatures: features)
                 }
             }
             .padding(16)
@@ -511,16 +496,6 @@ private struct SelectedPermissionsStep: View {
         }
     }
 
-    private func featureNames(for permission: AppPermission) -> String {
-        features
-            .filter { $0.onboardingPermissions.contains(permission) }
-            .map { $0.hubTitle(l10n.s, hub: hub) }
-            // Localized: a plain sort orders by Unicode scalar, which throws
-            // every accented name past Z. On the first screen someone sees,
-            // in a language with accents, that reads as a list in no order.
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-            .joined(separator: ", ")
-    }
 }
 
 // MARK: - Done

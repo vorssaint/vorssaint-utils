@@ -127,6 +127,7 @@ enum ReleaseChangeAliases {
         case .uninstaller: return ["uninstaller"]
         case .homebrew: return ["homebrew", "package management", "package manager", "package updates",
             "package jobs"]
+        case .iconChanger: return ["icon changer", "app icons", "custom app icon", "custom app icons"]
         case .appUpdates: return ["app updates", "app update"]
         case .screenshot: return ["screenshot", "screenshots", "screenshot editor", "screen capture",
             "screen captures", "recent captures", "window capture", .exact("Window captures"), "magnifier",
@@ -141,7 +142,6 @@ enum ReleaseChangeAliases {
         case .wallpaper: return [.exact("Wallpaper"), "wallpaper gallery", "wallpapers"]
         case .killProcess: return ["kill process", "force kill", "process tree"]
         case .portManager: return ["port manager"]
-        case .iconChanger: return ["icon changer", "app icons", "custom app icon", "custom app icons"]
         case .notch: return ["dynamic island", "island", "islands", "notch", "volume keys", "volume key",
             "mute key", "volume feedback", "volume indicator", "volume notice", "new track indicator",
             "displays without a notch", "displays without a camera cutout"]
