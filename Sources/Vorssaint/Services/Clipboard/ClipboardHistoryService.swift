@@ -61,6 +61,7 @@ final class ClipboardHistoryService: ObservableObject {
         didSet {
             if quickQuery != oldValue {
                 resetQuickSelection()
+                setQuickActionsPresented(false)
             }
         }
     }
@@ -73,6 +74,12 @@ final class ClipboardHistoryService: ObservableObject {
     @Published private(set) var quickPreviewPresented = UserDefaults.standard.bool(
         forKey: DefaultsKey.clipboardHistoryQuickPreview
     )
+    /// The ⌘K action card for the selected entry, modeled on the Command bar's
+    /// action list.
+    @Published private(set) var quickActionsPresented = false
+    @Published private(set) var quickActionIndex = 0
+    /// Set when the action card asks the preview sidebar to enter edit mode.
+    @Published private(set) var quickEditRequest: UUID?
     /// Read again on every opening, so the window's frame and its content
     /// always agree, even if the setting changes while it is open.
     @Published private(set) var quickLayout = ClipboardHistoryLayout.current()
@@ -116,6 +123,7 @@ final class ClipboardHistoryService: ObservableObject {
     private var hotKeyHandler: EventHandlerRef?
     private var registeredShortcut: GlobalShortcut?
     private var pasteTargetApp: NSRunningApplication?
+    private var pasteTargetNeedsActivation = false
     private var plainPasteTargetPID: pid_t?
     private weak var pendingPlainPaste: ClipboardHistoryPasteRequest?
     private weak var pendingCommandBarPaste: ClipboardHistoryPasteRequest?
@@ -715,17 +723,24 @@ final class ClipboardHistoryService: ObservableObject {
         copyQuickEntries([entry])
     }
 
-    func copyQuickEntries(_ selectedEntries: [ClipboardHistoryEntry]) {
+    func copyQuickEntries(_ selectedEntries: [ClipboardHistoryEntry])
+    {
         let target = pasteTargetApp
+        let needsActivation = pasteTargetNeedsActivation
         let presentation = quickWindowPresentationID
         hideHistoryWindow()
         pasteTargetApp = nil
-        copyRecordingChangeCount(selectedEntries) { [weak self] changeCount in
-            guard let changeCount else {
+        pasteTargetNeedsActivation = false
+        copyRecordingChangeCount(selectedEntries)
+        { [weak self] changeCount in
+            guard let changeCount else
+            {
                 NSSound.beep()
                 return
             }
-            self?.pasteIntoPreviousApp(target, presentation: presentation, changeCount: changeCount)
+            self?.pasteIntoPreviousApp(target, presentation: presentation,
+                                       changeCount: changeCount,
+                                       needsActivation: needsActivation)
         }
     }
 
@@ -762,18 +777,61 @@ final class ClipboardHistoryService: ObservableObject {
     /// No paste follows these two, so nothing has to wait for the write: the
     /// window closes now and a stale entry simply leaves the clipboard as the
     /// user left it.
-    func copyOnlyQuickEntry(_ entry: ClipboardHistoryEntry) {
+    func copyOnlyQuickEntry(_ entry: ClipboardHistoryEntry)
+    {
         // Closing first lets its last check read what the panel copied
         // before this write replaces it.
         hideHistoryWindow()
-        copy(entry) { if !$0 { NSSound.beep() } }
+        copy(entry)
+        {
+            if !$0
+            {
+                NSSound.beep()
+            }
+        }
         pasteTargetApp = nil
+        pasteTargetNeedsActivation = false
     }
 
-    func copyOnlyQuickEntries(_ selectedEntries: [ClipboardHistoryEntry]) {
+    func copyOnlyQuickEntries(_ selectedEntries: [ClipboardHistoryEntry])
+    {
         hideHistoryWindow()
-        copy(selectedEntries) { if !$0 { NSSound.beep() } }
+        copy(selectedEntries)
+        {
+            if !$0
+            {
+                NSSound.beep()
+            }
+        }
         pasteTargetApp = nil
+        pasteTargetNeedsActivation = false
+    }
+
+    /// Copies a file entry's paths as plain text (one per line). When capture
+    /// is running, the path text is also recorded as its own text entry since
+    /// the poll skips Vorssaint's own pasteboard writes.
+    func copyQuickPaths(of entry: ClipboardHistoryEntry)
+    {
+        let text = entry.filePaths.joined(separator: "\n")
+        guard !text.isEmpty else
+        {
+            return
+        }
+        hideHistoryWindow()
+        pasteTargetApp = nil
+        pasteTargetNeedsActivation = false
+        writeToPasteboard([ClipboardHistoryEntry(text: text)])
+        { [weak self] changeCount in
+            guard changeCount != nil else
+            {
+                NSSound.beep()
+                return
+            }
+            if self?.isRunning == true
+            {
+                self?.promote(text, source: nil, keepsSource: false)
+            }
+        }
     }
 
     private func start() {
@@ -1400,17 +1458,213 @@ final class ClipboardHistoryService: ObservableObject {
 
     // MARK: - Quick window
 
-    func toggleQuickPreview() {
+    struct QuickAction: Identifiable
+    {
+        let id: String
+        let title: String
+        let symbolName: String
+        let isDestructive: Bool
+        /// The key that runs the same action directly, when there is one.
+        let keyHint: String?
+        let run: () -> Void
+    }
+
+    var quickActionRows: [QuickAction]
+    {
+        guard let entry = selectedQuickEntry else
+        {
+            return []
+        }
+        let canReorder = quickQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let canEditImage = ClipboardHistoryImageSupport.canEdit(entry) && AppFeature.screenshot.isAvailable
+        return ClipboardQuickActions.kinds(for: entry,
+                                           canEditImage: canEditImage,
+                                           canMoveUp: canReorder && canMove(entry, .up),
+                                           canMoveDown: canReorder && canMove(entry, .down))
+            .map { action($0, for: entry) }
+    }
+
+    func toggleQuickActions()
+    {
+        setQuickActionsPresented(!quickActionsPresented)
+    }
+
+    func setQuickActionsPresented(_ presented: Bool)
+    {
+        guard presented != quickActionsPresented else
+        {
+            return
+        }
+        guard !presented || selectedQuickEntry != nil else
+        {
+            return
+        }
+        quickActionsPresented = presented
+        quickActionIndex = 0
+    }
+
+    func moveQuickActionSelection(_ delta: Int)
+    {
+        let count = quickActionRows.count
+        guard count > 0 else
+        {
+            setQuickActionsPresented(false)
+            return
+        }
+        let clamped = min(max(quickActionIndex, 0), count - 1)
+        quickActionIndex = ClipboardQuickActions.movedIndex(clamped, by: delta, count: count)
+    }
+
+    func runSelectedQuickAction()
+    {
+        let actions = quickActionRows
+        guard !actions.isEmpty else
+        {
+            setQuickActionsPresented(false)
+            return
+        }
+        let clamped = min(max(quickActionIndex, 0), actions.count - 1)
+        runQuickAction(actions[clamped])
+    }
+
+    func runQuickAction(_ action: QuickAction)
+    {
+        setQuickActionsPresented(false)
+        action.run()
+    }
+
+    func clearQuickEditRequest()
+    {
+        quickEditRequest = nil
+    }
+
+    private func action(_ kind: ClipboardQuickActionKind,
+                        for entry: ClipboardHistoryEntry) -> QuickAction
+    {
+        let text = FeatureStrings.clipboard(L10n.shared.language)
+        switch kind
+        {
+        case .paste:
+            return QuickAction(id: kind.rawValue, title: L10n.shared.s.menuPaste,
+                               symbolName: "doc.on.clipboard", isDestructive: false, keyHint: "↩")
+            { [weak self] in
+                self?.copyQuickEntry(entry)
+            }
+        case .copy:
+            return QuickAction(id: kind.rawValue, title: text.copy,
+                               symbolName: "doc.on.doc", isDestructive: false, keyHint: "⇧↩")
+            { [weak self] in
+                self?.copyOnlyQuickEntry(entry)
+            }
+        case .edit:
+            return QuickAction(id: kind.rawValue, title: text.edit,
+                               symbolName: "pencil", isDestructive: false, keyHint: nil)
+            { [weak self] in
+                if entry.kind == .text
+                {
+                    self?.setQuickPreviewPresented(true, persist: false)
+                    self?.quickEditRequest = entry.id
+                }
+                else
+                {
+                    self?.editImage(entry)
+                }
+            }
+        case .openLink:
+            return QuickAction(id: kind.rawValue, title: text.openLink,
+                               symbolName: "arrow.up.right.square", isDestructive: false, keyHint: nil)
+            { [weak self] in
+                guard let url = entry.linkURL else
+                {
+                    return
+                }
+                self?.hideHistoryWindow()
+                NSWorkspace.shared.open(url)
+            }
+        case .lookUp:
+            return QuickAction(id: kind.rawValue, title: text.lookUpInDictionary,
+                               symbolName: "character.book.closed", isDestructive: false, keyHint: nil)
+            { [weak self] in
+                guard let url = ClipboardQuickActions.dictionaryURL(for: entry.text) else
+                {
+                    return
+                }
+                self?.hideHistoryWindow()
+                NSWorkspace.shared.open(url)
+            }
+        case .showInFinder:
+            return QuickAction(id: kind.rawValue, title: L10n.shared.s.cleanerRevealInFinder,
+                               symbolName: "folder", isDestructive: false, keyHint: nil)
+            { [weak self] in
+                self?.hideHistoryWindow()
+                NSWorkspace.shared.activateFileViewerSelecting(
+                    entry.filePaths.map { URL(fileURLWithPath: $0) }
+                )
+            }
+        case .copyPath:
+            return QuickAction(id: kind.rawValue, title: text.copyPath,
+                               symbolName: "text.quote", isDestructive: false, keyHint: nil)
+            { [weak self] in
+                self?.copyQuickPaths(of: entry)
+            }
+        case .pin:
+            return QuickAction(id: kind.rawValue,
+                               title: entry.isPinned ? text.unpin : text.pin,
+                               symbolName: entry.isPinned ? "pin.slash" : "pin",
+                               isDestructive: false, keyHint: "⌥P")
+            { [weak self] in
+                self?.togglePin(entry)
+            }
+        case .moveUp:
+            return QuickAction(id: kind.rawValue, title: text.moveUp,
+                               symbolName: "arrow.up", isDestructive: false, keyHint: nil)
+            { [weak self] in
+                self?.move(entry, .up)
+            }
+        case .moveDown:
+            return QuickAction(id: kind.rawValue, title: text.moveDown,
+                               symbolName: "arrow.down", isDestructive: false, keyHint: nil)
+            { [weak self] in
+                self?.move(entry, .down)
+            }
+        case .preview:
+            return QuickAction(id: kind.rawValue, title: text.previewLabel,
+                               symbolName: "doc.text.magnifyingglass",
+                               isDestructive: false, keyHint: "␣")
+            { [weak self] in
+                self?.toggleQuickPreview()
+            }
+        case .delete:
+            return QuickAction(id: kind.rawValue, title: text.delete,
+                               symbolName: "trash", isDestructive: true, keyHint: "⌥⌫")
+            { [weak self] in
+                self?.remove(entry)
+            }
+        }
+    }
+
+    func toggleQuickPreview()
+    {
         setQuickPreviewPresented(!quickPreviewPresented)
     }
 
-    func setQuickPreviewPresented(_ presented: Bool) {
-        guard presented != quickPreviewPresented else { return }
+    func setQuickPreviewPresented(_ presented: Bool, persist: Bool = true)
+    {
+        if persist
+        {
+            UserDefaults.standard.set(presented, forKey: DefaultsKey.clipboardHistoryQuickPreview)
+        }
+        guard presented != quickPreviewPresented else
+        {
+            return
+        }
         quickPreviewPresented = presented
-        UserDefaults.standard.set(presented, forKey: DefaultsKey.clipboardHistoryQuickPreview)
         // The list window grows to make room for the preview. The shelf keeps
         // its frame and gives the preview part of the strip.
-        guard quickLayout == .list, let panel, panel.isVisible else { return }
+        guard quickLayout == .list, let panel, panel.isVisible else
+        {
+            return
+        }
         let previousFrame = panel.frame
         resize(panel, to: preferredPanelSize(visibleFrame: panel.screen?.visibleFrame
                                             ?? NSScreen.pointerVisibleFrame),
@@ -1426,26 +1680,50 @@ final class ClipboardHistoryService: ObservableObject {
         }
     }
 
-    func showHistoryWindow(preferNotch: Bool = true) {
-        if preferNotch, NotchSupport.routesClipboardWindow(), NotchService.shared.showClipboard() { return }
+    func showHistoryWindow(preferNotch: Bool = true,
+                           focusing entry: ClipboardHistoryEntry? = nil,
+                           pasteTarget: NSRunningApplication? = nil)
+    {
+        if entry == nil, preferNotch, NotchSupport.routesClipboardWindow(), NotchService.shared.showClipboard()
+        {
+            return
+        }
         let panel = ensurePanel()
         // Invalidate the old completion before replacing its frame animation.
         // A plain setFrame would let the slide move the reopened window again.
         shelfSlideGeneration += 1
         shelfIsSlidingOut = false
         shelfDepartureWork = []
-        if let shelf = panel as? ClipboardShelfPanel, shelf.allowsFrameBelowScreen {
-            NSAnimationContext.runAnimationGroup { context in
+        if let shelf = panel as? ClipboardShelfPanel, shelf.allowsFrameBelowScreen
+        {
+            NSAnimationContext.runAnimationGroup
+            { context in
                 context.duration = 0
                 shelf.animator().setFrame(shelf.frame, display: false)
             }
             shelf.allowsFrameBelowScreen = false
         }
-        rememberPasteTarget()
+        rememberPasteTarget(fallbackApp: pasteTarget)
         refreshQuickLayout()
         quickQuery = ""
         clearQuickBatchSelection()
         resetQuickSelection()
+        setQuickActionsPresented(false)
+        clearQuickEditRequest()
+        if let entry, filteredQuickEntries.contains(where: { $0.id == entry.id })
+        {
+            quickSelectionID = entry.id
+            quickSelectionIsVisible = true
+            // Opening on a specific entry shows its preview for this showing
+            // only, without changing the user's persisted preview state.
+            quickPreviewPresented = true
+        }
+        else
+        {
+            quickPreviewPresented = UserDefaults.standard.bool(
+                forKey: DefaultsKey.clipboardHistoryQuickPreview
+            )
+        }
         position(panel)
         installKeyMonitor(for: panel)
         installDismissMonitors(for: panel)
@@ -1453,7 +1731,8 @@ final class ClipboardHistoryService: ObservableObject {
         // hold the keys yet, so it keeps the app it came from.
         captureIfChanged()
         panel.alphaValue = 1
-        if quickLayout == .cards, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if quickLayout == .cards, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        {
             slideShelf(panel, in: true)
             return
         }
@@ -1536,22 +1815,36 @@ final class ClipboardHistoryService: ObservableObject {
             shelfDidLeave()
         }
         clearQuickBatchSelection()
+        setQuickActionsPresented(false)
+        clearQuickEditRequest()
     }
 
-    func rememberPasteTarget() {
+    func rememberPasteTarget(fallbackApp: NSRunningApplication? = nil)
+    {
         invalidatePlainPaste()
         quickWindowPresentationID = UUID()
         let ownBundleID = Bundle.main.bundleIdentifier
-        guard let app = NSWorkspace.shared.frontmostApplication,
-              app.bundleIdentifier != ownBundleID,
-              app.activationPolicy == .regular,
-              !app.isTerminated
-        else {
-            pasteTargetApp = nil
+        if let app = NSWorkspace.shared.frontmostApplication,
+           app.bundleIdentifier != ownBundleID,
+           app.activationPolicy == .regular,
+           !app.isTerminated
+        {
+            pasteTargetApp = app
+            pasteTargetNeedsActivation = false
+            plainPasteTargetPID = app.processIdentifier
             return
         }
-        pasteTargetApp = app
-        plainPasteTargetPID = app.processIdentifier
+        if let app = fallbackApp,
+           app.bundleIdentifier != ownBundleID,
+           app.activationPolicy == .regular,
+           !app.isTerminated
+        {
+            pasteTargetApp = app
+            pasteTargetNeedsActivation = true
+            return
+        }
+        pasteTargetApp = nil
+        pasteTargetNeedsActivation = false
     }
 
     private func invalidatePlainPaste() {
@@ -1634,30 +1927,71 @@ final class ClipboardHistoryService: ObservableObject {
     /// says so the way Paste as Plain Text does (#186) instead of doing nothing.
     /// No target means the window opened over Vorssaint itself or an app
     /// without a Dock icon, where a pick is only a copy and stays silent.
-    private func pasteIntoPreviousApp(_ app: NSRunningApplication?, presentation: UUID, changeCount: Int) {
-        guard let app, presentation == quickWindowPresentationID else { return }
-        guard !app.isTerminated else {
+    private func pasteIntoPreviousApp(_ app: NSRunningApplication?, presentation: UUID,
+                                      changeCount: Int, needsActivation: Bool = false)
+    {
+        guard let app, presentation == quickWindowPresentationID else
+        {
+            return
+        }
+        guard !app.isTerminated else
+        {
             NSSound.beep()
             return
         }
-        guard app.processIdentifier > 0, !anotherWindowHasKeys,
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
-        app.activate(options: [])
-        guard ClipboardHistoryPasteTarget.acceptsSyntheticPaste(bundleID: app.bundleIdentifier) else { return }
-        guard AXIsProcessTrusted() else {
-            if promptedForAccessibility {
+        guard !anotherWindowHasKeys,
+              ClipboardHistoryPasteTarget.canActivateTarget(
+                  targetPID: app.processIdentifier,
+                  frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                  ownPID: NSRunningApplication.current.processIdentifier,
+                  needsActivation: needsActivation
+              ) else
+        {
+            return
+        }
+        if needsActivation
+        {
+            ActivationHandoff.yield(to: app)
+            if !app.activate(from: NSRunningApplication.current, options: [])
+            {
+                app.activate(options: [])
+            }
+        }
+        else
+        {
+            app.activate(options: [])
+        }
+        guard ClipboardHistoryPasteTarget.acceptsSyntheticPaste(bundleID: app.bundleIdentifier) else
+        {
+            return
+        }
+        guard AXIsProcessTrusted() else
+        {
+            if promptedForAccessibility
+            {
                 NSSound.beep()
-            } else {
+            }
+            else
+            {
                 promptedForAccessibility = true
                 Permissions.shared.requestAccessibility()
             }
             return
         }
-        afterShelfLeaves { [weak self] in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                guard let self, self.pasteStillLands(in: app, presentation: presentation) else { return }
-                self.readPasteboardChangeCount { count in
-                    guard count == changeCount, self.pasteStillLands(in: app, presentation: presentation) else { return }
+        afterShelfLeaves
+        { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12)
+            {
+                guard let self, self.pasteStillLands(in: app, presentation: presentation) else
+                {
+                    return
+                }
+                self.readPasteboardChangeCount
+                { count in
+                    guard count == changeCount, self.pasteStillLands(in: app, presentation: presentation) else
+                    {
+                        return
+                    }
                     Self.postPasteShortcut(to: app.processIdentifier)
                 }
             }
@@ -1880,6 +2214,37 @@ final class ClipboardHistoryService: ObservableObject {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak panel] event in
             // An open confirmation owns Return and Escape.
             guard let self, let panel, event.window === panel, panel.attachedSheet == nil else { return event }
+            let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+            let key = event.charactersIgnoringModifiers?.lowercased()
+            // While the ⌘K action card is open it owns navigation and execution
+            // so moving the list underneath cannot change the target entry.
+            if self.quickActionsPresented
+            {
+                if event.keyCode == UInt16(kVK_Escape)
+                    || event.keyCode == UInt16(kVK_LeftArrow)
+                    || (modifiers == [.command] && key == "k")
+                {
+                    self.setQuickActionsPresented(false)
+                    return nil
+                }
+                if event.keyCode == UInt16(kVK_DownArrow) || (modifiers == [.control] && key == "n")
+                {
+                    self.moveQuickActionSelection(1)
+                    return nil
+                }
+                if event.keyCode == UInt16(kVK_UpArrow) || (modifiers == [.control] && key == "p")
+                {
+                    self.moveQuickActionSelection(-1)
+                    return nil
+                }
+                if modifiers.isEmpty,
+                   event.keyCode == UInt16(kVK_Return) || event.keyCode == UInt16(kVK_ANSI_KeypadEnter)
+                {
+                    self.runSelectedQuickAction()
+                    return nil
+                }
+                return modifiers.contains(.command) ? event : nil
+            }
             // A multiline editor owns its normal editing keys, and any field
             // still composing owns them too. Outside composition the search
             // box keeps the list's shortcuts, as does the read-only preview:
@@ -1891,7 +2256,6 @@ final class ClipboardHistoryService: ObservableObject {
                                                       isEditable: textView.isEditable) {
                 return event
             }
-            let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
             if event.keyCode == UInt16(kVK_Escape) {
                 switch ClipboardHistoryEscape.action(batchCount: self.quickBatchCount) {
                 case .clearBatchSelection: self.clearQuickBatchSelection()
@@ -1924,10 +2288,9 @@ final class ClipboardHistoryService: ObservableObject {
                 return event
             }
             // Matched by typed character, not physical key code, so AZERTY,
-            // Dvorak and friends keep their real ⌘C/⌘A (and nothing else is
-            // mistaken for them). The list only claims them over the search
+            // Dvorak and friends keep their real ⌘C/⌘A/⌘K (and nothing else is
+            // mistaken for them). The list only claims ⌘C/⌘A over the search
             // field per the support predicates.
-            let key = event.charactersIgnoringModifiers?.lowercased()
             if modifiers == [.command], key == "c",
                ClipboardHistoryBatch.listOwnsCopyShortcut(batchCount: self.quickBatchCount) {
                 self.copySelectedQuickEntryOnly()
@@ -1938,6 +2301,21 @@ final class ClipboardHistoryService: ObservableObject {
                    batchCount: self.quickBatchCount,
                    queryIsEmpty: self.quickQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                 self.selectAllQuickEntries()
+                return nil
+            }
+            if modifiers == [.command], key == "k"
+            {
+                self.toggleQuickActions()
+                return nil
+            }
+            if modifiers.isEmpty, event.keyCode == UInt16(kVK_RightArrow),
+               ClipboardQuickActions.rightArrowOpensActions(
+                   layout: self.quickLayout,
+                   settingEnabled: UserDefaults.standard.bool(forKey: DefaultsKey.clipboardArrowOpensActions),
+                   selectionIsVisible: self.quickSelectionIsVisible
+               )
+            {
+                self.setQuickActionsPresented(true)
                 return nil
             }
             if modifiers == [.option], event.keyCode == UInt16(kVK_ANSI_P) {

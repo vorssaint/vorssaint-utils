@@ -19,6 +19,7 @@ struct ClipboardSettings: View {
     @AppStorage(DefaultsKey.clipboardHistoryShortcutEnabled) private var shortcutEnabled = true
     @AppStorage(DefaultsKey.clipboardHistoryShowSourceAppIcons) private var showSourceAppIcons = false
     @AppStorage(DefaultsKey.clipboardHistoryLayout) private var historyLayout = ClipboardHistoryLayout.list
+    @AppStorage(DefaultsKey.clipboardArrowOpensActions) private var arrowOpensActions = true
     @AppStorage(DefaultsKey.clipboardHistoryMenuBarPreview) private var menuBarPreview = false
     @AppStorage(DefaultsKey.clipboardHistoryMenuBarPreviewLength)
     private var menuBarPreviewLength = Defaults.defaultClipboardMenuBarPreviewLength
@@ -211,6 +212,7 @@ struct ClipboardSettings: View {
             }
             .pickerStyle(.segmented)
             Toggle(text.showSourceAppIconsInList, isOn: $showSourceAppIcons)
+            Toggle(text.arrowOpensActions, isOn: $arrowOpensActions)
             Button {
                 ClipboardHistoryService.shared.showHistoryWindow()
             } label: {

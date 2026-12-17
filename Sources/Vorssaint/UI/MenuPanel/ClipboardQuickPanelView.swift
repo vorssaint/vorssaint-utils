@@ -7,6 +7,7 @@ struct ClipboardQuickPanelView: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var history = ClipboardHistoryService.shared
     @AppStorage(DefaultsKey.clipboardHistoryShowSourceAppIcons) private var showSourceAppIcons = false
+    @AppStorage(DefaultsKey.clipboardArrowOpensActions) private var arrowOpensActions = true
     @FocusState private var searchFocused: Bool
     @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -59,6 +60,25 @@ struct ClipboardQuickPanelView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .overlay
+        {
+            if history.quickActionsPresented
+            {
+                ZStack
+                {
+                    Color.black.opacity(0.18)
+                        .ignoresSafeArea()
+                        .onTapGesture
+                        {
+                            history.setQuickActionsPresented(false)
+                        }
+                    actionsCard
+                        .padding(12)
+                        .transition(.scale(scale: 0.96).combined(with: .opacity))
+                }
+            }
+        }
+        .animation(.easeOut(duration: 0.14), value: history.quickActionsPresented)
         .background { panelBackground }
         .clipShape(RoundedRectangle(cornerRadius: layout == .cards ? Self.shelfCornerRadius : 0,
                                     style: .continuous))
@@ -80,6 +100,27 @@ struct ClipboardQuickPanelView: View {
         .onChange(of: history.quickWindowPresentationID) { _, _ in
             previewSelection.select(history.selectedQuickEntryID)
             searchExpanded = false
+        }
+        .onChange(of: history.quickEditRequest)
+        { _, requested in
+            if let requested
+            {
+                previewSelection.select(requested)
+            }
+        }
+        .onChange(of: history.quickActionsPresented)
+        { _, presented in
+            if presented
+            {
+                previewSelection.select(history.selectedQuickEntryID)
+            }
+        }
+        .onChange(of: history.selectedQuickEntryID)
+        { _, selectedID in
+            if selectedID == nil, history.quickActionsPresented
+            {
+                history.setQuickActionsPresented(false)
+            }
         }
     }
 
@@ -130,6 +171,13 @@ struct ClipboardQuickPanelView: View {
     /// The window's own controls wait behind one menu at the right.
     private var shelfMenu: some View {
         Menu {
+            if history.selectedQuickEntryID != nil
+            {
+                Button(text.actionsTitle)
+                {
+                    history.toggleQuickActions()
+                }
+            }
             Toggle(text.previewLabel, isOn: Binding(get: { history.quickPreviewPresented },
                                                     set: { history.setQuickPreviewPresented($0) }))
             Divider()
@@ -303,9 +351,25 @@ struct ClipboardQuickPanelView: View {
                 }
                 // The window is only hidden between uses, so without this it
                 // reopens wherever it was scrolled, while the selection and
-                // ⌘1 to ⌘9 already start from the first entries.
-                .onChange(of: history.quickWindowPresentationID) { _, _ in
-                    proxy.scrollTo(Self.topAnchorID, anchor: layout == .list ? .top : .leading)
+                // ⌘1 to ⌘9 already start from the first entries. When opened
+                // focusing a specific entry, scroll straight to it instead.
+                .onAppear
+                {
+                    if history.quickSelectionIsVisible, let id = history.selectedQuickEntryID
+                    {
+                        proxy.scrollTo(id)
+                    }
+                }
+                .onChange(of: history.quickWindowPresentationID)
+                { _, _ in
+                    if history.quickSelectionIsVisible, let id = history.selectedQuickEntryID
+                    {
+                        proxy.scrollTo(id)
+                    }
+                    else
+                    {
+                        proxy.scrollTo(Self.topAnchorID, anchor: layout == .list ? .top : .leading)
+                    }
                 }
             }
         }
@@ -478,6 +542,25 @@ struct ClipboardQuickPanelView: View {
                 .modifier(ClipboardClearRecentConfirmation(entryIDs: $clearingIDs))
             }
             Spacer()
+            if history.selectedQuickEntryID != nil
+            {
+                Button
+                {
+                    history.toggleQuickActions()
+                } label:
+                {
+                    HStack(spacing: 5)
+                    {
+                        Image(systemName: "command")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text("K")
+                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        Text(text.actionsTitle)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .help(text.actionsTitle)
+            }
             HStack(spacing: 5) {
                 Image(systemName: "doc.on.clipboard")
                 Text("\(history.entries.count)")
@@ -488,6 +571,176 @@ struct ClipboardQuickPanelView: View {
         .controlSize(.small)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+
+    /// Everything that can be done to the selected entry, presented as a card
+    /// over the window: the target entry at the top and one row per action
+    /// with its direct shortcut on the right.
+    private var actionsCard: some View
+    {
+        let rows = history.quickActionRows
+        return VStack(alignment: .leading, spacing: 0)
+        {
+            if let entry = history.selectedQuickEntry
+            {
+                HStack(spacing: 10)
+                {
+                    actionCardBadge(for: entry)
+                    VStack(alignment: .leading, spacing: 2)
+                    {
+                        Text(entry.kind == .text
+                             ? entry.preview
+                             : ClipboardCardAppearance.kindTitle(for: entry, language: l10n.language))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        HStack(spacing: 5)
+                        {
+                            Text(ClipboardCardAppearance.kindTitle(for: entry, language: l10n.language))
+                            Text("·")
+                            Text(entry.copiedAt, style: .time)
+                        }
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    Text(layout == .list && arrowOpensActions ? "← ⌘K" : "⌘K")
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 14)
+                .padding(.bottom, 10)
+                Divider()
+            }
+            ViewThatFits(in: .vertical)
+            {
+                actionRowsList(rows)
+                ScrollViewReader
+                { proxy in
+                    ScrollView
+                    {
+                        actionRowsList(rows)
+                    }
+                    .onChange(of: history.quickActionIndex)
+                    { _, index in
+                        guard rows.indices.contains(index) else
+                        {
+                            return
+                        }
+                        proxy.scrollTo(rows[index].id)
+                    }
+                }
+            }
+        }
+        .frame(width: 330)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.8)
+        )
+        .shadow(color: .black.opacity(0.22), radius: 22, y: 10)
+    }
+
+    private func actionRowsList(_ rows: [ClipboardHistoryService.QuickAction]) -> some View
+    {
+        let selectedIndex = rows.isEmpty ? -1 : min(max(history.quickActionIndex, 0), rows.count - 1)
+        return VStack(spacing: 2)
+        {
+            ForEach(Array(rows.enumerated()), id: \.element.id)
+            { index, action in
+                actionRow(action, isSelected: index == selectedIndex)
+                    .id(action.id)
+            }
+        }
+        .padding(8)
+    }
+
+    private func actionCardBadge(for entry: ClipboardHistoryEntry) -> some View
+    {
+        let tint = ClipboardCardAppearance.headerColor(for: entry)
+        let symbol: String
+        if entry.linkURL != nil
+        {
+            symbol = "link"
+        }
+        else
+        {
+            switch entry.kind
+            {
+            case .text: symbol = "doc.text"
+            case .image: symbol = "photo"
+            case .files: symbol = "folder"
+            }
+        }
+        return ZStack
+        {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(tint.opacity(0.16))
+            if let color = entry.color
+            {
+                ColorSwatch(color: color, size: 16)
+            }
+            else
+            {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(tint)
+            }
+        }
+        .frame(width: 30, height: 30)
+    }
+
+    private func actionRow(_ action: ClipboardHistoryService.QuickAction, isSelected: Bool) -> some View
+    {
+        let tint: Color = action.isDestructive ? .red : .accentColor
+        return Button
+        {
+            history.runQuickAction(action)
+        } label:
+        {
+            HStack(spacing: 11)
+            {
+                Image(systemName: action.symbolName)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(action.isDestructive ? Color.red : Color.primary.opacity(0.8))
+                    .frame(width: 28, height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(isSelected ? tint.opacity(0.18) : Color.primary.opacity(0.06))
+                    )
+                Text(action.title)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(action.isDestructive ? Color.red : Color.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 12)
+                if let hint = action.keyHint
+                {
+                    Text(hint)
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+                }
+                Image(systemName: "return")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .opacity(isSelected ? 1 : 0)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(isSelected ? tint.opacity(0.13) : .clear)
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     private func scrollSelectedEntry(with proxy: ScrollViewProxy) {
