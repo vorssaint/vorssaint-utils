@@ -114,7 +114,8 @@ enum AXHiddenSpaceLookupTests {
         Resolver.reset()
         let late = Element(5385, windowID: 10)
         Resolver.elements = [5385: late]
-        suite.expect(Resolver.elementsOnHiddenSpace(windowIDs: [10], pid: 9)[10] === late,
+        suite.expect(Resolver.elementsOnHiddenSpace(windowIDs: [10], pid: 9,
+                                                    limit: Resolver.chosenWindowIDLimit)[10] === late,
                      "a window opened late in a long session is found past the first few thousand elements")
 
         Resolver.reset()
