@@ -15,12 +15,18 @@ struct PasswordVaultEditor: View {
     @State private var password = ""
     @State private var website = ""
     @State private var notes = ""
+    @State private var codeKey = ""
+    @State private var removesCode = false
     @State private var showsPassword = false
     @State private var failed = false
 
     private var canSave: Bool {
         let named = !(title + website + username).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return named && (entry != nil || !password.isEmpty)
+        return named && (entry != nil || !password.isEmpty) && !invalidCodeKey
+    }
+
+    private var invalidCodeKey: Bool {
+        !codeKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && OneTimeCode.parse(codeKey) == nil
     }
 
     var body: some View {
@@ -49,6 +55,17 @@ struct PasswordVaultEditor: View {
                     }
                 }
                 TextField(text.website, text: $website)
+                HStack(spacing: 6) {
+                    SecureField(text.codeKey, text: $codeKey)
+                        .font(.system(.body, design: .monospaced))
+                        .disabled(removesCode)
+                    if entry?.hasCode == true {
+                        Toggle(text.delete, isOn: $removesCode)
+                    }
+                }
+                Text(invalidCodeKey ? text.invalidCodeKey : text.codeKeyHint)
+                    .font(.caption)
+                    .foregroundStyle(invalidCodeKey ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                 TextField(text.notes, text: $notes, axis: .vertical).lineLimit(2...5)
             }
             .formStyle(.grouped)
@@ -64,7 +81,8 @@ struct PasswordVaultEditor: View {
                     saved.username = username
                     saved.website = website
                     saved.notes = notes
-                    if PasswordVault.shared.save(saved, password: password.isEmpty ? nil : password) {
+                    let key: String? = removesCode ? "" : (codeKey.isEmpty ? nil : codeKey)
+                    if PasswordVault.shared.save(saved, password: password.isEmpty ? nil : password, codeKey: key) {
                         done()
                     } else {
                         failed = true

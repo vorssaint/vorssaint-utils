@@ -67,6 +67,13 @@ struct NotchPasswordsView: View {
                                               announces: false) { if $0 { flash("user" + entry.id.uuidString) } }
                 }
             }
+            if entry.hasCode == true {
+                iconButton(copied == "code" + entry.id.uuidString ? "checkmark" : "clock.badge.checkmark", text.copyCode) {
+                    PasswordVaultActions.copyCode(of: entry, text: text, announces: false) {
+                        if $0 { flash("code" + entry.id.uuidString) }
+                    }
+                }
+            }
             iconButton(copied == "pass" + entry.id.uuidString ? "checkmark" : "key.horizontal", text.copyPassword) {
                 PasswordVaultActions.copyPassword(of: entry, text: text, announces: false) {
                     if $0 { flash("pass" + entry.id.uuidString) }

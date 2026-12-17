@@ -72,10 +72,42 @@ enum PasswordVaultTests {
         NotificationCenter.default.removeObserver(listener)
         suite.expect(!lock.isUnlocked && heard == 2, "locking closes the vault again")
 
+        // RFC 6238, appendix B.
+        let seed = "12345678901234567890"
+        let sha1 = OneTimeCode(secret: Data(seed.utf8), digits: 8)
+        let sha256 = OneTimeCode(secret: Data("12345678901234567890123456789012".utf8), digits: 8, algorithm: .sha256)
+        let sha512 = OneTimeCode(secret: Data((seed + seed + seed + "1234").utf8), digits: 8, algorithm: .sha512)
+        func at(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: seconds) }
+        suite.expect(sha1.code(at: at(59)) == "94287082" && sha1.code(at: at(1_111_111_109)) == "07081804"
+                && sha256.code(at: at(59)) == "46119246" && sha512.code(at: at(59)) == "90693936"
+                && sha1.code(at: at(20_000_000_000)) == "65353130",
+               "codes match the RFC 6238 reference values")
+        suite.expect(sha1.secondsLeft(at: at(0)) == 30 && sha1.secondsLeft(at: at(29)) == 1
+                && sha1.secondsLeft(at: at(30)) == 30,
+               "a code counts down its period and starts over")
+        let key = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+        suite.expect(OneTimeCode.parse("gezd gnbv-gy3t qojq gezd gnbv gy3t qojq") == OneTimeCode(secret: Data(seed.utf8))
+                && OneTimeCode.parse(key + "====") == OneTimeCode(secret: Data(seed.utf8)),
+               "a setup key reads in any case, grouped or padded")
+        suite.expect(OneTimeCode.parse("otpauth://totp/Acme:me?secret=\(key)&digits=8&period=60&algorithm=sha256")
+                == OneTimeCode(secret: Data(seed.utf8), digits: 8, period: 60, algorithm: .sha256),
+               "an otpauth link carries its digits, period and algorithm")
+        suite.expect(["", "GEZDGNBV", "not a key!", key + "1", "otpauth://hotp/a?secret=\(key)&counter=1",
+                      "otpauth://totp/a", "otpauth://totp/a?secret=\(key)&digits=12",
+                      "otpauth://totp/a?secret=\(key)&period=0", "otpauth://totp/a?secret=\(key)&algorithm=MD5"]
+                .allSatisfy { OneTimeCode.parse($0) == nil },
+               "short, mistyped, counter-based and unsupported keys are refused")
+        var older = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(entry))) as? [String: Any] ?? [:]
+        older["hasCode"] = nil
+        let decoded = (try? JSONSerialization.data(withJSONObject: older))
+            .flatMap { try? JSONDecoder().decode(Entry.self, from: $0) }
+        suite.expect(decoded == entry && PasswordVault.codeService != PasswordVault.service,
+               "a login saved before authenticator keys still reads, and keys sit apart from passwords")
+
         for language in AppLanguage.allCases {
             let strings = FeatureStrings.passwordVault(language)
             let values = Mirror(reflecting: strings).children.compactMap { $0.value as? String }
-            suite.expect(values.count == 27
+            suite.expect(values.count == 32
                     && values.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !$0.contains("\u{2014}") }
                     && strings.copyPassword != strings.copyUsername && strings.reveal != strings.hide,
                    "the password manager speaks \(language.rawValue)")

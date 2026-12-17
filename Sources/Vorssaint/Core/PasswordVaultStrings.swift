@@ -31,6 +31,11 @@ struct PasswordVaultStrings {
     let usernameCopied: String
     let sourceTitle: String
     let failed: String
+    let codeKey: String
+    let codeKeyHint: String
+    let copyCode: String
+    let codeCopied: String
+    let invalidCodeKey: String
 }
 
 extension FeatureStrings {
@@ -83,7 +88,12 @@ extension PasswordVaultStrings {
         copied: "Password copied",
         usernameCopied: "User name copied",
         sourceTitle: "Saved passwords",
-        failed: "The Keychain did not accept the change.")
+        failed: "The Keychain did not accept the change.",
+        codeKey: "Authenticator key",
+        codeKeyHint: "Optional. Paste the setup key or otpauth link the site shows for two-factor sign-in.",
+        copyCode: "Copy Code",
+        codeCopied: "Code copied",
+        invalidCodeKey: "This is not a valid key or otpauth link.")
 
     static let ptBR = PasswordVaultStrings(
         title: "Senhas",
@@ -112,7 +122,12 @@ extension PasswordVaultStrings {
         copied: "Senha copiada",
         usernameCopied: "Usuário copiado",
         sourceTitle: "Senhas guardadas",
-        failed: "As Chaves não aceitaram a alteração.")
+        failed: "As Chaves não aceitaram a alteração.",
+        codeKey: "Chave do autenticador",
+        codeKeyHint: "Opcional. Cole a chave de configuração ou o link otpauth que o site mostra para o login em duas etapas.",
+        copyCode: "Copiar código",
+        codeCopied: "Código copiado",
+        invalidCodeKey: "Esta não é uma chave nem um link otpauth válido.")
 
     static let tr = PasswordVaultStrings(
         title: "Parolalar",
@@ -141,7 +156,12 @@ extension PasswordVaultStrings {
         copied: "Parola kopyalandı",
         usernameCopied: "Kullanıcı adı kopyalandı",
         sourceTitle: "Kayıtlı parolalar",
-        failed: "Anahtar Zinciri değişikliği kabul etmedi.")
+        failed: "Anahtar Zinciri değişikliği kabul etmedi.",
+        codeKey: "Doğrulayıcı anahtarı",
+        codeKeyHint: "İsteğe bağlı. Sitenin iki adımlı giriş için gösterdiği kurulum anahtarını veya otpauth bağlantısını yapıştırın.",
+        copyCode: "Kodu Kopyala",
+        codeCopied: "Kod kopyalandı",
+        invalidCodeKey: "Bu geçerli bir anahtar veya otpauth bağlantısı değil.")
 
     static let ru = PasswordVaultStrings(
         title: "Пароли",
@@ -170,7 +190,12 @@ extension PasswordVaultStrings {
         copied: "Пароль скопирован",
         usernameCopied: "Имя пользователя скопировано",
         sourceTitle: "Сохранённые пароли",
-        failed: "Связка ключей не приняла изменение.")
+        failed: "Связка ключей не приняла изменение.",
+        codeKey: "Ключ аутентификатора",
+        codeKeyHint: "Необязательно. Вставьте ключ настройки или ссылку otpauth, которые сайт показывает для двухфакторного входа.",
+        copyCode: "Скопировать код",
+        codeCopied: "Код скопирован",
+        invalidCodeKey: "Это недействительный ключ или ссылка otpauth.")
 
     static let es = PasswordVaultStrings(
         title: "Contraseñas",
@@ -199,7 +224,12 @@ extension PasswordVaultStrings {
         copied: "Contraseña copiada",
         usernameCopied: "Usuario copiado",
         sourceTitle: "Contraseñas guardadas",
-        failed: "El llavero no aceptó el cambio.")
+        failed: "El llavero no aceptó el cambio.",
+        codeKey: "Clave del autenticador",
+        codeKeyHint: "Opcional. Pega la clave de configuración o el enlace otpauth que muestra el sitio para el inicio de sesión en dos pasos.",
+        copyCode: "Copiar código",
+        codeCopied: "Código copiado",
+        invalidCodeKey: "No es una clave ni un enlace otpauth válido.")
 
     static let sk = PasswordVaultStrings(
         title: "Heslá",
@@ -228,7 +258,12 @@ extension PasswordVaultStrings {
         copied: "Heslo skopírované",
         usernameCopied: "Meno skopírované",
         sourceTitle: "Uložené heslá",
-        failed: "Kľúčenka zmenu neprijala.")
+        failed: "Kľúčenka zmenu neprijala.",
+        codeKey: "Kľúč autentifikátora",
+        codeKeyHint: "Nepovinné. Vložte nastavovací kľúč alebo odkaz otpauth, ktorý stránka zobrazí pri dvojfaktorovom prihlásení.",
+        copyCode: "Kopírovať kód",
+        codeCopied: "Kód skopírovaný",
+        invalidCodeKey: "Toto nie je platný kľúč ani odkaz otpauth.")
 
     static let de = PasswordVaultStrings(
         title: "Passwörter",
@@ -257,7 +292,12 @@ extension PasswordVaultStrings {
         copied: "Passwort kopiert",
         usernameCopied: "Benutzername kopiert",
         sourceTitle: "Gespeicherte Passwörter",
-        failed: "Der Schlüsselbund hat die Änderung nicht angenommen.")
+        failed: "Der Schlüsselbund hat die Änderung nicht angenommen.",
+        codeKey: "Authenticator-Schlüssel",
+        codeKeyHint: "Optional. Füge den Einrichtungsschlüssel oder den otpauth-Link ein, den die Website für die Zwei-Faktor-Anmeldung zeigt.",
+        copyCode: "Code kopieren",
+        codeCopied: "Code kopiert",
+        invalidCodeKey: "Das ist kein gültiger Schlüssel oder otpauth-Link.")
 
     static let fr = PasswordVaultStrings(
         title: "Mots de passe",
@@ -286,7 +326,12 @@ extension PasswordVaultStrings {
         copied: "Mot de passe copié",
         usernameCopied: "Nom d’utilisateur copié",
         sourceTitle: "Mots de passe enregistrés",
-        failed: "Le trousseau n’a pas accepté la modification.")
+        failed: "Le trousseau n’a pas accepté la modification.",
+        codeKey: "Clé d’authentification",
+        codeKeyHint: "Facultatif. Collez la clé de configuration ou le lien otpauth affiché par le site pour la connexion à deux facteurs.",
+        copyCode: "Copier le code",
+        codeCopied: "Code copié",
+        invalidCodeKey: "Ce n’est pas une clé ni un lien otpauth valide.")
 
     static let it = PasswordVaultStrings(
         title: "Password",
@@ -315,7 +360,12 @@ extension PasswordVaultStrings {
         copied: "Password copiata",
         usernameCopied: "Nome utente copiato",
         sourceTitle: "Password salvate",
-        failed: "Il portachiavi non ha accettato la modifica.")
+        failed: "Il portachiavi non ha accettato la modifica.",
+        codeKey: "Chiave dell’autenticatore",
+        codeKeyHint: "Facoltativo. Incolla la chiave di configurazione o il link otpauth mostrato dal sito per l’accesso a due fattori.",
+        copyCode: "Copia codice",
+        codeCopied: "Codice copiato",
+        invalidCodeKey: "Non è una chiave o un link otpauth valido.")
 
     static let ja = PasswordVaultStrings(
         title: "パスワード",
@@ -344,7 +394,12 @@ extension PasswordVaultStrings {
         copied: "パスワードをコピーしました",
         usernameCopied: "ユーザ名をコピーしました",
         sourceTitle: "保存されたパスワード",
-        failed: "キーチェーンが変更を受け付けませんでした。")
+        failed: "キーチェーンが変更を受け付けませんでした。",
+        codeKey: "認証システムのキー",
+        codeKeyHint: "任意。二要素認証の設定でサイトに表示されるキーまたはotpauthリンクを貼り付けます。",
+        copyCode: "コードをコピー",
+        codeCopied: "コードをコピーしました",
+        invalidCodeKey: "有効なキーまたはotpauthリンクではありません。")
 
     static let ko = PasswordVaultStrings(
         title: "암호",
@@ -373,7 +428,12 @@ extension PasswordVaultStrings {
         copied: "암호를 복사했습니다",
         usernameCopied: "사용자 이름을 복사했습니다",
         sourceTitle: "저장된 암호",
-        failed: "키체인이 변경 사항을 받아들이지 않았습니다.")
+        failed: "키체인이 변경 사항을 받아들이지 않았습니다.",
+        codeKey: "인증 키",
+        codeKeyHint: "선택 사항. 2단계 인증을 설정할 때 사이트에 표시되는 설정 키나 otpauth 링크를 붙여넣으세요.",
+        copyCode: "코드 복사",
+        codeCopied: "코드를 복사했습니다",
+        invalidCodeKey: "올바른 키나 otpauth 링크가 아닙니다.")
 
     static let uk = PasswordVaultStrings(
         title: "Паролі",
@@ -402,7 +462,12 @@ extension PasswordVaultStrings {
         copied: "Пароль скопійовано",
         usernameCopied: "Ім’я користувача скопійовано",
         sourceTitle: "Збережені паролі",
-        failed: "Связка ключів не прийняла зміну.")
+        failed: "Связка ключів не прийняла зміну.",
+        codeKey: "Ключ автентифікатора",
+        codeKeyHint: "Необов’язково. Вставте ключ налаштування або посилання otpauth, які сайт показує для двофакторного входу.",
+        copyCode: "Копіювати код",
+        codeCopied: "Код скопійовано",
+        invalidCodeKey: "Це недійсний ключ або посилання otpauth.")
 
     static let zhHans = PasswordVaultStrings(
         title: "密码",
@@ -431,7 +496,12 @@ extension PasswordVaultStrings {
         copied: "已拷贝密码",
         usernameCopied: "已拷贝用户名",
         sourceTitle: "存储的密码",
-        failed: "钥匙串未接受此更改。")
+        failed: "钥匙串未接受此更改。",
+        codeKey: "身份验证器密钥",
+        codeKeyHint: "可选。粘贴网站在设置两步验证时显示的密钥或 otpauth 链接。",
+        copyCode: "拷贝验证码",
+        codeCopied: "已拷贝验证码",
+        invalidCodeKey: "这不是有效的密钥或 otpauth 链接。")
 
     static let zhTW = PasswordVaultStrings(
         title: "密碼",
@@ -460,7 +530,12 @@ extension PasswordVaultStrings {
         copied: "已拷貝密碼",
         usernameCopied: "已拷貝使用者名稱",
         sourceTitle: "儲存的密碼",
-        failed: "鑰匙圈未接受此變更。")
+        failed: "鑰匙圈未接受此變更。",
+        codeKey: "驗證器密鑰",
+        codeKeyHint: "選填。貼上網站在設定兩步驟驗證時顯示的密鑰或 otpauth 連結。",
+        copyCode: "拷貝驗證碼",
+        codeCopied: "已拷貝驗證碼",
+        invalidCodeKey: "這不是有效的密鑰或 otpauth 連結。")
 
     static let zhHK = PasswordVaultStrings(
         title: "密碼",
@@ -489,5 +564,10 @@ extension PasswordVaultStrings {
         copied: "已拷貝密碼",
         usernameCopied: "已拷貝用戶名稱",
         sourceTitle: "儲存的密碼",
-        failed: "鑰匙圈未接受此變更。")
+        failed: "鑰匙圈未接受此變更。",
+        codeKey: "驗證器密鑰",
+        codeKeyHint: "可不填。貼上網站設定兩步驟驗證時顯示的密鑰或 otpauth 連結。",
+        copyCode: "複製驗證碼",
+        codeCopied: "已複製驗證碼",
+        invalidCodeKey: "這並非有效的密鑰或 otpauth 連結。")
 }

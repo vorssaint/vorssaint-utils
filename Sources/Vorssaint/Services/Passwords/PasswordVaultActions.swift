@@ -15,6 +15,15 @@ enum PasswordVaultActions {
         }
     }
 
+    static func copyCode(of entry: PasswordVaultEntry, text: PasswordVaultStrings,
+                         announces: Bool = true, done: ((Bool) -> Void)? = nil) {
+        PasswordVaultLock.shared.unlock(reason: text.unlockReason) { ok in
+            guard ok else { done?(false); return }
+            guard let code = PasswordVault.shared.oneTimeCode(for: entry.id) else { NSSound.beep(); done?(false); return }
+            copy(code.code(), secret: true, confirmation: text.codeCopied, announces: announces, done: done)
+        }
+    }
+
     /// `announces` shows the HUD; a surface that confirms in place skips it.
     static func copy(_ value: String, secret: Bool, confirmation: String,
                      announces: Bool = true, done: ((Bool) -> Void)? = nil) {

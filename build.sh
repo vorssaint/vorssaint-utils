@@ -539,6 +539,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/CommandBar/CommandBarSupport.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarPreferences.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarPasswords.swift
+        Sources/Vorssaint/Services/Passwords/OneTimeCode.swift
         Sources/Vorssaint/Services/Passwords/PasswordVaultEntry.swift
         Sources/Vorssaint/Services/Passwords/PasswordVault.swift
         Sources/Vorssaint/Services/Passwords/PasswordVaultLock.swift

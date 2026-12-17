@@ -13,6 +13,7 @@ struct PasswordVaultSettings: View {
     @State private var creating = false
     @State private var revealed: [UUID: String] = [:]
     @State private var deleting: PasswordVaultEntry?
+    @State private var codes: [UUID: OneTimeCode] = [:]
 
     private var text: PasswordVaultStrings { FeatureStrings.passwordVault(l10n.language) }
     private var shown: [PasswordVaultEntry] { vault.entries.filter { $0.matches(query) } }
@@ -57,20 +58,30 @@ struct PasswordVaultSettings: View {
             .padding(22)
         }
         .onAppear { vault.reload() }
-        .onDisappear { revealed.removeAll() }
+        .onDisappear { revealed.removeAll(); codes.removeAll() }
         // A shown password goes when the vault closes: the Mac locking or the
         // unlock window running out, even with the window still open.
-        .onReceive(NotificationCenter.default.publisher(for: PasswordVaultLock.didLock)) { _ in revealed.removeAll() }
+        .onReceive(NotificationCenter.default.publisher(for: PasswordVaultLock.didLock)) { _ in
+            revealed.removeAll()
+            codes.removeAll()
+        }
         .sheet(isPresented: $creating) {
             PasswordVaultEditor(entry: nil, text: text) { creating = false }
         }
         .sheet(item: $editing) { entry in
-            PasswordVaultEditor(entry: entry, text: text) { editing = nil }
+            PasswordVaultEditor(entry: entry, text: text) {
+                codes[entry.id] = nil
+                editing = nil
+            }
         }
         .confirmationDialog(text.deleteConfirm, isPresented: Binding(get: { deleting != nil },
                                                                      set: { if !$0 { deleting = nil } })) {
             Button(text.delete, role: .destructive) {
-                if let deleting { vault.delete(deleting.id); revealed[deleting.id] = nil }
+                if let deleting {
+                    vault.delete(deleting.id)
+                    revealed[deleting.id] = nil
+                    codes[deleting.id] = nil
+                }
                 deleting = nil
             }
             Button(text.cancel, role: .cancel) { deleting = nil }
@@ -110,6 +121,12 @@ struct PasswordVaultSettings: View {
                 if let password = revealed[entry.id] {
                     Text(password).font(.system(.callout, design: .monospaced)).textSelection(.enabled).lineLimit(2)
                 }
+                if let code = codes[entry.id] {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text("\(code.code(at: context.date))  ·  \(code.secondsLeft(at: context.date))s")
+                            .font(.system(.callout, design: .monospaced))
+                    }
+                }
             }
             Spacer(minLength: 8)
             iconButton(revealed[entry.id] == nil ? "eye" : "eye.slash",
@@ -120,6 +137,11 @@ struct PasswordVaultSettings: View {
                 }
             }
             iconButton("doc.on.doc", text.copyPassword) { PasswordVaultActions.copyPassword(of: entry, text: text) }
+            if entry.hasCode == true {
+                iconButton("clock.badge.checkmark", text.copyCode) {
+                    PasswordVaultActions.copyCode(of: entry, text: text)
+                }
+            }
             iconButton("pencil", text.edit) { editing = entry }
             iconButton("trash", text.delete) { deleting = entry }
         }
@@ -134,10 +156,11 @@ struct PasswordVaultSettings: View {
     }
 
     private func toggleReveal(_ entry: PasswordVaultEntry) {
-        if revealed[entry.id] != nil { revealed[entry.id] = nil; return }
+        if revealed[entry.id] != nil { revealed[entry.id] = nil; codes[entry.id] = nil; return }
         PasswordVaultLock.shared.unlock(reason: text.unlockReason) { ok in
             guard ok, let password = vault.password(for: entry.id) else { return }
             revealed[entry.id] = password
+            if entry.hasCode == true { codes[entry.id] = vault.oneTimeCode(for: entry.id) }
         }
     }
 }

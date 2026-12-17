@@ -13,6 +13,9 @@ struct PasswordVaultEntry: Codable, Equatable, Identifiable {
     var website: String
     var notes: String
     var modified: Date
+    /// Set when the login also has an authenticator key in the Keychain.
+    /// Optional, so logins saved before the field still read.
+    var hasCode: Bool?
 
     init(id: UUID = UUID(), title: String, username: String = "", website: String = "",
          notes: String = "", modified: Date = Date()) {

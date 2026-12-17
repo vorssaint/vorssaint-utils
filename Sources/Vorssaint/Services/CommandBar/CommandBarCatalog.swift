@@ -1043,6 +1043,16 @@ enum CommandBarCatalog {
         let vault = PasswordVault.shared
         vault.reload()
         let text = FeatureStrings.passwordVault(L10n.shared.language)
+        let codes = vault.entries.filter { $0.hasCode == true }.map { entry in
+            CommandBarEntry(
+                id: "vault.code.\(entry.id.uuidString)",
+                title: entry.title,
+                subtitle: [entry.username, text.copyCode].filter { !$0.isEmpty }.joined(separator: " · "),
+                keywords: [entry.username, entry.website, text.title, text.copyCode].joined(separator: " "),
+                icon: .symbol("clock.badge.checkmark"),
+                run: { _ in PasswordVaultActions.copyCode(of: entry, text: text) })
+        }
+        // Passwords first, so Return on a login's name still copies its password.
         return vault.entries.map { entry in
             CommandBarEntry(
                 id: "vault.\(entry.id.uuidString)",
@@ -1052,7 +1062,7 @@ enum CommandBarCatalog {
                 keywords: [entry.username, entry.website, text.title].joined(separator: " "),
                 icon: .symbol("key.horizontal"),
                 run: { _ in PasswordVaultActions.copyPassword(of: entry, text: text) })
-        }
+        } + codes
     }
 
     // MARK: - Installed apps
