@@ -9,6 +9,7 @@ struct NotchSettings: View {
     @ObservedObject private var features = FeatureRuntime.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var notch = NotchService.shared
+    @ObservedObject private var displayArrangement = NotchDisplayArrangementService.shared
     @ObservedObject private var router = SettingsRouter.shared
     @AppStorage(DefaultsKey.notchGesturesEnabled) private var gesturesEnabled = true
     @AppStorage(DefaultsKey.notchKeyboardLight) private var keyboardLight = true
@@ -22,6 +23,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchDisplayArrangementEnabled) private var displayArrangementEnabled = true
     @AppStorage(DefaultsKey.notchDisplayArrangementDismissDelay) private var displayArrangementDismissDelay = 6.0
     @AppStorage(DefaultsKey.notchDisplayArrangementQuietList) private var displayArrangementQuietList = ""
+    @State private var newProfileName = ""
     @AppStorage(DefaultsKey.notchCalendarEnabled) private var calendarEnabled = true
     @AppStorage(DefaultsKey.notchCalendarCountdown) private var calendarCountdown = false
     @AppStorage(DefaultsKey.notchCalendarCountdownLead) private var calendarCountdownLead = NotchCalendarSupport.defaultCountdownLeadMinutes
@@ -608,8 +610,74 @@ struct NotchSettings: View {
                     }
                 }
             }
+            let known = displayArrangement.visibleIdentities
+            if !known.isEmpty {
+                Divider()
+                ForEach(known, id: \.self) { id in nicknameRow(id, text: arrangement) }
+            }
+            Divider()
+            displaySetupsSection(arrangement)
         case .mixer, .system, .tools:
             EmptyView()
+        }
+    }
+
+    /// A connected display's own name alongside the nickname the person can
+    /// add — the system name already comes from macOS, so this is the only
+    /// field worth typing into.
+    private func nicknameRow(_ id: DisplayArrangementSupport.DisplayIdentity,
+                             text: NotchDisplayArrangementStrings) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "display")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 26, height: 26)
+                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            Text(displayArrangement.name(for: id))
+            Spacer(minLength: 12)
+            TextField(text.nicknameFieldPlaceholder, text: Binding(
+                get: { displayArrangement.nickname(for: id) ?? "" },
+                set: { displayArrangement.setNickname($0, for: id) }))
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 140)
+        }
+    }
+
+    /// Named snapshots of the current display positions. Saving one captures
+    /// whatever is connected right now; reconnecting that exact set later
+    /// reapplies it without the island ever opening.
+    private func displaySetupsSection(_ text: NotchDisplayArrangementStrings) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(text.setupsTitle).font(.footnote).foregroundStyle(.secondary)
+            ForEach(displayArrangement.profiles, id: \.name) { profile in
+                HStack(spacing: 12) {
+                    Image(systemName: "square.grid.2x2")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 26, height: 26)
+                        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    Text(profile.name)
+                    Spacer(minLength: 12)
+                    Button {
+                        displayArrangement.deleteProfile(named: profile.name)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(text.setupsDelete)
+                    .accessibilityLabel("\(text.setupsDelete), \(profile.name)")
+                }
+            }
+            HStack(spacing: 8) {
+                TextField(text.setupsNamePlaceholder, text: $newProfileName)
+                    .textFieldStyle(.roundedBorder)
+                Button(text.setupsSaveCurrent) {
+                    displayArrangement.saveProfile(named: newProfileName.trimmingCharacters(in: .whitespacesAndNewlines))
+                    newProfileName = ""
+                }
+                .disabled(newProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || displayArrangement.visibleIdentities.isEmpty)
+            }
         }
     }
 

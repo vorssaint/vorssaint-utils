@@ -12,6 +12,11 @@ struct NotchDisplayArrangementView: View {
     let size: CGSize
     @ObservedObject private var service = NotchDisplayArrangementService.shared
     @ObservedObject private var l10n = L10n.shared
+    /// Settings renders this same live view, read-only, to preview the
+    /// feature — `pageVisible`/hover must stay no-ops there, since they
+    /// drive the real island's own auto-open countdown, not anything the
+    /// preview owns.
+    @Environment(\.notchSettingsPreview) private var preview
     private var text: NotchDisplayArrangementStrings { FeatureStrings.notchDisplayArrangement(l10n.language) }
 
     var body: some View {
@@ -20,13 +25,25 @@ struct NotchDisplayArrangementView: View {
                 NotchDisplayArrangementTile(tile: tile, text: text)
             }
         }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        // Tile positions are computed against `service.mapBoxSize`, which
+        // can be smaller than the page area the island actually allots
+        // (`size`) — the outer frame centers that box in the extra room
+        // rather than leaving the tiles pinned to the top-left corner of a
+        // larger area they were never laid out for.
+        .frame(width: service.mapBoxSize.width, height: service.mapBoxSize.height, alignment: .topLeading)
         .coordinateSpace(name: "displayArrangementMap")
+        .frame(width: size.width, height: size.height, alignment: .center)
         .onHover { inside in
+            guard !preview else { return }
             if inside { service.pointerEntered() } else { service.pointerExited() }
         }
-        .onAppear { service.pageVisible = true }
-        .onDisappear { service.pageVisible = false }
+        .onAppear {
+            service.pageSize = size
+            guard !preview else { return }
+            service.pageVisible = true
+        }
+        .onDisappear { if !preview { service.pageVisible = false } }
+        .onChange(of: size) { _, newSize in service.pageSize = newSize }
     }
 }
 
@@ -44,6 +61,11 @@ private struct NotchDisplayArrangementTile: View {
 
     private var isQuiet: Bool { service.isQuiet(tile.id) }
 
+    private var displayLabel: String {
+        guard let nickname = service.nickname(for: tile.id) else { return service.name(for: tile.id) }
+        return "\(service.name(for: tile.id)), \(nickname)"
+    }
+
     var body: some View {
         // The background and its label collapse into one VoiceOver element;
         // the quiet toggle is overlaid after that collapse so it stays its
@@ -55,18 +77,26 @@ private struct NotchDisplayArrangementTile: View {
                     .strokeBorder(.white.opacity(0.25), lineWidth: 1)
             }
             .overlay {
-                Text(service.name(for: tile.id))
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .padding(4)
+                VStack(spacing: 1) {
+                    Text(service.name(for: tile.id))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.85))
+                    if let nickname = service.nickname(for: tile.id) {
+                        Text(nickname)
+                            .font(.system(size: 9, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(4)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(text.tileAccessibilityLabel(service.name(for: tile.id)))
+            .accessibilityLabel(text.tileAccessibilityLabel(displayLabel))
 
         box
             .overlay(alignment: .topTrailing) { quietButton }
+            .overlay(alignment: .topLeading) { mainButton }
             .frame(width: max(tile.frame.width, 1), height: max(tile.frame.height, 1))
             .position(x: tile.frame.midX, y: tile.frame.midY)
             .gesture(
@@ -86,6 +116,27 @@ private struct NotchDisplayArrangementTile: View {
                         service.endDrag(tile.id)
                     }
             )
+    }
+
+    /// Checkbox marking which display has the menu bar. Checked for exactly
+    /// one tile at a time — `tile.isMain` comes straight from that screen's
+    /// live CoreGraphics origin, so this never drifts from reality the way
+    /// a separately-stored choice could.
+    private var mainButton: some View {
+        Button {
+            service.setMain(tile.id)
+        } label: {
+            Image(systemName: tile.isMain ? "checkmark.square.fill" : "square")
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(.white.opacity(tile.isMain ? 0.95 : 0.55))
+                .frame(width: 18, height: 18)
+                .background(.black.opacity(0.25), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .padding(3)
+        .disabled(tile.isMain)
+        .help(tile.isMain ? text.mainScreenIsMain : text.mainScreenMake)
+        .accessibilityLabel(tile.isMain ? text.mainScreenIsMain : text.mainScreenMake)
     }
 
     private var quietButton: some View {

@@ -938,6 +938,8 @@ enum DefaultsKey {
     static let notchDisplayArrangementEnabled = "notchDisplayArrangementEnabled"
     static let notchDisplayArrangementDismissDelay = "notchDisplayArrangementDismissDelay"
     static let notchDisplayArrangementQuietList = "notchDisplayArrangementQuietList"
+    static let notchDisplayArrangementNicknames = "notchDisplayArrangementNicknames"
+    static let notchDisplayArrangementProfiles = "notchDisplayArrangementProfiles"
     static let notchLyricsEnabled = "notchLyricsEnabled"
     static let notchLyricsOnline = "notchLyricsOnline"
     static let notchBrowserCovers = "notchBrowserCovers"

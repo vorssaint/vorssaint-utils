@@ -87,5 +87,54 @@ enum DisplayArrangementTests {
         }
         suite.expect(aboveTile.frame.minY < belowTile.frame.minY,
                      "a display physically above the main one draws above it on the map (smaller y), not below")
+
+        // "Main screen" (the one with the menu bar) is whichever display
+        // sits at CoreGraphics origin (0, 0) — not a separate flag to track,
+        // just read off the live bounds `layout` already has.
+        let mainScreen = DisplayArrangementSupport.ScreenInfo(
+            id: a, bounds: CGRect(x: 0, y: 0, width: 1512, height: 982), isMirrored: false)
+        let secondScreen = DisplayArrangementSupport.ScreenInfo(
+            id: b, bounds: CGRect(x: 1512, y: 100, width: 1920, height: 1080), isMirrored: false)
+        let mainTiles = DisplayArrangementSupport.layout(
+            [mainScreen, secondScreen], fitting: CGSize(width: 300, height: 200), padding: 10)
+        guard let markedMain = mainTiles.first(where: { $0.id == a }),
+              let markedOther = mainTiles.first(where: { $0.id == b }) else {
+            suite.expect(false, "layout produced tiles for both screens")
+            return
+        }
+        suite.expect(markedMain.isMain && !markedOther.isMain,
+                     "layout marks the tile whose screen origin is (0, 0) as the main screen")
+
+        guard let shifted = DisplayArrangementSupport.originsSettingMain([mainScreen, secondScreen], mainID: b) else {
+            suite.expect(false, "originsSettingMain found the requested display")
+            return
+        }
+        suite.expect(shifted[b] == .zero,
+                     "making a display main puts its new origin at (0, 0)")
+        suite.expect(shifted[a] == CGPoint(x: -1512, y: -100),
+                     "every other display shifts by the same amount, keeping their relative arrangement")
+
+        suite.expect(DisplayArrangementSupport.originsSettingMain([mainScreen], mainID: b) == nil,
+                     "asking to make an unknown display main finds nothing to shift")
+
+        let nicknames = DisplayArrangementSupport.decodeNicknames(
+            DisplayArrangementSupport.encodeNicknames([a.key: "Desk left", b.key: "Desk right"]))
+        suite.expect(nicknames[a.key] == "Desk left" && nicknames[b.key] == "Desk right",
+                     "nicknames round-trip through encode/decode")
+        suite.expect(DisplayArrangementSupport.decodeNicknames(nil).isEmpty,
+                     "no stored nicknames decodes to empty")
+
+        let homeOffice = DisplayArrangementSupport.DisplayProfile(
+            name: "Home Office", origins: [a.key: .zero, b.key: CGPoint(x: 1512, y: 0)])
+        let profiles = DisplayArrangementSupport.decodeProfiles(
+            DisplayArrangementSupport.encodeProfiles([homeOffice]))
+        suite.expect(profiles == [homeOffice], "profiles round-trip through encode/decode")
+
+        suite.expect(DisplayArrangementSupport.matchingProfile([homeOffice], connected: [a.key, b.key]) == homeOffice,
+                     "a profile matches when its displays are exactly the ones connected")
+        suite.expect(DisplayArrangementSupport.matchingProfile([homeOffice], connected: [a.key]) == nil,
+                     "a profile does not match when one of its displays is missing")
+        suite.expect(DisplayArrangementSupport.matchingProfile([homeOffice], connected: [a.key, b.key, "extra"]) == nil,
+                     "a profile does not match when an extra display is connected")
     }
 }

@@ -15,6 +15,14 @@ final class NotchDisplayArrangementService: ObservableObject {
     /// the view's quiet-list toggle actually redraws — `isQuiet` used to
     /// re-read `UserDefaults` on every call with no observable change.
     @Published private(set) var quietKeys: Set<String> = []
+    /// Mirrors `notchDisplayArrangementNicknames`. A display's own name
+    /// (`screenNames`) already comes from the system; this is the second
+    /// line the person adds themselves.
+    @Published private(set) var nicknames: [String: String] = [:]
+    /// Mirrors `notchDisplayArrangementProfiles`. Checked on every
+    /// connection change so a known desk's displays snap into place without
+    /// the island ever opening.
+    @Published private(set) var profiles: [DisplayArrangementSupport.DisplayProfile] = []
 
     /// Set by the view's `onAppear`/`onDisappear`, the same shape as
     /// `NotchWatchService.pageVisible` — true exactly while `.displays` is
@@ -37,9 +45,31 @@ final class NotchDisplayArrangementService: ObservableObject {
         }
     }
 
-    /// Fixed box the map lays tiles into, sized for the island's expanded
-    /// width, matching other modules' `pageSize` in `NotchView.swift`.
-    private let mapBoxSize = CGSize(width: 360, height: 180)
+    /// The page area the island is actually handing this module right now,
+    /// set by the view from its own `size`. Replaces a guessed fixed cap, so
+    /// the map uses exactly the room it has instead of leaving it empty
+    /// under a roomier layout or overflowing a tighter one.
+    var pageSize: CGSize = CGSize(width: 360, height: 180) {
+        didSet {
+            guard pageSize != oldValue else { return }
+            tiles = DisplayArrangementSupport.layout(visibleScreens, fitting: mapBoxSize, padding: mapPadding)
+        }
+    }
+
+    /// The box the map lays tiles into. Square, and sized by how many
+    /// screens are connected rather than fixed, so two displays stacked one
+    /// above the other have as much room to be dragged apart as two placed
+    /// side by side would. Clamped to the smaller side of `pageSize` so it
+    /// never exceeds the room the island actually has. Exposed so the view
+    /// can center this (usually smaller) box within whatever page area the
+    /// island actually hands it, instead of the two disagreeing about how
+    /// much space the tiles occupy.
+    var mapBoxSize: CGSize {
+        let available = min(pageSize.width, pageSize.height)
+        let desired = CGFloat(max(visibleScreens.count, 1)) * 130
+        let side = max(120, min(available, desired))
+        return CGSize(width: side, height: side)
+    }
     private let mapPadding: CGFloat = 16
 
     private var running = false
@@ -71,6 +101,10 @@ final class NotchDisplayArrangementService: ObservableObject {
         seedKnownIdentities()
         quietKeys = DisplayArrangementSupport.parseQuietList(
             UserDefaults.standard.string(forKey: DefaultsKey.notchDisplayArrangementQuietList) ?? "")
+        nicknames = DisplayArrangementSupport.decodeNicknames(
+            UserDefaults.standard.string(forKey: DefaultsKey.notchDisplayArrangementNicknames))
+        profiles = DisplayArrangementSupport.decodeProfiles(
+            UserDefaults.standard.string(forKey: DefaultsKey.notchDisplayArrangementProfiles))
     }
 
     func stop() {
@@ -134,8 +168,16 @@ final class NotchDisplayArrangementService: ObservableObject {
         visibleScreens = visible
         tiles = DisplayArrangementSupport.layout(visible, fitting: mapBoxSize, padding: mapPadding)
         let current = Set(visible.map(\.id))
+        let setChanged = current != knownIdentities
         let newOnes = DisplayArrangementSupport.newlyConnected(previous: knownIdentities, current: current)
         knownIdentities = current
+        // Only on an actual connection/disconnection, never on a drag's own
+        // commit (same displays, new positions) — otherwise a manual drag
+        // made after a matching setup connects would keep snapping back.
+        if setChanged, let profile = DisplayArrangementSupport.matchingProfile(profiles, connected: Set(current.map(\.key))) {
+            applyProfile(profile)
+            return
+        }
         guard newOnes.contains(where: { !DisplayArrangementSupport.isQuiet($0, quietList: quietKeys) }) else { return }
         let service = NotchService.shared
         guard DisplayArrangementSupport.shouldAutoOpen(acceptsUserInteraction: service.acceptsUserInteraction,
@@ -146,8 +188,66 @@ final class NotchDisplayArrangementService: ObservableObject {
 
     // MARK: - Naming / quiet list
 
+    /// The displays currently connected and visible — what Settings lists
+    /// nickname fields for, and what a new setup gets saved from.
+    var visibleIdentities: [DisplayArrangementSupport.DisplayIdentity] { visibleScreens.map(\.id) }
+
     func name(for id: DisplayArrangementSupport.DisplayIdentity) -> String {
         screenNames[id] ?? id.key
+    }
+
+    func nickname(for id: DisplayArrangementSupport.DisplayIdentity) -> String? {
+        nicknames[id.key]
+    }
+
+    func setNickname(_ nickname: String, for id: DisplayArrangementSupport.DisplayIdentity) {
+        var updated = nicknames
+        let trimmed = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { updated.removeValue(forKey: id.key) } else { updated[id.key] = trimmed }
+        nicknames = updated
+        UserDefaults.standard.set(DisplayArrangementSupport.encodeNicknames(updated),
+                                   forKey: DefaultsKey.notchDisplayArrangementNicknames)
+    }
+
+    // MARK: - Setups
+
+    /// Saves the live arrangement — every visible display's real
+    /// CoreGraphics origin — under `name`, replacing any existing setup of
+    /// the same name.
+    func saveProfile(named name: String) {
+        let origins = Dictionary(uniqueKeysWithValues: visibleScreens.map { ($0.id.key, $0.bounds.origin) })
+        let profile = DisplayArrangementSupport.DisplayProfile(name: name, origins: origins)
+        var updated = profiles.filter { $0.name != name }
+        updated.append(profile)
+        profiles = updated
+        persistProfiles()
+    }
+
+    func deleteProfile(named name: String) {
+        profiles.removeAll { $0.name == name }
+        persistProfiles()
+    }
+
+    private func persistProfiles() {
+        UserDefaults.standard.set(DisplayArrangementSupport.encodeProfiles(profiles),
+                                   forKey: DefaultsKey.notchDisplayArrangementProfiles)
+    }
+
+    /// Reapplies a saved setup's origins in one transaction, the same way
+    /// `commitDrag`/`setMain` configure displays — a display's saved origin
+    /// being (0, 0) is what puts it back as the main screen, no separate
+    /// step needed.
+    private func applyProfile(_ profile: DisplayArrangementSupport.DisplayProfile) {
+        var reference: CGDisplayConfigRef?
+        guard CGBeginDisplayConfiguration(&reference) == .success, let configuration = reference else { return }
+        for (key, origin) in profile.origins {
+            guard let displayID = screenDisplayIDs[DisplayArrangementSupport.DisplayIdentity(key: key)] else { continue }
+            guard CGConfigureDisplayOrigin(configuration, displayID, Int32(origin.x.rounded()), Int32(origin.y.rounded())) == .success else {
+                CGCancelDisplayConfiguration(configuration)
+                return
+            }
+        }
+        CGCompleteDisplayConfiguration(configuration, .forSession)
     }
 
     func isQuiet(_ id: DisplayArrangementSupport.DisplayIdentity) -> Bool {
@@ -234,7 +334,7 @@ final class NotchDisplayArrangementService: ObservableObject {
         pendingDragPoint = point
         tiles = tiles.map { tile in
             guard tile.id == id else { return tile }
-            return DisplayArrangementSupport.ArrangementTile(id: tile.id, frame: CGRect(origin: point, size: size))
+            return DisplayArrangementSupport.ArrangementTile(id: tile.id, frame: CGRect(origin: point, size: size), isMain: tile.isMain)
         }
     }
 
@@ -257,6 +357,27 @@ final class NotchDisplayArrangementService: ObservableObject {
         guard configured == .success else {
             CGCancelDisplayConfiguration(configuration)
             return
+        }
+        CGCompleteDisplayConfiguration(configuration, .forSession)
+    }
+
+    /// Moves the menu bar to `id`'s display: every connected display's
+    /// origin shifts by the same amount, via `DisplayArrangementSupport
+    /// .originsSettingMain`, so `id` lands at (0, 0) and everyone else keeps
+    /// their position relative to it. One transaction configures every
+    /// display at once, the same way System Settings' own Arrangement pane
+    /// does it, rather than one transaction per display.
+    func setMain(_ id: DisplayArrangementSupport.DisplayIdentity) {
+        defer { screensChanged() }
+        guard let origins = DisplayArrangementSupport.originsSettingMain(visibleScreens, mainID: id) else { return }
+        var reference: CGDisplayConfigRef?
+        guard CGBeginDisplayConfiguration(&reference) == .success, let configuration = reference else { return }
+        for (screenID, origin) in origins {
+            guard let displayID = screenDisplayIDs[screenID] else { continue }
+            guard CGConfigureDisplayOrigin(configuration, displayID, Int32(origin.x.rounded()), Int32(origin.y.rounded())) == .success else {
+                CGCancelDisplayConfiguration(configuration)
+                return
+            }
         }
         CGCompleteDisplayConfiguration(configuration, .forSession)
     }
