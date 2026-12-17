@@ -52,7 +52,7 @@ final class OpenRouterBudgetService: ObservableObject {
     }
 
     func synchronize() {
-        guard eligible() else { pause(); return }
+        guard eligible() else { stopRequests(); return }
         guard visible, connected else { return }
         if timer == nil {
             timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.refresh() }
@@ -62,6 +62,12 @@ final class OpenRouterBudgetService: ObservableObject {
 
     func pause() {
         visible = false
+        stopRequests()
+    }
+
+    /// Eligibility can change while the AI page stays mounted. Stop work
+    /// without forgetting that page, so showing Limits resumes its polling.
+    private func stopRequests() {
         timer?.invalidate(); timer = nil
         cancel()
     }
@@ -115,11 +121,11 @@ final class OpenRouterBudgetService: ObservableObject {
         attempted = Date()
         task = Task { @MainActor [weak self] in
             guard let self, !Task.isCancelled, self.generation == token else { return }
-            guard self.eligible() else { self.cancel(); return }
+            guard self.eligible() else { self.stopRequests(); return }
             do {
                 let value = try await self.reader(candidate)
                 guard !Task.isCancelled, self.generation == token else { return }
-                guard self.eligible() else { self.cancel(); return }
+                guard self.eligible() else { self.stopRequests(); return }
                 if saving {
                     do { try self.credentials.save(candidate) }
                     catch { throw OpenRouterBudgetError.storage }

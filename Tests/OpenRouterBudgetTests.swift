@@ -12,6 +12,7 @@ enum OpenRouterBudgetTests {
         mapping(suite)
         transport(suite)
         lifecycle(suite)
+        cardVisibility(suite)
         MainActor.assumeIsolated { layout(suite) }
         let budget = NotchAgentSupport.tiles(cards: NotchAgentCard.allCases, providers: [], hasOpenRouterBudget: true)
         suite.expect(budget == [.openRouterBudget], "a budget-only setup renders one card without inventing agent activity")
@@ -197,6 +198,28 @@ enum OpenRouterBudgetTests {
         service.connect("cancel-before-start"); service.cancelConnection()
         RunLoop.main.run(until: Date().addingTimeInterval(0.02))
         suite.expect(calls == before, "cancelling before the task starts makes no metadata request")
+    }
+
+    private static func cardVisibility(_ suite: TestSuite) {
+        let credentials = Credentials(); credentials.key = "synthetic-key"
+        var eligible = true, calls = 0
+        let value = try! OpenRouterBudgetReader.decode(Data(example.utf8))
+        let service = OpenRouterBudgetService(credentials: credentials, eligible: { eligible }) { _ in
+            calls += 1
+            return value
+        }
+        defer { service.pause() }
+        service.pageDidAppear(); wait { !service.checking }
+        suite.expect(calls == 1 && service.timer != nil, "a visible budget starts polling")
+        eligible = false; service.synchronize()
+        suite.expect(calls == 1 && service.timer == nil, "hiding Limits stops its polling")
+        eligible = true; service.synchronize()
+        suite.expect(calls == 1 && service.timer != nil,
+                     "restoring Limits resumes polling without a page reappearance or unnecessary request")
+        service.refresh(force: true); wait { !service.checking }
+        suite.expect(calls == 2, "a restored card accepts refresh without reopening the AI page")
+        service.pause(); service.synchronize(); service.refresh(force: true)
+        suite.expect(calls == 2 && service.timer == nil, "an actually closed page stays paused after preference changes")
     }
 
     @MainActor private static func layout(_ suite: TestSuite) {
