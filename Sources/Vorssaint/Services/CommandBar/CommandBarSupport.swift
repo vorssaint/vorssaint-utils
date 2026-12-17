@@ -4,6 +4,41 @@
 import CryptoKit
 import Foundation
 
+enum CommandBarExtras {
+    /// What the Mac itself can be told to do. Everything below sleep asks
+    /// first, in the bar, because losing unsaved work to a search field would
+    /// be unforgivable.
+    enum PowerAction: String, CaseIterable {
+        case sleep, restart, shutDown, logOut
+
+        var symbolName: String {
+            switch self {
+            case .sleep: return "moon.zzz"
+            case .restart: return "arrow.clockwise.circle"
+            case .shutDown: return "power"
+            case .logOut: return "rectangle.portrait.and.arrow.right"
+            }
+        }
+
+        /// Sleep is instant and harmless; the rest close everything, so they
+        /// are confirmed on the row before anything happens.
+        var needsConfirmation: Bool { self != .sleep }
+
+        /// Without "with state saving preference", System Events always saves
+        /// state, so windows reopen after login even when the person turned
+        /// "Reopen windows when logging back in" off (see SystemEvents.sdef).
+        /// "log out" takes no such parameter.
+        var appleScript: String? {
+            switch self {
+            case .sleep: return nil
+            case .restart: return "tell application \"System Events\" to restart with state saving preference"
+            case .shutDown: return "tell application \"System Events\" to shut down with state saving preference"
+            case .logOut: return "tell application \"System Events\" to log out"
+            }
+        }
+    }
+}
+
 enum CommandBarClipboardAccess {
     static func canUseHistory(captureEnabled: Bool, hasSavedItems: Bool) -> Bool {
         captureEnabled || hasSavedItems
@@ -39,6 +74,57 @@ enum CommandBarHome {
                             isPeeking: Bool) -> Bool {
         guard compact, !hasCategory, !isPeeking else { return false }
         return query.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+}
+
+/// The emoji grid key's state across the syncs that keep it in line with the
+/// person's choices. A sync that finds a combination macOS answers without the
+/// take-over it needs puts the key down and writes the toggle off; the reason
+/// outlives the sync that the toggle's own change causes, so Settings can still
+/// say why. Arming the key again, or the person changing or acknowledging the
+/// setting, is what retires it.
+struct CommandBarEmojiShortcutState: Equatable {
+    enum Resolution: Equatable {
+        /// The key claims its combination.
+        case armed
+        /// Nothing is asking for the key: the feature, the emoji source or the
+        /// person's toggle is off.
+        case off
+        /// macOS answers the combination and its take-over was never agreed:
+        /// the key stays down and the toggle is written off.
+        case switchedOffForTakeOver
+    }
+
+    /// True while Settings has a reason to show. Sticky across a sync that
+    /// only observes the toggle already off.
+    private(set) var switchedOff = false
+
+    mutating func resolve(wanted: Bool, sourceEnabled: Bool, available: Bool,
+                          mayArm: Bool) -> Resolution {
+        guard available, sourceEnabled, wanted else { return .off }
+        guard mayArm else {
+            switchedOff = true
+            return .switchedOffForTakeOver
+        }
+        switchedOff = false
+        return .armed
+    }
+
+    /// The person changed the key or acknowledged the reason: retire it. A sync
+    /// that finds the key still unable to arm states it again.
+    mutating func acknowledge() {
+        switchedOff = false
+    }
+}
+
+/// Whether a key that opens the bar or its grid is already registered, so the
+/// panel has to exist before the first press: a press that arrives first must
+/// find a field, not build one while its own keys go to the app in front. App
+/// shortcuts launch without the panel and are not part of this.
+enum CommandBarPanelPreparation {
+    static func needsPanel(fieldKeyIsLive: Bool, gridKeyIsLive: Bool,
+                           promptRowKeyIsLive: Bool) -> Bool {
+        fieldKeyIsLive || gridKeyIsLive || promptRowKeyIsLive
     }
 }
 
@@ -194,7 +280,7 @@ enum CommandBarSearch {
     /// installed app carries a left-to-right mark in front of its name, and a
     /// single invisible character was enough to stop the app from being an
     /// exact match for its own name and sink it below everything else.
-    private static func strippingInvisibles(_ value: String) -> String {
+    static func strippingInvisibles(_ value: String) -> String {
         guard value.unicodeScalars.contains(where: isInvisible) else { return value }
         return String(String.UnicodeScalarView(value.unicodeScalars.filter { !isInvisible($0) }))
     }
@@ -239,6 +325,20 @@ enum CommandBarSearch {
     /// keep a heavy, rare command out of the list until it is asked for, in
     /// every language: the verb is whatever the format says around the name,
     /// and languages written without spaces match by containment.
+    static func matchesVerb(_ query: String, in formats: [String]) -> Bool {
+        formats.contains { format in
+            if matchesVerb(query, in: format) { return true }
+            // Japanese can place the verb directly after the app name. Match
+            // the format's fixed ends too, without admitting a name alone.
+            let pieces = format.components(separatedBy: "%@")
+            guard pieces.count == 2 else { return false }
+            let prefix = normalized(pieces[0]), suffix = normalized(pieces[1])
+            guard !prefix.isEmpty || !suffix.isEmpty else { return false }
+            let text = normalized(query)
+            return text.hasPrefix(prefix) && text.hasSuffix(suffix)
+        }
+    }
+
     static func matchesVerb(_ query: String, in format: String) -> Bool {
         let verb = normalized(format.replacingOccurrences(of: "%@", with: " "))
             .trimmingCharacters(in: .whitespaces)
@@ -284,15 +384,54 @@ enum CommandBarSearch {
     static func score(normalizedTitle: String,
                       normalizedKeywords: String,
                       normalizedQuery: String) -> Int? {
+        score(normalizedTitle: normalizedTitle,
+              normalizedKeywords: normalizedKeywords,
+              normalizedQuery: normalizedQuery,
+              tokens: QueryToken.tokens(of: normalizedQuery))
+    }
+
+    /// A query token, measured once per keystroke rather than once per row:
+    /// the ranking asks every row about the same few letters.
+    private struct QueryToken {
+        let text: String
+        let count: Int
+        let utf8: [UInt8]
+        let isASCII: Bool
+        /// Digit tokens are values, never typos.
+        let isFuzzy: Bool
+
+        init(_ text: Substring) {
+            self.text = String(text)
+            count = text.count
+            utf8 = Array(text.utf8)
+            isASCII = utf8.allSatisfy { $0 < 0x80 }
+            isFuzzy = !text.allSatisfy(\.isNumber)
+        }
+
+        static func tokens(of normalizedQuery: String) -> [QueryToken] {
+            normalizedQuery.split(separator: " ").map(QueryToken.init)
+        }
+    }
+
+    private static func score(normalizedTitle: String,
+                              normalizedKeywords: String,
+                              normalizedQuery: String,
+                              tokens: [QueryToken]) -> Int? {
         guard !normalizedQuery.isEmpty else { return nil }
         let haystack = normalizedKeywords.isEmpty
             ? normalizedTitle
             : normalizedTitle + " " + normalizedKeywords
-        let words = haystack.split(separator: " ").map(String.init)
+        let words = haystack.split(separator: " ")
+        // In ASCII one byte is one character, so the token passes below can
+        // compare bytes and skip grapheme breaking. Most rows are ASCII and
+        // most of them match nothing, which is exactly the row that runs
+        // every pass.
+        let haystackIsASCII = haystack.utf8.allSatisfy { $0 < 0x80 }
 
         var score = 0
-        for token in normalizedQuery.split(separator: " ").map(String.init) {
-            guard let tokenScore = bestTokenScore(token, in: words, haystack: haystack) else {
+        for token in tokens {
+            guard let tokenScore = bestTokenScore(token, in: words, haystack: haystack,
+                                                  ascii: haystackIsASCII && token.isASCII) else {
                 return nil
             }
             score += tokenScore
@@ -315,11 +454,13 @@ enum CommandBarSearch {
     /// stay where the catalog put them.
     static func rankedIndexes(candidates: [CommandBarCandidate], matching query: String) -> [Int] {
         let normalizedQuery = normalized(query)
+        let tokens = QueryToken.tokens(of: normalizedQuery)
         let scored: [(index: Int, priority: Int, tier: Int, score: Int, position: Int)] = candidates.enumerated()
             .compactMap { position, candidate in
                 guard let base = score(normalizedTitle: candidate.normalizedTitle,
                                        normalizedKeywords: candidate.normalizedKeywords,
-                                       normalizedQuery: normalizedQuery) else { return nil }
+                                       normalizedQuery: normalizedQuery,
+                                       tokens: tokens) else { return nil }
                 let tier = matchTier(title: candidate.normalizedTitle,
                                      keywords: candidate.normalizedKeywords,
                                      query: normalizedQuery)
@@ -392,35 +533,70 @@ enum CommandBarSearch {
         return 1
     }
 
-    private static func bestTokenScore(_ token: String, in words: [String], haystack: String) -> Int? {
+    private static func bestTokenScore(_ token: QueryToken, in words: [Substring],
+                                       haystack: String, ascii: Bool) -> Int? {
         var best: Int?
         for word in words {
-            if word == token { return 140 }
-            if word.hasPrefix(token) { best = max(best ?? 0, 80) }
+            if ascii {
+                if word.utf8.elementsEqual(token.utf8) { return 140 }
+                if word.utf8.starts(with: token.utf8) { best = max(best ?? 0, 80) }
+            } else {
+                if word == token.text { return 140 }
+                if word.hasPrefix(token.text) { best = max(best ?? 0, 80) }
+            }
         }
-        if best == nil, haystack.contains(token) { best = 44 }
+        if best == nil, ascii ? asciiContains(haystack, token.utf8) : haystack.contains(token.text) {
+            best = 44
+        }
         // Fuzzy passes only rescue typing mistakes, so they need some length
         // to bite on; two letters matching half the catalog helps no one.
-        // Digit tokens are values, never typos.
-        if best == nil, token.count >= 3, !token.allSatisfy(\.isNumber) {
-            for word in words where isSubsequence(token, of: word) {
-                best = 24
-                break
-            }
+        guard best == nil, token.isFuzzy, token.count >= 3 else { return best }
+        // Each pass rules a word out by its length before reading it: in
+        // ASCII the byte count is the character count, and it costs nothing.
+        for word in words {
+            let matched = ascii
+                ? word.utf8.count >= token.count && asciiIsSubsequence(token.utf8, of: word.utf8)
+                : isSubsequence(token.text, of: String(word))
+            if matched { return 24 }
         }
-        if best == nil, token.count >= 3, !token.allSatisfy(\.isNumber) {
-            for word in words where isAdjacentTransposition(token, word) {
-                best = 16
-                break
-            }
+        for word in words {
+            let matched = ascii
+                ? word.utf8.count == token.count && adjacentTransposition(token.utf8, Array(word.utf8))
+                : isAdjacentTransposition(token.text, String(word))
+            if matched { return 16 }
         }
-        if best == nil, token.count >= 4, !token.allSatisfy(\.isNumber) {
-            for word in words where withinOneEdit(token, word) {
-                best = 16
-                break
-            }
+        guard token.count >= 4 else { return nil }
+        for word in words {
+            let matched = ascii
+                ? abs(word.utf8.count - token.count) <= 1 && oneEditApart(token.utf8, Array(word.utf8))
+                : withinOneEdit(token.text, String(word))
+            if matched { return 16 }
         }
-        return best
+        return nil
+    }
+
+    private static func asciiContains(_ haystack: String, _ needle: [UInt8]) -> Bool {
+        haystack.utf8.withContiguousStorageIfAvailable { bytesContain($0, needle) }
+            ?? bytesContain(Array(haystack.utf8), needle)
+    }
+
+    private static func bytesContain<Bytes: RandomAccessCollection>(_ bytes: Bytes, _ needle: [UInt8]) -> Bool
+    where Bytes.Element == UInt8, Bytes.Index == Int {
+        guard !needle.isEmpty else { return true }
+        guard needle.count <= bytes.count else { return false }
+        let first = needle[0]
+        for start in 0...(bytes.count - needle.count) where bytes[start] == first {
+            var offset = 1
+            while offset < needle.count, bytes[start + offset] == needle[offset] { offset += 1 }
+            if offset == needle.count { return true }
+        }
+        return false
+    }
+
+    private static func asciiIsSubsequence(_ needle: [UInt8], of word: Substring.UTF8View) -> Bool {
+        var next = 0
+        for byte in word where next < needle.count && byte == needle[next] { next += 1 }
+        return next == needle.count
     }
 
     /// The positions to keep when ids repeat: the first of each, in order.
@@ -486,7 +662,10 @@ enum CommandBarSearch {
 
     /// True only when one neighboring pair was typed in reverse order.
     static func isAdjacentTransposition(_ first: String, _ second: String) -> Bool {
-        let a = Array(first), b = Array(second)
+        adjacentTransposition(Array(first), Array(second))
+    }
+
+    private static func adjacentTransposition<T: Equatable>(_ a: [T], _ b: [T]) -> Bool {
         guard a.count == b.count else { return false }
         var firstMismatch: Int?
         var swapped = false
@@ -506,7 +685,10 @@ enum CommandBarSearch {
     /// True when the strings are at most one substitution, insertion,
     /// deletion or adjacent swap apart.
     static func withinOneEdit(_ first: String, _ second: String) -> Bool {
-        let a = Array(first), b = Array(second)
+        oneEditApart(Array(first), Array(second))
+    }
+
+    private static func oneEditApart<T: Equatable>(_ a: [T], _ b: [T]) -> Bool {
         if abs(a.count - b.count) > 1 { return false }
         if a == b { return true }
         var i = 0, j = 0

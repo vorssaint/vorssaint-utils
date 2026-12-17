@@ -7,9 +7,9 @@ import SwiftUI
 /// The mixer as a desk: the output and microphone faders on the left, one fader per app
 /// running sideways, pinned ones first. Every row action of the panel's list
 /// is here: the app's menu pins, moves and routes it, Command-drag reorders,
-/// a click on a level types a new one. The toolbar opens
-/// the options: where sound effects and the microphone go, the switches the
-/// panel keeps under Options, and the hidden rows.
+/// a click on a level types a new one. The island's top row holds the output
+/// and opens the options: where sound effects and the microphone go, the
+/// switches the panel keeps under Options, and the hidden rows.
 struct NotchMixerView: View {
     let size: CGSize
     @ObservedObject private var mixer = AppVolumeMixer.shared
@@ -25,7 +25,7 @@ struct NotchMixerView: View {
     @Environment(\.notchSettingsPreview) private var preview
     private static let masterWidth: CGFloat = 72
     private static let columnWidth: CGFloat = 96
-    private var faderHeight: CGFloat { max(104, size.height - 40) }
+    private var faderHeight: CGFloat { max(NotchLayout.mixerMinimumHeight, size.height) }
     /// A microphone that reports no level has nothing to fade, as in the options.
     private var showsMicrophone: Bool { input.inputVolume != nil }
     private var leadingWidth: CGFloat { showsMicrophone ? Self.masterWidth * 2 + 10 : Self.masterWidth }
@@ -42,15 +42,7 @@ struct NotchMixerView: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                NotchOutputDeviceMenu(width: size.width - 40, showsFullName: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                NotchIconButton(symbol: showingOptions ? "xmark" : "slider.horizontal.3",
-                                title: showingOptions ? l10n.s.menuClose : l10n.s.keepAwakeOptions,
-                                selected: showingOptions, action: toggleOptions)
-            }
-            .frame(height: 32)
+        Group {
             if showingOptions {
                 NotchMixerOptions(editingVolumeID: $editingVolumeID)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -69,6 +61,13 @@ struct NotchMixerView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // The output and the options sit in the island's top row, beside the
+        // camera where they fit, so the faders take the whole page.
+        .notchBand(leading: { NotchOutputDeviceMenu(inBand: true) }, trailing: {
+            NotchIconButton(symbol: showingOptions ? "xmark" : "slider.horizontal.3",
+                            title: showingOptions ? l10n.s.menuClose : l10n.s.keepAwakeOptions,
+                            selected: showingOptions, action: toggleOptions)
+        })
         .onAppear { mixer.refreshApps() }
         // Escape closes the options before the island.
         .onChange(of: showingOptions) { _, showing in
@@ -163,8 +162,9 @@ private struct NotchEditablePercent: View {
     let editorID: String
     @Binding var editingID: String?
     let label: String
+    var valueLabel: String?
+    var inputVolume: Double?
     var tint: Color = .secondary
-    var boosting = false
     var width: CGFloat = 40
     var height: CGFloat = 18
     let commit: (Double) -> Void
@@ -172,20 +172,40 @@ private struct NotchEditablePercent: View {
 
     var body: some View {
         EditableVolumePercent(currentPercent: percent, maximumPercent: maximum, width: width, height: height,
-                              editorID: editorID, editingID: $editingID, accessibilityLabel: label) {
-            HStack(spacing: 1) {
-                if boosting {
-                    Image(systemName: "bolt.fill").font(.system(size: 7, weight: .bold)).foregroundStyle(tint)
-                }
-                Text("\(percent)%")
-                    .font(.system(size: height > 18 ? 12 : 10, weight: .medium)).monospacedDigit()
-                    .foregroundStyle(tint)
-                    .contentTransition(.numericText())
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: percent)
-            }
-            .frame(maxWidth: .infinity, minHeight: height)
+                              editorID: editorID, editingID: $editingID, accessibilityLabel: label,
+                              valueLabel: valueLabel, inputVolume: inputVolume) {
+            Text(valueLabel ?? "\(percent)%")
+                .font(.system(size: height > 18 ? 12 : 10, weight: .medium)).monospacedDigit()
+                .foregroundStyle(tint)
+                .contentTransition(.numericText())
+                .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: percent)
+                // A boost's orange fades in and out with the speaker's.
+                .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: tint)
+                .frame(maxWidth: .infinity, minHeight: height)
         } onCommit: { commit($0) }
         .frame(height: height)
+    }
+}
+
+/// Anchor the speaker at the same inset in both button sizes. Let the
+/// system draw the whole symbol at the current font weight and scale.
+private struct NotchFaderSpeaker: View {
+    let volume: Double?
+    let maximum: Double
+    let muted: Bool
+    let tint: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let symbol = MixerRoutingSupport.speakerSymbol(volume: volume, maximum: maximum, muted: muted)
+        Image(systemName: symbol)
+            .foregroundStyle(muted ? Color.red : tint)
+            .contentTransition(reduceMotion ? .identity : .opacity)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: symbol)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: tint)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 4)
+            .accessibilityHidden(true)
     }
 }
 
@@ -196,14 +216,13 @@ private struct NotchMasterFader: View {
     @Binding var editingVolumeID: String?
     @ObservedObject private var mixer = AppVolumeMixer.shared
     @ObservedObject private var l10n = L10n.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var level: Double? { mixer.systemOutputVolume.map { mixer.systemOutputMuted == true ? 0 : $0 } }
     private var muted: Bool { mixer.systemOutputMuted == true }
 
-    /// The fader already shows the level it sets, so the open header keeps
-    /// its title instead of repeating it.
+    /// The fader already shows the level it sets, so the island's top row
+    /// stays in view instead of repeating it.
     private func adjustOutput(volume: Double? = nil, muted: Bool? = nil) {
-        NotchService.shared.noteOwnVolumeAdjustment()
+        NotchService.shared.noteOwnLevelAdjustment(.volume)
         mixer.requestOutputAdjustment(volume: volume, muted: muted)
     }
 
@@ -212,22 +231,19 @@ private struct NotchMasterFader: View {
             Button {
                 if let muted = mixer.systemOutputMuted { adjustOutput(muted: !muted) }
             } label: {
-                Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                NotchFaderSpeaker(volume: level, maximum: 1, muted: muted, tint: .white)
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(muted ? Color.red : Color.white)
-                    .contentTransition(.symbolEffect(.replace))
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: muted)
                     .frame(width: 32, height: 32)
                     .contentShape(Circle())
             }
             .buttonStyle(NotchButtonStyle(cornerRadius: 14))
-            .disabled(mixer.systemOutputMuted == nil)
+            .disabled(!mixer.canToggleOutputMute)
             .accessibilityLabel(muted ? l10n.s.actionUnmute : l10n.s.actionMute)
             if let level {
                 NotchLevelSlider(value: Binding(get: { level }, set: { adjustOutput(volume: $0) }),
                                  label: l10n.s.mixerSystemOutputTitle, vertical: true, trackThickness: 28)
                     .frame(width: 40, height: NotchMixerFaderLayout.trackHeight(in: height))
-                NotchEditablePercent(percent: Int((level * 100).rounded()), maximum: 100,
+                NotchEditablePercent(percent: MixerRoutingSupport.displayPercent(forVolume: level), maximum: 100,
                                      editorID: "notch-system-output", editingID: $editingVolumeID,
                                      label: l10n.s.mixerSystemOutputTitle, height: 28) {
                     adjustOutput(volume: $0)
@@ -258,22 +274,25 @@ private struct NotchMicrophoneFader: View {
             // plain icon the options row shows.
             if AppFeature.micMute.isAvailable {
                 Button(action: micMute.toggle) {
-                    icon(muted: micMute.isMuted).foregroundStyle(micMute.isMuted ? Color.red : Color.white)
+                    icon(micMute.controlSymbol).foregroundStyle(micMute.isMuted ? Color.red : Color.white)
                 }
                 .buttonStyle(NotchButtonStyle(cornerRadius: 14))
                 .accessibilityLabel(micMute.isMuted ? l10n.s.micUnmuteName : l10n.s.micMuteName)
+                .accessibilityValue(micMute.warning?.message ?? "")
+                .help(micMute.warning?.message ?? l10n.s.mixerInputTitle)
             } else {
-                icon(muted: (input.inputVolume ?? 0) <= 0.001).foregroundStyle(.secondary)
+                icon(input.inputVolume == 0 ? "mic.slash.fill" : "mic.fill").foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
             if let volume = input.inputVolume {
+                let valueLabel = MixerRoutingSupport.inputPercentText(forVolume: volume)
                 NotchLevelSlider(value: Binding(get: { volume }, set: { input.setInputVolume($0) }),
-                                 label: l10n.s.mixerInputTitle, vertical: true, trackThickness: 28)
+                                 label: l10n.s.mixerInputTitle, vertical: true, trackThickness: 28, valueLabel: valueLabel)
                     .frame(width: 40, height: NotchMixerFaderLayout.trackHeight(in: height))
                     .disabled(micMute.isMuted)
-                NotchEditablePercent(percent: Int((volume * 100).rounded()), maximum: 100,
+                NotchEditablePercent(percent: MixerRoutingSupport.displayPercent(forVolume: volume), maximum: 100,
                                      editorID: "notch-microphone-fader", editingID: $editingVolumeID,
-                                     label: l10n.s.mixerInputTitle, height: 28) {
+                                     label: l10n.s.mixerInputTitle, valueLabel: valueLabel, inputVolume: volume, height: 28) {
                     input.setInputVolume($0)
                 }
                 .disabled(micMute.isMuted)
@@ -283,11 +302,11 @@ private struct NotchMicrophoneFader: View {
         .frame(height: height, alignment: .top)
     }
 
-    private func icon(muted: Bool) -> some View {
-        Image(systemName: muted ? "mic.slash.fill" : "mic.fill")
+    private func icon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
             .font(.system(size: 15, weight: .medium))
             .contentTransition(.symbolEffect(.replace))
-            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: muted)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: symbol)
             .frame(width: 32, height: 32)
             .contentShape(Circle())
     }
@@ -303,7 +322,9 @@ private enum NotchMixerFaderLayout {
 private struct NotchOutputDeviceMenu: View {
     var width: CGFloat = 150
     var lines = 1
-    var showsFullName = false
+    /// In the island's top row: one line, as wide as the row leaves it, cut
+    /// short beside the camera and whole across a full row.
+    var inBand = false
     @ObservedObject private var mixer = AppVolumeMixer.shared
     @ObservedObject private var l10n = L10n.shared
     private var deviceName: String {
@@ -320,16 +341,9 @@ private struct NotchOutputDeviceMenu: View {
     }
 
     var body: some View {
-        if showsFullName {
-            NotchMenuButton(title: l10n.s.mixerSystemOutputTitle, items: items) {
-                Text("\(current) \(Image(systemName: "chevron.down"))")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: width, minHeight: 32, alignment: .leading)
-                    .contentShape(Rectangle())
+        if inBand {
+            NotchMenuButton(title: l10n.s.mixerSystemOutputTitle, items: items, cornerRadius: 9) {
+                NotchBandMenuLabel(title: current)
             }
             .help(current)
             .accessibilityValue(current)
@@ -405,7 +419,7 @@ private struct NotchMixerOptions: View {
     }
 
     @ViewBuilder private var microphone: some View {
-        row(l10n.s.mixerInputTitle, symbol: micMute.isMuted ? "mic.slash" : "mic") {
+        row(l10n.s.mixerInputTitle, symbol: micMute.controlSymbol) {
             NotchDeviceMenu(title: l10n.s.mixerInputTooltip, current: microphoneName, width: 200, lines: 1, alignment: .trailing,
                             items: [NotchMenuItem(title: l10n.s.mixerOutputDefault, checked: selectedMicrophoneUID == nil) {
                                 guard !audioPriority.inputPriorityEnabled else { return }
@@ -423,12 +437,13 @@ private struct NotchMixerOptions: View {
                                  ? [NotchMenuItem(title: l10n.s.mixerInputUnavailable, checked: true)] : []))
         }
         if let volume = input.inputVolume {
+            let valueLabel = MixerRoutingSupport.inputPercentText(forVolume: volume)
             HStack(spacing: 8) {
                 // The mute is its own feature; without it the row keeps the
                 // plain icon the panel's row shows.
                 if AppFeature.micMute.isAvailable {
                     Button(action: micMute.toggle) {
-                        Image(systemName: micMute.isMuted ? "mic.slash.fill" : "mic.fill")
+                        Image(systemName: micMute.controlSymbol)
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(micMute.isMuted ? Color.red : Color.white)
                             .frame(width: 18, height: 18)
@@ -437,19 +452,19 @@ private struct NotchMixerOptions: View {
                     .buttonStyle(NotchButtonStyle(cornerRadius: 6))
                     .accessibilityLabel(micMute.isMuted ? l10n.s.micUnmuteName : l10n.s.micMuteName)
                 } else {
-                    Image(systemName: volume <= 0.001 ? "mic.slash.fill" : "mic.fill")
+                    Image(systemName: volume == 0 ? "mic.slash.fill" : "mic.fill")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                         .frame(width: 18, height: 18)
                         .accessibilityHidden(true)
                 }
                 NotchLevelSlider(value: Binding(get: { volume }, set: { input.setInputVolume($0) }),
-                                 label: l10n.s.mixerInputTitle)
+                                 label: l10n.s.mixerInputTitle, valueLabel: valueLabel)
                     .frame(height: 22)
                     .disabled(micMute.isMuted)
-                NotchEditablePercent(percent: Int((volume * 100).rounded()), maximum: 100,
+                NotchEditablePercent(percent: MixerRoutingSupport.displayPercent(forVolume: volume), maximum: 100,
                                      editorID: "notch-microphone-input", editingID: $editingVolumeID,
-                                     label: l10n.s.mixerInputTitle) {
+                                     label: l10n.s.mixerInputTitle, valueLabel: valueLabel, inputVolume: volume) {
                     input.setInputVolume($0)
                 }
                 .disabled(micMute.isMuted)
@@ -462,6 +477,9 @@ private struct NotchMixerOptions: View {
             message(l10n.s.mixerInputFallback, systemImage: "mic.badge.xmark")
         } else if let lastError = input.lastError {
             message(String(format: l10n.s.mixerInputErrorFormat, lastError), systemImage: "exclamationmark.triangle")
+        }
+        if let warning = micMute.warning {
+            message(warning.message, systemImage: "exclamationmark.triangle")
         }
     }
 
@@ -499,7 +517,9 @@ private struct NotchAppFader: View {
     @ObservedObject private var mixer = AppVolumeMixer.shared
     @ObservedObject private var l10n = L10n.shared
     private var strings: MixerFeatureStrings { FeatureStrings.mixer(l10n.language) }
-    private var percent: Int { Int((app.volume * 100).rounded()) }
+    private var percent: Int { MixerRoutingSupport.displayPercent(forAppVolume: app.volume) }
+    private var canResetVolume: Bool { mixer.canResetVolume(for: app) }
+    private var sharingStrings: MixerScreenSharingStrings { .localized(l10n.language) }
     private var boosting: Bool { percent > 100 }
     private var muted: Bool { app.volume <= 0.001 }
     private var routed: Bool { !app.isBypassed && app.selectedOutputDeviceUID != nil }
@@ -514,7 +534,7 @@ private struct NotchAppFader: View {
             icon
                 .frame(maxWidth: .infinity)
                 .frame(height: 32)
-                .help(app.name)
+                .help(app.supportsVolumeOverride && !app.isBypassed ? sharingStrings.sharingWarning : app.name)
                 .overlay(alignment: .trailing) {
                     if app.persistenceID != nil || !app.isBypassed { actionsMenu }
                 }
@@ -525,9 +545,7 @@ private struct NotchAppFader: View {
                     }
                 }
             if app.isBypassed {
-                // Conferencing and pro audio apps manage their own sound: listed so
-                // their absence never reads as a bug, never tapped.
-                Text(l10n.s.mixerBypassedCaption)
+                Text(app.supportsVolumeOverride ? sharingStrings.protectedCaption : l10n.s.mixerBypassedCaption)
                     .font(.system(size: 9)).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -538,14 +556,14 @@ private struct NotchAppFader: View {
                                  valueLabel: "\(percent)%")
                     .frame(width: 40, height: NotchMixerFaderLayout.trackHeight(in: height))
                 NotchEditablePercent(percent: percent, maximum: Int(AppVolumeMixer.maxVolume * 100),
-                                     editorID: "notch-app:\(app.id)", editingID: $editingVolumeID,
-                                     label: app.name, tint: boosting ? .orange : .secondary,
-                                     boosting: boosting, height: 28) {
-                    mixer.setVolume($0, for: app)
+                                     editorID: "notch-app:\(app.volumeEditorID)", editingID: $editingVolumeID,
+                                     label: app.name, inputVolume: app.volume, tint: boosting ? .orange : .secondary,
+                                     height: 28) {
+                    mixer.setVolume($0, for: app, keepingUnityTap: false)
                 }
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .leading) {
-                    Button { mixer.setVolume(1, for: app) } label: {
+                    Button { mixer.resetVolume(for: app) } label: {
                         Image(systemName: "arrow.counterclockwise")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(boosting ? Color.orange : Color.secondary)
@@ -553,16 +571,16 @@ private struct NotchAppFader: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(NotchButtonStyle(cornerRadius: 5))
-                    .opacity(percent == 100 ? 0 : 1)
-                    .disabled(percent == 100)
+                    .opacity(canResetVolume ? 1 : 0)
+                    .disabled(!canResetVolume)
                     .help(l10n.s.mixerResetTooltip)
                     .accessibilityLabel(l10n.s.mixerResetTooltip)
                 }
                 .overlay(alignment: .trailing) {
                     Button { mixer.toggleMute(app) } label: {
-                        Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        NotchFaderSpeaker(volume: app.volume, maximum: AppVolumeMixer.maxVolume,
+                                          muted: muted, tint: boosting ? .orange : .secondary)
                             .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(muted ? Color.red : Color.secondary)
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
                     }
@@ -636,6 +654,13 @@ private struct NotchAppFader: View {
             Button { moveForward?() } label: { Label(strings.moveRight, systemImage: "arrow.right") }
                 .disabled(moveForward == nil)
         }
+        if app.supportsVolumeOverride {
+            Divider()
+            Toggle(sharingStrings.allowVolumeControl, isOn: Binding(
+                get: { !app.isBypassed },
+                set: { mixer.setCallAppVolumeControl($0, for: app) }))
+                .help(sharingStrings.sharingWarning)
+        }
         if !app.isBypassed {
             if app.persistenceID != nil { Divider() }
             Picker(l10n.s.mixerOutputTooltip, selection: outputSelection) {
@@ -656,8 +681,8 @@ private struct NotchAppFader: View {
             }
             .pickerStyle(.menu)
             Divider()
-            Button(l10n.s.mixerResetTooltip) { mixer.setVolume(1, for: app) }
-                .disabled(percent == 100)
+            Button(l10n.s.mixerResetTooltip) { mixer.resetVolume(for: app) }
+                .disabled(!canResetVolume)
         }
         if app.persistenceID != nil {
             Divider()

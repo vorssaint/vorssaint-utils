@@ -9,8 +9,10 @@ import EventKit
 private actor NotchCalendarReader {
     private lazy var store = EKEventStore()
 
+    var hasFullAccess: Bool { EKEventStore.authorizationStatus(for: .event) == .fullAccess }
+
     func read(interval: DateInterval, excluded: Set<String>, includeNotes: Bool) -> [NotchCalendarEvent] {
-        guard !Task.isCancelled, EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return [] }
+        guard !Task.isCancelled, hasFullAccess else { return [] }
         let calendars = NotchCalendarSupport.calendarsToRead(store.calendars(for: .event), excluded: excluded,
                                                              identifier: \.calendarIdentifier)
         if calendars?.isEmpty == true { return [] }
@@ -23,20 +25,22 @@ private actor NotchCalendarReader {
             let recurring = event.hasRecurrenceRules || event.isDetached
             let countdownKey = NotchCalendarSupport.countdownKey(
                 identifier: identifier, occurrence: recurring ? event.occurrenceDate ?? start : nil)
+            let notes = includeNotes ? event.notes : nil
             return NotchCalendarEvent(id: identifier + ":" + String(start.timeIntervalSinceReferenceDate),
                                       title: event.title ?? "", calendar: event.calendar.title,
                                       start: start, end: end, allDay: event.isAllDay,
-                                      location: event.location ?? "", color: Self.tint(event.calendar),
+                                      location: event.location ?? "",
+                                      meetingURL: NotchCalendarSupport.meetingURL(
+                                        url: event.url, location: event.location ?? "", notes: notes),
+                                      color: Self.tint(event.calendar),
                                       calendarItemIdentifier: event.calendarItemIdentifier,
                                       recurring: recurring, countdownKey: countdownKey,
-                                      notes: includeNotes
-                                          ? (event.notes ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                                          : "")
+                                      notes: (notes ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
         }
     }
 
     func calendars() -> [NotchCalendarChoice] {
-        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return [] }
+        guard hasFullAccess else { return [] }
         return store.calendars(for: .event).map {
             NotchCalendarChoice(id: $0.calendarIdentifier, title: $0.title,
                                 sourceID: $0.source?.sourceIdentifier ?? "", source: $0.source?.title ?? "",
@@ -71,7 +75,10 @@ final class NotchCalendarService: NSObject, ObservableObject {
     private var visibleMonth: Date?
     private var countdownEnabled = false
     private var timeLeftEnabled = false
+    private var joinEnabled = false
     private var notesEnabled = true
+    /// How long before a start the island counts down, from Settings.
+    private(set) var countdownLeadTime = NotchCalendarSupport.countdownLeadTime()
     private var excludedCalendars = Set<String>()
 
     private override init() { super.init() }
@@ -97,7 +104,10 @@ final class NotchCalendarService: NSObject, ObservableObject {
     }
 
     private func follows(_ countdown: NotchCalendarCountdown) -> Bool {
-        countdown.ongoing ? timeLeftEnabled : countdownEnabled || isChosen(countdown.event)
+        if countdown.ongoing {
+            return timeLeftEnabled || (joinEnabled && countdown.event.meetingURL != nil)
+        }
+        return countdownEnabled || isChosen(countdown.event)
     }
 
     func showMonth(_ month: Date?) {
@@ -110,12 +120,15 @@ final class NotchCalendarService: NSObject, ObservableObject {
         guard NotchCalendarSupport.isEnabled() else { stop(); return }
         let countdownEnabled = NotchCalendarSupport.showsCountdown()
         let timeLeftEnabled = NotchCalendarSupport.showsTimeLeft()
+        let joinEnabled = NotchCalendarSupport.showsJoinButton()
         let notesEnabled = UserDefaults.standard.bool(forKey: DefaultsKey.notchCalendarNotes)
+        let countdownLeadTime = NotchCalendarSupport.countdownLeadTime()
         let excludedCalendars = NotchCalendarSupport.excludedCalendars()
         let chosenCountdowns = Set(NotchCalendarSupport.chosenCountdowns().keys)
         guard reader == nil else {
             if self.countdownEnabled != countdownEnabled || self.timeLeftEnabled != timeLeftEnabled
-                || self.notesEnabled != notesEnabled || self.excludedCalendars != excludedCalendars
+                || self.joinEnabled != joinEnabled || self.notesEnabled != notesEnabled
+                || self.countdownLeadTime != countdownLeadTime || self.excludedCalendars != excludedCalendars
                 || self.chosenCountdowns != chosenCountdowns {
                 if !excludedCalendars.isSubset(of: self.excludedCalendars) {
                     events = []
@@ -123,7 +136,9 @@ final class NotchCalendarService: NSObject, ObservableObject {
                 }
                 self.countdownEnabled = countdownEnabled
                 self.timeLeftEnabled = timeLeftEnabled
+                self.joinEnabled = joinEnabled
                 self.notesEnabled = notesEnabled
+                self.countdownLeadTime = countdownLeadTime
                 self.excludedCalendars = excludedCalendars
                 if self.chosenCountdowns != chosenCountdowns { self.chosenCountdowns = chosenCountdowns }
                 if let countdown, !follows(countdown) { self.countdown = nil }
@@ -133,7 +148,9 @@ final class NotchCalendarService: NSObject, ObservableObject {
         }
         self.countdownEnabled = countdownEnabled
         self.timeLeftEnabled = timeLeftEnabled
+        self.joinEnabled = joinEnabled
         self.notesEnabled = notesEnabled
+        self.countdownLeadTime = countdownLeadTime
         self.excludedCalendars = excludedCalendars
         if self.chosenCountdowns != chosenCountdowns { self.chosenCountdowns = chosenCountdowns }
         reader = NotchCalendarReader()
@@ -144,16 +161,17 @@ final class NotchCalendarService: NSObject, ObservableObject {
             })
         }
         permissionSubscription = Permissions.shared.$calendarAccess.removeDuplicates().dropFirst()
-            .sink { [weak self] _ in self?.refresh() }
+            .sink { [weak self] status in self?.refresh(knownAccess: status) }
+        // Access may have changed in System Settings while the island was stopped.
         refresh()
     }
 
-    func refresh() {
+    func refresh(knownAccess: EKAuthorizationStatus? = nil) {
         task?.cancel()
         refreshTimer?.invalidate(); refreshTimer = nil
         generation = UUID()
         guard NotchCalendarSupport.isEnabled(), let reader else { stop(); return }
-        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
+        if let knownAccess, knownAccess != .fullAccess {
             events = []; countdown = nil; loading = false
             return
         }
@@ -163,7 +181,7 @@ final class NotchCalendarService: NSObject, ObservableObject {
         let currentInterval = NotchCalendarSupport.readInterval(month: nil, now: now)
         let needsCurrentRead = NotchCalendarSupport.needsCurrentRead(
             visible: interval, current: currentInterval,
-            countdownEnabled: countdownEnabled || timeLeftEnabled || !chosenCountdowns.isEmpty)
+            countdownEnabled: countdownEnabled || timeLeftEnabled || joinEnabled || !chosenCountdowns.isEmpty)
         let excluded = excludedCalendars
         let includeNotes = notesEnabled
         loading = events.isEmpty
@@ -171,10 +189,12 @@ final class NotchCalendarService: NSObject, ObservableObject {
             let result = await reader.read(interval: interval, excluded: excluded, includeNotes: includeNotes)
             let currentResult = needsCurrentRead
                 ? await reader.read(interval: currentInterval, excluded: excluded, includeNotes: includeNotes) : result
+            guard !Task.isCancelled else { return }
+            let authorized = await reader.hasFullAccess
             guard !Task.isCancelled, let self, self.generation == requested,
                   NotchCalendarSupport.isEnabled() else { return }
             let now = Date()
-            guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
+            guard authorized else {
                 self.events = []; self.countdown = nil; self.loading = false; self.task = nil
                 return
             }
@@ -182,13 +202,15 @@ final class NotchCalendarService: NSObject, ObservableObject {
             let currentEvents = needsCurrentRead ? NotchCalendarSupport.ordered(currentResult) : self.events
             self.updateChosenCountdowns(currentEvents, now: now)
             self.countdown = NotchCalendarSupport.countdown(currentEvents, now: now, starts: self.countdownEnabled,
-                                                            ends: self.timeLeftEnabled, chosen: self.chosenCountdowns)
+                                                            ends: self.timeLeftEnabled, joins: self.joinEnabled,
+                                                            chosen: self.chosenCountdowns,
+                                                            leadTime: self.countdownLeadTime)
             self.loading = false
             self.task = nil
             let agendaRefresh = NotchCalendarSupport.nextRefresh(self.events, now: now)
             let countdownRefresh = NotchCalendarSupport.countdownTransition(
                 currentEvents, now: now, starts: self.countdownEnabled, ends: self.timeLeftEnabled,
-                chosen: self.chosenCountdowns)
+                joins: self.joinEnabled, chosen: self.chosenCountdowns, leadTime: self.countdownLeadTime)
             let nextRefresh = min(agendaRefresh, countdownRefresh ?? agendaRefresh)
             let timer = Timer(fireAt: nextRefresh,
                               interval: 0, target: self, selector: #selector(self.timedRefresh),
@@ -224,6 +246,7 @@ final class NotchCalendarService: NSObject, ObservableObject {
         visibleMonth = nil
         countdownEnabled = false
         timeLeftEnabled = false
+        joinEnabled = false
         notesEnabled = false
         excludedCalendars = []
         if !chosenCountdowns.isEmpty { chosenCountdowns = [] }

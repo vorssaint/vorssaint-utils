@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import CoreServices
+import Darwin
 
 /// Small lookups for resolving a bundle identifier to a human name and icon,
 /// and for listing apps the user might pick. Shared by the auto-quit exception
@@ -21,6 +23,9 @@ enum InstalledApps {
         /// process rather than a bundle on disk, so the picker stores exactly
         /// what the taps will compare against.
         var explicitIdentity: String? = nil
+        /// Disk space the bundle takes and when Spotlight last saw it opened.
+        /// Filled in later by `usage(of:)` for the lists that show them.
+        var usage: Usage? = nil
 
         var identity: String? {
             explicitIdentity ?? bundleID
@@ -29,6 +34,73 @@ enum InstalledApps {
         var icon: NSImage {
             NSWorkspace.shared.icon(forFile: url.path)
         }
+    }
+
+    struct Usage: Equatable {
+        /// Nil after a completed attempt whose full size could not be read.
+        let size: Int64?
+        let lastUsed: Date?
+    }
+
+    /// Nil means cancellation. An unreadable bundle still has a finished
+    /// result, including whatever last-used date Spotlight could provide.
+    static func usage(of url: URL, cancel: CleanerSupport.ScanCancellation,
+                      lastUsedDate: (URL) -> Date? = spotlightLastUsed,
+                      visited: (() -> Void)? = nil) -> Usage? {
+        guard !cancel.isCancelled else { return nil }
+        let size = allocatedSize(of: url, cancel: cancel, visited: visited)
+        guard !cancel.isCancelled else { return nil }
+        return Usage(size: size, lastUsed: lastUsedDate(url))
+    }
+
+    /// A missing bundle finishes with an unavailable size. Only cancellation
+    /// stops the remaining apps from being measured.
+    static func measureUsage(of apps: [InstalledApp], cancel: CleanerSupport.ScanCancellation,
+                             publish: ([String: Usage]) -> Void) {
+        var batch: [String: Usage] = [:]
+        for app in apps {
+            guard let result = usage(of: app.url, cancel: cancel) else { return }
+            batch[app.id] = result
+            if batch.count == 8 {
+                publish(batch)
+                batch.removeAll(keepingCapacity: true)
+            }
+        }
+        if !batch.isEmpty { publish(batch) }
+    }
+
+    private static func spotlightLastUsed(_ url: URL) -> Date? {
+        guard let item = MDItemCreate(nil, url.path as CFString) else { return nil }
+        return MDItemCopyAttribute(item, kMDItemLastUsedDate) as? Date
+    }
+
+    private static func allocatedSize(of url: URL, cancel: CleanerSupport.ScanCancellation,
+                                      visited: (() -> Void)?) -> Int64? {
+        var info = stat()
+        guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
+        var total = info.st_blocks * Int64(S_BLKSIZE)
+        var hardLinks = Set<UninstallerSupport.FileIdentity>()
+        var failed = false
+        guard let walker = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [],
+                                                           options: [], errorHandler: { _, _ in
+            failed = true
+            return false
+        }) else { return nil }
+        for case let item as URL in walker {
+            guard !cancel.isCancelled, lstat(item.path, &info) == 0 else { return nil }
+            let kind = info.st_mode & S_IFMT
+            // The enumerator already skips symlink targets. Calling
+            // skipDescendants here can skip the next real directory instead.
+            if kind == S_IFLNK { continue }
+            if kind == S_IFREG, info.st_nlink > 1 {
+                let identity = UninstallerSupport.FileIdentity(device: UInt64(bitPattern: Int64(info.st_dev)),
+                                                               inode: UInt64(info.st_ino))
+                if !hardLinks.insert(identity).inserted { continue }
+            }
+            total += info.st_blocks * Int64(S_BLKSIZE)
+            visited?()
+        }
+        return failed ? nil : total
     }
 
     static func url(for bundleID: String) -> URL? {
@@ -54,9 +126,22 @@ enum InstalledApps {
             .abbreviatingWithTildeInPath
     }
 
-    static func name(for bundleID: String) -> String {
+    /// The file manager spells a bundle's name with its ".app" while the
+    /// Finder is set to show every extension. The lists of apps read it
+    /// without, as the application walk does.
+    static func displayName(fromFinderName finderName: String) -> String {
+        var name = finderName
+        if name.hasSuffix(".app") { name.removeLast(4) }
+        return name
+    }
+
+    /// `finderName` is the file manager's name for a path. Only a test passes it.
+    static func name(
+        for bundleID: String,
+        finderName: (String) -> String = { FileManager.default.displayName(atPath: $0) }
+    ) -> String {
         guard let url = fileURL(forIdentity: bundleID) else { return bundleID }
-        return FileManager.default.displayName(atPath: url.path)
+        return displayName(fromFinderName: finderName(url.path))
     }
 
     static func icon(for bundleID: String) -> NSImage {
@@ -101,16 +186,48 @@ enum InstalledApps {
         return roots.contains { containingDirectory == $0 || containingDirectory.hasPrefix($0 + "/") }
     }
 
-    static func installedApplications(includeSystemApplications: Bool = false,
-                                      spotlightPaths: [String] = []) -> [InstalledApp] {
-        let fm = FileManager.default
+    /// The apps an app ships for people to open, in its own
+    /// Contents/Applications folder, where Xcode keeps Instruments, FileMerge
+    /// and its other tools, and in Contents/Developer/Applications, where it
+    /// keeps Simulator. Helpers anywhere else in a bundle, such as login
+    /// items or a browser's renderer apps, are not apps a person opens.
+    static func bundledApplications(in appURL: URL, fileManager fm: FileManager = .default) -> [URL] {
+        ["Contents/Applications", "Contents/Developer/Applications"].flatMap { relativePath -> [URL] in
+            let folder = appURL.appendingPathComponent(relativePath, isDirectory: true)
+            guard let names = try? fm.contentsOfDirectory(atPath: folder.path) else { return [] }
+            return names.filter { $0.lowercased().hasSuffix(".app") }.sorted()
+                .map { folder.appendingPathComponent($0, isDirectory: true) }
+        }
+    }
+
+    /// CoreServices keeps user-facing tools such as Keychain Access in its
+    /// Applications folder. Walking the parent would also expose system helpers.
+    static func applicationRoots(includeSystemApplications: Bool,
+                                 homeDirectory: String) -> [URL] {
         var roots = [
             URL(fileURLWithPath: "/Applications", isDirectory: true),
-            URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Applications", isDirectory: true),
+            URL(fileURLWithPath: homeDirectory, isDirectory: true)
+                .appendingPathComponent("Applications", isDirectory: true),
         ]
         if includeSystemApplications {
             roots.append(URL(fileURLWithPath: "/System/Applications", isDirectory: true))
+            roots.append(URL(fileURLWithPath: "/System/Library/CoreServices/Applications",
+                             isDirectory: true))
         }
+        return roots
+    }
+
+    /// `includeBundledApplications` adds the tools apps ship for people, for
+    /// a search that should find them. Pickers that act on whole apps, such as
+    /// the uninstaller's, leave them out. Explicit roots replace both the
+    /// default folders and the separate Finder lookup.
+    static func installedApplications(includeSystemApplications: Bool = false,
+                                      includeBundledApplications: Bool = false,
+                                      spotlightPaths: [String] = [],
+                                      roots folders: [URL]? = nil) -> [InstalledApp] {
+        let fm = FileManager.default
+        let roots = folders ?? applicationRoots(includeSystemApplications: includeSystemApplications,
+                                                homeDirectory: NSHomeDirectory())
         let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey]
         var seen = Set<String>()
         var apps: [InstalledApp] = []
@@ -125,19 +242,22 @@ enum InstalledApps {
                                                 options: [.skipsPackageDescendants]) else {
                 continue
             }
-            for case let url as URL in enumerator {
-                guard url.pathExtension == "app" else { continue }
-                // A link's target decides whether the app is the system's:
-                // the path inside the application folder says nothing.
-                let resolved = url.resolvingSymlinksInPath()
-                let isSystemApp = isSystemApplication(at: url)
-                guard includeSystemApplications || !isSystemApp else { continue }
-                guard seen.insert(resolved.standardizedFileURL.path).inserted else { continue }
-                apps.append(app(at: url, fileManager: fm))
+            for case let found as URL in enumerator {
+                guard found.pathExtension == "app" else { continue }
+                let shipped = includeBundledApplications ? bundledApplications(in: found, fileManager: fm) : []
+                for url in [found] + shipped {
+                    // A link's target decides whether the app is the system's:
+                    // the path inside the application folder says nothing.
+                    let resolved = url.resolvingSymlinksInPath()
+                    let isSystemApp = isSystemApplication(at: url)
+                    guard includeSystemApplications || !isSystemApp else { continue }
+                    guard seen.insert(resolved.standardizedFileURL.path).inserted else { continue }
+                    apps.append(app(at: url, fileManager: fm))
+                }
             }
         }
 
-        if includeSystemApplications {
+        if includeSystemApplications, folders == nil {
             for bundleID in systemBundleIDsOutsideFolders {
                 guard let url = url(for: bundleID),
                       seen.insert(url.resolvingSymlinksInPath().standardizedFileURL.path).inserted else {
@@ -154,6 +274,13 @@ enum InstalledApps {
             guard fm.fileExists(atPath: path),
                   seen.insert(url.standardizedFileURL.path).inserted else { continue }
             apps.append(app(at: url, fileManager: fm))
+            // A copy of Xcode kept in the home folder ships the same tools as
+            // one in an application folder.
+            guard includeBundledApplications else { continue }
+            for tool in bundledApplications(in: url, fileManager: fm)
+            where seen.insert(tool.resolvingSymlinksInPath().standardizedFileURL.path).inserted {
+                apps.append(app(at: tool, fileManager: fm))
+            }
         }
 
         return apps.sorted {
@@ -294,5 +421,42 @@ enum InstalledApps {
         }
 
         return deduplicatedAndFiltered(apps, excluding: excludedBundleIDs)
+    }
+}
+
+/// How the uninstaller's app list is ordered. Size puts the biggest first;
+/// last used puts the apps opened longest ago (or never) first, so the ones
+/// nobody needs are at the top. Apps still being measured always sit last.
+enum AppListSort: Hashable {
+    case name, size, lastUsed
+
+    /// Ties always fall back to the name, so rows never swap places at random.
+    private static func byName(_ lhs: InstalledApps.InstalledApp, _ rhs: InstalledApps.InstalledApp) -> Bool {
+        lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+    }
+
+    static func sorted(_ apps: [InstalledApps.InstalledApp], by order: AppListSort) -> [InstalledApps.InstalledApp] {
+        switch order {
+        case .name:
+            return apps
+        case .size:
+            return apps.sorted { lhs, rhs in
+                let (a, b) = (lhs.usage?.size ?? -1, rhs.usage?.size ?? -1)
+                if a != b { return a > b }
+                if (lhs.usage == nil) != (rhs.usage == nil) { return lhs.usage != nil }
+                return byName(lhs, rhs)
+            }
+        case .lastUsed:
+            return apps.sorted { lhs, rhs in
+                switch (lhs.usage, rhs.usage) {
+                case (nil, nil): return byName(lhs, rhs)
+                case (nil, _): return false
+                case (_, nil): return true
+                case let (left?, right?):
+                    let (a, b) = (left.lastUsed ?? .distantPast, right.lastUsed ?? .distantPast)
+                    return a != b ? a < b : byName(lhs, rhs)
+                }
+            }
+        }
     }
 }

@@ -33,6 +33,12 @@ final class AppUpdatesService: ObservableObject {
     @Published private(set) var onlineCatalogAvailable = true
     @Published private(set) var appStoreAvailable = true
     @Published private(set) var uncheckedAppNames: [String] = []
+    /// Apps the catalog knows whose own version cannot be compared with it.
+    /// They are named instead of listed, so nothing claims an update for them
+    /// or implies they are current.
+    @Published private(set) var uncomparableAppNames: [String] = []
+    private var uncheckedApps = AppUpdatesSupport.ReportedApps()
+    private var uncomparableApps = AppUpdatesSupport.ReportedApps()
     /// A check finished in THIS process. The time of the last check survives
     /// relaunches, but its findings do not, so nothing may claim the Mac is
     /// up to date until a scan has actually run here.
@@ -61,7 +67,10 @@ final class AppUpdatesService: ObservableObject {
     private var knownIDs = Set<String>()
     /// The person was sent elsewhere to finish an update, so the list is
     /// about to be wrong until it is read again.
-    private(set) var updateHandoffPending = false
+    private var pendingUpdateHandoffs = Set<UUID>()
+    var updateHandoffPending: Bool {
+        !pendingUpdateHandoffs.isEmpty
+    }
     private var onlineCatalogCache: (loadedAt: Date, entries: [AppUpdatesSupport.CatalogEntry])?
     /// Alive only while an upgrade this service started is running, so the
     /// list refreshes itself even when no window is on screen to notice.
@@ -148,25 +157,27 @@ final class AppUpdatesService: ObservableObject {
             automaticCheckPending = automaticCheckPending || automatic
             return
         }
-        reloadRules()
-        let checkedRules = rules
+        let preferences = AppUpdatesSupport.CheckPreferences(UserDefaults.standard)
+        reloadRules(preferences.rules)
+        let excludedBundleIDs = AppUpdatesSupport.excludedBundleIDs(in: rules)
         isChecking = true
         lastError = nil
         scanGeneration += 1
         let generation = scanGeneration
-        let includeHomebrewApps = UserDefaults.standard.bool(
-            forKey: DefaultsKey.appUpdatesIncludeHomebrewApps)
-        let includeAppStore = UserDefaults.standard.bool(forKey: DefaultsKey.appUpdatesIncludeAppStore)
-        let includeOnlineCatalog = UserDefaults.standard.bool(
-            forKey: DefaultsKey.appUpdatesIncludeOnlineCatalog)
+        let includeHomebrewApps = preferences.packages
+        let includeAppStore = preferences.store
+        let includeOnlineCatalog = preferences.online
         let country = Locale.current.region?.identifier
+        // A restore can happen while reading receipts or waiting on a batch.
+        // Let outstanding requests finish, but never start another with stale rules.
+        let mayQuery = preferences.requestGuard(in: UserDefaults.standard) { AppFeature.appUpdates.isAvailable }
 
         workQueue.async { [weak self] in
             guard let self else { return }
-            let apps = AppUpdatesSupport.checkedApps(
-                Self.scanInstalledApps(includePublisherFeeds: includeOnlineCatalog), rules: checkedRules)
-            let packageResult = includeHomebrewApps || includeOnlineCatalog
-                ? self.packageManagerFindings(apps: apps, includeUpdates: includeHomebrewApps)
+            let apps = Self.scanInstalledApps(includePublisherFeeds: includeOnlineCatalog,
+                                              excludedBundleIDs: excludedBundleIDs)
+            let packageResult = (includeHomebrewApps || includeOnlineCatalog) && mayQuery()
+                ? self.packageManagerFindings(apps: apps, includeUpdates: includeHomebrewApps, mayQuery: mayQuery)
                 : PackageResult(items: [], coveredPaths: [], available: true,
                                 onlineCoverageAvailable: true)
             let coveredPaths = packageResult.coveredPaths
@@ -193,6 +204,7 @@ final class AppUpdatesService: ObservableObject {
             group.enter()
             self.storeFindings(for: storeCandidates,
                                country: country,
+                               mayQuery: mayQuery,
                                operatingSystemVersion: operatingSystemVersion) {
                 storeResult = $0
                 group.leave()
@@ -200,12 +212,14 @@ final class AppUpdatesService: ObservableObject {
             if includeOnlineCatalog, onlineResult.available {
                 group.enter()
                 self.publisherFindings(for: onlineCandidates,
+                                       mayQuery: mayQuery,
                                        operatingSystemVersion: operatingSystemVersion) {
                     feedResult = $0
                     group.leave()
                 }
                 group.enter()
                 self.onlineCatalogFindings(for: onlineCandidates,
+                                           mayQuery: mayQuery,
                                            operatingSystemVersion: operatingSystemVersion,
                                            forceRefresh: !automatic) {
                     onlineResult = $0
@@ -214,9 +228,14 @@ final class AppUpdatesService: ObservableObject {
             }
             group.notify(queue: self.workQueue) {
                 let resolvedFeed = feedResult.resolvingCatalogFallback(
-                    checkedPaths: onlineResult.checkedPaths, candidates: onlineCandidates)
+                    answeredBy: onlineResult, candidates: onlineCandidates)
+                let unchecked = storeResult.uncheckedApps + resolvedFeed.uncheckedApps + onlineResult.uncheckedApps
+                let uncheckedApps = AppUpdatesSupport.ReportedApps(unchecked, checkedPaths: resolvedFeed.checkedPaths)
+                let uncomparableApps = AppUpdatesSupport.ReportedApps(onlineResult.uncomparableApps,
+                                                                      checkedPaths: resolvedFeed.checkedPaths)
                 DispatchQueue.main.async {
                     guard generation == self.scanGeneration else { return }
+                    if !mayQuery() { self.sourceRefreshPending = true }
                     self.finishCheck(items: AppUpdatesSupport.merged(packageResult.items,
                                                                      storeResult.items,
                                                                      resolvedFeed.items,
@@ -227,8 +246,9 @@ final class AppUpdatesService: ObservableObject {
                                      onlineCatalogAvailable: onlineResult.available && resolvedFeed.available,
                                      appStoreAvailable: storeResult.available,
                                      uncheckedAppNames: AppUpdatesSupport.uncheckedAppNames(
-                                        storeResult.uncheckedApps + resolvedFeed.uncheckedApps + onlineResult.uncheckedApps,
-                                        checkedPaths: resolvedFeed.checkedPaths),
+                                        unchecked, checkedPaths: resolvedFeed.checkedPaths),
+                                     uncomparableAppNames: onlineResult.uncomparableAppNames(coveredBy: resolvedFeed),
+                                     uncheckedApps: uncheckedApps, uncomparableApps: uncomparableApps,
                                      automatic: automatic)
                 }
             }
@@ -240,6 +260,9 @@ final class AppUpdatesService: ObservableObject {
                              onlineCatalogAvailable catalogAvailable: Bool,
                              appStoreAvailable storeAvailable: Bool,
                              uncheckedAppNames: [String],
+                             uncomparableAppNames: [String],
+                             uncheckedApps: AppUpdatesSupport.ReportedApps,
+                             uncomparableApps: AppUpdatesSupport.ReportedApps,
                              automatic: Bool) {
         // The feature can be switched off in the hub while a scan is in
         // flight; its findings belong to a surface that no longer exists.
@@ -274,6 +297,9 @@ final class AppUpdatesService: ObservableObject {
         onlineCatalogAvailable = catalogAvailable
         appStoreAvailable = storeAvailable
         self.uncheckedAppNames = uncheckedAppNames
+        self.uncomparableAppNames = uncomparableAppNames
+        self.uncheckedApps = uncheckedApps
+        self.uncomparableApps = uncomparableApps
         hasCheckedThisSession = true
         isChecking = false
         let now = Date()
@@ -321,7 +347,7 @@ final class AppUpdatesService: ObservableObject {
     }
 
     private func packageManagerFindings(apps: [AppUpdatesSupport.InstalledApp],
-                                        includeUpdates: Bool) -> PackageResult {
+                                        includeUpdates: Bool, mayQuery: () -> Bool) -> PackageResult {
         guard let brewPath = HomebrewCommandBuilder.candidatePaths.first(where: {
             FileManager.default.isExecutableFile(atPath: $0)
         }) else {
@@ -331,12 +357,11 @@ final class AppUpdatesService: ObservableObject {
         let installedOutput = Self.runCommand(HomebrewCommandBuilder.installed(brewPath: brewPath),
                                               environment: HomebrewEnvironment.forBrew)
         let records = installedOutput.status == 0
-            ? HomebrewParser.parseInstalledCaskRecords(installedOutput.output)
+            ? (try? HomebrewParser.parseInstalledCaskRecords(installedOutput.output)) ?? []
             : []
-        let coveredPaths = Set(records.compactMap {
-            AppUpdatesSupport.packageBundle(for: $0, apps: apps)?.path
-        })
-        guard includeUpdates else {
+        let inventory = AppUpdatesSupport.PackageInventory(installed: records, apps: apps)
+        let coveredPaths = inventory.coveredPaths
+        guard includeUpdates, mayQuery() else {
             return PackageResult(items: [], coveredPaths: coveredPaths, available: true,
                                  onlineCoverageAvailable: installedOutput.status == 0)
         }
@@ -353,11 +378,7 @@ final class AppUpdatesService: ObservableObject {
                                  onlineCoverageAvailable: installedOutput.status == 0)
         }
         let updates = (try? HomebrewParser.parseOutdatedCommandOutput(outdatedOutput.output)) ?? [:]
-        let items = AppUpdatesSupport.packageUpdates(
-            outdated: Array(updates.values),
-            installed: records,
-            ignoredTokens: Self.ownPackageTokens,
-            apps: apps.filter { !$0.version.isEmpty })
+        let items = inventory.updates(outdated: Array(updates.values), ignoredTokens: Self.ownPackageTokens)
         return PackageResult(items: items, coveredPaths: coveredPaths, available: true,
                              onlineCoverageAvailable: true)
     }
@@ -366,11 +387,12 @@ final class AppUpdatesService: ObservableObject {
 
     private func storeFindings(for candidates: [AppUpdatesSupport.InstalledApp],
                                country: String?,
+                               mayQuery: @escaping () -> Bool,
                                operatingSystemVersion: String,
                                completion: @escaping (SourceResult) -> Void) {
-        storeEntries(for: candidates, country: country, preferStoreIDs: true) { entries in
+        storeEntries(for: candidates, country: country, preferStoreIDs: true, mayQuery: mayQuery) { entries in
             let missing = candidates.filter { entries[$0.bundleID] == nil && $0.storeID != nil }
-            self.storeEntries(for: missing, country: country, preferStoreIDs: false) { fallback in
+            self.storeEntries(for: missing, country: country, preferStoreIDs: false, mayQuery: mayQuery) { fallback in
                 let merged = entries.merging(fallback) { first, _ in first }
                 completion(SourceResult(
                     items: AppUpdatesSupport.appStoreUpdates(apps: candidates,
@@ -385,6 +407,7 @@ final class AppUpdatesService: ObservableObject {
 
     private func storeEntries(for candidates: [AppUpdatesSupport.InstalledApp],
                               country: String?, preferStoreIDs: Bool,
+                              mayQuery: () -> Bool,
                               completion: @escaping ([String: AppUpdatesSupport.StoreEntry]) -> Void) {
         guard !candidates.isEmpty else {
             completion([:])
@@ -402,6 +425,7 @@ final class AppUpdatesService: ObservableObject {
                     ? AppUpdatesSupport.storeIDLookupURL(ids: batch.compactMap(\.storeID), country: country)
                     : AppUpdatesSupport.storeLookupURL(bundleIDs: batch.map(\.bundleID), country: country)
                 guard let url = lookup else { continue }
+                guard mayQuery() else { break }
                 group.enter()
                 lookupSession.dataTask(with: url) { data, response, error in
                     defer { group.leave() }
@@ -428,6 +452,11 @@ final class AppUpdatesService: ObservableObject {
         var checkedPaths: Set<String> = []
         var uncheckedApps: [AppUpdatesSupport.InstalledApp] = []
         var catalogFallbackPaths: Set<String> = []
+        var uncomparableApps: [AppUpdatesSupport.InstalledApp] = []
+
+        /// A catalog match whose version cannot be compared still answers for
+        /// a missing feed; that app is named for its version instead.
+        var answeredPaths: Set<String> { checkedPaths.union(uncomparableApps.map(\.path)) }
 
         func resolvingCatalogFallback(checkedPaths catalogPaths: Set<String>,
                                       candidates: [AppUpdatesSupport.InstalledApp]) -> SourceResult {
@@ -436,11 +465,24 @@ final class AppUpdatesService: ObservableObject {
                                 checkedPaths: checkedPaths,
                                 uncheckedApps: uncheckedApps + candidates.filter { missing.contains($0.path) })
         }
+
+        /// The feeds, with a missing one answered by whatever the catalog
+        /// found for that app, compared or only named.
+        func resolvingCatalogFallback(answeredBy catalog: SourceResult,
+                                      candidates: [AppUpdatesSupport.InstalledApp]) -> SourceResult {
+            resolvingCatalogFallback(checkedPaths: catalog.answeredPaths, candidates: candidates)
+        }
+
+        /// The catalog's uncompared apps, less those their own feed compared.
+        func uncomparableAppNames(coveredBy feeds: SourceResult) -> [String] {
+            AppUpdatesSupport.uncheckedAppNames(uncomparableApps, checkedPaths: feeds.checkedPaths)
+        }
     }
 
     private static let onlineCatalogCacheLifetime: TimeInterval = 60 * 60
 
     private func publisherFindings(for candidates: [AppUpdatesSupport.InstalledApp],
+                                   mayQuery: @escaping () -> Bool = { true },
                                    operatingSystemVersion: String,
                                    completion: @escaping (SourceResult) -> Void) {
         var grouped: [AppUpdateFeedSupport.Feed: [AppUpdatesSupport.InstalledApp]] = [:]
@@ -467,7 +509,7 @@ final class AppUpdatesService: ObservableObject {
         // Four at a time, coalesced by URL, with a ceiling for the whole pass.
         // All accumulated results are confined to workQueue.
         func checkBatch(_ start: Int) {
-            guard start < feeds.count, Date() < deadline else {
+            guard start < feeds.count, Date() < deadline, mayQuery() else {
                 // A feed the deadline cut off was not checked, so keep its apps named.
                 uncheckedPaths.formUnion(feeds[start...].flatMap { $0.value.map(\.path) })
                 completion(SourceResult(items: items, available: complete && start >= feeds.count,
@@ -480,6 +522,7 @@ final class AppUpdatesService: ObservableObject {
             let end = min(start + 4, feeds.count)
             let group = DispatchGroup()
             for (feed, apps) in feeds[start..<end] {
+                guard mayQuery() else { break }
                 group.enter()
                 AppUpdateFeedLoader.load(feed.url) { loadResult in
                     self.workQueue.async {
@@ -502,10 +545,11 @@ final class AppUpdatesService: ObservableObject {
     }
 
     private func onlineCatalogFindings(for candidates: [AppUpdatesSupport.InstalledApp],
+                                       mayQuery: @escaping () -> Bool = { true },
                                        operatingSystemVersion: String,
                                        forceRefresh: Bool,
                                        completion: @escaping (SourceResult) -> Void) {
-        guard !candidates.isEmpty else {
+        guard !candidates.isEmpty, mayQuery() else {
             completion(SourceResult(items: [], available: true))
             return
         }
@@ -527,7 +571,7 @@ final class AppUpdatesService: ObservableObject {
             guard let self else { return }
             let statusCode = (response as? HTTPURLResponse)?.statusCode
             self.workQueue.async {
-                guard let entries = AppUpdatesSupport.parseOnlineCatalogResponse(
+                guard mayQuery(), let entries = AppUpdatesSupport.parseOnlineCatalogResponse(
                     data, statusCode: statusCode) else {
                     completion(SourceResult(items: [], available: false, uncheckedApps: candidates))
                     return
@@ -548,7 +592,8 @@ final class AppUpdatesService: ObservableObject {
             operatingSystemVersion: operatingSystemVersion,
             ignoredTokens: Self.ownPackageTokens)
         return SourceResult(items: findings.items, available: true,
-                            checkedPaths: findings.checkedPaths)
+                            checkedPaths: findings.checkedPaths,
+                            uncomparableApps: findings.uncomparableApps)
     }
 
     // MARK: - Update rules
@@ -562,10 +607,25 @@ final class AppUpdatesService: ObservableObject {
         setRule(for: item, version: nil)
     }
 
+    /// Excludes an app straight from its bundle, so one that is not in the list
+    /// (up to date, or never matched by a source) can still be left out.
+    func addExclusion(appAt url: URL) {
+        guard !isChecking,
+              let app = Self.scannedApp(at: url, includePublisherFeeds: false) else { return }
+        storeRule(bundleID: app.bundleID, name: app.name, version: nil)
+    }
+
     private func setRule(for item: AppUpdatesSupport.Item, version: String?) {
-        guard !isChecking, let bundleID = item.bundleID, !bundleID.isEmpty,
-              items.contains(item) else { return }
-        let rule = AppUpdatesSupport.UpdateRule(bundleID: bundleID, name: item.name, version: version)
+        guard !isChecking, let bundleID = item.bundleID, items.contains(item) else { return }
+        storeRule(bundleID: bundleID, name: item.name, version: version)
+    }
+
+    private func storeRule(bundleID: String, name: String, version: String?) {
+        // Same shape `decodedRules` accepts, so a rule saved now survives a reload.
+        guard !bundleID.isEmpty, bundleID.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+              !bundleID.contains("/"),
+              !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let rule = AppUpdatesSupport.UpdateRule(bundleID: bundleID, name: name, version: version)
         saveRules(rules.filter { $0.bundleID != bundleID } + [rule])
     }
 
@@ -585,9 +645,8 @@ final class AppUpdatesService: ObservableObject {
     }
 
     /// Settings restore and reset use the same preference as the panel.
-    private func reloadRules() {
-        let restored = AppUpdatesSupport.decodedRules(
-            UserDefaults.standard.string(forKey: DefaultsKey.appUpdatesRules))
+    private func reloadRules(_ raw: String? = UserDefaults.standard.string(forKey: DefaultsKey.appUpdatesRules)) {
+        let restored = AppUpdatesSupport.decodedRules(raw)
         guard restored != rules else { return }
         rules = restored
         hasCheckedThisSession = false
@@ -596,6 +655,11 @@ final class AppUpdatesService: ObservableObject {
     }
 
     private func applyRules() {
+        let excluded = AppUpdatesSupport.excludedBundleIDs(in: rules)
+        if !excluded.isEmpty {
+            uncheckedAppNames = uncheckedApps.visible(uncheckedAppNames, excluding: excluded)
+            uncomparableAppNames = uncomparableApps.visible(uncomparableAppNames, excluding: excluded)
+        }
         let visible = AppUpdatesSupport.visibleItems(allItems, rules: rules)
         selection = AppUpdatesSupport.reconciledSelection(previous: selection,
                                                           knownIDs: knownIDs, items: visible)
@@ -667,11 +731,14 @@ final class AppUpdatesService: ObservableObject {
     }
 
     /// The destination installs its own update, so open it and tell the truth
-    /// again the moment the person is back.
+    /// again the moment the person is back. Opening runs off the main thread,
+    /// since launching a large app can take a while.
     private func handOff(_ url: URL) {
-        updateHandoffPending = true
-        if !NSWorkspace.shared.open(url) {
-            updateHandoffPending = false
+        let request = UUID()
+        pendingUpdateHandoffs.insert(request)
+        NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, error in
+            guard error != nil else { return }
+            DispatchQueue.main.async { self?.pendingUpdateHandoffs.remove(request) }
         }
     }
 
@@ -727,7 +794,7 @@ final class AppUpdatesService: ObservableObject {
     /// behind. Reading it clears the flag, so the window is restored once.
     func consumeUpdateHandoffReturn() -> Bool {
         guard updateHandoffPending else { return false }
-        updateHandoffPending = false
+        pendingUpdateHandoffs.removeAll()
         return true
     }
 
@@ -735,12 +802,16 @@ final class AppUpdatesService: ObservableObject {
 
     /// Reads the normal Applications folders plus shallow app results from
     /// Spotlight in the user's home, all off the main thread.
-    private static func scanInstalledApps(includePublisherFeeds: Bool) -> [AppUpdatesSupport.InstalledApp] {
+    private static func scanInstalledApps(includePublisherFeeds: Bool,
+                                          excludedBundleIDs: Set<String>) -> [AppUpdatesSupport.InstalledApp] {
         InstalledApps.applicationScanPaths(
             folderPaths: folderApplicationPaths(),
             spotlightPaths: spotlightApplicationPaths(),
             homeDirectory: NSHomeDirectory()
-        ).compactMap { scannedApp(at: URL(fileURLWithPath: $0), includePublisherFeeds: includePublisherFeeds) }
+        ).compactMap {
+            scannedApp(at: URL(fileURLWithPath: $0), includePublisherFeeds: includePublisherFeeds,
+                       excludedBundleIDs: excludedBundleIDs)
+        }
     }
 
     private static func folderApplicationPaths() -> [String] {
@@ -773,7 +844,8 @@ final class AppUpdatesService: ObservableObject {
         return result.output.split(separator: "\n").map(String.init)
     }
 
-    private static func scannedApp(at url: URL, includePublisherFeeds: Bool) -> AppUpdatesSupport.InstalledApp? {
+    private static func scannedApp(at url: URL, includePublisherFeeds: Bool,
+                                   excludedBundleIDs: Set<String> = []) -> AppUpdatesSupport.InstalledApp? {
         let infoURL = url.appendingPathComponent("Contents/Info.plist")
         guard let data = try? Data(contentsOf: infoURL),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil)
@@ -790,6 +862,11 @@ final class AppUpdatesService: ObservableObject {
         // is the only reliable marker macOS gives.
         let hasReceipt = FileManager.default.fileExists(
             atPath: url.appendingPathComponent("Contents/_MASReceipt/receipt").path)
+        // Keep the local match without looking up store metadata or reading update feeds.
+        if excludedBundleIDs.contains(bundleID) {
+            return AppUpdatesSupport.InstalledApp(name: name, bundleID: bundleID, path: url.standardizedFileURL.path,
+                                                  version: version, isFromAppStore: hasReceipt, isExcluded: true)
+        }
         let metadata = hasReceipt ? MDItemCreate(nil, url.path as CFString) : nil
         let storeID = metadata.flatMap {
             MDItemCopyAttribute($0, "kMDItemAppStoreAdamID" as CFString) as? NSNumber
@@ -802,12 +879,17 @@ final class AppUpdatesService: ObservableObject {
                 ? (try? String(contentsOf: configurationURL, encoding: .utf8)) : nil
             updateFeed = AppUpdateFeedSupport.feed(info: plist, configuration: configuration)
         }
+        // Positron keeps its own release beside its code, not in its bundle.
+        let productURL = url.appendingPathComponent("Contents/Resources/app/product.json")
+        let productSize = (try? productURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+        let productFile = productSize.map { $0 <= 256 * 1_024 } == true ? (try? Data(contentsOf: productURL)) : nil
+        let product = AppUpdatesSupport.productRelease(productFile)
         return AppUpdatesSupport.InstalledApp(name: name,
                                               bundleID: bundleID,
                                               path: url.standardizedFileURL.path,
-                                              version: version,
+                                              version: product?.version ?? version,
                                               isFromAppStore: hasReceipt,
-                                              buildVersion: plist["CFBundleVersion"] as? String ?? "",
+                                              buildVersion: product?.build ?? plist["CFBundleVersion"] as? String ?? "",
                                               storeID: storeID,
                                               updateFeed: updateFeed)
     }

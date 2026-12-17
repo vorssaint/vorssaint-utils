@@ -304,6 +304,28 @@ final class ScratchpadService: NSObject, ObservableObject, NSWindowDelegate {
         flushSave()
     }
 
+    /// A checkbox clicked in the formatted reading flips its box through the
+    /// text view when it is up, so the click is one edit that Cmd+Z takes
+    /// back and the history typed before it stays. The island passes its own
+    /// editor for the same undo there.
+    func toggleTask(box: Int, through editor: NSTextView? = nil) {
+        if let textView = editor ?? textView.flatMap({ $0.window === panel ? $0 : nil }) {
+            // A live input-method composition holds a marked range into the
+            // storage; editing around it leaves that range pointing at nothing.
+            if textView.hasMarkedText() { textView.unmarkText() }
+            guard let edit = ScratchpadSupport.taskToggleEdit(box: box, in: textView.string) else { return }
+            // Its own undo step, never folded into the typing before it.
+            textView.breakUndoCoalescing()
+            guard textView.shouldChangeText(in: edit.range, replacementString: edit.replacement) else { return }
+            textView.replaceCharacters(in: edit.range, with: edit.replacement)
+            textView.didChangeText()
+        } else {
+            guard let edit = ScratchpadSupport.taskToggleEdit(box: box, in: text) else { return }
+            text = (text as NSString).replacingCharacters(in: edit.range, with: edit.replacement)
+        }
+        flushSave()
+    }
+
     /// The toolbar types the Markdown the user would have typed, through the
     /// text view so one Cmd+Z takes the whole mark back. The island passes its
     /// own editor for the same undo there.
@@ -415,6 +437,8 @@ final class ScratchpadService: NSObject, ObservableObject, NSWindowDelegate {
         textView = view
     }
 
+    var previewDocument: (text: String, editor: NSTextView?) { (text, textView) }
+
     /// Document actions keep focus in their host. Only an explicit show may
     /// bring the floating pad forward while the island or another app is key.
     private func focusText(requiresKeyWindow: Bool = true) {
@@ -436,6 +460,17 @@ final class ScratchpadService: NSObject, ObservableObject, NSWindowDelegate {
     /// typing and Esc work without activating the app.
     private final class KeyableScratchpadPanel: OverlayPanel {
         override var canBecomeKey: Bool { true }
+
+        override func sendEvent(_ event: NSEvent) {
+            DragSelectionWheel.sendEvent(event, in: self) { super.sendEvent(event) }
+        }
+
+        override func nextEvent(matching mask: NSEvent.EventTypeMask, until expiration: Date?,
+                                inMode mode: RunLoop.Mode, dequeue deqFlag: Bool) -> NSEvent? {
+            DragSelectionWheel.nextEvent(matching: mask, dequeue: deqFlag, in: self, next: {
+                super.nextEvent(matching: $0, until: expiration, inMode: mode, dequeue: deqFlag)
+            }, scroll: { ($0.window ?? self).sendEvent($0) })
+        }
     }
 
     private func ensurePanel() -> NSPanel {
