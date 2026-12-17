@@ -154,8 +154,10 @@ def main():
     resolver_constants = "".join(
         next(line for line in resolver_lines if line.startswith(prefix))
         .replace("private static", "static", 1) + "\n"
-        for prefix in ["    private static let remoteElementIDLimit:",
-                       "    static let remoteLookupBudget:"])
+        for prefix in ["    static let remoteElementIDLimit:",
+                       "    static let remoteLookupBudget:",
+                       "    static let chosenWindowIDLimit:",
+                       "    static let chosenWindowBudget:"])
     write("AXHiddenSpaceLookup.swift", "import ApplicationServices\nimport CoreGraphics\nimport Foundation\n"
           + "extension AXHiddenSpaceLookupTests.Resolver {\n"
           + resolver_constants
