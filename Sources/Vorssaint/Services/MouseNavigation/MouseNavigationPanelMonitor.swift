@@ -101,11 +101,7 @@ final class MouseNavigationPanelMonitor {
     }
 
     /// A failed read is distinct from a normal window without an identifier.
-    struct Focus {
-        let element: AXUIElement
-        let windowID: CGWindowID?
-        let panel: Panel?
-    }
+    typealias Focus = MouseNavigationSupport.Focus<AXUIElement>
 
     /// The click asking is already swallowed. A focus change in the same app
     /// while the answer is on its way asks once more instead of losing it.
