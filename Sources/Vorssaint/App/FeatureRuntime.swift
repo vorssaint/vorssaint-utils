@@ -53,6 +53,10 @@ final class FeatureRuntime: ObservableObject {
         NSApp.terminate(nil)
     }
 
+    func cancelRelaunch() {
+        relaunchRequested = false
+    }
+
     /// Called by the termination delegate after pending Finder I/O and input
     /// source restoration. Start the bounded helper only when ready to quit,
     /// rather than spending its timeout waiting for a slow file operation.
