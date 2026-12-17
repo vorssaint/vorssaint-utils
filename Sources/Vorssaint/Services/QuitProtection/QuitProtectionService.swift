@@ -272,9 +272,10 @@ final class QuitProtectionService: ObservableObject {
 
         let configuration = configuration(for: shortcut)
         guard configuration.enabled,
-              QuitProtectionSupport.scopeAllows(configuration.scope,
-                                                bundleIdentifier: frontmostBundleIdentifier,
-                                                exceptions: configuration.exceptions)
+              QuitProtectionSupport.protects(shortcut: shortcut,
+                                             scope: configuration.scope,
+                                             bundleIdentifier: frontmostBundleIdentifier,
+                                             exceptions: configuration.exceptions)
         else {
             return Unmanaged.passUnretained(event)
         }
@@ -575,9 +576,10 @@ final class QuitProtectionService: ObservableObject {
         guard AppFeature.quitWindowProtection.isAvailable else { return nil }
         let configuration = configuration(for: shortcut)
         guard configuration.enabled,
-              QuitProtectionSupport.scopeAllows(configuration.scope,
-                                                bundleIdentifier: bundleIdentifier,
-                                                exceptions: configuration.exceptions)
+              QuitProtectionSupport.protects(shortcut: shortcut,
+                                             scope: configuration.scope,
+                                             bundleIdentifier: bundleIdentifier,
+                                             exceptions: configuration.exceptions)
         else { return nil }
         return SelectionConfirmation(
             intervalMilliseconds: QuitProtectionSupport.sanitizedDoublePressInterval(
@@ -654,8 +656,11 @@ final class QuitProtectionService: ObservableObject {
 
     @discardableResult
     private func requestQuit(targetProcessIdentifier: pid_t?) -> Bool {
+        // Belt-and-braces behind QuitProtectionSupport.protects so Finder is
+        // never terminated even if a path reaches requestQuit directly.
         guard let targetProcessIdentifier,
-              let app = NSRunningApplication(processIdentifier: targetProcessIdentifier)
+              let app = NSRunningApplication(processIdentifier: targetProcessIdentifier),
+              app.bundleIdentifier != Defaults.finderBundleIdentifier
         else { return false }
         return app.terminate()
     }
