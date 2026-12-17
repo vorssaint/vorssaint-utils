@@ -124,6 +124,8 @@ All notable changes to this project are documented here. The format follows
 - Text Snippets skips an expansion when the last key has already reached the app. It also checks the destination before a delayed paste.
 - Paste Image as File skips a delayed paste in Finder if the copy or the destination changes. If a read takes more than a second, you may need to paste again.
 - Capture tools in Dynamic Island use shorter names when space is tight, so you can tell a scrolling capture from a regular screenshot.
+- App Switcher goes straight to a window on another desktop even if its app opened it late in a long session, such as a private window in Safari. Thanks to @JustinFB.
+- A monitor that briefly stops answering after the Mac wakes gets its real brightness level back, even with its speaker controls off. Thanks to @maheshsaiganesh.
 
 ## [3.4.6] - 2026-12-05
 
