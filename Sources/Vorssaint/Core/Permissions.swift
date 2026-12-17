@@ -79,8 +79,9 @@ final class Permissions: ObservableObject {
             self?.refresh()
             self?.scheduleActivePermissionPolling()
         }
-        defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
-                                                                  object: nil, queue: .main) { [weak self] _ in
+        // A preference written away from the main thread must not wait for
+        // it here (see `DefaultsChangeObserver`).
+        defaultsObserver = DefaultsChangeObserver.observe { [weak self] in
             self?.scheduleActivePermissionPolling()
         }
     }
