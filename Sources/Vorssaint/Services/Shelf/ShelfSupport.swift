@@ -385,7 +385,7 @@ enum ShelfFileResolution {
 
             func isOriginal(_ data: Data, _ saved: URLResourceValues) -> Bool {
                 guard current[.creationDateKey] as? Date == saved.creationDate else { return false }
-                if let identifier = saved.fileIdentifier {
+                if let identifier = saved.fileIdentifier ?? ShelfFileResolution.legacyFileIdentifier(in: data) {
                     return identifier == (current[.fileIdentifierKey] as? NSNumber)?.uint64Value
                 }
                 // Older bookmarks lack an explicit file ID. Foundation can
@@ -402,13 +402,10 @@ enum ShelfFileResolution {
                 return true
             }
 
-            /// Many editors save by putting a new file at the same path, and
-            /// a safe save keeps the creation date. Otherwise the original
-            /// decides. If it still exists elsewhere it was moved, so the
-            /// file at its old path is another one.
+            /// A safe save can preserve the creation date, but so can a
+            /// different document. Check where the original went first.
             func isSavedOver(_ saved: URLResourceValues, _ data: Data) -> Bool {
                 guard target.path == url.path else { return false }
-                if current[.creationDateKey] as? Date == saved.creationDate { return true }
                 let identifier = saved.fileIdentifier ?? ShelfFileResolution.legacyFileIdentifier(in: data)
                 switch ShelfFileResolution.whereabouts(of: identifier, onVolumeOf: target) {
                 case .gone, .unsupported:
@@ -510,9 +507,8 @@ enum ShelfFileResolution {
         let backup = URL(fileURLWithPath: path).resolvingSymlinksInPath()
         let folder = document.deletingLastPathComponent().resolvingSymlinksInPath()
         let name = document.lastPathComponent
-        guard backup.deletingLastPathComponent().path == folder.path,
-              backup.lastPathComponent.hasPrefix(name) else { return false }
-        return ["~", "."].contains(backup.lastPathComponent.dropFirst(name.count).first)
+        guard backup.deletingLastPathComponent().path == folder.path else { return false }
+        return backup.lastPathComponent == name + "~" || backup.lastPathComponent == name + ".bak"
     }
 
     /// Include the file ID in the existing bookmark read at intake. A

@@ -34,17 +34,19 @@ enum ShelfFileResolutionTests {
             try Data(text.utf8).write(to: url, options: .atomic)
         }
         // The old version stays beside the document under a backup name.
-        func backupSave(_ text: String, to url: URL) throws {
-            let backup = URL(filePath: url.path + "~")
+        func backupSave(_ text: String, to url: URL, suffix: String) throws {
+            let backup = URL(filePath: url.path + suffix)
             if fm.fileExists(atPath: backup.path) { try fm.removeItem(at: backup) }
             try fm.moveItem(at: url, to: backup)
             try Data(text.utf8).write(to: url)
         }
         let saves: [(name: String, save: (String, URL) throws -> Void, legacy: Bool)] = [
             ("ordinary safe save", safeSave, false), ("atomic save", atomicSave, false),
-            ("save that keeps a backup", backupSave, false),
+            ("save that keeps a backup", { try backupSave($0, to: $1, suffix: "~") }, false),
+            ("save with a .bak backup", { try backupSave($0, to: $1, suffix: ".bak") }, false),
             ("old bookmark's safe save", safeSave, true), ("old bookmark's atomic save", atomicSave, true),
-            ("old bookmark's save that keeps a backup", backupSave, true)
+            ("old bookmark's save that keeps a backup", { try backupSave($0, to: $1, suffix: "~") }, true),
+            ("old bookmark's .bak save", { try backupSave($0, to: $1, suffix: ".bak") }, true)
         ]
         for (name, save, legacy) in saves {
             do {
@@ -93,14 +95,31 @@ enum ShelfFileResolutionTests {
             suite.expect(result.livingURLs == [dated] && shelved.openingURL(in: result) != nil,
                          "a file given an older date stays usable on the Shelf")
 
-            // A neighbor is a backup only when it adds a mark to the whole name.
-            let report = root.appendingPathComponent("report"), renamed = root.appendingPathComponent("report 2025")
-            try Data("report".utf8).write(to: report)
-            let tile = Resolution.Candidate(shelving: report)
-            try fm.moveItem(at: report, to: renamed)
-            try Data("another report".utf8).write(to: report)
-            suite.expect(Resolution.resolve([tile], bindMenuFiles: true).living.isEmpty,
-                         "a renamed original is not mistaken for a backup of its replacement")
+            for legacy in [false, true] {
+                for suffix in [" 2025", ".pdf", ".2025", ".bak.old", "~final", "-same-date"] {
+                    let report = root.appendingPathComponent("report-\(UUID())")
+                    let renamed = URL(filePath: report.path + suffix)
+                    try Data("report".utf8).write(to: report)
+                    let date = Date(timeIntervalSince1970: 1_600_000_000)
+                    try fm.setAttributes([.creationDate: date], ofItemAtPath: report.path)
+                    let tile = Resolution.Candidate(id: UUID(), url: report,
+                        bookmark: legacy ? try report.bookmarkData() : Resolution.bookmark(for: report))
+                    try fm.moveItem(at: report, to: renamed)
+                    try Data("another report".utf8).write(to: report)
+                    if suffix == "-same-date" {
+                        try fm.setAttributes([.creationDate: date], ofItemAtPath: report.path)
+                    }
+                    let drag = Resolution.resolve([tile])
+                    let menu = Resolution.resolve([tile], bindMenuFiles: true)
+                    suite.expect(drag.living.isEmpty && drag.missingIDs.isEmpty && tile.openingURL(in: drag) == nil
+                                 && menu.living.isEmpty && menu.missingIDs.isEmpty,
+                                 "a rename to \(suffix) refuses the new occupant without retiring the tile (legacy \(legacy))")
+                    try fm.removeItem(at: report)
+                    suite.expect(Resolution.resolve([tile]).livingURLs.map(\.standardizedFileURL)
+                                 == [renamed.standardizedFileURL],
+                                 "the tile still follows the original after a rename to \(suffix) (legacy \(legacy))")
+                }
+            }
 
             // Like some shared drives, the device volume has no ID and its
             // files have no creation date, so the bookmark has no identity.
