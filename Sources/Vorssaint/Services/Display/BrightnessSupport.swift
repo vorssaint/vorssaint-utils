@@ -1137,7 +1137,6 @@ enum BrightnessSupport {
             if let requestedMute { desiredMute = requestedMute }
         case let .step(levels, raises):
             requestsLevel = true
-            if muted == true && raises { target = 0 }
             let start = target
             for step in levels {
                 let current = Double(target) / Double(initial.maximum)
@@ -1148,7 +1147,8 @@ enum BrightnessSupport {
                 }
             }
             let mutesAtZero = !raises && initial.raw == 0 && keySettings.minimumPercent == 0 && muted == false
-            guard target != start || mutesAtZero || (needsUnmute && raises && target > 0) else { return (initial, muted, true) }
+            let unmutesAtCeiling = raises && muted == true && target > 0 && target <= keySettings.ceiling(for: initial.maximum)
+            guard target != start || mutesAtZero || unmutesAtCeiling || (needsUnmute && raises && target > 0) else { return (initial, muted, true) }
             desiredMute = monitorMuteChange(from: initial.volume, muted: muted,
                                             to: Double(target) / Double(initial.maximum), raises: raises)
         case .toggleMute:
@@ -1225,9 +1225,12 @@ enum BrightnessSupport {
         if desiredMute == false {
             guard write(audioMuteCode, audioUnmutedValue) != nil else { return nil }
             // Some firmware restores its own stored level on unmute. A level
-            // change must still be present after that last command.
+            // change must still be present after that last command. Other
+            // displays accept 0x8D = 2 without updating their mute readback.
             let final = SpeakerLevel(read(audioVolumeCode))
-            guard readMute(afterUnmute: true) == false, let final, !requestsLevel || final == confirmed,
+            let muteAfter = readMute(afterUnmute: true)
+            let muteConfirmed = muteAfter == false || (requestsLevel && muteAfter == true)
+            guard muteConfirmed, let final, !requestsLevel || final == confirmed,
                   final.fitsUnmuteCeiling(unmuteCeiling(final.maximum)) else {
                 if muted == true || initial.raw == 0 { recoverAfterUnmute() }
                 return nil

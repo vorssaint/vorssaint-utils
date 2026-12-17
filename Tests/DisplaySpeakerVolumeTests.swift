@@ -165,6 +165,7 @@ enum DisplaySpeakerVolumeTests {
         var rejectVolumeRead = false
         var ignoreVolume = false
         var ignoreMute = false
+        var ignoreUnmuteReadback = false
         var onSend: (() -> Void)?
         var afterSend: (() -> Void)?
         var afterUnmute: (() -> Void)?
@@ -246,10 +247,12 @@ enum DisplaySpeakerVolumeTests {
                 if !ignoreVolume { raw = value }
             } else if code == BrightnessSupport.audioMuteCode, nativeMuted != nil {
                 if (value == 2 && rejectUnmute) || (value == 1 && rejectMute) { return false }
-                if value != 1 || !ignoreMute { nativeMuted = value == 1 }
                 if value == 2 {
+                    if !ignoreUnmuteReadback { nativeMuted = false }
                     if let volumeOnUnmute { raw = volumeOnUnmute }
                     afterUnmute?()
+                } else if !ignoreMute {
+                    nativeMuted = value == 1
                 }
             } else { return false }
             let after = afterSend
@@ -296,10 +299,19 @@ enum DisplaySpeakerVolumeTests {
             service.audioRoutes[7] = AudioRoute(path: path, fingerprint: service.displayFingerprint,
                                                 service: endpoint, registryEntryID: registryEntryID,
                                                 chipAddress: chip, hasNativeMute: probed.hasNativeMute,
-                                                unmutesLeavingZero: probed.unmutesLeavingZero, muteVersion: probed.muteVersion)
+                                                unmutesLeavingZero: probed.unmutesLeavingZero,
+                                                muteVersion: probed.muteVersion,
+                                                trustedUnmute: probed.trustedUnmute)
             service.scannedAudio = true
             service.displays = [BrightnessDisplay(id: 7, name: "Monitor A", audio: probed.state)]
         }
+    }
+
+    /// Runs the discovery probe again, as a topology refresh does, keeping
+    /// the in-memory display and its mixer publication.
+    static func reprobe(_ service: Service, chip: UInt32 = BrightnessSupport.chipAddress,
+                        registryEntryID: UInt64? = 1, path: String = "port-a") {
+        discover(service, chip: chip, registryEntryID: registryEntryID, path: path)
     }
 
     private static func checkInterruptedDDCWrites(_ suite: TestSuite) {
