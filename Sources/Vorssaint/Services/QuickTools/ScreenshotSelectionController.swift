@@ -22,7 +22,24 @@ final class ScreenshotSelectionController {
         let scale: CGFloat
         /// The captured area in Cocoa global coordinates.
         let anchorRect: CGRect
+        /// The app the picture shows, which a copy names on the pasteboard so
+        /// a clipboard history credits it instead of Vorssaint.
+        var source: Source = .needsLookup
         var sourceFormat: MediaImageFormat = .png
+
+        /// An area or a whole display is looked up at its middle once the
+        /// surface is gone. A picked window names its owner, or no app at all
+        /// when it has none to name, such as a Vorssaint window: that capture
+        /// must not credit the app underneath it.
+        enum Source: Equatable {
+            case needsLookup
+            case known(String?)
+        }
+
+        var sourceBundleID: String? {
+            if case .known(let bundleID) = source { return bundleID }
+            return nil
+        }
     }
 
     /// What the caller wants out of the same gesture. The screenshot tool
@@ -743,7 +760,8 @@ final class ScreenshotSelectionController {
                 scale: capture.scale,
                 anchorRect: ScreenshotSupport.cocoaRect(
                     fromFlippedView: frame,
-                    screenFrame: panel.screenFrame))))
+                    screenFrame: panel.screenFrame),
+                source: .known(ScreenshotCaptureEngine.ownerBundleID(ofWindow: windowID)))))
         }
     }
 

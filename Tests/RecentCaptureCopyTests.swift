@@ -140,7 +140,7 @@ extension ScreenshotClipboardTests {
         func ready(_ service: History) -> Bool {
             wait { !service.isCopying && service.copyChangeCount != nil && !service.readingCopyCount }
         }
-        func record(_ width: Int) -> RecentCaptureEntry? {
+        func record(_ width: Int, source: String? = nil) -> RecentCaptureEntry? {
             let context = CGContext(data: nil, width: width, height: 16,
                                     bitsPerComponent: 8, bytesPerRow: 0,
                                     space: CGColorSpaceCreateDeviceRGB(),
@@ -148,7 +148,8 @@ extension ScreenshotClipboardTests {
             context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
             context.fill(CGRect(x: 0, y: 0, width: width, height: 16))
             let prior = history.entries.first?.id
-            history.recordScreenshot(.init(image: context.makeImage()!, scale: 2, anchorRect: .zero))
+            history.recordScreenshot(.init(image: context.makeImage()!, scale: 2, anchorRect: .zero,
+                                           source: .known(source)))
             guard wait(until: { history.entries.first?.id != prior }) else { return nil }
             return history.entries.first
         }
@@ -169,7 +170,7 @@ extension ScreenshotClipboardTests {
             copyDirectory = copies
             UserDefaults.standard.set(false, forKey: DefaultsKey.screenshotDownscale)
             UserDefaults.standard.set(false, forKey: DefaultsKey.screenshotCopyImageOnly)
-            guard let first = record(40), let second = record(64),
+            guard let first = record(40, source: "com.example.browser"), let second = record(64),
                   let firstURL = first.screenshotURL(in: root), let secondURL = second.screenshotURL(in: root)
             else { suite.expect(false, "synthetic captures enter history"); return }
             let otherPNG = try Data(contentsOf: secondURL)
@@ -188,6 +189,8 @@ extension ScreenshotClipboardTests {
                          && url.flatMap { try? Data(contentsOf: $0) } == contents.data(forType: .png)
                          && decoded(.png)?.pixelsWide == 40 && decoded(.tiff)?.size.width == 20,
                          "a 2x screenshot copies the selected original and matching PNG, TIFF and file")
+            suite.expect(contents.string(forType: .source) == "com.example.browser",
+                         "a copy from the capture history names the app the screenshot shows")
             let kept = files()
             replaceClipboard("newer while open")
             history.copy(second)

@@ -240,7 +240,8 @@ final class RecentCaptureService: ObservableObject {
             anchorX: Double(capture.anchorRect.origin.x),
             anchorY: Double(capture.anchorRect.origin.y),
             anchorWidth: Double(capture.anchorRect.width),
-            anchorHeight: Double(capture.anchorRect.height))
+            anchorHeight: Double(capture.anchorRect.height),
+            sourceBundleID: capture.sourceBundleID)
         let image = capture.image
         let scale = capture.scale
 
@@ -409,9 +410,12 @@ final class RecentCaptureService: ObservableObject {
         let payload: ScreenshotEditorController.ClipboardPayload
         let file: URL?
         let version: RecentCaptureFileVersion?
+        /// The app the screenshot shows, named on the pasteboard.
+        let source: String?
         private var published = false
 
-        init?(_ export: ScreenshotRenderer.Export, imageOnly: Bool, prefix: String) {
+        init?(_ export: ScreenshotRenderer.Export, imageOnly: Bool, prefix: String, source: String? = nil) {
+            self.source = source
             payload = ScreenshotEditorController.clipboardPayload(from: export)
             guard let png = payload.png else { return nil }
             if imageOnly {
@@ -434,7 +438,8 @@ final class RecentCaptureService: ObservableObject {
         }
 
         func publish() -> Bool {
-            published = ScreenshotEditorController.copyFile(file, payload: payload, imageOnly: file == nil)
+            published = ScreenshotEditorController.copyFile(file, payload: payload, imageOnly: file == nil,
+                                                            source: source)
             if published, let file {
                 ScreenshotSupport.pruneCopiedFiles(in: file.deletingLastPathComponent(), preserving: file)
             }
@@ -472,7 +477,8 @@ final class RecentCaptureService: ObservableObject {
                       request != nil,
                       let export = ScreenshotService.flatten(capture, downscaleTo1x: downscale),
                       request != nil else { return nil }
-                return CopyOutput(export, imageOnly: imageOnly, prefix: strings.fileNamePrefix)
+                return CopyOutput(export, imageOnly: imageOnly, prefix: strings.fileNamePrefix,
+                                  source: capture.sourceBundleID)
             }
             DispatchQueue.main.async { [weak request] in
                 guard let request, self.pendingCopy === request else { return }
@@ -581,7 +587,7 @@ final class RecentCaptureService: ObservableObject {
             width: entry.anchorWidth ?? 0,
             height: entry.anchorHeight ?? 0)
         return ScreenshotSelectionController.Capture(
-            image: image, scale: CGFloat(scale), anchorRect: anchor)
+            image: image, scale: CGFloat(scale), anchorRect: anchor, source: .known(entry.sourceBundleID))
     }
 
     private func pruneMissingEntries() {
