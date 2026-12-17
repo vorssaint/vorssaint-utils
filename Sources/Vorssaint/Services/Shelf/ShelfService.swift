@@ -1311,7 +1311,7 @@ final class ShelfService: ObservableObject {
                 continue
             }
             let healed = Item(id: item.id, payload: .file(file.url),
-                              title: file.url.lastPathComponent,
+                              title: file.title(replacing: item.title, at: item.fileCandidate?.url),
                               icon: item.icon, isImage: item.isImage,
                               hasContentThumbnail: item.hasContentThumbnail,
                               bookmark: file.bookmark ?? item.bookmark)
@@ -1470,7 +1470,8 @@ final class ShelfService: ObservableObject {
         for file in resolution.living where file.healed {
             guard let original = items.first(where: { $0.id == file.id }),
                   let current = item(withID: file.id), current.fileCandidate == original.fileCandidate else { continue }
-            replaceItem(Item(id: current.id, payload: .file(file.url), title: file.url.lastPathComponent,
+            replaceItem(Item(id: current.id, payload: .file(file.url),
+                             title: file.title(replacing: current.title, at: current.fileCandidate?.url),
                              icon: current.icon, isImage: current.isImage, hasContentThumbnail: current.hasContentThumbnail,
                              bookmark: file.bookmark ?? current.bookmark))
         }
