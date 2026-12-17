@@ -157,9 +157,8 @@ enum KeepAwakeAutomationSupport {
                                         automatic: Bool,
                                         openEnded: Bool,
                                         sawPower: Bool,
-                                        powerRuleEnabled: Bool,
-                                        powerSourceReadable: Bool) -> Bool {
-        sessionActive && !automatic && openEnded && sawPower && powerRuleEnabled && powerSourceReadable
+                                        powerRuleEnabled: Bool) -> Bool {
+        sessionActive && !automatic && openEnded && sawPower && powerRuleEnabled
     }
 
     static func action(featureAvailable: Bool,

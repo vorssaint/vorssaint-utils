@@ -1046,6 +1046,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "L’élément d’ouverture est enregistré, mais macOS demande encore votre autorisation. Dans les Réglages Système, autorisez Vorssaint à s’ouvrir à la connexion et à s’exécuter en arrière-plan.",
         ocrRemoveLineBreaksToggle: "Supprimer les sauts de ligne",
         ocrRemoveLineBreaksCaption: "Supprime les sauts de ligne afin que le texte copié soit collé en un seul paragraphe.",
+        ocrShowCopyConfirmationToggle: "Afficher une confirmation après la copie du texte",
         ocrQRToggle: "Lire les codes QR",
         ocrQRCaption: "Si la zone contient un code QR, son contenu s’affiche pour le copier ou l’ouvrir.",
         ocrQRCopied: "Code QR copié",

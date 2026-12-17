@@ -127,6 +127,11 @@ final class L10n: ObservableObject {
 }
 
 extension Strings {
+    /// Czech uses a noun for the menu and keeps the verb on edit controls.
+    static func editMenuTitle(_ language: AppLanguage) -> String {
+        language == .cs ? "Úpravy" : localized(language).menuEdit
+    }
+
     /// The catalog for a language other than the current one, as the
     /// feature string tables offer theirs.
     static func localized(_ language: AppLanguage) -> Strings {
@@ -1257,6 +1262,7 @@ struct Strings {
     let launchAtLoginNeedsApproval: String
     let ocrRemoveLineBreaksToggle: String
     let ocrRemoveLineBreaksCaption: String
+    let ocrShowCopyConfirmationToggle: String
     let ocrQRToggle: String
     let ocrQRCaption: String
     let ocrQRCopied: String
@@ -2407,6 +2413,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "O item de login está registrado, mas o macOS ainda precisa da sua aprovação. Nos Ajustes do Sistema, permita que o Vorssaint abra no login e funcione em segundo plano.",
         ocrRemoveLineBreaksToggle: "Remover quebras de linha",
         ocrRemoveLineBreaksCaption: "Remove as quebras de linha para que o texto copiado seja colado como um único parágrafo.",
+        ocrShowCopyConfirmationToggle: "Mostrar uma confirmação ao copiar texto",
         ocrQRToggle: "Ler QR codes",
         ocrQRCaption: "Se a área tiver um QR code, o conteúdo dele aparece para copiar ou abrir.",
         ocrQRCopied: "QR code copiado",
@@ -3558,6 +3565,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "The login item is registered, but macOS still needs your approval. In System Settings, allow Vorssaint to open at login and to run in the background.",
         ocrRemoveLineBreaksToggle: "Remove line breaks",
         ocrRemoveLineBreaksCaption: "Removes line breaks so copied text pastes as one paragraph.",
+        ocrShowCopyConfirmationToggle: "Show a pop-up after copying text",
         ocrQRToggle: "Read QR codes",
         ocrQRCaption: "If the area has a QR code, its content is shown to copy or open.",
         ocrQRCopied: "QR code copied",

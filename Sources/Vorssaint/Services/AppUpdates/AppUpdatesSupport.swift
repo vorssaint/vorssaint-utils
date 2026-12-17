@@ -59,6 +59,14 @@ enum AppUpdatesSupport {
         var buildVersion: String = ""
         var storeID: String? = nil
         var updateFeed: AppUpdateFeedSupport.Feed? = nil
+        var isExcluded = false
+
+        // Excluded and incomplete copies still count when identifying a package.
+        var isUpdateCandidate: Bool {
+            !isExcluded
+                && !bundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && !version.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
     }
 
     /// One app's current version in the store.
@@ -117,9 +125,34 @@ enum AppUpdatesSupport {
         (try? JSONEncoder().encode(rules)).flatMap { String(data: $0, encoding: .utf8) }
     }
 
-    static func checkedApps(_ apps: [InstalledApp], rules: [UpdateRule]) -> [InstalledApp] {
-        let excluded = Set(rules.filter { $0.version == nil }.map(\.bundleID))
-        return apps.filter { !excluded.contains($0.bundleID) }
+    static func excludedBundleIDs(in rules: [UpdateRule]) -> Set<String> {
+        Set(rules.filter { $0.version == nil }.map(\.bundleID))
+    }
+
+    /// Compare the saved values before starting more work, including retries
+    /// queued before a settings restore. No rule decoding is needed per request.
+    struct CheckPreferences: Equatable {
+        let rules: String?
+        let packages: Bool
+        let store: Bool
+        let online: Bool
+
+        init(_ defaults: Foundation.UserDefaults) {
+            rules = defaults.string(forKey: DefaultsKey.appUpdatesRules)
+            packages = defaults.bool(forKey: DefaultsKey.appUpdatesIncludeHomebrewApps)
+            store = defaults.bool(forKey: DefaultsKey.appUpdatesIncludeAppStore)
+            online = defaults.bool(forKey: DefaultsKey.appUpdatesIncludeOnlineCatalog)
+        }
+
+        // Called on the serial work queue, then once on main after the group
+        // finishes. Even a temporary change leaves the old scan incomplete.
+        func requestGuard(in defaults: Foundation.UserDefaults, enabled: @escaping () -> Bool) -> () -> Bool {
+            var current = true
+            return {
+                current = current && enabled() && self == CheckPreferences(defaults)
+                return current
+            }
+        }
     }
 
     static func visibleItems(_ items: [Item], rules: [UpdateRule]) -> [Item] {
@@ -266,6 +299,21 @@ enum AppUpdatesSupport {
 
     // MARK: - Package manager source
 
+    /// Coverage and update rows must match against the same bundles. A copy
+    /// without a version can still make a package match ambiguous.
+    struct PackageInventory {
+        let installed: [HomebrewCaskRecord]
+        let apps: [InstalledApp]
+
+        var coveredPaths: Set<String> {
+            Set(installed.compactMap { packageBundle(for: $0, apps: apps)?.path })
+        }
+
+        func updates(outdated: [HomebrewPackageUpdate], ignoredTokens: Set<String> = []) -> [Item] {
+            packageUpdates(outdated: outdated, installed: installed, ignoredTokens: ignoredTokens, apps: apps)
+        }
+    }
+
     /// Turns what the package manager reports into rows a person can act on.
     ///
     /// Package receipts can outlive an app that was removed by hand, and
@@ -277,22 +325,20 @@ enum AppUpdatesSupport {
                                ignoredTokens: Set<String> = [],
                                apps: [InstalledApp])
         -> [Item] {
+        guard !outdated.isEmpty else { return [] }
         let recordsByToken = Dictionary(grouping: installed, by: \.token)
+        let claims = PackageClaims(installed)
         return outdated.compactMap { update -> Item? in
             guard update.kind == .cask, !update.isPinned else { return nil }
             guard !ignoredTokens.contains(update.name) else { return nil }
             guard !isUncomparable(update.currentVersion) else { return nil }
             guard let records = recordsByToken[update.name], records.count == 1, let record = records.first,
                   let bundle = packageBundle(for: record, apps: apps),
-                  !bundle.isFromAppStore else {
-                return nil
-            }
-            if record.appPaths.isEmpty && record.appFileNames.isEmpty,
-               hasCompetingClaim(for: bundle, excluding: record.token, installed: installed) {
+                  !bundle.isFromAppStore, bundle.isUpdateCandidate,
+                  claims.uniqueOwner(of: bundle) == record.token else {
                 return nil
             }
             let installedVersion = bundle.version
-            guard !installedVersion.isEmpty else { return nil }
             guard isNewer(update.currentVersion, than: installedVersion) else { return nil }
             return Item(id: "\(Source.packageManager.rawValue):\(update.name)",
                         source: .packageManager,
@@ -354,18 +400,39 @@ enum AppUpdatesSupport {
         return names
     }
 
-    // Check all receipts, even if the other cask is current or has multiple apps.
-    // A path for one artifact does not resolve a different name-only artifact.
-    private static func hasCompetingClaim(for bundle: InstalledApp, excluding token: String,
-                                          installed: [HomebrewCaskRecord]) -> Bool {
-        let target = URL(fileURLWithPath: bundle.path).standardizedFileURL
-        let name = target.lastPathComponent
-        return installed.contains { other in
-            guard other.token != token else { return false }
-            if other.appPaths.isEmpty { return candidateBundleNames(for: other).contains(name) }
-            let paths = other.appPaths.map { URL(fileURLWithPath: $0).standardizedFileURL }
-            if paths.contains(where: { $0.path == target.path }) { return true }
-            return other.appFileNames.contains(name) && !paths.contains { $0.lastPathComponent == name }
+    // Index every receipt, including current casks. An exact path takes precedence
+    // over a declared filename, which in turn beats a display-name guess.
+    private struct PackageClaims {
+        private var paths: [String: Set<String>] = [:]
+        private var names: [String: Set<String>] = [:]
+        private var fallbackNames: [String: Set<String>] = [:]
+
+        init(_ installed: [HomebrewCaskRecord]) {
+            for record in installed {
+                if record.appPaths.isEmpty && record.appFileNames.isEmpty {
+                    for name in candidateBundleNames(for: record) {
+                        fallbackNames[name, default: []].insert(record.token)
+                    }
+                    continue
+                }
+                // A path for one artifact does not resolve a different name-only artifact.
+                var unresolved = Set(record.appFileNames)
+                for path in record.appPaths {
+                    let url = URL(fileURLWithPath: path).standardizedFileURL
+                    paths[url.path, default: []].insert(record.token)
+                    unresolved.remove(url.lastPathComponent)
+                }
+                for name in unresolved {
+                    names[name, default: []].insert(record.token)
+                }
+            }
+        }
+
+        func uniqueOwner(of bundle: InstalledApp) -> String? {
+            let target = URL(fileURLWithPath: bundle.path).standardizedFileURL
+            let name = target.lastPathComponent
+            let owners = paths[target.path] ?? names[name] ?? fallbackNames[name]
+            return owners?.count == 1 ? owners?.first : nil
         }
     }
 
@@ -379,8 +446,7 @@ enum AppUpdatesSupport {
         var seen = Set<String>()
         return apps.filter { app in
             app.isFromAppStore
-                && !app.bundleID.isEmpty
-                && !app.version.isEmpty
+                && app.isUpdateCandidate
                 && !coveredPaths.contains(app.path)
                 && seen.insert(app.bundleID).inserted
         }
@@ -481,6 +547,22 @@ enum AppUpdatesSupport {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
+    /// Keep the identities behind each displayed name so a new exclusion
+    /// cannot hide a namesake or leave the excluded app in a warning.
+    struct ReportedApps {
+        private var idsByName: [String: Set<String>] = [:]
+
+        init(_ apps: [InstalledApp] = [], checkedPaths: Set<String> = []) {
+            for app in apps where !checkedPaths.contains(app.path) {
+                idsByName[app.name, default: []].insert(app.bundleID)
+            }
+        }
+
+        func visible(_ names: [String], excluding ids: Set<String>) -> [String] {
+            names.filter { idsByName[$0]?.isSubset(of: ids) != true }
+        }
+    }
+
     static func appStoreUpdates(apps: [InstalledApp],
                                 storeVersions: [String: StoreEntry],
                                 operatingSystemVersion: String) -> [Item] {
@@ -557,8 +639,7 @@ enum AppUpdatesSupport {
                                         coveredPaths: Set<String>) -> [InstalledApp] {
         apps.filter {
             !$0.isFromAppStore
-                && !$0.bundleID.isEmpty
-                && !$0.version.isEmpty
+                && $0.isUpdateCandidate
                 && !coveredPaths.contains($0.path)
         }
     }

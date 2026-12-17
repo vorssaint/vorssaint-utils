@@ -2,13 +2,13 @@
 "NSAppleEventsUsageDescription" = "Vorssaint gebruikt Automatisering om bestanden te verplaatsen, onderdelen naar de prullenmand te verplaatsen, gevraagde opdrachten te openen en het afspelen in je media-apps te bedienen.";
 
 /* macOS Screen & System Audio Recording permission prompt. */
-"NSAudioCaptureUsageDescription" = "Vorssaint gebruikt de audio van elke app om het volume in de mixer aan te passen, de muziekbalken van Dynamic Island te laten bewegen en het geluid van de Mac op te nemen in schermopnamen die je start. Niets verlaat je Mac.";
+"NSAudioCaptureUsageDescription" = "Vorssaint gebruikt het geluid van apps voor de volumemixer en de muziekbalken van Dynamic Island. Je bepaalt zelf of je het geluid van je Mac toevoegt aan een geluidsopname of schermopname, het afspeelt via AirPlay of een opname deelt.";
 
 /* macOS Bluetooth permission prompt. */
 "NSBluetoothAlwaysUsageDescription" = "Vorssaint gebruikt Bluetooth alleen om het batterijniveau van verbonden randapparaten te lezen. Niets verlaat je Mac.";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "Vorssaint neemt je microfoon alleen op wanneer je deze inschakelt voor een schermopname. De audio blijft op je Mac, tenzij je ervoor kiest een tijdelijke link aan te maken.";
+"NSMicrophoneUsageDescription" = "Vorssaint gebruikt je microfoon alleen als je die aanzet voor een geluidsopname of schermopname. Je bepaalt zelf of je de opname wilt delen. Als je een tijdelijke link maakt, wordt de video geüpload met de audio die je hebt behouden.";
 
 /* macOS Camera permission prompt. */
 "NSCameraUsageDescription" = "Vorssaint toont je camera alleen in het voorvertoningsvenster dat je opent, zodat je vóór een gesprek kunt zien hoe je eruitziet. Er wordt niets opgenomen en niets verlaat je Mac.";
