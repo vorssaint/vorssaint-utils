@@ -229,6 +229,11 @@ struct WindowLayoutSettings: View {
                         .foregroundStyle(.secondary)
                 }
 
+                Section("Bento") {
+                    actionRow(.tileApp)
+                    actionRow(.tileAll)
+                }
+
                 placementSections
 
                 Section(text.other) {

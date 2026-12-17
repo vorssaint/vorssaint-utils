@@ -384,6 +384,30 @@ enum WindowLayoutFeatureTests {
         }
 
         let historyWindow = windowKey(start: 100, id: 414)
+        let landscape = CGRect(x: -1200, y: 20, width: 1200, height: 800)
+        for count in 1...11 {
+            let tiles = WindowTileGrid.frames(count: count, in: landscape)
+            let rects = tiles.map { CGRect(origin: $0.origin, size: $0.size) }
+            suite.expect(rects.count == min(count, 10)
+                && rects.allSatisfy { landscape.contains($0) }
+                && rects.indices.allSatisfy { i in
+                    rects.prefix(i).allSatisfy { $0.intersection(rects[i]).isEmpty }
+                }
+                && rects.reduce(CGFloat.zero) { $0 + $1.width * $1.height } == landscape.width * landscape.height,
+                "Bento covers the display without overlap for \(count) windows")
+        }
+        let trio = WindowTileGrid.frames(count: 3, in: landscape, windowGap: 8, screenGap: 12)
+        suite.expect(trio[0].origin == CGPoint(x: -1188, y: 32)
+            && trio[1].origin.y == 424 && trio[2].size == CGSize(width: 584, height: 776),
+            "Bento puts two tiles beside a tall third with shared gaps")
+        let portraitTiles = WindowTileGrid.frames(count: 2, in: CGRect(x: 0, y: 0, width: 800, height: 1200))
+        suite.expect(portraitTiles.last?.origin == CGPoint(x: 0, y: 600), "portrait pairs stack")
+        let snapshot = WindowTileSnapshot(action: .tileApp, display: 1, keys: [historyWindow],
+                                          original: [trio[0]], requested: [trio[1]], actual: [trio[2]])
+        suite.expect(snapshot.shouldRestore(current: [trio[2]], grid: [trio[1]])
+            && !snapshot.shouldRestore(current: [trio[0]], grid: [trio[1]])
+            && !snapshot.shouldRestore(current: [trio[2]], grid: [trio[0]]),
+            "Bento restores accepted sizes but retiles moved windows or changed gaps")
         let otherHistoryWindow = windowKey(pid: 42, start: 100, id: 414, app: NSObject())
         let reusedHistoryWindow = windowKey(start: 101, id: 414, app: NSObject())
         let historyFrames: [WindowLayoutFrame] = (0...WindowLayoutHistory.perWindowLimit).map { index in

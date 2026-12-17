@@ -32,6 +32,7 @@ struct PanelWindowLayoutView: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             intro
+            actionGroup(title: "Bento", actions: [.tileApp, .tileAll])
             actionGroup(title: text.halves, actions: [.leftHalf, .rightHalf, .topHalf, .bottomHalf, .centerHalf])
             actionGroup(title: text.thirds, actions: [
                 .leftThird, .centerThird, .rightThird, .leftTwoThirds, .rightTwoThirds, .centerTwoThirds,
