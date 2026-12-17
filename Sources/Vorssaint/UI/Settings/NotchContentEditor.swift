@@ -178,7 +178,7 @@ struct NotchPagePreview: View {
             }
         // The live area belongs to the island; the preview explains it instead.
         case .watch: NotchWatchView(size: size)
-        case .displays: NotchEmptyView(symbol: "display.2", message: FeatureStrings.notchEditor(l10n.language).displaysSummary)
+        case .displays: NotchDisplayArrangementView(size: size)
         }
     }
 
