@@ -767,6 +767,7 @@ extension Strings {
         networkMeasuring: "Вимірювання…",
         networkApps: "Програми, що використовують мережу",
         networkAppsIdle: "Зараз немає програм, що використовують мережу",
+        networkAppsUnavailable: "Дані про мережу за програмами недоступні",
         diskSection: "Диски",
         diskUsed: "зайнято",
         diskFree: "вільно",

@@ -23,6 +23,7 @@ struct NetworkSection: View {
     @State private var draggingBlock: Block?
     @State private var appRows: [ProcessUsage] = []
     @State private var appRowsLoading = false
+    @State private var appRowsUnavailable = false
     @State private var lastAppRefresh = Date.distantPast
     @State private var appRefreshSerial = 0
     @State private var networkMonitoringActive = false
@@ -68,6 +69,7 @@ struct NetworkSection: View {
                 appRefreshSerial &+= 1
                 appRows = []
                 appRowsLoading = false
+                appRowsUnavailable = false
                 stopNetworkMonitoringIfNeeded()
             }
         }
@@ -75,6 +77,7 @@ struct NetworkSection: View {
             appRefreshSerial &+= 1
             appRows = []
             appRowsLoading = false
+            appRowsUnavailable = false
             stopNetworkMonitoringIfNeeded()
         }
     }
@@ -151,7 +154,8 @@ struct NetworkSection: View {
                     }
                 }
                 if appRows.isEmpty {
-                    Text(appRowsLoading ? l10n.s.breakdownMeasuring : l10n.s.networkAppsIdle)
+                    Text(appRowsLoading ? l10n.s.breakdownMeasuring
+                         : (appRowsUnavailable ? l10n.s.networkAppsUnavailable : l10n.s.networkAppsIdle))
                         .font(.system(size: 10.5))
                         .foregroundStyle(.tertiary)
                 } else {
@@ -360,9 +364,12 @@ struct NetworkSection: View {
             if let cached = ProcessUsageService.shared.cachedTop(.network, limit: appLimit) {
                 appRows = cached
                 appRowsLoading = false
+                appRowsUnavailable = false
             } else {
                 appRows = []
-                appRowsLoading = true
+                let isUnavailable = ProcessUsageService.shared.networkMonitoringIsUnavailable
+                appRowsUnavailable = isUnavailable
+                appRowsLoading = !isUnavailable
             }
         }
         guard force || Date().timeIntervalSince(lastAppRefresh) > 2 else { return }
@@ -372,13 +379,15 @@ struct NetworkSection: View {
         let serial = appRefreshSerial
         let run = {
             guard self.appRefreshSerial == serial, self.netApps else { return }
-            self.appRowsLoading = self.appRows.isEmpty
+            self.appRowsLoading = self.appRows.isEmpty && !self.appRowsUnavailable
             DispatchQueue.global(qos: .utility).async {
                 let rows = ProcessUsageService.shared.top(.network, limit: appLimit)
                 let isWarmingUp = ProcessUsageService.shared.networkMonitoringIsWarmingUp
+                let isUnavailable = ProcessUsageService.shared.networkMonitoringIsUnavailable
                 DispatchQueue.main.async {
                     guard self.appRefreshSerial == serial, self.netApps else { return }
                     self.appRowsLoading = rows.isEmpty && isWarmingUp
+                    self.appRowsUnavailable = rows.isEmpty && !isWarmingUp && isUnavailable
                     if !rows.isEmpty || self.appRows.isEmpty {
                         self.appRows = rows
                     }

@@ -256,6 +256,7 @@ enum LocalizationFeatureContractTests {
                    "\(prefix) the cross-app switcher shortcut is named for apps, not after the window switcher")
             suite.expect(!strings.networkApps.isEmpty, "\(prefix) network app usage title is present")
             suite.expect(!strings.networkAppsIdle.isEmpty, "\(prefix) network app idle text is present")
+            suite.expect(!strings.networkAppsUnavailable.isEmpty, "\(prefix) network app unavailable text is present")
             suite.expect(!strings.monitorOpenActivityMonitor.isEmpty
                    && !strings.monitorOpenActivityMonitor.contains("—"),
                    "\(prefix) Activity Monitor action is present without em dash")
