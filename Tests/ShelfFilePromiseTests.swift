@@ -174,6 +174,21 @@ enum ShelfFilePromiseTests {
             receiver.drain()
         } catch { suite.expect(false, "path containment fixture failed: \(error)") }
 
+        do {
+            let (incoming, store) = fixture("ambiguous-url")
+            var result: ShelfFilePromiseTransfer.Result?
+            let transfer = ShelfFilePromiseTransfer(temporaryDirectory: incoming, storeDirectory: store) { result = $0 }!
+            let receiver = Receiver(["file.txt"])
+            transfer.receive([receiver])
+            let file = receiver.destination!.appendingPathComponent("file.txt")
+            try Data("complete".utf8).write(to: file)
+            receiver.send(0, url: URL(string: file.absoluteString + "#fragment")!)
+            settle { result != nil }
+            suite.expect(result?.failed == true && result?.urls.isEmpty == true,
+                         "a promised URL with a fragment cannot be converted into a local copy")
+            receiver.drain()
+        } catch { suite.expect(false, "ambiguous promise fixture failed: \(error)") }
+
         let (batchIncoming, batchStore) = fixture("reverse-order")
         var batch: ShelfFilePromiseTransfer.Result?
         let batchTransfer = ShelfFilePromiseTransfer(temporaryDirectory: batchIncoming, storeDirectory: batchStore) { batch = $0 }!

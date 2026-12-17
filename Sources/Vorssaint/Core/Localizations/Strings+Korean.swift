@@ -1047,6 +1047,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "로그인 항목은 등록되었지만 macOS의 승인이 아직 필요합니다. 시스템 설정에서 Vorssaint가 로그인 시 열리고 백그라운드에서 실행되도록 허용해 주세요.",
         ocrRemoveLineBreaksToggle: "줄바꿈 제거",
         ocrRemoveLineBreaksCaption: "인식한 텍스트의 줄바꿈을 제거하여 한 문단으로 붙여 넣습니다.",
+        ocrShowCopyConfirmationToggle: "텍스트 복사 후 팝업 표시",
         ocrQRToggle: "QR 코드 읽기",
         ocrQRCaption: "영역에 QR 코드가 있으면 그 내용을 복사하거나 열 수 있도록 보여 줍니다.",
         ocrQRCopied: "QR 코드를 복사했습니다",

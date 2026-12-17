@@ -112,6 +112,14 @@ enum ClipboardPlainPasteTests {
         suite.expect(denied.events == ["beep"] && denied.panel?.isVisible == true,
                      "a missing grant does not prompt, hide or copy")
 
+        let picked = opened()
+        suite.expect(!picked.canCopyFromCommandBar, "an open history panel keeps the Command Bar from copying")
+        close(picked)
+        picked.secureInput = true
+        suite.expect(picked.canCopyFromCommandBar, "secure input stops the paste, not the copy from the Command Bar")
+        picked.session?["CGSSessionScreenIsLocked"] = true
+        suite.expect(!picked.canCopyFromCommandBar, "a locked screen stops the copy too")
+
         let protected = opened()
         protected.filterSecrets = true
         let secret = ClipboardHistoryEntry(text: "password=fixture")
@@ -123,6 +131,10 @@ enum ClipboardPlainPasteTests {
             ("termination", { $0.frontmost?.isTerminated = true }),
             ("same PID, new instance", { $0.frontmost = Host.App(isTerminated: false, processIdentifier: 872) }),
             ("focus lost", { $0.frontmost = nil }),
+            ("secure input", { $0.secureInput = true }),
+            ("capture preference disabled", { $0.captureEnabled = false }),
+            ("secret filter changed", { $0.filterSecrets = true }),
+            ("history removed", { $0.historyAvailable = false }),
             ("permission revoked", { $0.trusted = false }),
             ("suspension", { $0.invalidatePlainPaste() }),
             ("panel reopened", { $0.quickWindowPresentationID = UUID() }),

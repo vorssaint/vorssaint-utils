@@ -4,7 +4,7 @@
 import Carbon.HIToolbox
 import Foundation
 
-enum SuperKeySource: String, CaseIterable, Identifiable {
+enum SuperKeySource: String, CaseIterable, Identifiable, Codable {
     case capsLock, rightCommand, rightOption, rightControl, rightShift
 
     var id: String { rawValue }
@@ -80,7 +80,7 @@ struct SuperKeyMapping: Equatable {
 enum SuperKeyMappingFailure: Equatable, CaseIterable {
     /// Another app's key mapping is in the way.
     case foreignMapping
-    /// hidutil refused the read, the write, or the readback.
+    /// The system refused the read, the write, or the readback.
     case systemRefused
     /// The keyboard event tap could not be created, so the key cannot add modifiers.
     case keyboardTapRefused
@@ -202,30 +202,23 @@ enum SuperKeySupport {
         case apply([KeyboardMappingPlan])
     }
 
-    /// Evaluates each keyboard's table on its own, so entries that belong to
-    /// one keyboard stay on it. Activation is refused when any keyboard maps
-    /// the selected key to something else.
+    /// On a recheck a newly attached keyboard may already send the trigger.
+    /// Leave that table alone. Only an actual write can add it to the journal.
     static func planPerKeyboardMappings(tables: [[SuperKeyMapping]],
-                                        enabled: Bool,
                                         source: SuperKeySource = .capsLock,
-                                        ownedSource: SuperKeySource? = nil) -> PerKeyboardMappingPlan {
+                                        rechecking: Bool = false) -> PerKeyboardMappingPlan {
         guard !tables.isEmpty else { return .noKeyboard }
-        if enabled, tables.contains(where: {
-            hasMappingConflict(in: $0, source: source, ownedSource: ownedSource)
-        }) {
-            return .foreignMapping
-        }
-        return .apply(tables.map { table in
-            KeyboardMappingPlan(
+        var plans: [KeyboardMappingPlan] = []
+        for table in tables {
+            if table.contains(where: {
+                $0.source == source.usage && (!rechecking || $0.destination != triggerUsage)
+            }) { return .foreignMapping }
+            plans.append(KeyboardMappingPlan(
                 existing: table,
-                wanted: mappings(
-                    enablingSuperKey: enabled,
-                    existing: table,
-                    source: source,
-                    ownedSource: ownedSource
-                )
-            )
-        })
+                wanted: mappings(enablingSuperKey: true, existing: table, source: source)
+            ))
+        }
+        return .apply(plans)
     }
 
     /// What the readback after per-keyboard writes says.
@@ -280,109 +273,11 @@ enum SuperKeySupport {
         }
     }
 
-    /// What a hidutil read of the key-mapping property means to the feature.
-    enum MappingRead: Equatable {
-        /// No keyboard is present yet: the report has no keyboard table at all.
-        /// Transient — there is nothing to read, write or refuse. Distinct from
-        /// a conflict so a Bluetooth keyboard that connects a few seconds after
-        /// launch recovers on its own instead of being refused forever.
-        case noKeyboard
-        /// Every matched keyboard carries the same external mappings.
-        case consistent([SuperKeyMapping])
-        /// Keyboards disagree: one or more carry different external mappings, so
-        /// copying a single table onto every keyboard would be wrong.
-        case foreignMapping
-        /// The command returned output, but no recognizable keyboard report.
-        case unreadable
-    }
-
-    static func reportsNoKeyboard(_ report: String) -> Bool {
-        let fields = report.split(whereSeparator: \.isWhitespace)
-        return fields.isEmpty || fields == ["RegistryID", "Key", "Value"]
-    }
-
-    /// Reads the report into a decision. The empty report means "no keyboard
-    /// yet", not "someone else mapped this key".
-    static func readMappings(_ report: String,
-                             property: String,
-                             ownedSource: SuperKeySource? = nil) -> MappingRead {
-        let tables = mappingTables(report, property: property).map { mappings in
-            mappings.filter { !isOwnedMapping($0, source: ownedSource) }
-        }
-        guard let first = tables.first else {
-            return reportsNoKeyboard(report) ? .noKeyboard : .unreadable
-        }
-        guard tables.dropFirst().allSatisfy({ mappingsMatch($0, first) }) else {
-            return .foreignMapping
-        }
-        return .consistent(first)
-    }
-
-    /// Returns one safe table only when every matched keyboard has the same
-    /// external mappings. A newly connected keyboard may differ solely by the
-    /// entries this feature already owns; those are removed before comparison
-    /// so repair and cleanup can still converge without copying someone else's
-    /// device-specific mapping onto every keyboard.
-    static func consistentMappings(_ report: String,
-                                   property: String,
-                                   ownedSource: SuperKeySource? = nil) -> [SuperKeyMapping]? {
-        guard case .consistent(let mappings) = readMappings(
-            report, property: property, ownedSource: ownedSource
-        ) else { return nil }
-        return mappings
-    }
-
-    static func mappingTables(_ report: String,
-                              property: String) -> [[SuperKeyMapping]] {
-        var tables: [[SuperKeyMapping]] = []
-        var currentBlock = ""
-        for line in report.components(separatedBy: .newlines) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            let fields = trimmed.split(whereSeparator: \.isWhitespace)
-            let startsKeyboardBlock = fields.count >= 2 && fields[1] == property
-            if startsKeyboardBlock {
-                if !currentBlock.isEmpty { tables.append(parseMappings(currentBlock)) }
-                currentBlock = line
-            } else if !currentBlock.isEmpty {
-                currentBlock += "\n" + line
-            }
-        }
-        if !currentBlock.isEmpty { tables.append(parseMappings(currentBlock)) }
-        return tables
-    }
-
-    /// `hidutil --matching keyboard` reports one table per keyboard. A merged
-    /// set is insufficient: one mapped keyboard and one empty table must not be
-    /// accepted as a successful global write.
-    static func mappingReportConfirms(_ report: String,
-                                      expected: [SuperKeyMapping]) -> Bool {
-        let tables = mappingTables(report, property: userMappingProperty)
-        return !tables.isEmpty && tables.allSatisfy { mappingsMatch($0, expected) }
-    }
-
-    /// An unconfirmed clear never changes the write-ahead machine-state
-    /// marker, so a failed clear remains eligible for retry.
-    static func mappingMarkerAfterClear(previous: Bool,
-                                        readbackConfirmed: Bool) -> Bool {
-        readbackConfirmed ? false : previous
-    }
-
     static func mappingRequestIsAuthorized(requestGeneration: UInt,
                                            currentGeneration: UInt,
                                            tapIsCurrent: Bool,
                                            stopping: Bool) -> Bool {
         requestGeneration == currentGeneration && tapIsCurrent && !stopping
-    }
-
-    /// When every connected keyboard already carries the exact expected mapping
-    /// and the crash guard is watching this source, a wake or hotplug check can
-    /// skip `hidutil --set` and its second readback.
-    static func canSkipMappingWrite(enabled: Bool,
-                                    existingReport: String,
-                                    expected: [SuperKeyMapping],
-                                    guardMatchesSource: Bool) -> Bool {
-        guard enabled, guardMatchesSource else { return false }
-        return mappingReportConfirms(existingReport, expected: expected)
     }
 
     /// A short settling window after system wake, display wake, screen unlock,
@@ -418,44 +313,10 @@ enum SuperKeySupport {
         }
     }
 
-    /// The mapping table as the command line takes it.
-    static func mappingArgument(_ mappings: [SuperKeyMapping]) -> String {
-        let entries = mappings.map {
-            "{\"HIDKeyboardModifierMappingSrc\":\($0.source),\"HIDKeyboardModifierMappingDst\":\($0.destination)}"
-        }
-        return "{\"UserKeyMapping\":[\(entries.joined(separator: ","))]}"
-    }
-
-    /// Reads the mapping table back. The report lists one block per keyboard,
-    /// so the same entry shows up once per device and is kept once.
-    static func parseMappings(_ report: String) -> [SuperKeyMapping] {
-        var result: [SuperKeyMapping] = []
-        for block in report.components(separatedBy: "{").dropFirst() {
-            let body = block.components(separatedBy: "}").first ?? ""
-            guard let source = number(after: "HIDKeyboardModifierMappingSrc", in: body),
-                  let destination = number(after: "HIDKeyboardModifierMappingDst", in: body)
-            else { continue }
-            let mapping = SuperKeyMapping(source: source, destination: destination)
-            if !result.contains(mapping) { result.append(mapping) }
-        }
-        return result
-    }
-
     private static func isOwnedMapping(_ mapping: SuperKeyMapping,
                                        source: SuperKeySource?) -> Bool {
         guard let source else { return false }
         return mapping.source == source.usage && mapping.destination == triggerUsage
-    }
-
-    private static func number(after field: String, in body: String) -> UInt64? {
-        guard let range = body.range(of: field) else { return nil }
-        let rest = body[range.upperBound...].drop {
-            $0 == " " || $0 == "=" || $0 == "\""
-        }
-        let token = rest.prefix { $0.isNumber || $0 == "-" }
-        if let value = UInt64(token) { return value }
-        guard let value = Int64(token) else { return nil }
-        return UInt64(bitPattern: value)
     }
 
     static func soloEffect(action: SuperKeySoloAction,
