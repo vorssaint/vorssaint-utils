@@ -180,6 +180,15 @@ enum QuickToolsSupport {
             && isEnabled
     }
 
+    /// Whether the frontmost app's ⌥⇧⌘V menu item can be pressed as a
+    /// matching-style text paste. Finder binds ⌥⇧⌘V to "Paste Exactly"
+    /// (`cmdPasteExactly:`), which pastes into the current folder or Desktop
+    /// (creating a `.textClipping` for text) instead of pasting into a focused
+    /// inline rename or search field.
+    static func allowsNativeMatchStylePaste(bundleIdentifier: String?) -> Bool {
+        bundleIdentifier?.caseInsensitiveCompare("com.apple.finder") != .orderedSame
+    }
+
     /// The text a picture or clip copied on its own carries beside it: nothing,
     /// or one link or media file name, as a browser or a chat copies an image.
     /// Anything else, a cell's "example.com" or "2.4GHz" included, is text
