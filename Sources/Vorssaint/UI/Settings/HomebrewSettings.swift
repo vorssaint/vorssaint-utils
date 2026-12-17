@@ -9,6 +9,8 @@ struct HomebrewSettings: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var homebrew = HomebrewManager.shared
     @AppStorage(DefaultsKey.homebrewGroupDependencies) private var homebrewGroupDependencies = true
+    @ObservedObject private var router = SettingsRouter.shared
+    @AppStorage(DefaultsKey.homebrewAutoEnabled) private var autoEnabled = false
     @State private var query = ""
     @State private var searchKind: HomebrewPackageKind = .cask
     @State private var installedFilter = HomebrewInstalledFilter.all
@@ -61,9 +63,16 @@ struct HomebrewSettings: View {
     }
 
     private var pageHeader: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        HStack {
             Label(l10n.s.homebrewName, systemImage: "shippingbox")
                 .font(.system(size: 14, weight: .semibold))
+            Spacer()
+            Button { router.showingHomebrewAutoUpdates = true } label: {
+                Label(FeatureStrings.homebrewAutoUpdate(l10n.language).title,
+                      systemImage: autoEnabled ? "clock.badge.checkmark.fill" : "clock")
+            }
+            .controlSize(.small)
+            .sheet(isPresented: $router.showingHomebrewAutoUpdates) { HomebrewAutoUpdateSettingsView() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -417,6 +426,8 @@ struct HomebrewSettings: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
+                    HomebrewAdminWarning(package: package, manual: homebrew.adminUpdateIDs.contains(package.id),
+                                         language: l10n.language)
                     if dependencyUpdates > 0 {
                         Text(String(format: l10n.s.homebrewDependencyUpdatesFormat, dependencyUpdates))
                             .font(.system(size: 10))
@@ -540,6 +551,11 @@ struct HomebrewSettings: View {
                     .font(.system(size: 18, weight: .semibold))
                     .lineLimit(2)
                 statusBadge(package)
+            }
+            if homebrew.adminUpdateIDs.contains(package.id) {
+                Label(FeatureStrings.homebrewAutoUpdate(l10n.language).manual, systemImage: "lock.fill")
+                    .foregroundStyle(.orange)
+                    .font(.caption)
             }
             Text(package.name)
                 .font(.system(.caption, design: .monospaced))

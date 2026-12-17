@@ -33,6 +33,13 @@ final class BoundedProcessCancellation: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false
     private var process: Process?
+    private let terminateGroup: Bool
+    private let shutdown = DispatchGroup()
+    private var stopping = false
+
+    init(terminateGroup: Bool = false) {
+        self.terminateGroup = terminateGroup
+    }
 
     var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
 
@@ -40,12 +47,41 @@ final class BoundedProcessCancellation: @unchecked Sendable {
         lock.lock()
         guard !cancelled else { lock.unlock(); return }
         cancelled = true
-        let child = process
+        stopLocked()
         lock.unlock()
-        guard let child, child.isRunning else { return }
-        child.terminate()
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) {
-            if child.isRunning { kill(child.processIdentifier, SIGKILL) }
+    }
+
+    /// A timeout stops just this command. Explicit cancellation also prevents
+    /// subsequent launches using the same token.
+    func stopCurrent() {
+        lock.lock()
+        defer { lock.unlock() }
+        stopLocked()
+    }
+
+    private func stopLocked() {
+        guard !stopping, let child = process, child.isRunning else { return }
+        stopping = true
+        let pid = child.processIdentifier
+        // Signal a group only if Foundation created a private one for this child.
+        let group = terminateGroup && pid > 1 && getpgid(pid) == pid && getpgrp() != pid
+        if group { kill(-pid, SIGTERM) } else { child.terminate() }
+        shutdown.enter()
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { [shutdown] in
+            defer { shutdown.leave() }
+            // The leader may already have exited while its children still run.
+            if group {
+                if kill(-pid, 0) == 0 {
+                    kill(-pid, SIGKILL)
+                    // Allow macOS to reap stragglers before the quit reply.
+                    for _ in 0..<100 {
+                        if kill(-pid, 0) == -1 && errno == ESRCH { break }
+                        usleep(10_000)
+                    }
+                }
+            } else if child.isRunning {
+                kill(pid, SIGKILL)
+            }
         }
     }
 
@@ -54,13 +90,15 @@ final class BoundedProcessCancellation: @unchecked Sendable {
         defer { lock.unlock() }
         guard !cancelled, process == nil else { throw CancellationError() }
         try child.run()
+        stopping = false
         process = child
     }
 
     func release(_ child: Process) {
         lock.lock()
-        defer { lock.unlock() }
         if process === child { process = nil }
+        lock.unlock()
+        if terminateGroup { shutdown.wait() }
     }
 }
 
