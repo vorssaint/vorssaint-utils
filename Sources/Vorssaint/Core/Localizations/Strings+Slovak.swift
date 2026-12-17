@@ -791,6 +791,7 @@ extension Strings {
         networkMeasuring: "Meria sa…",
         networkApps: "Aplikácie používajúce sieť",
         networkAppsIdle: "Sieť teraz nepoužíva žiadna aplikácia",
+        networkAppsUnavailable: "Údaje o sieti pre jednotlivé aplikácie nie sú dostupné",
 
         diskSection: "Disky",
         diskUsed: "využité",

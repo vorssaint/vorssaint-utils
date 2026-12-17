@@ -993,6 +993,7 @@ struct Strings {
     let networkMeasuring: String
     let networkApps: String
     let networkAppsIdle: String
+    let networkAppsUnavailable: String
 
     // MARK: Panel — disk
     let diskSection: String
@@ -2158,6 +2159,7 @@ extension Strings {
         networkMeasuring: "Medindo…",
         networkApps: "Apps usando rede",
         networkAppsIdle: "Nenhum app usando rede agora",
+        networkAppsUnavailable: "Dados de rede por app indisponíveis",
 
         diskSection: "Discos",
         diskUsed: "usado",
@@ -3310,6 +3312,7 @@ extension Strings {
         networkMeasuring: "Measuring…",
         networkApps: "Apps using network",
         networkAppsIdle: "No apps using network now",
+        networkAppsUnavailable: "Per-app network data unavailable",
 
         diskSection: "Disks",
         diskUsed: "used",

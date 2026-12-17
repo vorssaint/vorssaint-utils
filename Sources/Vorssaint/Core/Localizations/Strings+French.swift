@@ -791,6 +791,7 @@ extension Strings {
         networkMeasuring: "Mesure…",
         networkApps: "Apps utilisant le réseau",
         networkAppsIdle: "Aucune app n’utilise le réseau",
+        networkAppsUnavailable: "Données réseau par app indisponibles",
 
         diskSection: "Disques",
         diskUsed: "utilisé",

@@ -11,6 +11,12 @@ struct NetworkProcessSample: Equatable {
     let bytesOut: Double
 }
 
+enum NetworkProcessReading: Equatable {
+    case warmingUp
+    case unavailable
+    case active([NetworkProcessSample])
+}
+
 enum NetworkProcessSupport {
     static let nettopArguments = [
         "-P", "-d", "-x",
@@ -26,8 +32,8 @@ enum NetworkProcessSupport {
         "-s", "1",
     ]
 
-    static func currentActivitySamples(timeout: TimeInterval = 5.5) -> [NetworkProcessSample] {
-        currentActivitySamples(arguments: nettopArguments, timeout: timeout) ?? []
+    static func currentActivitySamples(timeout: TimeInterval = 5.5) -> [NetworkProcessSample]? {
+        currentActivitySamples(arguments: nettopArguments, timeout: timeout)
     }
 
     /// Uses socket-flow counters instead of interface counters. This stays idle
@@ -135,6 +141,21 @@ struct NetworkProcessDeltaTracker {
     func hasBaseline(now: TimeInterval) -> Bool {
         guard let previousAt else { return false }
         return now > previousAt && now - previousAt <= maxGap
+    }
+
+    /// Evaluates one per-process sample from `nettop` (`nil` when `nettop`
+    /// failed or timed out). Priming stays `.warmingUp`, failures report
+    /// `.unavailable` without discarding a valid baseline, and real deltas
+    /// produce `.active`.
+    mutating func observe(_ samples: [NetworkProcessSample]?,
+                          now: TimeInterval) -> NetworkProcessReading {
+        guard let samples else {
+            return .unavailable
+        }
+        let hadBaseline = hasBaseline(now: now)
+        let rateSamples = rates(from: samples, now: now)
+        guard hadBaseline else { return .warmingUp }
+        return .active(rateSamples)
     }
 
     mutating func rates(from samples: [NetworkProcessSample],
