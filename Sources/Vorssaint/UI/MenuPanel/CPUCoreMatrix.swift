@@ -11,6 +11,8 @@ struct CPUCoreMatrix: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var width: CGFloat = 280
     let usage: [Double?]
+    /// Average MHz per core class in `CPUCoreTopology` order; empty hides the clock.
+    var clockMHz: [Double?] = []
 
     var body: some View {
         let strings = FeatureStrings.cpuCores(l10n.language)
@@ -58,7 +60,7 @@ struct CPUCoreMatrix: View {
                     coreBar(index, width: segment.barWidth, strings: strings)
                 }
             }
-            Text("\(name) ×\(segment.group.indices.count)")
+            Text("\(name) ×\(segment.group.indices.count)\(clockSuffix(for: segment.group))")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
@@ -66,6 +68,15 @@ struct CPUCoreMatrix: View {
                 .frame(height: 22, alignment: .topLeading)
         }
         .frame(width: segment.width, alignment: .leading)
+    }
+
+    /// " · 3.94 GHz" for a core class, or nothing when its clock is unknown.
+    private func clockSuffix(for group: CPUCoreGroup) -> String {
+        let classes = CPUCoreTopology.groups(for: usage.count)
+        guard clockMHz.count == classes.count,
+              let index = classes.firstIndex(where: { $0.name == group.name }),
+              let mhz = clockMHz[index] else { return "" }
+        return " · " + MetricFormat.gigahertz(mhz)
     }
 
     private func coreBar(_ index: Int, width: Double, strings: CPUCoreFeatureStrings) -> some View {

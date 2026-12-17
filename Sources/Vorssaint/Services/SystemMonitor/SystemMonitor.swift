@@ -42,6 +42,7 @@ struct SystemSnapshot {
     /// those repeats apart from fresh readings.
     var cpuUsageReadAt: TimeInterval?
     var cpuCoreUsage: [Double?] = [] // 0...1 per logical core, only while the menu panel shows the CPU row
+    var cpuClockMHz: [Double?] = []  // average per core class, fastest class first; empty unless enabled
     var gpuUsage: Double?          // 0...1
     var memoryUsed: UInt64?
     var memoryAppUsed: UInt64?
@@ -178,6 +179,8 @@ final class SystemMonitor: ObservableObject {
     private let diskSampler = DiskSampler()
     private let peripheralBatterySampler = PeripheralBatterySampler()
     private let cpuCoreSampler = CPUCoreSampler()
+    /// Nil when IOReport is unavailable; created on first use and never retried.
+    private lazy var cpuClockSampler = CPUClockSampler()
     private var powerSampler: PowerSampler?
     private let usbSampler = USBDeviceSampler()
 
@@ -491,6 +494,7 @@ final class SystemMonitor: ObservableObject {
     private struct SamplingPlan: Equatable {
         var needCPU = false
         var needCPUCores = false
+        var needCPUClock = false
         var needMemory = false
         var needNetwork = false
         var needDisk = false
@@ -573,6 +577,8 @@ final class SystemMonitor: ObservableObject {
         plan.needCPUCores = menuPanelNeeds.system
             && defaults.bool(forKey: DefaultsKey.monitorSysCPU)
             && defaults.bool(forKey: DefaultsKey.monitorSysCPUCores)
+        // The clock labels sit on the per-core bars, so they follow the same rule.
+        plan.needCPUClock = plan.needCPUCores && defaults.bool(forKey: DefaultsKey.monitorSysCPUClock)
         plan.needMemory = panelMemory || defaults.bool(forKey: DefaultsKey.menuBarMemory) || alertMemory
         plan.needNetwork = panelNeedsNetwork || defaults.bool(forKey: DefaultsKey.menuBarNetwork)
         plan.needDisk = panelNeedsDisk
@@ -619,6 +625,7 @@ final class SystemMonitor: ObservableObject {
         if !available(.monitorCPU) {
             plan.needCPU = false
             plan.needCPUCores = false
+            plan.needCPUClock = false
             plan.needCPUTemperature = false
         }
         if !available(.monitorGPU) {
@@ -779,10 +786,14 @@ final class SystemMonitor: ObservableObject {
             if !plan.needCPUCores {
                 self.cpuCoreSampler.reset()
             }
+            if !plan.needCPUClock {
+                self.cpuClockSampler?.reset()
+            }
             if plan.needCPU {
                 let readsCPU = take(.cpu)
                 if readsCPU, plan.needCPUCores {
                     next.cpuCoreUsage = self.cpuCoreSampler.sample(now: now)
+                    if plan.needCPUClock { next.cpuClockMHz = self.cpuClockSampler?.sample() ?? [] }
                 }
                 if readsCPU,
                    let cpu = self.readCPUUsage(now: now) {

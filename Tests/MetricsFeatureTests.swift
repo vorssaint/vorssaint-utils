@@ -1131,6 +1131,25 @@ enum MetricsFeatureTests {
         suite.expect(wrapped.count == 2 && performanceBar > efficiencyBar,
                "efficiency cores wrapped onto a row of their own never get wider bars than performance cores")
 
+        // MARK: CPU clock speed
+        func dvfs(_ frequencies: [UInt32]) -> Data {
+            Data(frequencies.flatMap { [$0, 700] }.flatMap { word in withUnsafeBytes(of: word.littleEndian) { Array($0) } })
+        }
+        suite.expect(CPUClock.table(from: dvfs([1_000_000, 2_000_000])) == [1000, 2000],
+               "a DVFS table in kHz is read as MHz")
+        suite.expect(CPUClock.table(from: dvfs([1_000_000_000, 2_000_000_000])) == [1000, 2000],
+               "a DVFS table in Hz is read as MHz")
+        suite.expect(CPUClock.table(from: dvfs([0, 1_000_000])) == nil
+                     && CPUClock.table(from: dvfs([2_000_000, 1_000_000])) == nil
+                     && CPUClock.table(from: Data()) == nil,
+               "a table that starts at zero, is unordered or is empty is not a CPU table")
+        suite.expectClose(CPUClock.averageMHz(residency: [100, 300], table: [1000, 2000]) ?? 0, 1750,
+                          "the clock weights each step by its time")
+        suite.expect(CPUClock.averageMHz(residency: [0, 0], table: [1000, 2000]) == nil
+                     && CPUClock.averageMHz(residency: [1], table: [1000, 2000]) == nil,
+               "an idle core, or a table of another size, has no clock")
+        suite.expect(MetricFormat.gigahertz(3936) == "3.94 GHz", "the clock shows as GHz with two decimals")
+
         // MARK: Uptime formatting
 
         expectEqual(MetricFormat.uptime(0), "0min", "uptime zero")

@@ -373,6 +373,11 @@ enum MetricFormat {
         return dcInRailWatts
     }
 
+    /// A clock speed in MHz as GHz, e.g. "3.94 GHz" ("3,94 GHz" in a decimal-comma region).
+    static func gigahertz(_ mhz: Double) -> String {
+        String(format: "%.2f GHz", locale: Self.locale, mhz / 1000)
+    }
+
     /// A 0...1 fraction as a rounded percentage, e.g. "12%".
     static func percent(_ fraction: Double) -> String {
         "\(Int((max(0, min(1, fraction)) * 100).rounded()))%"
