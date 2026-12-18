@@ -2461,6 +2461,15 @@ def main():
         if call not in feature_row:
             raise ValueError(f"Expected {call!r} in SettingsFeatureSwitchRow")
         feature_row = feature_row.replace(call, stand_in)
+    # The finish sound's row picks through a binding that plays a preview or
+    # opens a file panel, so here it only shows the stored sound.
+    agents_settings = "Sources/Vorssaint/UI/Settings/NotchAgentsSettings.swift"
+    finish_sound = declaration(agents_settings, "    private var finishSoundRow: some View {")
+    for call, stand_in in [("l10n.language", "language"), ("selection: finishSoundSelection", "selection: .constant(finishSoundName)"),
+                           ("Self.chooseSoundFile", '""')]:
+        if call not in finish_sound:
+            raise ValueError(f"Expected {call!r} in the finish sound row")
+        finish_sound = finish_sound.replace(call, stand_in)
     write("NotchSettingsChoice.swift", "import SwiftUI\n" + text_inset + "\n\nextension NotchSettingsChoiceTests {\n"
           + "struct MenuBarGlyph: View { var body: some View { EmptyView() } }\n"
           + "final class FeatureRuntime: ObservableObject {\nstatic let shared = FeatureRuntime()\nvar installed = true\n"
@@ -2508,6 +2517,11 @@ def main():
                         ("LimitAt", '                SettingsMenuRow(symbol: "gauge.with.dots.needle.67percent"', True),
                         ("Budget", '            SettingsMenuRow(symbol: "dollarsign.circle"', False),
                         ("LimitFocus", '            SettingsMenuRow(symbol: "rectangle.topthird.inset.filled"', False)])
+          # The finish sound's row, indented under its switch.
+          + "struct FinishSound: View {\nlet language: AppLanguage\n"
+          + "@State var finishSoundName = Defaults.defaultAgentFinishSoundName\n@State var finishSoundPath = \"\"\n"
+          + "var body: some View { finishSoundRow.padding(.leading, settingsRowTextInset) }\n"
+          + finish_sound + "}\n"
           + "}\n")
     # The clipboard page's size, keys, pointer and highlight handling, on a page that only keeps their state.
     clipboard_view = "Sources/Vorssaint/UI/Notch/NotchClipboardView.swift"
