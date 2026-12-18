@@ -237,7 +237,7 @@ enum NotchNotificationBannerLayout {
     /// The sender and the message each take a side as wide as they need. A
     /// message that wraps takes the width its lines need once wrapped at the
     /// widest side, not the whole side.
-    static func wings(for content: NotchNotificationContent, wrapsMessage: Bool = false) -> NotchNoticeWings {
+    static func wings(for content: NotchNotificationContent, wrapsMessage: Bool = false) -> NotchWingWidths {
         func width(_ text: String, _ font: NSFont) -> CGFloat {
             // A line or two is all the banner shows, and the widest wing is
             // reached long before this much text.
@@ -253,7 +253,7 @@ enum NotchNotificationBannerLayout {
             detail = min(room, wrapped.width.rounded(.up))
         }
         func fitted(_ side: CGFloat) -> CGFloat { min(wingRange.upperBound, max(wingRange.lowerBound, side + inset + air)) }
-        return NotchNoticeWings(leading: fitted(title), trailing: fitted(detail))
+        return NotchWingWidths(leading: fitted(title), trailing: fitted(detail))
     }
 }
 

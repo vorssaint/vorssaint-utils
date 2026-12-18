@@ -8,7 +8,7 @@ import ApplicationServices
 /// Run off-main. Missing geometry fails closed rather than covering a menu.
 enum NotchMenuBarSpace {
     static func measure(pid: pid_t, geometry: NotchGeometry, primaryTop: CGFloat,
-                        ownWindow: Int, hasAccessibility: () -> Bool = AXIsProcessTrusted) -> CGFloat? {
+                        ownWindow: Int, hasAccessibility: () -> Bool = AXIsProcessTrusted) -> NotchWingWidths? {
         guard hasAccessibility() else { return nil }
         let reader = NotchMenuBarAXReader(primaryTop: primaryTop)
         let app = AXUIElementCreateApplication(pid)
