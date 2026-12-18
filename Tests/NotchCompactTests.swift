@@ -233,10 +233,8 @@ enum NotchCompactTests {
     }
 
     static func settle(_ view: NSView? = nil) {
-        for _ in 0..<30 {
-            view?.layoutSubtreeIfNeeded()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
-        }
+        if let view { TestLayout.settle(view) }
+        else { RunLoop.current.run(until: Date().addingTimeInterval(0.3)) }
     }
     static func descendants(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap(descendants)

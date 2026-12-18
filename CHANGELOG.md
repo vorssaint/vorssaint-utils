@@ -98,6 +98,7 @@ All notable changes to this project are documented here. The format follows
 - New File appears in Finder even when a disk connects while the extension starts.
 - When macOS refuses to turn on an inactive monitor, the app checks its identity before trying again. If the connection is ambiguous, click again to turn it on.
 - The Shelf keeps track of the original file after a move or restart. If the file cannot be verified, add it again to open it with a double click.
+- Files on the Shelf keep working after you edit and save them in apps that replace the file on each save.
 - Dynamic Island shows the full percentage above 100% in the mixer. The speaker icon follows the volume and turns orange for a boost. Thanks to @stieludv.
 - Long screenshot titles fit on compact cards in the island without hiding the time or the buttons.
 - Scratchpad checks the right task after you edit accented text. A click from a previous tab no longer changes a note with identical text.
@@ -123,6 +124,8 @@ All notable changes to this project are documented here. The format follows
 - Text Snippets skips an expansion when the last key has already reached the app. It also checks the destination before a delayed paste.
 - Paste Image as File skips a delayed paste in Finder if the copy or the destination changes. If a read takes more than a second, you may need to paste again.
 - Capture tools in Dynamic Island use shorter names when space is tight, so you can tell a scrolling capture from a regular screenshot.
+- App Switcher goes straight to a window on another desktop even if its app opened it late in a long session, such as a private window in Safari. Thanks to @JustinFB.
+- A monitor that briefly stops answering after the Mac wakes gets its real brightness level back, even with its speaker controls off. Thanks to @maheshsaiganesh.
 
 ## [3.4.6] - 2026-12-05
 
