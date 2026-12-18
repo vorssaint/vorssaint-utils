@@ -2097,6 +2097,8 @@ struct UtilityActionButton: View {
     let action: () -> Void
     @State private var hovering = false
 
+    @ObservedObject private var icons = IconColorController.shared
+
     var body: some View {
         Group {
             if isEditing {
@@ -2227,7 +2229,7 @@ struct UtilityActionButton: View {
 
     private var iconColor: Color {
         if isHiddenInEditor { return .secondary }
-        return needsAttention ? .orange : .accentColor
+        return needsAttention ? .orange : icons.color(for: systemImage)
     }
 
     private var captionColor: Color {
@@ -2260,6 +2262,8 @@ struct PanelToggleRow: View {
     /// shown only outside edit mode.
     var accessoryTitle: String? = nil
     var accessoryAction: (() -> Void)? = nil
+
+    @ObservedObject private var icons = IconColorController.shared
 
     var body: some View {
         rowContent
@@ -2351,7 +2355,7 @@ struct PanelToggleRow: View {
     private var iconColor: Color {
         if isHiddenInEditor { return .secondary }
         if needsAttention { return .orange }
-        return isOn ? .accentColor : .secondary
+        return isOn ? icons.color(for: systemImage) : .secondary
     }
 
     private var captionColor: Color {

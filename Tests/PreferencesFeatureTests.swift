@@ -125,6 +125,24 @@ enum PreferencesFeatureTests {
                "stored appearance values survive a relaunch")
         suite.expect(AppAppearance.allCases.map(\.rawValue) == ["system", "light", "dark"],
                "appearance raw values are persisted keys and their order is the picker order")
+        suite.expect(registeredDefaults[DefaultsKey.iconColorStyle] as? String
+                        == IconColorStyle.followAccent.rawValue
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.iconColorStyle),
+               "icons follow the accent until the user picks monochrome, and backups keep the pick")
+        suite.expect(IconColorStyle.sanitized(nil) == .followAccent
+                && IconColorStyle.sanitized("nonsense") == .followAccent
+                && IconColorStyle.sanitized("monochrome") == .monochrome,
+               "an unknown stored icon colour style falls back to following the accent")
+        suite.expect(IconPaint.resolve(style: .followAccent, isMulticolor: false, symbol: "trash") == .accent,
+               "a fixed accent colour paints every icon with that colour")
+        suite.expect(IconPaint.resolve(style: .followAccent, isMulticolor: true, symbol: "trash") == .hue(.red)
+                && IconPaint.resolve(style: .followAccent, isMulticolor: true, symbol: "unlisted") == .hue(.blue),
+               "Multicolor gives listed tools their own colour and leaves the rest blue")
+        suite.expect(IconPaint.resolve(style: .monochrome, isMulticolor: true, symbol: "trash") == .primary
+                && IconPaint.resolve(style: .monochrome, isMulticolor: false, symbol: "trash") == .primary,
+               "monochrome ignores the accent colour")
+        suite.expect(Set(AppFeature.allCases.map { IconHue.forSymbol($0.symbolName) }).count >= 8,
+               "feature icons spread across the palette")
         suite.expect(registeredDefaults[DefaultsKey.keepAwakeAutoStart] as? Bool == false,
                "Keep Awake launch restore is opt-in")
         suite.expect(registeredDefaults[DefaultsKey.keepAwakeRightClickToggle] as? Bool == false,
