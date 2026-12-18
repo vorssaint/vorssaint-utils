@@ -128,6 +128,7 @@ enum NotchMusicVisibilityTests {
         var namedMusicWings: NotchNoticeWings?
         var musicStripHeldSong: NotchPlaybackContext?
         var showsCopies = false
+        var showsOnAllDisplays = true
         var captureControlsLayout: NotchCaptureControlsLayout {
             NotchCaptureControlsLayout(geometry: geometry, titleWidth: 90, capturesAudio: false)
         }
@@ -241,6 +242,22 @@ enum NotchMusicVisibilityTests {
             service.showsCopies = false
             service.syncVisibleConsumers()
             suite.expect(!reader.running, "without copies fullscreen stops the reader again")
+            defaults.set(false, forKey: DefaultsKey.notchShowPlayingMusic)
+            defaults.set(true, forKey: DefaultsKey.notchTrackChange)
+            service.showsCopies = true
+            service.syncVisibleConsumers()
+            suite.expect(reader.running,
+                         "with the strip off, a copy that can take a New track notice keeps the reader listening")
+            service.showsCopies = false
+            service.syncVisibleConsumers()
+            suite.expect(!reader.running, "with no display left to present the notice, the reader stops")
+            defaults.set(false, forKey: DefaultsKey.notchTrackChange)
+            service.showsCopies = true
+            service.syncVisibleConsumers()
+            suite.expect(!reader.running, "with track notices off too, a hidden island reads no music")
+            service.showsCopies = false
+            defaults.set(true, forKey: DefaultsKey.notchShowPlayingMusic)
+            defaults.removeObject(forKey: DefaultsKey.notchTrackChange)
             service.expanded = true
             service.selected = .music
             service.syncVisibleConsumers()

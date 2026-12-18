@@ -499,6 +499,17 @@ final class NotchService: ObservableObject {
     private var mirrorsHiddenByApp: Set<CGDirectDisplayID> = []
     private var pointerMonitors: [Any] = []
     private var pointerFollowWork: DispatchWorkItem?
+    /// The full-screen display the island left to show a notice on another
+    /// one. Until the island leaves the visited display, or the pointer comes
+    /// to it, the keys stay with macOS on the display the person is using.
+    private(set) var noticeVisitOrigin: CGDirectDisplayID? {
+        didSet {
+            guard noticeVisitOrigin != oldValue else { return }
+            // Key routing follows the island's visibility, so it is read again.
+            if AppFeature.mixer.isAvailable { PreciseVolumeRollerService.shared.syncWithPreferences() }
+            if AppFeature.brightness.isAvailable { BrightnessService.shared.syncWithPreferences() }
+        }
+    }
     /// How long the pointer stays on another display before the island
     /// follows, so passing over a display edge does not move it.
     private static let pointerFollowDelay: TimeInterval = 0.2
@@ -1231,6 +1242,19 @@ final class NotchService: ObservableObject {
     var showsSystemFeedback: Bool {
         acceptsSystemFeedback && (!hiddenUntilHover || NotchSupport.hiddenShowsActivity())
     }
+    /// Volume and brightness keys go to the island only while it is on the
+    /// display in use: not while it visits another one for a notice that a
+    /// full-screen app hid there.
+    var acceptsKeyFeedback: Bool {
+        acceptsSystemFeedback && noticeVisitOrigin == nil
+    }
+    var showsKeyFeedback: Bool {
+        showsSystemFeedback && noticeVisitOrigin == nil
+    }
+    /// Nothing covers a notice now, such as a file dragged to the island.
+    var canPresentNoticeNow: Bool {
+        noticeCanPresent
+    }
 
     var protectedWindowIDs: Set<CGWindowID> {
         islandWindowIDs.subtracting(captureVisibleWindowIDs)
@@ -1497,6 +1521,7 @@ final class NotchService: ObservableObject {
         syncPanelKey()
         hiddenInFullscreen = false
         hiddenByFullscreenSpace = false
+        noticeVisitOrigin = nil
     }
 
     /// Opening without a page shows what the closed island is already
@@ -2527,7 +2552,9 @@ final class NotchService: ObservableObject {
 
     @discardableResult
     func show(_ incoming: NotchNotice) -> Bool {
-        guard showsSystemFeedback, NotchSupport.routes(incoming.event),
+        moveForNotice(incoming.event)
+        guard !NotchSupport.keepsKeyFeedbackNative(incoming.event, visitingFrom: noticeVisitOrigin),
+              showsSystemFeedback, NotchSupport.routes(incoming.event),
               NotchSupport.shouldReplace(notice?.event, with: incoming.event, held: noticeExpanded) else { return false }
         // A replacement can see the pointer outside before the old banner's
         // tracking exit. Its pending opening must not restart the new timer.
@@ -2566,6 +2593,26 @@ final class NotchService: ObservableObject {
             scheduleNoticeDismissal(after: incoming.event.duration)
         }
         return true
+    }
+
+    /// With the island on every display, a full-screen app on the island's
+    /// display would otherwise drop every notice while the other displays
+    /// show an idle copy. The island moves to a display whose copy is showing,
+    /// as a click on that copy brings it, and the notice appears there. It
+    /// stays while the notice does, then follows the pointer back on its next move.
+    /// A file dragged to the island keeps its drop target under the pointer;
+    /// the notice waits, and a queue that offered it keeps it.
+    private func moveForNotice(_ event: NotchEvent) {
+        guard showsOnAllDisplays, acceptsUserInteraction, canFollowPointer, NotchSupport.routes(event) else { return }
+        let screens = NSScreen.screens
+        let visibleCopies = Set(mirrors.compactMap { $0.value.model.shown ? $0.key : nil })
+        guard let target = NotchSupport.noticeDisplay(for: event, islandDisplay: displayID,
+                                                      hiddenInFullscreen: hiddenInFullscreen,
+                                                      displays: screens.map(\.notchDisplayID),
+                                                      visibleCopies: visibleCopies,
+                                                      fileDragActive: dragPlaceholder),
+              let screen = screens.first(where: { $0.notchDisplayID == target }) else { return }
+        move(to: screen, visitingFrom: displayID)
     }
 
     /// The strip keeps its outgoing button until another notice or page takes its place.
@@ -3106,6 +3153,8 @@ final class NotchService: ObservableObject {
         guard followsPointer, windowHost != nil else { return }
         guard !NSMouseInRect(NSEvent.mouseLocation, geometry.screen, false) else {
             pointerFollowWork?.cancel(); pointerFollowWork = nil
+            // The person came to the display the island visits: it is theirs now.
+            noticeVisitOrigin = nil
             return
         }
         guard pointerFollowWork == nil, canFollowPointer else { return }
@@ -3127,8 +3176,13 @@ final class NotchService: ObservableObject {
         move(to: screen)
     }
 
-    private func move(to screen: NSScreen) {
+    /// `visitingFrom` names the full-screen display a notice took the island
+    /// away from; any other move ends such a visit.
+    private func move(to screen: NSScreen, visitingFrom origin: CGDirectDisplayID? = nil) {
         guard let host = windowHost else { return }
+        // Set before the move reads full screen on the new display, so the
+        // keys are never handed to the island on its way there.
+        noticeVisitOrigin = origin
         let destination = screen.notchDisplayID
         screenEdgePress = nil
         // On screen now: a copy has to be underneath before this window leaves,
@@ -4366,13 +4420,22 @@ final class NotchService: ObservableObject {
         else { return }
         let wasHidden = hiddenInFullscreen
         let wasBySpace = hiddenByFullscreenSpace
+        let copiesWereShown = showsCopies
         updateScreen()
         // Each copy follows full screen on its own display.
         updateFullscreenDisplays()
+        // The display a notice took the island from left full screen: the
+        // keys can follow the island again.
+        if let origin = noticeVisitOrigin, !fullscreenDisplays.contains(origin) { noticeVisitOrigin = nil }
         syncMirrors()
         // An unchanged state must not cut short a transition on screen, such
         // as the island closing after a click in another app.
-        guard hiddenInFullscreen != wasHidden else { return }
+        guard hiddenInFullscreen != wasHidden else {
+            // A hidden island reads music only for copies on other displays,
+            // so their hiding or returning decides whether it still does.
+            if hiddenInFullscreen, showsCopies != copiesWereShown { syncVisibleConsumers() }
+            return
+        }
         syncVisibleConsumers()
         // A full-screen Space already slides the screen, so the island hides and
         // returns at once there. An app's own full screen changes nothing else
@@ -5251,9 +5314,12 @@ final class NotchService: ObservableObject {
         guard running, !suspended else { releaseMonitor(); return }
         if fullscreenCompact {
             CameraPreviewService.shared.hideEmbedded()
-            // A copy on another display still shows the song playing.
-            let copiesShowMusic = showsCopies && NotchSupport.watchesMusicActivity()
-            if copiesShowMusic { NotchMusicService.shared.start() } else { NotchMusicService.shared.stop() }
+            // A copy on another display still shows the song playing, or
+            // takes a New track notice the island moves there for.
+            let readsMusic = NotchSupport.readsMusicWhileHidden(
+                copiesShown: showsCopies, watchesMusicActivity: NotchSupport.watchesMusicActivity(),
+                routesTrackNotices: showsOnAllDisplays && NotchSupport.routes(.track))
+            if readsMusic { NotchMusicService.shared.start() } else { NotchMusicService.shared.stop() }
             releaseMonitor()
             return
         }

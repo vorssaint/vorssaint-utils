@@ -41,7 +41,7 @@ final class PreciseVolumeRollerService: ObservableObject {
     func syncWithPreferences() {
         let wanted = (AppFeature.mixer.isAvailable
             && (UserDefaults.standard.bool(forKey: DefaultsKey.preciseVolumeRollerEnabled)
-                || (NotchSupport.routes(.volume) && NotchService.shared.acceptsSystemFeedback)))
+                || (NotchSupport.routes(.volume) && NotchService.shared.acceptsKeyFeedback)))
             || (AppFeature.brightness.isAvailable && BrightnessService.shared.wantsMonitorVolumeKeys)
         let wasDraining = drainingNativeKeys
         drainingNativeKeys = !wanted && nativeOutputKeysHeld.values.contains { $0 != .unchanged }
@@ -213,7 +213,7 @@ final class PreciseVolumeRollerService: ObservableObject {
             guard AppFeature.mixer.isAvailable, pendingNotchKeys == 0 else { return nil }
             let precise = key.rollerDirection != nil
                 && UserDefaults.standard.bool(forKey: DefaultsKey.preciseVolumeRollerEnabled)
-            guard precise || (NotchSupport.routes(.volume) && NotchService.shared.showsSystemFeedback),
+            guard precise || (NotchSupport.routes(.volume) && NotchService.shared.showsKeyFeedback),
                   AppVolumeMixer.shared.prefersNativeOutputKey(key) else { return nil }
             let addsFine = precise && event.flags.isDisjoint(with: [.maskAlternate, .maskCommand, .maskControl])
             nativeOutputKeysHeld[code] = addsFine ? .fine : .unchanged
@@ -247,7 +247,7 @@ final class PreciseVolumeRollerService: ObservableObject {
     private func noteNativeVolumeKey(_ key: PreciseVolumeMediaKey, flags: CGEventFlags) {
         guard AppFeature.mixer.isAvailable, flags.isDisjoint(with: [.maskCommand, .maskControl]),
               !flags.contains(.maskAlternate) || flags.contains(.maskShift) else { return }
-        if NotchSupport.routes(.volume), NotchService.shared.showsSystemFeedback {
+        if NotchSupport.routes(.volume), NotchService.shared.showsKeyFeedback {
             NotchService.shared.noteNativeVolumeKey(key)
         }
         AppVolumeMixer.shared.refreshNativeKeyLevelIfUnobserved(key)
@@ -361,8 +361,8 @@ final class PreciseVolumeRollerService: ObservableObject {
         let mixer = AppVolumeMixer.shared
         let action = notchKeyGate.handle(
             keyCode: code, state: state, isRepeat: nsEvent.data1 & 1 != 0,
-            enabled: NotchSupport.routes(.volume) && NotchService.shared.acceptsSystemFeedback,
-            acceptsNewPress: NotchService.shared.showsSystemFeedback,
+            enabled: NotchSupport.routes(.volume) && NotchService.shared.acceptsKeyFeedback,
+            acceptsNewPress: NotchService.shared.showsKeyFeedback,
             hasVolume: mixer.systemOutputVolume != nil && !mixer.outputIsMonitorSpeakers,
             hasMute: mixer.systemOutputMuted != nil && !mixer.outputIsMonitorSpeakers,
             option: event.flags.contains(.maskAlternate), shift: event.flags.contains(.maskShift),
