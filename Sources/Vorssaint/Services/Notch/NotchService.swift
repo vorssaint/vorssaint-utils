@@ -2578,6 +2578,8 @@ final class NotchService: ObservableObject {
         let shown = stripNotice
         guard shown?.clickTarget == selectedNotice.clickTarget
             || (fromEdgePress && shown == nil) else { return }
+        // While Voice Typing listens, its notice is the stop button.
+        if selectedNotice.event == .voiceTyping, stopVoiceTyping() { return }
         if let id = selectedNotice.notificationID {
             guard NotchNotificationService.shared.openingID == nil else { return }
             // The pointer stays where the banner was; like a click on the
@@ -2677,6 +2679,21 @@ final class NotchService: ObservableObject {
         return show(NotchNotice(event: .microphone, title: "",
                                 detail: muted ? text.micMutedHUD : text.micUnmutedHUD,
                                 symbol: muted ? "mic.slash.fill" : "mic.fill", mascot: muted ? .hush : .perk))
+    }
+
+    /// Voice Typing's listening state, or one short message from it.
+    /// shortcut: a louder notice (volume, timer) replaces it until listening next changes; re-show on departure if that bothers people.
+    @discardableResult
+    func showVoiceTyping(detail: String) -> Bool {
+        show(NotchNotice(event: .voiceTyping, title: "", detail: detail, symbol: "waveform"))
+    }
+
+    /// Set by Voice Typing: stops listening and returns true, or returns false when not listening.
+    var stopVoiceTyping: () -> Bool = { false }
+
+    func retractVoiceTypingNotice() {
+        guard notice?.event == .voiceTyping else { return }
+        dismissNotice()
     }
 
     /// A partial result is confirmed by the floating panel alone, so the
