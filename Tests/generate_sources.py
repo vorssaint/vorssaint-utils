@@ -1513,6 +1513,12 @@ def main():
           + declaration(mixer, "    private func configurationRepairDelay(for id:")
             .replace("private func", "func", 1)
           + "}\n")
+    write("MixerIdleCapture.swift", "import Foundation\n"
+          + "extension MixerIdleCaptureTests.Mixer {\n"
+          + declaration(mixer, "    private func restWhileSilent(")
+            .replace("private func", "func", 1).replace("any GainEngine", "MixerIdleCaptureTests.GainEngine", 1)
+            .replace("for app: MixerApp", "for app: MixerIdleCaptureTests.MixerApp", 1)
+          + "}\n")
     write("NotchAudioRing.swift", "import CoreAudio\nimport Foundation\n"
           + "extension NotchAudioRingContract {\n"
           + declaration("Sources/Vorssaint/Services/Notch/NotchAudioLevelService.swift",
