@@ -356,9 +356,7 @@ struct SettingsView: View {
                 if !collapsedSectionIDs.contains(section.id) {
                     ForEach(section.items) { item in
                         HStack(spacing: 9) {
-                            Image(systemName: item.icon)
-                                .foregroundStyle(selectedID == item.id
-                                    ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
+                            sidebarIcon(item.icon, selected: selectedID == item.id)
                                 .frame(width: 18)
                             Text(item.title)
                         }
@@ -397,6 +395,28 @@ struct SettingsView: View {
         }
     }
 
+    /// The selected row keeps the plain colour so it reads on the highlight.
+    @ViewBuilder
+    private func sidebarIcon(_ symbol: String, selected: Bool) -> some View {
+        if selected {
+            Image(systemName: symbol).foregroundStyle(.primary)
+        } else {
+            Image(systemName: symbol).featureIconTint(symbol)
+        }
+    }
+
+    private func searchResultLabel(_ title: String, icon: String, isSelected: Bool) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            if isSelected {
+                Image(systemName: icon)
+            } else {
+                Image(systemName: icon).featureIconTint(icon)
+            }
+        }
+    }
+
     private func searchPageRow(_ group: SettingsSearchGroup,
                                searchResults: SearchResultsSnapshot) -> some View {
         let suggestion = group.parentSuggestion
@@ -405,7 +425,7 @@ struct SettingsView: View {
         return Button {
             requestSearchItem(suggestion)
         } label: {
-            Label(group.pageItem.title, systemImage: group.pageItem.icon)
+            searchResultLabel(group.pageItem.title, icon: group.pageItem.icon, isSelected: isSelected)
                 .fontWeight(.semibold)
                 .searchResultRowStyle(isSelected: isSelected)
         }
@@ -421,7 +441,7 @@ struct SettingsView: View {
         return Button {
             requestSearchItem(suggestion)
         } label: {
-            Label(suggestion.title, systemImage: suggestion.icon)
+            searchResultLabel(suggestion.title, icon: suggestion.icon, isSelected: isSelected)
                 .searchResultRowStyle(isSelected: isSelected)
                 .padding(.leading, 18)
         }
