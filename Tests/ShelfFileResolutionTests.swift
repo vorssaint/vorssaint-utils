@@ -16,6 +16,130 @@ enum ShelfFileResolutionTests {
         func set() { lock.withLock { value = true } }
     }
 
+    /// Most editors save by putting a new file at the same path. The tile must
+    /// follow the document, and still refuse a different file once the
+    /// original has only been moved.
+    private static func savedOverFiles(_ suite: TestSuite, in root: URL) {
+        typealias Resolution = ShelfFileResolution
+        let fm = FileManager.default
+        func identifier(_ url: URL) throws -> UInt64? {
+            try URL(filePath: url.path).resourceValues(forKeys: [.fileIdentifierKey]).fileIdentifier
+        }
+        func safeSave(_ text: String, to url: URL) throws {
+            let draft = root.appendingPathComponent("draft-\(UUID())")
+            try Data(text.utf8).write(to: draft)
+            _ = try fm.replaceItemAt(url, withItemAt: draft)
+        }
+        func atomicSave(_ text: String, to url: URL) throws {
+            try Data(text.utf8).write(to: url, options: .atomic)
+        }
+        // The old version stays beside the document under a backup name.
+        func backupSave(_ text: String, to url: URL, suffix: String) throws {
+            let backup = URL(filePath: url.path + suffix)
+            if fm.fileExists(atPath: backup.path) { try fm.removeItem(at: backup) }
+            try fm.moveItem(at: url, to: backup)
+            try Data(text.utf8).write(to: url)
+        }
+        let saves: [(name: String, save: (String, URL) throws -> Void, legacy: Bool)] = [
+            ("ordinary safe save", safeSave, false), ("atomic save", atomicSave, false),
+            ("save that keeps a backup", { try backupSave($0, to: $1, suffix: "~") }, false),
+            ("save with a .bak backup", { try backupSave($0, to: $1, suffix: ".bak") }, false),
+            ("old bookmark's safe save", safeSave, true), ("old bookmark's atomic save", atomicSave, true),
+            ("old bookmark's save that keeps a backup", { try backupSave($0, to: $1, suffix: "~") }, true),
+            ("old bookmark's .bak save", { try backupSave($0, to: $1, suffix: ".bak") }, true)
+        ]
+        for (name, save, legacy) in saves {
+            do {
+                let document = root.appendingPathComponent("\(UUID()).txt")
+                try Data("first".utf8).write(to: document)
+                let shelved = Resolution.Candidate(id: UUID(), url: document,
+                                                   bookmark: legacy ? try document.bookmarkData()
+                                                       : Resolution.bookmark(for: document))
+                let before = try identifier(document)
+                try save("second", document)
+                suite.expect(try identifier(document) != before, "the \(name) fixture replaces the file")
+                let drag = Resolution.resolve([shelved])
+                let menu = Resolution.resolve([shelved], bindMenuFiles: true)
+                suite.expect(drag.livingURLs == [document] && menu.livingURLs == [document]
+                             && menu.living.first?.reference?.isFileReferenceURL() == true
+                             && shelved.openingURL(in: drag)?.isFileReferenceURL() == true
+                             && drag.missingIDs.isEmpty,
+                             "a document stays usable on the Shelf after an \(name)")
+
+                // The renewed bookmark follows the new save, not only its path.
+                let renewed = Resolution.Candidate(id: shelved.id, url: document, bookmark: drag.living.first?.bookmark)
+                suite.expect(drag.living.first?.healed == true
+                             && Resolution.resolve([renewed]).living.first?.healed == false,
+                             "an \(name) renews the tile once")
+                let moved = root.appendingPathComponent("\(UUID()).txt")
+                try fm.moveItem(at: document, to: moved)
+                suite.expect(Resolution.resolve([renewed]).livingURLs.map(\.standardizedFileURL)
+                             == [moved.standardizedFileURL],
+                             "a document renamed after an \(name) is still found")
+                try Data("another document".utf8).write(to: document)
+                let reused = Resolution.resolve([renewed], bindMenuFiles: true)
+                suite.expect(reused.living.isEmpty && reused.missingIDs.isEmpty
+                             && Resolution.resolve([renewed]).living.isEmpty,
+                             "another file at the old path is refused after an \(name)")
+            } catch {
+                suite.expect(false, "the \(name) fixture failed: \(error)")
+            }
+        }
+        do {
+            // Setting an older modification date also moves the creation date.
+            let dated = root.appendingPathComponent("\(UUID()).txt")
+            try Data("dated".utf8).write(to: dated)
+            let shelved = Resolution.Candidate(shelving: dated)
+            try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000_000)], ofItemAtPath: dated.path)
+            let result = Resolution.resolve([shelved], bindMenuFiles: true)
+            suite.expect(result.livingURLs == [dated] && shelved.openingURL(in: result) != nil,
+                         "a file given an older date stays usable on the Shelf")
+
+            for legacy in [false, true] {
+                for suffix in [" 2025", ".pdf", ".2025", ".bak.old", "~final", "-same-date"] {
+                    let report = root.appendingPathComponent("report-\(UUID())")
+                    let renamed = URL(filePath: report.path + suffix)
+                    try Data("report".utf8).write(to: report)
+                    let date = Date(timeIntervalSince1970: 1_600_000_000)
+                    try fm.setAttributes([.creationDate: date], ofItemAtPath: report.path)
+                    let tile = Resolution.Candidate(id: UUID(), url: report,
+                        bookmark: legacy ? try report.bookmarkData() : Resolution.bookmark(for: report))
+                    try fm.moveItem(at: report, to: renamed)
+                    try Data("another report".utf8).write(to: report)
+                    if suffix == "-same-date" {
+                        try fm.setAttributes([.creationDate: date], ofItemAtPath: report.path)
+                    }
+                    let drag = Resolution.resolve([tile])
+                    let menu = Resolution.resolve([tile], bindMenuFiles: true)
+                    suite.expect(drag.living.isEmpty && drag.missingIDs.isEmpty && tile.openingURL(in: drag) == nil
+                                 && menu.living.isEmpty && menu.missingIDs.isEmpty,
+                                 "a rename to \(suffix) refuses the new occupant without retiring the tile (legacy \(legacy))")
+                    try fm.removeItem(at: report)
+                    suite.expect(Resolution.resolve([tile]).livingURLs.map(\.standardizedFileURL)
+                                 == [renamed.standardizedFileURL],
+                                 "the tile still follows the original after a rename to \(suffix) (legacy \(legacy))")
+                }
+            }
+
+            // Like some shared drives, the device volume has no ID and its
+            // files have no creation date, so the bookmark has no identity.
+            let device = URL(filePath: "/dev/null")
+            let shared = Resolution.Candidate(id: UUID(), url: device, bookmark: try device.bookmarkData())
+            let menu = Resolution.resolve([shared], bindMenuFiles: true)
+            let drag = Resolution.resolve([shared])
+            suite.expect(menu.living.first?.reference?.isFileReferenceURL() == true && menu.living.first?.healed == false
+                         && drag.livingURLs == [device] && shared.openingURL(in: drag)?.isFileReferenceURL() == true,
+                         "a file without a saved identity keeps its menu, drag and double click at the saved path")
+        } catch {
+            suite.expect(false, "the Shelf identity fixture failed: \(error)")
+        }
+        let path = root.appendingPathComponent("stored.gif")
+        let file = Resolution.File(id: UUID(), url: path, healed: true, bookmark: nil)
+        suite.expect(file.title(replacing: "GIF", at: path) == "GIF"
+                     && file.title(replacing: "GIF", at: root.appendingPathComponent("old.gif")) == "stored.gif",
+                     "a document saved in place keeps its title and a renamed one takes the new name")
+    }
+
     static func run(_ suite: TestSuite) {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("vorss-shelf-resolution-\(UUID())")
@@ -116,6 +240,8 @@ enum ShelfFileResolutionTests {
         } catch {
             suite.expect(false, "shelf rename fixture failed: \(error)")
         }
+
+        savedOverFiles(suite, in: root)
 
         // MARK: Package directory
 
