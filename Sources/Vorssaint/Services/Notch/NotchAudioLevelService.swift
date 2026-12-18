@@ -227,6 +227,7 @@ private final class NotchAudioLevelReader {
     private var tapChannels = 2
     private var aggregateID = AudioObjectID(0)
     private var ioProc: AudioDeviceIOProcID?
+    private var silenceWatch = NotchAudioLevelSupport.SilenceWatch()
     private var timer: DispatchSourceTimer?
     private var analyzer: NotchAudioAnalyzer?
     private var smoother = NotchAudioLevelSupport.Smoother()
@@ -355,6 +356,7 @@ private final class NotchAudioLevelReader {
         let channels = tapChannels
         var ioProc: AudioDeviceIOProcID?
         let created = AudioDeviceCreateIOProcIDWithBlock(&ioProc, aggregateID, nil) { _, input, _, output, _ in
+            ring.countCallback()
             // The device beneath the aggregate would otherwise play whatever
             // this memory last held.
             MixerRender.silence(UnsafeMutableAudioBufferListPointer(output))
@@ -368,6 +370,9 @@ private final class NotchAudioLevelReader {
         }
         self.aggregateID = aggregateID
         self.ioProc = ioProc
+        // A new device waits for the player by itself, so what was known of
+        // the last one is void.
+        silenceWatch = NotchAudioLevelSupport.SilenceWatch()
         self.analyzer = analyzer
         self.hostDeviceUID = hostUID
         self.sampleRate = sampleRate
@@ -392,6 +397,14 @@ private final class NotchAudioLevelReader {
         guard aggregateID != 0 else { return }
         if let ioProc { AudioDeviceStop(aggregateID, ioProc) }
         Self.destroy(aggregateID: aggregateID, ioProc: ioProc, tapID: 0)
+    }
+
+    /// Stops capturing a player that went silent. The tap stays, so the
+    /// player's next sound starts it again by itself.
+    private func rest() {
+        guard let ioProc, aggregateID != 0 else { return }
+        AudioDeviceStop(aggregateID, ioProc)
+        if AudioDeviceStart(aggregateID, ioProc) != noErr { release(reporting: onUnavailable) }
     }
 
     /// Gives everything back for good, optionally saying why. The tap goes
@@ -552,6 +565,13 @@ private final class NotchAudioLevelReader {
             }
             return
         }
+        switch silenceWatch.step(hasSound: ring.takeSound(gain: levelCompensation), callbacks: ring.callbacks,
+                                 now: ProcessInfo.processInfo.systemUptime) {
+        case .listen: break
+        case .rest: rest(); return
+        case .resting: return
+        case .giveUp: release(reporting: onSilence); return
+        }
         guard ring.latest(into: &samples) else { return }
         if levelCompensation > 1 {
             var gain = levelCompensation
@@ -648,8 +668,15 @@ private final class NotchAudioRing {
     private var head = 0
     private var filled = 0
     private var peak: Float = 0
+    private var recentPeak: Float = 0
     private var heard = false
     private let capacity: Int
+    private var callbackCount: Int64 = 0
+
+    /// Every callback counts, with or without a buffer to write: it tells
+    /// whether the capture is running at all.
+    func countCallback() { _ = OSAtomicIncrement64Barrier(&callbackCount) }
+    var callbacks: UInt64 { UInt64(bitPattern: OSAtomicAdd64Barrier(0, &callbackCount)) }
 
     /// Whether any sample so far, turned up by `gain`, carried sound rather
     /// than digital silence. The gain is what the tap's mixdown took, so a
@@ -660,6 +687,14 @@ private final class NotchAudioRing {
         defer { lock.unlock() }
         if peak * gain > 0.001 { heard = true }
         return heard
+    }
+
+    /// Whether sound arrived since this was last asked, by the same measure.
+    func takeSound(gain: Float) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        defer { recentPeak = 0 }
+        return recentPeak * gain > 0.001
     }
 
     init(capacity: Int) {
@@ -685,6 +720,7 @@ private final class NotchAudioRing {
         }
         filled = min(capacity, filled + frames)
         peak = max(peak, loudest)
+        recentPeak = max(recentPeak, loudest)
     }
 
     /// The most recent `output.count` samples, oldest first. False until
