@@ -1131,6 +1131,12 @@ enum MetricsFeatureTests {
         suite.expect(wrapped.count == 2 && performanceBar > efficiencyBar,
                "efficiency cores wrapped onto a row of their own never get wider bars than performance cores")
 
+        // MARK: Thermal throttling
+        suite.expect(MetricFormat.isThermalThrottling(.serious) && MetricFormat.isThermalThrottling(.critical),
+               "serious and critical thermal states mean macOS is throttling")
+        suite.expect(!MetricFormat.isThermalThrottling(.nominal) && !MetricFormat.isThermalThrottling(.fair),
+               "nominal and fair thermal states are not throttling")
+
         // MARK: Uptime formatting
 
         expectEqual(MetricFormat.uptime(0), "0min", "uptime zero")
