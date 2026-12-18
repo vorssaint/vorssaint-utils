@@ -1892,6 +1892,7 @@ def main():
           + "static let menuPreparationQueue = DispatchQueue(label: \"shelf-menu-preparation-test\")\n"
           + "var pendingFileActions = ShelfActionFlights<ShelfActionRequest>()\n"
           + "var firstFileClick: (file: ShelfFileResolution.Candidate, origin: ShelfActionOrigin)?\n"
+          + "var confirmReplacement: (URL) -> Bool = { _ in false }\n"
           + "var menuRequests = ShelfContextMenuRequests<ShelfActionRequest, NSEvent>()\n"
           + "var menuResolution: ShelfFileResolution.Cancellation?\nvar menuApplications: DispatchWorkItem?\n"
           + "func noteInteraction() {}\n"

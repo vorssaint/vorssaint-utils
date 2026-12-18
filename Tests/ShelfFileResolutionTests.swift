@@ -58,17 +58,28 @@ enum ShelfFileResolutionTests {
                 let before = try identifier(document)
                 try save("second", document)
                 suite.expect(try identifier(document) != before, "the \(name) fixture replaces the file")
-                let drag = Resolution.resolve([shelved])
-                let menu = Resolution.resolve([shelved], bindMenuFiles: true)
+                let initial = Resolution.resolve([shelved])
+                let proposed = initial.living.isEmpty ? shelved.replacementForConfirmation() : nil
+                if initial.living.isEmpty {
+                    suite.expect(proposed?.reference?.isFileReferenceURL() == true && proposed?.bookmark != nil
+                                 && initial.missingIDs.isEmpty && shelved.openingURL(in: initial) == nil
+                                 && Resolution.resolve([shelved], bindMenuFiles: true).living.isEmpty,
+                                 "an ambiguous \(name) requires explicit consent before any action can use it")
+                }
+                let accepted = proposed.map { Resolution.Candidate(id: shelved.id, url: document, bookmark: $0.bookmark) }
+                    ?? shelved
+                let drag = Resolution.resolve([accepted])
+                let menu = Resolution.resolve([accepted], bindMenuFiles: true)
                 suite.expect(drag.livingURLs == [document] && menu.livingURLs == [document]
                              && menu.living.first?.reference?.isFileReferenceURL() == true
-                             && shelved.openingURL(in: drag)?.isFileReferenceURL() == true
+                             && accepted.openingURL(in: drag)?.isFileReferenceURL() == true
                              && drag.missingIDs.isEmpty,
                              "a document stays usable on the Shelf after an \(name)")
 
                 // The renewed bookmark follows the new save, not only its path.
-                let renewed = Resolution.Candidate(id: shelved.id, url: document, bookmark: drag.living.first?.bookmark)
-                suite.expect(drag.living.first?.healed == true
+                let updated = proposed ?? drag.living.first
+                let renewed = Resolution.Candidate(id: shelved.id, url: document, bookmark: updated?.bookmark)
+                suite.expect(updated?.healed == true
                              && Resolution.resolve([renewed]).living.first?.healed == false,
                              "an \(name) renews the tile once")
                 let moved = root.appendingPathComponent("\(UUID()).txt")
@@ -86,6 +97,27 @@ enum ShelfFileResolutionTests {
             }
         }
         do {
+            for kind in ["new file", "atomic replacement", "folder", "link"] {
+                let file = root.appendingPathComponent("\(UUID()).txt")
+                try Data("original".utf8).write(to: file)
+                let candidate = Resolution.Candidate(shelving: file)
+                try fm.removeItem(at: file)
+                switch kind {
+                case "folder": try fm.createDirectory(at: file, withIntermediateDirectories: false)
+                case "link":
+                    let other = root.appendingPathComponent("\(UUID()).txt")
+                    try Data("unrelated".utf8).write(to: other)
+                    try fm.createSymbolicLink(at: file, withDestinationURL: other)
+                default: try Data("new".utf8).write(to: file, options: kind == "new file" ? [] : .atomic)
+                }
+                let result = Resolution.resolve([candidate])
+                let canConfirm = kind == "new file" || kind == "atomic replacement"
+                suite.expect(result.living.isEmpty && result.missingIDs.isEmpty && candidate.openingURL(in: result) == nil
+                             && Resolution.resolve([candidate], bindMenuFiles: true).living.isEmpty
+                             && (candidate.replacementForConfirmation() != nil) == canConfirm,
+                             "after deletion a \(kind) cannot silently replace a shelved document")
+            }
+
             // Setting an older modification date also moves the creation date.
             let dated = root.appendingPathComponent("\(UUID()).txt")
             try Data("dated".utf8).write(to: dated)
@@ -141,6 +173,8 @@ enum ShelfFileResolutionTests {
     }
 
     static func run(_ suite: TestSuite) {
+        suite.expect(AppLanguage.allCases.allSatisfy { !ShelfReplacementStrings.question($0).isEmpty },
+                     "each app language has a confirmation for an unverified replacement")
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("vorss-shelf-resolution-\(UUID())")
         defer { try? fm.removeItem(at: root) }
