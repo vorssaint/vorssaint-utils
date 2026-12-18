@@ -1,0 +1,4 @@
+module MenuBarNativeHide {
+    header "include/MenuBarNativeHide.h"
+    export *
+}

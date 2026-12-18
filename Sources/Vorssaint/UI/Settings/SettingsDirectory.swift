@@ -242,6 +242,7 @@ enum SettingsDirectory {
         -> [(title: String, items: [SettingsDirectoryItem])] {
         let categories = FeatureStrings.settingsCategories(language)
         let finderNewFile = FeatureStrings.finderNewFile(language)
+        let menuBarHide = FeatureStrings.menuBarHide(language)
         let quitProtection = FeatureStrings.quitProtection(language)
         let brightness = FeatureStrings.brightness(language)
         let bluetooth = FeatureStrings.bluetoothSleep(language)
@@ -575,6 +576,27 @@ enum SettingsDirectory {
                                       title: FeatureStrings.portManager(language).title,
                                       icon: "network",
                                       keywords: ["port", "ports", "listening", "socket", "PID", "kill port"]),
+                SettingsDirectoryItem(page: .menuBarHide,
+                                      title: menuBarHide.title,
+                                      icon: AppFeature.menuBarHide.symbolName,
+                                      keywords: [menuBarHide.enableTitle,
+                                                 menuBarHide.behaviorSection,
+                                                 menuBarHide.autoHideTitle,
+                                                 menuBarHide.shortcutTitle,
+                                                 menuBarHide.revealSection,
+                                                 menuBarHide.revealScrollTitle,
+                                                 menuBarHide.revealClickTitle,
+                                                 menuBarHide.revealShakeTitle,
+                                                 menuBarHide.appearanceSection,
+                                                 menuBarHide.stealthTitle,
+                                                 menuBarHide.presentationSection,
+                                                 menuBarHide.presentationTitle,
+                                                 menuBarHide.presentationAutoTitle,
+                                                 menuBarHide.sensitiveAppsTitle,
+                                                 menuBarHide.privacySection,
+                                                 menuBarHide.accessibilityTitle,
+                                                 menuBarHide.captureTitle,
+                                                 "menu bar", "hide icons", "chevron"]),
             ]),
             (categories.utilities, [
                 SettingsDirectoryItem(page: .notch,

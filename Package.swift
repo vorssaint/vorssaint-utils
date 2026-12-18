@@ -25,9 +25,14 @@ let package = Package(
             path: "Sources/RecorderGIFCodec",
             sources: ["RecorderGIFCodec.c", "vendor/cgif/cgif_raw.c"]
         ),
+        .target(
+            name: "MenuBarNativeHide",
+            path: "Sources/MenuBarNativeHide",
+            sources: ["MenuBarNativeHide.m"]
+        ),
         .executableTarget(
             name: "Vorssaint",
-            dependencies: ["VMStatisticsCompat", "HIDEventSystem", "CoreAudioTapCompat", "RecorderGIFCodec"],
+            dependencies: ["VMStatisticsCompat", "HIDEventSystem", "CoreAudioTapCompat", "RecorderGIFCodec", "MenuBarNativeHide"],
             path: "Sources/Vorssaint"
         )
     ]

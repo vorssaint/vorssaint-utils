@@ -448,6 +448,17 @@ enum DefaultsKey {
     static let menuBarUsageBarMediumThreshold = "menuBarUsageBarMediumThreshold" // percent
     static let menuBarUsageBarHighThreshold = "menuBarUsageBarHighThreshold" // percent
     static let menuBarHideIconWithMetrics = "menuBarHideIconWithMetrics" // glyph hides while metrics render in the main item
+    static let menuBarHideEnabled = "menuBarHideEnabled" // chevron that hides menu bar icons to its left
+    static let menuBarHideAutoHideSeconds = "menuBarHideAutoHideSeconds" // 0 = off, else seconds before auto-collapsing
+    static let menuBarHideToggleShortcut = "menuBarHideToggleShortcut" // GlobalShortcut storageValue, empty = none
+    static let menuBarHideRevealOnScroll = "menuBarHideRevealOnScroll" // scroll down on menu bar expands, up collapses
+    static let menuBarHideRevealOnEmptyClick = "menuBarHideRevealOnEmptyClick" // click empty menu bar space expands
+    static let menuBarHideRevealOnShake = "menuBarHideRevealOnShake" // shake pointer at top of screen expands
+    static let menuBarHideArrowStyle = "menuBarHideArrowStyle" // chevron | triangle | dots
+    static let menuBarHideStealthArrow = "menuBarHideStealthArrow" // fade arrow when collapsed
+    static let menuBarHideShowOnCapture = "menuBarHideShowOnCapture" // macOS 27: expand once when mic/camera turns on
+    static let menuBarHidePresentationAutoMirror = "menuBarHidePresentationAutoMirror" // macOS 27: auto presentation mode when mirroring
+    static let menuBarHidePresentationSensitiveApps = "menuBarHidePresentationSensitiveApps" // macOS 27: comma-separated bundle IDs kept hidden while presenting
     static let menuBarIconSymbol = "menuBarIconSymbol" // system symbol name drawn instead of the glyph; empty keeps the glyph
     static let menuBarMetricOrder = "menuBarMetricOrder" // comma-separated MenuBarMetric raw values
     static let menuBarCombineTemperatures = "menuBarCombineTemperatures" // usage/charge + temperature in one block when possible
@@ -1391,6 +1402,17 @@ enum Defaults {
         DefaultsKey.dockClickHide: false,
         DefaultsKey.dockClickCycleWindows: false,
         DefaultsKey.spacesOrderEnabled: false,
+        DefaultsKey.menuBarHideEnabled: false,
+        DefaultsKey.menuBarHideAutoHideSeconds: 0,
+        DefaultsKey.menuBarHideToggleShortcut: "",
+        DefaultsKey.menuBarHideRevealOnScroll: false,
+        DefaultsKey.menuBarHideRevealOnEmptyClick: false,
+        DefaultsKey.menuBarHideRevealOnShake: false,
+        DefaultsKey.menuBarHideArrowStyle: "chevron",
+        DefaultsKey.menuBarHideStealthArrow: false,
+        DefaultsKey.menuBarHideShowOnCapture: true,
+        DefaultsKey.menuBarHidePresentationAutoMirror: false,
+        DefaultsKey.menuBarHidePresentationSensitiveApps: "",
         DefaultsKey.middleClickEnabled: false,
         DefaultsKey.middleClickTapFingers: 0,
         DefaultsKey.previewSize: "normal",
