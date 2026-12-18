@@ -1896,6 +1896,39 @@ enum NotchTests {
                   == (Layout.endInset + titleOnly + Layout.spacing + short.compactActivityWingWidth - Layout.coverInset(short))
                      .rounded(.up),
                "a strip too short for a second line names only the title and measures only it")
+
+        // Pinned compact lyrics on hanging notch and floating capsule.
+        let baseNotch = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 180, menuBarHeight: 32, compactSideRoom: 200)
+        let plainNotch = baseNotch.compactMusicGeometry(lyricsTextWidth: nil)
+        let pinnedShort = baseNotch.compactMusicGeometry(lyricsTextWidth: 40)
+        let pinnedMedium = baseNotch.compactMusicGeometry(lyricsTextWidth: 260)
+        let pinnedLong = baseNotch.compactMusicGeometry(lyricsTextWidth: 900)
+        suite.expect(plainNotch == baseNotch.compactMusicGeometry && plainNotch.compactLyricsHeight == 0,
+               "absent compact lyrics keep the hanging music strip unchanged")
+        suite.expect(pinnedShort.compactLyricsHeight == NotchCompactLyricsLayout.notchRowHeight
+               && pinnedShort.compactActivitySize.height == baseNotch.stripHeight + NotchCompactLyricsLayout.notchRowHeight
+               && pinnedShort.compactActivitySize.width == plainNotch.compactActivitySize.width,
+               "short lyrics add only the lyric row without shrinking the music strip")
+        suite.expect(pinnedMedium.compactActivitySize.width > plainNotch.compactActivitySize.width
+               && pinnedMedium.compactActivitySize.width <= NotchCompactLyricsLayout.maximumNotchWidth
+               && pinnedLong.compactActivitySize.width <= NotchCompactLyricsLayout.maximumNotchWidth
+               && pinnedLong.compactLyricsHorizontalInset > NotchLayout.shoulder(height: pinnedLong.compactActivitySize.height),
+               "longer lyrics widen the hanging strip up to its cap and keep clear of corners")
+        let tightNotch = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 180, menuBarHeight: 32, compactSideRoom: 60)
+        let pinnedTight = tightNotch.compactMusicGeometry(lyricsTextWidth: 400)
+        suite.expect(pinnedTight.compactActivitySize.width <= 180 + 60 * 2
+               && pinnedTight.compactActivitySize.height == tightNotch.stripHeight + NotchCompactLyricsLayout.notchRowHeight,
+               "pinned lyrics widen only within the available menu-bar room")
+        let capsuleBase = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, menuBarHeight: 24,
+                                        compactSideRoom: 220, silhouette: .capsule)
+        let capsulePlain = NotchCapsuleLayout.musicSurface(title: nil, geometry: capsuleBase)
+        let capsuleLyrics = NotchCapsuleLayout.musicSurface(title: nil, lyricsTextWidth: 260, geometry: capsuleBase)
+        let capsuleLong = NotchCapsuleLayout.musicSurface(title: nil, lyricsTextWidth: 900, geometry: capsuleBase)
+        suite.expect(capsuleLyrics.height == capsuleBase.stripHeight + NotchCompactLyricsLayout.capsuleRowHeight
+               && capsuleLyrics.width > capsulePlain.width
+               && capsuleLong.width <= NotchCapsuleLayout.Maximum.musicLyrics + NotchLayout.shoulder(height: capsuleLong.height) * 2
+               && capsuleLong.width <= NotchCapsuleLayout.availableWidth(capsuleBase),
+               "floating capsule adds the lyric row and widens within its cap and menu-bar room")
     }
 
     private static func activitySelectionContracts(_ suite: TestSuite) {

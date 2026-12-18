@@ -837,6 +837,44 @@ enum NotchMusicStripLayout {
     }
 }
 
+/// One pinned lyric line below the compact music strip, on both the hanging
+/// notch and the floating capsule. Measured once per song so the silhouette
+/// stays steady as verses advance.
+enum NotchCompactLyricsLayout {
+    static let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+    /// Extra height added below the hanging music strip for one lyric line.
+    static let notchRowHeight: CGFloat = 26
+    /// Extra height added below the floating capsule's music row for one lyric line.
+    static let capsuleRowHeight: CGFloat = 22
+    /// Breathing room inside the silhouette's shoulders and rounded bottom corners.
+    static let horizontalPadding: CGFloat = 14
+    /// Widest a compact hanging music strip grows to hold a song's lyrics.
+    static let maximumNotchWidth: CGFloat = 380
+    /// Widest a floating capsule grows to hold a song's lyrics.
+    static let maximumCapsuleWidth: CGFloat = 360
+
+    private static var measuredLines: (lines: [NotchLyricLine], width: CGFloat)?
+
+    /// Widest timed line in the song, measured once and capped to the layout
+    /// limit so the compact strip widens smoothly without jittering per line.
+    static func preferredTextWidth(for lines: [NotchLyricLine]) -> CGFloat {
+        if let measured = measuredLines, measured.lines == lines { return measured.width }
+        var widest: CGFloat = 0
+        for line in lines {
+            let trimmed = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let width = (String(trimmed.prefix(120)) as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
+            if width > widest {
+                widest = width
+                if widest >= maximumNotchWidth { break }
+            }
+        }
+        let result = min(maximumNotchWidth, widest + NotchCapsuleLayout.air)
+        measuredLines = (lines, result)
+        return result
+    }
+}
+
 enum NotchCompactActivity: String, Identifiable {
     case timer, watch, downloads, agents, calendar, music, keepAwake
 
@@ -993,6 +1031,7 @@ enum NotchCapsuleLayout {
         static let notification: CGFloat = 380
         static let notice: CGFloat = 340
         static let music: CGFloat = 260
+        static let musicLyrics: CGFloat = NotchCompactLyricsLayout.maximumCapsuleWidth
         static let calendar: CGFloat = 300
         static let download: CGFloat = 280
         static let activity: CGFloat = 220
@@ -1112,10 +1151,22 @@ enum NotchCapsuleLayout {
 
     /// Playing music: the cover in the round end, the title and the bars.
     /// Without a title, only the cover and the bars, at the capsule's ends.
-    static func musicSurface(title: String?, geometry: NotchGeometry) -> CGSize {
+    /// When lyrics are pinned, a single lyric row sits underneath and widens
+    /// the capsule within its limit.
+    static func musicSurface(title: String?, lyricsTextWidth: CGFloat? = nil, geometry: NotchGeometry) -> CGSize {
         let named = title.map { endPadding + width($0, font: titleFont) + endPadding } ?? endPadding
         let content = artworkSide(geometry) + named + barsWidth
-        return surface(content: content, leading: artworkInset(geometry), maximum: Maximum.music, geometry: geometry)
+        guard let lyricsTextWidth, lyricsTextWidth.isFinite else {
+            return surface(content: content, leading: artworkInset(geometry), maximum: Maximum.music, geometry: geometry)
+        }
+        let totalHeight = geometry.stripHeight + NotchCompactLyricsLayout.capsuleRowHeight
+        let side = NotchLayout.shoulder(height: totalHeight)
+        let topRow = artworkInset(geometry) + content + endPadding
+        let lyricRow = max(0, lyricsTextWidth) + NotchCompactLyricsLayout.horizontalPadding * 2
+        let resting = geometry.restingSize(showsContent: false).width
+        let limit = max(resting, min(Maximum.musicLyrics + side * 2, availableWidth(geometry)).rounded(.down))
+        let wanted = (max(topRow, lyricRow) + side * 2).rounded(.up)
+        return CGSize(width: min(limit, max(resting, wanted)), height: totalHeight)
     }
 
     /// A timer's mark, or the mark of what shares the capsule with a timer
@@ -2306,6 +2357,8 @@ struct NotchGeometry: Equatable {
     var pageTrailingControls = 0
     private var allowsActivityFooter = true
     private var activityFooterHeight: CGFloat = 32
+    /// Extra height below the compact music strip when timed lyrics are pinned.
+    var compactLyricsHeight: CGFloat = 0
     private var minimumCompactWidth: CGFloat = 0
     /// Narrower wings than this are dropped rather than drawn cramped.
     private var minimumWing: CGFloat = 44
@@ -2494,6 +2547,30 @@ struct NotchGeometry: Equatable {
         compact.minimumWing = wing
         return compact
     }
+    /// Compact music with a pinned single-line lyric row underneath, widening
+    /// symmetrically within the menu bar's available room and a fixed maximum.
+    func compactMusicGeometry(lyricsTextWidth: CGFloat?) -> NotchGeometry {
+        var compact = compactMusicGeometry
+        guard let lyricsTextWidth, lyricsTextWidth.isFinite, !floats else { return compact }
+        compact.compactLyricsHeight = NotchCompactLyricsLayout.notchRowHeight
+        let targetHeight = compact.stripHeight + compact.compactLyricsHeight
+        let inset = NotchLayout.shoulder(height: targetHeight) + NotchCompactLyricsLayout.horizontalPadding
+        let desiredWidth = min(NotchCompactLyricsLayout.maximumNotchWidth,
+                               max(compact.musicStrip.width, (max(0, lyricsTextWidth) + inset * 2).rounded(.up)))
+        let room = compactSideRoom ?? 0
+        let desiredWing = max(0, (desiredWidth - cameraWidth) / 2).rounded(.up)
+        let baseWing = compact.compactSideRoom ?? 0
+        if room.isFinite, room >= compact.minimumWing {
+            compact.compactSideRoom = min(max(baseWing, desiredWing), room)
+        }
+        return compact
+    }
+    /// Horizontal inset keeping pinned compact lyrics clear of the island's
+    /// shoulders and lower corners.
+    var compactLyricsHorizontalInset: CGFloat {
+        guard compactLyricsHeight > 0 else { return 0 }
+        return NotchLayout.shoulder(height: compactActivitySize.height) + NotchCompactLyricsLayout.horizontalPadding
+    }
     /// The Lock Screen keeps no menus beside the camera, so its island always
     /// takes the wings the music strip fits to the cover and the bars.
     var lockScreenMusicGeometry: NotchGeometry {
@@ -2515,7 +2592,7 @@ struct NotchGeometry: Equatable {
     var compactMusicArtworkRadius: CGFloat {
         let side = compactMusicArtworkSide
         guard compactMusicArtworkFills else { return side * 0.28 }
-        let concentric = NotchLayout.surfaceRadius(height: compactActivitySize.height)
+        let concentric = NotchLayout.surfaceRadius(height: compactActivityContentHeight)
             - (compactActivityContentHeight - side) / 2
         return min(side / 2, max(side * 0.2, concentric))
     }
@@ -2639,9 +2716,12 @@ struct NotchGeometry: Equatable {
     var compactActivityHorizontalPadding: CGFloat { compactActivityUsesFooter ? 4 : 0 }
     var compactActivityCameraGap: CGFloat { compactActivityUsesFooter ? 0 : musicCameraGap }
     var compactActivitySize: CGSize {
-        compactActivityUsesFooter
-            ? CGSize(width: cameraWidth, height: compactActivityTopPadding + compactActivityContentHeight)
-            : musicStrip
+        if compactActivityUsesFooter {
+            return CGSize(width: cameraWidth, height: compactActivityTopPadding + compactActivityContentHeight)
+        }
+        var size = musicStrip
+        size.height += compactLyricsHeight
+        return size
     }
     var compactActivityWingWidth: CGFloat {
         max(0, (compactActivitySize.width - compactActivityCameraGap - compactActivityHorizontalPadding * 2) / 2)
@@ -2662,7 +2742,7 @@ struct NotchGeometry: Equatable {
         let corner = min(NotchLayout.surfaceRadius(height: compactActivitySize.height),
                          (compactActivitySize.width - shoulder * 2) / 2)
         let flat = shoulder + gap - compactActivityHorizontalPadding
-        let below = (compactActivityContentHeight - boxHeight) / 2
+        let below = (compactActivityContentHeight - boxHeight) / 2 + compactLyricsHeight
         // Both corner centres, grown by the gap, decide the horizontal offset.
         let reach = corner - radius - gap
         let drop = corner - radius - below

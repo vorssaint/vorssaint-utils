@@ -126,6 +126,35 @@ enum NotchLyricsSupport {
         isEnabled(in: defaults) && defaults.bool(forKey: DefaultsKey.notchLyricsOnline)
     }
 
+    static func isPinned(in defaults: UserDefaults = .standard) -> Bool {
+        isEnabled(in: defaults) && defaults.bool(forKey: DefaultsKey.notchLyricsPinned)
+    }
+
+    static func hasCompactLyrics(_ lyrics: NotchLyrics?, playback: NotchPlayback?) -> Bool {
+        guard let lyrics, let playback,
+              playback.isPlaying, playback.hasPosition,
+              !lyrics.instrumental, !lyrics.lines.isEmpty else { return false }
+        return true
+    }
+
+    struct CompactLine: Equatable {
+        let index: Int?
+        let text: String
+        let isPlaceholder: Bool
+    }
+
+    static func compactLine(in lyrics: NotchLyrics, at position: Double, offset: Double = 0) -> CompactLine {
+        guard let index = lyrics.activeIndex(at: position, offset: offset),
+              lyrics.lines.indices.contains(index) else {
+            return CompactLine(index: nil, text: "♪", isPlaceholder: true)
+        }
+        let trimmed = lyrics.lines[index].text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return CompactLine(index: index, text: "♪", isPlaceholder: true)
+        }
+        return CompactLine(index: index, text: trimmed, isPlaceholder: false)
+    }
+
     static func lookupURL(for track: NotchMusicIdentity) -> URL? {
         let album = catalogAlbum(track.album)
         guard [track.title, track.artist].allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.utf8.count <= 1024 }),

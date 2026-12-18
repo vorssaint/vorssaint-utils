@@ -108,6 +108,7 @@ enum NotchMusicVisibilityTests {
                                showsJoin: Bool) -> CGFloat { calendarStripWing }
         var keepAwakeStripWing: CGFloat = 44
         func keepAwakeStripWing(in geometry: NotchGeometry) -> CGFloat { keepAwakeStripWing }
+        var compactMusicLyricsTextWidth: CGFloat? = nil
         var notchNeedsMonitor = false
         var heldDrag = false
         var pinned = false
@@ -532,5 +533,21 @@ enum NotchMusicVisibilityTests {
         bar.modules = [.camera]
         bar.syncVisibleConsumers()
         suite.expect(!reader.running, "the bar covering a page keeps that page's readers stopped")
+
+        // Pinned lyrics grow the collapsed music strip vertically and widen it within room.
+        let lyricsStrip = Service()
+        lyricsStrip.modules = NotchSupport.modules(in: defaults)
+        defaults.set(NotchIdleContent.music.rawValue, forKey: DefaultsKey.notchIdleContent)
+        defaults.set(true, forKey: DefaultsKey.notchShowPlayingMusic)
+        reader.playback = .init(isPlaying: true)
+        let plainSurface = lyricsStrip.surfaceSize
+        lyricsStrip.compactMusicLyricsTextWidth = 260
+        let lyricSurface = lyricsStrip.surfaceSize
+        suite.expect(lyricsStrip.compactActivity == .music
+                     && lyricSurface.height == plainSurface.height + NotchCompactLyricsLayout.notchRowHeight
+                     && lyricSurface.width > plainSurface.width
+                     && lyricSurface.width <= NotchCompactLyricsLayout.maximumNotchWidth,
+                     "pinned compact lyrics add one lyric row and widen the closed music surface")
+        reader.playback = nil
     }
 }
