@@ -116,14 +116,16 @@ struct NotchMusicStrip: View {
                 }
                 .frame(height: geometry.compactActivityContentHeight)
                 if showsLyrics {
+                    let lyricsRowWidth = (named ?? wing) + geometry.compactActivityCameraGap + wing
                     NotchCompactLyricRow(
                         playback: playback,
                         lyrics: compactLyrics,
                         snapshotLines: snapshotLines,
+                        width: lyricsRowWidth,
                         height: geometry.compactLyricsHeight,
                         bottomPadding: 4,
                         horizontalPadding: geometry.compactLyricsHorizontalInset)
-                        .frame(width: (named ?? wing) + geometry.compactActivityCameraGap + wing)
+                        .frame(width: lyricsRowWidth)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -289,6 +291,7 @@ struct NotchCompactLyricRow: View {
     let playback: NotchPlayback?
     let lyrics: NotchLyrics?
     var snapshotLines: [NotchLyricsSupport.CompactWindowLine] = []
+    let width: CGFloat
     let height: CGFloat
     var bottomPadding: CGFloat = 0
     let horizontalPadding: CGFloat
@@ -297,11 +300,13 @@ struct NotchCompactLyricRow: View {
     @AppStorage(DefaultsKey.notchLyricsLinesBelow) private var linesBelow = 0
 
     var body: some View {
+        let contentWidth = max(0, width - horizontalPadding * 2)
         let contentHeight = max(0, height - bottomPadding)
         Group {
             if !snapshotLines.isEmpty {
                 NotchCompactLyricLinesView(lines: snapshotLines, trackKey: "snapshot", playbackRate: 1,
-                                           height: contentHeight, horizontalPadding: horizontalPadding)
+                                           contentWidth: contentWidth, height: contentHeight,
+                                           horizontalPadding: horizontalPadding)
             } else if let lyrics, let playback {
                 TimelineView(.explicit(lyrics.changeDates(for: playback, offset: lyricsService.offset, from: .now))) { context in
                     if let window = NotchLyricsSupport.compactWindow(
@@ -312,17 +317,19 @@ struct NotchCompactLyricRow: View {
                         below: linesBelow) {
                         let trackKey = "\(playback.track.title ?? "")|\(playback.track.artist ?? "")"
                         NotchCompactLyricLinesView(lines: window.lines, trackKey: trackKey, playbackRate: playback.rate,
-                                                   height: contentHeight, horizontalPadding: horizontalPadding)
+                                                   contentWidth: contentWidth, height: contentHeight,
+                                                   horizontalPadding: horizontalPadding)
                     } else {
-                        Color.clear.frame(height: contentHeight)
+                        Color.clear.frame(width: width, height: contentHeight)
                     }
                 }
             } else {
-                Color.clear.frame(height: contentHeight)
+                Color.clear.frame(width: width, height: contentHeight)
             }
         }
         .padding(.bottom, bottomPadding)
-        .frame(height: height)
+        .frame(width: width, height: height)
+        .clipped()
     }
 }
 
@@ -335,6 +342,7 @@ private struct NotchCompactLyricLinesView: View {
     let lines: [NotchLyricsSupport.CompactWindowLine]
     let trackKey: String
     let playbackRate: Double
+    let contentWidth: CGFloat
     let height: CGFloat
     let horizontalPadding: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -346,6 +354,7 @@ private struct NotchCompactLyricLinesView: View {
                 Group {
                     if item.line.isActive {
                         NotchCompactActiveLyricLine(text: item.line.text, lineID: item.id,
+                                                    availableWidth: contentWidth,
                                                     duration: item.line.duration, playbackRate: playbackRate)
                     } else {
                         Text(item.line.text)
@@ -353,8 +362,7 @@ private struct NotchCompactLyricLinesView: View {
                             .foregroundStyle(.white.opacity(0.42))
                             .lineLimit(1)
                             .truncationMode(.tail)
-                            .frame(maxWidth: .infinity, minHeight: NotchCompactLyricsLayout.lineHeight,
-                                   maxHeight: NotchCompactLyricsLayout.lineHeight)
+                            .frame(width: contentWidth, height: NotchCompactLyricsLayout.lineHeight)
                     }
                 }
                 .transition(reduceMotion
@@ -364,8 +372,8 @@ private struct NotchCompactLyricLinesView: View {
                         removal: .move(edge: .top).combined(with: .opacity)))
             }
         }
+        .frame(width: contentWidth, height: height)
         .padding(.horizontal, horizontalPadding)
-        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
         .clipped()
         .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: keyed)
         .accessibilityHidden(true)
@@ -374,18 +382,23 @@ private struct NotchCompactLyricLinesView: View {
 
 /// Active compact lyric line: stays centred when it fits, or glides horizontally
 /// like a marquee when longer than the island so the full verse stays readable.
+/// Anchored to a fixed-width clear box so overflowing text inside the overlay
+/// never widens the surrounding lyric stack beyond the island's bounds.
 private struct NotchCompactActiveLyricLine: View {
     let text: String
     let lineID: String
+    let availableWidth: CGFloat
     let duration: TimeInterval?
     let playbackRate: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var availableWidth: CGFloat = 0
+    @State private var renderedTextWidth: CGFloat = 0
     @State private var offset: CGFloat = 0
     @State private var hasScrolled = false
     @State private var reachedEnd = false
 
-    private var textWidth: CGFloat { NotchCompactLyricsLayout.activeLineWidth(text) }
+    private var textWidth: CGFloat {
+        max(NotchCompactLyricsLayout.activeLineWidth(text), renderedTextWidth)
+    }
 
     private var adjustedDuration: TimeInterval? {
         guard let duration, duration > 0 else { return nil }
@@ -401,54 +414,57 @@ private struct NotchCompactActiveLyricLine: View {
 
     var body: some View {
         let overflows = schedule != nil
-        Group {
-            if overflows {
-                Text(text)
-                    .font(Font(NotchCompactLyricsLayout.activeFont as CTFont))
-                    .foregroundStyle(.white.opacity(0.96))
-                    .fixedSize(horizontal: true, vertical: false)
-                    .offset(x: offset)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .clipped()
-                    .mask(edgeFade)
-            } else {
-                Text(text)
-                    .font(Font(NotchCompactLyricsLayout.activeFont as CTFont))
-                    .foregroundStyle(.white.opacity(0.96))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity)
+        Color.clear
+            .frame(width: availableWidth, height: NotchCompactLyricsLayout.lineHeight)
+            .overlay(alignment: overflows ? .leading : .center) {
+                if overflows {
+                    Text(text)
+                        .font(Font(NotchCompactLyricsLayout.activeFont as CTFont))
+                        .foregroundStyle(.white.opacity(0.96))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured in
+                            if measured > 0 { renderedTextWidth = measured }
+                        }
+                        .offset(x: offset)
+                } else {
+                    Text(text)
+                        .font(Font(NotchCompactLyricsLayout.activeFont as CTFont))
+                        .foregroundStyle(.white.opacity(0.96))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(width: availableWidth)
+                }
             }
-        }
-        .frame(maxWidth: .infinity, minHeight: NotchCompactLyricsLayout.lineHeight,
-               maxHeight: NotchCompactLyricsLayout.lineHeight)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
-        .task(id: "\(lineID)|\(Int(availableWidth.rounded()))|\(reduceMotion)") {
-            offset = 0
-            hasScrolled = false
-            reachedEnd = false
-            guard let schedule else { return }
-            try? await Task.sleep(for: .seconds(schedule.delay))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeIn(duration: 0.2)) { hasScrolled = true }
-            withAnimation(.linear(duration: schedule.duration)) {
-                offset = -schedule.overflow
+            .clipped()
+            .mask(edgeFade(overflows: overflows))
+            .onChange(of: lineID) { renderedTextWidth = 0 }
+            .task(id: "\(lineID)|\(Int(availableWidth.rounded()))|\(Int(textWidth.rounded()))|\(reduceMotion)") {
+                offset = 0
+                hasScrolled = false
+                reachedEnd = false
+                guard let schedule else { return }
+                try? await Task.sleep(for: .seconds(schedule.delay))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeIn(duration: 0.2)) { hasScrolled = true }
+                withAnimation(.linear(duration: schedule.duration)) {
+                    offset = -schedule.overflow
+                }
+                try? await Task.sleep(for: .seconds(schedule.duration))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.2)) { reachedEnd = true }
             }
-            try? await Task.sleep(for: .seconds(schedule.duration))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.2)) { reachedEnd = true }
-        }
     }
 
-    private var edgeFade: some View {
+    private func edgeFade(overflows: Bool) -> some View {
         let width = max(1, availableWidth)
         let fade = min(0.08, 12 / width)
         return LinearGradient(
             stops: [
-                .init(color: hasScrolled ? .clear : .white, location: 0),
+                .init(color: (overflows && hasScrolled) ? .clear : .white, location: 0),
                 .init(color: .white, location: fade),
                 .init(color: .white, location: 1 - fade),
-                .init(color: reachedEnd ? .white : .clear, location: 1),
+                .init(color: (overflows && !reachedEnd) ? .clear : .white, location: 1),
             ],
             startPoint: .leading,
             endPoint: .trailing)
