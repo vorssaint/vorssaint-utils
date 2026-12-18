@@ -305,6 +305,7 @@ struct NotchCapsuleMusicStrip: View {
                         playback: playback,
                         lyrics: lyrics,
                         snapshotLines: snapshotLines,
+                        width: resolvedSize.width,
                         height: lyricHeight,
                         bottomPadding: 2,
                         horizontalPadding: bodySide + NotchCompactLyricsLayout.horizontalPadding)
