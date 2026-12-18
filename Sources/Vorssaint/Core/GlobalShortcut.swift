@@ -51,6 +51,47 @@ struct GlobalShortcutModifiers: OptionSet, Hashable {
         return caps
     }
 
+    /// The Super Key is this app's synthetic combination of all four
+    /// modifiers: one key the user holds, not four caps pressed together.
+    static let superKeyCombination: GlobalShortcutModifiers = validMask
+
+    var isSuperKeyCombination: Bool { self == .superKeyCombination }
+
+    /// The one glyph the Super Key prints as. It is one key, so it gets one
+    /// cap of its own rather than the four it is built from (issue #3701).
+    /// The same mark the Command Bar badges use (#3738).
+    static let superKeyGlyph = "◇"
+
+    /// The caps as the user should see them. The Super Key collapses into its
+    /// single diamond; every ordinary combination keeps its own glyphs.
+    var displayCaps: [String] {
+        isSuperKeyCombination ? [Self.superKeyGlyph] : keyCaps
+    }
+
+    /// A chord with no key of its own, written the way the user should read
+    /// it: the Super Key alone is the diamond, anything else is its caps.
+    var displayChord: String { displayCaps.joined() }
+
+    /// The modifiers by the names their keys carry, for the places that print
+    /// the diamond but still have to say what it stands for. A glyph is
+    /// punctuation to a screen reader, and the Super Key is all four modifiers
+    /// however it prints. The names stay as the keys spell them on every
+    /// keyboard, like the shortcut field's Control, Option and Command.
+    var spokenModifierNames: [String] {
+        var names: [String] = []
+        if contains(.control) { names.append("Control") }
+        if contains(.option) { names.append("Option") }
+        if contains(.shift) { names.append("Shift") }
+        if contains(.command) { names.append("Command") }
+        return names
+    }
+
+    /// The names joined the way the user's language lists things, so the
+    /// sentence reads naturally in every locale without a string of its own.
+    var spokenChord: String {
+        ListFormatter.localizedString(byJoining: spokenModifierNames)
+    }
+
     var storageTokens: [String] {
         var tokens: [String] = []
         if contains(.control) { tokens.append("control") }

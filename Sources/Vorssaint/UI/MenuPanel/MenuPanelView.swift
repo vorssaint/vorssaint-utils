@@ -1824,11 +1824,21 @@ struct QuickControlsSection: View {
         case .superKey:
             let superKeyStrings = FeatureStrings.superKey(l10n.language)
             let superKeySource = SuperKeySource.sanitized(superKeySourceRaw)
-            let keyCaps = SuperKeySupport.modifiers(from: superKeyModifierStorage).keyCaps.joined()
+            let superKeyModifiers = SuperKeySupport.modifiers(from: superKeyModifierStorage)
+            let keyCaps = superKeyModifiers.displayChord
             let modifierCaption = String(
                 format: superKeyStrings.panelCaptionFormat,
                 superKeyStrings.sourceLabel(superKeySource),
                 keyCaps
+            )
+            // The diamond names one key, but the mapping it holds is still four
+            // modifiers, and a glyph alone reads as punctuation. The row's
+            // tooltip and its voice name them, so the mapping the caption
+            // prints as ◇ stays legible to everyone (review of #4005).
+            let modifierSpokenCaption = String(
+                format: superKeyStrings.panelCaptionFormat,
+                superKeyStrings.sourceLabel(superKeySource),
+                superKeyModifiers.spokenChord
             )
             // Issue #2896: while the key is on with Accessibility, the
             // Settings link names the mapping. Only the key and its key caps,
@@ -1841,6 +1851,8 @@ struct QuickControlsSection: View {
             PanelToggleRow(title: superKeyStrings.pageTitle,
                            caption: caption(modifierCaption,
                                             needsAccessibility: superKeyEnabled),
+                           captionAccessibility: caption(modifierSpokenCaption,
+                                                         needsAccessibility: superKeyEnabled),
                            systemImage: superKeySource.systemImage,
                            isOn: $superKeyEnabled,
                            isEditing: editing,
@@ -1852,6 +1864,8 @@ struct QuickControlsSection: View {
                            accessoryTitle: superKeyEnabled
                                ? (permissions.accessibility ? mappingLabel : superKeyStrings.manageButton)
                                : nil,
+                           accessoryAccessibilityLabel: superKeyEnabled
+                               && permissions.accessibility ? modifierSpokenCaption : nil,
                            accessoryAction: {
                                SettingsRouter.shared.page = .superKey
                                appDelegate()?.openSettingsWindow()
@@ -2245,6 +2259,10 @@ struct UtilityActionButton: View {
 struct PanelToggleRow: View {
     let title: String
     let caption: String
+    /// A caption a screen reader and the tooltip read instead of the printed
+    /// one, for a row whose caption shows a mark the reader cannot name. The
+    /// Super Key's diamond stands for four modifiers; the row's voice says so.
+    var captionAccessibility: String? = nil
     let systemImage: String
     @Binding var isOn: Bool
     var badge: String? = nil
@@ -2259,13 +2277,20 @@ struct PanelToggleRow: View {
     /// Optional inline action under the title (e.g. "Open the shelf (3)"),
     /// shown only outside edit mode.
     var accessoryTitle: String? = nil
+    /// The accessory link's label when its printed title is shorter than the
+    /// meaning of the action it opens.
+    var accessoryAccessibilityLabel: String? = nil
     var accessoryAction: (() -> Void)? = nil
 
     var body: some View {
         rowContent
             .panelRowInsets()
-            .panelRowDescription(showsCaption ? nil : caption)
+            .panelRowDescription(showsCaption ? nil : detailCaption)
     }
+
+    /// What the row says when the caption is not printed: the plain caption,
+    /// or the sentence that names a mark the caption prints as a glyph.
+    private var detailCaption: String { captionAccessibility ?? caption }
 
     /// Only a problem to fix is spelled out on the row, and every description
     /// in edit mode. Otherwise what the switch does is the tooltip, like on
@@ -2325,6 +2350,7 @@ struct PanelToggleRow: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
+                    .accessibilityLabel(accessoryAccessibilityLabel ?? accessoryTitle)
                 }
             }
             Spacer(minLength: 0)
@@ -2344,7 +2370,7 @@ struct PanelToggleRow: View {
                 .labelsHidden()
                 .controlSize(.small)
                 .toggleStyle(.switch)
-                .accessibilityHint(showsCaption ? "" : caption)
+                .accessibilityHint(showsCaption ? "" : detailCaption)
         }
     }
 
