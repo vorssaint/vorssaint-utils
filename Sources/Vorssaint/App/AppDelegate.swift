@@ -1923,12 +1923,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     /// it only closes the windows, so the menu bar icon and every background
     /// feature keep running. The menu bar menu and the panel still quit.
     @objc private func commandQuitApp() {
-        guard UserDefaults.standard.bool(forKey: DefaultsKey.keepRunningOnCommandQ) else {
+        guard CommandQuitSupport.keepsRunning() else {
             NSApp.terminate(nil)
             return
         }
-        for window in NSApp.windows where window.isVisible && window.styleMask.contains(.titled) {
+        for window in NSApp.windows where CommandQuitSupport.closesWithCommandQ(
+            isVisible: window.isVisible, isTitled: window.styleMask.contains(.titled)) {
             window.performClose(nil)
+        }
+        // A floating panel (scratchpad, Command Bar, Quick Launcher) is
+        // borderless, so it is only dismissed when it is the key window.
+        if let key = NSApp.keyWindow, key.isVisible, !key.styleMask.contains(.titled) {
+            key.orderOut(nil)
         }
     }
 
