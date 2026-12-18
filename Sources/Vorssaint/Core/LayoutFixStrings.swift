@@ -32,11 +32,14 @@ extension FeatureStrings {
     static func layoutFix(_ language: AppLanguage) -> LayoutFixStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -66,6 +69,23 @@ extension LayoutFixStrings {
         layoutsCaption: "Layouts the fix chooses from, in the Input menu order.",
         trySection: "Try It",
         tryPrompt: "Type a word in the wrong layout here, then tap the trigger key"
+    )
+
+    static let nl = LayoutFixStrings(
+        pageTitle: "Indelingscorrectie",
+        hubDescription: "Typt een woord opnieuw dat in de verkeerde toetsenbordindeling is getypt.",
+        enableToggle: "Corrigeer woorden die in de verkeerde indeling zijn getypt",
+        enableCaption: "Tik op de activeringstoets na een woord in de verkeerde indeling, of met tekst geselecteerd. Tik nogmaals voor de volgende indeling; de laatste tik zet het origineel terug. De invoerbron wisselt ook.",
+        activeNow: "Actief",
+        triggerSection: "Activeringstoets",
+        triggerCaption: "Een korte tik op zichzelf. Samen met een andere toets werkt de toets zoals gewoonlijk.",
+        triggerRightOption: "Tik op rechter ⌥",
+        triggerLeftOption: "Tik op linker ⌥",
+        triggerDoubleShift: "Dubbele tik op ⇧",
+        layoutsSection: "Indelingen",
+        layoutsCaption: "Indelingen waaruit de correctie kiest, in de volgorde van het invoermenu.",
+        trySection: "Probeer het",
+        tryPrompt: "Typ hier een woord in de verkeerde indeling en tik dan op de activeringstoets"
     )
 
     static let ptBR = LayoutFixStrings(
@@ -136,6 +156,23 @@ extension LayoutFixStrings {
         tryPrompt: "Escribe aquí una palabra con la distribución equivocada y pulsa la tecla de activación"
     )
 
+    static let ca = LayoutFixStrings(
+        pageTitle: "Correcció de la disposició",
+        hubDescription: "Torna a escriure una paraula escrita amb la disposició de teclat equivocada.",
+        enableToggle: "Corregeix les paraules escrites amb la disposició equivocada",
+        enableCaption: "Fes un toc a la tecla d’activació després d’una paraula escrita amb la disposició equivocada, o amb text seleccionat. Torna-hi per passar a la disposició següent; l’últim toc recupera l’original. La font d’entrada també canvia.",
+        activeNow: "Activa",
+        triggerSection: "Tecla d’activació",
+        triggerCaption: "Un toc ràpid tot sol. Si la mantens premuda amb una altra tecla, funciona com sempre.",
+        triggerRightOption: "Toc a la ⌥ dreta",
+        triggerLeftOption: "Toc a la ⌥ esquerra",
+        triggerDoubleShift: "Doble toc a ⇧",
+        layoutsSection: "Disposicions",
+        layoutsCaption: "Disposicions entre les quals tria la correcció, en l’ordre del menú d’entrada.",
+        trySection: "Prova-ho",
+        tryPrompt: "Escriu aquí una paraula amb la disposició equivocada i fes un toc a la tecla d’activació"
+    )
+
     static let sk = LayoutFixStrings(
         pageTitle: "Oprava rozloženia",
         hubDescription: "Prepíše slovo napísané v nesprávnom rozložení klávesnice.",
@@ -151,6 +188,23 @@ extension LayoutFixStrings {
         layoutsCaption: "Rozloženia, z ktorých oprava vyberá, v poradí ponuky vstupu.",
         trySection: "Vyskúšajte",
         tryPrompt: "Napíšte sem slovo v nesprávnom rozložení a ťuknite na spúšťací kláves"
+    )
+
+    static let cs = LayoutFixStrings(
+        pageTitle: "Oprava rozložení",
+        hubDescription: "Přepíše slovo napsané v nesprávném rozložení klávesnice.",
+        enableToggle: "Opravovat slova napsaná v nesprávném rozložení",
+        enableCaption: "Klepněte na spouštěcí klávesu po slově napsaném v nesprávném rozložení nebo s vybraným textem. Další klepnutí přepne na další rozložení, poslední vrátí původní text. Přepne se i zdroj vstupu.",
+        activeNow: "Aktivní",
+        triggerSection: "Spouštěcí klávesa",
+        triggerCaption: "Rychlé samostatné klepnutí. Při podržení s jinou klávesou funguje klávesa jako obvykle.",
+        triggerRightOption: "Klepnutí na pravý ⌥",
+        triggerLeftOption: "Klepnutí na levý ⌥",
+        triggerDoubleShift: "Dvojité klepnutí na ⇧",
+        layoutsSection: "Rozložení",
+        layoutsCaption: "Rozložení, ze kterých oprava vybírá, v pořadí nabídky vstupu.",
+        trySection: "Vyzkoušejte",
+        tryPrompt: "Napište sem slovo v nesprávném rozložení a klepněte na spouštěcí klávesu"
     )
 
     static let de = LayoutFixStrings(
