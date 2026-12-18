@@ -18,6 +18,7 @@ enum MenuPanelFocusTarget: Equatable {
     case normal
     case section(PanelSectionID)
     case metric(MetricDetailKind)
+    case sound
 }
 
 final class MenuPanelFocus: ObservableObject {
@@ -25,6 +26,8 @@ final class MenuPanelFocus: ObservableObject {
 
     @Published private(set) var request: MenuPanelFocusRequest?
     @Published private(set) var activeMetric: MetricDetailKind?
+    /// True while the panel shows only the mixer, opened from the sound item.
+    @Published private(set) var soundActive = false
     @Published private(set) var isSwitchingMetricAnchor = false
     @Published private(set) var popoverIsVisible = false
     private var serial = 0
@@ -34,23 +37,34 @@ final class MenuPanelFocus: ObservableObject {
     func showNormalPanel() {
         serial += 1
         activeMetric = nil
+        soundActive = false
         request = MenuPanelFocusRequest(target: .normal, serial: serial)
     }
 
     func focus(_ section: PanelSectionID) {
         serial += 1
         activeMetric = nil
+        soundActive = false
         request = MenuPanelFocusRequest(target: .section(section), serial: serial)
     }
 
     func focus(_ metric: MetricDetailKind) {
         serial += 1
         activeMetric = metric
+        soundActive = false
         request = MenuPanelFocusRequest(target: .metric(metric), serial: serial)
+    }
+
+    func focusSound() {
+        serial += 1
+        activeMetric = nil
+        soundActive = true
+        request = MenuPanelFocusRequest(target: .sound, serial: serial)
     }
 
     func clearMetricFocus() {
         activeMetric = nil
+        soundActive = false
     }
 
     func setSwitchingMetricAnchor(_ switching: Bool) {
@@ -89,9 +103,11 @@ struct MenuPanelView: View {
     @AppStorage(DefaultsKey.panelSectionOrder) private var sectionOrderRaw = ""
     @State private var navigableContentHeight: CGFloat = 0
     @State private var metricContentHeight: CGFloat = 0
+    @State private var soundContentHeight: CGFloat = 0
     @State private var updateBannerHeight: CGFloat = 0
     @State private var selectedSection: PanelSectionID = PanelLayout.order.first ?? .keepAwake
     @State private var selectedMetric: MetricDetailKind?
+    @State private var showsSoundOnly = false
     @FocusState private var focusedSection: PanelSectionID?
 
     /// Cap the panel to the usable screen height so it never overflows the menu
@@ -113,6 +129,8 @@ struct MenuPanelView: View {
                 embeddedPanel(size: notchSize)
             } else if selectedMetric != nil {
                 metricPanel
+            } else if showsSoundOnly {
+                soundPanel
             } else {
                 navigablePanel
             }
@@ -150,6 +168,7 @@ struct MenuPanelView: View {
         if let selectedMetric {
             return selectedMetric.monitorNeeds
         }
+        if showsSoundOnly { return .none }
         switch activeSection {
         case .system: return SystemMonitorPanelNeeds(system: true)
         case .network: return SystemMonitorPanelNeeds(network: true)
@@ -168,15 +187,22 @@ struct MenuPanelView: View {
         switch request.target {
         case .normal:
             selectedMetric = nil
+            showsSoundOnly = false
         case .section(let section):
             guard isSectionVisible(section) else { return }
             selectedMetric = nil
+            showsSoundOnly = false
             selectedSection = section
             focusedSection = section
         case .metric(let metric):
             focusedSection = nil
+            showsSoundOnly = false
             selectedMetric = metric
             selectedSection = metric.panelSection
+        case .sound:
+            focusedSection = nil
+            selectedMetric = nil
+            showsSoundOnly = true
         }
     }
 
@@ -249,6 +275,24 @@ struct MenuPanelView: View {
         .panelGlassSurface()
     }
 
+    /// Only the mixer, for the sound menu bar item: no section tabs.
+    private var soundPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            UpdateBanner()
+                .reportHeight($updateBannerHeight)
+            header
+            OverlayScrollView(measuredHeight: $soundContentHeight) {
+                mixerOrPrioritySection(collapsible: false)
+                    .frame(width: 308)
+            }
+            .frame(width: 308, height: soundScrollHeight)
+            footer
+        }
+        .padding(12)
+        .frame(width: 332, height: soundPanelHeight)
+        .panelGlassSurface()
+    }
+
     /// The major sections in the user's saved order. Reading `sectionOrderRaw`
     /// (the @AppStorage backing) establishes the dependency so reordering in
     /// Settings refreshes the live panel; PanelLayout fills in any sections the
@@ -284,6 +328,20 @@ struct MenuPanelView: View {
         min(maxHeight, max(220, metricScrollHeight + navigableChromeHeight))
     }
 
+    private var soundScrollHeight: CGFloat {
+        let measured = soundContentHeight == 0 ? estimatedNavigableContentHeight(for: .mixer) : soundContentHeight
+        return min(measured, max(80, maxHeight - soundChromeHeight))
+    }
+
+    private var soundPanelHeight: CGFloat {
+        min(maxHeight, max(220, soundScrollHeight + soundChromeHeight))
+    }
+
+    /// The sound panel has no section tabs: 30 pt of buttons and 12 of spacing.
+    private var soundChromeHeight: CGFloat {
+        navigableChromeHeight - 42
+    }
+
     private var navigableChromeHeight: CGFloat {
         let bannerHeight = updates.state.showsMenuPanelBanner
             ? (max(updateBannerHeight, 48) + 12)
@@ -292,7 +350,11 @@ struct MenuPanelView: View {
     }
 
     private var estimatedNavigableContentHeight: CGFloat {
-        switch activeSection {
+        estimatedNavigableContentHeight(for: activeSection)
+    }
+
+    private func estimatedNavigableContentHeight(for section: PanelSectionID) -> CGFloat {
+        switch section {
         case .keepAwake: return 250
         case .brightness: return 140
         case .mixer: return 250

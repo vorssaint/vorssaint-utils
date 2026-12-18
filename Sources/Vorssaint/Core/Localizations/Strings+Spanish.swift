@@ -647,6 +647,8 @@ extension Strings {
         preciseVolumeRollerEnable: "Usar pasos de volumen más finos",
         preciseVolumeRollerCaption: "Convierte ruedas y teclas de volumen en pasos más pequeños del sistema.",
         preciseVolumeRollerTapFailed: "No se pudo escuchar las teclas de volumen.",
+        mixerMenuBarIcon: "Mostrar el icono de sonido en la barra de menús",
+        mixerMenuBarIconCaption: "Abre el mezclador desde su propio icono, que sigue el volumen.",
         soundOutputSwitcherTitle: "Selector de salida",
         soundOutputSwitcherEnable: "Cambiar salidas con atajo",
         soundOutputSwitcherCaption: "Elige salidas y usa el atajo para pasar a la siguiente disponible.",

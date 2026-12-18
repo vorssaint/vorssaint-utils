@@ -556,6 +556,8 @@ struct MixerOptionsControls: View {
     private var headphonesDisconnectVolumePercent = Defaults.defaultMixerHeadphonesDisconnectVolumePercent
     @AppStorage(DefaultsKey.preciseVolumeRollerEnabled)
     private var preciseVolumeRollerEnabled = false
+    @AppStorage(DefaultsKey.mixerMenuBarIcon)
+    private var menuBarIcon = false
     @State private var showListChooser = false
     var includeSharedAudioFeatures = true
 
@@ -566,6 +568,9 @@ struct MixerOptionsControls: View {
             }
             headphoneDisconnectProtectionToggle
             preciseVolumeRollerToggle
+            if AppFeature.mixer.isAvailable {
+                menuBarIconToggle
+            }
             if includeSharedAudioFeatures, AppFeature.soundOutputSwitcher.isAvailable {
                 SoundOutputSwitcherControls()
             }
@@ -627,6 +632,19 @@ struct MixerOptionsControls: View {
 
     private var headphonesDisconnectDisplayPercent: Int {
         Defaults.sanitizedMixerHeadphonesDisconnectVolumePercent(headphonesDisconnectVolumePercent)
+    }
+
+    private var menuBarIconToggle: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Toggle(l10n.s.mixerMenuBarIcon, isOn: $menuBarIcon)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 11.5, weight: .medium))
+
+            Text(l10n.s.mixerMenuBarIconCaption)
+                .font(.system(size: 9.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var preciseVolumeRollerToggle: some View {
