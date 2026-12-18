@@ -380,10 +380,11 @@ private struct NotchCompactLyricLinesView: View {
     }
 }
 
-/// Active compact lyric line: stays centred when it fits, or glides horizontally
-/// like a marquee when longer than the island so the full verse stays readable.
-/// Anchored to a fixed-width clear box so overflowing text inside the overlay
-/// never widens the surrounding lyric stack beyond the island's bounds.
+/// Active compact lyric line: stays centred when it fits, glides horizontally
+/// like a marquee when longer than the island, or wraps across multiple lines
+/// under Reduce Motion so the full verse remains readable without scrolling.
+/// Anchored to a fixed-width clear box in marquee mode so overflowing text
+/// inside the overlay never widens the surrounding lyric stack.
 private struct NotchCompactActiveLyricLine: View {
     let text: String
     let lineID: String
@@ -413,47 +414,58 @@ private struct NotchCompactActiveLyricLine: View {
     }
 
     var body: some View {
-        let overflows = schedule != nil
-        Color.clear
-            .frame(width: availableWidth, height: NotchCompactLyricsLayout.lineHeight)
-            .overlay(alignment: overflows ? .leading : .center) {
-                if overflows {
-                    Text(text)
-                        .font(Font(NotchCompactLyricsLayout.activeFont as CTFont))
-                        .foregroundStyle(.white.opacity(0.96))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured in
-                            if measured > 0 { renderedTextWidth = measured }
-                        }
-                        .offset(x: offset)
-                } else {
-                    Text(text)
-                        .font(Font(NotchCompactLyricsLayout.activeFont as CTFont))
-                        .foregroundStyle(.white.opacity(0.96))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(width: availableWidth)
+        if reduceMotion {
+            Text(text)
+                .font(Font(NotchCompactLyricsLayout.activeFont as CTFont))
+                .foregroundStyle(.white.opacity(0.96))
+                .multilineTextAlignment(.center)
+                .lineLimit(NotchCompactLyricsLayout.maximumWrappedLines)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: availableWidth)
+                .frame(minHeight: NotchCompactLyricsLayout.lineHeight)
+        } else {
+            let overflows = schedule != nil
+            Color.clear
+                .frame(width: availableWidth, height: NotchCompactLyricsLayout.lineHeight)
+                .overlay(alignment: overflows ? .leading : .center) {
+                    if overflows {
+                        Text(text)
+                            .font(Font(NotchCompactLyricsLayout.activeFont as CTFont))
+                            .foregroundStyle(.white.opacity(0.96))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured in
+                                if measured > 0 { renderedTextWidth = measured }
+                            }
+                            .offset(x: offset)
+                    } else {
+                        Text(text)
+                            .font(Font(NotchCompactLyricsLayout.activeFont as CTFont))
+                            .foregroundStyle(.white.opacity(0.96))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(width: availableWidth)
+                    }
                 }
-            }
-            .clipped()
-            .mask(edgeFade(overflows: overflows))
-            .onChange(of: lineID) { renderedTextWidth = 0 }
-            .task(id: "\(lineID)|\(Int(availableWidth.rounded()))|\(Int(textWidth.rounded()))|\(reduceMotion)") {
-                offset = 0
-                hasScrolled = false
-                reachedEnd = false
-                guard let schedule else { return }
-                try? await Task.sleep(for: .seconds(schedule.delay))
-                guard !Task.isCancelled else { return }
-                withAnimation(.easeIn(duration: 0.2)) { hasScrolled = true }
-                withAnimation(.linear(duration: schedule.duration)) {
-                    offset = -schedule.overflow
+                .clipped()
+                .mask(edgeFade(overflows: overflows))
+                .onChange(of: lineID) { renderedTextWidth = 0 }
+                .task(id: "\(lineID)|\(Int(availableWidth.rounded()))|\(Int(textWidth.rounded()))|\(reduceMotion)") {
+                    offset = 0
+                    hasScrolled = false
+                    reachedEnd = false
+                    guard let schedule else { return }
+                    try? await Task.sleep(for: .seconds(schedule.delay))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(.easeIn(duration: 0.2)) { hasScrolled = true }
+                    withAnimation(.linear(duration: schedule.duration)) {
+                        offset = -schedule.overflow
+                    }
+                    try? await Task.sleep(for: .seconds(schedule.duration))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(.easeOut(duration: 0.2)) { reachedEnd = true }
                 }
-                try? await Task.sleep(for: .seconds(schedule.duration))
-                guard !Task.isCancelled else { return }
-                withAnimation(.easeOut(duration: 0.2)) { reachedEnd = true }
-            }
+        }
     }
 
     private func edgeFade(overflows: Bool) -> some View {

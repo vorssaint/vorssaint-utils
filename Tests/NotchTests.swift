@@ -1964,6 +1964,16 @@ enum NotchTests {
                      && timedMarquee!.delay + timedMarquee!.duration < 3.5
                      && untimedMarquee != nil && untimedMarquee!.overflow == 120 && untimedMarquee!.duration >= 1.2,
                      "overflowing active lyrics schedule a smooth marquee sized to finish before the next line")
+
+        // Under Reduce Motion, overflowing active lines wrap instead of scrolling and stay capped.
+        let shortWrapped = NotchCompactLyricsLayout.wrappedLineCount(for: "Ho!", availableWidth: 280)
+        let longLine = "Finally divided by a word so undecided and there's nowhere to go"
+        let longWrapped = NotchCompactLyricsLayout.wrappedLineCount(for: longLine, availableWidth: 280)
+        let hugeLine = Array(repeating: longLine, count: 6).joined(separator: " ")
+        let cappedWrapped = NotchCompactLyricsLayout.wrappedLineCount(for: hugeLine, availableWidth: 200)
+        suite.expect(shortWrapped == 1 && longWrapped >= 2 && longWrapped <= NotchCompactLyricsLayout.maximumWrappedLines
+                     && cappedWrapped == NotchCompactLyricsLayout.maximumWrappedLines,
+                     "Reduce Motion wrapped line count stays 1 for short lines, wraps long lines and caps at maximumWrappedLines")
     }
 
     private static func activitySelectionContracts(_ suite: TestSuite) {

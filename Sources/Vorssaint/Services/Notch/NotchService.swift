@@ -765,7 +765,25 @@ final class NotchService: ObservableObject {
     }
 
     var compactMusicLyricsLineCount: Int {
-        compactMusicLyricsWindow?.lines.count ?? 0
+        guard let window = compactMusicLyricsWindow else { return 0 }
+        let baseCount = window.lines.count
+        guard NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let active = window.lines.first(where: { $0.isActive }) else {
+            return baseCount
+        }
+        let textWidth = compactMusicLyricsTextWidth
+        let inset = NotchLayout.shoulder + NotchCompactLyricsLayout.horizontalPadding
+        let availableWidth: CGFloat
+        if geometry.floats {
+            let baseSize = NotchCapsuleLayout.musicSurface(title: nil, lyricsTextWidth: textWidth,
+                                                           lyricsLineCount: baseCount, geometry: geometry)
+            availableWidth = max(0, baseSize.width - inset * 2)
+        } else {
+            let baseGeo = geometry.compactMusicGeometry(lyricsTextWidth: textWidth, lyricsLineCount: baseCount)
+            availableWidth = max(0, baseGeo.compactActivitySize.width - inset * 2)
+        }
+        let extra = NotchCompactLyricsLayout.wrappedLineCount(for: active.text, availableWidth: availableWidth) - 1
+        return baseCount + max(0, extra)
     }
 
     /// Keeps pinned lyrics active in `NotchLyricsService` while music plays.
