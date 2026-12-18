@@ -433,6 +433,7 @@ final class Permissions: ObservableObject {
 
     enum AutomationTarget: String, CaseIterable {
         case finder = "com.apple.finder"
+        case calendar = "com.apple.iCal"
     }
 
     enum AutomationStatus {

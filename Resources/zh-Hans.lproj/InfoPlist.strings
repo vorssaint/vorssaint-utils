@@ -1,5 +1,5 @@
 /* macOS Automation permission prompt. */
-"NSAppleEventsUsageDescription" = "Vorssaint 使用自动化来移动文件、将项目移到废纸篓、打开请求的命令以及控制媒体 App 的播放。";
+"NSAppleEventsUsageDescription" = "Vorssaint 使用自动化来移动文件、将项目移到废纸篓、打开请求的命令、控制媒体 App 的播放，以及在会议前刷新日历。";
 
 /* macOS Screen & System Audio Recording permission prompt. */
 "NSAudioCaptureUsageDescription" = "Vorssaint 使用各个 App 的音频来调节混音器中的音量，并让 Dynamic Island 的音乐音柱随音乐跳动。你可以决定是否在录音或屏幕录制中加入 Mac 的声音、通过 AirPlay 播放声音或共享录制内容。";
@@ -21,4 +21,4 @@
 "NSDocumentsFolderUsageDescription" = "Vorssaint 将确认的 WhatsApp 下载整理到你明确选择的目标文件夹中。如果你把截图保存在这里，清理功能还会查找被遗忘的截图。";
 "NSNetworkVolumesUsageDescription" = "Vorssaint 将确认的 WhatsApp 下载整理到你明确选择的目标文件夹中。如果你把截图保存在这里，清理功能还会查找被遗忘的截图。";
 "NSRemovableVolumesUsageDescription" = "Vorssaint 将确认的 WhatsApp 下载整理到你明确选择的目标文件夹中。如果你把截图保存在这里，清理功能还会查找被遗忘的截图。";
-"NSCalendarsFullAccessUsageDescription" = "在屏幕顶部显示即将到来的日程。日历事件仅保留在这台 Mac 上。";
+"NSCalendarsFullAccessUsageDescription" = "在屏幕顶部显示即将到来的日程，并在会议前提醒你。日历事件仅保留在这台 Mac 上。";
