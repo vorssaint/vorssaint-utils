@@ -358,7 +358,10 @@ enum AgentUsageArchiveTests {
               "copilotTurnID", "copilotFinalResponse", "cursorPromptCount", "cursorPromptTimestamp", "cursorLastActivity",
               "cursorUnmeteredMinutes", "cursorUnmeteredModelMinutes", "cursorUndatedResponseThrough",
               "cursorUnmeteredResponses", "cursorEarliestUnmeteredResponse",
-              "parentSession", "openCodeSessions", "runningCommands"])
+              "parentSession", "openCodeSessions", "runningCommands",
+              "lmStudioInPrediction", "lmStudioInUsage", "lmStudioInCompletionDetails", "lmStudioInPromptDetails",
+              "lmStudioPredictionDate", "lmStudioPredictionModel", "lmStudioPredictionID",
+              "lmStudioCachedTokens", "lmStudioPromptTokens", "lmStudioCompletionTokens", "lmStudioReasoningTokens"])
         ]
         for layout in layouts {
             suite.expect(layout.stored == layout.written,
