@@ -5,7 +5,7 @@
 "NSAudioCaptureUsageDescription" = "Vorssaint 使用各个 App 的音频来调节混音器中的音量，并让 Dynamic Island 的音乐音柱随音乐跳动。你可以决定是否在录音或屏幕录制中加入 Mac 的声音、通过 AirPlay 播放声音或共享录制内容。";
 
 /* macOS Bluetooth permission prompt. */
-"NSBluetoothAlwaysUsageDescription" = "Vorssaint 仅使用蓝牙读取已连接外设的电池电量。不会有任何数据离开你的 Mac。";
+"NSBluetoothAlwaysUsageDescription" = "Vorssaint 使用蓝牙权限在睡眠或开合上盖时打开或关闭蓝牙、重新连接配件并读取其电池电量。";
 
 /* macOS Microphone permission prompt. */
 "NSMicrophoneUsageDescription" = "只有在你为录音或屏幕录制开启麦克风时，Vorssaint 才会使用麦克风。你可以自行决定是否共享录制内容。创建临时链接时，视频会连同你保留的音频一起上传。";

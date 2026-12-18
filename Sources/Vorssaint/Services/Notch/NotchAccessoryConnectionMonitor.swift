@@ -38,7 +38,7 @@ final class NotchAccessoryConnectionMonitor {
     private let makeSource: (@escaping Perform) -> NotchAccessoryConnectionSource
     private var session: Session?
 
-    init(perform: @escaping Perform = { NotchAccessoryBluetoothRunLoop.shared.perform($0) },
+    init(perform: @escaping Perform = { BluetoothConnectionRunLoop.shared.perform($0) },
          deliver: @escaping Perform = { DispatchQueue.main.async(execute: $0) },
          makeSource: @escaping (@escaping Perform) -> NotchAccessoryConnectionSource = {
              NotchAccessoryBluetoothSource(perform: $0)
@@ -176,8 +176,8 @@ private final class NotchAccessoryBluetoothSource: NSObject, NotchAccessoryConne
 
 /// Starts lazily and asynchronously. A serial dispatch queue alone is not a
 /// stable thread/run loop for IOBluetooth's notification registrations.
-private final class NotchAccessoryBluetoothRunLoop {
-    static let shared = NotchAccessoryBluetoothRunLoop()
+final class BluetoothConnectionRunLoop {
+    static let shared = BluetoothConnectionRunLoop()
     private let lock = NSLock()
     private var runLoop: CFRunLoop?
     private var pending: [() -> Void] = []
