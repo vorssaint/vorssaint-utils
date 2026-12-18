@@ -128,13 +128,9 @@ struct NotchScratchpadView: View {
                                         completesTaskBoxes: true,
                                         continuesLists: true,
                                         onCommandReturn: { pad.togglePreview() },
-                                        isActive: !pad.isPreviewing) { view in
-                            PlainTextEditor.trackDocument(in: view, text: pad.$text) { [pad] in pad.selectedPadID }
-                            view.insertionPointColor = .white
-                            editor.view = view
-                            editor.padID = nil
-                            scheduleOpen(view)
-                        }
+                                        onSwipe: { pad.navigate($0) },
+                                        isActive: !pad.isPreviewing,
+                                        onCreate: configureEditor)
                         .opacity(pad.isPreviewing ? 0 : 1)
                         .allowsHitTesting(!pad.isPreviewing)
                         .accessibilityHidden(pad.isPreviewing)
@@ -146,7 +142,8 @@ struct NotchScratchpadView: View {
                                             isCurrent: { [pad, id = pad.selectedPadID] in
                                                 pad.isPreviewing && pad.selectedPadID == id
                                             },
-                                            onToggleTask: { pad.toggleTask(box: $0, through: editor.view) })
+                                            onToggleTask: { pad.toggleTask(box: $0, through: editor.view) },
+                                            onSwipe: { pad.navigate($0) })
                         } else if pad.text.isEmpty {
                             Text(text.placeholder)
                                 .font(.system(size: textSize))
@@ -391,6 +388,15 @@ struct NotchScratchpadView: View {
         .frame(height: 22)
         .background(.white.opacity(selected ? 0.14 : 0.05), in: Capsule())
         .contentShape(Capsule())
+    }
+
+    private func configureEditor(_ view: NSTextView) {
+        PlainTextEditor.trackDocument(in: view, text: pad.$text) { [pad] in pad.selectedPadID }
+        view.insertionPointColor = .white
+        editor.view = view
+        pad.registerIslandTextView(view)
+        editor.padID = nil
+        scheduleOpen(view)
     }
 
     private func rememberPosition() {

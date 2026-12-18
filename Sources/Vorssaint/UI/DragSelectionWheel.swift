@@ -14,6 +14,8 @@ import AppKit
     /// runs inside that mouse-down, so this is set for exactly its duration.
     private static weak var selecting: NSWindow?
 
+    static var isSelectingText: Bool { selecting != nil }
+
     /// Dispatches a window's event, noting while it runs whether a press
     /// began on a text view.
     static func sendEvent(_ event: NSEvent, in window: NSWindow, send: () -> Void) {

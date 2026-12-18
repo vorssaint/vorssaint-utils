@@ -60,6 +60,7 @@ struct PlainTextEditor: NSViewRepresentable {
     /// Command-Return, which the caller takes for its own: the pad turns it into
     /// the formatted reading.
     var onCommandReturn: (() -> Void)?
+    var onSwipe: ((ScratchpadDirection) -> Void)?
     /// False while the editor sits under something else, as the pad's
     /// formatted reading covers it: it is then hidden, so its text cursor
     /// does not show over what is on top.
@@ -76,6 +77,7 @@ struct PlainTextEditor: NSViewRepresentable {
          completesTaskBoxes: Bool = false,
          continuesLists: Bool = false,
          onCommandReturn: (() -> Void)? = nil,
+         onSwipe: ((ScratchpadDirection) -> Void)? = nil,
          isActive: Bool = true,
          onCreate: ((NSTextView) -> Void)? = nil) {
         self._text = text
@@ -87,12 +89,13 @@ struct PlainTextEditor: NSViewRepresentable {
         self.completesTaskBoxes = completesTaskBoxes
         self.continuesLists = continuesLists
         self.onCommandReturn = onCommandReturn
+        self.onSwipe = onSwipe
         self.isActive = isActive
         self.onCreate = onCreate
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
+        let scroll = makeScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -132,6 +135,17 @@ struct PlainTextEditor: NSViewRepresentable {
         context.coordinator.installLineMoveMonitor(for: textView)
         onCreate?(textView)
         return scroll
+    }
+
+    private func makeScrollView() -> NSScrollView {
+        let standard = NSTextView.scrollableTextView()
+        guard let onSwipe, let editor = standard.documentView else { return standard }
+        // Preserve the text system and sizing AppKit set up for the editor.
+        let scratchpad = ScratchpadScrollView(frame: standard.frame)
+        standard.documentView = nil
+        scratchpad.documentView = editor
+        scratchpad.onSwipe = onSwipe
+        return scratchpad
     }
 
     /// A tabbed editor reuses the same text view across documents. The owner
@@ -200,6 +214,7 @@ struct PlainTextEditor: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {
+        (nsView as? ScratchpadScrollView)?.onSwipe = onSwipe
         guard let textView = nsView.documentView as? NSTextView else { return }
         context.coordinator.departure = nil
         context.coordinator.continuesLists = continuesLists
