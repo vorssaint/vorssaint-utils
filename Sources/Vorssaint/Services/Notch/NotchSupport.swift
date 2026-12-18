@@ -894,6 +894,25 @@ enum NotchCompactLyricsLayout {
         return (text as NSString).size(withAttributes: [.font: activeFont]).width.rounded(.up) + NotchCapsuleLayout.air
     }
 
+    /// Maximum wrapped visual lines for an active lyric line under Reduce Motion.
+    static let maximumWrappedLines = 4
+
+    /// Visual lines occupied by one active lyric line wrapped to `availableWidth`
+    /// when Reduce Motion disables marquee scrolling.
+    static func wrappedLineCount(for text: String, availableWidth: CGFloat) -> Int {
+        guard !text.isEmpty, availableWidth.isFinite, availableWidth > 20 else { return 1 }
+        guard activeLineWidth(text) > availableWidth + 2 else { return 1 }
+        let wrapWidth = max(20, availableWidth - NotchCapsuleLayout.air)
+        let rect = (text as NSString).boundingRect(
+            with: NSSize(width: wrapWidth, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: activeFont])
+        let singleHeight = ("Ag" as NSString).size(withAttributes: [.font: activeFont]).height
+        guard singleHeight > 0 else { return 1 }
+        let lines = Int(ceil((rect.height - 1) / singleHeight))
+        return min(maximumWrappedLines, max(2, lines))
+    }
+
     struct MarqueeSchedule: Equatable {
         let overflow: CGFloat
         let delay: TimeInterval
