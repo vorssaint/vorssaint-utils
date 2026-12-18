@@ -1528,6 +1528,34 @@ enum SwitcherModelFeatureTests {
                                                                 canResolveSpaces: false,
                                                                 windowSpacesCount: 0),
                "App Switcher keeps the old behavior when the desktop queries are unavailable")
+        // MARK: Closed windows an app still lists as minimized (issue #512)
+
+        func minimizedClaimIsStale(isOnScreen: Bool = false, isAppHidden: Bool = false,
+                                   orderedIn: Bool?, tag: Bool?) -> Bool {
+            SwitcherSupport.minimizedClaimIsStale(isOnScreen: isOnScreen,
+                                                  isAppHidden: isAppHidden,
+                                                  isOrderedIn: { orderedIn },
+                                                  hasMinimizedTag: { tag })
+        }
+        suite.expect(minimizedClaimIsStale(orderedIn: false, tag: false),
+               "App Switcher drops an off-screen, ordered-out window without the Dock tag that its app lists as minimized")
+        suite.expect(!minimizedClaimIsStale(orderedIn: false, tag: true),
+               "App Switcher keeps a window the window server holds minimized in the Dock")
+        suite.expect(!minimizedClaimIsStale(orderedIn: true, tag: false),
+               "App Switcher keeps a minimized-looking window that is still ordered in")
+        suite.expect(!minimizedClaimIsStale(orderedIn: nil, tag: false)
+               && !minimizedClaimIsStale(orderedIn: false, tag: nil)
+               && !minimizedClaimIsStale(orderedIn: nil, tag: nil),
+               "App Switcher keeps a minimized window when the window server cannot answer")
+        suite.expect(!minimizedClaimIsStale(isOnScreen: true, orderedIn: false, tag: false)
+               && !minimizedClaimIsStale(isAppHidden: true, orderedIn: false, tag: false),
+               "App Switcher keeps visible and hidden-app windows out of the stale minimized check")
+        var askedWindowServer = false
+        _ = SwitcherSupport.minimizedClaimIsStale(isOnScreen: true, isAppHidden: false,
+                                                  isOrderedIn: { askedWindowServer = true; return false },
+                                                  hasMinimizedTag: { askedWindowServer = true; return false })
+        suite.expect(!askedWindowServer,
+               "App Switcher skips the window server questions for a visible surface")
         suite.expect(SwitcherSupport.sessionSourceItem(frontmostPID: 101,
                                                  focusedWindowID: nil,
                                                  items: [embeddedWindow])?.id == embeddedWindow.id,
