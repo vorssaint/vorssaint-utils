@@ -25,14 +25,22 @@ struct AgentTotals: Equatable {
     var unpriced = 0
     /// A Cursor reply in this total's scope had no usable counters.
     var includesUnmeteredCursorActivity = false
+    /// A reply without measured token counters, such as a legacy Antigravity log.
+    var includesUnmeteredActivity = false
 
-    var hasPartialCost: Bool { unpriced > 0 || includesUnmeteredCursorActivity }
+    var hasPartialCost: Bool { unpriced > 0 || includesUnmeteredCursorActivity || includesUnmeteredActivity }
 
     mutating func add(_ record: AgentUsageRecord) {
         tokens += record.tokens
         requests += max(0, record.requests)
         savings += record.savings
-        if let price = record.cost { cost += price } else { unpriced += 1 }
+        if let price = record.cost {
+            cost += price
+        } else if record.provider == .antigravity && record.tokens.total == 0 {
+            includesUnmeteredActivity = true
+        } else {
+            unpriced += 1
+        }
     }
 
     static func += (lhs: inout AgentTotals, rhs: AgentTotals) {
@@ -42,6 +50,7 @@ struct AgentTotals: Equatable {
         lhs.requests += rhs.requests
         lhs.unpriced += rhs.unpriced
         lhs.includesUnmeteredCursorActivity = lhs.includesUnmeteredCursorActivity || rhs.includesUnmeteredCursorActivity
+        lhs.includesUnmeteredActivity = lhs.includesUnmeteredActivity || rhs.includesUnmeteredActivity
     }
 
     /// Cost when every response had a price, tokens otherwise, so shares
