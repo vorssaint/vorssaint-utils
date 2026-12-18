@@ -31,6 +31,35 @@ enum NotchAudioLevelTests {
         var scaled: [Double] = []
         for _ in 0..<12 { scaled = quiet.next([0.1, 0.2, 0.3, 0.3, 0.2, 0.1, 0.05]) }
         expect(scaled.max().map { $0 > 0.8 } == true, "a quiet source still fills the meter")
+        // Music loses level per bin as it rises in pitch, about as pink noise
+        // does. Every band should still read about the same.
+        let pink = (0..<512).map { $0 == 0 ? Float(0) : 0.01 / Float($0).squareRoot() }
+        let pinkLevels = NotchAudioLevelSupport.bandLevels(magnitudes: pink, bands: bands)
+        expect((pinkLevels.max() ?? 0) - (pinkLevels.min() ?? 0) < 0.1 && pinkLevels.allSatisfy { $0 > 0 },
+               "music's natural slope lights the treble bars as much as the bass")
+        var mixed = NotchAudioLevelSupport.Smoother()
+        var heard: [[Double]] = []
+        for frame in 0..<120 {
+            let beat = (frame / 5).isMultiple(of: 2)
+            heard.append(mixed.next([beat ? 0.8 : 0.75, 0, 0, 0.15, 0, 0, beat ? 0.65 : 0.45]))
+        }
+        let settled = heard.dropFirst(60)
+        let treble = settled.map { $0[6] }
+        expect((treble.max() ?? 0) - (treble.min() ?? 0) > 0.2,
+               "a treble beat under a loud bass still moves its bar")
+        expect(settled.allSatisfy { $0[3] < 0.2 },
+               "a band with only faint noise stays low beside loud music")
+        // Heavily mastered music stays near its loudest in every band and
+        // only wavers a little. The bars should still move rather than wall up.
+        var mastered = NotchAudioLevelSupport.Smoother()
+        var loud: [[Double]] = []
+        for frame in 0..<120 {
+            let level = (frame / 4).isMultiple(of: 2) ? 0.72 : 0.68
+            loud.append(mastered.next(Array(repeating: level, count: 7)))
+        }
+        let held = loud.dropFirst(60).map { $0[3] }
+        expect(held.reduce(0, +) / Double(held.count) < 0.7 && (held.max() ?? 0) - (held.min() ?? 0) > 0.2,
+               "loud, dense music moves the bars instead of holding them near the top")
         expect(NotchAudioLevelSupport.barIndex(0, of: 3, bands: 7) == 1 && NotchAudioLevelSupport.barIndex(1, of: 3, bands: 7) == 3
                && NotchAudioLevelSupport.barIndex(2, of: 3, bands: 7) == 5 && NotchAudioLevelSupport.barIndex(6, of: 7, bands: 7) == 6,
                "fewer bars sample the bands evenly")
