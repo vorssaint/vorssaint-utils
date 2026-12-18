@@ -21,6 +21,10 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsLiveActivity) private var liveActivity = true
     @AppStorage(DefaultsKey.notchAgentsReadout) private var readout = NotchAgentReadout.elapsed.rawValue
     @AppStorage(DefaultsKey.notchAgentsFinishAlert) private var finishAlert = true
+    @AppStorage(DefaultsKey.notchAgentsNeedsInput) private var needsInput = true
+    @AppStorage(DefaultsKey.notchAgentsNeedsInputAlert) private var needsInputAlert = true
+    @State private var hookStatus: ClaudeHookSetup.Status?
+    @State private var hookFailed = false
     @AppStorage(DefaultsKey.notchAgentsFinishMinimum) private var finishMinimum = NotchAgentSupport.defaultFinishMinimum
     @AppStorage(DefaultsKey.notchAgentsLimitAlert) private var limitAlert = true
     @AppStorage(DefaultsKey.notchAgentsLimitThreshold) private var limitThreshold = NotchAgentSupport.defaultLimitThreshold
@@ -107,6 +111,7 @@ struct NotchAgentsSettingsControls: View {
                                       provider: claude ? .claude : codex ? .codex : opencode ? .opencode
                                         : copilot ? .copilot : .cursor)
                     .padding(.leading, settingsRowTextInset)
+                if claude { needsInputSettings }
             }
 
             Divider()
@@ -120,6 +125,9 @@ struct NotchAgentsSettingsControls: View {
                     }
                 }
                 .padding(.leading, settingsRowTextInset)
+            }
+            if claude, liveActivity, needsInput {
+                switchRow("questionmark.bubble", inputText.alertTitle, isOn: $needsInputAlert)
             }
             switchRow("exclamationmark.triangle", text.limitAlert, isOn: $limitAlert)
             if limitAlert {
@@ -288,6 +296,74 @@ struct NotchAgentsSettingsControls: View {
                 roots = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
             }
         }
+    }
+
+    private var inputText: AgentInputStrings { FeatureStrings.agentInput(l10n.language) }
+
+    /// Claude waiting on its person: the option, then whether Claude Code
+    /// is connected, with the button that connects or disconnects it.
+    @ViewBuilder private var needsInputSettings: some View {
+        SettingsRow(symbol: "questionmark.circle", title: inputText.settingTitle, caption: inputText.settingCaption) {
+            Toggle(inputText.settingTitle, isOn: $needsInput).labelsHidden().toggleStyle(.switch)
+        }
+        if needsInput {
+            hookRow
+            .onAppear { refreshHookStatus() }
+            // Each Claude profile has its own hook.
+            .onChange(of: claudeProfile) { _, _ in refreshHookStatus() }
+            if hookFailed {
+                Text(inputText.setupFailed)
+                    .font(.caption)
+                    .foregroundStyle(Color.red)
+                    .padding(.leading, settingsRowTextInset)
+            }
+        }
+    }
+
+    /// The hook's state, laid out like the rows above it: whether it is set
+    /// up, what it adds, and the button that sets it up or removes it. A
+    /// state names no setting, so it is not a row Settings search lists.
+    private var hookRow: some View {
+        let connected = hookStatus == .connected
+        return HStack(spacing: 12) {
+            Image(systemName: "powerplug")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 26, height: 26)
+                .background(Color.accentColor.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(hookStatus == .unreadable ? inputText.unreadable
+                     : connected ? inputText.connected : inputText.notConnected)
+                Text(inputText.setupCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 12)
+            Button(connected ? inputText.remove : inputText.setUp) {
+                changeHook(connect: !connected)
+            }
+            .disabled(hookStatus == nil || hookStatus == .unreadable)
+        }
+    }
+
+    private func refreshHookStatus() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let status = ClaudeHookSetup.status()
+            DispatchQueue.main.async { hookStatus = status }
+        }
+    }
+
+    private func changeHook(connect: Bool) {
+        hookFailed = false
+        do {
+            if connect { try ClaudeHookSetup.connect() } else { try ClaudeHookSetup.disconnect() }
+        } catch {
+            hookFailed = true
+        }
+        refreshHookStatus()
     }
 
     private func switchRow(_ symbol: String, _ title: String, isOn: Binding<Bool>) -> some View {
