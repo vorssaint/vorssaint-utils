@@ -900,8 +900,12 @@ enum NotchMusicExtrasTests {
         let timed = NotchLyrics(lines: [
             NotchLyricLine(time: 10, text: "First verse"),
             NotchLyricLine(time: 20, text: ""),
+            NotchLyricLine(time: 25, text: "♪"),
             NotchLyricLine(time: 30, text: "  Second verse  "),
+            NotchLyricLine(time: 40, text: "Third verse"),
+            NotchLyricLine(time: 50, text: "Fourth verse"),
         ], plain: "", instrumental: false)
+        let notesOnly = NotchLyrics(lines: [NotchLyricLine(time: 5, text: "♪")], plain: "", instrumental: false)
         let plainOnly = NotchLyrics(lines: [], plain: "Plain text only", instrumental: false)
         let instrumental = NotchLyrics(lines: [], plain: "", instrumental: true)
         let now = Date(timeIntervalSinceReferenceDate: 1000)
@@ -914,27 +918,55 @@ enum NotchMusicExtrasTests {
         let noPos = NotchPlayback(track: compactTrack, isPlaying: true, elapsed: 0, duration: 248, rate: 1,
                                   sampledAt: now, canSeek: false, hasPosition: false)
         suite.expect(NotchLyricsSupport.hasCompactLyrics(timed, playback: playing)
+               && !NotchLyricsSupport.hasCompactLyrics(notesOnly, playback: playing)
                && !NotchLyricsSupport.hasCompactLyrics(timed, playback: paused)
                && !NotchLyricsSupport.hasCompactLyrics(timed, playback: noPos)
                && !NotchLyricsSupport.hasCompactLyrics(plainOnly, playback: playing)
                && !NotchLyricsSupport.hasCompactLyrics(instrumental, playback: playing)
                && !NotchLyricsSupport.hasCompactLyrics(nil, playback: playing),
-               "compact pinned lyrics show only for playing tracks with timed lyrics and playback position")
-        suite.expect(NotchLyricsSupport.compactLine(in: timed, at: 5) == .init(index: nil, text: "♪", isPlaceholder: true)
-               && NotchLyricsSupport.compactLine(in: timed, at: 12) == .init(index: 0, text: "First verse", isPlaceholder: false)
-               && NotchLyricsSupport.compactLine(in: timed, at: 22) == .init(index: 1, text: "♪", isPlaceholder: true)
-               && NotchLyricsSupport.compactLine(in: timed, at: 32) == .init(index: 2, text: "Second verse", isPlaceholder: false)
-               && NotchLyricsSupport.compactLine(in: timed, at: 12, offset: 3) == .init(index: nil, text: "♪", isPlaceholder: true),
-               "compact line resolves intro, verse text, instrumental break and timing offset")
+               "compact pinned lyrics show only for playing tracks with real timed lyrics and playback position")
+        suite.expect(NotchLyricsSupport.compactWindow(in: timed, at: 5) == nil
+               && NotchLyricsSupport.compactWindow(in: timed, at: 22) == nil
+               && NotchLyricsSupport.compactWindow(in: timed, at: 27) == nil
+               && NotchLyricsSupport.compactWindow(in: timed, at: 12, offset: 3) == nil,
+               "intro, empty lines and bare musical-note markers collapse the compact lyric drawer")
+        let single = NotchLyricsSupport.compactWindow(in: timed, at: 12, above: 0, below: 0)
+        let context = NotchLyricsSupport.compactWindow(in: timed, at: 32, above: 2, below: 2)
+        let firstWithContext = NotchLyricsSupport.compactWindow(in: timed, at: 12, above: 5, below: 1)
+        suite.expect(single?.lines == [.init(index: 0, text: "First verse", isActive: true)]
+               && context?.lines == [
+                   .init(index: 0, text: "First verse", isActive: false),
+                   .init(index: 3, text: "Second verse", isActive: true),
+                   .init(index: 4, text: "Third verse", isActive: false),
+                   .init(index: 5, text: "Fourth verse", isActive: false),
+               ]
+               && firstWithContext?.lines == [
+                   .init(index: 0, text: "First verse", isActive: true),
+                   .init(index: 3, text: "Second verse", isActive: false),
+               ],
+               "compact lyric window places the active line between up to 5 non-empty lines above and below")
+        defaults.set(-3, forKey: DefaultsKey.notchLyricsLinesAbove)
+        defaults.set(9, forKey: DefaultsKey.notchLyricsLinesBelow)
+        suite.expect(NotchLyricsSupport.compactLinesAbove(in: defaults) == 0
+               && NotchLyricsSupport.compactLinesBelow(in: defaults) == 5,
+               "compact lyric context line counts clamp to 0...5")
+        defaults.set("invalid", forKey: DefaultsKey.notchLyricsSwipeUpAction)
+        suite.expect(NotchCompactLyricsSwipeAction.current(in: defaults) == .unpin,
+               "invalid swipe-up action falls back to unpin")
+        defaults.set(NotchCompactLyricsSwipeAction.hideTrack.rawValue, forKey: DefaultsKey.notchLyricsSwipeUpAction)
+        suite.expect(NotchCompactLyricsSwipeAction.current(in: defaults) == .hideTrack,
+               "swipe-up action persists per-track hide mode")
         suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: [DefaultsKey.notchLyricsEnabled, DefaultsKey.notchLyricsOnline,
                                                                  DefaultsKey.notchLyricsPinned,
+                                                                 DefaultsKey.notchLyricsLinesAbove, DefaultsKey.notchLyricsLinesBelow,
+                                                                 DefaultsKey.notchLyricsSwipeUpAction,
                                                                  DefaultsKey.notchBrowserCovers,
                                                                  DefaultsKey.notchQueueEnabled, DefaultsKey.notchLiveEqualizer, AppFeature.notchLyrics.availabilityKey,
                                                                  AppFeature.notchQueue.availabilityKey]),
-               "music feature choices, pinned lyrics and online consent are accounted for by settings backup")
+               "music feature choices, pinned lyrics options and online consent are accounted for by settings backup")
         for language in AppLanguage.allCases {
             let strings = Mirror(reflecting: FeatureStrings.notchMusicExtras(language)).children.compactMap { $0.value as? String }
-            suite.expect(strings.count == 48 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
+            suite.expect(strings.count == 54 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
                    "music extras have complete user-facing strings in \(language.rawValue)")
         }
     }

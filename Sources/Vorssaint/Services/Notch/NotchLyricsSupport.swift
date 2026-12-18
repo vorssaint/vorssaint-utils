@@ -112,9 +112,19 @@ enum NotchLyricsDownloadResult {
     var canSearch: Bool { if case .failed = self { return false }; return true }
 }
 
+enum NotchCompactLyricsSwipeAction: String, CaseIterable {
+    case unpin
+    case hideTrack
+
+    static func current(in defaults: UserDefaults = .standard) -> Self {
+        Self(rawValue: defaults.string(forKey: DefaultsKey.notchLyricsSwipeUpAction) ?? "") ?? .unpin
+    }
+}
+
 enum NotchLyricsSupport {
     static let maximumBytes = 128 * 1024
     static let maximumLines = 2000
+    static let compactContextLineRange = 0...5
 
     static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
         NotchSupport.isEnabled(in: defaults) && AppFeature.notchLyrics.isAvailable(in: defaults)
@@ -130,29 +140,82 @@ enum NotchLyricsSupport {
         isEnabled(in: defaults) && defaults.bool(forKey: DefaultsKey.notchLyricsPinned)
     }
 
+    static func clampedCompactLineCount(_ value: Int) -> Int {
+        min(compactContextLineRange.upperBound, max(compactContextLineRange.lowerBound, value))
+    }
+
+    static func compactLinesAbove(in defaults: UserDefaults = .standard) -> Int {
+        clampedCompactLineCount(defaults.integer(forKey: DefaultsKey.notchLyricsLinesAbove))
+    }
+
+    static func compactLinesBelow(in defaults: UserDefaults = .standard) -> Int {
+        clampedCompactLineCount(defaults.integer(forKey: DefaultsKey.notchLyricsLinesBelow))
+    }
+
+    /// Returns trimmed text when a timed line carries actual words, or nil for
+    /// empty lines and bare instrumental/musical-note markers.
+    static func realLyricText(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let markers: Set<Character> = ["♪", "♫", "♬", "♩", "🎵", "🎶", "•", "·", "-", "…"]
+        guard trimmed.contains(where: { !markers.contains($0) && !$0.isWhitespace }) else { return nil }
+        return trimmed
+    }
+
     static func hasCompactLyrics(_ lyrics: NotchLyrics?, playback: NotchPlayback?) -> Bool {
         guard let lyrics, let playback,
               playback.isPlaying, playback.hasPosition,
-              !lyrics.instrumental, !lyrics.lines.isEmpty else { return false }
+              !lyrics.instrumental,
+              lyrics.lines.contains(where: { realLyricText($0.text) != nil }) else { return false }
         return true
     }
 
-    struct CompactLine: Equatable {
-        let index: Int?
+    struct CompactWindowLine: Equatable, Identifiable {
+        let index: Int
         let text: String
-        let isPlaceholder: Bool
+        let isActive: Bool
+        var id: Int { index }
     }
 
-    static func compactLine(in lyrics: NotchLyrics, at position: Double, offset: Double = 0) -> CompactLine {
-        guard let index = lyrics.activeIndex(at: position, offset: offset),
-              lyrics.lines.indices.contains(index) else {
-            return CompactLine(index: nil, text: "♪", isPlaceholder: true)
+    struct CompactWindow: Equatable {
+        let activeIndex: Int
+        let lines: [CompactWindowLine]
+    }
+
+    /// Resolves the active lyric line surrounded by up to `above` previous and
+    /// `below` upcoming non-empty lines. Returns nil before the first verse or
+    /// during instrumental/empty gaps so the island collapses cleanly instead
+    /// of showing a note placeholder.
+    static func compactWindow(in lyrics: NotchLyrics, at position: Double, offset: Double = 0,
+                              above: Int = 0, below: Int = 0) -> CompactWindow? {
+        guard let activeIndex = lyrics.activeIndex(at: position, offset: offset),
+              lyrics.lines.indices.contains(activeIndex),
+              let activeText = realLyricText(lyrics.lines[activeIndex].text) else { return nil }
+        let aboveLimit = clampedCompactLineCount(above)
+        let belowLimit = clampedCompactLineCount(below)
+        var leading: [CompactWindowLine] = []
+        if aboveLimit > 0 {
+            var idx = activeIndex - 1
+            while idx >= 0 && leading.count < aboveLimit {
+                if let text = realLyricText(lyrics.lines[idx].text) {
+                    leading.append(CompactWindowLine(index: idx, text: text, isActive: false))
+                }
+                idx -= 1
+            }
+            leading.reverse()
         }
-        let trimmed = lyrics.lines[index].text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            return CompactLine(index: index, text: "♪", isPlaceholder: true)
+        var trailing: [CompactWindowLine] = []
+        if belowLimit > 0 {
+            var idx = activeIndex + 1
+            while idx < lyrics.lines.count && trailing.count < belowLimit {
+                if let text = realLyricText(lyrics.lines[idx].text) {
+                    trailing.append(CompactWindowLine(index: idx, text: text, isActive: false))
+                }
+                idx += 1
+            }
         }
-        return CompactLine(index: index, text: trimmed, isPlaceholder: false)
+        let lines = leading + [CompactWindowLine(index: activeIndex, text: activeText, isActive: true)] + trailing
+        return CompactWindow(activeIndex: activeIndex, lines: lines)
     }
 
     static func lookupURL(for track: NotchMusicIdentity) -> URL? {

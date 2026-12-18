@@ -9,6 +9,10 @@ struct NotchLyricsView: View {
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.notchLyricsOnline) private var online = false
     @AppStorage(DefaultsKey.notchLyricsPinned) private var pinned = false
+    @AppStorage(DefaultsKey.notchLyricsLinesAbove) private var linesAbove = 0
+    @AppStorage(DefaultsKey.notchLyricsLinesBelow) private var linesBelow = 0
+    @AppStorage(DefaultsKey.notchLyricsSwipeUpAction) private var swipeUpAction = NotchCompactLyricsSwipeAction.unpin.rawValue
+    @State private var showingPinOptions = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var text: NotchMusicExtrasStrings { FeatureStrings.notchMusicExtras(l10n.language) }
 
@@ -28,6 +32,7 @@ struct NotchLyricsView: View {
                     HStack(spacing: 10) {
                         importButton
                         pinButton
+                        pinOptionsButton
                         Text(text.offset).foregroundStyle(.secondary)
                         Spacer(minLength: 0)
                         // Hit the whole timing row height, not just the thin symbol.
@@ -59,7 +64,10 @@ struct NotchLyricsView: View {
                     .notchScrollEdgeFade()
                     HStack(spacing: 10) {
                         Button { service.importLyrics() } label: { Label(text.importLyrics, systemImage: "doc.badge.plus") }
-                        if pinned { pinButton }
+                        if pinned {
+                            pinButton
+                            pinOptionsButton
+                        }
                     }
                         .buttonStyle(.borderless).font(.caption).foregroundStyle(.secondary)
                 }
@@ -133,6 +141,87 @@ struct NotchLyricsView: View {
         .help(pinned ? text.unpinLyrics : text.pinLyrics)
         .accessibilityLabel(pinned ? text.unpinLyrics : text.pinLyrics)
         .accessibilityAddTraits(pinned ? .isSelected : [])
+    }
+
+    private var pinOptionsButton: some View {
+        Button { showingPinOptions.toggle() } label: {
+            Image(systemName: "slider.horizontal.3")
+                .foregroundStyle(showingPinOptions ? .white : .secondary)
+                .frame(width: 24, height: 18)
+                .background(.white.opacity(showingPinOptions ? 0.16 : 0), in: Capsule())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(text.pinLyricsOptions)
+        .accessibilityLabel(text.pinLyricsOptions)
+        .popover(isPresented: $showingPinOptions, arrowEdge: .bottom) {
+            pinOptionsPopover
+        }
+    }
+
+    private var pinOptionsPopover: some View {
+        let range = NotchLyricsSupport.compactContextLineRange
+        let currentSwipe = NotchCompactLyricsSwipeAction(rawValue: swipeUpAction) ?? .unpin
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(text.pinLyricsOptions)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            lineCounterRow(title: text.linesAbove, value: Binding(
+                get: { NotchLyricsSupport.clampedCompactLineCount(linesAbove) },
+                set: {
+                    linesAbove = NotchLyricsSupport.clampedCompactLineCount($0)
+                    NotchService.shared.syncLyricsPinPreference()
+                }), range: range)
+            lineCounterRow(title: text.linesBelow, value: Binding(
+                get: { NotchLyricsSupport.clampedCompactLineCount(linesBelow) },
+                set: {
+                    linesBelow = NotchLyricsSupport.clampedCompactLineCount($0)
+                    NotchService.shared.syncLyricsPinPreference()
+                }), range: range)
+            Divider()
+            HStack(spacing: 8) {
+                Text(text.swipeUpAction)
+                    .font(.caption)
+                Spacer(minLength: 8)
+                Picker(text.swipeUpAction, selection: Binding(
+                    get: { currentSwipe },
+                    set: {
+                        swipeUpAction = $0.rawValue
+                        NotchService.shared.syncLyricsPinPreference()
+                    })) {
+                    Text(text.swipeUpUnpin).tag(NotchCompactLyricsSwipeAction.unpin)
+                    Text(text.swipeUpHideTrack).tag(NotchCompactLyricsSwipeAction.hideTrack)
+                }
+                .labelsHidden()
+                .controlSize(.small)
+            }
+        }
+        .padding(12)
+        .frame(width: 256)
+    }
+
+    private func lineCounterRow(title: String, value: Binding<Int>, range: ClosedRange<Int>) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.caption)
+            Spacer(minLength: 8)
+            Button { value.wrappedValue = max(range.lowerBound, value.wrappedValue - 1) } label: {
+                Image(systemName: "minus")
+                    .frame(width: 22, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .disabled(value.wrappedValue <= range.lowerBound)
+            Text("\(value.wrappedValue)")
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .frame(minWidth: 18)
+            Button { value.wrappedValue = min(range.upperBound, value.wrappedValue + 1) } label: {
+                Image(systemName: "plus")
+                    .frame(width: 22, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .disabled(value.wrappedValue >= range.upperBound)
+        }
     }
 
     private func synced(_ lyrics: NotchLyrics) -> some View {

@@ -109,6 +109,7 @@ enum NotchMusicVisibilityTests {
         var keepAwakeStripWing: CGFloat = 44
         func keepAwakeStripWing(in geometry: NotchGeometry) -> CGFloat { keepAwakeStripWing }
         var compactMusicLyricsTextWidth: CGFloat? = nil
+        var compactMusicLyricsLineCount = 0
         var notchNeedsMonitor = false
         var heldDrag = false
         var pinned = false
@@ -542,12 +543,16 @@ enum NotchMusicVisibilityTests {
         reader.playback = .init(isPlaying: true)
         let plainSurface = lyricsStrip.surfaceSize
         lyricsStrip.compactMusicLyricsTextWidth = 260
+        lyricsStrip.compactMusicLyricsLineCount = 1
         let lyricSurface = lyricsStrip.surfaceSize
+        lyricsStrip.compactMusicLyricsLineCount = 3
+        let multiLineSurface = lyricsStrip.surfaceSize
         suite.expect(lyricsStrip.compactActivity == .music
-                     && lyricSurface.height == plainSurface.height + NotchCompactLyricsLayout.notchRowHeight
+                     && lyricSurface.height == plainSurface.height + NotchCompactLyricsLayout.notchHeight(forLines: 1)
+                     && multiLineSurface.height == plainSurface.height + NotchCompactLyricsLayout.notchHeight(forLines: 3)
                      && lyricSurface.width > plainSurface.width
                      && lyricSurface.width <= NotchCompactLyricsLayout.maximumNotchWidth,
-                     "pinned compact lyrics add one lyric row and widen the closed music surface")
+                     "pinned compact lyrics add dynamic lyric rows and widen the closed music surface")
         reader.playback = nil
     }
 }

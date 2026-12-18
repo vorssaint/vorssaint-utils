@@ -13,9 +13,8 @@ struct NotchCompactMusicSnapshot {
     var namedWing: CGFloat? = nil
     /// A capsule that was naming its song for the pointer.
     var namesSong = false
-    /// Frozen lyric line kept intact while a pinned strip retracts.
-    var compactLyricText: String? = nil
-    var compactLyricPlaceholder = false
+    /// Frozen lyric lines kept intact while a pinned strip retracts.
+    var compactLyricLines: [NotchLyricsSupport.CompactWindowLine] = []
     /// Floating capsule size kept intact while a pinned strip retracts.
     var compactCapsuleSize: CGSize? = nil
 }
@@ -80,7 +79,8 @@ struct NotchMusicStrip: View {
     var body: some View {
         let wing = geometry.compactActivityWingWidth
         let named = namedWing
-        let showsLyrics = geometry.compactLyricsHeight > 0 && (compactLyrics != nil || snapshot?.compactLyricText != nil)
+        let snapshotLines = snapshot?.compactLyricLines ?? []
+        let showsLyrics = geometry.compactLyricsHeight > 0 && (compactLyrics != nil || !snapshotLines.isEmpty)
         Button { live ? service.activateMusicStrip() : service.openActivity(.music) } label: {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
@@ -119,8 +119,7 @@ struct NotchMusicStrip: View {
                     NotchCompactLyricRow(
                         playback: playback,
                         lyrics: compactLyrics,
-                        snapshotText: snapshot?.compactLyricText,
-                        snapshotPlaceholder: snapshot?.compactLyricPlaceholder == true,
+                        snapshotLines: snapshotLines,
                         height: geometry.compactLyricsHeight,
                         bottomPadding: 4,
                         horizontalPadding: geometry.compactLyricsHorizontalInset)
@@ -283,38 +282,43 @@ struct NotchMusicCover: View {
     }
 }
 
-/// One timed lyric line below the compact music strip, waking only at verse
-/// boundaries and sliding vertically as the next line arrives.
+/// Timed lyric lines below the compact music strip, waking only at verse
+/// boundaries and sliding vertically as the next line arrives. The active line
+/// stays bright white while optional lines above and below stay dimmed gray.
 struct NotchCompactLyricRow: View {
     let playback: NotchPlayback?
     let lyrics: NotchLyrics?
-    var snapshotText: String? = nil
-    var snapshotPlaceholder = false
+    var snapshotLines: [NotchLyricsSupport.CompactWindowLine] = []
     let height: CGFloat
     var bottomPadding: CGFloat = 0
     let horizontalPadding: CGFloat
     @ObservedObject private var lyricsService = NotchLyricsService.shared
+    @AppStorage(DefaultsKey.notchLyricsLinesAbove) private var linesAbove = 0
+    @AppStorage(DefaultsKey.notchLyricsLinesBelow) private var linesBelow = 0
 
     var body: some View {
+        let contentHeight = max(0, height - bottomPadding)
         Group {
-            if let snapshotText {
-                NotchCompactLyricText(text: snapshotText, lineKey: "snapshot-\(snapshotText)",
-                                      isPlaceholder: snapshotPlaceholder,
-                                      height: max(0, height - bottomPadding),
-                                      horizontalPadding: horizontalPadding)
+            if !snapshotLines.isEmpty {
+                NotchCompactLyricLinesView(lines: snapshotLines, trackKey: "snapshot",
+                                           height: contentHeight, horizontalPadding: horizontalPadding)
             } else if let lyrics, let playback {
                 TimelineView(.explicit(lyrics.changeDates(for: playback, offset: lyricsService.offset, from: .now))) { context in
-                    let current = NotchLyricsSupport.compactLine(in: lyrics, at: playback.position(at: context.date),
-                                                                 offset: lyricsService.offset)
-                    let trackKey = "\(playback.track.title ?? "")|\(playback.track.artist ?? "")"
-                    let lineKey = "\(trackKey)|\(current.index.map(String.init) ?? "start")"
-                    NotchCompactLyricText(text: current.text, lineKey: lineKey,
-                                          isPlaceholder: current.isPlaceholder,
-                                          height: max(0, height - bottomPadding),
-                                          horizontalPadding: horizontalPadding)
+                    if let window = NotchLyricsSupport.compactWindow(
+                        in: lyrics,
+                        at: playback.position(at: context.date),
+                        offset: lyricsService.offset,
+                        above: linesAbove,
+                        below: linesBelow) {
+                        let trackKey = "\(playback.track.title ?? "")|\(playback.track.artist ?? "")"
+                        NotchCompactLyricLinesView(lines: window.lines, trackKey: trackKey,
+                                                   height: contentHeight, horizontalPadding: horizontalPadding)
+                    } else {
+                        Color.clear.frame(height: contentHeight)
+                    }
                 }
             } else {
-                Color.clear.frame(height: max(0, height - bottomPadding))
+                Color.clear.frame(height: contentHeight)
             }
         }
         .padding(.bottom, bottomPadding)
@@ -322,33 +326,40 @@ struct NotchCompactLyricRow: View {
     }
 }
 
-private struct NotchCompactLyricText: View {
-    let text: String
-    let lineKey: String
-    let isPlaceholder: Bool
+private struct NotchCompactLyricLinesView: View {
+    private struct KeyedLine: Identifiable, Equatable {
+        let id: String
+        let line: NotchLyricsSupport.CompactWindowLine
+    }
+
+    let lines: [NotchLyricsSupport.CompactWindowLine]
+    let trackKey: String
     let height: CGFloat
     let horizontalPadding: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ZStack {
-            Text(text)
-                .font(Font(NotchCompactLyricsLayout.font as CTFont))
-                .foregroundStyle(.white.opacity(isPlaceholder ? 0.5 : 0.94))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity)
-                .id(lineKey)
-                .transition(reduceMotion
-                    ? .opacity
-                    : .asymmetric(
-                        insertion: .move(edge: .bottom).combined(with: .opacity),
-                        removal: .move(edge: .top).combined(with: .opacity)))
+        let keyed = lines.map { KeyedLine(id: "\(trackKey)|\($0.index)", line: $0) }
+        VStack(spacing: NotchCompactLyricsLayout.lineSpacing) {
+            ForEach(keyed) { item in
+                Text(item.line.text)
+                    .font(Font((item.line.isActive ? NotchCompactLyricsLayout.activeFont : NotchCompactLyricsLayout.contextFont) as CTFont))
+                    .foregroundStyle(.white.opacity(item.line.isActive ? 0.96 : 0.42))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, minHeight: NotchCompactLyricsLayout.lineHeight,
+                           maxHeight: NotchCompactLyricsLayout.lineHeight)
+                    .transition(reduceMotion
+                        ? .opacity
+                        : .asymmetric(
+                            insertion: .move(edge: .bottom).combined(with: .opacity),
+                            removal: .move(edge: .top).combined(with: .opacity)))
+            }
         }
         .padding(.horizontal, horizontalPadding)
         .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
         .clipped()
-        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: lineKey)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: keyed)
         .accessibilityHidden(true)
     }
 }
