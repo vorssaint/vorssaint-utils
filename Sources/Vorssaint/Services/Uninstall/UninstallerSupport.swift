@@ -76,11 +76,15 @@ enum UninstallerSupport {
     /// Tokens that identify one selected app. Bundle identifiers stay exact;
     /// display names are compared after stripping punctuation so "App Name"
     /// and "AppName.plist" can meet without turning the name into a path.
+    /// `fullNameTokens` keeps only the names as they are written, without a
+    /// stripped version or the bundle identifier's last component, for the
+    /// whole-folder matches where a broader token would claim a sibling.
     struct Identity: Equatable {
         var bundleIDs: Set<String>
         var nameTokens: Set<String>
         var teamIDs: Set<String>
         var groupIDs: Set<String>
+        var fullNameTokens: Set<String> = []
     }
 
     enum LeftoverMatch: Equatable {
@@ -347,6 +351,25 @@ enum UninstallerSupport {
         return (info.st_mode & S_IFMT) == S_IFLNK
     }
 
+    /// The boundary a scan or removal rooted at `root` is checked against.
+    /// A root inside home is verified all the way up to home, so a linked
+    /// component such as `~/.local` cannot redirect the work away from the
+    /// folder the person reviewed. Anything outside home is its own boundary.
+    static func removalBoundary(for root: URL, home: URL) -> URL {
+        let root = root.standardizedFileURL
+        let home = home.standardizedFileURL
+        return root.path.hasPrefix(home.path + "/") ? home : root
+    }
+
+    /// Whether every entry from home down to a scan root still exists and is
+    /// not a link. A missing or unreadable root has nothing to scan; a linked
+    /// ancestor would make the scan read a different tree.
+    static func scanRootIsSafe(_ root: URL, home: URL) -> Bool {
+        let boundary = removalBoundary(for: root, home: home)
+        return boundary.path == root.standardizedFileURL.path
+            || removalPathIsSafe(root, within: boundary)
+    }
+
     static func isNestedBundle(_ candidateURL: URL?, in appURL: URL) -> Bool {
         guard let candidateURL else { return false }
         let appPath = appURL.standardizedFileURL.path
@@ -486,9 +509,13 @@ enum UninstallerSupport {
                          teamIDs: Set<String> = [],
                          groupIDs: Set<String> = []) -> Identity {
         var names = Set<String>()
+        var fullNames = Set<String>()
         for name in displayNames {
             let token = normalizedToken(name)
-            if token.count >= 3, !ignoredLastComponents.contains(token) { names.insert(token) }
+            if token.count >= 3, !ignoredLastComponents.contains(token) {
+                names.insert(token)
+                fullNames.insert(token)
+            }
             let withoutVersion = normalizedToken(nameWithoutTrailingVersion(name))
             if withoutVersion.count >= 3, !ignoredLastComponents.contains(withoutVersion) { names.insert(withoutVersion) }
         }
@@ -500,7 +527,8 @@ enum UninstallerSupport {
             }
         }
         let teams = Set(teamIDs.map { $0.uppercased() }.filter(CleanerSupport.isTeamIdentifier))
-        return Identity(bundleIDs: bundleIDs, nameTokens: names, teamIDs: teams, groupIDs: groupIDs)
+        return Identity(bundleIDs: bundleIDs, nameTokens: names, teamIDs: teams, groupIDs: groupIDs,
+                        fullNameTokens: fullNames)
     }
 
     static func technicalIdentity(_ identity: Identity) -> Identity {
@@ -670,7 +698,8 @@ enum UninstallerSupport {
 
     static func searchFolders(home: URL,
                               darwinCache: URL?,
-                              darwinTemp: URL?) -> [SearchFolder] {
+                              darwinTemp: URL?,
+                              identity: Identity) -> [SearchFolder] {
         var result: [SearchFolder] = []
         let userLibrary = home.appendingPathComponent("Library", isDirectory: true)
         let systemLibrary = URL(fileURLWithPath: "/Library", isDirectory: true)
@@ -698,6 +727,27 @@ enum UninstallerSupport {
             kind: .support, extraChildDepth: 0, crashReporter: false,
             readsContainerMetadata: false, allowsNameMatches: false,
             requiresSignedGroup: false))
+        // XDG state holds per-app data as `~/.local/state/<app>`, the same way
+        // Application Support holds it as `~/Library/Application Support/<app>`.
+        result.append(SearchFolder(
+            url: home.appendingPathComponent(".local", isDirectory: true)
+                .appendingPathComponent("state", isDirectory: true),
+            kind: .state, extraChildDepth: 0, crashReporter: false,
+            readsContainerMetadata: false, allowsNameMatches: true,
+            requiresSignedGroup: false))
+        // Hidden folders directly under home are per-app data too
+        // (`~/.lmstudio`). Each one is a root of its own: home itself is
+        // never scanned, entries are matched by identifier only, and only a
+        // folder that names this app is opened. An unrelated dotfile backup
+        // must not contribute entries for the app it happens to contain.
+        for folderURL in hiddenHomeFolders(home: home)
+        where hiddenHomeFolderMatch(folderURL.lastPathComponent, identity: identity) != nil {
+            result.append(SearchFolder(url: folderURL, kind: .support,
+                                       extraChildDepth: 0, crashReporter: false,
+                                       readsContainerMetadata: false,
+                                       allowsNameMatches: false,
+                                       requiresSignedGroup: false))
+        }
         if let darwinCache {
             result.append(SearchFolder(url: darwinCache, kind: .caches,
                                        extraChildDepth: 0, crashReporter: false,
@@ -721,6 +771,80 @@ enum UninstallerSupport {
             readsContainerMetadata: false, allowsNameMatches: true,
             requiresSignedGroup: false))
         return result
+    }
+
+    /// Dot-entries under home that never belong to a third-party app: login
+    /// and shell configuration, credentials, macOS bookkeeping and the shared
+    /// Unix roots that are scanned separately.
+    private static let hiddenHomeDeniedFolders: Set<String> = [
+        ".", "..",
+        // Shared Unix roots, scanned through their own well-known children.
+        ".config", ".cache", ".local",
+        // Credentials and identity.
+        ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".pki",
+        ".password-store", ".netrc", ".git-credentials", ".npmrc",
+        // Shell, editor and tool configuration.
+        ".zshrc", ".zprofile", ".zshenv", ".zlogin", ".zlogout", ".zsh_sessions",
+        ".zsh_history", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout",
+        ".bash_history", ".profile", ".inputrc", ".viminfo", ".lesshst",
+        ".wgetrc", ".curlrc", ".screenrc", ".tmux.conf", ".hushlogin",
+        ".gitconfig", ".gitignore", ".git", ".cfusertextencoding",
+        // macOS bookkeeping and Vorssaint itself.
+        ".trash", ".trashes", ".trash-1000", ".ds_store",
+        ".documentrevisions-v100", ".fseventsd", ".spotlight-v100",
+        ".temporaryitems", ".vol", ".appledouble", ".vorssaint",
+    ]
+
+    /// Hidden folders directly under home, each usable as a root of its own
+    /// (`~/.lmstudio`). Home is never returned, symlinks are refused and the
+    /// deny list keeps personal or system dot-entries out of the scan.
+    static func hiddenHomeFolders(home: URL) -> [URL] {
+        let home = home.standardizedFileURL
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: home, includingPropertiesForKeys: Array(keys), options: []) else { return [] }
+        return entries.filter { entry in
+            let name = entry.lastPathComponent
+            guard name.hasPrefix("."), name.count > 1,
+                  !hiddenHomeDeniedFolders.contains(name.lowercased()),
+                  let values = try? entry.resourceValues(forKeys: keys) else { return false }
+            return values.isDirectory == true && values.isSymbolicLink != true
+        }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    /// Ownership a hidden home folder match rests on. A bundle or group
+    /// identifier is the app's own identity: the folder starts checked and a
+    /// removal rechecks that the app still exclusively owns it. An exact
+    /// display name only suggests the folder, so that row starts unchecked.
+    struct HiddenHomeMatch: Equatable {
+        let bundleID: String?
+        let groupID: String?
+
+        var confidence: LeftoverMatch {
+            bundleID == nil && groupID == nil ? .related : .exact
+        }
+    }
+
+    /// A hidden home folder belongs to the app only when its name is the
+    /// app's full bundle or group identifier, or its display name as written.
+    /// Version stems, the identifier's last component and substrings never
+    /// claim one, so `~/.sshd` cannot follow from an app that contains "ssh"
+    /// and `~/.editor` cannot follow from Editor 2.
+    static func hiddenHomeFolderMatch(_ name: String, identity: Identity) -> HiddenHomeMatch? {
+        let lowered = name.lowercased()
+        guard lowered.hasPrefix("."), lowered.count > 1,
+              !lowered.contains("/"), !lowered.contains(".."),
+              !hiddenHomeDeniedFolders.contains(lowered) else { return nil }
+        let bare = String(lowered.dropFirst())
+        if let bundleID = identity.bundleIDs.first(where: { $0.lowercased() == bare }) {
+            return HiddenHomeMatch(bundleID: bundleID, groupID: nil)
+        }
+        if let groupID = identity.groupIDs.first(where: { $0.lowercased() == bare }) {
+            return HiddenHomeMatch(bundleID: nil, groupID: groupID)
+        }
+        let token = normalizedToken(bare)
+        guard token.count >= 3, identity.fullNameTokens.contains(token) else { return nil }
+        return HiddenHomeMatch(bundleID: nil, groupID: nil)
     }
 
     /// Spotlight query scoped later to Library-like roots. Bundle identifiers
