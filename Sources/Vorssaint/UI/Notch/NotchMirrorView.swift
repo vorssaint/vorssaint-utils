@@ -8,9 +8,17 @@ import SwiftUI
 struct NotchMirrorView: View {
     @ObservedObject var service: NotchService
     @ObservedObject var mirror: NotchMirrorModel
+    @AppStorage(DefaultsKey.notchRestingBrightness) private var restingBrightness = NotchRestingBrightness.full
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var awake: Bool { NotchRestingBrightness.awake(surfaceOpen: false, pointerOver: mirror.pointerOver) }
 
     var body: some View {
         content
+            // A copy rests at the island's resting brightness, so a second
+            // OLED dims too; only the pointer on this copy brightens it.
+            .opacity(NotchRestingBrightness.opacity(level: restingBrightness, awake: awake))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: awake)
             .frame(width: mirror.size.width, height: mirror.size.height, alignment: .top)
             .foregroundStyle(.white)
             .allowsHitTesting(false)
