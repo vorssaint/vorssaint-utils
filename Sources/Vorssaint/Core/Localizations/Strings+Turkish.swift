@@ -791,6 +791,7 @@ extension Strings {
         networkMeasuring: "Ölçülüyor…",
         networkApps: "Ağı kullanan uygulamalar",
         networkAppsIdle: "Şu anda ağı kullanan uygulama yok",
+        networkAppsUnavailable: "Uygulama bazlı ağ verileri kullanılamıyor",
 
         diskSection: "Diskler",
         diskUsed: "kullanıldı",

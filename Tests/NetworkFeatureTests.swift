@@ -339,6 +339,35 @@ enum NetworkFeatureTests {
         ], now: 120)
         suite.expect(staleNetwork.isEmpty,
                "network process delta treats long gaps as a fresh baseline")
+
+        var observedNetwork = NetworkProcessDeltaTracker(maxGap: 15)
+        suite.expect(observedNetwork.observe(nil, now: 100) == .unavailable,
+               "failed nettop read reports unavailable instead of idle")
+        suite.expect(observedNetwork.observe(nil, now: 105) == .unavailable,
+               "repeated failed nettop reads keep reporting unavailable")
+        suite.expect(observedNetwork.observe([
+            NetworkProcessSample(pid: 10, name: "Browser", bytesIn: 1_000, bytesOut: 500),
+        ], now: 110) == .warmingUp,
+               "first valid nettop sample stays warming up instead of reporting idle")
+        suite.expect(observedNetwork.observe(nil, now: 115) == .unavailable,
+               "transient nettop failure reports unavailable")
+        let recoveredObservation = observedNetwork.observe([
+            NetworkProcessSample(pid: 10, name: "Browser", bytesIn: 65_000, bytesOut: 2_700),
+        ], now: 120)
+        if case .active(let rows) = recoveredObservation {
+            suite.expect(rows.count == 1 && rows[0].pid == 10,
+                   "transient nettop failure preserves baseline so recovery yields real rates")
+            suite.expectClose(rows[0].bytesIn, 6_400,
+                        "recovered download rate uses the preserved baseline")
+            suite.expectClose(rows[0].bytesOut, 220,
+                        "recovered upload rate uses the preserved baseline")
+        } else {
+            suite.expect(false, "expected active rates after transient nettop failure, got \(recoveredObservation)")
+        }
+        suite.expect(observedNetwork.observe([
+            NetworkProcessSample(pid: 10, name: "Browser", bytesIn: 65_000, bytesOut: 2_700),
+        ], now: 125) == .active([]),
+               "unchanged valid counters report genuine idle state")
         let renewedLease = NetworkProcessSamplingPolicy.renewedLease(now: 50)
         suite.expect(NetworkProcessSamplingPolicy.leaseIsActive(expiresAt: renewedLease, now: 61.9),
                "network monitoring lease remains active before expiry")
