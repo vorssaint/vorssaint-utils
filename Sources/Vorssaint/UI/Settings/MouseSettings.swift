@@ -46,6 +46,8 @@ struct MouseSettings: View {
     @AppStorage(DefaultsKey.mouseSpacesGestureEnabled) private var spacesEnabled = false
     @AppStorage(DefaultsKey.middleClickEnabled) private var middleClickEnabled = false
     @AppStorage(DefaultsKey.middleClickTapFingers) private var middleClickTapFingers = 0
+    @AppStorage(DefaultsKey.middleClickAutoscrollEnabled) private var middleClickAutoscrollEnabled = false
+    @AppStorage(DefaultsKey.middleClickAutoscrollClickStarts) private var middleClickAutoscrollClickStarts = false
     @AppStorage(DefaultsKey.mouseClickDebounceEnabled) private var mouseClickDebounceEnabled = false
     @AppStorage(DefaultsKey.mouseClickDebounceWindowMs) private var mouseClickDebounceWindow =
         Defaults.defaultMouseClickDebounceWindowMs
@@ -113,6 +115,10 @@ struct MouseSettings: View {
                     middleClickCard
                         .settingsSectionAnchor(.middleClick, cornerRadius: 16)
                 }
+                if AppFeature.middleClickAutoscroll.isAvailable {
+                    middleClickAutoscrollCard
+                        .settingsSectionAnchor(.middleClickAutoscroll, cornerRadius: 16)
+                }
                 if accessibilityNoteVisible {
                     SettingsCard(title: l10n.s.permissionRequired) {
                         PermissionRow(kind: .accessibility)
@@ -134,7 +140,7 @@ struct MouseSettings: View {
     /// The mouse features on this page, in page order, for the legend.
     private var legendFeatures: [AppFeature] {
         [.scrollInverter, .scrollHorizontal, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .scrollSpeed, .mouseAcceleration,
-         .mouseNavigation, .mouseButtonShortcuts, .mouseClickDebounce, .middleClick]
+         .mouseNavigation, .mouseButtonShortcuts, .mouseClickDebounce, .middleClick, .middleClickAutoscroll]
             .filter(\.isAvailable)
     }
 
@@ -154,6 +160,7 @@ struct MouseSettings: View {
         case .mouseButtonShortcuts: return mouseButtonShortcutsEnabled || spacesEnabled
         case .mouseClickDebounce: return mouseClickDebounceEnabled
         case .middleClick: return middleClickEnabled
+        case .middleClickAutoscroll: return middleClickAutoscrollEnabled
         default: return false
         }
     }
@@ -598,6 +605,39 @@ struct MouseSettings: View {
         }
     }
 
+    private var middleClickAutoscrollCard: some View {
+        let strings = FeatureStrings.middleClickAutoscroll(l10n.language)
+        return SettingsCard {
+            SettingsRow(symbol: AppFeature.middleClickAutoscroll.symbolName, title: strings.title,
+                        caption: strings.caption) {
+                Toggle(strings.title, isOn: $middleClickAutoscrollEnabled)
+                    .labelsHidden()
+                    .onChange(of: middleClickAutoscrollEnabled) { _, enabled in
+                        MiddleClickAutoscrollService.shared.syncWithPreferences()
+                        if enabled { permissions.requestAccessibility() }
+                    }
+            }
+            if middleClickAutoscrollEnabled {
+                if MiddleClickAutoscrollSupport.buttonIsTaken() {
+                    Text(strings.buttonTaken(l10n.language))
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, settingsRowTextInset)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(strings.clickStarts, isOn: $middleClickAutoscrollClickStarts)
+                    Text(strings.clickStartsCaption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.leading, settingsRowTextInset)
+                MouseExceptionsList(scope: .middleClickAutoscroll)
+            }
+        }
+    }
+
     private func tapChip(_ fingers: Int, title: String, symbol: String) -> some View {
         let selected = middleClickTapFingers == fingers
         return Button {
@@ -645,6 +685,7 @@ struct MouseSettings: View {
                 && AppFeature.mouseButtonShortcuts.isAvailable)
             || (mouseClickDebounceEnabled && AppFeature.mouseClickDebounce.isAvailable)
             || (middleClickEnabled && AppFeature.middleClick.isAvailable)
+            || (middleClickAutoscrollEnabled && AppFeature.middleClickAutoscroll.isAvailable)
         return anyEngaged && !permissions.accessibility
     }
 
