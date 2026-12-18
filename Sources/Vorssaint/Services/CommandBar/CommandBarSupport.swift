@@ -296,6 +296,10 @@ enum CommandBarSearch {
     /// title without a Han character gets nothing because romanizing it would
     /// only repeat the title.
     static func pinyinKeywords(_ title: String) -> String {
+        // The transform is paid for on every app title every render; a cheap
+        // ideographic check first keeps the Latin names (the vast majority)
+        // from ever reaching it.
+        guard title.unicodeScalars.contains(where: { $0.properties.isIdeographic }) else { return "" }
         let romanized = NSMutableString(string: title)
         guard CFStringTransform(romanized, nil, kCFStringTransformMandarinLatin, false),
               romanized as String != title else { return "" }

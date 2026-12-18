@@ -1638,9 +1638,7 @@ final class CommandBarService: ObservableObject {
                     let content = CommandBarService.uniqued(categoryContent(category, bar: bar))
                     let byID = Dictionary(content.map { ($0.id, $0) },
                                           uniquingKeysWith: { first, _ in first })
-                    let usage = CommandBarUsage.decode(
-                        UserDefaults.standard.string(forKey: DefaultsKey.commandBarUsage))
-                    let durableUsage = usage.filter { byID[$0.key]?.countsUsage == true }
+                    let durableUsage = usageCache.filter { byID[$0.key]?.countsUsage == true }
                     rows = CommandBarUsage.categoryIDs(usage: durableUsage,
                                                        available: content.map(\.id))
                         .compactMap { byID[$0] }
@@ -3222,6 +3220,11 @@ final class CommandBarService: ObservableObject {
         appsLoading = true
         let listsUninstallable = AppFeature.uninstaller.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.uninstallerCommandBarEnabled)
+        // Read on the main thread, compared off it: a scan that found the list
+        // the bar already holds must not repeat the per-app disk check behind
+        // the uninstall rows.
+        let previousApps = cachedApps
+        let previousUninstallable = uninstallableAppIDs
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let apps = SpotlightNames.enriching(InstalledApps.installedApplications(
                 includeSystemApplications: true,
@@ -3229,8 +3232,14 @@ final class CommandBarService: ObservableObject {
                 spotlightPaths: Self.spotlightApplicationPaths()))
             // The uninstall browse offers only what the uninstaller will
             // take, and its check reads the disk for every app.
-            let uninstallable = listsUninstallable
-                ? UninstallerSupport.acceptedApplicationIDs(apps) : []
+            let uninstallable: Set<String>
+            if listsUninstallable {
+                uninstallable = apps == previousApps
+                    ? previousUninstallable
+                    : UninstallerSupport.acceptedApplicationIDs(apps)
+            } else {
+                uninstallable = []
+            }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.appsLoading = false
@@ -3301,14 +3310,38 @@ final class CommandBarService: ObservableObject {
     /// Apps Spotlight finds in the home folder, which the bar lists beside the
     /// application folders. The uninstaller asks for the same paths, so a copy
     /// the bar still lists keeps its shortcut.
+    ///
+    /// `mdfind` spawns a process, and the bar used to pay for one on every
+    /// opening and again for every uninstall cleanup. The answer is remembered
+    /// for a short while: a freshly installed home app still shows within
+    /// `spotlightPathsMaximumAge`, and a removed app never lingers because the
+    /// merge re-checks each path on disk. The age bound is the same class as
+    /// the folder walk's own fallback and Spotlight's index lag, so an app a
+    /// missed event could hide is hidden no longer than the index itself.
     static func spotlightApplicationPaths() -> [String] {
+        let now = Date()
+        if let cached = spotlightPathsLock.withLock({ cachedSpotlightPaths }),
+           now.timeIntervalSince(cached.storedAt) < spotlightPathsMaximumAge {
+            return cached.paths
+        }
         let result = Shell.run(
             "/usr/bin/mdfind",
             ["-onlyin", NSHomeDirectory(),
              "kMDItemContentType == 'com.apple.application-bundle'"])
-        guard result.status == 0 else { return [] }
-        return result.output.split(separator: "\n").map(String.init)
+        let paths = result.status == 0
+            ? result.output.split(separator: "\n").map(String.init)
+            : []
+        spotlightPathsLock.withLock {
+            cachedSpotlightPaths = (paths: paths, storedAt: Date())
+        }
+        return paths
     }
+
+    /// How long the Spotlight application paths survive without a re-query.
+    private static let spotlightPathsMaximumAge: TimeInterval = 60
+
+    private static let spotlightPathsLock = NSLock()
+    private static var cachedSpotlightPaths: (paths: [String], storedAt: Date)?
 
     /// Open windows, listed away from the main thread because the walk asks
     /// Accessibility. Titles only exist with Screen Recording granted, so
