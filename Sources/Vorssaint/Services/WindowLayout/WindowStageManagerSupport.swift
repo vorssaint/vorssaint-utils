@@ -21,6 +21,7 @@ enum WindowStageManagerSupport {
             autoHide: windowManagerDefaults?.object(forKey: "AutoHide") as? Bool,
             dockPosition: dockDefaults?.string(forKey: "orientation"),
             rightToLeft: Locale.current.language.characterDirection == .rightToLeft,
+            offset: CGFloat(WindowStageManagerOffset.points),
             stripFrames: currentStripFrames())
     }
 
@@ -35,6 +36,7 @@ enum WindowStageManagerSupport {
                               autoHide: Bool?,
                               dockPosition: String?,
                               rightToLeft: Bool = false,
+                              offset: CGFloat = 0,
                               stripFrames: @autoclosure () -> [CGRect]) -> CGRect {
         guard enabled, stageManagerEnabled, autoHide == false,
               visibleFrame.width > 80, visibleFrame.height > 0 else { return visibleFrame }
@@ -52,9 +54,9 @@ enum WindowStageManagerSupport {
         }
         let boundary: CGFloat
         if onRight {
-            boundary = candidates.map(\.minX).min().map { $0 - 8 } ?? (screenFrame.maxX - 75)
+            boundary = candidates.map(\.minX).min().map { $0 - 8 - offset } ?? (screenFrame.maxX - 75)
         } else {
-            boundary = candidates.map(\.maxX).max().map { $0 + 8 } ?? (screenFrame.minX + 75)
+            boundary = candidates.map(\.maxX).max().map { $0 + 8 + offset } ?? (screenFrame.minX + 75)
         }
         let inset = min(max(0, onRight ? visibleFrame.maxX - boundary : boundary - visibleFrame.minX),
                         visibleFrame.width - 80)
@@ -84,6 +86,22 @@ enum WindowStageManagerSupport {
             sampledFrames = stripFrames(from: windows, screenTop: NSScreen.screens.first?.frame.maxY ?? 0)
         }
         return sampledFrames
+    }
+}
+
+/// Whole points the user adds to a measured strip boundary: negative values
+/// let windows overlap the thumbnails, positive values leave more room. The
+/// 75pt fallback is not adjusted.
+enum WindowStageManagerOffset {
+    static let range = -200.0...200.0
+
+    static var points: Double {
+        sanitized(UserDefaults.standard.double(forKey: DefaultsKey.windowStageManagerOffset))
+    }
+
+    static func sanitized(_ value: Double) -> Double {
+        guard value.isFinite else { return 0 }
+        return min(max(value.rounded(), range.lowerBound), range.upperBound)
     }
 }
 
