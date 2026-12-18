@@ -46,11 +46,23 @@ enum PanelMetricColor {
     }
 }
 
+private struct NativeGlassKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 private struct NotchPresentationKey: EnvironmentKey {
     static let defaultValue = false
 }
 
 extension EnvironmentValues {
+    /// True while the panel sits on the system's own Liquid Glass. Its
+    /// contents then draw no fills, borders or rims of their own, the way
+    /// a native menu puts its items straight on the glass.
+    var panelNativeGlass: Bool {
+        get { self[NativeGlassKey.self] }
+        set { self[NativeGlassKey.self] = newValue }
+    }
+
     var notchPresentation: Bool {
         get { self[NotchPresentationKey.self] }
         set { self[NotchPresentationKey.self] = newValue }
@@ -67,6 +79,14 @@ enum PanelSurface {
     static var popoverHostsFullSizeContent: Bool {
         if #available(macOS 26.0, *) { return true }
         return false
+    }
+
+    /// The popover draws its own Liquid Glass on macOS 26; the panel then
+    /// adds no surface or plates of its own, like a native menu.
+    static func drawsNativeGlass(notchPresentation: Bool, liquidGlassEnabled: Bool,
+                                 reduceTransparency: Bool) -> Bool {
+        !notchPresentation && popoverHostsFullSizeContent
+            && HUDBackdrop.drawsLiquidGlass(enabled: liquidGlassEnabled, reduceTransparency: reduceTransparency)
     }
 
     static func baseFill(for scheme: ColorScheme) -> Color {
@@ -138,7 +158,7 @@ extension View {
     /// A restrained glass base where the popover hosts full-size content.
     /// Inset content uses the popover's native material; see PanelGlassSurface.
     func panelGlassSurface() -> some View {
-        background(PanelGlassSurface())
+        modifier(PanelGlassSurfaceModifier())
     }
 }
 
@@ -147,10 +167,13 @@ private struct PanelCardModifier: ViewModifier {
     var padded = true
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.notchPresentation) private var notchPresentation
+    @Environment(\.panelNativeGlass) private var nativeGlass
 
     func body(content: Content) -> some View {
         if notchPresentation {
             content.padding(padded ? 12 : 0).modifier(NotchControlSurface(cornerRadius: 18, interactive: interactive))
+        } else if nativeGlass {
+            content.padding(padded ? 10 : 0)
         } else {
         content
             .padding(padded ? 10 : 0)
@@ -166,12 +189,26 @@ private struct PanelCardModifier: ViewModifier {
     }
 }
 
+private struct PanelGlassSurfaceModifier: ViewModifier {
+    @Environment(\.notchPresentation) private var notchPresentation
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = true
+
+    func body(content: Content) -> some View {
+        let native = PanelSurface.drawsNativeGlass(notchPresentation: notchPresentation,
+                                                   liquidGlassEnabled: liquidGlassEnabled,
+                                                   reduceTransparency: reduceTransparency)
+        content
+            .environment(\.panelNativeGlass, native)
+            .background(PanelGlassSurface(nativeGlass: native))
+    }
+}
+
 private struct PanelGlassSurface: View {
+    let nativeGlass: Bool
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.notchPresentation) private var notchPresentation
     @Environment(\.notchGlassSurface) private var notchGlassSurface
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = false
 
     var body: some View {
         // AppKit hands the hosted panel a safe area for the popover's border and
@@ -185,30 +222,14 @@ private struct PanelGlassSurface: View {
         // follow the balloon's corners and leaves a second outline (#2225).
         if notchPresentation {
             Rectangle().fill(notchGlassSurface ? Color.clear : .black)
+        } else if nativeGlass {
+            // The popover's own Liquid Glass shows through untouched.
+            Color.clear
         } else if PanelSurface.popoverHostsFullSizeContent {
-            surface.ignoresSafeArea()
+            standardSurface.ignoresSafeArea()
         } else {
             Color.clear
         }
-    }
-
-    @ViewBuilder
-    private var surface: some View {
-#if compiler(>=6.2)
-        if #available(macOS 26.0, *), liquidGlassEnabled, !reduceTransparency {
-            Rectangle()
-                .fill(Color.clear)
-                .glassEffect(.regular, in: Rectangle())
-                .overlay(
-                    Rectangle()
-                        .fill(PanelSurface.baseFill(for: colorScheme).opacity(colorScheme == .light ? 0.35 : 0.45))
-                )
-        } else {
-            standardSurface
-        }
-#else
-        standardSurface
-#endif
     }
 
     @ViewBuilder

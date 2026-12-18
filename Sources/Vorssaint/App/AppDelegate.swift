@@ -2015,6 +2015,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     // MARK: - Windows
 
+    /// macOS 26 draws the Settings sidebar as floating Liquid Glass only when
+    /// content runs under the title bar; without it the sidebar is a flat
+    /// grey column. Checked on every open, so the Appearance toggle applies
+    /// the next time Settings comes forward.
+    private func applySettingsGlass(to window: NSWindow) {
+        let glass = HUDBackdrop.drawsLiquidGlass(
+            enabled: UserDefaults.standard.bool(forKey: DefaultsKey.liquidGlassEnabled),
+            reduceTransparency: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
+        if glass {
+            window.styleMask.insert(.fullSizeContentView)
+        } else {
+            window.styleMask.remove(.fullSizeContentView)
+        }
+    }
+
     func openSettingsWindow() {
         // Intentionally does NOT close the panel: the panel uses applicationDefined
         // dismissal, so it stays open beside Settings for a live preview.
@@ -2062,6 +2077,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             settingsWindow = window
         }
         settingsWindow?.title = L10n.shared.s.settingsTitle
+        if let window = settingsWindow {
+            applySettingsGlass(to: window)
+        }
         if let window = settingsWindow {
             positionSettingsWindow(window, force: createdWindow, on: targetScreen)
         }

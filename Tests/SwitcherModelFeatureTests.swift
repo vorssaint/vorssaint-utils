@@ -3082,16 +3082,16 @@ enum SwitcherModelFeatureTests {
         let panelGlassCode = stripCommentLines((panelThemeSource
             .components(separatedBy: "private struct PanelGlassSurface: View {").last ?? "")
             .components(separatedBy: "\n}").first ?? "")
-        suite.expect(panelGlassCode.contains("} else if PanelSurface.popoverHostsFullSizeContent {\n            surface.ignoresSafeArea()\n        } else {\n            Color.clear"),
-               "a full-size panel fills the arrow; an inset panel leaves the native popover material visible")
+        suite.expect(panelGlassCode.contains("} else if nativeGlass {\n            Color.clear\n        } else if PanelSurface.popoverHostsFullSizeContent {\n            standardSurface.ignoresSafeArea()\n        } else {\n            Color.clear"),
+               "native glass shows the popover's own Liquid Glass; otherwise a full-size panel fills the arrow and an inset panel leaves the native popover material visible")
         suite.expect(!panelGlassCode.isEmpty
                    && !panelGlassCode.contains("RoundedRectangle")
                    && !panelGlassCode.contains("cornerRadius")
                    && !panelGlassCode.contains("strokeBorder"),
                "the panel leaves the corners and rim to the popover, without a second rounded outline (#2225)")
-        suite.expect(panelGlassCode.contains(".glassEffect(.regular, in: Rectangle())")
+        suite.expect(!panelGlassCode.contains(".glassEffect")
                    && panelGlassCode.contains("Rectangle()\n            .fill(.regularMaterial)"),
-               "both the standard and the Liquid Glass surface fill the whole balloon, no shape of their own")
+               "the standard surface fills the whole balloon, and Liquid Glass adds no second glass layer over the popover's own")
         let panelViewSource = (try? String(
             contentsOfFile: "Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift",
             encoding: .utf8)) ?? ""

@@ -53,8 +53,8 @@ enum PreferencesFeatureTests {
                "importing a backup never clears the Mac's own chosen save folders, because the clear set follows the export set")
         suite.expect(registeredDefaults[DefaultsKey.appearance] as? String == AppAppearance.system.rawValue,
                "the app follows the system appearance until the user picks a side")
-        suite.expect(registeredDefaults[DefaultsKey.liquidGlassEnabled] as? Bool == false,
-               "liquid glass in other windows is opt-in")
+        suite.expect(registeredDefaults[DefaultsKey.liquidGlassEnabled] as? Bool == true,
+               "liquid glass in other windows is on by default, where macOS 26 can draw it")
         suite.expect(registeredDefaults[DefaultsKey.notchLiquidGlassEnabled] as? Bool == false,
                "liquid glass in Dynamic Island is opt-in")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.liquidGlassEnabled),
