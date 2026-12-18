@@ -281,40 +281,40 @@ struct NotchCapsuleMusicStrip: View {
         // cover, and a strip on its way out leaves as it was. Otherwise the
         // cover and bars say enough.
         let named = service.capsuleMusicTitleShown || (live ? service.musicStripNamesSong : snapshot?.namesSong == true)
-        NotchCapsuleRow(size: size ?? CapsuleLayout.musicSurface(title: named ? title : nil, geometry: geometry),
-                        geometry: geometry, leading: 0, trailing: 0) {
-            HStack(spacing: 0) {
-                NotchMusicCover(artwork: artwork, side: side, radius: side / 2, source: playback?.track)
-                    .padding(.leading, CapsuleLayout.artworkInset(geometry))
-                    .frame(maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .onHover { if live { service.hoverMusicStrip(.cover, entered: $0) } }
-                Group {
-                    if named { Text(title).capsuleTitle().truncationMode(.tail).transition(.opacity) }
-                    else { Color.clear }
+        let lyrics = snapshot == nil ? service.compactMusicLyrics : nil
+        let resolvedSize = size ?? snapshot?.compactCapsuleSize
+            ?? CapsuleLayout.musicSurface(title: named ? title : nil,
+                                          lyricsTextWidth: lyrics.map { NotchCompactLyricsLayout.preferredTextWidth(for: $0.lines) },
+                                          geometry: geometry)
+        let lyricHeight = max(0, resolvedSize.height - geometry.stripHeight)
+        let showsLyrics = lyricHeight > 0 && (lyrics != nil || snapshot?.compactLyricText != nil)
+        let bodySide = NotchLayout.shoulder(height: resolvedSize.height)
+        let gap = geometry.floatingGap ?? 0
+        Group {
+            if showsLyrics {
+                VStack(spacing: 0) {
+                    musicRow(side: side, named: named)
+                        .padding(.leading, bodySide)
+                        .padding(.trailing, bodySide)
+                        .frame(width: resolvedSize.width, height: geometry.stripBodyHeight)
+                    NotchCompactLyricRow(
+                        playback: playback,
+                        lyrics: lyrics,
+                        snapshotText: snapshot?.compactLyricText,
+                        snapshotPlaceholder: snapshot?.compactLyricPlaceholder == true,
+                        height: lyricHeight,
+                        bottomPadding: 2,
+                        horizontalPadding: bodySide + NotchCompactLyricsLayout.horizontalPadding)
+                        .frame(width: resolvedSize.width)
                 }
-                .padding(.horizontal, CapsuleLayout.endPadding)
-                .frame(maxWidth: .infinity)
-                ZStack {
-                    NotchLiveEqualizerBars(isPlaying: playing && !showsControl,
-                                           bars: NotchLayout.compactMusicBarCount,
-                                           barWidth: NotchLayout.compactMusicBarWidth,
-                                           height: CapsuleLayout.barsHeight(geometry),
-                                           tint: tint?.color ?? .white)
-                        .opacity(showsControl ? 0 : 1)
-                    if showsControl {
-                        NotchMusicStripButton(playing: playing, tint: tint?.color ?? .white,
-                                              height: CapsuleLayout.barsHeight(geometry))
-                            .transition(.opacity)
-                    }
+                .padding(.vertical, gap)
+                .frame(width: resolvedSize.width, height: resolvedSize.height)
+                .foregroundStyle(.white)
+            } else {
+                NotchCapsuleRow(size: resolvedSize, geometry: geometry, leading: 0, trailing: 0) {
+                    musicRow(side: side, named: named)
                 }
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: showsControl)
-                .padding(.trailing, CapsuleLayout.endPadding)
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .onHover { if live { service.hoverMusicStrip(.bars, entered: $0) } }
             }
-            .modifier(NotchMusicSwipeFeedback(enabled: snapshot == nil))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([title, playback?.track.artist].compactMap { $0 }.joined(separator: ", "))
@@ -322,6 +322,41 @@ struct NotchCapsuleMusicStrip: View {
             if !service.toggleMusicStripSong() { service.openActivity(.music) }
         }
         .help(title)
+    }
+
+    private func musicRow(side: CGFloat, named: Bool) -> some View {
+        HStack(spacing: 0) {
+            NotchMusicCover(artwork: artwork, side: side, radius: side / 2, source: playback?.track)
+                .padding(.leading, CapsuleLayout.artworkInset(geometry))
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onHover { if live { service.hoverMusicStrip(.cover, entered: $0) } }
+            Group {
+                if named { Text(title).capsuleTitle().truncationMode(.tail).transition(.opacity) }
+                else { Color.clear }
+            }
+            .padding(.horizontal, CapsuleLayout.endPadding)
+            .frame(maxWidth: .infinity)
+            ZStack {
+                NotchLiveEqualizerBars(isPlaying: playing && !showsControl,
+                                       bars: NotchLayout.compactMusicBarCount,
+                                       barWidth: NotchLayout.compactMusicBarWidth,
+                                       height: CapsuleLayout.barsHeight(geometry),
+                                       tint: tint?.color ?? .white)
+                    .opacity(showsControl ? 0 : 1)
+                if showsControl {
+                    NotchMusicStripButton(playing: playing, tint: tint?.color ?? .white,
+                                          height: CapsuleLayout.barsHeight(geometry))
+                        .transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: showsControl)
+            .padding(.trailing, CapsuleLayout.endPadding)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onHover { if live { service.hoverMusicStrip(.bars, entered: $0) } }
+        }
+        .modifier(NotchMusicSwipeFeedback(enabled: snapshot == nil))
     }
 }
 

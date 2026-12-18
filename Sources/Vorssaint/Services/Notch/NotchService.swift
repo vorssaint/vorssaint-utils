@@ -223,6 +223,9 @@ final class NotchService: ObservableObject {
     /// A new song with no strip song to keep in its place stays out of the
     /// closed island until its notice, as scheduleTrackNotice() explains.
     private var awaitsTrackNotice = false
+    /// Timed lines last presented under the compact music strip, so lyrics
+    /// updates only refresh the island when its visible lyric state changes.
+    private var presentedCompactLyricLines: [NotchLyricLine]? = nil
     private var powerSource: CFRunLoopSource?
     private var powerSampler: PowerSampler?
     private var captureID: UUID?
@@ -728,6 +731,37 @@ final class NotchService: ObservableObject {
         return heldMusic ?? presentedMusic
     }
 
+    /// Timed lyrics currently shown under the collapsed music strip, if any.
+    var compactMusicLyrics: NotchLyrics? {
+        guard NotchLyricsSupport.isPinned(), !showsCompactActivityPicker,
+              let playback = NotchMusicService.shared.playback,
+              let lyrics = NotchLyricsService.shared.lyrics,
+              NotchLyricsSupport.hasCompactLyrics(lyrics, playback: playback) else { return nil }
+        guard heldMusic == nil, musicStripStandIn(for: playback) == nil else { return nil }
+        return lyrics
+    }
+
+    var compactMusicLyricsTextWidth: CGFloat? {
+        compactMusicLyrics.map { NotchCompactLyricsLayout.preferredTextWidth(for: $0.lines) }
+    }
+
+    /// Keeps pinned lyrics active in `NotchLyricsService` while music plays.
+    func syncPinnedLyrics() {
+        let playback = NotchMusicService.shared.playback
+        let active = running && !suspended && NotchLyricsSupport.isPinned()
+            && hasMusicActivity && playback?.isPlaying == true
+        NotchLyricsService.shared.setPinnedCompact(playback: playback, active: active)
+    }
+
+    func syncLyricsPinPreference() {
+        if !NotchLyricsSupport.isEnabled() { NotchLyricsService.shared.stop() }
+        syncPinnedLyrics()
+        presentedCompactLyricLines = compactMusicLyrics?.lines
+        syncMenuSpaceMonitoring()
+        objectWillChange.send()
+        refreshPresentation()
+    }
+
     var compactActivityGeometry: NotchGeometry {
         compactGeometry(for: compactActivity, companion: compactCompanion)
     }
@@ -742,7 +776,7 @@ final class NotchService: ObservableObject {
             geometry.compactSideRoom = min(geometry.compactSideRoom ?? 0, room)
         }
         switch activity {
-        case .music: return geometry.compactMusicGeometry
+        case .music: return geometry.compactMusicGeometry(lyricsTextWidth: compactMusicLyricsTextWidth)
         case .timer:
             return geometry.compactTimerGeometry(showsDownloads: companion == .downloads,
                                                  wing: timerStripWing(for: companion, in: geometry))
@@ -1179,6 +1213,7 @@ final class NotchService: ObservableObject {
             let playback = shown?.playback ?? live
             return layout.musicSurface(title: named
                                         ? playback?.track.title ?? FeatureStrings.radialMenu(language).mediaNowPlaying : nil,
+                                       lyricsTextWidth: compactMusicLyricsTextWidth,
                                        geometry: geometry)
         case .timer:
             let timer = NotchTimerService.shared
@@ -1279,7 +1314,9 @@ final class NotchService: ObservableObject {
         // Paused while the island is away, the section still stops at once
         // when it is turned off.
         if !NotchAgentSupport.isEnabled() { AgentUsageService.shared.stop() }
+        if !NotchLyricsSupport.isEnabled() { NotchLyricsService.shared.stop() }
         guard !suspended else {
+            NotchLyricsService.shared.setPinnedCompact(playback: nil, active: false)
             if session.canRunTimer { NotchTimerService.shared.syncWithPreferences() }
             else { NotchTimerService.shared.suspend() }
             NotchLockScreenService.shared.sync(session)
@@ -1325,6 +1362,8 @@ final class NotchService: ObservableObject {
         if captureControls != nil, !NotchSupport.routesCaptureControls() { cancelCaptureControls() }
         syncNoticeWithPreferences()
         syncVisibleConsumers()
+        syncPinnedLyrics()
+        presentedCompactLyricLines = compactMusicLyrics?.lines
         // Turning the companion on or off grows or folds the wings it rests
         // in, in view, as music arriving does, and so does hiding it in the
         // island when idle. Other preferences apply at once.
@@ -1383,6 +1422,7 @@ final class NotchService: ObservableObject {
         hotkey.unregister()
         if shortcutRegistrationFailed { shortcutRegistrationFailed = false }
         NotchLyricsService.shared.stop()
+        presentedCompactLyricLines = nil
         NotchFileToolsService.shared.stop()
         AgentUsageService.shared.stop()
         guard running else { return }
@@ -3313,6 +3353,16 @@ final class NotchService: ObservableObject {
     /// What the strip shows for `reading`. The held song's own readings keep
     /// what stands in for it current.
     private func musicStripSnapshot(for reading: NotchCompactMusicSnapshot) -> NotchCompactMusicSnapshot {
+        var reading = reading
+        if let lyrics = compactMusicLyrics {
+            let line = NotchLyricsSupport.compactLine(in: lyrics, at: reading.playback.position(at: Date()),
+                                                      offset: NotchLyricsService.shared.offset)
+            reading.compactLyricText = line.text
+            reading.compactLyricPlaceholder = line.isPlaceholder
+            if geometry.floats {
+                reading.compactCapsuleSize = capsuleStripSize(for: .music, companion: compactCompanion)
+            }
+        }
         guard let held = musicStripHeldSong else { return reading }
         if reading.playback.commandContext == held { musicStripHeldMusic = reading }
         return musicStripStandIn(for: reading.playback) ?? reading
@@ -4840,9 +4890,22 @@ final class NotchService: ObservableObject {
             music.$playback.map { ($0 != nil, $0?.isPlaying == true) }
                 .removeDuplicates { $0 == $1 }.receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
+                    self?.syncPinnedLyrics()
+                    self?.presentedCompactLyricLines = self?.compactMusicLyrics?.lines
                     self?.syncMenuSpaceMonitoring()
                     self?.objectWillChange.send()
                     self?.refreshPresentation()
+                }.store(in: &subscriptions)
+            NotchLyricsService.shared.objectWillChange
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    let nextLines = self.compactMusicLyrics?.lines
+                    guard nextLines != self.presentedCompactLyricLines else { return }
+                    self.presentedCompactLyricLines = nextLines
+                    self.syncMenuSpaceMonitoring()
+                    self.objectWillChange.send()
+                    self.refreshPresentation()
                 }.store(in: &subscriptions)
             // A strip naming its song fits the next song's name in place, or
             // its cover and bars when the next reading names nothing.
@@ -4859,7 +4922,10 @@ final class NotchService: ObservableObject {
             // Received once the reading of the song or player taking over is
             // stored, so the island refreshes for that one.
             music.$playback.removeDuplicates(by: NotchPlayback.sameRecording).receive(on: DispatchQueue.main)
-                .sink { [weak self] playback in self?.endMusicStripSong(playback) }
+                .sink { [weak self] playback in
+                    self?.endMusicStripSong(playback)
+                    self?.syncPinnedLyrics()
+                }
                 .store(in: &subscriptions)
             // Music starting, not music already playing when the island came up.
             music.$playback.map { $0?.isPlaying == true }

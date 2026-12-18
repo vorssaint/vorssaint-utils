@@ -8,6 +8,7 @@ struct NotchLyricsView: View {
     @ObservedObject private var service = NotchLyricsService.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.notchLyricsOnline) private var online = false
+    @AppStorage(DefaultsKey.notchLyricsPinned) private var pinned = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var text: NotchMusicExtrasStrings { FeatureStrings.notchMusicExtras(l10n.language) }
 
@@ -26,6 +27,7 @@ struct NotchLyricsView: View {
                     // icon instead of a row of its own under the verses.
                     HStack(spacing: 10) {
                         importButton
+                        pinButton
                         Text(text.offset).foregroundStyle(.secondary)
                         Spacer(minLength: 0)
                         // Hit the whole timing row height, not just the thin symbol.
@@ -55,7 +57,10 @@ struct NotchLyricsView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .notchScrollEdgeFade()
-                    Button { service.importLyrics() } label: { Label(text.importLyrics, systemImage: "doc.badge.plus") }
+                    HStack(spacing: 10) {
+                        Button { service.importLyrics() } label: { Label(text.importLyrics, systemImage: "doc.badge.plus") }
+                        if pinned { pinButton }
+                    }
                         .buttonStyle(.borderless).font(.caption).foregroundStyle(.secondary)
                 }
             } else if service.state == .loading {
@@ -111,6 +116,23 @@ struct NotchLyricsView: View {
             .buttonStyle(.borderless)
             .help(text.importLyrics)
             .accessibilityLabel(text.importLyrics)
+    }
+
+    private var pinButton: some View {
+        Button {
+            pinned.toggle()
+            NotchService.shared.syncLyricsPinPreference()
+        } label: {
+            Image(systemName: pinned ? "pin.fill" : "pin")
+                .foregroundStyle(pinned ? .white : .secondary)
+                .frame(width: 24, height: 18)
+                .background(.white.opacity(pinned ? 0.16 : 0), in: Capsule())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(pinned ? text.unpinLyrics : text.pinLyrics)
+        .accessibilityLabel(pinned ? text.unpinLyrics : text.pinLyrics)
+        .accessibilityAddTraits(pinned ? .isSelected : [])
     }
 
     private func synced(_ lyrics: NotchLyrics) -> some View {

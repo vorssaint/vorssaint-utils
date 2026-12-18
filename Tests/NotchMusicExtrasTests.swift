@@ -882,23 +882,59 @@ enum NotchMusicExtrasTests {
                && NotchQueueSupport.isEnabled(in: defaults), "local lyrics and the native queue do not grant online lookup")
         defaults.set(true, forKey: DefaultsKey.notchLyricsOnline)
         suite.expect(NotchLyricsSupport.onlineEnabled(in: defaults), "online lyrics require a separate explicit choice")
+        suite.expect(!NotchLyricsSupport.isPinned(in: defaults), "pinned compact lyrics stay off by default")
+        defaults.set(true, forKey: DefaultsKey.notchLyricsPinned)
+        suite.expect(NotchLyricsSupport.isPinned(in: defaults), "pinned compact lyrics activate when lyrics and pin are on")
         defaults.set(false, forKey: AppFeature.notchLyrics.availabilityKey)
         defaults.set(false, forKey: AppFeature.notchQueue.availabilityKey)
-        suite.expect(!NotchLyricsSupport.onlineEnabled(in: defaults) && !NotchQueueSupport.isEnabled(in: defaults),
-               "feature removal stops native queue reading and lyric metadata sharing")
+        suite.expect(!NotchLyricsSupport.onlineEnabled(in: defaults) && !NotchLyricsSupport.isPinned(in: defaults)
+               && !NotchQueueSupport.isEnabled(in: defaults),
+               "feature removal stops native queue reading, pinned compact lyrics and lyric metadata sharing")
         defaults.set(true, forKey: AppFeature.notchLyrics.availabilityKey)
         defaults.set(true, forKey: AppFeature.notchQueue.availabilityKey)
         defaults.set("music", forKey: DefaultsKey.notchHiddenModules)
-        suite.expect(!NotchLyricsSupport.onlineEnabled(in: defaults) && !NotchQueueSupport.isEnabled(in: defaults),
-               "hidden music does not retain an optional lyrics or queue subscription")
+        suite.expect(!NotchLyricsSupport.onlineEnabled(in: defaults) && !NotchLyricsSupport.isPinned(in: defaults)
+               && !NotchQueueSupport.isEnabled(in: defaults),
+               "hidden music does not retain an optional lyrics, pinned lyrics or queue subscription")
+        defaults.set("", forKey: DefaultsKey.notchHiddenModules)
+        let timed = NotchLyrics(lines: [
+            NotchLyricLine(time: 10, text: "First verse"),
+            NotchLyricLine(time: 20, text: ""),
+            NotchLyricLine(time: 30, text: "  Second verse  "),
+        ], plain: "", instrumental: false)
+        let plainOnly = NotchLyrics(lines: [], plain: "Plain text only", instrumental: false)
+        let instrumental = NotchLyrics(lines: [], plain: "", instrumental: true)
+        let now = Date(timeIntervalSinceReferenceDate: 1000)
+        let compactTrack = RadialNowPlayingSnapshot(title: "When I'm Small", artist: "Phantogram", album: "Eyelid Movies",
+                                                    artworkData: nil, appBundleIdentifier: "com.spotify.client", appPID: 42)
+        let playing = NotchPlayback(track: compactTrack, isPlaying: true, elapsed: 12, duration: 248, rate: 1,
+                                    sampledAt: now, canSeek: true, hasPosition: true)
+        let paused = NotchPlayback(track: compactTrack, isPlaying: false, elapsed: 12, duration: 248, rate: 0,
+                                   sampledAt: now, canSeek: true, hasPosition: true)
+        let noPos = NotchPlayback(track: compactTrack, isPlaying: true, elapsed: 0, duration: 248, rate: 1,
+                                  sampledAt: now, canSeek: false, hasPosition: false)
+        suite.expect(NotchLyricsSupport.hasCompactLyrics(timed, playback: playing)
+               && !NotchLyricsSupport.hasCompactLyrics(timed, playback: paused)
+               && !NotchLyricsSupport.hasCompactLyrics(timed, playback: noPos)
+               && !NotchLyricsSupport.hasCompactLyrics(plainOnly, playback: playing)
+               && !NotchLyricsSupport.hasCompactLyrics(instrumental, playback: playing)
+               && !NotchLyricsSupport.hasCompactLyrics(nil, playback: playing),
+               "compact pinned lyrics show only for playing tracks with timed lyrics and playback position")
+        suite.expect(NotchLyricsSupport.compactLine(in: timed, at: 5) == .init(index: nil, text: "♪", isPlaceholder: true)
+               && NotchLyricsSupport.compactLine(in: timed, at: 12) == .init(index: 0, text: "First verse", isPlaceholder: false)
+               && NotchLyricsSupport.compactLine(in: timed, at: 22) == .init(index: 1, text: "♪", isPlaceholder: true)
+               && NotchLyricsSupport.compactLine(in: timed, at: 32) == .init(index: 2, text: "Second verse", isPlaceholder: false)
+               && NotchLyricsSupport.compactLine(in: timed, at: 12, offset: 3) == .init(index: nil, text: "♪", isPlaceholder: true),
+               "compact line resolves intro, verse text, instrumental break and timing offset")
         suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: [DefaultsKey.notchLyricsEnabled, DefaultsKey.notchLyricsOnline,
+                                                                 DefaultsKey.notchLyricsPinned,
                                                                  DefaultsKey.notchBrowserCovers,
                                                                  DefaultsKey.notchQueueEnabled, DefaultsKey.notchLiveEqualizer, AppFeature.notchLyrics.availabilityKey,
                                                                  AppFeature.notchQueue.availabilityKey]),
-               "music feature choices and online consent are accounted for by settings backup")
+               "music feature choices, pinned lyrics and online consent are accounted for by settings backup")
         for language in AppLanguage.allCases {
             let strings = Mirror(reflecting: FeatureStrings.notchMusicExtras(language)).children.compactMap { $0.value as? String }
-            suite.expect(strings.count == 45 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
+            suite.expect(strings.count == 48 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
                    "music extras have complete user-facing strings in \(language.rawValue)")
         }
     }

@@ -13,6 +13,11 @@ struct NotchCompactMusicSnapshot {
     var namedWing: CGFloat? = nil
     /// A capsule that was naming its song for the pointer.
     var namesSong = false
+    /// Frozen lyric line kept intact while a pinned strip retracts.
+    var compactLyricText: String? = nil
+    var compactLyricPlaceholder = false
+    /// Floating capsule size kept intact while a pinned strip retracts.
+    var compactCapsuleSize: CGSize? = nil
 }
 
 /// Compact playback stays beside the camera and never grows a second row.
@@ -70,43 +75,59 @@ struct NotchMusicStrip: View {
     private var showsControl: Bool { live && service.musicStripShowsControl }
     /// A click's request shows at once, before the player says so.
     private var playing: Bool { (live ? service.musicStripRequest : nil) ?? playback?.isPlaying == true }
+    private var compactLyrics: NotchLyrics? { snapshot == nil ? service.compactMusicLyrics : nil }
 
     var body: some View {
         let wing = geometry.compactActivityWingWidth
         let named = namedWing
+        let showsLyrics = geometry.compactLyricsHeight > 0 && (compactLyrics != nil || snapshot?.compactLyricText != nil)
         Button { live ? service.activateMusicStrip() : service.openActivity(.music) } label: {
-            HStack(spacing: 0) {
-                HStack(spacing: Layout.spacing) {
-                    // The words grow out from behind the cover, which keeps its place.
-                    if named != nil { namedLabel }
-                    if wing > 0 {
-                        // Circular corners, like the strip's, so the two stay parallel.
-                        NotchMusicCover(artwork: artwork, side: artworkSide, radius: artworkRadius,
-                                        source: playback?.track)
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    HStack(spacing: Layout.spacing) {
+                        // The words grow out from behind the cover, which keeps its place.
+                        if named != nil { namedLabel }
+                        if wing > 0 {
+                            // Circular corners, like the strip's, so the two stay parallel.
+                            NotchMusicCover(artwork: artwork, side: artworkSide, radius: artworkRadius,
+                                            source: playback?.track)
+                        }
                     }
+                    .padding(.leading, named == nil ? artworkInset : Layout.endInset)
+                    .padding(.trailing, named == nil ? innerInset : wing - artworkInset - artworkSide)
+                    .frame(width: named ?? wing, height: geometry.compactActivityContentHeight,
+                           alignment: named == nil ? .leading : .trailing)
+                    .clipped()
+                    .contentShape(Rectangle())
+                    .onHover { if live { service.hoverMusicStrip(.cover, entered: $0) } }
+                    Group {
+                        if fillsCameraGap { trackLabel } else { Color.clear }
+                    }
+                    .frame(width: geometry.compactActivityCameraGap, height: geometry.compactActivityContentHeight)
+                    .clipped()
+                    HStack {
+                        if wing > 0 { bars }
+                    }
+                    .padding(.leading, innerInset)
+                    .padding(.trailing, barsInset)
+                    .frame(width: wing, height: geometry.compactActivityContentHeight, alignment: .trailing)
+                    .contentShape(Rectangle())
+                    .onHover { if live { service.hoverMusicStrip(.bars, entered: $0) } }
                 }
-                .padding(.leading, named == nil ? artworkInset : Layout.endInset)
-                .padding(.trailing, named == nil ? innerInset : wing - artworkInset - artworkSide)
-                .frame(width: named ?? wing, height: geometry.compactActivityContentHeight,
-                       alignment: named == nil ? .leading : .trailing)
-                .clipped()
-                .contentShape(Rectangle())
-                .onHover { if live { service.hoverMusicStrip(.cover, entered: $0) } }
-                Group {
-                    if fillsCameraGap { trackLabel } else { Color.clear }
+                .frame(height: geometry.compactActivityContentHeight)
+                if showsLyrics {
+                    NotchCompactLyricRow(
+                        playback: playback,
+                        lyrics: compactLyrics,
+                        snapshotText: snapshot?.compactLyricText,
+                        snapshotPlaceholder: snapshot?.compactLyricPlaceholder == true,
+                        height: geometry.compactLyricsHeight,
+                        bottomPadding: 4,
+                        horizontalPadding: geometry.compactLyricsHorizontalInset)
+                        .frame(width: (named ?? wing) + geometry.compactActivityCameraGap + wing)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(width: geometry.compactActivityCameraGap, height: geometry.compactActivityContentHeight)
-                .clipped()
-                HStack {
-                    if wing > 0 { bars }
-                }
-                .padding(.leading, innerInset)
-                .padding(.trailing, barsInset)
-                .frame(width: wing, height: geometry.compactActivityContentHeight, alignment: .trailing)
-                .contentShape(Rectangle())
-                .onHover { if live { service.hoverMusicStrip(.bars, entered: $0) } }
             }
-            .frame(height: geometry.compactActivityContentHeight)
             .modifier(NotchMusicSwipeFeedback(enabled: snapshot == nil))
             .contentShape(Rectangle())
         }
@@ -259,5 +280,75 @@ struct NotchMusicCover: View {
             RoundedRectangle(cornerRadius: radius, style: .circular)
                 .strokeBorder(.white.opacity(0.14), lineWidth: 0.5)
         }
+    }
+}
+
+/// One timed lyric line below the compact music strip, waking only at verse
+/// boundaries and sliding vertically as the next line arrives.
+struct NotchCompactLyricRow: View {
+    let playback: NotchPlayback?
+    let lyrics: NotchLyrics?
+    var snapshotText: String? = nil
+    var snapshotPlaceholder = false
+    let height: CGFloat
+    var bottomPadding: CGFloat = 0
+    let horizontalPadding: CGFloat
+    @ObservedObject private var lyricsService = NotchLyricsService.shared
+
+    var body: some View {
+        Group {
+            if let snapshotText {
+                NotchCompactLyricText(text: snapshotText, lineKey: "snapshot-\(snapshotText)",
+                                      isPlaceholder: snapshotPlaceholder,
+                                      height: max(0, height - bottomPadding),
+                                      horizontalPadding: horizontalPadding)
+            } else if let lyrics, let playback {
+                TimelineView(.explicit(lyrics.changeDates(for: playback, offset: lyricsService.offset, from: .now))) { context in
+                    let current = NotchLyricsSupport.compactLine(in: lyrics, at: playback.position(at: context.date),
+                                                                 offset: lyricsService.offset)
+                    let trackKey = "\(playback.track.title ?? "")|\(playback.track.artist ?? "")"
+                    let lineKey = "\(trackKey)|\(current.index.map(String.init) ?? "start")"
+                    NotchCompactLyricText(text: current.text, lineKey: lineKey,
+                                          isPlaceholder: current.isPlaceholder,
+                                          height: max(0, height - bottomPadding),
+                                          horizontalPadding: horizontalPadding)
+                }
+            } else {
+                Color.clear.frame(height: max(0, height - bottomPadding))
+            }
+        }
+        .padding(.bottom, bottomPadding)
+        .frame(height: height)
+    }
+}
+
+private struct NotchCompactLyricText: View {
+    let text: String
+    let lineKey: String
+    let isPlaceholder: Bool
+    let height: CGFloat
+    let horizontalPadding: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            Text(text)
+                .font(Font(NotchCompactLyricsLayout.font as CTFont))
+                .foregroundStyle(.white.opacity(isPlaceholder ? 0.5 : 0.94))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity)
+                .id(lineKey)
+                .transition(reduceMotion
+                    ? .opacity
+                    : .asymmetric(
+                        insertion: .move(edge: .bottom).combined(with: .opacity),
+                        removal: .move(edge: .top).combined(with: .opacity)))
+        }
+        .padding(.horizontal, horizontalPadding)
+        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+        .clipped()
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: lineKey)
+        .accessibilityHidden(true)
     }
 }
