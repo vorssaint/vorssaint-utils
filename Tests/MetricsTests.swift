@@ -172,6 +172,7 @@ struct MetricsTests {
                 QuickTogglesQuitAllTests.run(suite)
                 QuitAppsRuntimeTests.run(suite)
                 PortManagerRefreshTests.run(suite)
+                KillProcessRefreshTests.run(suite)
             }),
             ("settings", {
                 SettingsFeatureTests.run(suite)
