@@ -54,6 +54,7 @@ enum DefaultsKey {
     static let hasOnboarded = "hasOnboarded"
     static let sleepDisabledFlag = "vorssDisabledSleep"   // internal guard for pmset disablesleep
     static let dimmedDisplaySavedBrightness = "vorssDimmedDisplaySavedBrightness" // internal guard for closed-lid screen dimming recovery
+    static let builtInBrightnessSavedLevel = "vorssBuiltInBrightnessSavedLevel" // last built-in panel level while the lid was open; this Mac only
     static let scrollInverterEnabled = "scrollInverterEnabled"
     static let scrollInverterHorizontalEnabled = "scrollInverterHorizontalEnabled"
     static let scrollHorizontalEnabled = "scrollHorizontalEnabled"
@@ -236,6 +237,7 @@ enum DefaultsKey {
     static let extraBrightnessEnabled = "extraBrightnessEnabled"
     static let extraBrightnessLevel = "extraBrightnessLevel"   // Int percent 0-100
     static let brightnessControlEnabled = "brightnessControlEnabled" // sliders for every display
+    static let builtInBrightnessLidRestoreEnabled = "builtInBrightnessLidRestoreEnabled" // put the built-in panel back when the lid opens
     static let brightnessKeysEnabled = "brightnessKeysEnabled" // brightness keys act on the display under the pointer
     static let brightnessOSDEnabled = "brightnessOSDEnabled" // brightness adjustment overlay
     static let ddcVolumeStep = "ddcVolumeStep" // Double percent of the monitor's range per key press
@@ -1461,6 +1463,7 @@ enum Defaults {
         DefaultsKey.extraBrightnessEnabled: false,
         DefaultsKey.extraBrightnessLevel: 100,
         DefaultsKey.brightnessControlEnabled: false,
+        DefaultsKey.builtInBrightnessLidRestoreEnabled: false,
         DefaultsKey.brightnessDisplayNames: [String: String](),
         DefaultsKey.brightnessKeysEnabled: false,
         DefaultsKey.brightnessOSDEnabled: false,
