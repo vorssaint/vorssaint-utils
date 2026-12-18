@@ -223,6 +223,14 @@ final class NotchService: ObservableObject {
     /// A new song with no strip song to keep in its place stays out of the
     /// closed island until its notice, as scheduleTrackNotice() explains.
     private var awaitsTrackNotice = false
+    /// Timed lines last presented under the compact music strip, so lyrics
+    /// updates only refresh the island when its visible lyric state changes.
+    private var presentedCompactLyricLines: [NotchLyricLine]? = nil
+    private var presentedCompactLyricCount = 0
+    private var presentedCompactLyricTranslatedCount = 0
+    private var compactLyricsBoundaryWork: DispatchWorkItem?
+    /// Song whose pinned compact lyrics were swiped away for the current track.
+    private var dismissedCompactLyricsTrack: NotchMusicIdentity? = nil
     private var powerSource: CFRunLoopSource?
     private var powerSampler: PowerSampler?
     private var captureID: UUID?
@@ -728,6 +736,171 @@ final class NotchService: ObservableObject {
         return heldMusic ?? presentedMusic
     }
 
+    /// Timed lyrics eligible for the collapsed music strip (ignoring per-line gaps).
+    var compactMusicLyrics: NotchLyrics? {
+        guard NotchLyricsSupport.isPinned(), !showsCompactActivityPicker,
+              let playback = NotchMusicService.shared.playback,
+              let lyrics = NotchLyricsService.shared.lyrics,
+              NotchLyricsSupport.hasCompactLyrics(lyrics, playback: playback) else { return nil }
+        guard heldMusic == nil, musicStripStandIn(for: playback) == nil else { return nil }
+        if let dismissed = dismissedCompactLyricsTrack, dismissed == NotchMusicIdentity(playback) { return nil }
+        return lyrics
+    }
+
+    /// Active lyric window at the current playback time, or nil during intros
+    /// and instrumental/empty gaps so the island collapses cleanly.
+    var compactMusicLyricsWindow: NotchLyricsSupport.CompactWindow? {
+        guard let lyrics = compactMusicLyrics,
+              let playback = NotchMusicService.shared.playback else { return nil }
+        let translations = NotchLyricsSupport.isTranslationEnabled()
+            ? NotchLyricsTranslationService.shared.translations : [:]
+        return NotchLyricsSupport.compactWindow(
+            in: lyrics,
+            at: playback.position(at: Date()),
+            offset: NotchLyricsService.shared.offset,
+            above: NotchLyricsSupport.compactLinesAbove(),
+            below: NotchLyricsSupport.compactLinesBelow(),
+            translations: translations)
+    }
+
+    var compactMusicLyricsTextWidth: CGFloat? {
+        guard compactMusicLyricsWindow != nil, let lyrics = compactMusicLyrics else { return nil }
+        return NotchCompactLyricsLayout.preferredTextWidth(for: lyrics.lines)
+    }
+
+    private func compactMusicLyricsAvailableWidth(baseCount: Int) -> CGFloat {
+        let textWidth = compactMusicLyricsTextWidth
+        let inset = NotchLayout.shoulder + NotchCompactLyricsLayout.horizontalPadding
+        if geometry.floats {
+            let baseSize = NotchCapsuleLayout.musicSurface(title: nil, lyricsTextWidth: textWidth,
+                                                           lyricsLineCount: baseCount, geometry: geometry)
+            return max(0, baseSize.width - inset * 2)
+        }
+        let baseGeo = geometry.compactMusicGeometry(lyricsTextWidth: textWidth, lyricsLineCount: baseCount)
+        return max(0, baseGeo.compactActivitySize.width - inset * 2)
+    }
+
+    var compactMusicLyricsLineCount: Int {
+        guard let window = compactMusicLyricsWindow else { return 0 }
+        let baseCount = window.lines.count
+        guard NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let active = window.lines.first(where: { $0.isActive }) else {
+            return baseCount
+        }
+        let availableWidth = compactMusicLyricsAvailableWidth(baseCount: baseCount)
+        let extra = NotchCompactLyricsLayout.wrappedLineCount(for: active.text, availableWidth: availableWidth) - 1
+        return baseCount + max(0, extra)
+    }
+
+    var compactMusicLyricsTranslatedCount: Int {
+        guard let window = compactMusicLyricsWindow else { return 0 }
+        let baseTranslated = window.lines.filter { $0.translation != nil }.count
+        guard baseTranslated > 0,
+              NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let activeTranslation = window.lines.first(where: { $0.isActive })?.translation else {
+            return baseTranslated
+        }
+        let availableWidth = compactMusicLyricsAvailableWidth(baseCount: window.lines.count)
+        let wrapped = NotchCompactLyricsLayout.wrappedTranslationLineCount(for: activeTranslation,
+                                                                           availableWidth: availableWidth)
+        return baseTranslated + max(0, wrapped - 1)
+    }
+
+    /// Keeps pinned lyrics active in `NotchLyricsService` while music plays.
+    func syncPinnedLyrics() {
+        let playback = NotchMusicService.shared.playback
+        if let playback, let dismissed = dismissedCompactLyricsTrack, dismissed != NotchMusicIdentity(playback) {
+            dismissedCompactLyricsTrack = nil
+        } else if playback == nil {
+            dismissedCompactLyricsTrack = nil
+        }
+        let active = running && !suspended && NotchLyricsSupport.isPinned()
+            && hasMusicActivity && playback?.isPlaying == true
+        NotchLyricsService.shared.setPinnedCompact(playback: playback, active: active)
+        NotchLyricsTranslationService.shared.syncWithPreferences()
+        scheduleCompactLyricsBoundary()
+    }
+
+    func syncLyricsPinPreference() {
+        if !NotchLyricsSupport.isEnabled() { NotchLyricsService.shared.stop() }
+        if NotchLyricsSupport.isPinned() { dismissedCompactLyricsTrack = nil }
+        syncPinnedLyrics()
+        presentedCompactLyricLines = compactMusicLyrics?.lines
+        presentedCompactLyricCount = compactMusicLyricsLineCount
+        presentedCompactLyricTranslatedCount = compactMusicLyricsTranslatedCount
+        syncMenuSpaceMonitoring()
+        objectWillChange.send()
+        refreshPresentation()
+    }
+
+    func syncLyricsTranslationUpdate() {
+        let nextCount = compactMusicLyricsLineCount
+        let nextTranslated = compactMusicLyricsTranslatedCount
+        guard nextCount != presentedCompactLyricCount
+              || nextTranslated != presentedCompactLyricTranslatedCount else {
+            objectWillChange.send()
+            return
+        }
+        presentedCompactLyricCount = nextCount
+        presentedCompactLyricTranslatedCount = nextTranslated
+        syncMenuSpaceMonitoring()
+        objectWillChange.send()
+        refreshPresentation()
+    }
+
+    /// Dismisses the compact lyric drawer on an upward swipe according to the
+    /// user's chosen preference (unpin permanently or hide for the current song).
+    func dismissCompactLyricsFromSwipe() {
+        guard compactMusicIsVisible, compactMusicLyricsWindow != nil else { return }
+        switch NotchCompactLyricsSwipeAction.current() {
+        case .unpin:
+            UserDefaults.standard.set(false, forKey: DefaultsKey.notchLyricsPinned)
+            dismissedCompactLyricsTrack = nil
+            syncLyricsPinPreference()
+        case .hideTrack:
+            dismissedCompactLyricsTrack = NotchMusicService.shared.playback.map(NotchMusicIdentity.init)
+            cancelCompactLyricsBoundary()
+            presentedCompactLyricCount = 0
+            presentedCompactLyricTranslatedCount = 0
+            syncMenuSpaceMonitoring()
+            objectWillChange.send()
+            refreshPresentation()
+        }
+    }
+
+    private func cancelCompactLyricsBoundary() {
+        compactLyricsBoundaryWork?.cancel()
+        compactLyricsBoundaryWork = nil
+    }
+
+    /// Wakes once at the exact next verse boundary to grow, shrink or collapse
+    /// the compact lyric drawer without any periodic timer or polling.
+    private func scheduleCompactLyricsBoundary() {
+        cancelCompactLyricsBoundary()
+        guard running, !suspended,
+              let lyrics = compactMusicLyrics,
+              let playback = NotchMusicService.shared.playback else { return }
+        let dates = lyrics.changeDates(for: playback, offset: NotchLyricsService.shared.offset, from: Date())
+        guard let nextDate = dates.dropFirst().first, nextDate < .distantFuture else { return }
+        let delay = max(0.02, nextDate.timeIntervalSinceNow)
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.compactLyricsBoundaryWork = nil
+            let nextCount = self.compactMusicLyricsLineCount
+            let nextTranslated = self.compactMusicLyricsTranslatedCount
+            self.scheduleCompactLyricsBoundary()
+            guard nextCount != self.presentedCompactLyricCount
+                  || nextTranslated != self.presentedCompactLyricTranslatedCount else { return }
+            self.presentedCompactLyricCount = nextCount
+            self.presentedCompactLyricTranslatedCount = nextTranslated
+            self.syncMenuSpaceMonitoring()
+            self.objectWillChange.send()
+            self.refreshPresentation()
+        }
+        compactLyricsBoundaryWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
     var compactActivityGeometry: NotchGeometry {
         compactGeometry(for: compactActivity, companion: compactCompanion)
     }
@@ -742,7 +915,10 @@ final class NotchService: ObservableObject {
             geometry.compactSideRoom = min(geometry.compactSideRoom ?? 0, room)
         }
         switch activity {
-        case .music: return geometry.compactMusicGeometry
+        case .music:
+            return geometry.compactMusicGeometry(lyricsTextWidth: compactMusicLyricsTextWidth,
+                                                 lyricsLineCount: compactMusicLyricsLineCount,
+                                                 lyricsTranslatedCount: compactMusicLyricsTranslatedCount)
         case .timer:
             return geometry.compactTimerGeometry(showsDownloads: companion == .downloads,
                                                  wing: timerStripWing(for: companion, in: geometry))
@@ -1179,6 +1355,9 @@ final class NotchService: ObservableObject {
             let playback = shown?.playback ?? live
             return layout.musicSurface(title: named
                                         ? playback?.track.title ?? FeatureStrings.radialMenu(language).mediaNowPlaying : nil,
+                                       lyricsTextWidth: compactMusicLyricsTextWidth,
+                                       lyricsLineCount: compactMusicLyricsLineCount,
+                                       lyricsTranslatedCount: compactMusicLyricsTranslatedCount,
                                        geometry: geometry)
         case .timer:
             let timer = NotchTimerService.shared
@@ -1279,7 +1458,12 @@ final class NotchService: ObservableObject {
         // Paused while the island is away, the section still stops at once
         // when it is turned off.
         if !NotchAgentSupport.isEnabled() { AgentUsageService.shared.stop() }
+        if !NotchLyricsSupport.isEnabled() { NotchLyricsService.shared.stop() }
         guard !suspended else {
+            cancelCompactLyricsBoundary()
+            presentedCompactLyricCount = 0
+            presentedCompactLyricTranslatedCount = 0
+            NotchLyricsService.shared.setPinnedCompact(playback: nil, active: false)
             if session.canRunTimer { NotchTimerService.shared.syncWithPreferences() }
             else { NotchTimerService.shared.suspend() }
             NotchLockScreenService.shared.sync(session)
@@ -1325,6 +1509,10 @@ final class NotchService: ObservableObject {
         if captureControls != nil, !NotchSupport.routesCaptureControls() { cancelCaptureControls() }
         syncNoticeWithPreferences()
         syncVisibleConsumers()
+        syncPinnedLyrics()
+        presentedCompactLyricLines = compactMusicLyrics?.lines
+        presentedCompactLyricCount = compactMusicLyricsLineCount
+        presentedCompactLyricTranslatedCount = compactMusicLyricsTranslatedCount
         // Turning the companion on or off grows or folds the wings it rests
         // in, in view, as music arriving does, and so does hiding it in the
         // island when idle. Other preferences apply at once.
@@ -1383,6 +1571,11 @@ final class NotchService: ObservableObject {
         hotkey.unregister()
         if shortcutRegistrationFailed { shortcutRegistrationFailed = false }
         NotchLyricsService.shared.stop()
+        cancelCompactLyricsBoundary()
+        presentedCompactLyricLines = nil
+        presentedCompactLyricCount = 0
+        presentedCompactLyricTranslatedCount = 0
+        dismissedCompactLyricsTrack = nil
         NotchFileToolsService.shared.stop()
         AgentUsageService.shared.stop()
         guard running else { return }
@@ -3313,6 +3506,17 @@ final class NotchService: ObservableObject {
     /// What the strip shows for `reading`. The held song's own readings keep
     /// what stands in for it current.
     private func musicStripSnapshot(for reading: NotchCompactMusicSnapshot) -> NotchCompactMusicSnapshot {
+        var reading = reading
+        if let lyrics = compactMusicLyrics,
+           let window = NotchLyricsSupport.compactWindow(in: lyrics, at: reading.playback.position(at: Date()),
+                                                         offset: NotchLyricsService.shared.offset,
+                                                         above: NotchLyricsSupport.compactLinesAbove(),
+                                                         below: NotchLyricsSupport.compactLinesBelow()) {
+            reading.compactLyricLines = window.lines
+            if geometry.floats {
+                reading.compactCapsuleSize = capsuleStripSize(for: .music, companion: compactCompanion)
+            }
+        }
         guard let held = musicStripHeldSong else { return reading }
         if reading.playback.commandContext == held { musicStripHeldMusic = reading }
         return musicStripStandIn(for: reading.playback) ?? reading
@@ -4712,7 +4916,9 @@ final class NotchService: ObservableObject {
     }
 
     private func handleGesture(_ event: NSEvent) -> Bool {
-        guard running, !suspended, NotchGestureSupport.isEnabled(), let panel,
+        let gesturesEnabled = NotchGestureSupport.isEnabled()
+        let canDismissLyrics = compactMusicIsVisible && compactMusicLyricsWindow != nil
+        guard running, !suspended, gesturesEnabled || canDismissLyrics, let panel,
               !trackingMenu, captureControls == nil, !heldDrag,
               event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty else {
             gesture = NotchGestureSupport()
@@ -4740,7 +4946,7 @@ final class NotchService: ObservableObject {
         let panelSurface = expanded && !peeking && modules.count > 1 && !showingAppPanel && selectedMetric == nil
             && !showingSections && !showingCommandBar
         let panels = panelSurface && (inHeader || !musicSurface)
-        let horizontal = !interaction.control && !interaction.scroll && (panels || (!inHeader && musicSurface))
+        let horizontal = gesturesEnabled && !interaction.control && !interaction.scroll && (panels || (!inHeader && musicSurface))
         let x = NotchGestureSupport.movement(Double(event.scrollingDeltaX), precise: event.hasPreciseScrollingDeltas,
                                              inverted: event.isDirectionInvertedFromDevice)
         let y = NotchGestureSupport.movement(Double(event.scrollingDeltaY), precise: event.hasPreciseScrollingDeltas,
@@ -4752,15 +4958,21 @@ final class NotchService: ObservableObject {
                                           precise: event.hasPreciseScrollingDeltas,
                                           hasPhase: !event.phase.isEmpty,
                                           allowVertical: vertical, allowHorizontal: horizontal, panels: panels,
-                                          expanded: expanded) else { return false }
+                                          expanded: expanded, allowDismissCompact: canDismissLyrics) else { return false }
         switch action {
-        case .open: open()
-        case .close: collapse()
+        case .open:
+            guard gesturesEnabled else { return false }
+            open()
+        case .close:
+            guard gesturesEnabled else { return false }
+            collapse()
+        case .dismissCompactLyrics:
+            dismissCompactLyricsFromSwipe()
         case .nextTrack, .previousTrack:
-            guard musicSurface else { gesture = NotchGestureSupport(); return false }
+            guard gesturesEnabled, musicSurface else { gesture = NotchGestureSupport(); return false }
             NotchMusicService.shared.skipFromGesture(forward: action == .nextTrack)
         case .nextPanel, .previousPanel:
-            guard panelSurface else { gesture = NotchGestureSupport(); return false }
+            guard gesturesEnabled, panelSurface else { gesture = NotchGestureSupport(); return false }
             stepPanel(backwards: action == .previousPanel)
         }
         return true
@@ -4840,9 +5052,47 @@ final class NotchService: ObservableObject {
             music.$playback.map { ($0 != nil, $0?.isPlaying == true) }
                 .removeDuplicates { $0 == $1 }.receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
+                    self?.syncPinnedLyrics()
+                    self?.presentedCompactLyricLines = self?.compactMusicLyrics?.lines
+                    self?.presentedCompactLyricCount = self?.compactMusicLyricsLineCount ?? 0
+                    self?.presentedCompactLyricTranslatedCount = self?.compactMusicLyricsTranslatedCount ?? 0
                     self?.syncMenuSpaceMonitoring()
                     self?.objectWillChange.send()
                     self?.refreshPresentation()
+                }.store(in: &subscriptions)
+            // Re-arm the lyric boundary timer when playback seeks or resamples.
+            music.$playback.map { $0?.sampledAt }.removeDuplicates()
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard let self, self.compactMusicLyrics != nil else { return }
+                    let nextCount = self.compactMusicLyricsLineCount
+                    let nextTranslated = self.compactMusicLyricsTranslatedCount
+                    self.scheduleCompactLyricsBoundary()
+                    guard nextCount != self.presentedCompactLyricCount
+                          || nextTranslated != self.presentedCompactLyricTranslatedCount else { return }
+                    self.presentedCompactLyricCount = nextCount
+                    self.presentedCompactLyricTranslatedCount = nextTranslated
+                    self.syncMenuSpaceMonitoring()
+                    self.objectWillChange.send()
+                    self.refreshPresentation()
+                }.store(in: &subscriptions)
+            NotchLyricsService.shared.objectWillChange
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    let nextLines = self.compactMusicLyrics?.lines
+                    let nextCount = self.compactMusicLyricsLineCount
+                    let nextTranslated = self.compactMusicLyricsTranslatedCount
+                    self.scheduleCompactLyricsBoundary()
+                    guard nextLines != self.presentedCompactLyricLines
+                          || nextCount != self.presentedCompactLyricCount
+                          || nextTranslated != self.presentedCompactLyricTranslatedCount else { return }
+                    self.presentedCompactLyricLines = nextLines
+                    self.presentedCompactLyricCount = nextCount
+                    self.presentedCompactLyricTranslatedCount = nextTranslated
+                    self.syncMenuSpaceMonitoring()
+                    self.objectWillChange.send()
+                    self.refreshPresentation()
                 }.store(in: &subscriptions)
             // A strip naming its song fits the next song's name in place, or
             // its cover and bars when the next reading names nothing.
@@ -4859,7 +5109,10 @@ final class NotchService: ObservableObject {
             // Received once the reading of the song or player taking over is
             // stored, so the island refreshes for that one.
             music.$playback.removeDuplicates(by: NotchPlayback.sameRecording).receive(on: DispatchQueue.main)
-                .sink { [weak self] playback in self?.endMusicStripSong(playback) }
+                .sink { [weak self] playback in
+                    self?.endMusicStripSong(playback)
+                    self?.syncPinnedLyrics()
+                }
                 .store(in: &subscriptions)
             // Music starting, not music already playing when the island came up.
             music.$playback.map { $0?.isPlaying == true }
