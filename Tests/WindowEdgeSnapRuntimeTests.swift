@@ -21,6 +21,9 @@ enum WindowEdgeSnapRuntimeTests {
     static var canBePlaced = true
     static var currentFrame = initialFrame
     static var windowExists = true
+    static var windowIsFloating = false
+    static var windowSubrole = "AXStandardWindow"
+    static var windowBundleID = "com.example.dragged"
     static var buttonDown = false
     static var onLookupQueue = false
     static var lookupQueueAX = 0
@@ -214,7 +217,8 @@ enum WindowEdgeSnapRuntimeTests {
         static func candidate(at point: CGPoint,
                               pidIsEligible: (pid_t) -> Bool) -> WindowServerWindowCandidate? {
             guard windowExists, currentFrame.contains(point), pidIsEligible(processID) else { return nil }
-            return WindowServerWindowCandidate(pid: processID, windowID: windowID, frame: currentFrame)
+            return WindowServerWindowCandidate(pid: processID, windowID: windowID,
+                                               frame: currentFrame, isFloating: windowIsFloating)
         }
     }
     enum WindowServerSupport {
@@ -228,7 +232,7 @@ enum WindowEdgeSnapRuntimeTests {
         let processIdentifier: pid_t
         let launchDate: Date? = launch
         let activationPolicy = ActivationPolicy.regular
-        let bundleIdentifier: String? = "com.example.dragged"
+        let bundleIdentifier: String? = windowBundleID
         let executableURL: URL? = nil
         struct ActivationOptions: OptionSet { let rawValue: Int }
         func activate(options: ActivationOptions) -> Bool { true }
@@ -358,6 +362,10 @@ enum WindowEdgeSnapRuntimeTests {
             if !onLookupQueue, !buttonDown { mainLookupsAfterRelease += 1 }
             return [Window(pid: processID, id: windowID)]
         }
+        func stringAttribute(_ window: Window, _ attribute: String) -> String? {
+            countAX()
+            return attribute == (kAXSubroleAttribute as String) ? windowSubrole : nil
+        }
         func target(from window: Window, app: NSRunningApplication,
                     onScreenWindowIDs: Set<CGWindowID>,
                     capability: WindowLayoutTargetCapability) -> WindowLayoutTarget? {
@@ -443,6 +451,9 @@ enum WindowEdgeSnapRuntimeTests {
         canBePlaced = true
         currentFrame = initialFrame
         windowExists = true
+        windowIsFloating = false
+        windowSubrole = "AXStandardWindow"
+        windowBundleID = "com.example.dragged"
         buttonDown = false
         onLookupQueue = false
         lookupQueueAX = 0
@@ -997,6 +1008,30 @@ enum WindowEdgeSnapRuntimeTests {
         suite.expect(previewedWhileHeld && mainAXWhileHeld == 0 && titleBar.placements
                         == [WindowLayoutFrame(origin: initialFrame.origin, size: initialFrame.size)],
                      "a window dragged to an edge previews the zone, snaps on release and keeps its starting frame for Restore")
+
+        for (bundleID, subrole, shouldSnap) in [
+            ("com.apple.finder", "Quick Look", true),
+            ("com.apple.finder", "AXStandardWindow", false),
+            ("com.example.notes", "AXStandardWindow", false),
+            ("com.example.preview", "Quick Look", false),
+        ] {
+            reset()
+            windowIsFloating = true
+            windowBundleID = bundleID
+            windowSubrole = subrole
+            let host = Host()
+            send(host, .leftMouseDown, pressPoint)
+            move(host, to: CGPoint(x: 240, y: 200))
+            DispatchQueue.drainLookups()
+            DispatchQueue.main.drain()
+            move(host, to: edgePoint)
+            let didPreview = host.previewShown
+            send(host, .leftMouseUp, edgePoint)
+            suite.expect(didPreview == shouldSnap
+                         && host.placedActions == (shouldSnap ? [.rightHalf] : [])
+                         && mainAXWhileHeld == 0,
+                         "floating \(bundleID) \(subrole) previews and snaps only if it is Finder Quick Look")
+        }
 
         for optionAtPress in [true, false] {
             reset()
