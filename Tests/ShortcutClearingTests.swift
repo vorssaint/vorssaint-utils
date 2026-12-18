@@ -94,6 +94,7 @@ enum ShortcutClearingTests {
         final class Workspace { let notificationCenter = NotificationCenter() }
     }
     enum NSSound { static func beep() {} }
+    static var mouseButtonsForRecording: UInt = 0
 
     final class Window: NSObject {
         weak var firstResponder: AnyObject?
@@ -117,10 +118,12 @@ enum ShortcutClearingTests {
     }
     enum ShortcutRecordingTap {
         static var handler: ((Int64, GlobalShortcutModifiers, CGEventFlags) -> Void)?
-        static func begin(_ callback: @escaping (Int64, GlobalShortcutModifiers, CGEventFlags) -> Void) {
+        static var functionKeyHandler: ((CGEventType, CGEvent) -> Bool)?
+        static func begin(functionKeyHandler: ((CGEventType, CGEvent) -> Bool)? = nil, _ callback: @escaping (Int64, GlobalShortcutModifiers, CGEventFlags) -> Void) {
+            self.functionKeyHandler = functionKeyHandler
             handler = callback
         }
-        static func end() { handler = nil }
+        static func end() { handler = nil; functionKeyHandler = nil }
         static func press(_ code: Int64, modifiers: GlobalShortcutModifiers = []) {
             handler?(code, modifiers, [])
         }
@@ -434,6 +437,68 @@ enum ShortcutClearingTests {
             for key in role.requiredEnableKeys { defaults.set(true, forKey: key) }
             row.reset()
         }
+        let fnRecorder = RecorderButton()
+        var fnCaptures = 0
+        var chordCaptures = 0
+        fnRecorder.captureFunctionKeyAction = { fnCaptures += 1 }
+        fnRecorder.captureAction = { _ in chordCaptures += 1 }
+        func fnEvent(_ type: CGEventType, key: Int64 = 63, flags: CGEventFlags = []) -> Bool {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(key), keyDown: true)!
+            event.type = type
+            event.flags = flags
+            return ShortcutRecordingTap.functionKeyHandler?(type, event) ?? false
+        }
+        fnRecorder.beginRecording()
+        suite.expect(fnEvent(.flagsChanged, flags: .maskSecondaryFn) && fnCaptures == 0,
+                     "recording Fn waits for release and owns the press")
+        suite.expect(fnEvent(.flagsChanged) && fnCaptures == 1 && !ShortcutCapture.isCapturing,
+                     "bare Fn records directly and ends capture")
+        fnRecorder.beginRecording()
+        _ = fnEvent(.flagsChanged, flags: [.maskSecondaryFn, .maskShift])
+        _ = fnEvent(.flagsChanged)
+        suite.expect(fnCaptures == 1 && ShortcutCapture.isCapturing,
+                     "Fn with a pre-held modifier does not record bare Fn")
+        _ = fnEvent(.flagsChanged, flags: .maskSecondaryFn)
+        _ = fnEvent(CGEventType(rawValue: 14)!, key: 0)
+        _ = fnEvent(.flagsChanged, flags: .maskSecondaryFn)
+        _ = fnEvent(.flagsChanged)
+        suite.expect(fnCaptures == 1 && ShortcutCapture.isCapturing,
+                     "Fn media chords and repeated flags do not record bare Fn")
+        fnRecorder.stopRecording()
+        mouseButtonsForRecording = 2
+        fnRecorder.beginRecording()
+        _ = fnEvent(.flagsChanged, flags: .maskSecondaryFn)
+        _ = fnEvent(.flagsChanged)
+        suite.expect(fnCaptures == 1 && ShortcutCapture.isCapturing,
+                     "a mouse button held before Fn prevents recording a bare tap")
+        fnRecorder.stopRecording()
+        mouseButtonsForRecording = 0
+        fnRecorder.beginRecording()
+        _ = fnEvent(.flagsChanged, flags: .maskSecondaryFn)
+        _ = fnEvent(.leftMouseDown, key: 0)
+        _ = fnEvent(.leftMouseUp, key: 0)
+        _ = fnEvent(.flagsChanged)
+        suite.expect(fnCaptures == 1 && ShortcutCapture.isCapturing,
+                     "Fn plus a mouse button never records bare Fn")
+        fnRecorder.stopRecording()
+        fnRecorder.beginRecording()
+        _ = fnEvent(.flagsChanged, flags: .maskSecondaryFn)
+        ShortcutRecordingTap.press(Int64(kVK_F13))
+        suite.expect(chordCaptures == 1 && fnCaptures == 1 && !ShortcutCapture.isCapturing,
+                     "Fn still reaches function-row shortcuts in a bare-Fn capable field")
+        fnRecorder.beginRecording()
+        let delayedFn = ShortcutRecordingTap.functionKeyHandler
+        _ = fnEvent(.flagsChanged, flags: .maskSecondaryFn)
+        fnRecorder.stopRecording()
+        let release = CGEvent(keyboardEventSource: nil, virtualKey: 63, keyDown: false)!
+        release.type = .flagsChanged
+        suite.expect(delayedFn?(.flagsChanged, release) == false && fnCaptures == 1,
+                     "cancelled recording cannot capture a delayed Fn release")
+        fnRecorder.captureFunctionKeyAction = nil
+        fnRecorder.beginRecording()
+        suite.expect(ShortcutRecordingTap.functionKeyHandler == nil,
+                     "ordinary fields do not opt into Fn recording")
+        fnRecorder.stopRecording()
         let emojiKey = DefaultsKey.commandBarEmojiShortcut
         let original = GlobalShortcut.commandBarEmojiDefault
         let changed = GlobalShortcut(keyCode: Int64(kVK_ANSI_3), modifiers: [.command, .shift])
