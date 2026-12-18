@@ -2805,7 +2805,7 @@ def main():
                                    "    private func recognize(", "    private func recognizeQR(",
                                    "    func syncWithPreferences()",
                                    "    func suspend()", "    private func cancelSession()",
-                                   "    enum Outcome:"])
+                                   "    enum Outcome:", "    private func copyOfferingLineBreakChoice("])
           + declaration(screen_text, "    static func copyAndConfirm(")
               .replace("    static func", "    @discardableResult\n    static func", 1)
           + "}\nfinal class QRResultController: ResultPanelState {\nstatic let shared = QRResultController()\n"

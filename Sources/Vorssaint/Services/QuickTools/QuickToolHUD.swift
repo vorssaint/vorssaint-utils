@@ -34,22 +34,31 @@ enum QuickToolHUD {
         return scrollingPanel.windowNumber
     }
 
+    /// A follow-up the copy card offers beside Open, such as the other
+    /// line-break choice after screen text is copied.
+    struct CopiedAction {
+        let title: String
+        let perform: () -> Void
+    }
+
     /// The screen-text and QR confirmation. The title says the copy succeeded
     /// and the detail is the text or link that landed on the clipboard. It
     /// stays long enough to read, then folds away on its own.
-    static func showCopied(title: String, detail: String, openURL: URL? = nil) {
+    static func showCopied(title: String, detail: String, openURL: URL? = nil, action: CopiedAction? = nil) {
         guard Thread.isMainThread else {
-            DispatchQueue.main.async { showCopied(title: title, detail: detail, openURL: openURL) }
+            DispatchQueue.main.async { showCopied(title: title, detail: detail, openURL: openURL, action: action) }
             return
         }
         let screenWidth = NSScreen.pointerVisibleFrame.width
         let layout = CopiedCardLayout.measure(title: title,
                                               detail: detail,
-                                              showsOpen: openURL != nil,
+                                              showsOpen: openURL != nil || action != nil,
+                                              actionTitle: action?.title,
                                               screenWidth: screenWidth)
         let content = CopiedConfirmationView(title: title,
                                              detail: detail,
                                              openURL: openURL,
+                                             action: action,
                                              layout: layout) {
             if let openURL { NSWorkspace.shared.open(openURL) }
             dismiss()
@@ -294,6 +303,7 @@ private struct CopiedConfirmationView: View {
     let title: String
     let detail: String
     let openURL: URL?
+    let action: QuickToolHUD.CopiedAction?
     let layout: CopiedCardLayout.Measurement
     let open: () -> Void
 
@@ -321,12 +331,18 @@ private struct CopiedConfirmationView: View {
             .frame(width: layout.contentWidth, height: layout.detailHeight)
             .scrollDisabled(!layout.scrolls)
 
-            if openURL != nil {
+            if openURL != nil || action != nil {
                 HStack {
                     Spacer(minLength: 0)
-                    Button(L10n.shared.s.qrResultOpen, action: open)
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
+                    if let action {
+                        Button(action.title, action: action.perform)
+                            .controlSize(.small)
+                    }
+                    if openURL != nil {
+                        Button(L10n.shared.s.qrResultOpen, action: open)
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                    }
                 }
             }
         }
