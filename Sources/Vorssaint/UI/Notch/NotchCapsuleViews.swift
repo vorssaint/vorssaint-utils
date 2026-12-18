@@ -282,12 +282,16 @@ struct NotchCapsuleMusicStrip: View {
         // cover and bars say enough.
         let named = service.capsuleMusicTitleShown || (live ? service.musicStripNamesSong : snapshot?.namesSong == true)
         let lyrics = snapshot == nil ? service.compactMusicLyrics : nil
+        let snapshotLines = snapshot?.compactLyricLines ?? []
+        let lineCount = snapshot == nil ? service.compactMusicLyricsLineCount : snapshotLines.count
         let resolvedSize = size ?? snapshot?.compactCapsuleSize
             ?? CapsuleLayout.musicSurface(title: named ? title : nil,
-                                          lyricsTextWidth: lyrics.map { NotchCompactLyricsLayout.preferredTextWidth(for: $0.lines) },
+                                          lyricsTextWidth: lineCount > 0
+                                              ? lyrics.map { NotchCompactLyricsLayout.preferredTextWidth(for: $0.lines) } : nil,
+                                          lyricsLineCount: lineCount,
                                           geometry: geometry)
         let lyricHeight = max(0, resolvedSize.height - geometry.stripHeight)
-        let showsLyrics = lyricHeight > 0 && (lyrics != nil || snapshot?.compactLyricText != nil)
+        let showsLyrics = lyricHeight > 0 && (lyrics != nil || !snapshotLines.isEmpty)
         let bodySide = NotchLayout.shoulder(height: resolvedSize.height)
         let gap = geometry.floatingGap ?? 0
         Group {
@@ -300,8 +304,7 @@ struct NotchCapsuleMusicStrip: View {
                     NotchCompactLyricRow(
                         playback: playback,
                         lyrics: lyrics,
-                        snapshotText: snapshot?.compactLyricText,
-                        snapshotPlaceholder: snapshot?.compactLyricPlaceholder == true,
+                        snapshotLines: snapshotLines,
                         height: lyricHeight,
                         bottomPadding: 2,
                         horizontalPadding: bodySide + NotchCompactLyricsLayout.horizontalPadding)

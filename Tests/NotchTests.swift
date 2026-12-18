@@ -1923,12 +1923,36 @@ enum NotchTests {
                                         compactSideRoom: 220, silhouette: .capsule)
         let capsulePlain = NotchCapsuleLayout.musicSurface(title: nil, geometry: capsuleBase)
         let capsuleLyrics = NotchCapsuleLayout.musicSurface(title: nil, lyricsTextWidth: 260, geometry: capsuleBase)
+        let capsuleMulti = NotchCapsuleLayout.musicSurface(title: nil, lyricsTextWidth: 260, lyricsLineCount: 3, geometry: capsuleBase)
         let capsuleLong = NotchCapsuleLayout.musicSurface(title: nil, lyricsTextWidth: 900, geometry: capsuleBase)
-        suite.expect(capsuleLyrics.height == capsuleBase.stripHeight + NotchCompactLyricsLayout.capsuleRowHeight
+        let notchZeroLines = baseNotch.compactMusicGeometry(lyricsTextWidth: 260, lyricsLineCount: 0)
+        let notchMulti = baseNotch.compactMusicGeometry(lyricsTextWidth: 260, lyricsLineCount: 3)
+        suite.expect(notchZeroLines == plainNotch
+               && notchMulti.compactLyricsHeight == NotchCompactLyricsLayout.notchHeight(forLines: 3)
+               && capsuleLyrics.height == capsuleBase.stripHeight + NotchCompactLyricsLayout.capsuleRowHeight
+               && capsuleMulti.height == capsuleBase.stripHeight + NotchCompactLyricsLayout.capsuleHeight(forLines: 3)
                && capsuleLyrics.width > capsulePlain.width
                && capsuleLong.width <= NotchCapsuleLayout.Maximum.musicLyrics + NotchLayout.shoulder(height: capsuleLong.height) * 2
                && capsuleLong.width <= NotchCapsuleLayout.availableWidth(capsuleBase),
-               "floating capsule adds the lyric row and widens within its cap and menu-bar room")
+               "floating capsule and hanging notch scale dynamically with pinned lyric line count within caps")
+
+        // Swipe up on collapsed island dismisses pinned lyrics only when allowed.
+        var dismissGesture = NotchGestureSupport()
+        _ = dismissGesture.handle(x: 0, y: -5, timestamp: 1, began: true, ended: false, momentum: false,
+                                  precise: true, hasPhase: true, allowVertical: true, allowHorizontal: false,
+                                  expanded: false, allowDismissCompact: true)
+        let dismissAction = dismissGesture.handle(x: 0, y: -20, timestamp: 1.05, began: false, ended: false, momentum: false,
+                                                  precise: true, hasPhase: true, allowVertical: true, allowHorizontal: false,
+                                                  expanded: false, allowDismissCompact: true)
+        var ignoredGesture = NotchGestureSupport()
+        _ = ignoredGesture.handle(x: 0, y: -5, timestamp: 2, began: true, ended: false, momentum: false,
+                                  precise: true, hasPhase: true, allowVertical: true, allowHorizontal: false,
+                                  expanded: false, allowDismissCompact: false)
+        let ignoredAction = ignoredGesture.handle(x: 0, y: -20, timestamp: 2.05, began: false, ended: false, momentum: false,
+                                                  precise: true, hasPhase: true, allowVertical: true, allowHorizontal: false,
+                                                  expanded: false, allowDismissCompact: false)
+        suite.expect(dismissAction == .dismissCompactLyrics && ignoredAction == nil,
+                     "swiping up while collapsed dismisses compact lyrics only when compact lyrics are showing")
     }
 
     private static func activitySelectionContracts(_ suite: TestSuite) {

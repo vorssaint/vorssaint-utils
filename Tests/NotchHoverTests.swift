@@ -117,6 +117,7 @@ enum NotchHoverTests {
         var musicTitleWork: DispatchWorkItem?
         var capsuleMusicTitleShown = false
         var compactMusicLyricsTextWidth: CGFloat? = nil
+        var compactMusicLyricsLineCount = 0
         static let musicTitleDuration: TimeInterval = 4
         var musicNamingWork: DispatchWorkItem?
         var musicRequestWork: DispatchWorkItem?

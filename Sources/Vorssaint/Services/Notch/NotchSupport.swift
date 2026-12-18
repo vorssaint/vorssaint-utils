@@ -837,11 +837,16 @@ enum NotchMusicStripLayout {
     }
 }
 
-/// One pinned lyric line below the compact music strip, on both the hanging
-/// notch and the floating capsule. Measured once per song so the silhouette
-/// stays steady as verses advance.
+/// Pinned lyric lines below the compact music strip, on both the hanging
+/// notch and the floating capsule. Width is measured once per song so the
+/// silhouette stays steady horizontally as verses advance, while height grows
+/// dynamically with the active line and optional lines above/below.
 enum NotchCompactLyricsLayout {
-    static let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+    static let activeFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
+    static let contextFont = NSFont.systemFont(ofSize: 12, weight: .medium)
+    static var font: NSFont { activeFont }
+    static let lineHeight: CGFloat = 19
+    static let lineSpacing: CGFloat = 2
     /// Extra height added below the hanging music strip for one lyric line.
     static let notchRowHeight: CGFloat = 26
     /// Extra height added below the floating capsule's music row for one lyric line.
@@ -853,6 +858,16 @@ enum NotchCompactLyricsLayout {
     /// Widest a floating capsule grows to hold a song's lyrics.
     static let maximumCapsuleWidth: CGFloat = 360
 
+    static func notchHeight(forLines count: Int) -> CGFloat {
+        guard count > 0 else { return 0 }
+        return notchRowHeight + CGFloat(count - 1) * (lineHeight + lineSpacing)
+    }
+
+    static func capsuleHeight(forLines count: Int) -> CGFloat {
+        guard count > 0 else { return 0 }
+        return capsuleRowHeight + CGFloat(count - 1) * (lineHeight + lineSpacing)
+    }
+
     private static var measuredLines: (lines: [NotchLyricLine], width: CGFloat)?
 
     /// Widest timed line in the song, measured once and capped to the layout
@@ -861,9 +876,8 @@ enum NotchCompactLyricsLayout {
         if let measured = measuredLines, measured.lines == lines { return measured.width }
         var widest: CGFloat = 0
         for line in lines {
-            let trimmed = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { continue }
-            let width = (String(trimmed.prefix(120)) as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
+            guard let trimmed = NotchLyricsSupport.realLyricText(line.text) else { continue }
+            let width = (String(trimmed.prefix(120)) as NSString).size(withAttributes: [.font: activeFont]).width.rounded(.up)
             if width > widest {
                 widest = width
                 if widest >= maximumNotchWidth { break }
@@ -1151,15 +1165,18 @@ enum NotchCapsuleLayout {
 
     /// Playing music: the cover in the round end, the title and the bars.
     /// Without a title, only the cover and the bars, at the capsule's ends.
-    /// When lyrics are pinned, a single lyric row sits underneath and widens
+    /// When lyrics are pinned, one or more lyric rows sit underneath and widen
     /// the capsule within its limit.
-    static func musicSurface(title: String?, lyricsTextWidth: CGFloat? = nil, geometry: NotchGeometry) -> CGSize {
+    static func musicSurface(title: String?, lyricsTextWidth: CGFloat? = nil, lyricsLineCount: Int = 1,
+                             geometry: NotchGeometry) -> CGSize {
         let named = title.map { endPadding + width($0, font: titleFont) + endPadding } ?? endPadding
         let content = artworkSide(geometry) + named + barsWidth
-        guard let lyricsTextWidth, lyricsTextWidth.isFinite else {
+        guard let lyricsTextWidth, lyricsTextWidth.isFinite, lyricsLineCount > 0 else {
             return surface(content: content, leading: artworkInset(geometry), maximum: Maximum.music, geometry: geometry)
         }
-        let totalHeight = geometry.stripHeight + NotchCompactLyricsLayout.capsuleRowHeight
+        let lyricHeight = min(geometry.screen.height * 0.45,
+                              NotchCompactLyricsLayout.capsuleHeight(forLines: lyricsLineCount))
+        let totalHeight = geometry.stripHeight + lyricHeight
         let side = NotchLayout.shoulder(height: totalHeight)
         let topRow = artworkInset(geometry) + content + endPadding
         let lyricRow = max(0, lyricsTextWidth) + NotchCompactLyricsLayout.horizontalPadding * 2
@@ -2547,12 +2564,13 @@ struct NotchGeometry: Equatable {
         compact.minimumWing = wing
         return compact
     }
-    /// Compact music with a pinned single-line lyric row underneath, widening
+    /// Compact music with a pinned lyric drawer underneath, widening
     /// symmetrically within the menu bar's available room and a fixed maximum.
-    func compactMusicGeometry(lyricsTextWidth: CGFloat?) -> NotchGeometry {
+    func compactMusicGeometry(lyricsTextWidth: CGFloat?, lyricsLineCount: Int = 1) -> NotchGeometry {
         var compact = compactMusicGeometry
-        guard let lyricsTextWidth, lyricsTextWidth.isFinite, !floats else { return compact }
-        compact.compactLyricsHeight = NotchCompactLyricsLayout.notchRowHeight
+        guard let lyricsTextWidth, lyricsTextWidth.isFinite, lyricsLineCount > 0, !floats else { return compact }
+        compact.compactLyricsHeight = min(screen.height * 0.45,
+                                          NotchCompactLyricsLayout.notchHeight(forLines: lyricsLineCount))
         let targetHeight = compact.stripHeight + compact.compactLyricsHeight
         let inset = NotchLayout.shoulder(height: targetHeight) + NotchCompactLyricsLayout.horizontalPadding
         let desiredWidth = min(NotchCompactLyricsLayout.maximumNotchWidth,
