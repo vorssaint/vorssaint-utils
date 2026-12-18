@@ -1912,6 +1912,7 @@ def main():
               "    func toggleSelection(", "    func extendSelection(", "    private func visibleItems(in",
               "    func toggleBatchExpansion(", "    private func allIDs(in",
               "    func selectedItems()", "    private func selectedItems(in",
+              "    private var selectionOrEverything:", "    var recordedFileURLsForActions:",
               "    func dragItems(for items:", "    private func appendDragLeaves(",
               "    private func item(withID id: UUID)", "    private func item(withID id: UUID,",
               "    func dragItemsForTile(", "    struct PreparedDrag", "    func prepareDrag(",
