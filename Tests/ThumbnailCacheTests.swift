@@ -19,7 +19,34 @@ enum ThumbnailCacheTests {
         memoryPressureReturnsMemoryAndTheCacheRecovers(suite)
         asyncMissDecodesOnceAndThenHits(suite)
         queuedRequestsShareOneDecode(suite)
+        svgDownsamplerDecodesVectorFiles(suite)
         benchmark(suite)
+    }
+
+    private static func svgDownsamplerDecodesVectorFiles(_ suite: TestSuite) {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vorssaint-svg-thumb-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let svgURL = directory.appendingPathComponent("shape.svg")
+            let svg = Data("""
+            <svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80">
+              <rect width="120" height="80" fill="#ff0000"/>
+            </svg>
+            """.utf8)
+            try svg.write(to: svgURL)
+            let thumbnail = Downsampler.thumbnail(at: svgURL, maxPixelSize: 480)
+            suite.expect(thumbnail != nil, "Downsampler decodes stored and copied SVG files")
+            suite.expect(thumbnail?.cgImage.width == 480 && thumbnail?.cgImage.height == 320,
+                         "SVG thumbnail preserves aspect ratio within maxPixelSize")
+            let invalidSVGURL = directory.appendingPathComponent("broken.svg")
+            try Data("not an svg".utf8).write(to: invalidSVGURL)
+            suite.expect(Downsampler.thumbnail(at: invalidSVGURL, maxPixelSize: 480) == nil,
+                         "Downsampler rejects corrupt SVG files")
+        } catch {
+            suite.expect(false, "SVG thumbnail fixture failed: \(error)")
+        }
     }
 
     private static func hitsDoNotDecode(_ suite: TestSuite) {

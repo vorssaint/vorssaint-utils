@@ -1953,6 +1953,22 @@ enum ClipboardFeatureTests {
                     "clipboard image preview shows the dimensions")
         suite.expect(imageEntry.searchableText(imageLabel: "Imagem").contains("Imagem"),
                "clipboard image entries match the localized image word in search")
+        let svgEntry = ClipboardHistoryEntry(text: "",
+                                             kind: .image,
+                                             imageFile: "vector.svg",
+                                             imageHash: "svg1",
+                                             imageWidth: 120,
+                                             imageHeight: 80)
+        suite.expect(svgEntry.contentSearchText(imageLabel: "Image").contains("svg")
+                     && !svgEntry.contentSearchText(imageLabel: "Image").contains("png"),
+               "clipboard SVG entries are searchable by svg format")
+        suite.expect(ClipboardHistoryImageSupport.svgDimensions(from: Data([0x89, 0x50, 0x4E, 0x47])) == nil,
+               "SVG dimension check rejects non-SVG binary data")
+        if let validPNG = NSBitmapImageRep(cgImage: ScreenshotCanvasSupportTests.image(width: 4, height: 4))
+            .representation(using: .png, properties: [:]) {
+            suite.expect(ClipboardHistoryImageSupport.svgDimensions(from: validPNG) == nil,
+                   "SVG dimension check rejects raster PNG payloads")
+        }
         suite.expect(imageEntry.matchesContent(of: ClipboardHistoryEntry(text: "",
                                                                    kind: .image,
                                                                    imageFile: "b.png",
@@ -2581,7 +2597,8 @@ enum ClipboardPreviewContract {
                                                imageWidth: 1, imageHeight: 1, note: "Receipt")
         let notedFiles = ClipboardHistoryEntry(text: "", kind: .files, filePaths: ["/tmp/a.txt"], note: "Spec")
         service.setEntries([notedImage, notedFiles])
-        service.promoteImage((data: Data([1, 2, 3]), width: 1, height: 1), source: nil, keepsSource: true)
+        service.promoteImage((data: Data([1, 2, 3]), fileExtension: "png", width: 1, height: 1),
+                             source: nil, keepsSource: true)
         service.promoteFiles(["/tmp/a.txt"], source: nil, keepsSource: true)
         suite.expect(service.entries.first { $0.id == notedImage.id }?.note == "Receipt",
                      "copying the same image again keeps its note")
@@ -2590,6 +2607,31 @@ enum ClipboardPreviewContract {
         suite.expect(notedImage.searchableText(imageLabel: "Image").contains("Receipt")
                      && !notedImage.contentSearchText(imageLabel: "Image").contains("Receipt"),
                      "content-only search text leaves the note out")
+
+        let svgPayload = Data("""
+        <svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80">
+          <rect width="120" height="80" fill="#ff0000"/>
+        </svg>
+        """.utf8)
+        ClipboardPreviewContract.Service.ClipboardImageStore.storedData.removeAll()
+        service.setEntries([])
+        service.promoteImage((data: svgPayload, fileExtension: "svg", width: 120, height: 80),
+                             source: "com.adobe.illustrator", keepsSource: false)
+        if let storedSVG = service.entries.first,
+           storedSVG.imageFile == "stored.svg",
+           let planned = ClipboardPreviewContract.Service.plannedWrite(for: [storedSVG]) {
+            let pasteboard = NSPasteboard.withUniqueName()
+            defer { pasteboard.releaseGlobally() }
+            let written = planned.write(to: pasteboard, isExpired: { false })
+            suite.expect(written?.succeeded == true
+                         && pasteboard.data(forType: .svgImage) == svgPayload
+                         && pasteboard.data(forType: .svgXML) == svgPayload
+                         && pasteboard.data(forType: .png) != nil
+                         && pasteboard.data(forType: .tiff) != nil,
+                         "pasting a stored SVG entry writes exact vector SVG data plus PNG and TIFF fallbacks")
+        } else {
+            suite.expect(false, "stored SVG entry builds a vector pasteboard write")
+        }
         service.setEntries([notedPin, noted])
         suite.expect(service.setNote(noted, to: "") && service.entries.first { $0.id == noted.id }?.note == nil,
                      "an empty draft removes the note")
