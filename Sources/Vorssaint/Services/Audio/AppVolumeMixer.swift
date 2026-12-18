@@ -16,6 +16,11 @@ struct MixerOutputDevice: Identifiable, Equatable {
     let isDefault: Bool
     let isHeadphones: Bool
     let isAirPlay: Bool
+    /// Classic or Low Energy Bluetooth.
+    let isBluetooth: Bool
+    /// A loudspeaker by its stream terminals or name: never part of a
+    /// shared headphones device, wireless or not.
+    let identifiesAsSpeaker: Bool
     let canBeDefaultOutput: Bool
     let canBeDefaultSystemOutput: Bool
     let priorityTier: MixerRoutingSupport.PriorityTier
@@ -3047,6 +3052,10 @@ final class AppVolumeMixer: ObservableObject {
                                                 dataSourceName: dataSourceName,
                                                 terminalTypes: terminalTypes),
                                              isAirPlay: transportType == kAudioDeviceTransportTypeAirPlay,
+                                             isBluetooth: transportType == kAudioDeviceTransportTypeBluetooth
+                                                || transportType == kAudioDeviceTransportTypeBluetoothLE,
+                                             identifiesAsSpeaker: MixerRoutingSupport.outputIdentifiesAsSpeaker(
+                                                name: name, terminalTypes: terminalTypes),
                                              canBeDefaultOutput: canBeDefaultOutput,
                                              canBeDefaultSystemOutput: canBeDefaultSystemOutput,
                                              priorityTier: MixerRoutingSupport.PriorityTier(
@@ -3071,6 +3080,8 @@ final class AppVolumeMixer: ObservableObject {
                                              isDefault: false,
                                              isHeadphones: false,
                                              isAirPlay: true,
+                                             isBluetooth: false,
+                                             identifiesAsSpeaker: true,
                                              canBeDefaultOutput: false,
                                              canBeDefaultSystemOutput: false,
                                              priorityTier: .hardware,
