@@ -1979,6 +1979,17 @@ enum NotchTests {
         suite.expect(shortWrapped == 1 && longWrapped >= 2 && longWrapped <= NotchCompactLyricsLayout.maximumWrappedLines
                      && cappedWrapped == NotchCompactLyricsLayout.maximumWrappedLines,
                      "Reduce Motion wrapped line count stays 1 for short lines, wraps long lines and caps at maximumWrappedLines")
+
+        // Translation sub-lines grow compact lyric drawer height cleanly for both notch and capsule.
+        let notchBaseHeight = NotchCompactLyricsLayout.notchHeight(forLines: 3)
+        let notchTranslated = NotchCompactLyricsLayout.notchHeight(forLines: 3, translatedLines: 3)
+        let capsuleBaseHeight = NotchCompactLyricsLayout.capsuleHeight(forLines: 3)
+        let capsuleTranslated = NotchCompactLyricsLayout.capsuleHeight(forLines: 3, translatedLines: 2)
+        let wrappedTranslation = NotchCompactLyricsLayout.wrappedTranslationLineCount(for: longLine, availableWidth: 200)
+        suite.expect(notchTranslated == notchBaseHeight + 3 * NotchCompactLyricsLayout.translationExtraHeight
+                     && capsuleTranslated == capsuleBaseHeight + 2 * NotchCompactLyricsLayout.translationExtraHeight
+                     && wrappedTranslation >= 2 && wrappedTranslation <= NotchCompactLyricsLayout.maximumWrappedTranslationLines,
+                     "translated compact lyric lines add exact per-line translation height and wrap cleanly under Reduce Motion")
     }
 
     private static func activitySelectionContracts(_ suite: TestSuite) {

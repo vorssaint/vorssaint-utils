@@ -296,12 +296,16 @@ struct NotchCompactLyricRow: View {
     var bottomPadding: CGFloat = 0
     let horizontalPadding: CGFloat
     @ObservedObject private var lyricsService = NotchLyricsService.shared
+    @ObservedObject private var translationService = NotchLyricsTranslationService.shared
     @AppStorage(DefaultsKey.notchLyricsLinesAbove) private var linesAbove = 0
     @AppStorage(DefaultsKey.notchLyricsLinesBelow) private var linesBelow = 0
+    @AppStorage(DefaultsKey.notchLyricsTranslate) private var translate = false
 
     var body: some View {
         let contentWidth = max(0, width - horizontalPadding * 2)
         let contentHeight = max(0, height - bottomPadding)
+        let translations = (translate && NotchLyricsTranslationLanguage.isPlatformSupported)
+            ? translationService.translations : [:]
         Group {
             if !snapshotLines.isEmpty {
                 NotchCompactLyricLinesView(lines: snapshotLines, trackKey: "snapshot", playbackRate: 1,
@@ -314,7 +318,8 @@ struct NotchCompactLyricRow: View {
                         at: playback.position(at: context.date),
                         offset: lyricsService.offset,
                         above: linesAbove,
-                        below: linesBelow) {
+                        below: linesBelow,
+                        translations: translations) {
                         let trackKey = "\(playback.track.title ?? "")|\(playback.track.artist ?? "")"
                         NotchCompactLyricLinesView(lines: window.lines, trackKey: trackKey, playbackRate: playback.rate,
                                                    contentWidth: contentWidth, height: contentHeight,
@@ -353,16 +358,49 @@ private struct NotchCompactLyricLinesView: View {
             ForEach(keyed) { item in
                 Group {
                     if item.line.isActive {
-                        NotchCompactActiveLyricLine(text: item.line.text, lineID: item.id,
-                                                    availableWidth: contentWidth,
-                                                    duration: item.line.duration, playbackRate: playbackRate)
+                        VStack(spacing: NotchCompactLyricsLayout.translationGap) {
+                            if let translated = item.line.translation {
+                                NotchCompactMarqueeLine(
+                                    text: "(\(translated))",
+                                    lineID: "\(item.id)|t",
+                                    font: NotchCompactLyricsLayout.translationActiveFont,
+                                    foregroundOpacity: 0.62,
+                                    lineHeight: NotchCompactLyricsLayout.translationLineHeight,
+                                    maxWrappedLines: NotchCompactLyricsLayout.maximumWrappedTranslationLines,
+                                    measuredWidth: NotchCompactLyricsLayout.activeTranslationWidth(translated),
+                                    availableWidth: contentWidth,
+                                    duration: item.line.duration,
+                                    playbackRate: playbackRate)
+                            }
+                            NotchCompactMarqueeLine(
+                                text: item.line.text,
+                                lineID: item.id,
+                                font: NotchCompactLyricsLayout.activeFont,
+                                foregroundOpacity: 0.96,
+                                lineHeight: NotchCompactLyricsLayout.lineHeight,
+                                maxWrappedLines: NotchCompactLyricsLayout.maximumWrappedLines,
+                                measuredWidth: NotchCompactLyricsLayout.activeLineWidth(item.line.text),
+                                availableWidth: contentWidth,
+                                duration: item.line.duration,
+                                playbackRate: playbackRate)
+                        }
                     } else {
-                        Text(item.line.text)
-                            .font(Font(NotchCompactLyricsLayout.contextFont as CTFont))
-                            .foregroundStyle(.white.opacity(0.42))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(width: contentWidth, height: NotchCompactLyricsLayout.lineHeight)
+                        VStack(spacing: NotchCompactLyricsLayout.translationGap) {
+                            if let translated = item.line.translation {
+                                Text("(\(translated))")
+                                    .font(Font(NotchCompactLyricsLayout.translationContextFont as CTFont))
+                                    .foregroundStyle(.white.opacity(0.30))
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                    .frame(width: contentWidth, height: NotchCompactLyricsLayout.translationLineHeight)
+                            }
+                            Text(item.line.text)
+                                .font(Font(NotchCompactLyricsLayout.contextFont as CTFont))
+                                .foregroundStyle(.white.opacity(0.42))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .frame(width: contentWidth, height: NotchCompactLyricsLayout.lineHeight)
+                        }
                     }
                 }
                 .transition(reduceMotion
@@ -380,14 +418,19 @@ private struct NotchCompactLyricLinesView: View {
     }
 }
 
-/// Active compact lyric line: stays centred when it fits, glides horizontally
-/// like a marquee when longer than the island, or wraps across multiple lines
-/// under Reduce Motion so the full verse remains readable without scrolling.
-/// Anchored to a fixed-width clear box in marquee mode so overflowing text
-/// inside the overlay never widens the surrounding lyric stack.
-private struct NotchCompactActiveLyricLine: View {
+/// Active compact lyric or translation line: stays centred when it fits, glides
+/// horizontally like a marquee when longer than the island, or wraps across
+/// multiple lines under Reduce Motion so the full verse remains readable without
+/// scrolling. Anchored to a fixed-width clear box in marquee mode so overflowing
+/// text inside the overlay never widens the surrounding lyric stack.
+private struct NotchCompactMarqueeLine: View {
     let text: String
     let lineID: String
+    let font: NSFont
+    let foregroundOpacity: Double
+    let lineHeight: CGFloat
+    let maxWrappedLines: Int
+    let measuredWidth: CGFloat
     let availableWidth: CGFloat
     let duration: TimeInterval?
     let playbackRate: Double
@@ -397,9 +440,7 @@ private struct NotchCompactActiveLyricLine: View {
     @State private var hasScrolled = false
     @State private var reachedEnd = false
 
-    private var textWidth: CGFloat {
-        max(NotchCompactLyricsLayout.activeLineWidth(text), renderedTextWidth)
-    }
+    private var textWidth: CGFloat { max(measuredWidth, renderedTextWidth) }
 
     private var adjustedDuration: TimeInterval? {
         guard let duration, duration > 0 else { return nil }
@@ -416,22 +457,22 @@ private struct NotchCompactActiveLyricLine: View {
     var body: some View {
         if reduceMotion {
             Text(text)
-                .font(Font(NotchCompactLyricsLayout.activeFont as CTFont))
-                .foregroundStyle(.white.opacity(0.96))
+                .font(Font(font as CTFont))
+                .foregroundStyle(.white.opacity(foregroundOpacity))
                 .multilineTextAlignment(.center)
-                .lineLimit(NotchCompactLyricsLayout.maximumWrappedLines)
+                .lineLimit(maxWrappedLines)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(width: availableWidth)
-                .frame(minHeight: NotchCompactLyricsLayout.lineHeight)
+                .frame(minHeight: lineHeight)
         } else {
             let overflows = schedule != nil
             Color.clear
-                .frame(width: availableWidth, height: NotchCompactLyricsLayout.lineHeight)
+                .frame(width: availableWidth, height: lineHeight)
                 .overlay(alignment: overflows ? .leading : .center) {
                     if overflows {
                         Text(text)
-                            .font(Font(NotchCompactLyricsLayout.activeFont as CTFont))
-                            .foregroundStyle(.white.opacity(0.96))
+                            .font(Font(font as CTFont))
+                            .foregroundStyle(.white.opacity(foregroundOpacity))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured in
@@ -440,8 +481,8 @@ private struct NotchCompactActiveLyricLine: View {
                             .offset(x: offset)
                     } else {
                         Text(text)
-                            .font(Font(NotchCompactLyricsLayout.activeFont as CTFont))
-                            .foregroundStyle(.white.opacity(0.96))
+                            .font(Font(font as CTFont))
+                            .foregroundStyle(.white.opacity(foregroundOpacity))
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .frame(width: availableWidth)

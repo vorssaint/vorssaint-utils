@@ -227,6 +227,7 @@ final class NotchService: ObservableObject {
     /// updates only refresh the island when its visible lyric state changes.
     private var presentedCompactLyricLines: [NotchLyricLine]? = nil
     private var presentedCompactLyricCount = 0
+    private var presentedCompactLyricTranslatedCount = 0
     private var compactLyricsBoundaryWork: DispatchWorkItem?
     /// Song whose pinned compact lyrics were swiped away for the current track.
     private var dismissedCompactLyricsTrack: NotchMusicIdentity? = nil
@@ -751,17 +752,32 @@ final class NotchService: ObservableObject {
     var compactMusicLyricsWindow: NotchLyricsSupport.CompactWindow? {
         guard let lyrics = compactMusicLyrics,
               let playback = NotchMusicService.shared.playback else { return nil }
+        let translations = NotchLyricsSupport.isTranslationEnabled()
+            ? NotchLyricsTranslationService.shared.translations : [:]
         return NotchLyricsSupport.compactWindow(
             in: lyrics,
             at: playback.position(at: Date()),
             offset: NotchLyricsService.shared.offset,
             above: NotchLyricsSupport.compactLinesAbove(),
-            below: NotchLyricsSupport.compactLinesBelow())
+            below: NotchLyricsSupport.compactLinesBelow(),
+            translations: translations)
     }
 
     var compactMusicLyricsTextWidth: CGFloat? {
         guard compactMusicLyricsWindow != nil, let lyrics = compactMusicLyrics else { return nil }
         return NotchCompactLyricsLayout.preferredTextWidth(for: lyrics.lines)
+    }
+
+    private func compactMusicLyricsAvailableWidth(baseCount: Int) -> CGFloat {
+        let textWidth = compactMusicLyricsTextWidth
+        let inset = NotchLayout.shoulder + NotchCompactLyricsLayout.horizontalPadding
+        if geometry.floats {
+            let baseSize = NotchCapsuleLayout.musicSurface(title: nil, lyricsTextWidth: textWidth,
+                                                           lyricsLineCount: baseCount, geometry: geometry)
+            return max(0, baseSize.width - inset * 2)
+        }
+        let baseGeo = geometry.compactMusicGeometry(lyricsTextWidth: textWidth, lyricsLineCount: baseCount)
+        return max(0, baseGeo.compactActivitySize.width - inset * 2)
     }
 
     var compactMusicLyricsLineCount: Int {
@@ -771,19 +787,23 @@ final class NotchService: ObservableObject {
               let active = window.lines.first(where: { $0.isActive }) else {
             return baseCount
         }
-        let textWidth = compactMusicLyricsTextWidth
-        let inset = NotchLayout.shoulder + NotchCompactLyricsLayout.horizontalPadding
-        let availableWidth: CGFloat
-        if geometry.floats {
-            let baseSize = NotchCapsuleLayout.musicSurface(title: nil, lyricsTextWidth: textWidth,
-                                                           lyricsLineCount: baseCount, geometry: geometry)
-            availableWidth = max(0, baseSize.width - inset * 2)
-        } else {
-            let baseGeo = geometry.compactMusicGeometry(lyricsTextWidth: textWidth, lyricsLineCount: baseCount)
-            availableWidth = max(0, baseGeo.compactActivitySize.width - inset * 2)
-        }
+        let availableWidth = compactMusicLyricsAvailableWidth(baseCount: baseCount)
         let extra = NotchCompactLyricsLayout.wrappedLineCount(for: active.text, availableWidth: availableWidth) - 1
         return baseCount + max(0, extra)
+    }
+
+    var compactMusicLyricsTranslatedCount: Int {
+        guard let window = compactMusicLyricsWindow else { return 0 }
+        let baseTranslated = window.lines.filter { $0.translation != nil }.count
+        guard baseTranslated > 0,
+              NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let activeTranslation = window.lines.first(where: { $0.isActive })?.translation else {
+            return baseTranslated
+        }
+        let availableWidth = compactMusicLyricsAvailableWidth(baseCount: window.lines.count)
+        let wrapped = NotchCompactLyricsLayout.wrappedTranslationLineCount(for: activeTranslation,
+                                                                           availableWidth: availableWidth)
+        return baseTranslated + max(0, wrapped - 1)
     }
 
     /// Keeps pinned lyrics active in `NotchLyricsService` while music plays.
@@ -797,6 +817,7 @@ final class NotchService: ObservableObject {
         let active = running && !suspended && NotchLyricsSupport.isPinned()
             && hasMusicActivity && playback?.isPlaying == true
         NotchLyricsService.shared.setPinnedCompact(playback: playback, active: active)
+        NotchLyricsTranslationService.shared.syncWithPreferences()
         scheduleCompactLyricsBoundary()
     }
 
@@ -806,6 +827,22 @@ final class NotchService: ObservableObject {
         syncPinnedLyrics()
         presentedCompactLyricLines = compactMusicLyrics?.lines
         presentedCompactLyricCount = compactMusicLyricsLineCount
+        presentedCompactLyricTranslatedCount = compactMusicLyricsTranslatedCount
+        syncMenuSpaceMonitoring()
+        objectWillChange.send()
+        refreshPresentation()
+    }
+
+    func syncLyricsTranslationUpdate() {
+        let nextCount = compactMusicLyricsLineCount
+        let nextTranslated = compactMusicLyricsTranslatedCount
+        guard nextCount != presentedCompactLyricCount
+              || nextTranslated != presentedCompactLyricTranslatedCount else {
+            objectWillChange.send()
+            return
+        }
+        presentedCompactLyricCount = nextCount
+        presentedCompactLyricTranslatedCount = nextTranslated
         syncMenuSpaceMonitoring()
         objectWillChange.send()
         refreshPresentation()
@@ -824,6 +861,7 @@ final class NotchService: ObservableObject {
             dismissedCompactLyricsTrack = NotchMusicService.shared.playback.map(NotchMusicIdentity.init)
             cancelCompactLyricsBoundary()
             presentedCompactLyricCount = 0
+            presentedCompactLyricTranslatedCount = 0
             syncMenuSpaceMonitoring()
             objectWillChange.send()
             refreshPresentation()
@@ -849,9 +887,12 @@ final class NotchService: ObservableObject {
             guard let self else { return }
             self.compactLyricsBoundaryWork = nil
             let nextCount = self.compactMusicLyricsLineCount
+            let nextTranslated = self.compactMusicLyricsTranslatedCount
             self.scheduleCompactLyricsBoundary()
-            guard nextCount != self.presentedCompactLyricCount else { return }
+            guard nextCount != self.presentedCompactLyricCount
+                  || nextTranslated != self.presentedCompactLyricTranslatedCount else { return }
             self.presentedCompactLyricCount = nextCount
+            self.presentedCompactLyricTranslatedCount = nextTranslated
             self.syncMenuSpaceMonitoring()
             self.objectWillChange.send()
             self.refreshPresentation()
@@ -876,7 +917,8 @@ final class NotchService: ObservableObject {
         switch activity {
         case .music:
             return geometry.compactMusicGeometry(lyricsTextWidth: compactMusicLyricsTextWidth,
-                                                 lyricsLineCount: compactMusicLyricsLineCount)
+                                                 lyricsLineCount: compactMusicLyricsLineCount,
+                                                 lyricsTranslatedCount: compactMusicLyricsTranslatedCount)
         case .timer:
             return geometry.compactTimerGeometry(showsDownloads: companion == .downloads,
                                                  wing: timerStripWing(for: companion, in: geometry))
@@ -1315,6 +1357,7 @@ final class NotchService: ObservableObject {
                                         ? playback?.track.title ?? FeatureStrings.radialMenu(language).mediaNowPlaying : nil,
                                        lyricsTextWidth: compactMusicLyricsTextWidth,
                                        lyricsLineCount: compactMusicLyricsLineCount,
+                                       lyricsTranslatedCount: compactMusicLyricsTranslatedCount,
                                        geometry: geometry)
         case .timer:
             let timer = NotchTimerService.shared
@@ -1419,6 +1462,7 @@ final class NotchService: ObservableObject {
         guard !suspended else {
             cancelCompactLyricsBoundary()
             presentedCompactLyricCount = 0
+            presentedCompactLyricTranslatedCount = 0
             NotchLyricsService.shared.setPinnedCompact(playback: nil, active: false)
             if session.canRunTimer { NotchTimerService.shared.syncWithPreferences() }
             else { NotchTimerService.shared.suspend() }
@@ -1468,6 +1512,7 @@ final class NotchService: ObservableObject {
         syncPinnedLyrics()
         presentedCompactLyricLines = compactMusicLyrics?.lines
         presentedCompactLyricCount = compactMusicLyricsLineCount
+        presentedCompactLyricTranslatedCount = compactMusicLyricsTranslatedCount
         // Turning the companion on or off grows or folds the wings it rests
         // in, in view, as music arriving does, and so does hiding it in the
         // island when idle. Other preferences apply at once.
@@ -1529,6 +1574,7 @@ final class NotchService: ObservableObject {
         cancelCompactLyricsBoundary()
         presentedCompactLyricLines = nil
         presentedCompactLyricCount = 0
+        presentedCompactLyricTranslatedCount = 0
         dismissedCompactLyricsTrack = nil
         NotchFileToolsService.shared.stop()
         AgentUsageService.shared.stop()
@@ -5009,6 +5055,7 @@ final class NotchService: ObservableObject {
                     self?.syncPinnedLyrics()
                     self?.presentedCompactLyricLines = self?.compactMusicLyrics?.lines
                     self?.presentedCompactLyricCount = self?.compactMusicLyricsLineCount ?? 0
+                    self?.presentedCompactLyricTranslatedCount = self?.compactMusicLyricsTranslatedCount ?? 0
                     self?.syncMenuSpaceMonitoring()
                     self?.objectWillChange.send()
                     self?.refreshPresentation()
@@ -5019,9 +5066,12 @@ final class NotchService: ObservableObject {
                 .sink { [weak self] _ in
                     guard let self, self.compactMusicLyrics != nil else { return }
                     let nextCount = self.compactMusicLyricsLineCount
+                    let nextTranslated = self.compactMusicLyricsTranslatedCount
                     self.scheduleCompactLyricsBoundary()
-                    guard nextCount != self.presentedCompactLyricCount else { return }
+                    guard nextCount != self.presentedCompactLyricCount
+                          || nextTranslated != self.presentedCompactLyricTranslatedCount else { return }
                     self.presentedCompactLyricCount = nextCount
+                    self.presentedCompactLyricTranslatedCount = nextTranslated
                     self.syncMenuSpaceMonitoring()
                     self.objectWillChange.send()
                     self.refreshPresentation()
@@ -5032,11 +5082,14 @@ final class NotchService: ObservableObject {
                     guard let self else { return }
                     let nextLines = self.compactMusicLyrics?.lines
                     let nextCount = self.compactMusicLyricsLineCount
+                    let nextTranslated = self.compactMusicLyricsTranslatedCount
                     self.scheduleCompactLyricsBoundary()
                     guard nextLines != self.presentedCompactLyricLines
-                          || nextCount != self.presentedCompactLyricCount else { return }
+                          || nextCount != self.presentedCompactLyricCount
+                          || nextTranslated != self.presentedCompactLyricTranslatedCount else { return }
                     self.presentedCompactLyricLines = nextLines
                     self.presentedCompactLyricCount = nextCount
+                    self.presentedCompactLyricTranslatedCount = nextTranslated
                     self.syncMenuSpaceMonitoring()
                     self.objectWillChange.send()
                     self.refreshPresentation()

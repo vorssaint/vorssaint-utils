@@ -110,6 +110,7 @@ enum NotchMusicVisibilityTests {
         func keepAwakeStripWing(in geometry: NotchGeometry) -> CGFloat { keepAwakeStripWing }
         var compactMusicLyricsTextWidth: CGFloat? = nil
         var compactMusicLyricsLineCount = 0
+        var compactMusicLyricsTranslatedCount = 0
         var notchNeedsMonitor = false
         var heldDrag = false
         var pinned = false
