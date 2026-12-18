@@ -1128,16 +1128,13 @@ enum BlackHoleGlyph {
         // Offsets used to center the ink rather than the padded box.
         let inkOrigin = NSPoint(x: ink.minX * scale, y: ink.minY * scale)
         let inkSize = NSSize(width: ink.width * scale, height: ink.height * scale)
-        let image = NSImage(size: pointSize, flipped: false) { rect in
+        return StatusItemImageSupport.rasterized(size: pointSize, isTemplate: true) { rect in
             let target = NSRect(x: rect.midX - inkOrigin.x - inkSize.width / 2,
                                 y: rect.midY - inkOrigin.y - inkSize.height / 2 - drop,
                                 width: drawSize.width,
                                 height: drawSize.height)
             symbol.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1)
-            return true
         }
-        image.isTemplate = true
-        return image
     }
 
     /// Bounding box of an image's visible pixels, in its own (bottom-up) point
@@ -1219,14 +1216,11 @@ enum BlackHoleGlyph {
     }
 
     private static func tintedImage(_ source: NSImage, color: NSColor) -> NSImage? {
-        let tinted = NSImage(size: source.size, flipped: false) { rect in
+        StatusItemImageSupport.rasterized(size: source.size, isTemplate: false) { rect in
             source.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
             color.setFill()
             rect.fill(using: .sourceAtop)
-            return true
         }
-        tinted.isTemplate = false
-        return tinted
     }
 
     private static func color(for tint: KeepAwakeIconTint) -> NSColor? {
