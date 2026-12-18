@@ -13,8 +13,10 @@ enum NotchLyricsContract {
     enum Preferences {
         static var enabled = true
         static var online = false
+        static var belowIsland = false
         static func isEnabled() -> Bool { enabled }
         static func onlineEnabled() -> Bool { enabled && online }
+        static func belowIslandEnabled() -> Bool { enabled && belowIsland }
         static let maximumBytes = ProductionLyricsParser.maximumBytes
         static let maximumSearchBytes = ProductionLyricsParser.maximumSearchBytes
         typealias Candidate = ProductionLyricsParser.Candidate
@@ -699,10 +701,10 @@ enum NotchMusicHardeningTests {
         suite.expect(normal.map(\.text) == ["Chorus", "", "Chorus"], "normal repeated verses and timed instrumental gaps still work")
     }
 
-    private static func playback(_ item: String) -> NotchPlayback {
+    private static func playback(_ item: String, isPlaying: Bool = true) -> NotchPlayback {
         let track = RadialNowPlayingSnapshot(title: item, artist: "Example", album: "Recording",
             artworkData: nil, appBundleIdentifier: "org.example.player", appPID: 42)
-        return NotchPlayback(track: track, isPlaying: true, elapsed: 0, duration: 180, rate: 1,
+        return NotchPlayback(track: track, isPlaying: isPlaying, elapsed: 0, duration: 180, rate: isPlaying ? 1 : 0,
             sampledAt: Date(timeIntervalSinceReferenceDate: 0), canSeek: false, itemIdentifier: item)
     }
 
@@ -755,6 +757,40 @@ enum NotchMusicHardeningTests {
         NotchLyricsContract.Preferences.enabled = false
         service.hide()
         suite.expect(service.lyrics == nil && service.track == nil, "feature removal clears the cache even when it arrives through the hide path")
+        NotchLyricsContract.Preferences.enabled = true
+        NotchLyricsContract.Preferences.online = true
+        NotchLyricsContract.Preferences.belowIsland = true
+        defer { NotchLyricsContract.Preferences.belowIsland = false }
+        let paused = playback("current", isPlaying: false)
+        let loadsBeforeResume = service.loads.count
+        service.syncBelowIsland(playback: paused)
+        suite.expect(service.session == nil && service.loads.count == loadsBeforeResume,
+               "enabling compact lyrics while paused does not start an online lookup")
+        service.playbackChanged(current)
+        let beforePause = service.session
+        service.playbackChanged(paused)
+        suite.expect(beforePause?.cancelled == true && service.session == nil && !service.visible,
+               "pausing the same track cancels a compact-only lookup")
+        service.playbackChanged(current)
+        let compactDownload = service.session
+        suite.expect(compactDownload != nil && service.loads.count == loadsBeforeResume + 2,
+               "resuming the same track starts a new compact lookup")
+        let compactRequested = service.generation
+        _ = service.memory.replace(imported, for: identity)
+        service.stop()
+        suite.expect(compactDownload?.cancelled == true && service.session == nil && service.generation != compactRequested
+               && service.track == nil && service.lyrics == nil && !service.visible && service.state == .idle,
+               "music service disconnect teardown cancels pending lookups and clears the active track even when compact lyrics are enabled")
+        service.update(playback: current, visible: false)
+        let toggledDownload = service.session
+        let loadsBeforeToggleOff = service.loads.count
+        NotchLyricsContract.Preferences.belowIsland = false
+        service.syncBelowIsland(playback: current)
+        suite.expect(toggledDownload?.cancelled == true && service.session == nil && !service.visible,
+               "switching compact lyrics off in settings cancels pending background lookups")
+        service.playbackChanged(next)
+        suite.expect(service.loads.count == loadsBeforeToggleOff && !service.visible,
+               "changing songs after switching compact lyrics off does not start background lookups while both surfaces are closed")
     }
 
     private static func spotifyCrossfade(_ suite: TestSuite) {

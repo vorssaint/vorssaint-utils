@@ -537,6 +537,7 @@ struct NotchBandRow<Leading: View, Trailing: View>: View {
 final class NotchBackdropPresentation: ObservableObject {
     @Published var contour = Path()
     @Published var usesGlass = false
+    @Published var compactLyrics = false
     /// The pointer is on the island, which darkens resting glass.
     @Published var pointerOver = false
     /// Resting glass is drawn now; the Command Bar keeps the island black.
@@ -562,7 +563,8 @@ final class NotchBackdropPresentation: ObservableObject {
     /// Plans a resize from `start` to `end` from what is on screen now.
     func planFade(from start: CGFloat, to end: CGFloat, endsInGlass: Bool) {
         setFade(.plan(from: start, to: end, endsInGlass: endsInGlass,
-                      current: usesGlass ? fade.openness(atHeight: start) : 0))
+                      current: usesGlass ? fade.openness(atHeight: start) : 0,
+                      compactLyrics: compactLyrics))
     }
 
     func openFully() { setFade(.open) }
@@ -603,7 +605,7 @@ struct NotchSurfaceBackground: View {
 
     private var offersGlass: Bool {
 #if compiler(>=6.2)
-        if #available(macOS 26, *) { return glass && !reduceTransparency }
+        if #available(macOS 26, *) { return (glass || presentation.compactLyrics) && !reduceTransparency }
 #endif
         return false
     }
@@ -645,7 +647,8 @@ struct NotchSurfaceBackground: View {
                     .environment(\.appearsActive, true)
                     .materialActiveAppearance(.active)
                     .overlay {
-                        LinearGradient(stops: Self.shade(openness: presentation.openness, contrast: contrast),
+                        LinearGradient(stops: Self.shade(openness: presentation.openness, contrast: contrast,
+                                                      compactLyrics: presentation.compactLyrics),
                                        startPoint: .top, endPoint: .bottom)
                             .frame(height: presentation.contourBottom)
                             .frame(maxHeight: .infinity, alignment: .top)
@@ -665,11 +668,13 @@ struct NotchSurfaceBackground: View {
     /// The dimming over the glass, from the top of the island to its lip. Near
     /// a black strip the lip closes up, so the last frames of a collapse
     /// already match the resting island.
-    static func shade(openness: Double, contrast: ColorSchemeContrast) -> [Gradient.Stop] {
-        (0...64).map { index in
+    static func shade(openness: Double, contrast: ColorSchemeContrast, compactLyrics: Bool = false) -> [Gradient.Stop] {
+        let intensity = contrast == .increased ? (compactLyrics ? 0.20 : 0.10) : (compactLyrics ? 0.70 : 0.45)
+        let curve = compactLyrics ? 1.8 : 2.5
+        return (0...64).map { index in
             let t = Double(index) / 64
             return Gradient.Stop(
-                color: .black.opacity(1 - openness * (contrast == .increased ? 0.10 : 0.45) * pow(t, 2.5)),
+                color: .black.opacity(1 - openness * intensity * pow(t, curve)),
                 location: t)
         }
     }
