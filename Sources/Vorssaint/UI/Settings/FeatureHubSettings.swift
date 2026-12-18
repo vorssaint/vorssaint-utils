@@ -1082,6 +1082,13 @@ private struct PermissionPortalRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if permission == .accessibility, status != .granted,
+                   let instruction = AccessibilityPermissionNaming.currentInstruction {
+                    Text(instruction)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text(usedByLine)
                     .font(.caption)
                     .foregroundStyle(.tertiary)
@@ -1405,7 +1412,7 @@ extension AppFeature {
 extension AppPermission {
     func name(_ hub: FeatureHubStrings) -> String {
         switch self {
-        case .accessibility: return hub.permAccessibility
+        case .accessibility: return hub.accessibilityPermissionDisplayName
         case .screenRecording: return hub.permScreenRecording
         case .fullDiskAccess: return hub.permFullDisk
         case .filesAndFolders: return hub.permFilesAndFolders

@@ -49,6 +49,32 @@ extension FeatureStrings {
 }
 
 extension PermissionGuideStrings {
+    /// Replaces the two steps that name the System Settings destination and
+    /// action when macOS moved/renamed the permission. Other fields stay in
+    /// the user's language.
+    func applying(_ override: AccessibilityPermissionNaming.GuideOverride?) -> PermissionGuideStrings {
+        guard let override else { return self }
+        return PermissionGuideStrings(
+            title: title,
+            stepOpen: override.stepOpen,
+            stepToggle: override.stepToggle,
+            stepReturn: stepReturn,
+            waiting: waiting,
+            granted: granted,
+            closeHelp: closeHelp,
+            staleHint: staleHint,
+            startOver: startOver,
+            relaunch: relaunch
+        )
+    }
+
+    /// The numbered steps shown on the card. Legacy systems keep the three
+    /// localized steps; macOS 27 overrides add the manual approval steps.
+    func steps(with override: AccessibilityPermissionNaming.GuideOverride?) -> [String] {
+        guard let override else { return [stepOpen, stepToggle, stepReturn] }
+        return [override.stepOpen, override.stepToggle] + override.extraSteps + [stepReturn]
+    }
+
     static let ko = PermissionGuideStrings(
         title: "한 단계만 남았습니다",
         stepOpen: "macOS가 시스템 설정의 올바른 목록을 열었습니다.",

@@ -43,12 +43,17 @@ final class PermissionGuideOverlay {
         panel = nil
 
         let language = L10n.shared.language
-        let guide = FeatureStrings.permissionGuide(language)
+        let baseGuide = FeatureStrings.permissionGuide(language)
+        let guideOverride = kind == .accessibility
+            ? AccessibilityPermissionNaming.currentGuideOverride : nil
+        let guide = baseGuide.applying(guideOverride)
+        let steps = baseGuide.steps(with: guideOverride)
         let permissionName = kind == .accessibility
-            ? L10n.shared.s.permissionAccessibility
+            ? L10n.shared.s.accessibilityPermissionDisplayName
             : L10n.shared.s.permissionScreenRecording
         let model = PermissionGuideModel()
-        let view = PermissionGuideCard(guide: guide, permissionName: permissionName,
+        let view = PermissionGuideCard(guide: guide, steps: steps,
+                                       permissionName: permissionName,
                                        kind: kind, model: model,
                                        onStartOver: { Permissions.shared.startOver(kind) },
                                        onRelaunch: { appDelegate()?.relaunchApp() }) { [weak self] in
@@ -135,6 +140,7 @@ private final class PermissionGuideModel: ObservableObject {
 
 private struct PermissionGuideCard: View {
     let guide: PermissionGuideStrings
+    let steps: [String]
     let permissionName: String
     let kind: PermissionKind
     @ObservedObject var model: PermissionGuideModel
@@ -145,7 +151,9 @@ private struct PermissionGuideCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
-                Image(systemName: "hand.raised.fill")
+                Image(systemName: kind == .accessibility
+                        ? AccessibilityPermissionNaming.currentSymbolName
+                        : "hand.raised.fill")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
                 Text(guide.title)
@@ -165,9 +173,9 @@ private struct PermissionGuideCard: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                stepRow(1, guide.stepOpen)
-                stepRow(2, guide.stepToggle)
-                stepRow(3, guide.stepReturn)
+                ForEach(steps.indices, id: \.self) { index in
+                    stepRow(index + 1, steps[index])
+                }
             }
 
             HStack(spacing: 7) {

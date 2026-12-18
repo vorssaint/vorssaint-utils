@@ -257,10 +257,17 @@ final class Permissions: ObservableObject {
     }
 
     /// Shows the system Accessibility prompt (once per TCC reset) and floats
-    /// the little guide card for the System Settings round trip.
+    /// the little guide card for the System Settings round trip. On macOS
+    /// 27.3+ the grant moved to a manual add-and-override flow, so open
+    /// Privacy & Security and let the guide walk through the steps.
     func requestAccessibility() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        AXIsProcessTrustedWithOptions(options)
+        if AccessibilityPermissionNaming.requiresManualAdd(
+            for: AccessibilityPermissionNaming.currentVersion) {
+            openAccessibilitySettings()
+        } else {
+            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            AXIsProcessTrustedWithOptions(options)
+        }
         refreshActivePermissions()
         if !accessibility {
             PermissionGuideOverlay.shared.show(for: .accessibility)
@@ -303,7 +310,13 @@ final class Permissions: ObservableObject {
     }
 
     func openAccessibilitySettings() {
-        open(pane: "Privacy_Accessibility")
+        switch AccessibilityPermissionNaming.currentSettingsDestination {
+        case .accessibilityPane:
+            open(pane: "Privacy_Accessibility")
+        case .privacySecurityRoot:
+            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security")!
+            NSWorkspace.shared.open(url)
+        }
     }
 
     func openScreenRecordingSettings() {
