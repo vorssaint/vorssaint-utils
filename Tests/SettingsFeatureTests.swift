@@ -349,6 +349,10 @@ enum SettingsFeatureTests {
         let musicDestination = FeatureSettingsDestination(notch: .module(.music))
         verify(music.online, opens: musicDestination, commandID: "settings.feature.notchLyrics")
         verify(music.pinLyrics, opens: musicDestination, commandID: "settings.feature.notchLyrics")
+        verify(music.translateLyrics, opens: musicDestination, commandID: "settings.feature.notchLyrics")
+        verify(music.translateLanguage, opens: musicDestination, commandID: "settings.feature.notchLyrics", shown: false)
+        defaults.set(true, forKey: DefaultsKey.notchLyricsTranslate)
+        verify(music.translateLanguage, opens: musicDestination, commandID: "settings.feature.notchLyrics")
         verify(music.linesAbove, opens: musicDestination, commandID: "settings.feature.notchLyrics", shown: false)
         defaults.set(true, forKey: DefaultsKey.notchLyricsPinned)
         verify(music.linesAbove, opens: musicDestination, commandID: "settings.feature.notchLyrics")
@@ -357,8 +361,11 @@ enum SettingsFeatureTests {
         defaults.set(false, forKey: DefaultsKey.notchLyricsEnabled)
         verify(music.online, opens: musicDestination, commandID: "settings.feature.notchLyrics", shown: false)
         verify(music.pinLyrics, opens: musicDestination, commandID: "settings.feature.notchLyrics", shown: false)
+        verify(music.translateLyrics, opens: musicDestination, commandID: "settings.feature.notchLyrics", shown: false)
+        verify(music.translateLanguage, opens: musicDestination, commandID: "settings.feature.notchLyrics", shown: false)
         verify(music.linesAbove, opens: musicDestination, commandID: "settings.feature.notchLyrics", shown: false)
         defaults.set(false, forKey: DefaultsKey.notchLyricsPinned)
+        defaults.set(false, forKey: DefaultsKey.notchLyricsTranslate)
         verify(music.enableLyrics, opens: musicDestination, commandID: "settings.notch.content.music", without: [.notchLyrics])
         for language in [AppLanguage.ptBR, .enUS] {
             let lead = FeatureStrings.notchCalendar(language).countdownLead

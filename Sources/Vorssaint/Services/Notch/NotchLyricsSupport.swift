@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import Foundation
+import NaturalLanguage
 
 struct NotchMusicIdentity: Equatable {
     let title: String
@@ -121,6 +122,66 @@ enum NotchCompactLyricsSwipeAction: String, CaseIterable {
     }
 }
 
+/// Target language choices and matching helpers for on-device Apple Translation
+/// of lyrics (macOS 15+). An empty stored value follows the macOS system language.
+enum NotchLyricsTranslationLanguage {
+    static let system = ""
+
+    /// Canonical BCP-47 identifiers supported by Apple Translation on macOS 15+.
+    static let choices: [String] = [
+        "en", "ru", "uk", "es", "fr", "de", "it", "pt",
+        "ja", "ko", "zh-Hans", "zh-Hant", "ar", "hi",
+        "tr", "pl", "nl", "vi", "th", "id"
+    ]
+
+    static var isPlatformSupported: Bool {
+#if canImport(Translation)
+        if #available(macOS 15.0, *) { return true }
+#endif
+        return false
+    }
+
+    static func stored(in defaults: UserDefaults = .standard) -> String {
+        let raw = defaults.string(forKey: DefaultsKey.notchLyricsTranslateLanguage) ?? system
+        return choices.contains(raw) ? raw : system
+    }
+
+    static func normalizedIdentifier(_ raw: String) -> String {
+        let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "_", with: "-")
+            .lowercased()
+        guard !cleaned.isEmpty else { return "en" }
+        let parts = cleaned.split(separator: "-").map(String.init)
+        guard let primary = parts.first else { return "en" }
+        if primary == "zh" {
+            if parts.contains("hant") || parts.contains("tw") || parts.contains("hk") || parts.contains("mo") {
+                return "zh-Hant"
+            }
+            return "zh-Hans"
+        }
+        return primary
+    }
+
+    static func resolvedIdentifier(stored: String,
+                                   preferredLanguages: [String] = Locale.preferredLanguages) -> String {
+        if !stored.isEmpty { return normalizedIdentifier(stored) }
+        guard let first = preferredLanguages.first, !first.isEmpty else { return "en" }
+        return normalizedIdentifier(first)
+    }
+
+    static func sameLanguage(_ lhs: String, _ rhs: String) -> Bool {
+        normalizedIdentifier(lhs).lowercased() == normalizedIdentifier(rhs).lowercased()
+    }
+
+    static func displayName(for code: String, in appLanguage: AppLanguage) -> String {
+        let locale = Locale(identifier: appLanguage.rawValue)
+        if let localized = locale.localizedString(forIdentifier: code), !localized.isEmpty {
+            return localized.prefix(1).uppercased(with: locale) + localized.dropFirst()
+        }
+        return code
+    }
+}
+
 enum NotchLyricsSupport {
     static let maximumBytes = 128 * 1024
     static let maximumLines = 2000
@@ -138,6 +199,58 @@ enum NotchLyricsSupport {
 
     static func isPinned(in defaults: UserDefaults = .standard) -> Bool {
         isEnabled(in: defaults) && defaults.bool(forKey: DefaultsKey.notchLyricsPinned)
+    }
+
+    static func isTranslationEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        NotchLyricsTranslationLanguage.isPlatformSupported
+            && isEnabled(in: defaults)
+            && defaults.bool(forKey: DefaultsKey.notchLyricsTranslate)
+    }
+
+    static func targetTranslationLanguage(in defaults: UserDefaults = .standard) -> String {
+        NotchLyricsTranslationLanguage.resolvedIdentifier(stored: NotchLyricsTranslationLanguage.stored(in: defaults))
+    }
+
+    /// Unique non-empty lyric lines suitable for batch translation, preserving order.
+    static func uniqueTranslatableLines(in lyrics: NotchLyrics, limit: Int = 300) -> [String] {
+        guard !lyrics.instrumental else { return [] }
+        let rawLines: [String] = lyrics.lines.isEmpty
+            ? lyrics.plain.components(separatedBy: .newlines)
+            : lyrics.lines.map(\.text)
+        var seen = Set<String>()
+        var result: [String] = []
+        for raw in rawLines {
+            guard let text = realLyricText(raw), seen.insert(text).inserted else { continue }
+            result.append(text)
+            if result.count >= limit { break }
+        }
+        return result
+    }
+
+    /// Detects the dominant language of a song's lyric lines using NaturalLanguage.
+    static func detectSourceLanguage(for lines: [String]) -> String? {
+        var sample = ""
+        for line in lines {
+            if !sample.isEmpty { sample.append("\n") }
+            sample.append(line)
+            if sample.count >= 1500 { break }
+        }
+        guard !sample.isEmpty else { return nil }
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(sample)
+        guard let dominant = recognizer.dominantLanguage, dominant != .undetermined else { return nil }
+        return NotchLyricsTranslationLanguage.normalizedIdentifier(dominant.rawValue)
+    }
+
+    /// Normalizes a translated lyric line and drops identity translations
+    /// (such as "Ho!" -> "Ho!") so redundant parentheses are never displayed.
+    static func cleanedTranslation(_ translated: String, original: String) -> String? {
+        let trimmed = translated.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.caseInsensitiveCompare(original.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame {
+            return nil
+        }
+        return trimmed
     }
 
     static func clampedCompactLineCount(_ value: Int) -> Int {
@@ -176,6 +289,8 @@ enum NotchLyricsSupport {
         let isActive: Bool
         /// Remaining time until the next lyric timestamp, when known.
         var duration: Double? = nil
+        /// Optional on-device translation shown in parentheses above the line.
+        var translation: String? = nil
         var id: Int { index }
     }
 
@@ -189,7 +304,8 @@ enum NotchLyricsSupport {
     /// during instrumental/empty gaps so the island collapses cleanly instead
     /// of showing a note placeholder.
     static func compactWindow(in lyrics: NotchLyrics, at position: Double, offset: Double = 0,
-                              above: Int = 0, below: Int = 0) -> CompactWindow? {
+                              above: Int = 0, below: Int = 0,
+                              translations: [String: String] = [:]) -> CompactWindow? {
         guard let activeIndex = lyrics.activeIndex(at: position, offset: offset),
               lyrics.lines.indices.contains(activeIndex),
               let activeText = realLyricText(lyrics.lines[activeIndex].text) else { return nil }
@@ -200,7 +316,8 @@ enum NotchLyricsSupport {
             var idx = activeIndex - 1
             while idx >= 0 && leading.count < aboveLimit {
                 if let text = realLyricText(lyrics.lines[idx].text) {
-                    leading.append(CompactWindowLine(index: idx, text: text, isActive: false))
+                    leading.append(CompactWindowLine(index: idx, text: text, isActive: false,
+                                                     translation: translations[text]))
                 }
                 idx -= 1
             }
@@ -211,7 +328,8 @@ enum NotchLyricsSupport {
             var idx = activeIndex + 1
             while idx < lyrics.lines.count && trailing.count < belowLimit {
                 if let text = realLyricText(lyrics.lines[idx].text) {
-                    trailing.append(CompactWindowLine(index: idx, text: text, isActive: false))
+                    trailing.append(CompactWindowLine(index: idx, text: text, isActive: false,
+                                                      translation: translations[text]))
                 }
                 idx += 1
             }
@@ -223,7 +341,8 @@ enum NotchLyricsSupport {
             return delta.isFinite && delta > 0.5 ? delta : nil
         }()
         let lines = leading
-            + [CompactWindowLine(index: activeIndex, text: activeText, isActive: true, duration: nextDuration)]
+            + [CompactWindowLine(index: activeIndex, text: activeText, isActive: true,
+                                 duration: nextDuration, translation: translations[activeText])]
             + trailing
         return CompactWindow(activeIndex: activeIndex, lines: lines)
     }

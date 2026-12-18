@@ -942,6 +942,8 @@ enum DefaultsKey {
     static let notchLyricsLinesAbove = "notchLyricsLinesAbove"
     static let notchLyricsLinesBelow = "notchLyricsLinesBelow"
     static let notchLyricsSwipeUpAction = "notchLyricsSwipeUpAction"
+    static let notchLyricsTranslate = "notchLyricsTranslate"
+    static let notchLyricsTranslateLanguage = "notchLyricsTranslateLanguage"
     static let notchBrowserCovers = "notchBrowserCovers"
     static let notchLiveEqualizer = "notchLiveEqualizer"
     static let notchQueueEnabled = "notchQueueEnabled"
@@ -1611,6 +1613,8 @@ enum Defaults {
         DefaultsKey.notchLyricsLinesAbove: 0,
         DefaultsKey.notchLyricsLinesBelow: 0,
         DefaultsKey.notchLyricsSwipeUpAction: NotchCompactLyricsSwipeAction.unpin.rawValue,
+        DefaultsKey.notchLyricsTranslate: false,
+        DefaultsKey.notchLyricsTranslateLanguage: NotchLyricsTranslationLanguage.system,
         DefaultsKey.notchBrowserCovers: false,
         DefaultsKey.notchLiveEqualizer: false,
         DefaultsKey.notchQueueEnabled: true,

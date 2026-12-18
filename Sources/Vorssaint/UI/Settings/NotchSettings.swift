@@ -33,6 +33,8 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchLyricsLinesAbove) private var lyricsLinesAbove = 0
     @AppStorage(DefaultsKey.notchLyricsLinesBelow) private var lyricsLinesBelow = 0
     @AppStorage(DefaultsKey.notchLyricsSwipeUpAction) private var lyricsSwipeUpAction = NotchCompactLyricsSwipeAction.unpin.rawValue
+    @AppStorage(DefaultsKey.notchLyricsTranslate) private var lyricsTranslate = false
+    @AppStorage(DefaultsKey.notchLyricsTranslateLanguage) private var lyricsTranslateLanguage = NotchLyricsTranslationLanguage.system
     @AppStorage(DefaultsKey.notchBrowserCovers) private var browserCovers = false
     @AppStorage(DefaultsKey.notchQueueEnabled) private var queueEnabled = true
     @AppStorage(DefaultsKey.notchLiveEqualizer) private var liveEqualizer = false
@@ -131,6 +133,7 @@ struct NotchSettings: View {
          String(notificationsEnabled), String(dismissNativeNotifications), String(gesturesEnabled),
          String(lyricsEnabled), String(lyricsOnline), String(lyricsPinned),
          String(lyricsLinesAbove), String(lyricsLinesBelow), lyricsSwipeUpAction,
+         String(lyricsTranslate), lyricsTranslateLanguage,
          String(queueEnabled), String(liveEqualizer),
          String(showPlayingMusic), String(includeOtherPlayers), String(musicShowVolume), idle, hiddenControls, controlOrder, size,
          String(timerEnabled), String(timerSoundEnabled), String(hideTimerCountdown),
@@ -501,6 +504,24 @@ struct NotchSettings: View {
                     SettingsMenuRow(symbol: "hand.draw", title: music.swipeUpAction, selection: swipe) {
                         Text(music.swipeUpUnpin).tag(NotchCompactLyricsSwipeAction.unpin)
                         Text(music.swipeUpHideTrack).tag(NotchCompactLyricsSwipeAction.hideTrack)
+                    }
+                    .padding(.leading, settingsRowTextInset * 2)
+                }
+                switchRow("translate", music.translateLyrics,
+                          caption: NotchLyricsTranslationLanguage.isPlatformSupported
+                              ? music.translateLyricsHint : music.translateUnavailable,
+                          isOn: $lyricsTranslate)
+                    .disabled(!NotchLyricsTranslationLanguage.isPlatformSupported)
+                    .padding(.leading, settingsRowTextInset)
+                if lyricsTranslate, NotchLyricsTranslationLanguage.isPlatformSupported {
+                    let target = Binding(
+                        get: { NotchLyricsTranslationLanguage.stored() },
+                        set: { lyricsTranslateLanguage = $0 })
+                    SettingsMenuRow(symbol: "character.book.closed", title: music.translateLanguage, selection: target) {
+                        Text(music.translateSystemLanguage).tag(NotchLyricsTranslationLanguage.system)
+                        ForEach(NotchLyricsTranslationLanguage.choices, id: \.self) { code in
+                            Text(NotchLyricsTranslationLanguage.displayName(for: code, in: l10n.language)).tag(code)
+                        }
                     }
                     .padding(.leading, settingsRowTextInset * 2)
                 }

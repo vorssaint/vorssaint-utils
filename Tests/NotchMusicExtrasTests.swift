@@ -956,17 +956,48 @@ enum NotchMusicExtrasTests {
         defaults.set(NotchCompactLyricsSwipeAction.hideTrack.rawValue, forKey: DefaultsKey.notchLyricsSwipeUpAction)
         suite.expect(NotchCompactLyricsSwipeAction.current(in: defaults) == .hideTrack,
                "swipe-up action persists per-track hide mode")
+        defaults.set("invalid-lang", forKey: DefaultsKey.notchLyricsTranslateLanguage)
+        suite.expect(NotchLyricsTranslationLanguage.stored(in: defaults) == NotchLyricsTranslationLanguage.system,
+               "unsupported stored translation language falls back to system language")
+        defaults.set("ru", forKey: DefaultsKey.notchLyricsTranslateLanguage)
+        suite.expect(NotchLyricsTranslationLanguage.stored(in: defaults) == "ru"
+               && NotchLyricsTranslationLanguage.resolvedIdentifier(stored: "", preferredLanguages: ["ru-RU"]) == "ru"
+               && NotchLyricsTranslationLanguage.resolvedIdentifier(stored: "", preferredLanguages: ["zh-Hant-TW"]) == "zh-Hant"
+               && NotchLyricsTranslationLanguage.sameLanguage("en-US", "en")
+               && !NotchLyricsTranslationLanguage.sameLanguage("zh-Hans", "zh-Hant"),
+               "translation language normalization resolves system locales and matches language codes cleanly")
+        let translatable = NotchLyrics(
+            lines: [
+                NotchLyricLine(time: 1, text: "♪"),
+                NotchLyricLine(time: 2, text: "Come to decide that the things that I tried"),
+                NotchLyricLine(time: 5, text: "Come to decide that the things that I tried"),
+                NotchLyricLine(time: 8, text: "Were in my life just to get high on")
+            ],
+            plain: "", instrumental: false)
+        let uniqueLines = NotchLyricsSupport.uniqueTranslatableLines(in: translatable)
+        suite.expect(uniqueLines == ["Come to decide that the things that I tried", "Were in my life just to get high on"]
+               && NotchLyricsSupport.detectSourceLanguage(for: uniqueLines) == "en"
+               && NotchLyricsSupport.cleanedTranslation("Ho!", original: "ho!") == nil
+               && NotchLyricsSupport.cleanedTranslation(" Привет ", original: "Hello") == "Привет",
+               "translatable lines deduplicate real verses, detect language, and drop identity translations")
+        let translatedWindow = NotchLyricsSupport.compactWindow(
+            in: translatable, at: 6, above: 0, below: 1,
+            translations: ["Come to decide that the things that I tried": "Пришёл к решению, что всё, что я пробовал"])
+        suite.expect(translatedWindow?.lines.first?.translation == "Пришёл к решению, что всё, что я пробовал"
+               && translatedWindow?.lines.last?.translation == nil,
+               "compact window attaches available translations to matching lines")
         suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: [DefaultsKey.notchLyricsEnabled, DefaultsKey.notchLyricsOnline,
                                                                  DefaultsKey.notchLyricsPinned,
                                                                  DefaultsKey.notchLyricsLinesAbove, DefaultsKey.notchLyricsLinesBelow,
                                                                  DefaultsKey.notchLyricsSwipeUpAction,
+                                                                 DefaultsKey.notchLyricsTranslate, DefaultsKey.notchLyricsTranslateLanguage,
                                                                  DefaultsKey.notchBrowserCovers,
                                                                  DefaultsKey.notchQueueEnabled, DefaultsKey.notchLiveEqualizer, AppFeature.notchLyrics.availabilityKey,
                                                                  AppFeature.notchQueue.availabilityKey]),
-               "music feature choices, pinned lyrics options and online consent are accounted for by settings backup")
+               "music feature choices, pinned lyrics options, translation settings and online consent are accounted for by settings backup")
         for language in AppLanguage.allCases {
             let strings = Mirror(reflecting: FeatureStrings.notchMusicExtras(language)).children.compactMap { $0.value as? String }
-            suite.expect(strings.count == 54 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
+            suite.expect(strings.count == 60 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
                    "music extras have complete user-facing strings in \(language.rawValue)")
         }
     }
