@@ -201,6 +201,32 @@ struct FinderNewFileSnapshot: Codable {
     let entries: [FinderNewFileMenuItem]
 }
 
+enum FinderNewFileClipboardFormat: String, Codable, Equatable, CaseIterable {
+    case text = "txt"
+    case markdown = "md"
+
+    var suffix: String { rawValue }
+    var symbol: String { "doc.on.clipboard" }
+
+    func menuTitle(_ strings: FinderNewFileStrings) -> String {
+        switch self {
+        case .text: return strings.pasteAsText
+        case .markdown: return strings.pasteAsMarkdown
+        }
+    }
+
+    static func clipboardData(from text: String?) -> Result<Data, Error> {
+        guard let text, !text.isEmpty else {
+            return .failure(CocoaError(.fileReadNoSuchFile))
+        }
+        let data = Data(text.utf8)
+        guard data.count <= FinderNewFileItem.maximumTemplateBytes else {
+            return .failure(CocoaError(.fileReadTooLarge))
+        }
+        return .success(data)
+    }
+}
+
 /// A short-lived request identifies an item and either supplies Finder's
 /// directory or explicitly asks the host to present a folder chooser.
 /// The older built-in kind field is accepted only for wire compatibility.
@@ -209,6 +235,7 @@ struct FinderNewFileRequest: Codable, Equatable {
     let id: UUID
     let kind: FinderNewFileKind?
     let customID: UUID?
+    let clipboardFormat: FinderNewFileClipboardFormat?
     let directory: URL?
     private let chooseDirectory: Bool?
     let createdAt: Date
@@ -217,6 +244,7 @@ struct FinderNewFileRequest: Codable, Equatable {
         self.id = id
         self.kind = kind
         self.customID = nil
+        self.clipboardFormat = nil
         self.directory = directory
         self.chooseDirectory = nil
         self.createdAt = createdAt
@@ -226,6 +254,7 @@ struct FinderNewFileRequest: Codable, Equatable {
         self.id = id
         self.kind = nil
         self.customID = customID
+        self.clipboardFormat = nil
         self.directory = directory
         self.chooseDirectory = nil
         self.createdAt = createdAt
@@ -235,6 +264,27 @@ struct FinderNewFileRequest: Codable, Equatable {
         self.id = id
         self.kind = nil
         self.customID = customID
+        self.clipboardFormat = nil
+        self.directory = nil
+        self.chooseDirectory = true
+        self.createdAt = createdAt
+    }
+
+    init(clipboardFormat: FinderNewFileClipboardFormat, directory: URL, id: UUID = UUID(), createdAt: Date = Date()) {
+        self.id = id
+        self.kind = nil
+        self.customID = nil
+        self.clipboardFormat = clipboardFormat
+        self.directory = directory
+        self.chooseDirectory = nil
+        self.createdAt = createdAt
+    }
+
+    init(choosingDirectoryForClipboard format: FinderNewFileClipboardFormat, id: UUID = UUID(), createdAt: Date = Date()) {
+        self.id = id
+        self.kind = nil
+        self.customID = nil
+        self.clipboardFormat = format
         self.directory = nil
         self.chooseDirectory = true
         self.createdAt = createdAt
@@ -253,9 +303,10 @@ struct FinderNewFileRequest: Codable, Equatable {
 
     func isValid(now: Date = Date()) -> Bool {
         let age = now.timeIntervalSince(createdAt)
-        guard (kind != nil) != (customID != nil), age >= -2, age <= Self.maximumAge else { return false }
+        let targetCount = [kind != nil, customID != nil, clipboardFormat != nil].filter { $0 }.count
+        guard targetCount == 1, age >= -2, age <= Self.maximumAge else { return false }
         if let directory { return chooseDirectory == nil && Self.isLocalDirectoryURL(directory) }
-        return chooseDirectory == true && customID != nil
+        return chooseDirectory == true && (customID != nil || clipboardFormat != nil)
     }
 
     static var scheme: String {
