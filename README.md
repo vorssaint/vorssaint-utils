@@ -88,6 +88,7 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 
 - **App switcher.** Switch between apps and windows with live previews, search and display filters. A simpler mode works without screen capture.
 - **Window layout.** Snap windows into layouts, move them between displays and restore earlier positions using shortcuts, screen edges or modifier-drag gestures.
+  - **Bento.** In Window Layout, assign shortcuts to **Tile App Windows** or **Tile All Windows**. Point at a display to arrange up to ten resizable windows there, from the frontmost eligible app or across apps. Repeat the command to restore their positions. If you moved a tile, the first repeat rebuilds the grid. Bento respects window and screen gaps and skips ignored apps.
 - **Dock Preview.** Hover over Dock icons to preview windows across desktops. Switch, close, move or snap them from the preview.
 - **Dock clicks.** Click an active app's Dock icon to minimize, hide or cycle through its windows.
 - **Maximize windows.** Use the green button to fill the screen without creating another Space.
