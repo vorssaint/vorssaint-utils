@@ -309,6 +309,8 @@ extension Strings {
         switcherWindowlessAppsLockedFormat: "Totes les apps obertes continuen accessibles mentre “%@” està activat. Desactiva-ho per triar.",
         switcherNoOpenWindow: "Cap finestra oberta",
         switcherOtherDesktop: "Un altre escriptori",
+        switcherSpaceOrdinalFormat: "Escriptori %d",
+        switcherDisplayOrdinalFormat: "Pantalla %d",
         dockPreviewName: "Vista del Dock",
         dockPreviewEnable: "Previsualitza les finestres des del Dock",
         dockPreviewEnableCaption: "Passa el punter per sobre d’una app oberta al Dock per veure’n les finestres i fes clic a la que vulguis.",
