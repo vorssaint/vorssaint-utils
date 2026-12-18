@@ -1297,6 +1297,57 @@ enum ScreenshotSupport {
         return eventWindowNumber == 0 && editorIsKey
     }
 
+    // MARK: - Editor zoom
+
+    /// Zoom levels the screenshot editor canvas can show, in view points per
+    /// image pixel. Shared by pinch, commands and wheel zoom.
+    static let editorZoomRange: ClosedRange<CGFloat> = 0.05...3
+
+    /// Keeps any zoom request inside the editor's range. Non-finite input
+    /// falls back to the nearest end instead of leaking into layout.
+    static func clampedEditorZoom(_ zoom: CGFloat) -> CGFloat {
+        guard zoom.isFinite else {
+            return zoom == .infinity ? editorZoomRange.upperBound : editorZoomRange.lowerBound
+        }
+        return min(max(zoom, editorZoomRange.lowerBound), editorZoomRange.upperBound)
+    }
+
+    /// Vertical wheel movement for editor zoom. High-resolution mouse drivers
+    /// can report sub-notch movement only in the fixed-point field, where
+    /// `scrollingDeltaY` rounds to zero; fall back to that and then to line
+    /// deltas so those notches still zoom. Horizontal swipes leave both zero.
+    static func editorWheelDelta(scrollingDelta: CGFloat,
+                                 lineDelta: Int64,
+                                 fixedPointDelta: Double) -> CGFloat {
+        if scrollingDelta.isFinite, scrollingDelta != 0 { return scrollingDelta }
+        if fixedPointDelta.isFinite, fixedPointDelta != 0 {
+            return CGFloat(fixedPointDelta)
+        }
+        if lineDelta != 0 { return CGFloat(lineDelta) }
+        return scrollingDelta.isFinite ? scrollingDelta : 0
+    }
+
+    /// Zoom multiplier for one scroll-wheel event, or nil when the event
+    /// should keep scrolling the canvas. Control-scroll always zooms; plain
+    /// wheel zoom is opt-in so long captures still scroll by default.
+    static func editorWheelZoomFactor(scrollingDeltaY delta: CGFloat,
+                                      control: Bool,
+                                      shift: Bool,
+                                      option: Bool,
+                                      command: Bool,
+                                      plainWheelZoom: Bool) -> CGFloat? {
+        let zooms = control || (plainWheelZoom && !shift && !option && !command)
+        guard zooms else { return nil }
+        guard delta.isFinite, delta != 0 else {
+            // No vertical movement: Control-scroll still owns the event (a
+            // momentum packet near a notch), but a plain wheel with no vertical
+            // delta is a horizontal scroll and must keep panning wide captures.
+            return control ? 1 : nil
+        }
+        let clamped = max(-24, min(24, delta))
+        return 1 + clamped * 0.014
+    }
+
     // MARK: - Window picking
 
     struct PickableWindow: Equatable {
