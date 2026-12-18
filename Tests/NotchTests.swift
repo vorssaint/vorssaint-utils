@@ -1953,6 +1953,17 @@ enum NotchTests {
                                                   expanded: false, allowDismissCompact: false)
         suite.expect(dismissAction == .dismissCompactLyrics && ignoredAction == nil,
                      "swiping up while collapsed dismisses compact lyrics only when compact lyrics are showing")
+
+        // Active compact lyric marquee scrolls only overflowing lines and fits within verse duration.
+        suite.expect(NotchCompactLyricsLayout.marqueeSchedule(textWidth: 200, availableWidth: 300, lineDuration: 4) == nil
+                     && NotchCompactLyricsLayout.marqueeSchedule(textWidth: 302, availableWidth: 300, lineDuration: 4) == nil,
+                     "lines that fit within the island do not marquee")
+        let timedMarquee = NotchCompactLyricsLayout.marqueeSchedule(textWidth: 420, availableWidth: 300, lineDuration: 3.5)
+        let untimedMarquee = NotchCompactLyricsLayout.marqueeSchedule(textWidth: 420, availableWidth: 300, lineDuration: nil)
+        suite.expect(timedMarquee != nil && timedMarquee!.overflow == 120
+                     && timedMarquee!.delay + timedMarquee!.duration < 3.5
+                     && untimedMarquee != nil && untimedMarquee!.overflow == 120 && untimedMarquee!.duration >= 1.2,
+                     "overflowing active lyrics schedule a smooth marquee sized to finish before the next line")
     }
 
     private static func activitySelectionContracts(_ suite: TestSuite) {

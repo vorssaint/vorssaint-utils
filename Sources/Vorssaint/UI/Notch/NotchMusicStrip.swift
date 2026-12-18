@@ -300,7 +300,7 @@ struct NotchCompactLyricRow: View {
         let contentHeight = max(0, height - bottomPadding)
         Group {
             if !snapshotLines.isEmpty {
-                NotchCompactLyricLinesView(lines: snapshotLines, trackKey: "snapshot",
+                NotchCompactLyricLinesView(lines: snapshotLines, trackKey: "snapshot", playbackRate: 1,
                                            height: contentHeight, horizontalPadding: horizontalPadding)
             } else if let lyrics, let playback {
                 TimelineView(.explicit(lyrics.changeDates(for: playback, offset: lyricsService.offset, from: .now))) { context in
@@ -311,7 +311,7 @@ struct NotchCompactLyricRow: View {
                         above: linesAbove,
                         below: linesBelow) {
                         let trackKey = "\(playback.track.title ?? "")|\(playback.track.artist ?? "")"
-                        NotchCompactLyricLinesView(lines: window.lines, trackKey: trackKey,
+                        NotchCompactLyricLinesView(lines: window.lines, trackKey: trackKey, playbackRate: playback.rate,
                                                    height: contentHeight, horizontalPadding: horizontalPadding)
                     } else {
                         Color.clear.frame(height: contentHeight)
@@ -334,6 +334,7 @@ private struct NotchCompactLyricLinesView: View {
 
     let lines: [NotchLyricsSupport.CompactWindowLine]
     let trackKey: String
+    let playbackRate: Double
     let height: CGFloat
     let horizontalPadding: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -342,18 +343,25 @@ private struct NotchCompactLyricLinesView: View {
         let keyed = lines.map { KeyedLine(id: "\(trackKey)|\($0.index)", line: $0) }
         VStack(spacing: NotchCompactLyricsLayout.lineSpacing) {
             ForEach(keyed) { item in
-                Text(item.line.text)
-                    .font(Font((item.line.isActive ? NotchCompactLyricsLayout.activeFont : NotchCompactLyricsLayout.contextFont) as CTFont))
-                    .foregroundStyle(.white.opacity(item.line.isActive ? 0.96 : 0.42))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, minHeight: NotchCompactLyricsLayout.lineHeight,
-                           maxHeight: NotchCompactLyricsLayout.lineHeight)
-                    .transition(reduceMotion
-                        ? .opacity
-                        : .asymmetric(
-                            insertion: .move(edge: .bottom).combined(with: .opacity),
-                            removal: .move(edge: .top).combined(with: .opacity)))
+                Group {
+                    if item.line.isActive {
+                        NotchCompactActiveLyricLine(text: item.line.text, lineID: item.id,
+                                                    duration: item.line.duration, playbackRate: playbackRate)
+                    } else {
+                        Text(item.line.text)
+                            .font(Font(NotchCompactLyricsLayout.contextFont as CTFont))
+                            .foregroundStyle(.white.opacity(0.42))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: .infinity, minHeight: NotchCompactLyricsLayout.lineHeight,
+                                   maxHeight: NotchCompactLyricsLayout.lineHeight)
+                    }
+                }
+                .transition(reduceMotion
+                    ? .opacity
+                    : .asymmetric(
+                        insertion: .move(edge: .bottom).combined(with: .opacity),
+                        removal: .move(edge: .top).combined(with: .opacity)))
             }
         }
         .padding(.horizontal, horizontalPadding)
@@ -361,5 +369,88 @@ private struct NotchCompactLyricLinesView: View {
         .clipped()
         .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: keyed)
         .accessibilityHidden(true)
+    }
+}
+
+/// Active compact lyric line: stays centred when it fits, or glides horizontally
+/// like a marquee when longer than the island so the full verse stays readable.
+private struct NotchCompactActiveLyricLine: View {
+    let text: String
+    let lineID: String
+    let duration: TimeInterval?
+    let playbackRate: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var availableWidth: CGFloat = 0
+    @State private var offset: CGFloat = 0
+    @State private var hasScrolled = false
+    @State private var reachedEnd = false
+
+    private var textWidth: CGFloat { NotchCompactLyricsLayout.activeLineWidth(text) }
+
+    private var adjustedDuration: TimeInterval? {
+        guard let duration, duration > 0 else { return nil }
+        let rate = playbackRate.isFinite && playbackRate > 0.25 ? playbackRate : 1
+        return duration / rate
+    }
+
+    private var schedule: NotchCompactLyricsLayout.MarqueeSchedule? {
+        guard !reduceMotion, availableWidth > 0 else { return nil }
+        return NotchCompactLyricsLayout.marqueeSchedule(
+            textWidth: textWidth, availableWidth: availableWidth, lineDuration: adjustedDuration)
+    }
+
+    var body: some View {
+        let overflows = schedule != nil
+        Group {
+            if overflows {
+                Text(text)
+                    .font(Font(NotchCompactLyricsLayout.activeFont as CTFont))
+                    .foregroundStyle(.white.opacity(0.96))
+                    .fixedSize(horizontal: true, vertical: false)
+                    .offset(x: offset)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .clipped()
+                    .mask(edgeFade)
+            } else {
+                Text(text)
+                    .font(Font(NotchCompactLyricsLayout.activeFont as CTFont))
+                    .foregroundStyle(.white.opacity(0.96))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: NotchCompactLyricsLayout.lineHeight,
+               maxHeight: NotchCompactLyricsLayout.lineHeight)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
+        .task(id: "\(lineID)|\(Int(availableWidth.rounded()))|\(reduceMotion)") {
+            offset = 0
+            hasScrolled = false
+            reachedEnd = false
+            guard let schedule else { return }
+            try? await Task.sleep(for: .seconds(schedule.delay))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.2)) { hasScrolled = true }
+            withAnimation(.linear(duration: schedule.duration)) {
+                offset = -schedule.overflow
+            }
+            try? await Task.sleep(for: .seconds(schedule.duration))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) { reachedEnd = true }
+        }
+    }
+
+    private var edgeFade: some View {
+        let width = max(1, availableWidth)
+        let fade = min(0.08, 12 / width)
+        return LinearGradient(
+            stops: [
+                .init(color: hasScrolled ? .clear : .white, location: 0),
+                .init(color: .white, location: fade),
+                .init(color: .white, location: 1 - fade),
+                .init(color: reachedEnd ? .white : .clear, location: 1),
+            ],
+            startPoint: .leading,
+            endPoint: .trailing)
     }
 }

@@ -933,15 +933,15 @@ enum NotchMusicExtrasTests {
         let single = NotchLyricsSupport.compactWindow(in: timed, at: 12, above: 0, below: 0)
         let context = NotchLyricsSupport.compactWindow(in: timed, at: 32, above: 2, below: 2)
         let firstWithContext = NotchLyricsSupport.compactWindow(in: timed, at: 12, above: 5, below: 1)
-        suite.expect(single?.lines == [.init(index: 0, text: "First verse", isActive: true)]
+        suite.expect(single?.lines == [.init(index: 0, text: "First verse", isActive: true, duration: 10)]
                && context?.lines == [
                    .init(index: 0, text: "First verse", isActive: false),
-                   .init(index: 3, text: "Second verse", isActive: true),
+                   .init(index: 3, text: "Second verse", isActive: true, duration: 10),
                    .init(index: 4, text: "Third verse", isActive: false),
                    .init(index: 5, text: "Fourth verse", isActive: false),
                ]
                && firstWithContext?.lines == [
-                   .init(index: 0, text: "First verse", isActive: true),
+                   .init(index: 0, text: "First verse", isActive: true, duration: 10),
                    .init(index: 3, text: "Second verse", isActive: false),
                ],
                "compact lyric window places the active line between up to 5 non-empty lines above and below")
