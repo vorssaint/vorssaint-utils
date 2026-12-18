@@ -56,7 +56,7 @@ enum AntigravityAgentTests {
                                           lastActivity: now, model: "claude-opus-5-5", project: "app",
                                           tokens: AgentTokens(input: 100, output: 50), cost: 1.25)
         let mixedSnapshot = AgentUsageSnapshot(live: [pricedTurn] + store.live)
-        suite.expect(NotchAgentSupport.stripReading(mixedSnapshot, readout: .cost, display: .remaining, now: now) == "≥ $1.25",
+        suite.expect(NotchAgentSupport.stripReading(mixedSnapshot, readout: .cost, display: .remaining, now: now) == "≥ " + AgentFormat.cost(1.25),
                      "an unpriced Antigravity turn marks a combined live cost readout as partial")
 
         // GENERIC step containing a fake model string must NOT change state.model.
