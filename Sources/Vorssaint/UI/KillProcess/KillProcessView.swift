@@ -14,6 +14,8 @@ struct KillProcessView: View {
     @Environment(\.controlActiveState) private var controlActiveState
     @State private var refreshTimer: Timer?
     @State private var pendingAction: PendingAction?
+    @State private var pausedOnly = false
+    @State private var resumeFailed = false
 
     private var strings: KillProcessFeatureStrings { FeatureStrings.killProcess(l10n.language) }
 
@@ -24,12 +26,13 @@ struct KillProcessView: View {
     }
 
     var body: some View {
+        let entries = pausedOnly ? service.filteredEntries.filter { $0.pausedApp != nil } : service.filteredEntries
         VStack(spacing: 0) {
-            header
+            header(count: entries.count)
             Divider()
             columnHeader
             Divider()
-            list
+            list(entries)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
@@ -40,6 +43,7 @@ struct KillProcessView: View {
         .onChange(of: controlActiveState) { _, newValue in
             updateTimer(for: newValue)
         }
+        .alert(strings.resumeFailed, isPresented: $resumeFailed) {}
         .alert(alertTitle,
                isPresented: Binding(get: { pendingAction != nil }, set: { if !$0 { pendingAction = nil } }),
                presenting: pendingAction) { action in
@@ -55,7 +59,7 @@ struct KillProcessView: View {
 
     // MARK: Header
 
-    private var header: some View {
+    private func header(count: Int) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Form {
                 Section {
@@ -73,8 +77,12 @@ struct KillProcessView: View {
             .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 16) {
+                Toggle(strings.pausedApps, isOn: $pausedOnly)
+                    .toggleStyle(.checkbox)
+                    .controlSize(.small)
+                    .help(strings.resumeHint)
                 Spacer()
-                Text(String(format: strings.processCountFormat, service.filteredEntries.count))
+                Text(String(format: strings.processCountFormat, count))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Button {
@@ -144,8 +152,8 @@ struct KillProcessView: View {
     // MARK: List
 
     @ViewBuilder
-    private var list: some View {
-        if service.filteredEntries.isEmpty {
+    private func list(_ entries: [KillProcessEntry]) -> some View {
+        if entries.isEmpty {
             // A transient ps hiccup no longer clears `entries` (KillProcessService
             // keeps the last good snapshot), so an empty list here means either
             // the very first load hasn't landed yet, or a search genuinely
@@ -156,7 +164,7 @@ struct KillProcessView: View {
                 loadingState
             }
         } else {
-            List(service.filteredEntries) { entry in row(entry) }
+            List(entries) { entry in row(entry) }
                 .listStyle(.inset)
         }
     }
@@ -165,6 +173,12 @@ struct KillProcessView: View {
         VStack {
             Spacer()
             Text(strings.emptyStateTitle).foregroundStyle(.secondary)
+            if pausedOnly {
+                Text(strings.resumeHint)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+            }
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -186,6 +200,7 @@ struct KillProcessView: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Text(entry.name).font(.system(size: 12.5)).lineLimit(1).truncationMode(.middle)
+                        .help(entry.name)
                     if entry.groupedCount > 1 {
                         Text(String(format: strings.processCountFormat, entry.groupedCount))
                             .font(.system(size: 10)).foregroundStyle(.tertiary)
@@ -196,6 +211,15 @@ struct KillProcessView: View {
                     .lineLimit(1).truncationMode(.head)
             }
             Spacer()
+            if entry.pausedApp != nil {
+                Button(strings.resumeButton) {
+                    resumeFailed = !service.resume(entry)
+                    service.refresh(force: true)
+                }
+                .fixedSize()
+                .accessibilityLabel(Text("\(strings.resumeButton) \(entry.name)"))
+                .help(strings.resumeHint)
+            }
             Text(String(format: "%.1f%%", locale: MetricFormat.locale, entry.cpuPercent))
                 .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
                 .frame(width: 52, alignment: .trailing)

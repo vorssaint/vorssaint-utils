@@ -160,6 +160,7 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 - **Messaging downloads.** Review, organize or move messaging downloads to the Trash using retention rules.
 - **Uninstaller.** Remove apps and review their related caches, preferences and helpers before moving them to the Trash.
 - **Homebrew manager.** Search, install and remove formulae and casks without opening a terminal.
+- **Kill Process.** Filter for paused apps and resume one without quitting it. An app marked “Not Responding” can only be resumed if its main process is stopped.
 - **Port manager.** Find processes listening on network ports and stop them with Kill Process when installed.
 
 ### Energy and display
