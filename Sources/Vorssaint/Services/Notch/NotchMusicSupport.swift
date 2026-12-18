@@ -25,6 +25,34 @@ struct NotchArtworkTint: Equatable {
     }
 }
 
+/// A player can report a playing song a moment behind where the bar already
+/// showed it. Spotify does after each seek: it says it plays from the new
+/// place at once, then a second later from the same place again. The bar holds
+/// still for such a small step back until the song catches up, rather than
+/// jumping back. A larger step is a real move and shows at once.
+///
+/// The held place belongs to one song. Another song, or another player,
+/// starts from its own place at once, so a song skipped 1.8 seconds in does
+/// not show the next one at 1.8 until it gets there. A reading that names no
+/// song cannot tell, and keeps the hold for the song it has.
+final class NotchPlaybackHold {
+    static let limit: TimeInterval = 2
+    private var shown: Double?
+    private var song: NotchPlayback?
+
+    func position(_ reported: Double, playing: Bool, of playback: NotchPlayback) -> Double {
+        if NotchTrackChange.namesSong(playback) {
+            if let song, !NotchTrackChange.sameSong(song, playback) { shown = nil }
+            song = playback
+        }
+        if playing, let shown, reported < shown, shown - reported <= Self.limit { return shown }
+        shown = reported
+        return reported
+    }
+
+    func reset() { shown = nil }
+}
+
 struct NotchPlayback: Equatable {
     /// How long a song stays shown after a reading finds nothing playing,
     /// which a player moving on to its next song can report for a moment.
@@ -53,6 +81,17 @@ struct NotchPlayback: Equatable {
 
     func position(at date: Date) -> TimeInterval {
         min(duration, max(0, elapsed + (isPlaying ? max(0, date.timeIntervalSince(sampledAt)) * rate : 0)))
+    }
+
+    /// Whether this reading shows the player took a seek to `target`, sent at
+    /// `sentAt` while the song was at `left`. A reading the player made before
+    /// it took the seek still follows the old timeline, which after a short
+    /// seek is just as near, so only a reading nearer the seek confirms it.
+    func confirmsSeek(to target: Double, from left: Double, sentAt: Date, now: Date) -> Bool {
+        let moved = isPlaying ? max(0, now.timeIntervalSince(sentAt)) * rate : 0
+        let reported = position(at: now)
+        let off = abs(reported - min(duration, target + moved))
+        return off <= 2 && off < abs(reported - min(duration, left + moved))
     }
 
     func seekPosition(_ proposed: Double, allowed: Bool? = nil) -> Double? {
@@ -208,6 +247,20 @@ struct NotchTrackChange {
     }
 
     mutating func reset() { songs = [:] }
+
+    /// Whether `playback` names a song a player could be compared on.
+    static func namesSong(_ playback: NotchPlayback) -> Bool {
+        player(of: playback) != nil && song(of: playback) != nil
+    }
+
+    /// Whether two readings name the same song from the same player, as a
+    /// player's repeated reports of one song do, the artist filled in late
+    /// included. Readings that cannot be compared count as different.
+    static func sameSong(_ first: NotchPlayback, _ second: NotchPlayback) -> Bool {
+        guard let player = player(of: first), player == Self.player(of: second),
+              let song = song(of: first), let other = Self.song(of: second) else { return false }
+        return song.matches(other)
+    }
 
     private static func player(of playback: NotchPlayback) -> String? {
         playback.track.appBundleIdentifier ?? playback.track.appPID.map(String.init)
