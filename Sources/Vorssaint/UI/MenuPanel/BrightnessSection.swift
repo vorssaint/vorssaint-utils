@@ -29,6 +29,7 @@ struct BrightnessSection: View {
                         row(display)
                     }
                 }
+                DisplayArrangementView()
                 if let failure = service.displayControlFailure {
                     Text(displayControlFailureText(failure, strings: strings))
                         .font(.system(size: 10.5))
