@@ -20,5 +20,7 @@
     <integer>5</integer>
     <key>ExitTimeOut</key>
     <integer>60</integer>
+    <key>ProcessType</key>
+    <string>Interactive</string>
 </dict>
 </plist>
