@@ -836,6 +836,8 @@ enum SettingsFeatureTests {
                 && !backupKeys.contains(DefaultsKey.micMuteSavedControls)
                 && !backupKeys.contains(DefaultsKey.micMuteProtectedChannels)
                 && !backupKeys.contains(DefaultsKey.micMuteMutedDevices)
+                && SettingsBackupSupport.machineStateKeys.contains(DefaultsKey.mixerZeroMutedInputs)
+                && !backupKeys.contains(DefaultsKey.mixerZeroMutedInputs)
                 && !backupKeys.contains(DefaultsKey.cleanerLastAutoRun)
                 && !backupKeys.contains(DefaultsKey.statusItemPlacementGeneration)
                 && !backupKeys.contains(DefaultsKey.displaysSwitchedOff)
