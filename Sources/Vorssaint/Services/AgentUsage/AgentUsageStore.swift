@@ -641,7 +641,7 @@ struct AgentLogRoot: Equatable {
         } : []
         return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
-         (.cursor, ".cursor/projects")].compactMap { provider, path in
+         (.cursor, ".cursor/projects"), (.muse, ".local/share/muse/sessions")].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
         }
@@ -668,6 +668,17 @@ struct AgentLogRoot: Equatable {
         if provider == .opencode { return path == url.appending(path: AgentOpenCodeReader.database).path }
         guard path.hasSuffix(".jsonl") else { return false }
         let parts = path.dropFirst(prefix.count).split(separator: "/", omittingEmptySubsequences: false)
+        // Muse writes `<yyyy>/<mm>/<dd>/<session>/session.jsonl`, and each
+        // subagent `subagent/<id>/session.jsonl` inside its session's folder.
+        // Approval reviews, tool output and hidden view caches sit beside them.
+        if provider == .muse {
+            let date = [4, 2, 2]
+            guard parts.count == 5 || parts.count == 7, parts.last == "session.jsonl",
+                  zip(parts, date).allSatisfy({ $0.utf8.count == $1 && $0.utf8.allSatisfy { (48...57).contains($0) } })
+            else { return false }
+            let names = parts.count == 5 ? [parts[3]] : [parts[3], parts[5]]
+            return (parts.count == 5 || parts[4] == "subagent") && names.allSatisfy { !$0.isEmpty && !$0.hasPrefix(".") }
+        }
         if provider == .copilot {
             return parts.count == 2 && !parts[0].isEmpty && !parts[0].hasPrefix(".") && parts[1] == "events.jsonl"
         }
@@ -777,7 +788,7 @@ final class AgentLogCursor {
     let cursorAccess: CursorTranscriptAccess?
     /// Subagents report to a turn another file tracks.
     var tracksTurns: Bool {
-        provider == .claude ? parent == nil : (provider == .codex ? !state.codexSubagent : true)
+        provider == .codex ? !state.codexSubagent : parent == nil
     }
     /// The session log a Claude subagent works for.
     let parent: String?
@@ -809,8 +820,7 @@ final class AgentLogCursor {
         self.path = path
         self.provider = provider
         cursorAccess = provider == .cursor ? cursorRoot.map { CursorTranscriptAccess(root: $0) } : nil
-        let parent = provider == .claude ? AgentLogCursor.parent(of: path) : nil
-        self.parent = parent
+        self.parent = AgentLogCursor.parent(of: path, provider: provider)
         if provider == .cursor { CursorReader.adopt(path: path, into: &state) }
     }
 
@@ -962,10 +972,22 @@ final class AgentLogCursor {
     }
 
     /// Claude Code keeps a session's subagents in `<session>/subagents/`,
-    /// beside the session's own `<session>.jsonl`.
-    static func parent(of path: String) -> String? {
-        guard let range = path.range(of: "/subagents/", options: .backwards) else { return nil }
-        return String(path[..<range.lowerBound]) + ".jsonl"
+    /// beside the session's own `<session>.jsonl`. Muse keeps them in
+    /// `<session>/subagent/<id>/session.jsonl`, inside the session's folder.
+    static func parent(of path: String, provider: AgentProvider) -> String? {
+        switch provider {
+        case .claude:
+            guard let range = path.range(of: "/subagents/", options: .backwards) else { return nil }
+            return String(path[..<range.lowerBound]) + ".jsonl"
+        case .muse:
+            // Only `subagent/<id>/session.jsonl` itself, so a session whose
+            // own folder happens to be named `subagent` stays a session.
+            let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+            guard parts.count > 3, parts[parts.count - 3] == "subagent", parts.last == "session.jsonl" else { return nil }
+            return parts.dropLast(3).joined(separator: "/") + "/session.jsonl"
+        default:
+            return nil
+        }
     }
 }
 
@@ -1125,7 +1147,7 @@ enum AgentLogReader {
             guard root.accepts(url.path),
                   let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
                   let modified = values.contentModificationDate, modified >= horizon else { return }
-            let subagent = root.provider == .claude && AgentLogCursor.parent(of: url.path) != nil
+            let subagent = AgentLogCursor.parent(of: url.path, provider: root.provider) != nil
             found.append((url.path, root.provider, modified, subagent))
         }
         for root in roots {
