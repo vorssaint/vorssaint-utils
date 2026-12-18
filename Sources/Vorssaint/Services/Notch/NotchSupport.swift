@@ -887,6 +887,35 @@ enum NotchCompactLyricsLayout {
         measuredLines = (lines, result)
         return result
     }
+
+    /// Measured width of one rendered lyric line in the active font.
+    static func activeLineWidth(_ text: String) -> CGFloat {
+        guard !text.isEmpty else { return 0 }
+        return (text as NSString).size(withAttributes: [.font: activeFont]).width.rounded(.up) + NotchCapsuleLayout.air
+    }
+
+    struct MarqueeSchedule: Equatable {
+        let overflow: CGFloat
+        let delay: TimeInterval
+        let duration: TimeInterval
+    }
+
+    /// Scroll timing for an overflowing active lyric line, sized to finish
+    /// cleanly before the next verse arrives. Nil when the line already fits.
+    static func marqueeSchedule(textWidth: CGFloat, availableWidth: CGFloat,
+                                lineDuration: TimeInterval?) -> MarqueeSchedule? {
+        guard textWidth.isFinite, availableWidth.isFinite, availableWidth > 20,
+              textWidth > availableWidth + 2 else { return nil }
+        let overflow = (textWidth - availableWidth).rounded(.up)
+        let readingSpeed: CGFloat = 46
+        let natural = TimeInterval(overflow / readingSpeed)
+        if let lineDuration, lineDuration.isFinite, lineDuration > 1.0 {
+            let delay = min(0.55, lineDuration * 0.16)
+            let budget = max(0.8, lineDuration - delay - 0.35)
+            return MarqueeSchedule(overflow: overflow, delay: delay, duration: min(max(0.8, natural), budget))
+        }
+        return MarqueeSchedule(overflow: overflow, delay: 0.55, duration: min(8.0, max(1.2, natural)))
+    }
 }
 
 enum NotchCompactActivity: String, Identifiable {

@@ -174,6 +174,8 @@ enum NotchLyricsSupport {
         let index: Int
         let text: String
         let isActive: Bool
+        /// Remaining time until the next lyric timestamp, when known.
+        var duration: Double? = nil
         var id: Int { index }
     }
 
@@ -214,7 +216,15 @@ enum NotchLyricsSupport {
                 idx += 1
             }
         }
-        let lines = leading + [CompactWindowLine(index: activeIndex, text: activeText, isActive: true)] + trailing
+        let nextDuration: Double? = {
+            let nextIndex = activeIndex + 1
+            guard nextIndex < lyrics.lines.count else { return nil }
+            let delta = lyrics.lines[nextIndex].time - lyrics.lines[activeIndex].time
+            return delta.isFinite && delta > 0.5 ? delta : nil
+        }()
+        let lines = leading
+            + [CompactWindowLine(index: activeIndex, text: activeText, isActive: true, duration: nextDuration)]
+            + trailing
         return CompactWindow(activeIndex: activeIndex, lines: lines)
     }
 
