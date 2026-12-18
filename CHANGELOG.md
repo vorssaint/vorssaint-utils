@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows
 - Copy a screenshot directly from Recent Captures. Thanks to @JoSsArNaUd.
 - Choose which apps show window previews in the Dock. You can include or exclude the apps on your list. Thanks to @ywu73 and @pengpoom.
 - You can turn off the pop-up after copying text from the screen. QR codes and empty results still show feedback. Thanks to @ywu73 and @EliezerDimbert.
+- With Spotify likes connected, Up next lists Spotify's own upcoming songs, which Spotify does not share with the system.
+- The music page has a heart for the song playing, which Settings → Dynamic Island → Music can show in place of the audio output button. For Apple Music it shows whether the song is a favorite and changes it, asking once to control Music like the playback buttons do. For Spotify it shows whether the song is in Liked Songs, once "Spotify likes" is turned on in Features and your own Spotify developer app is connected in Settings → Dynamic Island → Content → Now Playing.
 
 ### Changed
 - Clicking a reading in the combined menu bar item opens the panel again, so the panel stays within reach when the app icon is hidden. To open a reading's details instead, turn on “Click a metric to open its details” in Monitor settings. Thanks to @Memphizzz, @Valexander7 and @meng-zui.
