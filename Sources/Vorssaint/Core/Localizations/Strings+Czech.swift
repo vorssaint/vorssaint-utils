@@ -925,6 +925,8 @@ extension Strings {
         cleaningOverlayMouseHint: "Myš a trackpad fungují dál",
         cleaningKeepScreenVisibleToggle: "Ponechat obrazovku viditelnou",
         cleaningKeepScreenVisibleCaption: "Zobrazí nenápadný indikátor v rohu obrazovky místo zatmění obsahu.",
+        cleaningBuiltInOnlyToggle: "Zakrýt pouze vestavěný displej",
+        cleaningBuiltInOnlyCaption: "Externí displeje lze používat i při zamčené klávesnici. Pokud není připojen žádný vestavěný displej, zakryjí se všechny displeje.",
         cleaningStartNow: "Zamknout klávesnici nyní",
         cleaningNeedsAxTitle: "Je potřeba Zpřístupnění",
         cleaningNeedsAxBody: "K bezpečnému zamčení klávesnice potřebuje Vorssaint oprávnění Zpřístupnění. Udělte ho v Nastavení systému a zkuste to znovu.",

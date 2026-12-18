@@ -924,6 +924,8 @@ extension Strings {
         cleaningOverlayMouseHint: "Je muis en trackpad blijven werken",
         cleaningKeepScreenVisibleToggle: "Houd scherm zichtbaar",
         cleaningKeepScreenVisibleCaption: "Toont een bescheiden aanduiding in de schermhoek in plaats van de inhoud zwart te maken.",
+        cleaningBuiltInOnlyToggle: "Bedek alleen het ingebouwde scherm",
+        cleaningBuiltInOnlyCaption: "Externe schermen blijven bruikbaar terwijl het toetsenbord vergrendeld is. Als er geen ingebouwd scherm is aangesloten, worden alle schermen bedekt.",
         cleaningStartNow: "Vergrendel toetsenbord nu",
         cleaningNeedsAxTitle: "Toegankelijkheid nodig",
         cleaningNeedsAxBody: "Om het toetsenbord veilig te vergrendelen, heeft Vorssaint toestemming voor Toegankelijkheid nodig. Verleen deze in Systeeminstellingen en probeer het opnieuw.",
