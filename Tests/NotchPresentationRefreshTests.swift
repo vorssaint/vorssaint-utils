@@ -424,12 +424,28 @@ enum NotchPresentationRefreshContract {
         service.showsIdleContent = false
         service.refreshPresentation()
         host.onPresent = nil
-        suite.expect(closingLevel == NotchPanel.restingLevel && host.panel.level == NotchPanel.restingLevel
+        suite.expect(closingLevel == NotchPanel.normalLevel && host.panel.level == NotchPanel.normalLevel
                      && host.panel.frame.width > wings.width && host.isAnimating,
-                     "the open panel drops behind the bar before the closing animation reserves its bounds")
+                     "a camera-only island keeps its open panel level while its closing animation runs")
         host.settle()
         suite.expect(service.panel?.level == cameraLevel,
                      "finishing the close restores camera hover without waiting for another refresh")
+        service.expanded = true
+        service.showsIdleContent = true
+        service.refreshPresentation(animated: false)
+        host.animatingFrame = host.frame
+        var idleClosingLevel: Int?
+        host.onPresent = { [weak host] _ in idleClosingLevel = host?.panel.level }
+        service.expanded = false
+        service.refreshPresentation()
+        host.onPresent = nil
+        suite.expect(idleClosingLevel == NotchPanel.normalLevel && host.panel.level == NotchPanel.normalLevel
+                     && host.isAnimating,
+                     "closing a resting island with idle content keeps the open panel level while it animates")
+        host.settle()
+        suite.expect(service.panel?.level == NotchPanel.restingLevel,
+                     "the settled resting island with content returns behind menu bar items")
+        service.showsIdleContent = false
         let external = NotchGeometry(screen: CGRect(x: 1470, y: -100, width: 1920, height: 1080),
                                      safeAreaTop: 0, cameraWidth: 0, compactSideRoom: 0)
         func moveToExternalDisplay() {

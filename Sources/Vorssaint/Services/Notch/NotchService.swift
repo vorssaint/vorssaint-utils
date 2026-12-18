@@ -2919,6 +2919,7 @@ final class NotchService: ObservableObject {
         let size = surfaceSize
         let contentTransition = compactMusicTransition(transitionContent, animated: animated)
         var checkCameraHover: (() -> Void)?
+        var restoreRestingLevel = false
         if captureControls == nil {
             let resting = restingMenuSpaceFrame
             // A simulated cutout yields to the menu bar when it reappears in full screen.
@@ -2927,12 +2928,10 @@ final class NotchService: ObservableObject {
             } else if #available(macOS 27, *), let camera = geometry.physicalCamera,
                       resting == camera, hoverOpeningEnabled, displayHasMenuBar,
                       let displayID, let host = windowHost {
-                // A full-width menu bar host can take the camera's tracking events.
-                // A closing window still spans nearby items. Lower it before resizing
-                // and raise it only once the bare camera is all that remains.
-                if !host.panel.isVisible || !host.restsAtCamera(camera) {
-                    host.panel.setPresentationLevel(NotchPanel.restingLevel)
-                }
+                // A bare camera at rest stays above the menu bar's host so it
+                // can take hover. Lowering it before its closing animation
+                // would put that animation behind the bar, so it changes level
+                // only once the closing island has settled back at the camera.
                 checkCameraHover = { [weak self, weak host] in
                     guard let self, let host, self.windowHost === host,
                           self.running, !self.suspended, self.displayID == displayID,
@@ -2941,8 +2940,13 @@ final class NotchService: ObservableObject {
                           host.restsAtCamera(camera) else { return }
                     host.panel.setPresentationLevel(NotchPanel.normalLevel)
                 }
+            } else if resting == nil {
+                panel?.setPresentationLevel(NotchPanel.normalLevel)
             } else {
-                panel?.setPresentationLevel(resting == nil ? NotchPanel.normalLevel : NotchPanel.restingLevel)
+                // As with hidden-until-hover, closing keeps the open panel's
+                // level while it animates; a resting surface with content
+                // settles behind menu bar items afterwards.
+                restoreRestingLevel = true
             }
         }
         // Preferences can change computed dimensions without publishing a
@@ -2977,6 +2981,17 @@ final class NotchService: ObservableObject {
         if let checkCameraHover, let windowHost {
             if windowHost.isAnimating { windowHost.whenSettled(checkCameraHover) }
             else { checkCameraHover() }
+        }
+        if restoreRestingLevel, let host = windowHost {
+            if host.isAnimating {
+                host.whenSettled { [weak self, weak host] in
+                    guard let self, let host, self.windowHost === host,
+                          !self.expanded, !self.peeking, self.restingMenuSpaceFrame != nil else { return }
+                    host.panel.setPresentationLevel(NotchPanel.restingLevel)
+                }
+            } else {
+                host.panel.setPresentationLevel(NotchPanel.restingLevel)
+            }
         }
         syncRestingMousePolicy()
         // The selector lives in a separate full-screen panel. A floating
