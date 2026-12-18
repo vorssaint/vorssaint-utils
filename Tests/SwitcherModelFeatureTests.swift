@@ -1660,7 +1660,7 @@ enum SwitcherModelFeatureTests {
             fillsScreen: true,
             hasNormalWindowLevel: false,
             acceptsUndescribedSubroles: false),
-               "App Switcher accepts a screen-sized window with a nonstandard subrole")
+               "App Switcher accepts a screen-sized undocumented playback window")
         suite.expect(SwitcherSupport.isSwitchableNonstandardWindow(
             role: "AXWindow",
             subrole: "AXFloatingWindow",
@@ -1755,6 +1755,7 @@ enum SwitcherModelFeatureTests {
         suite.expect(placementCode.contains("let canMinimize = subrole == \"AXDialog\" && hasNormalWindowLevel")
                && placementCode.contains("canMinimize: canMinimize"),
                "window enumeration reads the minimize button only for a normal-level dialog and passes it on")
+
         suite.expect(SwitcherSupport.sessionSourceItem(frontmostPID: nil,
                                                  focusedWindowID: nil,
                                                  items: [embeddedWindow]) == nil,
@@ -2489,21 +2490,21 @@ enum SwitcherModelFeatureTests {
                "update showcase intro starts unseen")
         suite.expect(registeredDefaults[DefaultsKey.updateShowcaseMediaOverride] as? String == "",
                "update showcase media override is empty by default")
-        suite.expect(SupportUpdateIntroInfo.releaseVersion == "3.4.5"
-               && SupportUpdateIntroInfo.seenVersion == "3.4.5-support",
-               "the support invitation has its own marker for the 3.4.5 stable release")
-        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.5", lastSeenVersion: "3.3.2")
-               && SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.5", lastSeenVersion: nil),
+        suite.expect(SupportUpdateIntroInfo.releaseVersion == "3.4.6"
+               && SupportUpdateIntroInfo.seenVersion == "3.4.6-support",
+               "the support invitation has its own marker for the 3.4.6 stable release")
+        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.6", lastSeenVersion: "3.3.2")
+               && SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.6", lastSeenVersion: nil),
                "support prompt shows once after updating to its pinned release")
-        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.5", lastSeenVersion: "3.4.4-support")
-               && SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.10", lastSeenVersion: "3.4.4-support"),
+        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.6", lastSeenVersion: "3.4.5-support")
+               && SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.10", lastSeenVersion: "3.4.5-support"),
                "people who completed the previous invitation receive the new one even if they skip its first patch")
-        suite.expect(!SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.5", lastSeenVersion: SupportUpdateIntroInfo.seenVersion)
-               && !SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.6", lastSeenVersion: SupportUpdateIntroInfo.seenVersion),
+        suite.expect(!SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.6", lastSeenVersion: SupportUpdateIntroInfo.seenVersion)
+               && !SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.7", lastSeenVersion: SupportUpdateIntroInfo.seenVersion),
                "support prompt stays hidden after it is seen, through later patches")
-        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.5", lastSeenVersion: "3.4.0"),
+        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.6", lastSeenVersion: "3.4.0"),
                "premature support markers from beta onboarding do not suppress the stable invitation")
-        suite.expect(["3.4.0", "3.4.1", "3.4.2", "3.4.3", "3.4.4", "3.4.5-beta.1", "3.4.6-rc.1", "3.5.0"].allSatisfy {
+        suite.expect(["3.4.0", "3.4.1", "3.4.2", "3.4.3", "3.4.4", "3.4.5", "3.4.6-beta.1", "3.4.6-rc.1", "3.5.0"].allSatisfy {
                    !SupportUpdateIntroInfo.shouldShow(appVersion: $0, lastSeenVersion: nil)
                },
                "support prompt never leaks into another release or a beta")
@@ -2519,10 +2520,10 @@ enum SwitcherModelFeatureTests {
         // decision above is made consciously, never by omission.
         let releasePlist = NSDictionary(contentsOfFile: "Resources/Info.plist")
         let plistVersion = (releasePlist?["CFBundleShortVersionString"] as? String) ?? ""
-        suite.expect(plistVersion == "3.4.5",
+        suite.expect(plistVersion == "3.4.6",
                "bumping the app version requires re-deciding the support prompt pin above")
         let plistBuild = (releasePlist?["CFBundleVersion"] as? String) ?? ""
-        suite.expect(plistBuild == "107",
+        suite.expect(plistBuild == "108",
                "every app version needs its own incremented bundle build")
         suite.expect(UpdateHighlightsInfo.releaseVersion == "3.4.0",
                "the stable release has its own tour marker without changing the installed version")
@@ -2586,6 +2587,9 @@ enum SwitcherModelFeatureTests {
                "shelf shortcut defaults to Ctrl+Opt+Cmd+D")
         suite.expect(registeredDefaults[DefaultsKey.shelfShakeToOpen] as? Bool == true,
                "shelf shake opens by default once shelf is enabled")
+        suite.expect(registeredDefaults[DefaultsKey.shelfShiftToOpen] as? Bool == false
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.shelfShiftToOpen),
+               "opening the shelf with Shift during a drag is opt-in and travels with settings backups")
         suite.expect(registeredDefaults[DefaultsKey.shelfEdgeDragEnabled] as? Bool == false,
                "new shelf edge opening stays off by default")
         suite.expect(registeredDefaults[DefaultsKey.shelfCloseAfterDrop] as? Bool == false,
@@ -2918,6 +2922,28 @@ enum SwitcherModelFeatureTests {
                                                                  screenFrames: attachedScreens),
                "a frame down at the bottom of a screen is not a menu bar item")
 
+        let bounds = CGRect(x: 0, y: 0, width: 120, height: 24)
+        let drawn = CGRect(x: 889, y: 931, width: 122, height: 26)
+        let stranded = CGRect(x: 1100, y: 932, width: 120, height: 24)
+        func localPoint(_ point: CGPoint, screen: CGRect = builtInScreen, ax: CGRect = drawn,
+                        reported: CGRect = stranded, flipped: Bool = false) -> CGPoint? {
+            StatusItemAnchorSupport.statusItemPoint(point, on: screen, accessibilityFrame: ax,
+                                                    reportedFrame: reported, bounds: bounds, flipped: flipped)
+        }
+        suite.expect(localPoint(CGPoint(x: 980, y: 944)) == CGPoint(x: 90, y: 12),
+                     "the reading uses its drawn position when its window remains in an old menu slot")
+        suite.expect(localPoint(CGPoint(x: 980, y: 12)) == nil
+                     && localPoint(CGPoint(x: 1160, y: 944)) == nil,
+                     "neither a mirrored accessibility rect nor the old slot keeps the panel open")
+        let externalAX = CGRect(x: -1121, y: 1155, width: 122, height: 26)
+        suite.expect(localPoint(CGPoint(x: -1030, y: 1164), screen: secondScreen, ax: externalAX, flipped: true)
+                        == CGPoint(x: 90, y: 16),
+                     "the reading converts relative to the drawn external menu, including the flipped view axis")
+        suite.expect(localPoint(CGPoint(x: 1160, y: 944), ax: .zero) == CGPoint(x: 60, y: 12)
+                     && localPoint(CGPoint(x: 1160, y: 12), ax: .zero,
+                                   reported: CGRect(x: 1100, y: 0, width: 120, height: 24)) == nil,
+                     "a missing accessibility frame falls back only to a window in the menu bar")
+
         // A screen showing a fullscreen window reserves no menu bar: its
         // visible area is the whole frame. The band is a fixed thickness off
         // the screen's own top edge, so an item revealed on hover still counts;
@@ -2956,8 +2982,9 @@ enum SwitcherModelFeatureTests {
         let statusFrameCall = "StatusItemAnchorSupport.isTrustworthyStatusFrame("
         suite.expect(shelfProviderCode.contains("guard \(statusFrameCall)") && shelfProviderCode.contains("return nil"),
                "the Shelf provider rejects an untrustworthy status-item frame")
-        suite.expect(statusHitTestCode.contains(statusFrameCall) && statusHitTestCode.contains("return false"),
-               "status-item hit testing rejects an untrustworthy frame")
+        suite.expect(statusHitTestCode.contains("localPoint(screenPoint, on: screen, in: $0)")
+                     && statusControllerSource.contains("StatusItemAnchorSupport.statusItemPoint("),
+                     "the dismissal hit test uses the same drawn-button coordinates as the reading click")
         suite.expect(statusHitTestCode.contains("clipboardPreviewStatusItem"),
                "status-item hit testing also covers the clipboard preview item")
 

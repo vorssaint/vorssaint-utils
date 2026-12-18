@@ -24,7 +24,7 @@ enum NotchHoverTests {
     enum UserDefaults {
         static var standard = Preferences()
         struct Preferences {
-            var enabled = true, expands = true, hides = false, fullscreenHover = false
+            var enabled = true, expands = true, hides = false, fullscreenHover = false, closeAfterClick = false
             var delay = NotchSupport.defaultHoverDelay
             var closeDelay = NotchSupport.defaultCloseDelay
             func bool(forKey key: String) -> Bool {
@@ -32,6 +32,7 @@ enum NotchHoverTests {
                 case DefaultsKey.notchHideUntilHover: return hides
                 case DefaultsKey.notchOpenOnHover: return enabled
                 case DefaultsKey.notchHoverInFullscreen: return fullscreenHover
+                case DefaultsKey.notchCloseOnPointerExit: return closeAfterClick
                 default: return expands
                 }
             }
@@ -108,6 +109,7 @@ enum NotchHoverTests {
         var presentedMusic: NotchCompactMusicSnapshot?
         var heldMusic: NotchCompactMusicSnapshot?
         var musicStripPointer: NotchMusicStripPart?
+        var calendarJoinHovered = false
         var musicStripNamed = false
         var musicStripRequest: Bool?
         var musicStripHeldSong: NotchPlaybackContext?
@@ -133,6 +135,12 @@ enum NotchHoverTests {
         var hiddenHoverMonitors: [Any] = []
         var hoverExitMonitors: [Any] = []
         var hoverWork: DispatchWorkItem?
+        /// Set while a menu bar item occupies the resting island's footprint.
+        var statusItemOverlap = false
+        var menuItemAtPointer = false
+        func restingMenuItemOwnsPoint(_ point: CGPoint) -> Bool { menuItemAtPointer }
+        func startStatusItemOverlapMonitoring() {}
+        func stopStatusItemOverlapMonitoring() {}
         var shelfDragExitWork: DispatchWorkItem?
         var captureHover: ((Bool) -> Void)?
         func updateCaptureControlsHover(wasInside: Bool) {}
@@ -146,9 +154,9 @@ enum NotchHoverTests {
         var surfaceSize: CGSize {
             if fullscreenCompact { return geometry.restingSize(showsContent: false) }
             if let notice {
-                guard noticeExpanded else { return geometry.noticeSize(wingWidth: notice.preferredWingWidth) }
-                return geometry.notificationPreviewSize(
-                    contentHeight: notice.previewContentHeight(width: geometry.notificationPreviewContentWidth))
+                guard noticeExpanded else { return geometry.noticeSize(wings: notice.wings(in: geometry)) }
+                return geometry.notificationPreviewSize(minimumWidth: notice.minimumPreviewWidth,
+                                                        contentHeight: notice.previewContentHeight)
             }
             if expanded { return geometry.expanded }
             if peeking { return geometry.peek }
@@ -171,7 +179,7 @@ enum NotchHoverTests {
             hoverWork?.cancel(); hoverWork = nil
             updateBounds()
         }
-        func mutatePresentation(transitionContent: NotchContentTransition, _ change: () -> Void) { change(); updateBounds() }
+        func mutatePresentation(transitionContent: NotchContentTransition = .none, _ change: () -> Void) { change(); updateBounds() }
         var refreshes = 0, menuSpaceSyncs = 0
         func refreshPresentation() { refreshes += 1; updateBounds() }
         func mascotNoticeBridgeStart(for incoming: NotchNotice) -> CGFloat? { nil }
@@ -180,7 +188,13 @@ enum NotchHoverTests {
         func bridgeMascotHome(from: CGFloat) {}
         func syncMenuSpaceMonitoring() { menuSpaceSyncs += 1 }
         func provideHapticFeedback() { feedbacks += 1 }
-        func updateBounds() { windowHost?.rect = geometry.frame(for: surfaceSize) }
+        func updateBounds() {
+            var presented = geometry
+            if let notice, !noticeExpanded, !geometry.floats, !fullscreenCompact, !expanded, !dragPlaceholder, captureControls == nil {
+                presented.surfaceShift = geometry.noticeShift(notice.wings(in: geometry))
+            }
+            windowHost?.rect = presented.frame(for: surfaceSize)
+        }
     }
 
     static func run(_ suite: TestSuite) {
@@ -462,6 +476,24 @@ enum NotchHoverTests {
             for handler in Array(NSEvent.global.values) { handler(NSEvent()) }
             suite.expect(NSEvent.global.isEmpty && NSEvent.local.isEmpty,
                    "the first move after the hover-opened island closed releases the pointer observers")
+        }
+        for physical in [false, true] {
+            let blocked = fixture(physical: physical)
+            blocked.statusItemOverlap = true
+            blocked.hover(true)
+            DispatchQueue.main.advance(0.30)
+            suite.expect(blocked.openings == 0 && blocked.hoverWork == nil,
+                         "a menu bar item in the island's footprint keeps a hover from opening over it")
+            leave(blocked)
+
+            let arriving = fixture(physical: physical)
+            arriving.hover(true)
+            suite.expect(arriving.hoverWork != nil, "the clear island arms a hover deadline")
+            arriving.menuItemAtPointer = true
+            DispatchQueue.main.advance(0.30)
+            suite.expect(arriving.openings == 0 && !arriving.peeking,
+                         "a status item revealed during the hover delay owns the pointer before the island opens")
+            leave(arriving)
         }
         for physical in [false, true] {
             for local in [false, true] {
@@ -939,6 +971,138 @@ enum NotchHoverTests {
                 }
             }
         }
+
+        // Direct openings reuse the same deadline, cancellation and protected surfaces.
+        for physical in [false, true] {
+            for enabled in [false, true] {
+                for delay in [0.10, 0.65, 2.0] {
+                    let clicked = fixture(physical: physical)
+                    UserDefaults.standard.enabled = false
+                    UserDefaults.standard.closeAfterClick = enabled
+                    UserDefaults.standard.closeDelay = delay
+                    clicked.open(takeFocus: true)
+                    clicked.hover(true)
+                    leave(clicked)
+                    let closing = clicked.hoverWork
+                    DispatchQueue.main.advance(delay - 0.01)
+                    suite.expect(clicked.closures == 0, "click-opened islands wait for the selected closing time")
+                    clicked.hover(false)
+                    suite.expect(clicked.hoverWork === closing, "duplicate exits do not postpone closing after a click")
+                    DispatchQueue.main.advance(0.02)
+                    suite.expect(clicked.closures == (enabled ? 1 : 0),
+                                 "click-only openings close on departure only when the option is enabled")
+                }
+            }
+        }
+        let keyboardOpened = fixture()
+        UserDefaults.standard.enabled = false
+        UserDefaults.standard.closeAfterClick = true
+        NSEvent.mouseLocation = .zero
+        keyboardOpened.open(takeFocus: true)
+        keyboardOpened.hover(false)
+        keyboardOpened.fileDragChanged(false, internalDrag: true)
+        DispatchQueue.main.advance(1)
+        suite.expect(keyboardOpened.closures == 0,
+                     "opening with the pointer already elsewhere waits for a real entry and exit")
+
+        for enabled in [false, true] {
+            for droppedInside in [false, true] {
+                let service = fixture()
+                UserDefaults.standard.enabled = false
+                UserDefaults.standard.closeAfterClick = enabled
+                UserDefaults.standard.closeDelay = 0.65
+                service.open(.files, takeFocus: true)
+                service.hover(true)
+                service.fileDragChanged(true, internalDrag: true)
+                leave(service)
+                service.shelfDragMoved(to: NSEvent.mouseLocation)
+                DispatchQueue.main.advance(0.1)
+                if droppedInside {
+                    NSEvent.mouseLocation = CGPoint(x: service.geometry.screen.midX, y: service.geometry.screen.maxY)
+                }
+                service.fileDragChanged(false, internalDrag: true)
+                DispatchQueue.main.advance(0.64)
+                suite.expect(service.expanded, "a fast drop waits for the closing time after release")
+                DispatchQueue.main.advance(0.02)
+                suite.expect(service.closures == (enabled && !droppedInside ? 1 : 0),
+                             "only a drop outside with click-mode closing enabled dismisses the island")
+            }
+        }
+
+        for local in [false, true] {
+            let clicked = fixture()
+            UserDefaults.standard.enabled = false
+            UserDefaults.standard.closeAfterClick = true
+            clicked.open(takeFocus: true)
+            clicked.hover(true)
+            let island = clicked.windowHost!.rect
+            clicked.windowHost?.controls = [CGRect(x: island.midX - 38, y: island.minY - 72, width: 76, height: 88)]
+            NSEvent.mouseLocation = CGPoint(x: island.midX, y: island.minY - 60)
+            clicked.hover(false)
+            suite.expect(clicked.inside && clicked.hoverWork == nil && !NSEvent.global.isEmpty && !NSEvent.local.isEmpty,
+                         "click-opened islands follow a departure reported in the floating controls' margin")
+            follow(to: CGPoint(x: island.midX, y: island.minY - 400), local: local)
+            DispatchQueue.main.advance(0.19)
+            suite.expect(clicked.closures == 1, "leaving the margin closes a click-opened island without another tracking exit")
+        }
+
+        let clickedReturn = fixture()
+        UserDefaults.standard.enabled = false
+        UserDefaults.standard.closeAfterClick = true
+        UserDefaults.standard.closeDelay = 0.65
+        clickedReturn.open(takeFocus: true)
+        clickedReturn.hover(true)
+        leave(clickedReturn)
+        DispatchQueue.main.advance(0.3)
+        NSEvent.mouseLocation = CGPoint(x: clickedReturn.geometry.screen.midX, y: clickedReturn.geometry.screen.maxY)
+        clickedReturn.hover(true)
+        DispatchQueue.main.advance(1)
+        suite.expect(clickedReturn.closures == 0 && clickedReturn.openings == 1,
+                     "returning before the deadline keeps the click-opened island open")
+
+        for protect: (Service) -> Void in [
+            { $0.pinned = true }, { $0.heldDrag = true }, { $0.keepsWorkingSurface = true },
+            { $0.captureControls = true }, { $0.running = false }, { $0.suspended = true },
+            { _ in UserDefaults.standard.closeAfterClick = false },
+            { _ in AssistiveKeyboard.active = true }
+        ] {
+            let clicked = fixture()
+            UserDefaults.standard.enabled = false
+            UserDefaults.standard.closeAfterClick = true
+            clicked.open(takeFocus: true)
+            clicked.hover(true)
+            leave(clicked)
+            protect(clicked)
+            DispatchQueue.main.advance(1)
+            suite.expect(clicked.closures == 0, "click closing rechecks protections and the preference at its deadline")
+        }
+
+        let switchedMode = fixture()
+        UserDefaults.standard.enabled = false
+        UserDefaults.standard.closeAfterClick = true
+        switchedMode.open(takeFocus: true)
+        switchedMode.hover(true)
+        leave(switchedMode)
+        suite.expect(switchedMode.hoverWork != nil, "leaving in click mode schedules a close")
+        UserDefaults.standard.enabled = true
+        DispatchQueue.main.advance(1)
+        suite.expect(switchedMode.hoverWork == nil && switchedMode.closures == 0,
+                     "switching to hover mode lets a pending click close finish without collapsing")
+
+        func enterAgain() {
+            NSEvent.mouseLocation = CGPoint(x: switchedMode.geometry.screen.midX, y: switchedMode.geometry.screen.maxY)
+            switchedMode.hover(true)
+        }
+
+        enterAgain()
+        leave(switchedMode)
+        suite.expect(switchedMode.hoverWork == nil, "a direct opening in hover mode does not schedule a click close")
+
+        UserDefaults.standard.enabled = false
+        enterAgain()
+        leave(switchedMode)
+        DispatchQueue.main.advance(1)
+        suite.expect(switchedMode.closures == 1, "returning to click mode restores the saved close preference")
 
         let changedClosing = fixture()
         changedClosing.hover(true)
@@ -1647,9 +1811,9 @@ enum NotchHoverTests {
     private static func notificationContracts(fixture: (Bool) -> Service, leave: (Service) -> Void,
                                               expect: (Bool, String) -> Void) {
         let volume = NotchNotice(event: .volume, title: "Volume", detail: "50%", symbol: "speaker.wave.2.fill", level: 0.5)
-        func banner(_ body: String = "Hello") -> NotchNotice {
-            NotchNotice(event: .systemNotification, title: "Alex", detail: body, symbol: "bell.fill",
-                        notification: NotchNotificationContent(app: "Chat", title: "Alex", subtitle: "", body: body),
+        func banner(_ body: String = "Hello", title: String = "Alex") -> NotchNotice {
+            NotchNotice(event: .systemNotification, title: title, detail: body, symbol: "bell.fill",
+                        notification: NotchNotificationContent(app: "Chat", title: title, subtitle: "", body: body),
                         notificationID: UUID())
         }
         func arrive(_ service: Service, _ notice: NotchNotice = banner()) {
@@ -1661,8 +1825,8 @@ enum NotchHoverTests {
             let service = fixture(physical)
             arrive(service)
             service.hover(true)
-            expect(service.noticeWork == nil && service.notice != nil,
-                   "a banner under the pointer waits there like a native one instead of timing out")
+            expect(service.hoverWork != nil && service.notice != nil,
+                   "a banner under the pointer waits for a deliberate hover")
             DispatchQueue.main.advance(0.20)
             expect(!service.noticeExpanded && service.openings == 0, "the preview honors the activation delay")
             DispatchQueue.main.advance(0.06)
@@ -1701,15 +1865,77 @@ enum NotchHoverTests {
         arrive(clickOnly)
         clickOnly.hover(true)
         DispatchQueue.main.advance(2)
-        expect(clickOnly.noticeWork == nil && clickOnly.notice != nil && !clickOnly.noticeExpanded && clickOnly.hoverWork == nil,
-               "click-only opening still holds the banner under the pointer without opening it")
-        leave(clickOnly)
+        expect(clickOnly.noticeWork != nil && clickOnly.notice != nil && !clickOnly.noticeExpanded && clickOnly.hoverWork == nil,
+               "without opening on hover a banner keeps its timer under the pointer instead of holding")
+        DispatchQueue.main.advance(0.9)
+        expect(clickOnly.notice != nil, "the banner stays for its full display time under the pointer")
         DispatchQueue.main.advance(0.2)
-        expect(clickOnly.notice != nil && clickOnly.noticeWork != nil, "the resumed banner counts from the moment the pointer left")
+        expect(clickOnly.notice == nil, "and then expires without waiting for the pointer to leave")
+
+        let clickOnlyArrival = fixture(false)
+        UserDefaults.standard.enabled = false
+        clickOnlyArrival.hover(true)
+        expect(clickOnlyArrival.inside && clickOnlyArrival.openings == 0 && !clickOnlyArrival.noticeExpanded,
+               "precondition: the pointer rests on a click-only island")
+        expect(clickOnlyArrival.show(banner("Arriving under the pointer")),
+               "a banner arrives while the pointer is already over the island")
+        expect(clickOnlyArrival.noticeWork != nil && !clickOnlyArrival.noticeExpanded && clickOnlyArrival.hoverWork == nil,
+               "without opening on hover an arriving banner still gets its timer under the pointer")
         DispatchQueue.main.advance(2.9)
-        expect(clickOnly.notice != nil, "the resumed banner keeps its full duration")
+        expect(clickOnlyArrival.notice != nil, "the arriving banner keeps its full display time")
         DispatchQueue.main.advance(0.2)
-        expect(clickOnly.notice == nil, "a held banner resumes its timer once the pointer leaves")
+        expect(clickOnlyArrival.notice == nil, "then expires under the pointer that never left")
+
+        let suppressedArrival = fixture(false)
+        suppressedArrival.hover(true)
+        // A page closed under the pointer suppresses hover until the pointer leaves.
+        suppressedArrival.hoverState.close(pointerInside: true)
+        expect(suppressedArrival.show(banner("After the page closed")),
+               "a banner arrives after the page closed under the pointer")
+        expect(suppressedArrival.noticeWork != nil && suppressedArrival.hoverWork == nil,
+               "the arrival still gets its timer while the pointer suppresses hover")
+        suppressedArrival.hover(true) // Another tracking entry for the same presence.
+        expect(suppressedArrival.noticeWork != nil,
+               "a repeated tracking entry leaves the scheduled dismissal alone")
+        DispatchQueue.main.advance(2.9)
+        expect(suppressedArrival.notice != nil, "the banner keeps its display time after the repeated entry")
+        DispatchQueue.main.advance(0.2)
+        expect(suppressedArrival.notice == nil,
+               "then expires under the suppressed pointer that never left")
+
+        for cancelDuringDelay in [false, true] {
+            let pending = fixture(true)
+            arrive(pending)
+            pending.hover(true)
+            DispatchQueue.main.advance(0.1)
+            if cancelDuringDelay {
+                pending.keepsWorkingSurface = true
+                pending.hover(true)
+            } else {
+                UserDefaults.standard.enabled = false
+                pending.syncNoticeWithPreferences()
+            }
+            DispatchQueue.main.advance(0.2)
+            expect(!pending.noticeExpanded && pending.noticeWork != nil,
+                   "losing hover eligibility keeps the compact banner on a timer")
+            DispatchQueue.main.advance(3)
+            expect(pending.notice == nil, "a declined or cancelled hover cannot leave a banner stuck")
+        }
+
+        let stale = fixture(true)
+        arrive(stale)
+        stale.hover(true)
+        DispatchQueue.main.advance(0.1)
+        // The new arrival sees the pointer outside before the next tracking event.
+        NSEvent.mouseLocation = CGPoint(x: stale.geometry.screen.minX, y: stale.geometry.screen.minY)
+        let replacement = banner("New message")
+        expect(stale.show(replacement), "a new timed notification replaces the pending hover")
+        stale.hover(false)
+        DispatchQueue.main.advance(2.95)
+        expect(stale.notice?.notificationID == replacement.notificationID && !stale.noticeExpanded,
+               "the old hover never opens or dismisses the replacement")
+        DispatchQueue.main.advance(0.1)
+        expect(stale.notice == nil, "the replacement expires on its own original deadline")
 
         let preview = fixture(false)
         UserDefaults.standard.expands = false
@@ -1724,8 +1950,12 @@ enum NotchHoverTests {
         suppressed.hoverState.close(pointerInside: true)
         suppressed.hover(true)
         DispatchQueue.main.advance(1)
-        expect(!suppressed.noticeExpanded && suppressed.notice != nil && suppressed.noticeWork == nil,
-               "a hover suppressed by a click still holds the banner but does not open it")
+        expect(!suppressed.noticeExpanded && suppressed.notice != nil && suppressed.noticeWork != nil,
+               "a hover suppressed by a click leaves the banner to its own dismissal and does not open it")
+        DispatchQueue.main.advance(1.9)
+        expect(suppressed.notice != nil, "the suppressed banner keeps its display time")
+        DispatchQueue.main.advance(0.2)
+        expect(suppressed.notice == nil, "then expires even though the pointer stayed")
 
         let behind = fixture(false)
         behind.open(nil, takeFocus: true)
@@ -1795,6 +2025,13 @@ enum NotchHoverTests {
         DispatchQueue.main.advance(5)
         expect(whileInside.notice?.notificationID == freshInside.notificationID && whileInside.noticeExpanded,
                "replacing a held notification inside keeps the new message readable")
+        UserDefaults.standard.enabled = false
+        whileInside.syncNoticeWithPreferences()
+        let stillHeld = banner("Replacement after disabling hover")
+        expect(whileInside.show(stillHeld), "a replacement can update the already open preview")
+        DispatchQueue.main.advance(3.1)
+        expect(whileInside.notice?.notificationID == stillHeld.notificationID && whileInside.noticeExpanded,
+               "disabling future hover openings preserves a message already being read")
         leave(whileInside)
         DispatchQueue.main.advance(0.2)
         expect(whileInside.notice == nil, "leaving the replacement closes its preview")
@@ -1907,21 +2144,55 @@ enum NotchHoverTests {
         let burst = fixture(false)
         leave(burst)
         expect(burst.show(wide) && burst.show(banner("ok")), "precondition: a burst replaces the banner")
-        expect(burst.surfaceSize == burst.geometry.noticeSize(wingWidth: wide.preferredWingWidth),
+        expect(burst.surfaceSize == burst.geometry.noticeSize(wings: wide.wings(in: burst.geometry)),
                "a message replacing a banner still on screen keeps its width")
         DispatchQueue.main.advance(3.1)
         let alone = banner("ok")
         expect(burst.notice == nil && burst.show(alone) && alone.preferredWingWidth < wide.preferredWingWidth
-               && burst.surfaceSize == burst.geometry.noticeSize(wingWidth: alone.preferredWingWidth),
+               && burst.surfaceSize == burst.geometry.noticeSize(wings: alone.wings(in: burst.geometry)),
                "the next message on its own takes only the width it needs")
-        let held = fixture(false)
-        leave(held)
-        expect(held.show(wide), "precondition: a wide banner is shown")
-        let frame = held.geometry.frame(for: held.surfaceSize)
-        NSEvent.mouseLocation = CGPoint(x: frame.maxX - 4, y: frame.midY)
-        held.hover(true)
-        expect(held.show(banner("ok")) && held.windowHost?.containsHover(NSEvent.mouseLocation) == true
-               && held.noticeWork == nil,
-               "a message arriving over a banner held near its end stays under the pointer")
+        for original in [wide, banner("ok", title: String(repeating: "Long sender ", count: 8))] {
+            let held = fixture(true)
+            leave(held)
+            expect(held.show(original), "precondition: an asymmetric banner is shown")
+            let frame = held.windowHost!.rect
+            let wings = original.wings(in: held.geometry)
+            let x = wings.leading > wings.trailing ? frame.minX + 4 : frame.maxX - 4
+            NSEvent.mouseLocation = CGPoint(x: x, y: frame.midY)
+            expect(held.windowHost?.containsHover(NSEvent.mouseLocation) == true
+                   && !held.geometry.contains(NSEvent.mouseLocation, in: held.surfaceSize),
+                   "the tip of the wider wing is outside a centered hit area")
+            DispatchQueue.main.advance(2.9)
+            held.hover(true)
+            DispatchQueue.main.advance(0.16)
+            expect(held.notice?.notificationID == original.notificationID && !held.noticeExpanded,
+                   "entering near expiry still gives the pointer its activation delay")
+            let fresh = banner("ok")
+            expect(held.show(fresh) && held.windowHost?.containsHover(NSEvent.mouseLocation) == true,
+                   "a replacement keeps the wider wing under the pointer")
+            DispatchQueue.main.advance(0.26)
+            expect(held.noticeExpanded && held.notice?.notificationID == fresh.notificationID && held.noticeWork == nil,
+                   "the replacement opens at either shifted edge and stays readable")
+            expect(held.windowHost?.containsHover(NSEvent.mouseLocation) == true,
+                   "the centered preview covers the pointer that opened it")
+            held.hover(false) // AppKit re-evaluates tracking as the panel resizes.
+            DispatchQueue.main.advance(3.1)
+            expect(held.noticeExpanded && held.notice?.notificationID == fresh.notificationID,
+                   "the stationary pointer keeps its preview past the exit and dismissal deadlines")
+            let next = banner("Next")
+            expect(held.show(next) && held.noticeExpanded && held.windowHost?.containsHover(NSEvent.mouseLocation) == true,
+                   "shorter replacement content keeps the previously opened edge in the card")
+            let card = held.windowHost!.rect
+            for step in 1...5 {
+                let t = CGFloat(step) / 5
+                NSEvent.mouseLocation = CGPoint(x: x + (card.midX - x) * t, y: frame.midY + (card.midY - frame.midY) * t)
+                held.hover(true)
+                DispatchQueue.main.advance(0.3)
+                expect(held.noticeExpanded, "the whole path from the triggering edge into the card holds the preview")
+            }
+            leave(held)
+            DispatchQueue.main.advance(0.3)
+            expect(held.notice == nil, "leaving the widened card still dismisses it")
+        }
     }
 }

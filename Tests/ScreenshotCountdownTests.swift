@@ -11,7 +11,8 @@ enum ScreenshotCountdownTests {
         var countdownRemaining = 0
         var selection: Bool?
         var selections: [ScreenCaptureTool] = []
-        func beginSelection(tools: [ScreenCaptureTool], selected: ScreenCaptureTool, showsCaptureMenu: Bool) {
+        func beginSelection(tools: [ScreenCaptureTool], selected: ScreenCaptureTool,
+                            showsCaptureMenu: Bool, dedicatedTextCapture: Bool) {
             selections.append(selected)
         }
     }

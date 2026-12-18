@@ -106,6 +106,22 @@ enum ScreenshotClipboardTests {
                 checkImage(suite, type: .png, scale: scale)
                 checkImage(suite, type: .tiff, scale: scale)
 
+                copyDirectory = nil
+                suite.expect(Editor.copyImage(export, fileNamePrefix: "Copy", savedFile: url)
+                    && pasteboard.contents.string(forType: .fileURL) == url.absoluteString,
+                             "copying again reuses the saved PNG even without a clipboard cache")
+                copyDirectory = folder
+                let replaced = folder.appendingPathComponent("replaced.png")
+                try Data([1, 2, 3]).write(to: replaced)
+                let missing = folder.appendingPathComponent("missing.png")
+                for original in [missing, replaced] {
+                    let copied = Editor.copyImage(export, fileNamePrefix: "Copy", savedFile: original)
+                    let published = pasteboard.contents.string(forType: .fileURL).flatMap { URL(string: $0) }
+                    suite.expect(copied && published != original
+                        && published.flatMap { try? Data(contentsOf: $0) } == png,
+                                 "a missing or replaced saved file falls back to the captured image")
+                }
+
                 let fileEditor = Editor()
                 fileEditor.model.output = export
                 fileEditor.copyToClipboard()
@@ -120,6 +136,9 @@ enum ScreenshotClipboardTests {
                 UserDefaults.standard.set(true, forKey: DefaultsKey.screenshotCopyImageOnly)
                 suite.expect(Editor.copyFile(url, payload: payload),
                              "copying a saved capture honors the image-only preference")
+                checkImageOnly(suite)
+                suite.expect(Editor.copyImage(export, fileNamePrefix: "Copy", savedFile: url),
+                             "repeating a saved copy honors image-only mode")
                 checkImageOnly(suite)
                 checkImage(suite, type: .png, scale: scale)
                 checkImage(suite, type: .tiff, scale: scale)

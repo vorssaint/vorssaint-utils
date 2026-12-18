@@ -826,10 +826,25 @@ enum NotchPresentationProbe {
         downloadHost.panel.orderOut(nil)
         let beforeContentTransition = nativeResizes
         host.present(size: geometry.notice, geometry: geometry, animated: true, transitionContent: .replace)
-        if !reduceMotion, !host.contentProbeReplacing {
+        if !reduceMotion, host.contentProbeTransition?.type != .fade {
             failures.append("same-size content changes have no transition")
         }
         if nativeResizes != beforeContentTransition { failures.append("content transition resized the window") }
+        for reduced in [false, true] {
+            for size in [geometry.notice, geometry.expanded] {
+                for (kind, side) in [(NotchContentTransition.slideNext, CATransitionSubtype.fromRight),
+                                     (.slidePrevious, .fromLeft)] {
+                    host.present(size: geometry.notice, geometry: geometry, animated: false)
+                    host.present(size: size, geometry: geometry, animated: true, transitionContent: kind,
+                                 reduceMotion: reduced)
+                    let transition = host.contentProbeTransition
+                    if transition?.type != (reduced ? .fade : .push) || (!reduced && transition?.subtype != side) {
+                        failures.append("wrong page transition for \(kind), size \(size), reduce motion \(reduced)")
+                    }
+                }
+            }
+        }
+        host.present(size: geometry.notice, geometry: geometry, animated: false)
         for _ in 0..<6 {
             host.present(size: geometry.expanded, geometry: geometry, animated: true, usesGlass: true)
             advance(0.04)

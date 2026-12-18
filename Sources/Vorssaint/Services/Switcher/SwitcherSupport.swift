@@ -594,6 +594,23 @@ enum SwitcherSearchLayout {
         guard !query.isEmpty || isPinned else { return 0 }
         return max(0, edgeInset + chipHeight + contentGap - contentPadding)
     }
+
+    /// The distance from the icon-row panel's trailing edge to the preview
+    /// surface it shows. That surface is as wide as the wider of the icon row
+    /// and the preview, and its frame is centred in the panel's content, so a
+    /// single preview card beside a long row sits near the leading edge: a
+    /// chip that held the panel corner drifted away from the card it labels.
+    static func iconRowTrailingInset(panelWidth: CGFloat,
+                                     placement: SwitcherIconRowPreviewPlacement,
+                                     previewSurfaceWidth: CGFloat) -> CGFloat {
+        let contentWidth = panelWidth - 2 * SwitcherIconRowLayout.padding
+        let framedWidth = min(placement.contentWidth, contentWidth)
+        let surfaceLeading = SwitcherIconRowLayout.padding
+            + (contentWidth - framedWidth) / 2
+            + placement.leading
+        return max(SwitcherIconRowLayout.padding,
+                   panelWidth - surfaceLeading - previewSurfaceWidth)
+    }
 }
 
 struct SwitcherIconRowLayout: Equatable {
@@ -1191,6 +1208,16 @@ enum SwitcherSupport {
         return fillsScreen && subrole == "AXFloatingWindow"
     }
 
+    /// The mainland and international clients use separate identifiers for the
+    /// direct download and Mac App Store builds.
+    static func isFeishuOrLark(_ bundleIdentifier: String?) -> Bool {
+        switch bundleIdentifier?.lowercased() {
+        case "com.electron.lark", "com.larksuite.larkapp",
+             "com.bytedance.macos.feishu", "com.larksuite.macos.lark": return true
+        default: return false
+        }
+    }
+
     /// Picks the entries that survive the visible cap, by index into `appPIDs`
     /// (the owning app of each entry, in the order the switcher will show them).
     ///
@@ -1460,14 +1487,18 @@ enum SwitcherSupport {
     enum AccessibilityWitness: Equatable {
         /// The app described the window as user facing.
         case described
+        /// The app identified an overlay. The hidden-window fallback must skip it.
+        case overlay
         /// The app answered and the window did not qualify.
         case rejected
         /// The app listed the window but its reads timed out.
         case unanswered
     }
 
-    static func accessibilityWitness(isDescribed: Bool, isUnanswered: Bool) -> AccessibilityWitness {
+    static func accessibilityWitness(isDescribed: Bool, isUnanswered: Bool,
+                                     isOverlay: Bool = false) -> AccessibilityWitness {
         if isDescribed { return .described }
+        if isOverlay { return .overlay }
         return isUnanswered ? .unanswered : .rejected
     }
 
@@ -1489,6 +1520,7 @@ enum SwitcherSupport {
                              isLeftover: () -> Bool) -> Bool {
         switch witness {
         case .described: return true
+        case .overlay: return false
         case .rejected: return keepsUnmatched()
         case .unanswered: return !isExcludedFromWindowCycle() && !isLeftover()
         case nil: return !isLeftover()

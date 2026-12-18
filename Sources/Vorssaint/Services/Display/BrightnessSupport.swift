@@ -228,6 +228,17 @@ enum BrightnessSupport {
         return writeAccepted ? .writeOnly : .dead
     }
 
+    /// A label needs a real serial unique among all the rows, including any
+    /// monitor we switched off that no longer appears in the online list.
+    static func renameableDisplays(_ online: [UInt32: String], offline: [UInt32: String] = [:]) -> [UInt32: String] {
+        let identities = online.merging(offline) { current, _ in current }
+        let groups = Dictionary(grouping: identities.values, by: { $0 })
+        return identities.filter { _, key in
+            guard let serial = key.split(separator: ":").last.flatMap({ UInt32($0) }) else { return false }
+            return serial != 0 && serial != UInt32.max && groups[key]?.count == 1
+        }
+    }
+
     /// Identifies one physical monitor on one connection path. A monitor may
     /// answer DDC directly but become write-only behind a particular hub, so
     /// neither the display fingerprint nor the port is sufficient alone.
@@ -307,6 +318,45 @@ enum BrightnessSupport {
     static func keepsSoftwareDimOnDiscovery(previouslySoftware: Bool,
                                              dimmed: Bool, pending: Double?) -> Bool {
         previouslySoftware && (dimmed || pending.map { $0 < 0.999 } == true)
+    }
+
+    /// Published system routes stay eligible across a wake and unrelated display changes.
+    /// A disconnected or replaced monitor cannot pass its retry budget to its successor.
+    struct SystemRouteRechecks {
+        private struct SystemDisplay {
+            var fingerprint: String?
+
+            func matches(_ current: String?) -> Bool {
+                guard let fingerprint, let current else { return true }
+                return fingerprint == current
+            }
+        }
+        private var known: [UInt32: SystemDisplay] = [:]
+        private var retries = ServiceDiscoveryRetries()
+
+        mutating func resetDeadlines() { retries = ServiceDiscoveryRetries() }
+
+        mutating func record(online: Set<UInt32>, fingerprints: [UInt32: String],
+                             responses: [UInt32: Bool], now: TimeInterval) -> TimeInterval? {
+            for (id, display) in known {
+                if !online.contains(id) || !display.matches(fingerprints[id]) {
+                    known[id] = nil
+                    retries.found(id)
+                } else if let fingerprint = fingerprints[id] {
+                    known[id]?.fingerprint = fingerprint
+                }
+            }
+            var nextDelay: TimeInterval?
+            for (id, answered) in responses {
+                if answered {
+                    known[id] = SystemDisplay(fingerprint: fingerprints[id] ?? known[id]?.fingerprint)
+                    retries.found(id)
+                } else if known[id] != nil, let delay = retries.missing(id, now: now) {
+                    nextDelay = min(nextDelay ?? delay, delay)
+                }
+            }
+            return nextDelay
+        }
     }
 
     static let volumeKeyRescanInterval: TimeInterval = 10

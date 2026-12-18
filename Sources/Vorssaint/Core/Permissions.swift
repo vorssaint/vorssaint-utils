@@ -27,7 +27,8 @@ final class Permissions: ObservableObject {
     /// Camera access for the preview mirror. The status read is free, so it
     /// rides the same refresh() moments as the rest.
     @Published private(set) var camera: CameraPermissionState = .unknown
-    @Published private(set) var calendarAccess = EKEventStore.authorizationStatus(for: .event)
+    private let calendarReader = CalendarPermissionReader()
+    @Published private(set) var calendarAccess: EKAuthorizationStatus?
     @Published private(set) var requestingCalendar = false
     @Published private(set) var calendarRequestFailed = false
     private var calendarPermissionResolution: TimeInterval?
@@ -135,7 +136,12 @@ final class Permissions: ObservableObject {
         refreshActivePermissions()
         refreshNotificationPermission()
         refreshCameraPermission()
-        calendarAccess = EKEventStore.authorizationStatus(for: .event)
+        if !requestingCalendar {
+            calendarReader.refresh { [weak self] status in
+                guard let self, !self.requestingCalendar, self.calendarAccess != status else { return }
+                self.calendarAccess = status
+            }
+        }
         refreshMicrophonePermission()
         // Checking Full Disk Access means asking the system about protected
         // folders, and every refused answer costs time. Doing that where the
@@ -349,15 +355,19 @@ final class Permissions: ObservableObject {
         guard !requestingCalendar else { return }
         requestingCalendar = true
         calendarRequestFailed = false
-        let store = EKEventStore()
-        store.requestFullAccessToEvents { [weak self, store] _, error in
-            _ = store
-            DispatchQueue.main.async {
-                self?.calendarPermissionResolution = ProcessInfo.processInfo.systemUptime
-                self?.requestingCalendar = false
-                let status = EKEventStore.authorizationStatus(for: .event)
-                self?.calendarRequestFailed = NotchCalendarSupport.requestFailed(status: status, hasError: error != nil)
-                self?.calendarAccess = status
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let store = EKEventStore()
+            store.requestFullAccessToEvents { [weak self, store] _, error in
+                _ = store
+                DispatchQueue.main.async { [weak self] in
+                    self?.calendarReader.refresh { [weak self] status in
+                        guard let self else { return }
+                        self.calendarPermissionResolution = ProcessInfo.processInfo.systemUptime
+                        self.calendarRequestFailed = NotchCalendarSupport.requestFailed(status: status, hasError: error != nil)
+                        self.calendarAccess = status
+                        self.requestingCalendar = false
+                    }
+                }
             }
         }
     }
