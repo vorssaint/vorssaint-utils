@@ -22,6 +22,8 @@ final class CameraPreviewService: ObservableObject {
     @Published private(set) var devices: [AVCaptureDevice] = []
     @Published private(set) var selectedDeviceID: String?
     @Published private(set) var isEmbeddedPresented = false
+    /// The size the floating mirror has after a double-click, or nil at its usual size.
+    @Published private(set) var enlargedSize: CGSize?
     private var captureGeneration = UUID()
     private var sessionRequest: CameraPreviewRequest?
     private var sessionObservers: [NSObjectProtocol] = []
@@ -135,7 +137,21 @@ final class CameraPreviewService: ObservableObject {
         return isEmbeddedPresented
     }
 
+    /// Double-clicking the floating mirror fills most of the screen, and
+    /// double-clicking again returns it to its usual size, like a window's title bar.
+    func toggleEnlarged() {
+        guard let panel, panel.isVisible else { return }
+        let screen = panel.screen?.visibleFrame ?? NSScreen.pointerVisibleFrame
+        let size = enlargedSize == nil ? CameraPreviewLayout.enlargedSize(in: screen.size) : CameraPreviewLayout.defaultSize
+        enlargedSize = enlargedSize == nil ? size : nil
+        let old = panel.frame
+        let x = min(max(old.midX - size.width / 2, screen.minX + 16), max(screen.minX + 16, screen.maxX - size.width - 16))
+        let y = min(max(old.maxY - size.height, screen.minY + 16), max(screen.minY + 16, screen.maxY - size.height - 16))
+        panel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true, animate: true)
+    }
+
     func hide() {
+        enlargedSize = nil
         captureGeneration = UUID()
         isEmbeddedPresented = false
         permissionResolvedAt = nil
@@ -372,7 +388,7 @@ final class CameraPreviewService: ObservableObject {
         panel.isOpaque = false
         panel.hasShadow = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        let host = NSHostingController(rootView: CameraPreviewView())
+        let host = NSHostingController(rootView: CameraPreviewView(enlarges: true))
         host.sizingOptions = .preferredContentSize
         panel.contentViewController = host
         self.panel = panel
