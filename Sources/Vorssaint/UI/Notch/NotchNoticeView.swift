@@ -13,6 +13,11 @@ struct NotchNoticeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var wings: NotchNoticeWings { notice.wings(in: geometry) }
+    private var cameraInsets: NotchNoticeWings {
+        let physical = geometry.compactCameraInsets
+        return NotchNoticeWings(leading: max(notice.cameraGap, physical.leading),
+                                trailing: max(notice.cameraGap, physical.trailing))
+    }
     private var tint: Color {
         switch notice.event {
         // A warning reads as one in any agent's color; other AI notices wear it.
@@ -29,20 +34,22 @@ struct NotchNoticeView: View {
     private var companionReaction: NotchMascotReaction? {
         NotchMascotSupport.isEnabled() ? notice.mascot : nil
     }
+    private var stripCenter: CGFloat { geometry.stripHeight / 2 }
 
     var body: some View {
+        let insets = cameraInsets
         HStack(spacing: 0) {
             leading
                 .padding(.leading, notice.inset(wing: wings.leading))
-                .padding(.trailing, notice.cameraGap)
-                .frame(width: wings.leading, height: geometry.stripHeight)
-                .clipped()
+                .notchCompactWing(width: wings.leading, cameraInset: insets.leading,
+                                  leading: true, height: geometry.stripHeight, alignment: .center,
+                                  center: stripCenter)
             Color.clear.frame(width: geometry.noticeCameraGap)
             trailing
                 .padding(.trailing, notice.inset(wing: wings.trailing))
-                .padding(.leading, notice.cameraGap)
-                .frame(width: wings.trailing, height: geometry.stripHeight)
-                .clipped()
+                .notchCompactWing(width: wings.trailing, cameraInset: insets.trailing,
+                                  leading: false, height: geometry.stripHeight, alignment: .center,
+                                  center: stripCenter)
         }
         .foregroundStyle(.white)
         .frame(height: geometry.stripHeight)
@@ -81,8 +88,7 @@ struct NotchNoticeView: View {
                         NotchMascotView(look: NotchMascotSupport.look(), mood: NotchService.shared.mascotRestingMood,
                                         size: size, reaction: NotchMascotSupport.reacts() ? reaction : nil)
                             .frame(width: size, height: size)
-                            // Half a point low, on the line it rests on beside
-                            // the camera, so it steps in and out with no jump.
+                            // Match the companion's resting line in the other strips.
                             .offset(y: 0.5)
                             // One notice in place of another plays its own reaction,
                             // swapped at once: two of it crossfading in one place dimmed it.
@@ -101,16 +107,16 @@ struct NotchNoticeView: View {
                     }
                 }
                 .frame(width: 18)
+                let font = NotchNoticeTypography.leadingFont(event: notice.event, hasLevel: notice.level != nil)
                 if notice.event == .track {
                     NotchTrackText(text: notice.title,
-                                   width: wings.leading - notice.inset(wing: wings.leading) - notice.cameraGap - 26,
-                                   alignment: .leading, monospacedDigits: true)
+                                   width: wings.leading - notice.inset(wing: wings.leading) - cameraInsets.leading - 26,
+                                   alignment: .leading, font: font)
                         .id(notice.clickTarget)
                 } else {
                     Text(notice.level == nil ? notice.title : notice.detail)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(Font(font as CTFont))
                         .foregroundStyle(textTint)
-                        .monospacedDigit()
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .contentTransition(.numericText())
@@ -139,13 +145,13 @@ struct NotchNoticeView: View {
                 .transaction { $0.disablesAnimations = false }
         } else if notice.event == .track {
             NotchTrackText(text: notice.detail,
-                           width: wings.trailing - notice.inset(wing: wings.trailing) - notice.cameraGap,
-                           alignment: .trailing)
+                           width: wings.trailing - notice.inset(wing: wings.trailing) - cameraInsets.trailing,
+                           alignment: .trailing, font: NotchNoticeTypography.trailingFont(event: notice.event))
                 .foregroundStyle(textTint.opacity(0.8))
                 .id(notice.clickTarget)
         } else {
             Text(notice.detail)
-                .font(.system(size: 11, weight: .medium))
+                .font(Font(NotchNoticeTypography.trailingFont(event: notice.event) as CTFont))
                 .foregroundStyle(textTint.opacity(0.8))
                 .lineLimit(1)
                 .truncationMode(notice.event == .accessory ? .middle : .tail)
@@ -159,22 +165,14 @@ private struct NotchTrackText: View {
     let text: String
     let width: CGFloat
     let alignment: Alignment
-    var monospacedDigits = false
+    let font: NSFont
     @State private var began = Date()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var font: NSFont {
-        monospacedDigits ? .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-            : .systemFont(ofSize: 11, weight: .medium)
-    }
-
-    private func measured(_ value: String) -> CGFloat {
-        (value as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
-    }
-
     var body: some View {
         let available = max(0, width)
-        let travel = max(0, measured(text) - available)
+        let travel = max(0, NotchCompactTypography.width(text, font: font) - available)
+        let ellipsisWidth = NotchCompactTypography.width("…", font: font)
         Group {
             if travel > 0, !reduceMotion {
                 TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
@@ -183,7 +181,7 @@ private struct NotchTrackText: View {
                     HStack(spacing: 0) {
                         Text(text).lineLimit(1).fixedSize()
                             .offset(x: -moved)
-                            .frame(width: max(0, available - (hasMore ? measured("…") : 0)), alignment: .leading)
+                            .frame(width: max(0, available - (hasMore ? ellipsisWidth : 0)), alignment: .leading)
                             .clipped()
                         if hasMore { Text("…").fixedSize() }
                     }

@@ -72,10 +72,15 @@ enum NotchCapsuleTests {
             ("long calendar", Layout.calendarSurface(title: long, time: "→ 19:15", geometry: geometry)),
             ("capture", Layout.captureSurface(geometry: geometry)),
         ]
-        for (title, detail, level) in [("Volume", "60%", true), ("Charging", "80%", false),
-                                       ("Connected", "Wireless Headphones Pro", false), (long, long, false)] {
+        let notices: [(String, String, Bool, NotchEvent)] = [
+            ("Volume", "60%", true, .volume), ("Charging", "80%", false, .battery),
+            ("Connected", "Wireless Headphones Pro", false, .accessory),
+            ("Wireless Keyboard", "Low battery · 15%", true, .accessory), (long, long, false, .track),
+        ]
+        for (title, detail, level, event) in notices {
             result.append(("notice \(title.prefix(12))",
-                           Layout.surface(content: Layout.noticeContent(title: title, detail: detail, level: level),
+                           Layout.surface(content: Layout.noticeContent(title: title, detail: detail, level: level,
+                                                                       event: event),
                                           maximum: Layout.Maximum.notice, geometry: geometry)))
         }
         result.append(("banner", Layout.surface(content: Layout.notificationContent(title: "Alex", message: long, geometry: geometry),
@@ -227,6 +232,34 @@ enum NotchCapsuleTests {
                             == Layout.agentSurface(reading: second, working: 1, geometry: geometry),
                          "a reading keeps its capsule while its digits change: \(first) and \(second)")
         }
+        let narrow = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, menuBarHeight: 24,
+                                   compactSideRoom: 100, silhouette: .capsule,
+                                   capsuleFit: NotchCapsuleFit(width: -40, height: -4, drop: 0))
+        let english = Locale(identifier: "en_US")
+        let full = AgentFormat.percent(1, locale: english)
+        let partial = AgentFormat.percent(0.85, locale: english)
+        let fullLimit = Layout.agentSurface(reading: full, working: 1, geometry: narrow)
+        let secondLimit = Layout.agentSurface(reading: partial, working: 1, geometry: narrow)
+        suite.expect(fullLimit.width > secondLimit.width
+                       && secondLimit.width >= narrow.restingSize(showsContent: false).width
+                       && Layout.contentWidth(fullLimit.width, geometry: narrow)
+                           >= Layout.agentMarksWidth(working: 1) + Layout.spacing
+                               + Layout.width(full, font: Layout.readingFont),
+                     "a narrow single-agent capsule grows from the displayed 85% to the complete 100%")
+        let wide = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, menuBarHeight: 24,
+                                 compactSideRoom: 100, silhouette: .capsule,
+                                 capsuleFit: NotchCapsuleFit(width: 40, height: -4, drop: 0))
+        suite.expect(Layout.agentSurface(reading: partial, working: 1, geometry: wide)
+                        == wide.restingSize(showsContent: false),
+                     "a wider manual capsule already has room for its actual content")
+        for identifier in ["en_US", "fr_FR", "ar_SA", "fa_IR"] {
+            let text = AgentFormat.percent(1, locale: Locale(identifier: identifier))
+            let readout = NotchAgentSupport.RestingReadout(provider: .codex, text: text, ring: (1, 0))
+            let idle = Layout.restingAgentSurface(readout, geometry: narrow)
+            suite.expect(Layout.contentWidth(idle.width, geometry: narrow)
+                            >= readout.markWidth + Layout.restingAgentSpacing + Layout.width(text, font: Layout.readingFont),
+                         "the narrow resting capsule fits the actual localized digits in \(identifier)")
+        }
         let music = Layout.musicSurface(title: "Song", geometry: geometry)
         let unnamed = Layout.musicSurface(title: nil, geometry: geometry)
         suite.expect(unnamed.width == geometry.restingSize(showsContent: false).width
@@ -245,7 +278,7 @@ enum NotchCapsuleTests {
         suite.expect(abs(visible(eventAndMusic) - max(visible(geometry.restingSize(showsContent: false)),
                                                       eventAndMusicContent)) < 1,
                      "an event paired with music hugs the cover and the event's countdown, its title left out")
-        for font in [Layout.titleFont, Layout.detailFont, Layout.levelFont, Layout.readingFont, Layout.smallFont] {
+        for font in [Layout.titleFont, Layout.detailFont, Layout.readingFont, Layout.secondaryFont] {
             suite.expect((geometry.stripBodyHeight - font.capHeight) / 2 >= 4,
                          "the capsule's text keeps clear of its top and bottom: \(font.pointSize) pt")
         }
@@ -298,7 +331,7 @@ enum NotchCapsuleTests {
             let calendarMark = Layout.calendarDotSide + Layout.markSpacing + clock
             let ends = 2 * (Layout.side(geometry) + Layout.endPadding)
             let singleContent = Layout.calendarDotSide + Layout.spacing + drawnWidth("Call", font: Layout.titleFont)
-                + Layout.groupSpacing + clock + Layout.markSpacing + drawnWidth("· 12:30", font: Layout.smallFont)
+                + Layout.groupSpacing + clock + Layout.markSpacing + drawnWidth("· 12:30", font: Layout.secondaryFont)
             let pairContent = Layout.agentMarksWidth(working: 3) + Layout.groupSpacing + calendarMark
             let timerContent = calendarMark + Layout.groupSpacing + drawnWidth("25:00", font: Layout.readingFont)
             suite.expect(single.width + 0.5 >= ends + singleContent && pair.width + 0.5 >= ends + pairContent
@@ -313,7 +346,7 @@ enum NotchCapsuleTests {
         let samples = ["Bohemian Rhapsody", "Wireless Headphones Pro", "Carregando", "Подключено", "会议提醒 项目评审",
                        "🚀🎉 launch", "مرحبا بالعالم", "שלום עולם", "25min", "1:02:33", "100%", "Xcode_27.xip"]
         for sample in samples {
-            for font in [Layout.titleFont, Layout.detailFont, Layout.levelFont, Layout.readingFont, Layout.smallFont] {
+            for font in [Layout.titleFont, Layout.detailFont, Layout.readingFont, Layout.secondaryFont] {
                 let drawn = NSHostingView(rootView: Text(sample).font(Font(font as CTFont)).lineLimit(1).fixedSize())
                     .fittingSize.width
                 suite.expect(drawn <= Layout.width(sample, font: font) + 0.5,
