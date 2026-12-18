@@ -40,9 +40,13 @@ enum QuitProtectionRoutingContract {
     }
     final class NSRunningApplication {
         static var terminated: [pid_t] = []
+        static var bundleIdentifiers: [pid_t: String] = [:]
         let processIdentifier: pid_t
-        let bundleIdentifier: String? = "com.google.Chrome"
-        init?(processIdentifier: pid_t) { self.processIdentifier = processIdentifier }
+        let bundleIdentifier: String?
+        init?(processIdentifier: pid_t) {
+            self.processIdentifier = processIdentifier
+            self.bundleIdentifier = Self.bundleIdentifiers[processIdentifier] ?? "com.google.Chrome"
+        }
         func terminate() -> Bool {
             Self.terminated.append(processIdentifier)
             return true

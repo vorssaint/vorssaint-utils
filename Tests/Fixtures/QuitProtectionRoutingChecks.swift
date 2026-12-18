@@ -242,6 +242,51 @@ extension QuitProtectionRoutingContract.QuitProtectionService {
         service.isRunning = true
         suite.expect(!send(12), "stopping the service clears native switcher ownership before a restart")
         send(12, .keyUp)
+
+        // Finder cannot be quit with Command-Q on default macOS. Quit protection
+        // must pass ⌘Q through without showing a HUD or terminating Finder, while
+        // keeping ⌘W window-close protection active for Finder windows.
+        Contract.NSRunningApplication.bundleIdentifiers[300] = Defaults.finderBundleIdentifier
+        defer { Contract.NSRunningApplication.bundleIdentifiers.removeValue(forKey: 300) }
+        defaults.set("all", forKey: DefaultsKey.quitProtectionQuitScope)
+        defaults.set("all", forKey: DefaultsKey.quitProtectionCloseScope)
+        service.frontmostProcessIdentifier = 300
+        service.frontmostBundleIdentifier = Defaults.finderBundleIdentifier
+        for mode in QuitProtectionMode.allCases {
+            defaults.set(mode.rawValue, forKey: DefaultsKey.quitProtectionQuitMode)
+            Contract.NSRunningApplication.terminated = []
+            let passed = send(12)
+            switch mode {
+            case .hold: service.holdTimer?.fire()
+            case .doublePress:
+                send(12, .keyUp)
+                send(12)
+            case .extraModifier:
+                send(12, flags: [.maskCommand, .maskShift])
+            }
+            send(12, .keyUp)
+            suite.expect(passed && service.pending == nil && !service.hud.visible
+                         && Contract.NSRunningApplication.terminated.isEmpty,
+                         "Command-Q in \(mode.rawValue) mode passes through for Finder without terminating it")
+        }
+        defaults.set("selectedOnly", forKey: DefaultsKey.quitProtectionQuitScope)
+        defaults.set([Defaults.finderBundleIdentifier], forKey: DefaultsKey.quitProtectionQuitExceptions)
+        defaults.set("hold", forKey: DefaultsKey.quitProtectionQuitMode)
+        Contract.NSRunningApplication.terminated = []
+        let passedSelected = send(12)
+        service.holdTimer?.fire()
+        send(12, .keyUp)
+        suite.expect(passedSelected && service.pending == nil && !service.hud.visible
+                     && Contract.NSRunningApplication.terminated.isEmpty,
+                     "Command-Q passes through for Finder even when Finder is in selectedOnly exceptions")
+        suite.expect(service.selectionConfirmation(for: .quit, bundleIdentifier: Defaults.finderBundleIdentifier) == nil
+                     && service.selectionConfirmation(for: .close, bundleIdentifier: Defaults.finderBundleIdentifier) != nil,
+                     "switcher selection confirmation skips quit for Finder while keeping close protection")
+        defaults.set("hold", forKey: DefaultsKey.quitProtectionCloseMode)
+        suite.expect(!send(13) && service.pending != nil,
+                     "Command-W close protection still protects Finder windows")
+        send(13, .keyUp)
+        send(55, .flagsChanged, flags: [])
     }
 }
 
