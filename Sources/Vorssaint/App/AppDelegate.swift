@@ -44,6 +44,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         guard let source = panelActivationSource, !source.isTerminated else { return nil }
         return source.processIdentifier
     }
+
+    /// The regular app that was in front before the menu panel opened, so a
+    /// clipboard window opened from the panel can still paste back into it.
+    var panelActivationSourceApp: NSRunningApplication?
+    {
+        guard let source = panelActivationSource,
+              !source.isTerminated,
+              source.activationPolicy == .regular else
+        {
+            return nil
+        }
+        return source
+    }
     private var panelActivationObservers: [NSObjectProtocol] = []
     private var popoverCloseReason: PanelCloseReason?
     private var metricAnchorSwitchSerial = 0

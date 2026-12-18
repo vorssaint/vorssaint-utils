@@ -246,7 +246,13 @@ extension ClipboardFeatureStrings {
         showSourceAppIconsInList: "목록 보기에 원본 앱 아이콘 표시",
         addNote: "설명 추가…",
         editNote: "설명 편집…",
-        noteTitle: "설명"
+        noteTitle: "설명",
+        openInWindowHint: "두 번 클릭하면 항목 전체를 봅니다",
+        actionsTitle: "동작",
+        openLink: "링크 열기",
+        copyPath: "경로 복사",
+        lookUpInDictionary: "사전에서 찾기",
+        arrowOpensActions: "목록 보기에서 → 키로 동작 열기(← 키로 닫기)"
     )
 }
 
@@ -607,6 +613,12 @@ struct ClipboardFeatureStrings {
     let addNote: String
     let editNote: String
     let noteTitle: String
+    let openInWindowHint: String
+    let actionsTitle: String
+    let openLink: String
+    let copyPath: String
+    let lookUpInDictionary: String
+    let arrowOpensActions: String
 
     static let enUS = ClipboardFeatureStrings(
         title: "Clipboard",
@@ -679,7 +691,13 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Show source app icons in list view",
         addNote: "Add Description…",
         editNote: "Edit Description…",
-        noteTitle: "Description"
+        noteTitle: "Description",
+        openInWindowHint: "Double-click to see the whole item",
+        actionsTitle: "Actions",
+        openLink: "Open link",
+        copyPath: "Copy path",
+        lookUpInDictionary: "Look Up in Dictionary",
+        arrowOpensActions: "Open list actions with → (← closes)"
     )
 
     static let nl = ClipboardFeatureStrings(
@@ -753,7 +771,13 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Toon symbolen van bronapps in lijstweergave",
         addNote: "Voeg beschrijving toe…",
         editNote: "Wijzig beschrijving…",
-        noteTitle: "Beschrijving"
+        noteTitle: "Beschrijving",
+        openInWindowHint: "Dubbelklik om het hele onderdeel te zien",
+        actionsTitle: "Acties",
+        openLink: "Open link",
+        copyPath: "Kopieer pad",
+        lookUpInDictionary: "Zoek op in Woordenboek",
+        arrowOpensActions: "Open lijstacties met → (← sluit ze)"
     )
 
     static let ptBR = ClipboardFeatureStrings(
@@ -827,7 +851,13 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Mostrar ícones dos apps de origem na lista",
         addNote: "Adicionar descrição…",
         editNote: "Editar descrição…",
-        noteTitle: "Descrição"
+        noteTitle: "Descrição",
+        openInWindowHint: "Clique duas vezes para ver o item inteiro",
+        actionsTitle: "Ações",
+        openLink: "Abrir link",
+        copyPath: "Copiar caminho",
+        lookUpInDictionary: "Consultar no Dicionário",
+        arrowOpensActions: "Abrir ações da lista com → (← fecha)"
     )
 
     static let tr = ClipboardFeatureStrings(
@@ -901,7 +931,13 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Liste görünümünde kaynak uygulama simgelerini göster",
         addNote: "Açıklama Ekle…",
         editNote: "Açıklamayı Düzenle…",
-        noteTitle: "Açıklama"
+        noteTitle: "Açıklama",
+        openInWindowHint: "Öğenin tamamını görmek için çift tıklayın",
+        actionsTitle: "Eylemler",
+        openLink: "Bağlantıyı aç",
+        copyPath: "Yolu kopyala",
+        lookUpInDictionary: "Sözlükte ara",
+        arrowOpensActions: "Liste eylemlerini → ile aç (← kapatır)"
     )
 
     static let ru = ClipboardFeatureStrings(
@@ -975,7 +1011,13 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Показывать значки исходных приложений в списке",
         addNote: "Добавить описание…",
         editNote: "Изменить описание…",
-        noteTitle: "Описание"
+        noteTitle: "Описание",
+        openInWindowHint: "Дважды щёлкните, чтобы увидеть элемент целиком",
+        actionsTitle: "Действия",
+        openLink: "Открыть ссылку",
+        copyPath: "Скопировать путь",
+        lookUpInDictionary: "Искать в Словаре",
+        arrowOpensActions: "Открывать действия списка клавишей → (← закрывает)"
     )
 
     static let es = ClipboardFeatureStrings(
@@ -1049,7 +1091,13 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Mostrar iconos de las apps de origen en la lista",
         addNote: "Añadir descripción…",
         editNote: "Editar descripción…",
-        noteTitle: "Descripción"
+        noteTitle: "Descripción",
+        openInWindowHint: "Haz doble clic para ver el elemento completo",
+        actionsTitle: "Acciones",
+        openLink: "Abrir enlace",
+        copyPath: "Copiar ruta",
+        lookUpInDictionary: "Buscar en Diccionario",
+        arrowOpensActions: "Abrir las acciones de la lista con → (← las cierra)"
     )
 
     static let ca = ClipboardFeatureStrings(
@@ -1123,7 +1171,13 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Mostra les icones de les apps d’origen a la vista de llista",
         addNote: "Afegeix una descripció…",
         editNote: "Edita la descripció…",
-        noteTitle: "Descripció"
+        noteTitle: "Descripció",
+        openInWindowHint: "Fes doble clic per veure l’element sencer",
+        actionsTitle: "Accions",
+        openLink: "Obre l’enllaç",
+        copyPath: "Copia el camí",
+        lookUpInDictionary: "Consulta al Diccionari",
+        arrowOpensActions: "Obre les accions de la llista amb → (← les tanca)"
     )
 
     static let sk = ClipboardFeatureStrings(
@@ -1197,7 +1251,13 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Zobraziť ikony zdrojových aplikácií v zozname",
         addNote: "Pridať popis…",
         editNote: "Upraviť popis…",
-        noteTitle: "Popis"
+        noteTitle: "Popis",
+        openInWindowHint: "Dvojitým kliknutím zobrazíte celú položku",
+        actionsTitle: "Akcie",
+        openLink: "Otvoriť odkaz",
+        copyPath: "Kopírovať cestu",
+        lookUpInDictionary: "Vyhľadať v Slovníku",
+        arrowOpensActions: "Otvoriť akcie zoznamu klávesom → (← zatvorí)"
     )
 
     static let cs = ClipboardFeatureStrings(
@@ -1271,7 +1331,13 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Zobrazit ikony zdrojových aplikací v seznamu",
         addNote: "Přidat popis…",
         editNote: "Upravit popis…",
-        noteTitle: "Popis"
+        noteTitle: "Popis",
+        openInWindowHint: "Dvojitým kliknutím zobrazíte celou položku",
+        actionsTitle: "Akce",
+        openLink: "Otevřít odkaz",
+        copyPath: "Kopírovat cestu",
+        lookUpInDictionary: "Vyhledat ve Slovníku",
+        arrowOpensActions: "Otevřít akce seznamu klávesou → (← zavře)"
     )
 
     static let de = ClipboardFeatureStrings(
@@ -1345,7 +1411,13 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Symbole der Quell-Apps in der Liste anzeigen",
         addNote: "Beschreibung hinzufügen…",
         editNote: "Beschreibung bearbeiten…",
-        noteTitle: "Beschreibung"
+        noteTitle: "Beschreibung",
+        openInWindowHint: "Doppelklicken, um den gesamten Eintrag zu sehen",
+        actionsTitle: "Aktionen",
+        openLink: "Link öffnen",
+        copyPath: "Pfad kopieren",
+        lookUpInDictionary: "Im Lexikon nachschlagen",
+        arrowOpensActions: "Listenaktionen mit → öffnen (← schließt sie)"
     )
 
     static let fr = ClipboardFeatureStrings(
@@ -1419,7 +1491,13 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Afficher les icônes des apps sources dans la liste",
         addNote: "Ajouter une description…",
         editNote: "Modifier la description…",
-        noteTitle: "Description"
+        noteTitle: "Description",
+        openInWindowHint: "Double-cliquez pour voir l’élément en entier",
+        actionsTitle: "Actions",
+        openLink: "Ouvrir le lien",
+        copyPath: "Copier le chemin",
+        lookUpInDictionary: "Rechercher dans le Dictionnaire",
+        arrowOpensActions: "Ouvrir les actions de liste avec → (← les ferme)"
     )
 
     static let it = ClipboardFeatureStrings(
@@ -1493,7 +1571,13 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Mostra le icone delle app di origine nell’elenco",
         addNote: "Aggiungi descrizione…",
         editNote: "Modifica descrizione…",
-        noteTitle: "Descrizione"
+        noteTitle: "Descrizione",
+        openInWindowHint: "Fai doppio clic per vedere l’elemento per intero",
+        actionsTitle: "Azioni",
+        openLink: "Apri link",
+        copyPath: "Copia percorso",
+        lookUpInDictionary: "Cerca nel Dizionario",
+        arrowOpensActions: "Apri le azioni dell’elenco con → (← le chiude)"
     )
 
     static let ja = ClipboardFeatureStrings(
@@ -1567,7 +1651,13 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "リストにコピー元のアプリのアイコンを表示",
         addNote: "説明を追加…",
         editNote: "説明を編集…",
-        noteTitle: "説明"
+        noteTitle: "説明",
+        openInWindowHint: "ダブルクリックで項目全体を表示",
+        actionsTitle: "アクション",
+        openLink: "リンクを開く",
+        copyPath: "パスをコピー",
+        lookUpInDictionary: "辞書で調べる",
+        arrowOpensActions: "リストで → キーでアクションを開く（← で閉じる）"
     )
 
     static let zhHans = ClipboardFeatureStrings(
@@ -1641,7 +1731,13 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "在列表中显示来源应用图标",
         addNote: "添加说明…",
         editNote: "编辑说明…",
-        noteTitle: "说明"
+        noteTitle: "说明",
+        openInWindowHint: "双击查看完整内容",
+        actionsTitle: "操作",
+        openLink: "打开链接",
+        copyPath: "拷贝路径",
+        lookUpInDictionary: "在词典中查询",
+        arrowOpensActions: "在列表中用 → 打开操作（← 关闭）"
     )
 
     static let zhTW = ClipboardFeatureStrings(
@@ -1715,7 +1811,13 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "在列表中顯示來源 App 圖示",
         addNote: "新增說明…",
         editNote: "編輯說明…",
-        noteTitle: "說明"
+        noteTitle: "說明",
+        openInWindowHint: "按兩下檢視完整內容",
+        actionsTitle: "操作",
+        openLink: "開啟連結",
+        copyPath: "拷貝路徑",
+        lookUpInDictionary: "在字典中查詢",
+        arrowOpensActions: "在列表中用 → 開啟操作（← 關閉）"
     )
 
     static let zhHK = ClipboardFeatureStrings(
@@ -1789,7 +1891,13 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "在列表中顯示來源 App 圖示",
         addNote: "新增說明…",
         editNote: "編輯說明…",
-        noteTitle: "說明"
+        noteTitle: "說明",
+        openInWindowHint: "按兩下檢視完整內容",
+        actionsTitle: "操作",
+        openLink: "開啟連結",
+        copyPath: "拷貝路徑",
+        lookUpInDictionary: "在字典中查詢",
+        arrowOpensActions: "在列表中用 → 開啟操作（← 關閉）"
     )
 }
 
@@ -4054,7 +4162,13 @@ extension ClipboardFeatureStrings {
         showSourceAppIconsInList: "Показувати значки вихідних програм у списку",
         addNote: "Додати опис…",
         editNote: "Змінити опис…",
-        noteTitle: "Опис"
+        noteTitle: "Опис",
+        openInWindowHint: "Двічі клацніть, щоб переглянути елемент повністю",
+        actionsTitle: "Дії",
+        openLink: "Відкрити посилання",
+        copyPath: "Скопіювати шлях",
+        lookUpInDictionary: "Шукати у Словнику",
+        arrowOpensActions: "Відкривати дії списку клавішею → (← закриває)"
     )
 }
 
