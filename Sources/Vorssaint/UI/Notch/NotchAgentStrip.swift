@@ -56,7 +56,7 @@ struct NotchAgentStrip: View {
             Button { service.openActivity(.agents) } label: {
                 Group {
                     if geometry.compactActivityWingWidth >= 42 {
-                        NotchAgentReadoutTimeline(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed) { date in
+                        NotchAgentReadoutTimeline(readout: shownReadout(live: live)) { date in
                             let text = reading(at: date, live: live)
                             Text(text)
                                 .font(.system(size: textSize, weight: .medium))
@@ -89,6 +89,14 @@ struct NotchAgentStrip: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { service.openActivity(.agents) }
         .accessibilityHint(FeatureStrings.notch(l10n.language).open)
+    }
+
+    /// The readout the held turns show, so the clock keeps ticking while
+    /// the strip holds a turn that has already left the live list.
+    private func shownReadout(live: [AgentLiveSession]) -> NotchAgentReadout {
+        var snapshot = usage.snapshot
+        snapshot.live = live
+        return NotchAgentSupport.shownReadout(NotchAgentReadout(rawValue: readout) ?? .elapsed, snapshot)
     }
 
     private func reading(at now: Date, live: [AgentLiveSession]) -> String {

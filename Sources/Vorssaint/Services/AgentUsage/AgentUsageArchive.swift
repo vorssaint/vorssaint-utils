@@ -24,7 +24,7 @@ enum AgentUsageArchive {
 
     private static let fileName = "agent-usage.bin"
     private static let magic: [UInt8] = Array("VAUA".utf8)
-    private static let format = 8
+    private static let format = 9
 
     /// The parser and the store change between versions; what one build
     /// read is not taken for what another would have.
@@ -146,8 +146,9 @@ enum AgentUsageArchive {
             body.count(entry.sources.count)
             for source in entry.sources { body.string(source) }
         }
-        body.count(store.limits.count)
-        for limits in store.limits { body.limits(limits) }
+        let savedLimits = store.limits.filter { $0.provider != .antigravity }
+        body.count(savedLimits.count)
+        for limits in savedLimits { body.limits(limits) }
         body.optional(store.codexPlan) { $0.string($1) }
         body.date(store.codexPlanObserved)
         for sessions in [store.turns, store.waiting] {
@@ -348,6 +349,9 @@ enum AgentUsageArchive {
             string(value.project)
             tokens(value.tokens)
             double(value.cost)
+            int(value.pricedResponses)
+            int(value.unpricedResponses)
+            int(value.unmeteredResponses)
         }
 
         mutating func state(_ value: AgentLogState, provider: AgentProvider) {
@@ -385,6 +389,9 @@ enum AgentUsageArchive {
                     writer.string(gap.model)
                     writer.optional(gap.undatedThrough) { $0.date($1) }
                 }
+            }
+            if provider == .antigravity {
+                bool(value.namedWorkspace)
             }
         }
     }
@@ -532,7 +539,9 @@ enum AgentUsageArchive {
         mutating func session() throws -> AgentLiveSession {
             AgentLiveSession(id: try string(), provider: try provider(), started: try date(),
                              lastActivity: try date(), model: try string(), project: try string(),
-                             tokens: try tokens(), cost: try double())
+                             tokens: try tokens(), cost: try double(),
+                             pricedResponses: try amount(), unpricedResponses: try amount(),
+                             unmeteredResponses: try amount())
         }
 
         mutating func state(provider: AgentProvider, offset: UInt64) throws -> AgentLogState {
@@ -580,6 +589,9 @@ enum AgentUsageArchive {
                         && (gap.minute == nil) != (gap.undatedThrough == nil) && gap.minute != Int.max
                 }) else { throw Malformed() }
                 value.restoreUnmeteredResponses(responses)
+            }
+            if provider == .antigravity {
+                value.namedWorkspace = try bool()
             }
             return value
         }
