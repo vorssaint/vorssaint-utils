@@ -29,6 +29,16 @@ final class BluetoothSleepService {
 
     private var observers: [NSObjectProtocol] = []
 
+    private let wakeRestore = BluetoothWakeRestore(
+        read: { BluetoothSleepService.controllerPower?.get() },
+        turnOn: { BluetoothSleepService.setPowered(true) },
+        clearPending: {
+            UserDefaults.standard.set(false, forKey: DefaultsKey.bluetoothSleepRestorePending)
+        },
+        schedule: { action in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: action)
+        })
+
     private init() {}
 
     func syncWithPreferences() {
@@ -63,6 +73,10 @@ final class BluetoothSleepService {
     }
 
     func stop() {
+        if wakeRestore.isRunning {
+            wakeRestore.cancel()
+            UserDefaults.standard.set(false, forKey: DefaultsKey.bluetoothSleepRestorePending)
+        }
         guard !observers.isEmpty else { return }
         let center = NSWorkspace.shared.notificationCenter
         for observer in observers { center.removeObserver(observer) }
@@ -70,23 +84,20 @@ final class BluetoothSleepService {
     }
 
     private func macWillSleep() {
+        wakeRestore.cancel()
         let defaults = UserDefaults.standard
         let plan = BluetoothSleepSupport.sleepPlan(
-            isPoweredOn: Self.isPoweredOn,
+            isPoweredOn: Self.controllerPower?.get() == 1,
             restoresOnWake: defaults.bool(forKey: DefaultsKey.bluetoothSleepRestoreOnWake))
-        defaults.set(plan.owesRestore, forKey: DefaultsKey.bluetoothSleepRestorePending)
+        // A second sleep before power is restored must not erase the first request.
+        let stillOwed = defaults.bool(forKey: DefaultsKey.bluetoothSleepRestorePending)
+            && defaults.bool(forKey: DefaultsKey.bluetoothSleepRestoreOnWake)
+        defaults.set(plan.owesRestore || stillOwed, forKey: DefaultsKey.bluetoothSleepRestorePending)
         if plan.powersOff { Self.setPowered(false) }
     }
 
     private func restoreIfOwed() {
-        let defaults = UserDefaults.standard
-        let restores = BluetoothSleepSupport.restores(
-            owesRestore: defaults.bool(forKey: DefaultsKey.bluetoothSleepRestorePending),
-            isPoweredOn: Self.isPoweredOn)
-        // The debt is settled either way: Bluetooth the user switched on
-        // themselves cancels it instead of waiting for the next sleep.
-        defaults.set(false, forKey: DefaultsKey.bluetoothSleepRestorePending)
-        if restores { Self.setPowered(true) }
+        wakeRestore.start(ifOwed: UserDefaults.standard.bool(forKey: DefaultsKey.bluetoothSleepRestorePending))
     }
 
     // MARK: Controller power
@@ -106,11 +117,6 @@ final class BluetoothSleepService {
         return (unsafeBitCast(getSymbol, to: PowerGet.self),
                 unsafeBitCast(setSymbol, to: PowerSet.self))
     }()
-
-    private static var isPoweredOn: Bool {
-        guard let controllerPower else { return false }
-        return controllerPower.get() != 0
-    }
 
     private static func setPowered(_ on: Bool) {
         controllerPower?.set(on ? 1 : 0)
