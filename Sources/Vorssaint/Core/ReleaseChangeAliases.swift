@@ -154,6 +154,8 @@ enum ReleaseChangeAliases {
         case .notchTimer: return [.exact("Timer"), .exact("Timers"), .island("timer"), .island("timers"),
             "pomodoro", "stopwatch", "focus cycles"]
         case .notchAccessories: return ["accessory alerts", "accessory notices", .island("accessory")]
+        case .notchDisplayArrangement: return ["display arrangement", "display arrangements",
+            .island("display arrangement"), .island("arrangement")]
         case .notchLyrics: return ["lyrics", "lyric"]
         case .notchQueue: return ["up next", .island("queue")]
         case .notchLiveEqualizer: return ["bars follow the music", "live music bars",
