@@ -621,7 +621,11 @@ if (( TEST )); then
         Sources/Vorssaint/Core/WindowStageManagerStrings.swift
         Sources/Vorssaint/Core/WindowEdgeSnapRestoreStrings.swift
         Sources/Vorssaint/Services/WindowLayout/WindowGestureSupport.swift
+        Sources/Vorssaint/Services/WindowLayout/WindowStickyEdgeSupport.swift
+        Sources/Vorssaint/Services/WindowLayout/WindowStickyEchoSupport.swift
+        Sources/Vorssaint/Services/WindowLayout/WindowStickySmoothing.swift
         Sources/Vorssaint/Core/WindowDirectionalStrings.swift
+        Sources/Vorssaint/Core/WindowStickySnapStrings.swift
         Sources/Vorssaint/Core/PointerDisplayStrings.swift
         Sources/Vorssaint/Core/GraphScaleStrings.swift
         Sources/Vorssaint/Core/NotchLowBatteryStrings.swift
