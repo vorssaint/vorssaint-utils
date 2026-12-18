@@ -8,7 +8,7 @@ struct ClipboardQuickPanelView: View {
     @ObservedObject private var history = ClipboardHistoryService.shared
     @AppStorage(DefaultsKey.clipboardHistoryShowSourceAppIcons) private var showSourceAppIcons = false
     @FocusState private var searchFocused: Bool
-    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = false
+    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = true
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var previewSelection = QuickPreviewSelection()
     @State private var previewIsEditing = false
