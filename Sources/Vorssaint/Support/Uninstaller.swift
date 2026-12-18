@@ -14,6 +14,12 @@ import ServiceManagement
 /// `SMAppService.mainApp` is scoped to the running app's bundle identifier.
 enum Uninstaller {
     static func runAndExit() -> Never {
+        do {
+            try AgentProviderInstallation.removeForUninstall()
+        } catch {
+            fputs("UNINSTALL: could not remove agent integrations: \(error.localizedDescription)\n", stderr)
+            exit(EX_CONFIG)
+        }
         // The fan helper is a daemon service of its own, so unregistering the
         // main app as a login item never reaches it. Without this its root
         // registration outlives the bundle that carried its executable.
@@ -48,7 +54,8 @@ enum Uninstaller {
         } catch {
             print("UNINSTALL: login item was not registered")
         }
-        // Only the daemon decides the status. A login item that was never
+        // After the agent integrations are detached, only the daemon decides
+        // the remaining status. A login item that was never
         // registered is not a failure, and sleep and Space rearranging are
         // settings the caller can read back for itself; a daemon left behind
         // is the one thing it cannot.

@@ -1,5 +1,5 @@
 /* macOS Automation permission prompt. */
-"NSAppleEventsUsageDescription" = "Vorssaint 使用自动化来移动文件、将项目移到废纸篓、打开请求的命令以及控制媒体 App 的播放。";
+"NSAppleEventsUsageDescription" = "点按智能体会话卡片时，Vorssaint 会选中“终端”中对应的标签页或 iTerm2 中对应的窗格。Vorssaint 使用自动化来移动文件、将项目移到废纸篓、打开请求的命令以及控制媒体 App 的播放。";
 
 /* macOS Screen & System Audio Recording permission prompt. */
 "NSAudioCaptureUsageDescription" = "Vorssaint 使用各个 App 的音频来调节混音器中的音量，并让 Dynamic Island 的音乐音柱随音乐跳动。你可以决定是否在录音或屏幕录制中加入 Mac 的声音、通过 AirPlay 播放声音或共享录制内容。";

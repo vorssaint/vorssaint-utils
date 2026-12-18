@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import Combine
 
 /// Production routing and lifecycle with controlled event delivery, never posted input.
 enum NotchScreenEdgeClickTests {
@@ -59,7 +60,28 @@ enum NotchScreenEdgeClickTests {
             pending?(result)
         }
     }
-    class State {
+    final class AgentInteractionService {
+        static let shared = AgentInteractionService()
+        enum Result { case opened, unavailable }
+        var focused: [AgentSessionKey] = []
+        var result = Result.opened
+        func focusSession(_ key: AgentSessionKey, completion: (Result) -> Void) {
+            focused.append(key)
+            completion(result)
+        }
+    }
+
+    struct L10n {
+        static let shared = L10n()
+        let language = AppLanguage.enUS
+    }
+    struct AgentAlertSoundService {
+        static let shared = AgentAlertSoundService()
+        func play(_ event: AgentAlertEvent) {}
+    }
+    class State: ObservableObject {
+        var sessionAttention = NotchSessionAttention()
+        func show(_ incoming: NotchNotice) -> Bool { notice = incoming; return true }
         var running = true, suspended = false, expanded = false, peeking = false
         var captureControls: Bool?, notice: NotchNotice?, departingNotice: NotchNotice?
         var noticeExpanded = false
@@ -99,7 +121,61 @@ enum NotchScreenEdgeClickTests {
     private static let track = NotchNotice(event: .track, title: "Song", detail: "Artist", symbol: "music.note")
     private static let volume = NotchNotice(event: .volume, title: "Volume", detail: "50%", symbol: "speaker.wave.2.fill")
 
+    private static func completedSessionClicks(_ suite: TestSuite) {
+        let service = Service()
+        var monitor = AgentSessionMonitor()
+        let claude = AgentSessionKey(provider: .claude, sessionID: "one")
+        let codex = AgentSessionKey(provider: .codex, sessionID: "two")
+        func update(_ key: AgentSessionKey, _ state: AgentSessionActivity, at time: TimeInterval) {
+            monitor.apply(.init(provider: key.provider, sessionID: key.sessionID, state: state, title: "Shared project"),
+                          now: Date(timeIntervalSince1970: time))
+            service.agentSessionsChanged(monitor.sessions)
+        }
+        let router = AgentInteractionService.shared
+        router.focused = []
+        router.result = .opened
+        update(claude, .completed, at: 1)
+        guard let first = service.notice, let firstTarget = first.sessionCompletion else {
+            suite.expect(false, "a completed turn shows a banner"); return
+        }
+        update(codex, .completed, at: 2)
+        guard let second = service.notice else { suite.expect(false, "the newer completion shows a banner"); return }
+        service.dismissSessionBanner(firstTarget)
+        suite.expect(service.notice == second, "a close press on the replaced banner leaves the new one visible")
+        service.activateNotice(first)
+        service.activateNotice(second)
+        suite.expect(first.title == second.title && router.focused == [codex] && service.openings == 0,
+                     "only the visible session opens even when both completions have the same title")
+        update(claude, .newCompletedTurn, at: 3)
+        service.activateNotice(first)
+        suite.expect(router.focused == [codex] && service.notice?.sessionCompletion?.key == claude,
+                     "a press from an earlier turn cannot open the next completion in the same chat")
+        if let target = service.notice?.sessionCompletion {
+            service.dismissSessionBanner(target)
+            service.agentSessionsChanged(monitor.sessions)
+            suite.expect(service.notice == nil && service.sessionAttention.isPending(target)
+                         && router.focused == [codex] && service.openings == 0,
+                         "closing hides only the banner and keeps its card pending without opening a session or the island")
+        }
+        update(claude, .newCompletedTurn, at: 3.5)
+        suite.expect(service.notice?.sessionCompletion?.key == claude, "the next completed turn can show another banner")
+        update(claude, .working, at: 4)
+        suite.expect(service.notice == nil, "resuming work withdraws a completion banner immediately")
+        update(claude, .waiting, at: 5)
+        suite.expect(service.notice == nil, "input requests leave the island closed")
+        update(claude, .completed, at: 6)
+        if let latest = service.notice, let target = latest.sessionCompletion {
+            router.result = .unavailable
+            service.activateNotice(latest)
+            suite.expect(service.opened == .agents && service.sessionAttention.isPending(target),
+                         "an unavailable destination opens the session list and leaves its alerts pending")
+        } else { suite.expect(false, "finishing after waiting presents a new shortcut") }
+        update(codex, .newCompletedTurn, at: 7)
+        suite.expect(service.notice == nil, "another completion leaves the open island in place")
+    }
+
     static func run(_ suite: TestSuite) {
+        completedSessionClicks(suite)
         for screen in [CGRect(x: 0, y: 0, width: 1470, height: 956),
                        CGRect(x: -1920, y: 956, width: 1920, height: 1080)] {
             for localDelivery in [false, true] {

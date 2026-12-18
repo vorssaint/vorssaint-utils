@@ -34,6 +34,7 @@ struct SettingsSearchState: Equatable {
             DefaultsKey.notchHideUntilHover, DefaultsKey.notchHoverExpands, DefaultsKey.notchAgentsClaude,
             DefaultsKey.notchRestingGlass,
             DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsLimitAlert,
+            DefaultsKey.notchAgentSharedCodexSessions,
             DefaultsKey.notchCommandBar, DefaultsKey.notchMascotVisits, DefaultsKey.monitorAlertCPU,
             DefaultsKey.monitorAlertCPUTemperature, DefaultsKey.monitorAlertDisk,
             DefaultsKey.monitorAlertBattery, DefaultsKey.monitorAlertBatteryTemperature,
@@ -252,6 +253,10 @@ enum SettingsDirectory {
         let notchMusic = FeatureStrings.notchMusicExtras(language)
         let notchCalendar = FeatureStrings.notchCalendar(language)
         let notchAgents = FeatureStrings.notchAgents(language)
+        let agentSessions = FeatureStrings.agentSessions(language)
+        let agentInteraction = FeatureStrings.agentInteraction(language)
+        let agentInteractionProviders = FeatureStrings.agentInteractionProviders(language)
+        let agentSounds = FeatureStrings.agentAlertSounds(language)
         let notchLowBattery = NotchLowBatteryStrings.localized(language)
         var liquidGlass: [String] = []
 #if compiler(>=6.2)
@@ -294,10 +299,21 @@ enum SettingsDirectory {
             .init([FeatureStrings.notchClipboardSize(language).entrySize], feature: .clipboardHistory,
                   notch: .module(.clipboard), when: state.on(DefaultsKey.notchClipboardWindow)),
             .init(["camera"], feature: .cameraPreview, notch: .module(.camera)),
-            .init([notchAgents.title, "Claude", "Codex", "OpenCode", "GitHub Copilot", "Cursor", "AI", "tokens", notchAgents.resetsCard,
+            .init([notchAgents.title, notchAgents.agents, agentSessions.usage, "Claude", "Codex", "OpenCode", "GitHub Copilot", "Cursor", "AI", "tokens", notchAgents.resetsCard,
                    notchAgents.limitsAs, notchAgents.limitFocus, notchAgents.liveActivity, notchAgents.finishAlert,
                    notchAgents.limitAlert, notchAgents.budget, notchAgents.priceUpdates], feature: .notchAgents, notch: .module(.agents)),
             .init([notchAgents.readout], feature: .notchAgents, notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsLiveActivity)),
+            .init([agentInteraction.title, agentInteraction.install, agentInteraction.uninstall,
+                   agentInteractionProviders.completeSetup, agentInteractionProviders.manageIntegration,
+                   agentInteractionProviders.terminalAutomationTitle, agentInteractionProviders.terminalAutomationHint, agentSessions.sessions,
+                   agentInteractionProviders.claudeDesktopChat, agentInteractionProviders.codexDesktop,
+                   agentInteractionProviders.openCodeDesktop, "OpenCode CLI", "Claude Code", "Codex CLI", "/hooks", "Terminal", "iTerm2"],
+                  feature: .notchAgents, notch: .module(.agents)),
+            .init([agentInteractionProviders.sharedCodexSessions], feature: .notchAgents, notch: .module(.agents),
+                  when: state.on(DefaultsKey.notchAgentSharedCodexSessions)),
+            .init([agentSounds.title, agentSounds.inputRequired, agentSounds.completed, agentSounds.sound,
+                   agentSounds.volume, agentSounds.choose, agentSounds.preview, agentSounds.custom],
+                  feature: .notchAgents, notch: .module(.agents)),
             .init([notchAgents.finishAfter], feature: .notchAgents, notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsFinishAlert)),
             .init([notchAgents.limitAt], feature: .notchAgents, notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsLimitAlert)),
             .init([FeatureStrings.claudeAccount(language).title], feature: .notchAgents,

@@ -1091,7 +1091,7 @@ struct PermissionRow: View {
                     .foregroundStyle(granted ? .green : .orange)
             }
             if !granted {
-                HStack(spacing: 8) {
+                SettingsActionRow {
                     Button(l10n.s.permissionRequest) {
                         switch kind {
                         case .accessibility:

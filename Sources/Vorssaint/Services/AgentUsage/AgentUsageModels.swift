@@ -154,6 +154,13 @@ struct AgentLiveSession: Equatable, Identifiable {
     var cost: Double
 }
 
+/// Identity of a top-level Codex turn, derived from the owning log's header.
+struct CodexLogTurn: Equatable {
+    let threadID: String
+    let started: Date
+    let project: String
+}
+
 /// Something worth a moment in the closed island.
 enum AgentUsageEvent: Equatable {
     case finished(provider: AgentProvider, duration: TimeInterval, cost: Double, tokens: Int, project: String)

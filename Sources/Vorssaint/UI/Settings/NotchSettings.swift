@@ -352,7 +352,9 @@ struct NotchSettings: View {
                         SettingsRouter.shared.request(FeatureSettingsDestination(.features), targetFeature: moduleFeature(module))
                     }
                     if !wide { preview(width: detailWidth, limit: 280) }
-                    if available, hasOptions(module) {
+                    if available, module == .agents {
+                        NotchAgentsSettingsControls()
+                    } else if available, hasOptions(module) {
                         SettingsCard { moduleOptions(module) }
                     } else if available {
                         Text(editor.noOptions).font(.callout).foregroundStyle(.secondary)
@@ -560,12 +562,10 @@ struct NotchSettings: View {
             }
         case .scratchpad:
             destination(FeatureStrings.scratchpad(l10n.language).pageTitle, symbol: "note.text", value: $scratchpad)
-        case .agents:
-            NotchAgentsSettingsControls()
         case .watch:
             NotchWatchSettingsControls()
                 .toggleStyle(TrailingSwitchToggleStyle())
-        case .mixer, .system, .tools:
+        case .agents, .mixer, .system, .tools:
             EmptyView()
         }
     }

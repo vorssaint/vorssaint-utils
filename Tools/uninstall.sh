@@ -172,8 +172,23 @@ for candidate in "$APP/Contents/MacOS/Vorssaint" "$LEGACY_APP/Contents/MacOS/Vor
     if [[ -x "$candidate" ]]; then
         echo "▸ Detaching the fan helper and login item, restoring sleep and Space rearranging…"
         ran_app=1
-        if "$candidate" --uninstall; then detached=0; fi
+        "$candidate" --uninstall
+        detach_status=$?
+        if (( detach_status == 78 )); then
+            print -u2 "Agent integrations could not be removed. The app and its preferences were kept."
+            exit 1
+        fi
+        if (( detach_status == 0 )); then detached=0; fi
         break
+    fi
+done
+# A bundle removed by hand, or an older binary, cannot unregister the hooks.
+# Preserve the helper and preferences so the current release can retry safely.
+agent_directory="$HOME/.vorssaint-agent-hooks"
+for artifact in vorssaint-agent-hook-release opencode-vorssaint-release.mjs codex-homes-release.json release.lock release.sock; do
+    if [[ -e "$agent_directory/$artifact" || -L "$agent_directory/$artifact" ]]; then
+        print -u2 "Vorssaint's release agent integration files remain. Reinstall the current release and run uninstall again."
+        exit 1
     fi
 done
 # `detached` cannot tell a failed unregister from no binary having run, and the
