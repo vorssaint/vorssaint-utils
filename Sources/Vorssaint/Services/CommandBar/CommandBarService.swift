@@ -181,6 +181,10 @@ final class CommandBarService: ObservableObject {
     private var catalog: [CommandBarEntry] = [] { didSet { foldedSections[.catalog] = nil } }
     let scriptRunner = CommandBarScriptRunner()
     let fileSearch = CommandBarFileSearch()
+    /// The daily currency tables. Its own store because a rate is data, not a
+    /// unit: the catalog stays a fixed table and this is asked for a base only
+    /// when a conversion is typed.
+    let exchangeRates = CommandBarExchangeRates.shared
     /// Which row answered which few letters, for as long as the app runs. Not
     /// stored: the bar forgets everything typed into it when it goes.
     private var queryMemory = CommandBarQueryMemory()
@@ -295,6 +299,7 @@ final class CommandBarService: ObservableObject {
         emojiHotkey.onPress = { [weak self] in self?.toggleEmoji() }
         scriptRunner.onResult = { [weak self] in self?.refreshResults() }
         fileSearch.onResult = { [weak self] in self?.refreshResults() }
+        exchangeRates.onResult = { [weak self] in self?.refreshResults() }
     }
 
     // MARK: - Lifecycle
@@ -468,6 +473,7 @@ final class CommandBarService: ObservableObject {
         deferredRowShortcut.cancel()
         scriptRunner.reset()
         fileSearch.reset()
+        exchangeRates.cancelPending()
         let id = UUID()
         presentationID = id
         presentationLifecycle.beginHome(id)
@@ -685,6 +691,7 @@ final class CommandBarService: ObservableObject {
         deferredRowShortcut.cancel()
         scriptRunner.reset()
         fileSearch.reset()
+        exchangeRates.cancelPending()
         // Closing while listening for a combination must give every global key
         // back, or the whole app would go quiet until the next relaunch.
         if case .capturingShortcut = mode { endCapturingShortcut() }
@@ -1699,7 +1706,7 @@ final class CommandBarService: ObservableObject {
              .capturingShortcut:
             setCompactHome(false)
         }
-        let awaiting = fileSearch.isAwaiting || scriptRunner.isAwaiting
+        let awaiting = fileSearch.isAwaiting || scriptRunner.isAwaiting || exchangeRates.isAwaiting
         if awaitsAnswers != awaiting { awaitsAnswers = awaiting }
         refreshPanelLayout()
     }
@@ -1971,7 +1978,23 @@ final class CommandBarService: ObservableObject {
         // A sum is answered, not searched: the result leads and the rest of
         // the list carries on underneath. Its row carries no id prefix of its
         // own, so the switch has to be read here or it would do nothing.
-        let answer = CommandBarCatalog.answerEntry(for: trimmed, bar: bar, enabled: isEnabled(.calculator))
+        // A rate is data fetched from somewhere else, so the table already on
+        // hand answers at once while a missing or stale one is asked for in the
+        // background and the list refreshes when it lands, exactly like a saved
+        // script's answer.
+        let currencyRequest = isEnabled(.calculator) ? CommandBarCurrency.parse(trimmed) : nil
+        var currencyAnswer: CommandBarEntry?
+        if let currencyRequest {
+            if let rates = exchangeRates.cached(base: currencyRequest.base) {
+                currencyAnswer = CommandBarCatalog.currencyAnswerEntry(request: currencyRequest,
+                                                                       rates: rates, bar: bar)
+            }
+            exchangeRates.schedule(base: currencyRequest.base)
+        } else {
+            exchangeRates.cancelPending()
+        }
+        let answer = currencyAnswer
+            ?? CommandBarCatalog.answerEntry(for: trimmed, bar: bar, enabled: isEnabled(.calculator))
         // A web address typed into the bar is opened, not searched: the row
         // leads so Return opens it at once, the way a sum's answer does.
         let openURL = CommandBarCatalog.openURLEntry(for: trimmed, bar: bar)
