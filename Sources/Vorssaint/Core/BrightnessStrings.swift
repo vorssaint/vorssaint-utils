@@ -196,7 +196,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Minimumvolume",
         speakersMinimumCaption: "De toets voor volume omlaag stopt bij deze waarde. De toets voor geluid uit werkt alleen op beeldschermen die een dempfunctie hebben.",
         speakersMaximum: "Maximumvolume",
-        speakersMaximumCaption: "Het volume kan niet verder worden verhoogd dan deze waarde."
+        speakersMaximumCaption: "Het volume kan niet verder worden verhoogd dan deze waarde.",
+        lidRestoreToggle: "Helderheid herstellen als het scherm ontwaakt",
+        lidRestoreCaption: "Zet het ingebouwde scherm terug op de helderheid die het had voordat de klep sloot of het scherm vergrendelde."
     )
 
     static let ptBR = BrightnessFeatureStrings(
@@ -469,7 +471,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Volum mínim",
         speakersMinimumCaption: "La tecla per abaixar el volum s’atura aquí. La tecla de silenciar només funciona en monitors amb control de silenci.",
         speakersMaximum: "Volum màxim",
-        speakersMaximumCaption: "El volum no puja per sobre d’aquí."
+        speakersMaximumCaption: "El volum no puja per sobre d’aquí.",
+        lidRestoreToggle: "Restaura la brillantor en despertar la pantalla",
+        lidRestoreCaption: "Torna la pantalla integrada a la brillantor que tenia abans de tancar la tapa o bloquejar la pantalla."
     )
 
     static let sk = BrightnessFeatureStrings(
@@ -577,7 +581,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Minimální hlasitost",
         speakersMinimumCaption: "Tlačítkem snížení hlasitosti se dostanete nejníže na tuto úroveň. Tlačítko ztlumení funguje jen na monitorech, které ztlumení zvuku podporují.",
         speakersMaximum: "Maximální hlasitost",
-        speakersMaximumCaption: "Zvyšování hlasitosti se zastaví zde."
+        speakersMaximumCaption: "Zvyšování hlasitosti se zastaví zde.",
+        lidRestoreToggle: "Obnovit jas po probuzení obrazovky",
+        lidRestoreCaption: "Vrátí vestavěný displej na jas, který měl před zavřením víka nebo uzamčením obrazovky."
     )
 
     static let de = BrightnessFeatureStrings(
