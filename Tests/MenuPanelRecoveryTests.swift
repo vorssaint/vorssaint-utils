@@ -65,9 +65,18 @@ enum MenuPanelRecoveryTests {
     }
     final class View {
         var window: NSWindow?
+        var protectsPage = false
+        var controlMouseDown: NSEvent?
+        func isControlClick(_ event: NSEvent) -> Bool { event === controlMouseDown }
         func layoutSubtreeIfNeeded() {}
     }
-    final class Controller { let view = View() }
+    enum PanelPageMarker {
+        static func find(in view: View) -> View? { view.protectsPage ? view : nil }
+    }
+    final class Controller {
+        let view = View()
+        var viewIfLoaded: View? { view }
+    }
     final class NSStatusBarButton {
         var window: NSWindow? = NSWindow(CGRect(x: 682, y: 1050, width: 36, height: 30))
         var bounds = CGRect(x: 0, y: 0, width: 36, height: 30)
@@ -147,6 +156,7 @@ enum MenuPanelRecoveryTests {
         let button: NSStatusBarButton? = NSStatusBarButton()
         var drawnPoint: CGPoint?
         func localPoint(_ point: CGPoint, on screen: NSScreen, in button: NSStatusBarButton) -> CGPoint? { drawnPoint }
+        func mainItemAnchorRect() -> NSRect? { button?.bounds }
         func setMicBadgeHeld(_ value: Bool) { held = value }
     }
     typealias MetricDetailKind = String
@@ -159,6 +169,7 @@ enum MenuPanelRecoveryTests {
     final class NotchService {
         static let shared = NotchService()
         var acceptsSystemFeedback = false
+        func openAppPanel(toggle: Bool) {}
         func showMetric(_ metric: String, fromMenuBar reading: MenuBarMetric) {}
     }
     final class MenuPanelFocus {
@@ -171,6 +182,7 @@ enum MenuPanelRecoveryTests {
         func setSwitchingMetricAnchor(_ value: Bool) { switching = value }
         func setPopoverVisible(_ value: Bool) { popoverIsVisible = value }
         func clearMetricFocus() { activeMetric = nil }
+        func showNormalPanel() { activeMetric = nil }
     }
     enum Needs { case none, network }
     final class SystemMonitor {
@@ -222,7 +234,7 @@ enum MenuPanelRecoveryTests {
     }
     class Fixture {
         let popover = Popover()
-        let statusController = StatusController()
+        let statusController: StatusController! = StatusController()
         var popoverIsClosing = false
         var popoverCloseFadeSerial = 0
         var popoverIsFadingOut = false
@@ -256,6 +268,9 @@ enum MenuPanelRecoveryTests {
         ]
         var popoverPositioningPanel: NSPanel?
         var popoverDriftObservers: [NSObjectProtocol] = []
+        weak var reopenedPage: View?
+        func reanchorMainPopover() {}
+        func logPanelDismissal(source: String, event: NSEvent?, location: NSPoint) {}
         var monitors = false
         func removePopoverDismissMonitor() { monitors = false }
         func installPopoverDismissMonitor() { monitors = true }
@@ -335,6 +350,32 @@ enum MenuPanelRecoveryTests {
                 host.popoverWillClose(Notification(name: Notification.Name("willClose")))
                 host.popoverDidClose(Notification(name: Notification.Name("closed")))
             }
+        }
+        do {
+            let host = setup()
+            let state = PanelInteractionState.shared
+            let page = host.popover.contentViewController!.view
+            page.protectsPage = true
+            notifyCloses(host)
+            host.closePopoverNow(animated: false, reason: .statusItem, completion: nil)
+            state.viewKeepsPopoverOpen = true
+            host.toggleMainPopover()
+            expect(host.popover.isShown && !state.preventsPopoverDismissal,
+                   "a logo reopen of the retained page permits an immediate outside click")
+            host.handlePopoverMouseDown(event()!)
+            expect(!state.preventsPopoverDismissal, "a passive click leaves the reopened panel dismissible")
+            let control = event()!
+            page.controlMouseDown = control
+            host.handlePopoverMouseDown(control)
+            expect(state.preventsPopoverDismissal, "the first page control restores the hold before dispatch")
+            host.toggleMainPopover()
+            NSAnimationContext.finish()
+            expect(!host.popover.isShown && !state.preventsPopoverDismissal, "the logo closes a restored page")
+            host.toggleMainPopover()
+            host.closePopoverNow(animated: false, reason: .outsideClick, completion: nil)
+            host.showPopover()
+            host.handlePopoverMouseDown(control)
+            expect(!state.preventsPopoverDismissal, "a later non-logo open cannot consume a stale pending click")
         }
         for corrected in [false, true] {
             let host = setup(corrected: corrected)
