@@ -8,6 +8,10 @@ import Foundation
 @main
 struct MetricsTests {
     static func main() {
+        // Unordered test windows can lay out scroll content without advancing AppKit scroll animations.
+        var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        arguments["NSScrollAnimationEnabled"] = false
+        UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
         let suite = TestSuite()
         if Array(CommandLine.arguments.dropFirst()) == ["--finder-run-loop-test"] {
             FinderNewFileTests.checkMainRunLoopWakeup(suite)
