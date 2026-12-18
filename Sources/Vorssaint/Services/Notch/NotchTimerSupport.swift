@@ -10,6 +10,7 @@ enum NotchTimerPhase: String { case timer, focus, shortBreak, longBreak, stopwat
 
 enum NotchTimerRulerScale {
     static let spacing = 14.0
+    static let stretchLimit = 54.0 / spacing
 
     static func moving(_ value: Double, by points: Double) -> Double {
         guard value.isFinite, points.isFinite else { return 1 }
@@ -20,26 +21,147 @@ enum NotchTimerRulerScale {
         Int(moving(value, by: 0).rounded())
     }
 
-    static func offset(of minute: Int, selected: Int) -> Double {
-        (Double(minute) - Double(selected)) * spacing
+    static func offset(of minute: Int, position: Double) -> Double {
+        (Double(minute) - position) * spacing
+    }
+
+    static func stretching(_ current: Double, by points: Double) -> Double {
+        guard points.isFinite else { return current }
+        let next = current - points / spacing
+        let edge = moving(next, by: 0)
+        let excess = next - edge
+        guard excess != 0 else { return next }
+        let direction = excess < 0 ? -1.0 : 1.0
+        let existing = max(0, (current - edge) * direction)
+        let extra = abs(excess) - existing
+        // Inward input takes up the visible stretch directly. Outward input
+        // meets increasing resistance, independent of event packet size.
+        guard extra > 0 else { return next }
+        let stretch = existing - (stretchLimit - existing) * expm1(-extra / stretchLimit)
+        return edge + direction * stretch
     }
 
     /// Keep the ruler filled near either end instead of centering a short
     /// duration over an empty half. The inset fits the hour labels as well.
-    static func selectionX(selected: Int, width: Double) -> Double {
+    static func selectionX(position: Double, width: Double) -> Double {
         guard width.isFinite, width > 0 else { return 0 }
         let inset = min(24, width / 2)
-        let selected = min(180, max(1, selected))
-        let leading = Double(selected - 1) * spacing
-        let trailing = Double(180 - selected) * spacing
+        let bounded = moving(position, by: 0)
+        let leading = (bounded - 1) * spacing
+        let trailing = (180 - bounded) * spacing
         if leading + trailing <= width - 2 * inset {
             return (width - leading - trailing) / 2 + leading
         }
-        return min(inset + leading, max(width / 2, width - inset - trailing))
+        // Ease the pointer toward the center while the ticks continue to
+        // translate. At either limit the pointer's slope reaches zero, so
+        // the track keeps moving as it passes from scrolling to stretching.
+        let travel = width / 2 - inset
+        let available = (leading + trailing) / 2
+        let distance = min(leading, trailing)
+        let transition = min(available, travel * 2.4)
+        guard transition > 0 else { return width / 2 }
+        let t = min(1, distance / transition)
+        let offset = travel * t * t * (3 - 2 * t)
+        return leading <= trailing ? inset + offset : width - inset - offset
     }
 
     static func label(for minute: Int) -> String {
         minute >= 60 ? NotchTimerSupport.hoursText(hours: minute / 60, minutes: minute % 60) : String(minute)
+    }
+}
+
+/// A damped spring initialized with the ruler's visible offset and speed.
+/// Keeping both at the handoff lets the flick turn around on its own.
+struct NotchTimerRulerSpring {
+    private static let damping = 14.0
+    let edge: Double
+    private let displacement: Double
+    private let velocity: Double
+    private let start: TimeInterval
+
+    init(from position: Double, velocity: Double, start: TimeInterval) {
+        let edge = NotchTimerRulerScale.moving(position, by: 0)
+        let displacement = position - edge
+        let direction = (displacement == 0 ? velocity : displacement) < 0 ? -1.0 : 1.0
+        let room = max(0, NotchTimerRulerScale.stretchLimit - abs(displacement))
+        // Constrain the initial speed so the apex fits inside the stretch
+        // limit and the return approaches the boundary without crossing it.
+        let outwardLimit = room * Self.damping * exp(1)
+        let inwardLimit = -Self.damping * abs(displacement)
+        self.edge = edge
+        self.displacement = displacement
+        self.velocity = direction * min(outwardLimit, max(inwardLimit, velocity * direction))
+        self.start = start
+    }
+
+    func value(at time: TimeInterval) -> (value: Double, done: Bool) {
+        let elapsed = max(0, time - start)
+        let decay = exp(-Self.damping * elapsed)
+        let coefficient = velocity + Self.damping * displacement
+        let offset = (displacement + coefficient * elapsed) * decay
+        let speed = coefficient * decay - Self.damping * offset
+        let done = abs(offset) * NotchTimerRulerScale.spacing < 0.15
+            && abs(speed) * NotchTimerRulerScale.spacing < 3
+        return (done ? edge : edge + offset, done)
+    }
+}
+
+/// The minimum glide after a fast flick. Native motion counts toward this
+/// landing so a complete system coast does not receive a second one.
+struct NotchTimerRulerFlick {
+    struct Coast {
+        let origin: Double
+        let landing: Double
+
+        func remainingLanding(from position: Double) -> Double? {
+            let remaining = landing - position
+            guard remaining != 0, !reverses(by: remaining) else { return nil }
+            if landing == NotchTimerRulerScale.moving(landing, by: 0),
+               Double(NotchTimerRulerScale.minute(position)) == landing { return nil }
+            return landing
+        }
+
+        func reverses(by movement: Double) -> Bool {
+            (landing - origin) * movement < 0
+        }
+    }
+
+    private var sampleTime: TimeInterval?
+    private var pendingPoints = 0.0
+    private var velocity = 0.0
+
+    mutating func record(points: Double, at timestamp: TimeInterval) {
+        guard points.isFinite, points != 0, timestamp.isFinite else { return }
+        guard let sampleTime, (0...0.12).contains(timestamp - sampleTime) else {
+            sampleTime = timestamp
+            pendingPoints = 0
+            velocity = 0
+            return
+        }
+        pendingPoints += points
+        let elapsed = timestamp - sampleTime
+        // Some devices deliver several deltas in the same display interval.
+        guard elapsed >= 0.008 else { return }
+        let speed = pendingPoints / elapsed
+        velocity = velocity * speed > 0 ? 0.45 * velocity + 0.55 * speed : speed
+        pendingPoints = 0
+        self.sampleTime = timestamp
+    }
+
+    func speed(at timestamp: TimeInterval) -> Double {
+        guard let sampleTime, (0...0.09).contains(timestamp - sampleTime) else { return 0 }
+        return velocity
+    }
+
+    func coast(from position: Double, at timestamp: TimeInterval) -> Coast? {
+        let velocity = speed(at: timestamp)
+        let distance = min(8 * NotchTimerRulerScale.spacing, max(0, abs(velocity) - 190) * 0.09)
+        guard distance > 0 else { return nil }
+        let end = position - copysign(distance / NotchTimerRulerScale.spacing, velocity)
+        let bound = NotchTimerRulerScale.moving(end, by: 0)
+        let landing = end == bound ? Double(NotchTimerRulerScale.minute(end)) : end
+        let coast = Coast(origin: position, landing: landing)
+        return coast.remainingLanding(from: position) == nil ? nil : coast
     }
 }
 
