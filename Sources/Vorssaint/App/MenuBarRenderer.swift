@@ -1029,8 +1029,8 @@ enum MenuBarRenderer {
         let cacheKey = "network|\(down)|\(up)|\(style)|\(uploadFirst)" as NSString
         if let cached = blockImageCache.object(forKey: cacheKey) { return cached }
 
-        let lines = uploadFirst ? ["↑\(up)", "↓\(down)"] : ["↓\(down)", "↑\(up)"]
-        return stackedRatesImage(lines: lines,
+        let rows = uploadFirst ? [("↑", up), ("↓", down)] : [("↓", down), ("↑", up)]
+        return stackedRatesImage(rows: rows,
                                  reservedLines: ["↓000B", "↑000B"],
                                  cacheKey: cacheKey,
                                  style: style)
@@ -1042,13 +1042,17 @@ enum MenuBarRenderer {
         let cacheKey = "diskActivity|\(read)|\(write)|\(style)" as NSString
         if let cached = blockImageCache.object(forKey: cacheKey) { return cached }
 
-        return stackedRatesImage(lines: ["R\(read)", "W\(write)"],
+        return stackedRatesImage(rows: [("R", read), ("W", write)],
                                  reservedLines: ["R000B", "W000B"],
                                  cacheKey: cacheKey,
                                  style: style)
     }
 
-    private static func stackedRatesImage(lines: [String],
+    /// Each row's label (an arrow, R or W) sits in a fixed column at the
+    /// block's left edge and its value is right-aligned, so the labels line up
+    /// whatever the readings. The block's width is reserved for the widest
+    /// reading either way.
+    private static func stackedRatesImage(rows: [(label: String, value: String)],
                                           reservedLines: [String],
                                           cacheKey: NSString,
                                           style: MenuBarBlockStyle) -> NSImage {
@@ -1061,14 +1065,17 @@ enum MenuBarRenderer {
             NSColor.clear.setFill()
             rect.fill()
             let attrs = dynamicTextAttributes(font: font)
-            let textSize = ((reservedLines.first ?? lines.first ?? "") as NSString).size(withAttributes: attrs)
+            let textSize = ((reservedLines.first ?? rows.first.map { $0.label + $0.value } ?? "") as NSString)
+                .size(withAttributes: attrs)
             let contentHeight = lineHeight + textSize.height
             let bottomY = (imageSize.height - contentHeight) / 2
-            for (index, line) in lines.enumerated() {
+            for (index, row) in rows.enumerated() {
                 let y = bottomY + lineHeight * CGFloat(1 - index)
-                let lineSize = (line as NSString).size(withAttributes: attrs)
-                let x = max(0.5, imageSize.width - lineSize.width - 0.5)
-                (line as NSString).draw(at: NSPoint(x: x, y: y), withAttributes: attrs)
+                let labelWidth = (row.label as NSString).size(withAttributes: attrs).width
+                let valueWidth = (row.value as NSString).size(withAttributes: attrs).width
+                (row.label as NSString).draw(at: NSPoint(x: 0.5, y: y), withAttributes: attrs)
+                let valueX = max(0.5 + labelWidth, imageSize.width - valueWidth - 0.5)
+                (row.value as NSString).draw(at: NSPoint(x: valueX, y: y), withAttributes: attrs)
             }
             return true
         }

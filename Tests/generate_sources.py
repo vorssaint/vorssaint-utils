@@ -2352,6 +2352,21 @@ def main():
                         "    static func nsColor(for pressure:", "    private static func temperatureCompact(",
                         "    private static func temperatureLabel(", "    private static func combinedComponentValue("])
           + "}\n")
+    # The stacked rate blocks keep their real drawing path; only the network
+    # order preference is read from the isolated suite.
+    write("MenuBarRateBlock.swift", "import AppKit\nextension MenuBarRateBlockTests {\n"
+          + declaration(renderer, "enum MenuBarBlockStyle {")
+          + "}\nextension MenuBarRateBlockTests.Renderer {\n"
+          + declaration(renderer, "    private static let rateBlockReservedLines = [", closing="]")
+              .replace("private static", "static")
+          + "".join(declaration(renderer, prefix).replace("private static", "static")
+                    .replace("UserDefaults.standard", "ReviewDefaults.current!") for prefix in [
+                        "    static func networkBlockFontSize(", "    static func networkBlockLineHeight(",
+                        "    static func rateBlockWidth(", "    private static func rateBlockWidth(",
+                        "    private static func networkBlockImage(", "    private static func diskActivityBlockImage(",
+                        "    private static func stackedRatesImage(", "    private static func blockImageCost(",
+                        "    private static func dynamicTextAttributes("])
+          + "}\n")
     metric_cases = "\n".join(line for line in declaration(metric_view, "enum MetricDetailKind:").splitlines()
                              if line.startswith("    case "))
     menu_metric_cases = "\n".join(line for line in declaration(renderer, "enum MenuBarMetric:").splitlines()
