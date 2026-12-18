@@ -510,8 +510,16 @@ struct RadialNowPlayingSnapshot: Equatable {
     let appBundleIdentifier: String?
     let appPID: Int32?
 
+    /// The artist line people see. MediaRemote gives Spotify only the primary
+    /// artist, while its title carries featured credits; lyrics and queue
+    /// lookups still use `artist` unchanged.
+    var displayArtist: String? {
+        RadialNowPlayingSupport.displayArtist(artist: artist, title: title,
+                                              appBundleIdentifier: appBundleIdentifier)
+    }
+
     var radialLabel: String? {
-        let parts = [title, artist].compactMap { $0 }
+        let parts = [title, displayArtist].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
 }
@@ -530,6 +538,55 @@ enum RadialNowPlayingSupport {
     static let playbackRateKey = "kMRMediaRemoteNowPlayingInfoPlaybackRate"
 
     private static let forbiddenScalars = CharacterSet.controlCharacters.union(.newlines)
+    private static let spotifyBundleIdentifier = "com.spotify.client"
+    private static let artistSeparatorPattern = #"[,;，、]|\s+[/&•]\s+|\s+(?:feat\.?|ft\.?|featuring)\s+"#
+    private static let featuredArtistPattern = #"[\(\[]\s*(?:feat\.?|ft\.?|featuring)\s+([^\)\]]+)[\)\]]"#
+
+    /// Spotify's MediaRemote metadata lists only the primary artist even when
+    /// the title names featured artists ("Life Is Good (feat. Drake)"). Add
+    /// those title credits to the displayed artist line without changing the
+    /// metadata artist lyrics and queue lookups rely on.
+    static func displayArtist(artist: String?, title: String?,
+                              appBundleIdentifier: String?) -> String? {
+        guard let artist = sanitizedText(artist) else { return nil }
+        guard sanitizedBundleIdentifier(appBundleIdentifier)?.lowercased() == spotifyBundleIdentifier,
+              let title = sanitizedText(title) else { return artist }
+        let existing = artistNames(artist)
+        var keys = Set(existing.map(normalizedArtistName))
+        var names = existing
+        for guest in featuredArtistNames(in: title) {
+            let key = normalizedArtistName(guest)
+            guard !key.isEmpty, keys.insert(key).inserted else { continue }
+            names.append(guest)
+            if names.count >= 8 { break }
+        }
+        guard names.count > existing.count else { return artist }
+        return String(names.joined(separator: ", ").prefix(300))
+    }
+
+    private static func featuredArtistNames(in title: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: featuredArtistPattern, options: .caseInsensitive) else {
+            return []
+        }
+        return regex.matches(in: title, range: NSRange(title.startIndex..., in: title)).flatMap { match -> [String] in
+            guard let range = Range(match.range(at: 1), in: title) else { return [] }
+            return artistNames(String(title[range]))
+        }
+    }
+
+    private static func artistNames(_ text: String) -> [String] {
+        text.replacingOccurrences(of: artistSeparatorPattern, with: "\n",
+                                  options: [.regularExpression, .caseInsensitive])
+            .components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    private static func normalizedArtistName(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive],
+                     locale: Locale(identifier: "en_US_POSIX"))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     /// The process to show and open for a reading. Safari and other WebKit
     /// apps play a page's sound from their GPU helper, so the reading names
