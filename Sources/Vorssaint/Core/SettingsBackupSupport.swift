@@ -154,6 +154,13 @@ enum SettingsBackupSupport {
         DefaultsKey.micMutePendingLegacyControls,
         DefaultsKey.micMuteMixerHandoffUID,
         DefaultsKey.micMuteManualCheckNeeded,
+        // A measured position describes one Mac's whereabouts, not a setting
+        // worth carrying to another one (or into a backup file).
+        DefaultsKey.weatherLocationMode,
+        DefaultsKey.weatherCurrentLocationName,
+        DefaultsKey.weatherCurrentLatitude,
+        DefaultsKey.weatherCurrentLongitude,
+        DefaultsKey.weatherCurrentTimezone,
         DefaultsKey.micMuteMutedDevices,
         DefaultsKey.cleanerLastAutoRun,
         // When the last check ran and what it found belong to one Mac.
