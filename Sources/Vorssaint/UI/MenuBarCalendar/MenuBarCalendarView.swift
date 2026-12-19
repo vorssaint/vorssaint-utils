@@ -26,7 +26,7 @@ struct MenuBarCalendarView: View {
                 permissionCard
             }
         }
-        .frame(width: 350, height: 500)
+        .frame(width: 350, height: popoverHeight)
         .environment(\.locale, l10n.language.formattingLocale())
         .onAppear {
             focus = Date()
@@ -36,6 +36,16 @@ struct MenuBarCalendarView: View {
         .onChange(of: focus) { _, month in
             calendar.load(month: month)
         }
+    }
+
+    private var popoverHeight: CGFloat {
+        guard permissions.calendarAccess == .fullAccess else { return 500 }
+        let count = NotchCalendarSupport.events(calendar.events, on: selectedDay).count
+        let listHeight = count == 0 ? 0 : CGFloat(count) * 78
+            + CGFloat(count - 1) * 6 + 8
+        let needed = 351 + listHeight
+        let screenLimit = max(320, (NSScreen.main?.visibleFrame.height ?? 800) - 48)
+        return min(max(500, needed), screenLimit)
     }
 
     private var calendarBody: some View {

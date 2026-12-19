@@ -17,7 +17,7 @@ final class MenuBarCalendarController: NSObject {
     private var observers: [NSObjectProtocol] = []
     private var serviceSubscription: AnyCancellable?
     private var isObserving = false
-    private var renderedIconKey: String?
+    private var renderedImageKey: String?
 
     private override init() { super.init() }
 
@@ -37,9 +37,7 @@ final class MenuBarCalendarController: NSObject {
         item.isVisible = true
         if let button = item.button {
             button.image = nil
-            button.imagePosition = .noImage
-            button.font = MenuBarRenderer.statusFont(stacked: false)
-            button.alignment = .center
+            button.imagePosition = .imageOnly
             button.target = self
             button.action = #selector(clicked)
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -91,42 +89,23 @@ final class MenuBarCalendarController: NSObject {
         let renderedTitle = title.isEmpty ? text.title : title
         let stacked = renderedTitle.contains("\n")
         let font = MenuBarRenderer.statusFont(stacked: stacked)
-        let attributed = NSMutableAttributedString(string: renderedTitle)
-        attributed.addAttribute(.font, value: font,
-                                range: NSRange(location: 0, length: attributed.length))
-        if stacked {
-            let paragraph = NSMutableParagraphStyle()
-            paragraph.alignment = .center
-            paragraph.lineBreakMode = .byClipping
-            paragraph.minimumLineHeight = MenuBarRenderer.statusLineHeight(stacked: true)
-            paragraph.maximumLineHeight = MenuBarRenderer.statusLineHeight(stacked: true)
-            attributed.addAttribute(.paragraphStyle, value: paragraph,
-                                    range: NSRange(location: 0, length: attributed.length))
-            attributed.addAttribute(.baselineOffset, value: -0.4,
-                                    range: NSRange(location: 0, length: attributed.length))
-        }
-        if !attributed.isEqual(to: button.attributedTitle) {
-            button.font = font
-            button.attributedTitle = attributed
+        let alignment = MenuBarCalendarSupport.alignment
+        let showsIcon = MenuBarCalendarSupport.showsIcon
+        let iconStyle = MenuBarCalendarSupport.iconStyle
+        let iconKey = showsIcon ? MenuBarCalendarIcon.cacheKey(
+            style: iconStyle, now: now, locale: locale) : "none"
+        let imageKey = renderedTitle + "|" + alignment.rawValue + "|" + iconKey
+        if renderedImageKey != imageKey {
+            let icon = showsIcon ? MenuBarCalendarIcon.image(
+                style: iconStyle, now: now, locale: locale) : nil
+            button.image = MenuBarCalendarStatusRenderer.image(
+                title: renderedTitle, font: font, alignment: alignment, icon: icon)
+            button.attributedTitle = NSAttributedString()
+            button.imagePosition = .imageOnly
+            renderedImageKey = imageKey
         }
         if statusItem.length != NSStatusItem.variableLength {
             statusItem.length = NSStatusItem.variableLength
-        }
-        if MenuBarCalendarSupport.showsIcon {
-            let iconStyle = MenuBarCalendarSupport.iconStyle
-            let iconKey = MenuBarCalendarIcon.cacheKey(
-                style: iconStyle, now: now, locale: locale)
-            if renderedIconKey != iconKey {
-                button.image = MenuBarCalendarIcon.image(
-                    style: iconStyle, now: now, locale: locale)
-                renderedIconKey = iconKey
-            }
-            button.imagePosition = .imageLeading
-            button.imageHugsTitle = true
-        } else {
-            button.image = nil
-            renderedIconKey = nil
-            button.imagePosition = .noImage
         }
         button.toolTip = tooltip(now: now, locale: locale, language: language)
         button.setAccessibilityLabel(renderedTitle.replacingOccurrences(of: "\n", with: " "))
@@ -245,7 +224,7 @@ final class MenuBarCalendarController: NSObject {
 
     func stop() {
         clockTimer?.invalidate(); clockTimer = nil
-        renderedIconKey = nil
+        renderedImageKey = nil
         popover?.performClose(nil)
         popover = nil
         if let statusItem {

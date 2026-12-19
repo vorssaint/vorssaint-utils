@@ -274,8 +274,8 @@ enum MenuBarRenderer {
     }
 
     static func statusFont(stacked: Bool) -> NSFont {
-        NSFont.monospacedSystemFont(ofSize: statusFontSize(stacked: stacked),
-                                    weight: stacked ? .semibold : .medium)
+        NSFont.monospacedDigitSystemFont(ofSize: statusFontSize(stacked: stacked),
+                                         weight: stacked ? .semibold : .medium)
     }
 
     static func statusFontSize(stacked: Bool) -> CGFloat {

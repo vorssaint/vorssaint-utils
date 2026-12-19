@@ -561,6 +561,24 @@ enum FeatureCatalogTests {
         suite.expect(!dateOnlyFormat.contains("s")
                 && secondsFormat.contains("s") && !minuteFormat.contains("s"),
                "a custom layout only schedules seconds while a time component shows them")
+        let minuteTime = MenuBarCalendarSupport.clockText(
+            now: menuCalendarNow, style: .time, customFormat: "", showsSeconds: false,
+            locale: menuCalendarLocale, calendar: menuCalendarCalendar)
+        let minuteDateTime = MenuBarCalendarSupport.clockText(
+            now: menuCalendarNow, style: .dateAndTime, customFormat: "", showsSeconds: false,
+            locale: menuCalendarLocale, calendar: menuCalendarCalendar)
+        let minuteWeekdayDateTime = MenuBarCalendarSupport.clockText(
+            now: menuCalendarNow, style: .weekdayDateAndTime, customFormat: "",
+            showsSeconds: false, locale: menuCalendarLocale,
+            calendar: menuCalendarCalendar)
+        suite.expect(minuteTime.contains("12:00")
+                && minuteDateTime.contains("Jan 1") && minuteDateTime.contains("12:00")
+                && minuteWeekdayDateTime.contains("12:00"),
+               "single-line menu bar clocks keep minutes when seconds are off")
+        suite.expect(MenuBarCalendarAlignment.sanitized("bogus") == .center
+                && MenuBarCalendarAlignment.sanitized("left") == .left
+                && MenuBarCalendarAlignment.sanitized("right") == .right,
+               "menu bar calendar alignment defaults to center and accepts left and right")
         let iconDay = Date(timeIntervalSince1970: 0)
         let nextIconDay = iconDay.addingTimeInterval(86400)
         let iconKey = MenuBarCalendarIcon.cacheKey(

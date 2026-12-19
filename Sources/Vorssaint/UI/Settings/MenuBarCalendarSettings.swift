@@ -18,6 +18,8 @@ struct MenuBarCalendarSettings: View {
     @AppStorage(DefaultsKey.menuBarCalendarShowsIcon) private var showsIcon = false
     @AppStorage(DefaultsKey.menuBarCalendarIconStyle)
     private var iconStyleRaw = MenuBarCalendarIconStyle.plain.rawValue
+    @AppStorage(DefaultsKey.menuBarCalendarAlignment)
+    private var alignmentRaw = MenuBarCalendarAlignment.center.rawValue
     @AppStorage(DefaultsKey.menuBarCalendarRow1Order)
     private var row1Order = MenuBarCalendarSupport.defaultRowOrderRaw
     @AppStorage(DefaultsKey.menuBarCalendarRow1Items)
@@ -34,6 +36,16 @@ struct MenuBarCalendarSettings: View {
     private var style: MenuBarCalendarStyle { MenuBarCalendarStyle.sanitized(styleRaw) }
     private var iconStyle: MenuBarCalendarIconStyle {
         MenuBarCalendarIconStyle.sanitized(iconStyleRaw)
+    }
+    private var alignment: MenuBarCalendarAlignment {
+        MenuBarCalendarAlignment.sanitized(alignmentRaw)
+    }
+    private var previewAlignment: TextAlignment {
+        switch alignment {
+        case .left: return .leading
+        case .center: return .center
+        case .right: return .trailing
+        }
     }
     private var layout: MenuBarCalendarLayout {
         MenuBarCalendarSupport.layout(
@@ -94,6 +106,13 @@ struct MenuBarCalendarSettings: View {
                      destination: URL(string: "https://www.nsdateformatter.com")!)
                     .font(.caption)
             }
+            if showsMultilineAlignment {
+                Picker(text.alignment, selection: $alignmentRaw) {
+                    ForEach(MenuBarCalendarAlignment.allCases) { option in
+                        Text(option.title(text)).tag(option.rawValue)
+                    }
+                }
+            }
             Toggle(text.showSeconds, isOn: $showsSeconds)
                 .disabled(secondsUnavailable)
             if style != .layout {
@@ -120,9 +139,11 @@ struct MenuBarCalendarSettings: View {
                             .foregroundStyle(.primary)
                     }
                     Text(preview)
-                        .font(.system(size: MenuBarRenderer.statusFontSize(stacked: preview.contains("\n")),
-                                      weight: .medium, design: .monospaced))
-                        .multilineTextAlignment(.center)
+                        .font(.system(
+                            size: MenuBarRenderer.statusFontSize(stacked: preview.contains("\n")),
+                            weight: preview.contains("\n") ? .semibold : .medium)
+                            .monospacedDigit())
+                        .multilineTextAlignment(previewAlignment)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
@@ -145,6 +166,10 @@ struct MenuBarCalendarSettings: View {
             calendar.syncWithPreferences()
             MenuBarCalendarController.shared.syncWithPreferences()
         }
+    }
+
+    private var showsMultilineAlignment: Bool {
+        style == .twoLine || (style == .layout && twoLines)
     }
 
     private var secondsUnavailable: Bool {

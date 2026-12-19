@@ -218,6 +218,8 @@ enum SettingsDirectory {
                        menuBarCalendar.layout, menuBarCalendar.row1, menuBarCalendar.row2,
                        menuBarCalendar.weekday, menuBarCalendar.nextEvent,
                        menuBarCalendar.iconStyle, menuBarCalendar.iconPlain,
+                       menuBarCalendar.alignment, menuBarCalendar.alignLeft,
+                       menuBarCalendar.alignCenter, menuBarCalendar.alignRight,
                        menuBarCalendar.showSeconds, menuBarCalendar.showNextEvent,
                        menuBarCalendar.showIcon, menuBarCalendar.weekNumbers],
             feature: .notchCalendar))
@@ -362,6 +364,8 @@ enum SettingsDirectory {
                                                   menuBarCalendar.row1, menuBarCalendar.row2,
                                                   menuBarCalendar.weekday, menuBarCalendar.nextEvent,
                                                   menuBarCalendar.iconStyle, menuBarCalendar.iconPlain,
+                                                  menuBarCalendar.alignment, menuBarCalendar.alignLeft,
+                                                  menuBarCalendar.alignCenter, menuBarCalendar.alignRight,
                                                   menuBarCalendar.showSeconds, menuBarCalendar.showNextEvent,
                                                   menuBarCalendar.showIcon, menuBarCalendar.weekNumbers] + liquidGlass,
                                        // The first title of each feature places its sidebar row,

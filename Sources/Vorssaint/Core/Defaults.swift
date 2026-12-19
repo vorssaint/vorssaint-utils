@@ -465,6 +465,7 @@ enum DefaultsKey {
     static let menuBarCalendarShowsNextEvent = "menuBarCalendarShowsNextEvent"
     static let menuBarCalendarShowsIcon = "menuBarCalendarShowsIcon"
     static let menuBarCalendarIconStyle = "menuBarCalendarIconStyle"
+    static let menuBarCalendarAlignment = "menuBarCalendarAlignment" // left | center | right
     static let menuBarCalendarRow1Order = "menuBarCalendarRow1Order"
     static let menuBarCalendarRow1Items = "menuBarCalendarRow1Items"
     static let menuBarCalendarRow2Order = "menuBarCalendarRow2Order"
@@ -1807,6 +1808,7 @@ enum Defaults {
         DefaultsKey.menuBarCalendarShowsNextEvent: true,
         DefaultsKey.menuBarCalendarShowsIcon: false,
         DefaultsKey.menuBarCalendarIconStyle: MenuBarCalendarIconStyle.plain.rawValue,
+        DefaultsKey.menuBarCalendarAlignment: MenuBarCalendarAlignment.center.rawValue,
         DefaultsKey.menuBarCalendarRow1Order: MenuBarCalendarSupport.defaultRowOrderRaw,
         DefaultsKey.menuBarCalendarRow1Items: MenuBarCalendarSupport.defaultRow1ItemsRaw,
         DefaultsKey.menuBarCalendarRow2Order: MenuBarCalendarSupport.defaultRowOrderRaw,

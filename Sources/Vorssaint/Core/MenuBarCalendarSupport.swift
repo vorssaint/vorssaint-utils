@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import CoreText
 import Foundation
 
 enum MenuBarCalendarStyle: String, CaseIterable, Identifiable {
@@ -30,6 +31,34 @@ enum MenuBarCalendarStyle: String, CaseIterable, Identifiable {
         case .twoLine: return text.twoLine
         case .layout: return text.layout
         case .custom: return text.custom
+        }
+    }
+}
+
+enum MenuBarCalendarAlignment: String, CaseIterable, Identifiable {
+    case left
+    case center
+    case right
+
+    var id: String { rawValue }
+
+    static func sanitized(_ raw: String?) -> MenuBarCalendarAlignment {
+        raw.flatMap(Self.init(rawValue:)) ?? .center
+    }
+
+    func title(_ text: MenuBarCalendarStrings) -> String {
+        switch self {
+        case .left: return text.alignLeft
+        case .center: return text.alignCenter
+        case .right: return text.alignRight
+        }
+    }
+
+    var textAlignment: NSTextAlignment {
+        switch self {
+        case .left: return .left
+        case .center: return .center
+        case .right: return .right
         }
     }
 }
@@ -147,6 +176,15 @@ enum MenuBarCalendarSupport {
             defaults.string(forKey: DefaultsKey.menuBarCalendarIconStyle))
     }
 
+    static var alignment: MenuBarCalendarAlignment {
+        alignment(in: .standard)
+    }
+
+    static func alignment(in defaults: UserDefaults) -> MenuBarCalendarAlignment {
+        MenuBarCalendarAlignment.sanitized(
+            defaults.string(forKey: DefaultsKey.menuBarCalendarAlignment))
+    }
+
     static var showsWeekNumbers: Bool {
         showsWeekNumbers(in: .standard)
     }
@@ -251,11 +289,11 @@ enum MenuBarCalendarSupport {
                            layout: MenuBarCalendarLayout? = nil) -> String {
         let template: String
         switch style {
-        case .time: template = showsSeconds ? "jmmss" : "j"
+        case .time: template = showsSeconds ? "jmmss" : "jmm"
         case .date: template = "MMMd"
-        case .dateAndTime: template = showsSeconds ? "MMMd jmmss" : "MMMd j"
+        case .dateAndTime: template = showsSeconds ? "MMMd jmmss" : "MMMd jmm"
         case .weekdayDate: template = "EEEMMMd"
-        case .weekdayDateAndTime: template = showsSeconds ? "EEEMMMd jmmss" : "EEEMMMd j"
+        case .weekdayDateAndTime: template = showsSeconds ? "EEEMMMd jmmss" : "EEEMMMd jmm"
         case .twoLine:
             let date = localizedPattern("MMMd", locale: locale, calendar: calendar)
             let weekday = localizedPattern("EEE", locale: locale, calendar: calendar)
@@ -393,6 +431,85 @@ enum MenuBarCalendarSupport {
     }
 }
 
+/// Composes the menu bar calendar title into one template image, so AppKit
+/// centers the block vertically and the user's alignment applies per line.
+enum MenuBarCalendarStatusRenderer {
+    static let canvasHeight: CGFloat = 22
+    private static let iconGap: CGFloat = 4
+    private static let horizontalPadding: CGFloat = 0.75
+    private static let stackedLineHeight: CGFloat = 10.2
+
+    static func image(title: String, font: NSFont, alignment: MenuBarCalendarAlignment,
+                      icon: NSImage? = nil) -> NSImage {
+        let lines = title
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map(String.init)
+        let ctFont: CTFont = font as CTFont
+        let ink = NSColor.black
+        let ctLines = lines.map { line -> CTLine in
+            let attributes: [NSAttributedString.Key: Any] = [
+                NSAttributedString.Key(kCTFontAttributeName as String): ctFont,
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): ink.cgColor,
+            ]
+            return CTLineCreateWithAttributedString(
+                NSAttributedString(string: line, attributes: attributes) as CFAttributedString)
+        }
+        let widths = ctLines.map { line -> CGFloat in
+            CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        }
+        let textWidth = ceil(widths.max() ?? 0)
+        let iconSize = icon?.size ?? .zero
+        let iconArea = icon == nil ? 0 : ceil(iconSize.width) + iconGap
+        let canvas = NSSize(
+            width: ceil(iconArea + textWidth + horizontalPadding * 2),
+            height: canvasHeight)
+        let pitch = lines.count > 1 ? stackedLineHeight : 0
+        let image = NSImage(size: canvas, flipped: false) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            if let icon {
+                icon.draw(
+                    in: NSRect(x: horizontalPadding,
+                               y: (canvasHeight - iconSize.height) / 2,
+                               width: iconSize.width, height: iconSize.height),
+                    from: .zero, operation: .sourceOver, fraction: 1)
+            }
+            let baselines = ctLines.indices.map { -CGFloat($0) * pitch }
+            var inkBounds = CGRect.null
+            for (index, line) in ctLines.enumerated() {
+                let lineBounds = CTLineGetBoundsWithOptions(line, [.useGlyphPathBounds])
+                inkBounds = inkBounds.union(lineBounds.offsetBy(dx: 0, dy: baselines[index]))
+            }
+            let blockBounds: CGRect
+            if inkBounds.isNull || inkBounds.isEmpty {
+                var ascent: CGFloat = 0
+                var descent: CGFloat = 0
+                _ = CTLineGetTypographicBounds(ctLines[0], &ascent, &descent, nil)
+                let topBaseline = -CGFloat(lines.count - 1) * pitch
+                blockBounds = CGRect(
+                    x: 0, y: topBaseline - descent, width: textWidth,
+                    height: ascent + descent + CGFloat(lines.count - 1) * pitch)
+            } else {
+                blockBounds = inkBounds
+            }
+            let yShift = canvasHeight / 2 - blockBounds.midY
+            let textStartX = horizontalPadding + iconArea
+            for (index, line) in ctLines.enumerated() {
+                let x: CGFloat
+                switch alignment {
+                case .left: x = textStartX
+                case .center: x = textStartX + (textWidth - widths[index]) / 2
+                case .right: x = textStartX + textWidth - widths[index]
+                }
+                context.textPosition = CGPoint(x: x, y: baselines[index] + yShift)
+                CTLineDraw(line, context)
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+}
+
 /// The menu bar badge for the calendar feature. Plain is the system calendar
 /// glyph; date draws a template calendar page with the abbreviated weekday
 /// and day number, so the menu bar tint keeps it legible in either appearance.
@@ -453,27 +570,32 @@ enum MenuBarCalendarIcon {
                 rings.line(to: NSPoint(x: x, y: 16.1))
             }
             rings.stroke()
-            let paragraph = NSMutableParagraphStyle()
-            paragraph.alignment = .center
-            paragraph.lineBreakMode = .byClipping
-            let weekdayAttributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 4.9, weight: .semibold),
-                .foregroundColor: ink,
-                .paragraphStyle: paragraph,
-            ]
-            let dayAttributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 7.8, weight: .bold),
-                .foregroundColor: ink,
-                .paragraphStyle: paragraph,
-            ]
-            (weekday as NSString).draw(in: NSRect(x: 2.5, y: 6.9, width: 14, height: 4.4),
-                                       withAttributes: weekdayAttributes)
-            (day as NSString).draw(in: NSRect(x: 2.5, y: 1.2, width: 14, height: 5.8),
-                                   withAttributes: dayAttributes)
+            let weekdayLine = line(weekday, font: NSFont.systemFont(ofSize: 4.9, weight: .semibold),
+                                   ink: ink)
+            let dayLine = line(day, font: NSFont.systemFont(ofSize: 7.8, weight: .bold),
+                               ink: ink)
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            func drawCentered(_ line: CTLine, centerY: CGFloat) {
+                let bounds = CTLineGetBoundsWithOptions(line, [.useGlyphPathBounds])
+                context.textPosition = CGPoint(x: canvas.width / 2 - bounds.midX,
+                                               y: centerY - bounds.midY)
+                CTLineDraw(line, context)
+            }
+            drawCentered(weekdayLine, centerY: 8.9)
+            drawCentered(dayLine, centerY: 4.1)
             return true
         }
         image.isTemplate = true
         return image
+    }
+
+    private static func line(_ text: String, font: NSFont, ink: NSColor) -> CTLine {
+        let attributes: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): font as CTFont,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): ink.cgColor,
+        ]
+        return CTLineCreateWithAttributedString(
+            NSAttributedString(string: text, attributes: attributes) as CFAttributedString)
     }
 
     private static func text(template: String, now: Date, locale: Locale,
