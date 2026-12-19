@@ -28,6 +28,7 @@ All notable changes to this project are documented here. The format follows
 - App Switcher checks windows less often when a title changes rapidly in the background. Thanks to @signingoff-dubey.
 - The microphone and system audio prompts and the permissions guide explain audio-only recordings, streaming and sharing.
 - The video quality menu explains how Small file changes the picture dimensions and when these settings apply.
+- Scratchpad does less work when you open or close the preview of a long note.
 
 ### Fixed
 - With “Hide content in full screen” on, Dynamic Island no longer hides in the middle of a file drag, so the place to drop the file stays put. App Switcher also keeps Command-Tab while you drag. Thanks to @Valexander7 and @yusrmuttaqien.
@@ -56,7 +57,7 @@ All notable changes to this project are documented here. The format follows
 - Snippets with line breaks, Command Bar and Clipboard history paste on keyboard layouts where V sits on another key, such as Dvorak and Turkish F. Thanks to @mbastakis.
 - With Paste as plain text set to Command-V, a snippet with line breaks is inserted instead of only erasing its trigger. Thanks to @gmakstutis and @Xander-AJ.
 - Super key turns on when a keyboard has its own key mappings from another app, and leaves those mappings in place. Thanks to @Helloworld862 and @azharpratama.
-- Super key is ready on a keyboard that reconnects, or after the Mac wakes, before the first press. Thanks to @Polovinkin, @andreasmartin and @LechTheMitch.
+- Super key checks the keyboard mappings again when a keyboard reconnects or the Mac wakes. Thanks to @Polovinkin, @andreasmartin and @LechTheMitch.
 - A screen recording that ended on a still screen is saved with its full length. The video used to stop at the last change while the sound kept playing.
 - Restart and Shut Down in Command Bar now respect the macOS setting for reopening windows when you log back in. Thanks to @pauloo27.
 - Command Bar can now find system utilities such as Keychain Access. Thanks to @iva-zhu and @khaled-0.
@@ -92,11 +93,11 @@ All notable changes to this project are documented here. The format follows
 - Muting an app or turning it down now works while switching audio outputs. A failed switch no longer applies a volume increase to the previous output.
 - Quit on Close keeps apps open if a window is minimized or the last window check fails. Thanks to @Renginiuveidrodis.
 - Holding Return in the Command Bar no longer confirms an action by itself. Press Return again or click to confirm.
-- After a pause in input handling, Cleaning Mode, shortcut recording and the green window button ignore unfinished gestures.
+- Cleaning Mode keeps the keyboard locked while the app is busy. You can still press Escape five times to unlock it. Shortcut recording and the green window button ignore unfinished gestures after a pause.
 - Keep Awake respects the Power rule delay even if you unplug the Mac just after starting an open-ended session.
 - New File appears in Finder even when a disk connects while the extension starts.
 - When macOS refuses to turn on an inactive monitor, the app checks its identity before trying again. If the connection is ambiguous, click again to turn it on.
-- The Shelf keeps track of the original file after a move or restart. If the file cannot be verified, add it again to open it with a double click.
+- The Shelf follows the original file after a move or restart. If a new save cannot be distinguished from a different file, double-clicking asks before opening it and updating the Shelf.
 - Dynamic Island shows the full percentage above 100% in the mixer. The speaker icon follows the volume and turns orange for a boost. Thanks to @stieludv.
 - Long screenshot titles fit on compact cards in the island without hiding the time or the buttons.
 - Scratchpad checks the right task after you edit accented text. A click from a previous tab no longer changes a note with identical text.
@@ -110,12 +111,20 @@ All notable changes to this project are documented here. The format follows
 - The Shelf menu no longer opens a different file that takes the original file’s name while the menu is open.
 - Recent screenshots and recordings show the time since capture in the app language.
 - Finder no longer starts a second file operation when a slow check has already let Paste through.
-- Copied screenshots use the same verified folder for saving and cleanup. Cleanup skips files the app cannot identify as its own.
+- Copied screenshots use the same verified folder for saving and cleanup. Cleanup also recognizes private copies from earlier versions and skips files it cannot identify.
 - Long microphone and recording labels fit on the controls in Dynamic Island.
 - Clipboard History and the Command Bar cancel a pending paste if the destination changes or the shortcut would send a different command.
 - Excluding an app no longer makes an update appear to belong to another app with a similar name. App Updates checks your preferences again before sending more requests.
 - Scheduled scans can run again after you turn Cleaner off and back on during an unattended scan.
 - A slow response in the App Switcher no longer lets one key close windows in two apps.
+- Super key tracks changes separately on each keyboard and retries if macOS takes time to confirm the change, so turning it off can restore the original key.
+- If you quit just after stopping a video, the app shows that it is still saving. You can quit or retry a settings import once the video is ready. A new quit request after 20 seconds can still interrupt a stalled save.
+- The Features list keeps your place when the restart or unused features notice changes twice in a row. Thanks to @COMEBACKISREAL.
+- Text Snippets skips an expansion when the last key has already reached the app. It also checks the destination before a delayed paste.
+- Paste Image as File skips a delayed paste in Finder if the copy or the destination changes. If a read takes more than a second, you may need to paste again.
+- Capture tools in Dynamic Island use shorter names when space is tight, so you can tell a scrolling capture from a regular screenshot.
+- App Switcher goes straight to a window on another desktop even if its app opened it late in a long session, such as a private window in Safari. Thanks to @JustinFB.
+- A monitor that briefly stops answering after the Mac wakes gets its real brightness level back, even with its speaker controls off. Thanks to @maheshsaiganesh.
 
 ## [3.4.6] - 2026-12-05
 

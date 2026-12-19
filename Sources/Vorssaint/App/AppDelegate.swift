@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var popoverCloseCompletions: [() -> Void] = []
     private var isTerminating = false
     private var terminationPreparationPending = false
+    private var quittingForBundleChange = false
     private var cancellables = Set<AnyCancellable>()
     private var settingsWindow: NSWindow?
     private var settingsKeepsAppRegular = false
@@ -328,8 +329,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         UserDefaults.standard.removeObject(forKey: DefaultsKey.startupDidNotFinish)
     }
 
+    /// The installer is already waiting for our exit, or uninstall has
+    /// already removed our data. Only this request may skip the video delay.
+    static func terminateForBundleChange() {
+        let delegate = NSApp.delegate as? AppDelegate
+        delegate?.quittingForBundleChange = true
+        defer { delegate?.quittingForBundleChange = false }
+        NSApp.terminate(nil)
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let bundleChange = quittingForBundleChange
+        quittingForBundleChange = false
         if terminationPreparationPending { return .terminateLater }
+        // Video delivery needs the main queue and may open an editor. Decline
+        // this quit before AppKit enters its modal wait or we close admission.
+        if !bundleChange, ScreenRecorderService.shared.shouldCancelTerminationForVideo() {
+            FeatureRuntime.shared.cancelRelaunch()
+            return .terminateCancel
+        }
         let finderPending = FinderNewFileService.beginTermination()
         _ = ScreenCaptureService.shared.cancelCountdownIfActive()
         let audioPending = ScreenRecorderService.shared.beginTermination()
