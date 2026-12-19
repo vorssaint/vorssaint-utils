@@ -530,6 +530,7 @@ enum SettingsDirectory {
                                        icon: "filemenu.and.selection",
                                        featureKeywords: [
                                         (.finderCutPaste, [s.cutPasteEnable]),
+                                        (.finderFolderDrop, [FeatureStrings.finderFolderDrop(language).title, FeatureStrings.finderFolderDrop(language).description]),
                                         (.finderRename,
                                          [FeatureStrings.finderRename(language).enableLabel]),
                                          (.finderNewFile,

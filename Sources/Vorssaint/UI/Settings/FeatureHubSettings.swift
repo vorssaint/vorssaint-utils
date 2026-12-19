@@ -1248,6 +1248,7 @@ extension AppFeature {
         case .clipboardHistory: return FeatureStrings.clipboard(language).title
         case .pastePlain: return s.pastePlainName
         case .finderCutPaste: return s.cutPasteName
+        case .finderFolderDrop: return FeatureStrings.finderFolderDrop(language).title
         case .finderRename: return FeatureStrings.finderRename(language).hubTitle
         case .finderNewFile: return FeatureStrings.finderNewFile(language).title
         case .shelf: return s.shelfName
@@ -1336,6 +1337,7 @@ extension AppFeature {
         case .clipboardHistory: return hub.descClipboardHistory
         case .pastePlain: return hub.descPastePlain
         case .finderCutPaste: return hub.descFinderCutPaste
+        case .finderFolderDrop: return FeatureStrings.finderFolderDrop(L10n.shared.language).description
         case .finderRename: return FeatureStrings.finderRename(L10n.shared.language).hubDescription
         case .finderNewFile: return FeatureStrings.finderNewFile(L10n.shared.language).description
         case .shelf: return hub.descShelf

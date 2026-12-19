@@ -187,6 +187,8 @@ struct GlobalShortcut: Equatable, Hashable {
     // combination; the others use the free ⌃⌥⌘ letters.
     static let pastePlainDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_V),
                                                   modifiers: [.shift, .option, .command])
+    static let finderFolderDropDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_F),
+                                                       modifiers: [.control, .option, .command])
     static let finderRenameDefault = GlobalShortcut(keyCode: Int64(kVK_F2), modifiers: [])
     static let colorPickerDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_C),
                                                    modifiers: [.control, .option, .command])
@@ -745,6 +747,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     case soundOutputSwitcher
     case pastePlain
     case finderRename
+    case finderFolderDrop
     case colorPicker
     case screenOCR
     case screenQR
@@ -786,6 +789,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .soundOutputSwitcher: return DefaultsKey.soundOutputSwitcherShortcut
         case .pastePlain: return DefaultsKey.pastePlainShortcut
         case .finderRename: return DefaultsKey.finderRenameShortcut
+        case .finderFolderDrop: return DefaultsKey.finderFolderDropShortcut
         case .colorPicker: return DefaultsKey.colorPickerShortcut
         case .screenOCR: return DefaultsKey.screenOCRShortcut
         case .screenQR: return DefaultsKey.screenQRShortcut
@@ -827,6 +831,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .soundOutputSwitcher: return .soundOutputSwitcherDefault
         case .pastePlain: return .pastePlainDefault
         case .finderRename: return .finderRenameDefault
+        case .finderFolderDrop: return .finderFolderDropDefault
         case .colorPicker: return .colorPickerDefault
         case .screenOCR: return .screenOCRDefault
         case .screenQR: return .screenQRDefault
@@ -863,7 +868,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
 
     static let clearedShortcutStorageValue = "none"
 
-    var supportsClearing: Bool { self == .keepAwake || self == .snippetLibrary }
+    var supportsClearing: Bool { self == .keepAwake || self == .snippetLibrary || self == .finderFolderDrop }
 
     func assignedShortcut(storedValue: (String) -> String? = { UserDefaults.standard.string(forKey: $0) })
         -> GlobalShortcut? {
@@ -905,6 +910,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .soundOutputSwitcher: return strings.soundOutputSwitcherTitle
         case .pastePlain: return strings.pastePlainName
         case .finderRename: return FeatureStrings.finderRename(L10n.shared.language).hubTitle
+        case .finderFolderDrop: return FeatureStrings.finderFolderDrop(L10n.shared.language).shortcutLabel
         case .colorPicker: return strings.colorPickerName
         case .screenOCR: return strings.ocrName
         case .screenQR: return strings.qrScanName
@@ -983,6 +989,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .soundOutputSwitcher: return [DefaultsKey.soundOutputSwitcherEnabled]
         case .pastePlain: return [DefaultsKey.pastePlainEnabled]
         case .finderRename: return [DefaultsKey.finderRenameEnabled]
+        case .finderFolderDrop: return [DefaultsKey.finderFolderDropEnabled]
         case .colorPicker: return [DefaultsKey.colorPickerShortcutEnabled]
         case .screenOCR: return [DefaultsKey.screenOCRShortcutEnabled]
         case .screenQR: return [DefaultsKey.screenQRShortcutEnabled]
@@ -1025,6 +1032,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .soundOutputSwitcher: return .soundOutputSwitcher
         case .pastePlain: return .pastePlain
         case .finderRename: return .finderRename
+        case .finderFolderDrop: return .finderFolderDrop
         case .colorPicker: return .colorPicker
         case .screenOCR, .screenQR: return .screenOCR
         case .micMute: return .micMute

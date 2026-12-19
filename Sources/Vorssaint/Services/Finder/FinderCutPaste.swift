@@ -818,6 +818,10 @@ enum FinderBridge {
     }
 
     static func move(_ urls: [URL], into dir: URL) -> (ok: Bool, canceled: Bool) {
+        transfer(urls, into: dir, copy: false)
+    }
+
+    static func transfer(_ urls: [URL], into dir: URL, copy: Bool) -> (ok: Bool, canceled: Bool) {
         guard AppleScriptRunner.consentToAutomate(bundleID: finderBundleID) else {
             return (false, false)
         }
@@ -829,7 +833,7 @@ enum FinderBridge {
             tell application "Finder"
                 set targets to {}
                 \(targets)
-                move targets to folder (POSIX file \(AppleScriptRunner.literal(dir.path)) as alias) without replacing
+                \(copy ? "duplicate" : "move") targets to folder (POSIX file \(AppleScriptRunner.literal(dir.path)) as alias) without replacing
             end tell
         end timeout
         """
