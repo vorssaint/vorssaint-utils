@@ -1822,7 +1822,8 @@ enum WindowActivator {
               pid > 0, pid != ProcessInfo.processInfo.processIdentifier else { return false }
         let axApp = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(axApp, 0.35)
-        guard let axWindow = axElement(windowID: windowID, in: axApp, pid: pid) else { return false }
+        guard let axWindow = axElement(windowID: windowID, in: axApp, pid: pid,
+                                       searchesLonger: true) else { return false }
         AXUIElementSetMessagingTimeout(axWindow, 0.35)
         AXUIElementSetAttributeValue(axApp, kAXMainWindowAttribute as CFString, axWindow)
         AXUIElementSetAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, axWindow)
@@ -1891,8 +1892,9 @@ enum WindowActivator {
     /// pid is supplied, falls back to a bounded remote lookup for a window the
     /// app does not describe there. A caller that only observes never supplies
     /// the pid, so an observation does not pay for the remote scan.
-    private static func axElement(windowID: CGWindowID, in axApp: AXUIElement, pid: pid_t? = nil) -> AXUIElement? {
-        AXWindowResolver.element(for: windowID, in: axApp, pid: pid)
+    private static func axElement(windowID: CGWindowID, in axApp: AXUIElement, pid: pid_t? = nil,
+                                  searchesLonger: Bool = false) -> AXUIElement? {
+        AXWindowResolver.element(for: windowID, in: axApp, pid: pid, searchesLonger: searchesLonger)
     }
 
     fileprivate static func axElementForMinimizeRestore(windowID: CGWindowID,
