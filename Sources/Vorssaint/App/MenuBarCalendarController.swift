@@ -85,7 +85,27 @@ final class MenuBarCalendarController: NSObject {
             style: style, customFormat: custom, showsSeconds: seconds,
             showsNextEvent: MenuBarCalendarSupport.showsNextEvent,
             locale: locale, untitled: FeatureStrings.notchCalendar(language).untitled)
-        button.title = title.isEmpty ? text.title : title
+        let renderedTitle = title.isEmpty ? text.title : title
+        let stacked = renderedTitle.contains("\n")
+        let font = MenuBarRenderer.statusFont(stacked: stacked)
+        let attributed = NSMutableAttributedString(string: renderedTitle)
+        attributed.addAttribute(.font, value: font,
+                                range: NSRange(location: 0, length: attributed.length))
+        if stacked {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.alignment = .center
+            paragraph.lineBreakMode = .byClipping
+            paragraph.minimumLineHeight = MenuBarRenderer.statusLineHeight(stacked: true)
+            paragraph.maximumLineHeight = MenuBarRenderer.statusLineHeight(stacked: true)
+            attributed.addAttribute(.paragraphStyle, value: paragraph,
+                                    range: NSRange(location: 0, length: attributed.length))
+            attributed.addAttribute(.baselineOffset, value: -0.4,
+                                    range: NSRange(location: 0, length: attributed.length))
+        }
+        if !attributed.isEqual(to: button.attributedTitle) {
+            button.font = font
+            button.attributedTitle = attributed
+        }
         if statusItem.length != NSStatusItem.variableLength {
             statusItem.length = NSStatusItem.variableLength
         }
@@ -102,7 +122,7 @@ final class MenuBarCalendarController: NSObject {
             button.imagePosition = .noImage
         }
         button.toolTip = tooltip(now: now, locale: locale, language: language)
-        button.setAccessibilityLabel(button.title)
+        button.setAccessibilityLabel(renderedTitle.replacingOccurrences(of: "\n", with: " "))
         scheduleClock(format: MenuBarCalendarSupport.dateFormat(
             style: style, customFormat: custom, showsSeconds: seconds, locale: locale))
     }

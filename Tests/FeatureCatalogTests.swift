@@ -463,6 +463,26 @@ enum FeatureCatalogTests {
             untitled: "Untitled", maximumLength: 100)
         suite.expect(menuCalendarTitle.hasSuffix(" · Design review"),
                "the next event follows the menu bar clock")
+        suite.expect(MenuBarCalendarStyle.sanitized("twoLine") == .twoLine,
+               "the two-line menu bar calendar style is preserved")
+        let twoLineMenuClock = MenuBarCalendarSupport.clockText(
+            now: menuCalendarNow, style: .twoLine, customFormat: "",
+            showsSeconds: false, locale: menuCalendarLocale, calendar: menuCalendarCalendar)
+        let twoLineLines = twoLineMenuClock.split(separator: "\n").map(String.init)
+        suite.expect(twoLineLines.count == 2 && twoLineLines[0] == "Jan 1"
+                && twoLineLines[1].hasPrefix("Thu "),
+               "the two-line menu bar style puts the date above the weekday and time")
+        suite.expect(MenuBarCalendarSupport.compact("  Dec   18 \n Fri   22:28 ", limit: 40)
+                == "Dec 18\nFri 22:28",
+               "compacting a two-line menu bar title keeps its line break")
+        let twoLineMenuTitle = MenuBarCalendarSupport.title(
+            now: menuCalendarNow, events: [menuCalendarEvent], style: .twoLine,
+            customFormat: "", showsSeconds: false, showsNextEvent: true,
+            locale: menuCalendarLocale, calendar: menuCalendarCalendar,
+            untitled: "Untitled", maximumLength: 100)
+        suite.expect(twoLineMenuTitle.split(separator: "\n").count == 2
+                && twoLineMenuTitle.hasSuffix(" · Design review"),
+               "a next event stays on the second line of the two-line clock")
 
         suite.expect(MouseAccelerationSupport.validatedRegistryID(nil) == nil
                 && MouseAccelerationSupport.validatedRegistryID(0) == nil

@@ -66,8 +66,9 @@ struct MenuBarCalendarSettings: View {
                             .font(.system(size: 13, weight: .medium))
                     }
                     Text(preview)
-                        .font(.system(size: MenuBarRenderer.statusFontSize(stacked: false),
+                        .font(.system(size: MenuBarRenderer.statusFontSize(stacked: preview.contains("\n")),
                                       weight: .medium, design: .monospaced))
+                        .multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
