@@ -181,7 +181,7 @@ struct NotchTimerView: View {
         }
     }
 
-    /// The primary button and the clock; the phase and the way out are in
+    /// The playback controls and the clock; the phase and the way out are in
     /// the top row.
     private var activeTimer: some View {
         HStack(spacing: 16) {
@@ -189,9 +189,16 @@ struct NotchTimerView: View {
                 roundButton(symbol: service.session.isPaused ? "play.fill" : "pause.fill",
                             title: service.session.isPaused ? text.resume : l10n.s.actionPause,
                             action: service.pauseOrResume)
-            } else if service.session.canStartNext {
-                roundButton(symbol: "play.fill", title: text.start + " " + text.phase(service.session.nextPhase),
-                            action: service.startNext)
+            }
+            if service.session.canAdvance {
+                if let next = service.session.nextPhase {
+                    let title = service.session.completed ? text.start + " " + text.phase(next)
+                        : text.nextPhase + ", " + text.phase(next)
+                    roundButton(symbol: service.session.completed ? "play.fill" : "forward.end.fill",
+                                title: title, action: service.advance)
+                } else {
+                    roundButton(symbol: "checkmark", title: text.finishPomodoro, action: service.advance)
+                }
             }
             Spacer(minLength: 0)
             if service.session.isRunning {
