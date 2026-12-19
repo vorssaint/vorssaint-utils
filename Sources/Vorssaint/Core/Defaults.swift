@@ -464,6 +464,12 @@ enum DefaultsKey {
     static let menuBarCalendarShowsSeconds = "menuBarCalendarShowsSeconds"
     static let menuBarCalendarShowsNextEvent = "menuBarCalendarShowsNextEvent"
     static let menuBarCalendarShowsIcon = "menuBarCalendarShowsIcon"
+    static let menuBarCalendarIconStyle = "menuBarCalendarIconStyle"
+    static let menuBarCalendarRow1Order = "menuBarCalendarRow1Order"
+    static let menuBarCalendarRow1Items = "menuBarCalendarRow1Items"
+    static let menuBarCalendarRow2Order = "menuBarCalendarRow2Order"
+    static let menuBarCalendarRow2Items = "menuBarCalendarRow2Items"
+    static let menuBarCalendarTwoLines = "menuBarCalendarTwoLines"
     static let menuBarCalendarWeekNumbers = "menuBarCalendarWeekNumbers"
     static let menuBarCalendarExcluded = "menuBarCalendarExcluded"
     static let monitorMemoryMetric = "monitorMemoryMetric" // used | app
@@ -1800,6 +1806,12 @@ enum Defaults {
         DefaultsKey.menuBarCalendarShowsSeconds: false,
         DefaultsKey.menuBarCalendarShowsNextEvent: true,
         DefaultsKey.menuBarCalendarShowsIcon: false,
+        DefaultsKey.menuBarCalendarIconStyle: MenuBarCalendarIconStyle.plain.rawValue,
+        DefaultsKey.menuBarCalendarRow1Order: MenuBarCalendarSupport.defaultRowOrderRaw,
+        DefaultsKey.menuBarCalendarRow1Items: MenuBarCalendarSupport.defaultRow1ItemsRaw,
+        DefaultsKey.menuBarCalendarRow2Order: MenuBarCalendarSupport.defaultRowOrderRaw,
+        DefaultsKey.menuBarCalendarRow2Items: MenuBarCalendarSupport.defaultRow2ItemsRaw,
+        DefaultsKey.menuBarCalendarTwoLines: false,
         DefaultsKey.menuBarCalendarWeekNumbers: false,
         DefaultsKey.menuBarCalendarExcluded: [String](),
         DefaultsKey.monitorMemoryMetric: "used",
