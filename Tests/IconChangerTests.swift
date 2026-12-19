@@ -67,6 +67,14 @@ enum IconChangerTests {
             in: [ruleA, ruleB], bundleID: nil, appPath: "/Users/test/CustomApps/Beta.app") == 1,
                      "rules without a bundle identifier match by normalized app path")
 
+        suite.expect(IconChangerSupport.findExistingRuleIndex(
+            in: [ruleB], bundleID: "com.example.replacement", appPath: ruleB.appPath) == nil,
+                     "an identified replacement does not overwrite a path-only rule")
+        var unsafeRule = ruleB
+        unsafeRule.iconFileName = "../unrelated.png"
+        suite.expect(IconChangerSupport.decodeRules(IconChangerSupport.encodeRules([ruleA, unsafeRule])) == [ruleA],
+                     "an out-of-directory icon name is discarded without losing other rules")
+
         // MARK: Watcher event matching
 
         let matchesExact = IconChangerSupport.matchingRules(
@@ -242,7 +250,21 @@ enum IconChangerTests {
                 try data.write(to: contents.appendingPathComponent("Info.plist"))
             }
 
+            try writeMockApp(at: appURL, bundleID: "", version: "1.0", build: "100")
+            var pathOnly = ruleB
+            pathOnly.appPath = appURL.path
+            let original = IconChangerSupport.restore(pathOnly, running: [], locate: { _ in nil }) { url, id in
+                url == appURL && id == nil
+            }
+            suite.expect(original == nil, "a path-only rule still resolves its unidentified app")
+
+            try Data("invalid plist".utf8).write(to: appURL.appendingPathComponent("Contents/Info.plist"))
+            suite.expect(IconChangerSupport.validateAppBundle(at: appURL) == .failure(.notAnApp),
+                         "a corrupt Info.plist is not mistaken for an app lacking an identifier")
+
             try writeMockApp(at: appURL, version: "1.0", build: "100")
+            let replaced = IconChangerSupport.restore(pathOnly, running: [], locate: { _ in nil }) { _, _ in true }
+            suite.expect(replaced == .appMissing, "a path-only rule never clears the icon of an identified replacement")
 
             // Validate mock bundle metadata & Catalyst bundle detection
             if case .success(let meta) = IconChangerSupport.validateAppBundle(at: appURL) {

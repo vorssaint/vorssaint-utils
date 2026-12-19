@@ -10,7 +10,6 @@ import UniformTypeIdentifiers
 /// preview and apply it, and manage customized apps that persist across updates.
 struct IconChangerView: View {
     private typealias Support = IconChangerSupport
-    private enum IconImportTarget { case composer, rule(Support.IconRule) }
     private struct SelectedApp {
         let url: URL
         let metadata: Support.BundleMetadata?
@@ -31,7 +30,8 @@ struct IconChangerView: View {
     @State private var iconDropTargeted = false
     @State private var rowDropTargetID: UUID?
     @State private var showingAppPicker = false
-    @State private var iconImportTarget: IconImportTarget?
+    @State private var showingIconPicker = false
+    @State private var iconImportRule: Support.IconRule?
     @State private var pendingRestore: Support.IconRule?
 
     private var text: IconChangerStrings { FeatureStrings.iconChanger(l10n.language) }
@@ -62,11 +62,10 @@ struct IconChangerView: View {
             AppPickerView(canBrowseApplications: true, onCancel: { showingAppPicker = false },
                           onSelect: { showingAppPicker = false; selectApp($0) })
         }
-        .fileImporter(isPresented: Binding(get: { iconImportTarget != nil }, set: { if !$0 { iconImportTarget = nil } }),
-                      allowedContentTypes: Self.allowedIconTypes) { result in
-            let target = iconImportTarget; iconImportTarget = nil
+        .fileImporter(isPresented: $showingIconPicker, allowedContentTypes: Self.allowedIconTypes) { result in
+            defer { iconImportRule = nil }
             guard let url = try? result.get() else { return }
-            if case .rule(let rule) = target {
+            if let rule = iconImportRule {
                 service.applyCustomIcon(imageURL: url, toAppAt: URL(fileURLWithPath: rule.appPath, isDirectory: true), expectedID: rule.bundleID, roundCorners: rule.roundCorners)
             } else { selectIconURL(url) }
         }
@@ -164,7 +163,7 @@ struct IconChangerView: View {
                     placeholderSubtitle: text.dropIconSubtitle, isTargeted: iconDropTargeted,
                     onClear: selectedIcon != nil ? { selectedIcon = nil } : nil
                 ) {
-                    Button(text.chooseIconButton) { iconImportTarget = .composer }
+                    Button(text.chooseIconButton) { chooseIcon() }
                     Button(l10n.s.menuPaste) { pasteIconFromClipboard() }
                 }
                 .onDrop(of: [.fileURL, .image], isTargeted: $iconDropTargeted) {
@@ -304,7 +303,7 @@ struct IconChangerView: View {
                 if status == .writeFailed { Button(l10n.s.permissionOpenSettings) { Permissions.shared.openAppManagementSettings() } }
                 Group {
                     if isRunning { Button(text.relaunchButton) { service.relaunchApp(for: rule.id) } }
-                    Button(text.changeIconButton) { iconImportTarget = .rule(rule) }
+                    Button(text.changeIconButton) { chooseIcon(for: rule) }
                     Button { service.verifyRule(id: rule.id, force: true) } label: { Image(systemName: "arrow.clockwise") }
                         .help(text.reapplyButton).accessibilityLabel(text.reapplyButton).disabled(rule.restorePending)
                     Button(role: .destructive) { pendingRestore = rule } label: { Image(systemName: "arrow.uturn.backward") }
@@ -368,6 +367,7 @@ struct IconChangerView: View {
             let clean = url.standardizedFileURL
             selectedApp = SelectedApp(url: clean, metadata: nil, icon: NSWorkspace.shared.icon(forFile: clean.path))
         case .failure(.notAnApp):
+            selectedApp = nil
             service.reportNotice(kind: .error, message: text.errorNotAnApp)
         }
     }
@@ -377,6 +377,12 @@ struct IconChangerView: View {
         app.icon = Support.findExistingRuleIndex(in: service.rules, bundleID: app.metadata?.bundleID, appPath: app.url.path)
             .flatMap { service.cachedPreviewImage(for: service.rules[$0]) } ?? NSWorkspace.shared.icon(forFile: app.url.path)
         selectedApp = app
+    }
+
+    private func chooseIcon(for rule: Support.IconRule? = nil) {
+        // The importer can reset its presentation binding before it delivers the URL.
+        iconImportRule = rule
+        showingIconPicker = true
     }
 
     private func selectIconURL(_ url: URL) {

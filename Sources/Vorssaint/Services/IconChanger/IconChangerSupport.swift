@@ -70,19 +70,19 @@ enum IconChangerSupport {
 
     static func validateAppBundle(at url: URL, fileManager: FileManager = .default) -> Result<BundleMetadata, AppValidationError> {
         let std = url.standardizedFileURL, path = std.path
-        if isSystemProtectedPath(path) || isSystemProtectedPath(std.resolvingSymlinksInPath().path) { return .failure(.systemProtected) }
+        let resolvedPath = std.resolvingSymlinksInPath().path
+        if isSystemProtectedPath(path) || isSystemProtectedPath(resolvedPath) { return .failure(.systemProtected) }
         var isDir: ObjCBool = false
         let infoURL = std.appendingPathComponent("Contents/Info.plist", isDirectory: false)
-        guard !isInTrash(path), std.pathExtension.lowercased() == "app",
+        guard !isInTrash(path), !isInTrash(resolvedPath), std.pathExtension.lowercased() == "app",
               fileManager.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue,
-              fileManager.fileExists(atPath: infoURL.path) else { return .failure(.notAnApp) }
+              let info = NSDictionary(contentsOf: infoURL) as? [String: Any] else { return .failure(.notAnApp) }
 
-        let info = NSDictionary(contentsOf: infoURL) as? [String: Any]
-        let rawID = (info?["CFBundleIdentifier"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawID = (info["CFBundleIdentifier"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         var name = fileManager.displayName(atPath: path).trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty { name = std.deletingPathExtension().lastPathComponent }
         if name.lowercased().hasSuffix(".app") { name.removeLast(4) }
-        let hasDockPlugIn = (info?["NSDockTilePlugIn"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        let hasDockPlugIn = (info["NSDockTilePlugIn"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         return .success(BundleMetadata(
             bundleID: rawID?.isEmpty == false ? rawID : nil, appName: name, appPath: path,
             version: bundleVersionString(from: info), isMacCatalyst: isMacCatalystInfo(info),
@@ -101,7 +101,7 @@ enum IconChangerSupport {
         func match(_ url: URL) -> ResolvedApp? {
             switch validateAppBundle(at: url) {
             case .success(let meta):
-                guard rule.bundleID == nil || meta.bundleID == rule.bundleID else { return nil }
+                guard meta.bundleID == rule.bundleID else { return nil }
                 return .found(url, meta)
             case .failure(.systemProtected): blocked = true
             case .failure(.notAnApp): break
@@ -225,11 +225,17 @@ enum IconChangerSupport {
     }
 
     static func decodeRules(_ json: String?) -> [IconRule] {
-        json?.data(using: .utf8).flatMap { try? JSONDecoder().decode([IconRule].self, from: $0) } ?? []
+        guard let data = json?.data(using: .utf8),
+              let rules = try? JSONDecoder().decode([IconRule].self, from: data) else { return [] }
+        // Only a local PNG name may be appended to the storage directory for writes and removal.
+        return rules.filter { rule in
+            let name = rule.iconFileName
+            return name.hasSuffix(".png") && !name.contains("/") && !name.contains("\0")
+        }
     }
 
     static func findExistingRuleIndex(in rules: [IconRule], bundleID: String?, appPath: String) -> Int? {
-        if let bundleID, !bundleID.isEmpty, let idx = rules.firstIndex(where: { $0.bundleID == bundleID }) { return idx }
+        if let bundleID, !bundleID.isEmpty { return rules.firstIndex { $0.bundleID == bundleID } }
         let clean = normalizedPath(appPath)
         return rules.firstIndex { $0.bundleID == nil && normalizedPath($0.appPath) == clean }
     }
