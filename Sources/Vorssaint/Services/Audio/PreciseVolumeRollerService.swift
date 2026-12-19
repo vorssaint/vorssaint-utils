@@ -23,6 +23,8 @@ final class PreciseVolumeRollerService: ObservableObject {
     private var pendingNotchKeys = 0
     /// Monitor volume presses this tap claimed and has not yet seen released,
     /// so their key-ups are consumed too. Main thread only: the tap runs there.
+    /// A target without a device is a press the pointer sent to a monitor's
+    /// own speakers.
     private var monitorVolumeKeysHeld: [BrightnessSupport.VolumeKeyAction: BrightnessSupport.SpeakerTarget] = [:]
     /// Island steps bypass the system, so its volume click plays on release here.
     /// Waits for both the release and the last step's adjustment, so a failed
@@ -256,6 +258,8 @@ final class PreciseVolumeRollerService: ObservableObject {
     /// Routes a volume press to the monitor the sound plays through, when macOS
     /// cannot set that output's volume. Every other press keeps its path. The
     /// tap only queues the change. All device I/O happens on the DDC queue.
+    /// With the keys following the pointer, a press over another monitor's
+    /// speakers goes there instead.
     private func routeMonitorVolume(_ nsEvent: NSEvent, flags: CGEventFlags) -> Bool {
         guard let press = BrightnessSupport.volumeKeyEvent(
             subtype: Int(nsEvent.subtype.rawValue), data1: nsEvent.data1) else { return false }
@@ -275,29 +279,43 @@ final class PreciseVolumeRollerService: ObservableObject {
             if feedback?.monitorTarget != nil { feedback = nil }
         }
         if press.isRepeat && held == nil { return false }
-        guard let fine = BrightnessSupport.volumeKeyFineness(
-            option: flags.contains(.maskAlternate), shift: flags.contains(.maskShift),
-            commandOrControl: !flags.isDisjoint(with: [.maskCommand, .maskControl])),
-              BrightnessService.shared.wantsMonitorVolumeKeys,
-              let output = AppVolumeMixer.shared.monitorOutput,
-              press.action != .toggleMute || output.canToggleMute else {
+        func unclaimed() -> Bool {
             if !press.isRepeat {
                 DispatchQueue.main.async { BrightnessService.shared.rescanForUnclaimedVolumeKey() }
             }
             return press.isRepeat && held != nil
         }
-        if press.isRepeat, held != output.target || press.action == .toggleMute { return true }
-        monitorVolumeKeysHeld[press.action] = output.target
+        guard let fine = BrightnessSupport.volumeKeyFineness(
+            option: flags.contains(.maskAlternate), shift: flags.contains(.maskShift),
+            commandOrControl: !flags.isDisjoint(with: [.maskCommand, .maskControl])),
+              BrightnessService.shared.wantsMonitorVolumeKeys else { return unclaimed() }
         let action = press.action
         // The precise volume setting applies to the monitor as it does to any
         // other output: wheel bursts are thinned by the same gate and each
         // accepted click takes the fine step.
         let precise = AppFeature.mixer.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.preciseVolumeRollerEnabled)
-        if precise, case let .step(direction) = action,
-           !gate.accepts(direction > 0 ? .up : .down, at: ProcessInfo.processInfo.systemUptime) {
+        func thinned() -> Bool {
+            guard precise, case let .step(direction) = action else { return false }
+            return !gate.accepts(direction > 0 ? .up : .down, at: ProcessInfo.processInfo.systemUptime)
+        }
+        let pointerTarget = press.isRepeat
+            ? held.flatMap { $0.deviceID == nil ? $0 : nil }
+            : BrightnessService.shared.pointerSpeakerTarget(for: action)
+        if let pointerTarget {
+            if press.isRepeat && action == .toggleMute { return true }
+            monitorVolumeKeysHeld[action] = pointerTarget
+            if thinned() { return true }
+            DispatchQueue.main.async { [weak self] in
+                self?.applyPointerVolumeKey(action, target: pointerTarget, fine: fine || precise)
+            }
             return true
         }
+        guard let output = AppVolumeMixer.shared.monitorOutput,
+              action != .toggleMute || output.canToggleMute else { return unclaimed() }
+        if press.isRepeat, held != output.target || action == .toggleMute { return true }
+        monitorVolumeKeysHeld[action] = output.target
+        if thinned() { return true }
         let target = output.target
         // The monitor's speakers click like the system's own outputs: on
         // release, once the step landed, under the same feedback setting.
@@ -352,6 +370,37 @@ final class PreciseVolumeRollerService: ObservableObject {
         guard let output = AppVolumeMixer.shared.monitorOutput else { return }
         BrightnessOSD.show(displayID: output.target.displayID, level: output.volume,
                            kind: output.muted == true ? .mutedVolume : .volume)
+    }
+
+    private func applyPointerVolumeKey(_ action: BrightnessSupport.VolumeKeyAction,
+                                       target: BrightnessSupport.SpeakerTarget, fine: Bool) {
+        let service = BrightnessService.shared
+        func landed(_ applied: Bool) {
+            guard applied, let audio = service.displays.first(where: { $0.id == target.displayID && $0.isActive })?.audio,
+                  audio.target.path == target.path else { return }
+            Self.showSpeakerFeedback(audio)
+        }
+        switch action {
+        case let .step(direction):
+            let settings = service.monitorVolumeKeySettings
+            service.requestSpeakers(.step(levels: [{ settings.requestedLevel(from: $0, direction: direction, fine: fine) }],
+                                          raises: direction > 0),
+                                    target: target, requiresKeys: true, completion: landed)
+        case .toggleMute:
+            guard let display = service.displays.first(where: { $0.id == target.displayID && $0.isActive }),
+                  (display.audio?.target ?? service.speakerTargets[target.displayID])?.path == target.path else { return }
+            guard let audio = display.audio, audio.canToggleMute else {
+                service.rescanForUnclaimedVolumeKey(missingMute: true)
+                return
+            }
+            service.requestSpeakers(.toggleMute, target: audio.target, requiresKeys: true, completion: landed)
+        }
+    }
+
+    private static func showSpeakerFeedback(_ audio: BrightnessSupport.MonitorSpeakerOutput) {
+        if NotchService.shared.showVolume(audio.volume, muted: audio.muted) { return }
+        BrightnessOSD.show(displayID: audio.target.displayID, level: audio.volume,
+                           kind: audio.muted == true ? .mutedVolume : .volume)
     }
 
     private func routeNotchVolume(_ nsEvent: NSEvent, event: CGEvent) -> Bool {
