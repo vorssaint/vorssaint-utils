@@ -1,0 +1,5 @@
+module InstantSpaces {
+    header "include/ISS.h"
+    link framework "ApplicationServices"
+    export *
+}

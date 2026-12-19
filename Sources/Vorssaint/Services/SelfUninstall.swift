@@ -163,6 +163,8 @@ enum SelfUninstall {
         let mouseAccelerationRestored = MouseAccelerationService.shared.stop()
         MouseNavigationService.shared.suspend()
         MouseButtonShortcutService.shared.suspend()
+        // Hands its Mission Control shortcuts back and removes the gesture tap.
+        InstantSpacesService.shared.suspend()
         WindowMaximizer.shared.stop()
         WindowLayoutService.shared.suspend()
         PointerDisplayService.shared.suspend()
