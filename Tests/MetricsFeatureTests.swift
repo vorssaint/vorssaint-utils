@@ -273,6 +273,23 @@ enum MetricsFeatureTests {
         expectEqual(DiskMenuBarStyle.percent.value(for: emptyDisk), "0%", "disk menu bar zero capacity")
         expectEqual(DiskMenuBarStyle.free.value(for: emptyDisk), "0 B", "disk menu bar zero available space")
         expectEqual(DiskMenuBarStyle.used.value(for: emptyDisk), "0 B", "disk menu bar zero used space")
+        var internalData = diskDevice
+        internalData.id = "/Volumes/Internal"
+        internalData.mountPath = "/Volumes/Internal"
+        var externalStartup = diskDevice
+        externalStartup.id = "/"
+        externalStartup.name = "External SSD"
+        externalStartup.isInternal = false
+        var externalBackup = externalStartup
+        externalBackup.id = "/Volumes/Backup"
+        externalBackup.mountPath = "/Volumes/Backup"
+        suite.expect(DiskReading(devices: [internalData, externalStartup]).primaryDevice?.name == "External SSD",
+                     "menu bar disk follows an external startup volume over an internal drive")
+        suite.expect(DiskReading(devices: [externalBackup, internalData]).primaryDevice?.mountPath == "/Volumes/Internal",
+                     "menu bar disk falls back to the internal volume without a startup volume")
+        suite.expect(DiskReading(devices: [externalBackup]).primaryDevice?.mountPath == "/Volumes/Backup",
+                     "menu bar disk falls back to the first volume")
+        suite.expect(DiskReading().primaryDevice == nil, "menu bar disk is empty without volumes")
         suite.expect(diskDevice.purgeableBytes == 28_000_000_000, "disk reading preserves purgeable bytes")
         suite.expectClose(diskDevice.usedFraction, 163.0 / 245.0, "disk used fraction reflects physical used bytes")
 
