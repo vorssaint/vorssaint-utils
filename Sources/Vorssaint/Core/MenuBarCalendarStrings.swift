@@ -48,6 +48,26 @@ extension FeatureStrings {
             weekdayDateAndTime: "Weekday, date and time",
             twoLine: "Two lines",
             custom: "Custom")
+        case .nl: return MenuBarCalendarStrings(
+            title: "Menubalkkalender",
+            description: "Toon de datum, tijd of uw volgende afspraak in de menubalk. Klik erop voor een volledige kalender met afspraken.",
+            islandCalendar: "Dynamic Island-kalender",
+            display: "Menubalk",
+            format: "Weergave",
+            customFormat: "Aangepast formaat",
+            formatHint: "Gebruikt Unicode-datumnotaties, zoals EEE d MMM HH:mm.",
+            showSeconds: "Seconden tonen",
+            showNextEvent: "Volgende afspraak tonen",
+            showIcon: "Kalenderpictogram tonen",
+            weekNumbers: "Weeknummers",
+            preview: "Voorbeeld",
+            time: "Tijd",
+            date: "Datum",
+            dateAndTime: "Datum en tijd",
+            weekdayDate: "Weekdag en datum",
+            weekdayDateAndTime: "Weekdag, datum en tijd",
+            twoLine: "Twee regels",
+            custom: "Aangepast")
         case .ptBR: return MenuBarCalendarStrings(
             title: "Calendário na Barra de Menus",
             description: "Mostre a data, a hora ou o próximo compromisso na barra de menus. Clique para abrir um calendário completo com eventos.",
@@ -148,6 +168,26 @@ extension FeatureStrings {
             weekdayDateAndTime: "Deň v týždni, dátum a čas",
             twoLine: "Dva riadky",
             custom: "Vlastný")
+        case .cs: return MenuBarCalendarStrings(
+            title: "Kalendář v panelu nabídek",
+            description: "Zobrazujte datum, čas nebo další schůzku v panelu nabídek. Kliknutím otevřete celý kalendář s událostmi.",
+            islandCalendar: "Kalendář Dynamic Island",
+            display: "Panel nabídek",
+            format: "Zobrazení",
+            customFormat: "Vlastní formát",
+            formatHint: "Používá vzory data Unicode, například EEE d MMM HH:mm.",
+            showSeconds: "Zobrazit sekundy",
+            showNextEvent: "Zobrazit další schůzku",
+            showIcon: "Zobrazit ikonu kalendáře",
+            weekNumbers: "Čísla týdnů",
+            preview: "Náhled",
+            time: "Čas",
+            date: "Datum",
+            dateAndTime: "Datum a čas",
+            weekdayDate: "Den v týdnu a datum",
+            weekdayDateAndTime: "Den v týdnu, datum a čas",
+            twoLine: "Dva řádky",
+            custom: "Vlastní")
         case .de: return MenuBarCalendarStrings(
             title: "Kalender in der Menüleiste",
             description: "Zeigen Sie Datum, Uhrzeit oder den nächsten Termin in der Menüleiste. Klicken Sie für einen vollständigen Kalender mit Terminen.",
@@ -328,6 +368,26 @@ extension FeatureStrings {
             weekdayDateAndTime: "День тижня, дата й час",
             twoLine: "Два рядки",
             custom: "Власний")
+        case .ca: return MenuBarCalendarStrings(
+            title: "Calendari a la barra de menús",
+            description: "Mostra la data, l’hora o la propera cita a la barra de menús. Fes clic per obrir un calendari complet amb esdeveniments.",
+            islandCalendar: "Calendari de Dynamic Island",
+            display: "Barra de menús",
+            format: "Visualització",
+            customFormat: "Format personalitzat",
+            formatHint: "Utilitza patrons de data Unicode, com ara EEE d MMM HH:mm.",
+            showSeconds: "Mostra els segons",
+            showNextEvent: "Mostra la propera cita",
+            showIcon: "Mostra la icona del calendari",
+            weekNumbers: "Números de setmana",
+            preview: "Previsualització",
+            time: "Hora",
+            date: "Data",
+            dateAndTime: "Data i hora",
+            weekdayDate: "Dia de la setmana i data",
+            weekdayDateAndTime: "Dia de la setmana, data i hora",
+            twoLine: "Dues línies",
+            custom: "Personalitzat")
         }
     }
 }
