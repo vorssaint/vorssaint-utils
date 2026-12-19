@@ -33,6 +33,7 @@ struct ScreenshotCaptureSettings: View {
     @AppStorage(DefaultsKey.screenshotLoupeSteppedZoomByDefault)
     private var steppedLoupeZoomByDefault = false
     @AppStorage(DefaultsKey.screenshotDownscale) private var downscale = false
+    @AppStorage(DefaultsKey.screenshotSaveAsJPEG) private var saveAsJPEG = false
     @AppStorage(DefaultsKey.screenshotDelay) private var delay = 0
     @AppStorage(DefaultsKey.screenshotDefaultAction) private var defaultActionRaw = ""
     @AppStorage(DefaultsKey.screenshotToolOrder) private var toolOrderRaw =
@@ -208,6 +209,10 @@ struct ScreenshotCaptureSettings: View {
                 folderRow
                 subfolderRow
                 fileNameRow
+                Toggle(strings.saveAsJPEGToggle, isOn: $saveAsJPEG)
+                Text(strings.saveAsJPEGCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Toggle(strings.downscaleToggle, isOn: $downscale)
                 Text(strings.downscaleCaption)
                     .font(.caption)
@@ -476,7 +481,7 @@ struct ScreenshotCaptureSettings: View {
         guard !trimmed.isEmpty else {
             return ScreenshotSupport.fileName(prefix: strings.fileNamePrefix, date: Date())
         }
-        return ScreenshotSupport.expandFileNamePattern(trimmed, date: Date(), number: nextNumber) + ".png"
+        return ScreenshotSupport.expandFileNamePattern(trimmed, date: Date(), number: nextNumber) + (saveAsJPEG ? ".jpg" : ".png")
     }
 
     private var currentFolderName: String {
