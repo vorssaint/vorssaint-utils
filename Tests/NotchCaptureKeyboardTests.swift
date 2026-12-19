@@ -17,7 +17,14 @@ enum NotchCaptureKeyboardContract {
         var overlayView = Overlay()
         let screenFrame = CGRect(x: 0, y: 0, width: 100, height: 100)
     }
-    final class Overlay { var isDragging = false }
+    final class Overlay {
+        var isDragging = false
+        var hasLockedRectangle = false
+        var lockedRectangle = CGRect.zero
+        var previewRectangle: CGRect?
+        var previewWindowTarget: ScreenshotRectangleDetection.WindowTarget?
+        func lockedWindowTarget(for rect: CGRect) -> ScreenshotRectangleDetection.WindowTarget? { nil }
+    }
     enum ShortcutCapture { static var isCapturing = false }
     struct NSEvent {
         static let mouseLocation = CGPoint(x: 23, y: 61)
