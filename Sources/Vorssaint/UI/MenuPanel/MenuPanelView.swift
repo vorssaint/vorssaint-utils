@@ -396,7 +396,8 @@ struct MenuPanelView: View {
                 }
                 .buttonStyle(.plain)
                 .focused($focusedSection, equals: id)
-                .foregroundStyle(isActive ? (notchSize != nil ? Color.white : Color.accentColor) : Color.secondary.opacity(0.86))
+                .foregroundStyle(isActive ? (notchSize != nil ? Color.white : Color.accentColor)
+                                 : (nativeGlass ? Color.primary : Color.secondary.opacity(0.86)))
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(isActive ? navigationActiveFill : Color.clear)
@@ -419,14 +420,16 @@ struct MenuPanelView: View {
         )
     }
 
-    /// On native glass the panel's controls sit straight on the glass, as a
-    /// menu's items do; only the selected tab and hovered buttons are marked.
+    /// On native glass the rows sit straight on the glass, as a menu's items
+    /// do, but the tabs, back button and footer are controls: without a shape
+    /// of their own they get lost in whatever shows through. The fill is thin
+    /// enough to leave the glass visible, and the outline carries the shape.
     private var chromeFill: Color {
-        nativeGlass ? .clear : PanelSurface.cardFill(for: colorScheme)
+        nativeGlass ? Color.primary.opacity(0.07) : PanelSurface.cardFill(for: colorScheme)
     }
 
     private var chromeBorder: Color {
-        nativeGlass ? .clear : PanelSurface.border(for: colorScheme)
+        nativeGlass ? Color.primary.opacity(0.22) : PanelSurface.border(for: colorScheme)
     }
 
     private var navigationActiveFill: Color {
@@ -447,7 +450,7 @@ struct MenuPanelView: View {
                     .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(nativeGlass ? Color.primary : Color.secondary)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(chromeFill)
@@ -506,7 +509,7 @@ struct MenuPanelView: View {
                           horizontalPadding: horizontalPadding,
                           fill: notchSize != nil ? .black : chromeFill,
                           border: chromeBorder,
-                          highlightsOnHover: nativeGlass && notchSize == nil,
+                          onGlass: nativeGlass,
                           action: action)
     }
 }
@@ -3294,15 +3297,15 @@ struct KeepAwakeMouseJiggleIntervalPicker: View {
     }
 }
 
-/// A footer button. On native glass it has no plate of its own and shows
-/// the menu's highlight while the pointer is over it.
+/// A footer button. On native glass its text is at full strength and its fill
+/// grows while the pointer is over it.
 private struct PanelFooterButton: View {
     let title: String
     let systemImage: String
     let horizontalPadding: CGFloat
     let fill: Color
     let border: Color
-    let highlightsOnHover: Bool
+    let onGlass: Bool
     let action: () -> Void
     @State private var hovering = false
 
@@ -3318,7 +3321,7 @@ private struct PanelFooterButton: View {
                 .frame(maxWidth: .infinity, minHeight: 28)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(highlightsOnHover && hovering ? Color.primary.opacity(0.1) : fill)
+                        .fill(onGlass && hovering ? Color.primary.opacity(0.16) : fill)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -3327,7 +3330,7 @@ private struct PanelFooterButton: View {
                 .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(onGlass ? Color.primary : Color.secondary)
         .onHover { hovering = $0 }
     }
 }
