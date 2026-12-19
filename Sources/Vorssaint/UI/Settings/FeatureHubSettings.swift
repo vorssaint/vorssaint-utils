@@ -953,11 +953,14 @@ struct PermissionsPortalSections: View {
     @ObservedObject private var permissions = Permissions.shared
     let hub: FeatureHubStrings
     let visiblePermissions: [AppPermission]
+    let onboardingFeatures: Set<AppFeature>?
     @State private var automation: [Permissions.AutomationTarget: Permissions.AutomationStatus] = [:]
     @State private var pollingDemandID = UUID()
 
     init(hub: FeatureHubStrings,
-         visiblePermissions: [AppPermission] = AppPermission.allCases) {
+         visiblePermissions: [AppPermission] = AppPermission.allCases,
+         onboardingFeatures: Set<AppFeature>? = nil) {
+        self.onboardingFeatures = onboardingFeatures
         self.hub = hub
         self.visiblePermissions = visiblePermissions
     }
@@ -966,7 +969,8 @@ struct PermissionsPortalSections: View {
         ForEach(visiblePermissions, id: \.self) { permission in
             PermissionPortalRow(permission: permission,
                                 hub: hub,
-                                status: status(for: permission))
+                                status: status(for: permission),
+                                onboardingFeatures: onboardingFeatures)
             if permission != visiblePermissions.last {
                 Divider().padding(.leading, 42)
             }
@@ -980,6 +984,7 @@ struct PermissionsPortalSections: View {
                 || visiblePermissions.contains(.screenRecording) {
                 permissions.setActivePermissionSurface(pollingDemandID, visible: true)
             }
+            guard visiblePermissions.contains(.automationFinder) else { return }
             DispatchQueue.global(qos: .userInitiated).async {
                 let finder = Permissions.automationStatus(for: .finder)
                 DispatchQueue.main.async {
@@ -1028,6 +1033,12 @@ struct PermissionsPortalSections: View {
             case .denied, .undetermined: return .missing
             case .unknown: return .unknown
             }
+        case .speechRecognition:
+            switch permissions.speechRecognition {
+            case .granted: return .granted
+            case .denied, .undetermined: return .missing
+            case .unknown: return .unknown
+            }
         case .calendar:
             guard let access = permissions.calendarAccess else { return .unknown }
             return access == .fullAccess ? .granted : .missing
@@ -1061,6 +1072,7 @@ private struct PermissionPortalRow: View {
     let permission: AppPermission
     let hub: FeatureHubStrings
     let status: Status
+    let onboardingFeatures: Set<AppFeature>?
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -1103,7 +1115,11 @@ private struct PermissionPortalRow: View {
     }
 
     private var activeFeatures: [AppFeature] {
-        AppFeature.activeFeatures(using: permission).filter {
+        if let onboardingFeatures {
+            return onboardingFeatures.filter { $0.onboardingPermissions.contains(permission) }
+                .sorted { $0.hubTitle(l10n.s, hub: hub).localizedStandardCompare($1.hubTitle(l10n.s, hub: hub)) == .orderedAscending }
+        }
+        return AppFeature.activeFeatures(using: permission).filter {
             permission != .notifications || $0 != .monitorPower || PowerSampler.hasInternalBattery
         }
     }
@@ -1162,6 +1178,7 @@ private struct PermissionPortalRow: View {
             || Permissions.shared.calendarAccess == .writeOnly
         case .camera: return Permissions.shared.camera == .undetermined
         case .microphone: return Permissions.shared.microphone == .undetermined
+        case .speechRecognition: return Permissions.shared.speechRecognition == .undetermined
         case .filesAndFolders, .automationFinder, .automationPlayback, .audioCapture,
              .appManagement: return false
         }
@@ -1180,6 +1197,7 @@ private struct PermissionPortalRow: View {
         case .calendar: Permissions.shared.requestCalendar()
         case .camera: Permissions.shared.requestCamera()
         case .microphone: Permissions.shared.requestMicrophone()
+        case .speechRecognition: Permissions.shared.requestSpeechRecognition()
         case .filesAndFolders, .automationFinder, .automationPlayback, .audioCapture,
              .appManagement:
             break
@@ -1196,6 +1214,7 @@ private struct PermissionPortalRow: View {
         case .automationFinder, .automationPlayback: Permissions.shared.openAutomationSettings()
         case .audioCapture: Permissions.shared.openAudioCaptureSettings()
         case .microphone: Permissions.shared.openMicrophoneSettings()
+        case .speechRecognition: Permissions.shared.openSpeechRecognitionSettings()
         case .calendar: Permissions.shared.openCalendarSettings()
         case .camera: Permissions.shared.openCameraSettings()
         case .appManagement: Permissions.shared.openAppManagementSettings()
@@ -1294,6 +1313,7 @@ extension AppFeature {
         case .uninstaller: return s.uninstallerName
         case .killProcess: return FeatureStrings.killProcess(language).pageTitle
         case .portManager: return FeatureStrings.portManager(language).title
+        case .dictation: return FeatureStrings.dictation(language).pageTitle
         case .homebrew: return s.homebrewName
         case .appUpdates: return FeatureStrings.appUpdates(language).pageTitle
         case .monitorCPU: return s.monitorShowCPU
@@ -1388,6 +1408,7 @@ extension AppFeature {
         case .uninstaller: return hub.descUninstaller
         case .killProcess: return FeatureStrings.killProcess(L10n.shared.language).hubDescription
         case .portManager: return FeatureStrings.portManager(L10n.shared.language).hubDescription
+        case .dictation: return FeatureStrings.dictation(L10n.shared.language).hubDescription
         case .homebrew: return hub.descHomebrew
         case .appUpdates: return FeatureStrings.appUpdates(L10n.shared.language).hubDescription
         case .monitorCPU: return hub.descMonitorCPU
@@ -1414,6 +1435,7 @@ extension AppPermission {
         case .automationPlayback: return FeatureStrings.notchMusicExtras(L10n.shared.language).automationPermission
         case .audioCapture: return hub.permAudioCapture
         case .microphone: return FeatureStrings.recorder(L10n.shared.language).microphonePermissionName
+        case .speechRecognition: return FeatureStrings.dictation(L10n.shared.language).speechPermissionName
         case .calendar: return FeatureStrings.notchCalendar(L10n.shared.language).title
         case .camera: return FeatureStrings.cameraPreview(L10n.shared.language).permName
         case .appManagement: return FeatureStrings.settingsCategories(L10n.shared.language).appManagement
@@ -1432,6 +1454,8 @@ extension AppPermission {
         case .audioCapture: return hub.explainAudioCapture
         case .microphone:
             return FeatureStrings.recorder(L10n.shared.language).microphonePermissionExplain
+        case .speechRecognition:
+            return FeatureStrings.dictation(L10n.shared.language).speechPermissionCaption
         case .calendar: return FeatureStrings.notchCalendar(L10n.shared.language).permission
         case .camera: return FeatureStrings.cameraPreview(L10n.shared.language).permExplain
         case .appManagement: return hub.explainAppManagement

@@ -6,10 +6,11 @@ You can review or change every grant in System Settings, under Privacy and Secur
 
 | Permission | Optional | Powers |
 |---|---|---|
-| Accessibility | Yes | Scroll direction, Window Layout, the app and window switcher, Dock Preview, Dock click to minimize, middle click, paste as plain text, Finder cut and paste, quit on close, radial menu key actions, optional notch notification mirroring and keyboard feedback |
+| Accessibility | Yes | Scroll direction, Window Layout, the app and window switcher, Dock Preview, Dock click to minimize, middle click, paste as plain text, Finder cut and paste, quit on close, radial menu key actions, Dictation pasting the text, optional notch notification mirroring and keyboard feedback |
 | Screen Recording | Yes | Window previews, screenshots, copy text from screen, magnified color picking, screen recordings and Mac sound in audio-only recordings |
 | System Audio Recording | Yes | Volume Mixer, optional live equalizer and Mac sound in audio-only and screen recordings |
-| Microphone | Yes | Microphone audio in audio-only and screen recordings, only when you turn it on |
+| Microphone | Yes | Dictation via its shortcut or a microphone or transcription test in Settings, and microphone audio in audio-only and screen recordings, only when you turn it on |
+| Speech Recognition | Yes | Dictation when the Apple engine uses the older speech recognizer |
 | Camera | Yes | The camera preview mirror, floating or inside the notch |
 | Calendars | Yes | Upcoming appointments in the notch |
 | Bluetooth | Yes | Accessory battery levels in Monitor, optional accessory alerts in the notch and Bluetooth on sleep |
@@ -34,6 +35,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 - **Dock click to minimize**, which spots clicks on the Dock icon of the active app and minimizes or restores its windows.
 - **Middle click**, which turns a three finger press on the trackpad into a middle click.
 - **Paste as plain text**, which presses ⌘V for you after stripping the formatting.
+- **Dictation**, which sends ⌘V to the app where you started recording. That app must still be in front when the text is ready.
 - **Finder cut and paste**, which steps in on ⌘X and ⌘V while Finder is in front.
 - **Quit on close**, which spots when an app's last window goes away.
 - **Radial menu**, for wheel actions that press a key combo or a media key
@@ -74,11 +76,21 @@ If you select both sources for an audio-only recording and only one provides aud
 
 **Why it comes up.** macOS asks before an app can record your microphone.
 
-**What uses it.** The recorder uses the microphone only when you turn it on for an audio-only or screen recording. In the video editor, you can adjust or remove the microphone track separately.
+**What uses it.** The recorder uses the microphone only when you turn it on for an audio-only or screen recording. In the video editor, you can adjust or remove the microphone track separately. Dictation opens the microphone when you use its shortcut or start a microphone or transcription test in Settings. It releases the microphone when recording ends.
 
-**If you say no.** You can still record the screen without the microphone. To record just Mac sound, select **Record the sound of the Mac**, turn off **Record the microphone** and click **Record audio**.
+**If you say no.** You can still record the screen without the microphone. To record just Mac sound, select **Record the sound of the Mac**, turn off **Record the microphone** and click **Record audio**. Dictation cannot start without the microphone.
 
 **Optional.** Yes. Vorssaint saves audio-only recordings to a file without opening the video editor or uploading the recording. You can share the saved file yourself. Temporary recording links are available only for videos.
+
+## Speech Recognition
+
+**Why it comes up.** Apple's speech recognizer asks for this permission before it turns speech into text. On macOS 26 and later, Dictation can use Apple's newer on-device speech models without this permission. Dictation settings show when the older recognizer needs access.
+
+**What uses it.** Dictation uses the older Apple recognizer on macOS 14 and 15, in builds made with an older SDK, and for languages the newer models do not cover. Recognition runs on the Mac. Languages that require a server appear as unsupported.
+
+**If you say no.** The Apple engine cannot transcribe the languages that need it. Everything else in the app carries on as normal.
+
+**Optional.** Yes. Your voice and the transcribed text stay on your Mac.
 
 ## Camera
 

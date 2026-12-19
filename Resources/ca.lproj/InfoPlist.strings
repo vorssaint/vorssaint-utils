@@ -8,7 +8,10 @@
 "NSBluetoothAlwaysUsageDescription" = "El Vorssaint fa servir el Bluetooth només per consultar la bateria dels perifèrics connectats. Res no surt del Mac.";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "El Vorssaint fa servir el micròfon únicament si l’actives per a una gravació només d’àudio o de pantalla. Tu decideixes si comparteixes la gravació. Quan crees un enllaç temporal, es puja el vídeo amb l’àudio que hi has deixat.";
+"NSMicrophoneUsageDescription" = "El Vorssaint fa servir el micròfon únicament mentre dictes o si l’actives per a una gravació només d’àudio o de pantalla. El dictat es transcriu en aquest Mac. Tu decideixes si comparteixes una gravació. Quan crees un enllaç temporal, es puja el vídeo amb l’àudio que hi has deixat.";
+
+/* macOS Speech Recognition permission prompt (on-device dictation before macOS 26). */
+"NSSpeechRecognitionUsageDescription" = "El Vorssaint fa servir el reconeixement de veu del dispositiu només per convertir en text el que dictes. La teva veu i el text no surten mai del Mac.";
 
 /* macOS Camera permission prompt. */
 "NSCameraUsageDescription" = "El Vorssaint mostra la càmera només a la finestra de previsualització que obres, perquè puguis comprovar com et veus abans d’una trucada. No es grava res i res no surt del Mac.";

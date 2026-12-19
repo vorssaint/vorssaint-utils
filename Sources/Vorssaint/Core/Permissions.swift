@@ -7,6 +7,7 @@ import AVFoundation
 import Combine
 import CoreGraphics
 import EventKit
+import Speech
 import UserNotifications
 
 /// Central place to check, request and watch the TCC permissions the app uses.
@@ -41,7 +42,9 @@ final class Permissions: ObservableObject {
     /// Optional microphone access, used only while a recording that asked for
     /// it is active.
     @Published private(set) var microphone: MicrophonePermissionState = .unknown
-
+    /// Speech recognition access for Apple's legacy recognizer (macOS 14/15
+    /// and fallback languages on later versions).
+    @Published private(set) var speechRecognition: SpeechRecognitionPermissionState = .unknown
     enum NotificationPermissionState {
         case granted, denied, undetermined, unknown
     }
@@ -51,6 +54,10 @@ final class Permissions: ObservableObject {
     }
 
     enum MicrophonePermissionState {
+        case granted, denied, undetermined, unknown
+    }
+
+    enum SpeechRecognitionPermissionState {
         case granted, denied, undetermined, unknown
     }
 
@@ -144,6 +151,7 @@ final class Permissions: ObservableObject {
             }
         }
         refreshMicrophonePermission()
+        refreshSpeechRecognitionPermission()
         // Checking Full Disk Access means asking the system about protected
         // folders, and every refused answer costs time. Doing that where the
         // app is starting up holds back the menu bar icon, so it moves off
@@ -169,7 +177,7 @@ final class Permissions: ObservableObject {
         }
     }
 
-    private func refreshMicrophonePermission() {
+    func refreshMicrophonePermission() {
         let state: MicrophonePermissionState
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: state = .granted
@@ -179,6 +187,19 @@ final class Permissions: ObservableObject {
         }
         DispatchQueue.main.async {
             if self.microphone != state { self.microphone = state }
+        }
+    }
+
+    func refreshSpeechRecognitionPermission() {
+        let state: SpeechRecognitionPermissionState
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized: state = .granted
+        case .denied, .restricted: state = .denied
+        case .notDetermined: state = .undetermined
+        @unknown default: state = .unknown
+        }
+        DispatchQueue.main.async {
+            if self.speechRecognition != state { self.speechRecognition = state }
         }
     }
 
@@ -392,12 +413,26 @@ final class Permissions: ObservableObject {
         }
     }
 
+    func requestSpeechRecognition(completion: ((Bool) -> Void)? = nil) {
+        SFSpeechRecognizer.requestAuthorization { [weak self] status in
+            let granted = status == .authorized
+            DispatchQueue.main.async {
+                self?.speechRecognition = granted ? .granted : .denied
+                completion?(granted)
+            }
+        }
+    }
+
     func openCameraSettings() {
         open(pane: "Privacy_Camera")
     }
 
     func openMicrophoneSettings() {
         open(pane: "Privacy_Microphone")
+    }
+
+    func openSpeechRecognitionSettings() {
+        open(pane: "Privacy_SpeechRecognition")
     }
 
     func openNotificationSettings() {
