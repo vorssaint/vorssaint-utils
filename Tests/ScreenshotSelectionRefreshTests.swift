@@ -221,7 +221,7 @@ enum ScreenshotSelectionRefreshContract {
         { .init(windowID: windowID, viewRect: fromView) }
         var panelsRetired = false
         func retirePanels() { panelsRetired = true }
-        func finish(_ outcome: Outcome) {
+        func finish(_ outcome: Outcome, on panel: ScreenshotOverlayPanel? = nil) {
             self.outcome = outcome
             finished = true
         }

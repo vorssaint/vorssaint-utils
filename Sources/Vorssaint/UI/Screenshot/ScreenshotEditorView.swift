@@ -9,6 +9,9 @@ import UniformTypeIdentifiers
 struct ScreenshotEditorView: View {
     @ObservedObject var model: ScreenshotEditorModel
     let controller: ScreenshotEditorController
+    /// The editor hosted in the capture window has no title bar, so it wears
+    /// its own window close button.
+    var showsCloseButton = false
     @ObservedObject private var l10n = L10n.shared
     @StateObject private var keyboard = ScreenshotShortcutContext()
 
@@ -95,11 +98,36 @@ struct ScreenshotEditorView: View {
         ZStack {
             BrandMark(width: 40, tint: Color(white: 0.92))
             HStack {
+                if showsCloseButton {
+                    windowCloseButton
+                }
                 Spacer()
                 actionCluster
             }
         }
         .frame(height: 38)
+    }
+
+    /// The close button a titled editor window gets from AppKit, drawn in the
+    /// same corner and colour for the editor hosted in the capture window.
+    private var windowCloseButton: some View {
+        Button {
+            controller.requestClose()
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(Color(red: 1, green: 0.37, blue: 0.34))
+                Image(systemName: "xmark")
+                    .font(.system(size: 7, weight: .heavy))
+                    .foregroundStyle(Color.black.opacity(0.55))
+            }
+            .frame(width: 13, height: 13)
+            .frame(width: 24, height: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .screenshotSafeHelp(strings.done)
+        .accessibilityLabel(strings.done)
     }
 
     // MARK: - Artboard

@@ -269,11 +269,13 @@ final class ScreenCaptureService: ObservableObject {
             NotchService.shared.endCaptureControls()
             options.onPresentationReady = nil
             options.onCaptureControlsSurfaceChange = nil
+            let scrollingWindow = controller.scrollingInlineWindow
             self.selection = nil
             self.options = nil
             self.route(outcome, selected: options.selectedTool,
                        dedicatedTextCapture: options.dedicatedTextCapture,
-                       recorderAudio: options.recorderAudio)
+                       recorderAudio: options.recorderAudio,
+                       scrollingInlineWindow: scrollingWindow)
         }
     }
 
@@ -291,7 +293,8 @@ final class ScreenCaptureService: ObservableObject {
     private func route(_ outcome: ScreenshotSelectionController.Outcome,
                        selected: ScreenCaptureTool,
                        dedicatedTextCapture: Bool,
-                       recorderAudio: RecorderSelectionAudioOptions) {
+                       recorderAudio: RecorderSelectionAudioOptions,
+                       scrollingInlineWindow: NSWindow? = nil) {
         guard ScreenshotSupport.captureRouteIsAuthorized(selected: selected) else { return }
         switch outcome {
         case .captured(let capture):
@@ -321,7 +324,8 @@ final class ScreenCaptureService: ObservableObject {
                 showFailure(for: selected)
                 return
             }
-            ScreenshotService.shared.receiveUnifiedScrollingRegion(region)
+            ScreenshotService.shared.receiveUnifiedScrollingRegion(
+                region, inlineWindow: scrollingInlineWindow)
         case .color(let color):
             guard selected == .color else {
                 showFailure(for: selected)

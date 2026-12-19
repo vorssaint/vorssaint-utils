@@ -23,6 +23,10 @@ final class ScreenshotSelectionController {
         /// The captured area in Cocoa global coordinates.
         let anchorRect: CGRect
         var sourceFormat: MediaImageFormat = .png
+        /// The selection window still showing on the display the person
+        /// picked on, when the after-capture action edits the capture in
+        /// place instead of opening a separate editor window.
+        var inlineEditorWindow: NSWindow? = nil
     }
 
     /// What the caller wants out of the same gesture. The screenshot tool
@@ -154,6 +158,9 @@ final class ScreenshotSelectionController {
     /// asks second is turned away.
     private(set) static var isSessionOnScreen = false
     private static weak var activeSession: ScreenshotSelectionController?
+    /// The window the scrolling area was picked in, kept for the scrolling
+    /// capture that will edit its stitched result in that same window.
+    private(set) var scrollingInlineWindow: NSWindow?
 
     /// Step mode needs the physical wheel event immediately. Fast mode keeps
     /// the normal smooth-scroll packet train, which is what gives it its
@@ -671,7 +678,8 @@ final class ScreenshotSelectionController {
         markCapturePending()
         Self.lastRegion = (panel.displayID, viewRect)
         if scrollingCaptureEnabled {
-            finish(.scrollingRegion(region(fromView: viewRect, on: panel, windowID: nil)))
+            finish(.scrollingRegion(region(fromView: viewRect, on: panel, windowID: nil)),
+                   on: panel)
             return
         }
         if activeMode == .geometry {
@@ -708,7 +716,7 @@ final class ScreenshotSelectionController {
             scale: panel.pixelScale,
             anchorRect: ScreenshotSupport.cocoaRect(
                 fromFlippedView: viewRect,
-                screenFrame: panel.screenFrame))))
+                screenFrame: panel.screenFrame))), on: panel)
     }
 
     fileprivate func confirmWindow(_ windowID: CGWindowID,
@@ -717,7 +725,8 @@ final class ScreenshotSelectionController {
         guard acceptsCaptureInput, activeMode != .color else { return }
         markCapturePending()
         if scrollingCaptureEnabled {
-            finish(.scrollingRegion(region(fromView: frame, on: panel, windowID: windowID)))
+            finish(.scrollingRegion(region(fromView: frame, on: panel, windowID: windowID)),
+                   on: panel)
             return
         }
         if activeMode == .geometry {
@@ -743,7 +752,7 @@ final class ScreenshotSelectionController {
                 scale: capture.scale,
                 anchorRect: ScreenshotSupport.cocoaRect(
                     fromFlippedView: frame,
-                    screenFrame: panel.screenFrame))))
+                    screenFrame: panel.screenFrame))), on: panel)
         }
     }
 
@@ -763,13 +772,14 @@ final class ScreenshotSelectionController {
         if activeMode == .geometry {
             let whole = CGRect(origin: .zero, size: panel.screenFrame.size)
             let selected = region(fromView: whole, on: panel, windowID: nil)
-            finish(scrollingCaptureEnabled ? .scrollingRegion(selected) : .region(selected))
+            finish(scrollingCaptureEnabled ? .scrollingRegion(selected) : .region(selected),
+                   on: panel)
             return
         }
         if let frozen = panel.frozenImage {
             finish(.captured(Capture(image: frozen,
                                      scale: panel.pixelScale,
-                                     anchorRect: panel.screenFrame)))
+                                     anchorRect: panel.screenFrame)), on: panel)
         } else {
             captureLive(displayID: panel.displayID,
                         pixelRect: nil,
@@ -811,6 +821,7 @@ final class ScreenshotSelectionController {
                              pixelRect: CGRect?,
                              scale: CGFloat,
                              anchorRect: CGRect) {
+        let sourcePanel = panels.first { $0.displayID == displayID }
         retirePanels()
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -836,7 +847,7 @@ final class ScreenshotSelectionController {
             }
             self.finish(.captured(Capture(image: image,
                                           scale: scale,
-                                          anchorRect: anchorRect)))
+                                          anchorRect: anchorRect)), on: sourcePanel)
         }
     }
 
@@ -867,7 +878,7 @@ final class ScreenshotSelectionController {
         }
     }
 
-    private func finish(_ outcome: Outcome) {
+    private func finish(_ outcome: Outcome, on sourcePanel: ScreenshotOverlayPanel? = nil) {
         guard !finished else { return }
         finished = true
         Self.isSessionOnScreen = false
@@ -881,6 +892,24 @@ final class ScreenshotSelectionController {
             NSEvent.removeMonitor(globalKeyMonitor)
             self.globalKeyMonitor = nil
         }
+        // A screenshot with Edit as its after-capture action keeps the
+        // selection window and its display for the editor. A scrolling
+        // capture keeps the window aside until its stitched image is ready.
+        // Every other outcome leaves the surfaces as they were.
+        var resolvedOutcome = outcome
+        if let sourcePanel,
+           ScreenshotSupport.editsCaptureInline(defaultAction: ScreenshotDefaultAction.current,
+                                                tool: activeTool) {
+            switch outcome {
+            case .captured(var capture):
+                capture.inlineEditorWindow = sourcePanel
+                resolvedOutcome = .captured(capture)
+            case .scrollingRegion:
+                scrollingInlineWindow = sourcePanel
+            default:
+                break
+            }
+        }
         // A gesture can still have events on the way, so the surfaces are made
         // inert before they leave the screen: whatever arrives after this
         // point finds nothing left to act on.
@@ -891,7 +920,7 @@ final class ScreenshotSelectionController {
         BackgroundCursor.setAllowed(false)
         let completion = completion
         self.completion = nil
-        completion?(outcome)
+        completion?(resolvedOutcome)
     }
 }
 
@@ -931,10 +960,22 @@ private enum BackgroundCursor {
 
 // MARK: - Panel
 
+/// A capture window that can take the editor's content in place, keeping
+/// the same window and display the person picked on.
+protocol InlineEditorHostWindow: AnyObject {
+    func prepareForEditor()
+}
+
+// MARK: - Panel
+
 /// Full-screen borderless panel for one display. Never activates the app;
 /// becomes key only so Esc and friends arrive.
-private final class ScreenshotOverlayPanel: OverlayPanel {
+private final class ScreenshotOverlayPanel: OverlayPanel, InlineEditorHostWindow {
     let screenFrame: CGRect
+    /// The display's usable area, below the menu bar and clear of the Dock:
+    /// the frame the inline editor takes once the picker hands its window
+    /// over.
+    let visibleFrame: CGRect
     let displayID: CGDirectDisplayID
     /// Height reserved by macOS chrome at the top of this display. The
     /// full-screen action stays below it even when there is no notch surface.
@@ -943,6 +984,10 @@ private final class ScreenshotOverlayPanel: OverlayPanel {
     let pixelScale: CGFloat
     private(set) var overlayViewStorage: ScreenshotOverlayView!
     private var backdropView: NSImageView!
+    /// The full-screen locking `setFrame` stays in force while the panel is
+    /// a picker; handing the window to the inline editor lets it take the
+    /// visible frame and a normal level.
+    private var allowsFrameChanges = false
 
     var overlayView: ScreenshotOverlayView { overlayViewStorage }
 
@@ -963,6 +1008,7 @@ private final class ScreenshotOverlayPanel: OverlayPanel {
          purpose: String?,
          screenCaptureOptions: ScreenCaptureSelectionOptions?) {
         screenFrame = screen.frame
+        visibleFrame = screen.visibleFrame
         displayID = screen.displayID
         topChromeHeight = max(screen.safeAreaInsets.top,
                               screen.frame.maxY - screen.visibleFrame.maxY)
@@ -1021,7 +1067,26 @@ private final class ScreenshotOverlayPanel: OverlayPanel {
     /// Tool chrome lives in hosting views whose ideal size is a small bar.
     /// Accepting that size pulls this window in from every edge.
     override func setFrame(_ frameRect: NSRect, display displayFlag: Bool) {
-        super.setFrame(Self.frameCoveringScreen(screenFrame, insteadOf: frameRect), display: displayFlag)
+        if allowsFrameChanges {
+            super.setFrame(frameRect, display: displayFlag)
+        } else {
+            super.setFrame(Self.frameCoveringScreen(screenFrame, insteadOf: frameRect), display: displayFlag)
+        }
+    }
+
+    /// Turns this picker window into the editor's surface in place: same
+    /// window and display, now sized to the visible area and at a normal
+    /// level so menus, sheets, alerts and popovers work over it.
+    func prepareForEditor() {
+        allowsFrameChanges = true
+        level = .normal
+        isOpaque = true
+        backgroundColor = NSColor(white: 0.115, alpha: 1)
+        animationBehavior = .none
+        overlayViewStorage = nil
+        backdropView = nil
+        contentView = NSView(frame: CGRect(origin: .zero, size: visibleFrame.size))
+        setFrame(visibleFrame, display: true)
     }
 
     private static func frameCoveringScreen(_ screen: NSRect, insteadOf requested: NSRect) -> NSRect {

@@ -74,14 +74,21 @@ enum ScreenshotCanvasModelTests {
     }
 
     struct CloseController {
-        struct NSWindow {}
+        final class NSWindow {
+            struct Screen { var visibleFrame: CGRect }
+            var frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+            var screen: Screen? = Screen(visibleFrame: CGRect(x: 0, y: 0, width: 1440, height: 900))
+            func setFrameOrigin(_ point: CGPoint) { frame.origin = point }
+        }
 
         final class NSAlert {
             static var response = NSApplication.ModalResponse.alertSecondButtonReturn
             static var shown = 0
             var messageText = "", informativeText = ""
             var alertStyle: AppKit.NSAlert.Style = .warning
+            let window = NSWindow()
             func addButton(withTitle title: String) {}
+            func layout() {}
             func runModal() -> NSApplication.ModalResponse {
                 Self.shown += 1
                 return Self.response

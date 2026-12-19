@@ -1739,6 +1739,44 @@ enum ScreenshotFeatureTests {
         suite.expect(largeCaptureWindow.width <= 1470 * 0.90
                 && largeCaptureWindow.height <= 956 * 0.88,
                "a large screenshot editor stays inside the visible display")
+        let twoScreens = [
+            (frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+             visibleFrame: CGRect(x: 0, y: 80, width: 1440, height: 795)),
+            (frame: CGRect(x: 1440, y: 0, width: 2560, height: 1440),
+             visibleFrame: CGRect(x: 1440, y: 0, width: 2560, height: 1415)),
+        ]
+        suite.expect(ScreenshotSupport.editorVisibleFrame(
+            anchorRect: CGRect(x: 1600, y: 200, width: 300, height: 200),
+            screens: twoScreens, fallback: twoScreens[0].visibleFrame) == twoScreens[1].visibleFrame,
+               "a separate editor opens on the display where its capture was taken")
+        suite.expect(ScreenshotSupport.editorVisibleFrame(
+            anchorRect: .zero, screens: twoScreens, fallback: twoScreens[0].visibleFrame)
+            == twoScreens[0].visibleFrame,
+               "a capture with no screen position falls back to the pointer's display")
+        suite.expect(ScreenshotSupport.editsCaptureInline(defaultAction: .edit, tool: .screenshot)
+                && ScreenshotSupport.editsCaptureInline(defaultAction: .edit, tool: .scrolling)
+                && !ScreenshotSupport.editsCaptureInline(defaultAction: .edit, tool: .text)
+                && !ScreenshotSupport.editsCaptureInline(defaultAction: .edit, tool: .recording)
+                && !ScreenshotSupport.editsCaptureInline(defaultAction: .edit, tool: nil)
+                && ScreenshotDefaultAction.allCases.filter { $0 != .edit }.allSatisfy {
+                    !ScreenshotSupport.editsCaptureInline(defaultAction: $0, tool: .screenshot)
+                        && !ScreenshotSupport.editsCaptureInline(defaultAction: $0, tool: .scrolling)
+                },
+               "screenshots and scrolling captures edit inside the capture window only when Edit is the default action")
+        let secondaryVisible = CGRect(x: 1440, y: 0, width: 2560, height: 1415)
+        let alertOrigin = ScreenshotSupport.alertOrigin(
+            alertSize: CGSize(width: 260, height: 202),
+            anchorFrame: secondaryVisible,
+            visibleFrame: secondaryVisible)
+        suite.expect(alertOrigin == CGPoint(x: secondaryVisible.midX - 130,
+                                            y: secondaryVisible.midY - 101),
+               "a close confirmation centers over the editor window on the capture's display")
+        let clampedAlertOrigin = ScreenshotSupport.alertOrigin(
+            alertSize: CGSize(width: 260, height: 202),
+            anchorFrame: CGRect(x: 0, y: 0, width: 100, height: 100),
+            visibleFrame: CGRect(x: 0, y: 0, width: 200, height: 150))
+        suite.expect(clampedAlertOrigin == .zero,
+               "a confirmation alert stays inside a small display's visible frame")
         typealias RailLayout = ScreenshotSupport.ToolRailLayout
         let railTools = ScreenshotSupport.Tool.editorTools.count
         func railFits(_ layout: RailLayout, toolCount: Int, height: CGFloat) -> Bool {

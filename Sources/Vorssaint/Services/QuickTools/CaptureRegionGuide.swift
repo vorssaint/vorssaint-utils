@@ -38,6 +38,9 @@ final class CaptureRegionGuide {
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = true
+        // The guide belongs to the capture interface and must never be
+        // recorded into captured pixels, whatever path takes the picture.
+        panel.sharingType = .none
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary,
                                     .stationary, .ignoresCycle]
         panel.orderFrontRegardless()

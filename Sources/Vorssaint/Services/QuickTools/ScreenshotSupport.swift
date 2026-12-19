@@ -373,6 +373,14 @@ enum ScreenshotSupport {
         }
     }
 
+    /// Whether a finished capture is edited inside the window that took it.
+    /// Both plain screenshots and scrolling screenshots do this when Edit is
+    /// the after-capture action; other tools keep their own surfaces.
+    static func editsCaptureInline(defaultAction: ScreenshotDefaultAction,
+                                   tool: ScreenCaptureTool?) -> Bool {
+        defaultAction == .edit && (tool == .screenshot || tool == .scrolling)
+    }
+
     /// What a finished capture shows once its after-capture action ran.
     enum QuickPreviewPresentation: Equatable {
         case hidden
@@ -1222,6 +1230,43 @@ enum ScreenshotSupport {
                                height: imagePointSize.height * fit + chrome.height)
         return CGSize(width: min(maximum.width, max(minimum.width, preferred.width)),
                       height: min(maximum.height, max(minimum.height, preferred.height)))
+    }
+
+    /// The visible area of the display an editor window belongs on: the
+    /// display where the capture was taken, or the fallback (the pointer's
+    /// display) when the capture has no position of its own, as for an
+    /// imported image. This keeps a separate editor window from opening on
+    /// another screen than the one the person captured on.
+    static func editorVisibleFrame(anchorRect: CGRect,
+                                   screens: [(frame: CGRect, visibleFrame: CGRect)],
+                                   fallback: CGRect) -> CGRect {
+        guard anchorRect.width > 0, anchorRect.height > 0 else { return fallback }
+        let overlaps = screens.map { screen -> CGFloat in
+            let hit = screen.frame.intersection(anchorRect)
+            return hit.isNull ? 0 : hit.width * hit.height
+        }
+        guard let best = overlaps.indices.max(by: { overlaps[$0] < overlaps[$1] }),
+              overlaps[best] > 0 else { return fallback }
+        return screens[best].visibleFrame
+    }
+
+    /// The origin for an alert panel centered over the window it belongs to,
+    /// kept inside the visible area of the display showing that window.
+    /// `NSAlert.runModal()` otherwise centers on the main display, which can
+    /// be a different screen than the one a capture and its editor are on.
+    static func alertOrigin(alertSize: CGSize,
+                            anchorFrame: CGRect,
+                            visibleFrame: CGRect) -> CGPoint {
+        let width = min(alertSize.width, visibleFrame.width)
+        let height = min(alertSize.height, visibleFrame.height)
+        func clamp(_ value: CGFloat, lower: CGFloat, upper: CGFloat) -> CGFloat {
+            min(max(value, lower), max(lower, upper))
+        }
+        return CGPoint(
+            x: clamp(anchorFrame.midX - width / 2,
+                     lower: visibleFrame.minX, upper: visibleFrame.maxX - width),
+            y: clamp(anchorFrame.midY - height / 2,
+                     lower: visibleFrame.minY, upper: visibleFrame.maxY - height))
     }
 
     /// The footer under the canvas wraps to a second row when a tool's

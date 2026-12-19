@@ -262,6 +262,7 @@ enum QuickToolHUD {
                                           defer: false)
         configure(panel)
         panel.ignoresMouseEvents = false
+        panel.sharingType = .none
         scrollingPanel = panel
         return panel
     }

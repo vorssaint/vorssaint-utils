@@ -1422,10 +1422,12 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
 final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     let model: ScreenshotEditorModel
     let sourceFormat: MediaImageFormat
+    private let captureAnchorRect: CGRect
     private var window: NSWindow?
     private var keyMonitor: Any?
     private var scrollMonitor: Any?
     private var pointerMonitor: Any?
+    private var closeConfirmationPending = false
 
     var protectedWindowIDs: Set<CGWindowID> {
         guard let window, window.isVisible, window.windowNumber > 0 else { return [] }
@@ -1438,12 +1440,17 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     init(capture: ScreenshotSelectionController.Capture) {
         model = ScreenshotEditorModel(image: capture.image, scale: capture.scale)
         sourceFormat = capture.sourceFormat
+        captureAnchorRect = capture.anchorRect
         super.init()
     }
 
     func show() {
-        let screen = NSScreen.pointerVisibleFrame
-        let minimumSize = ScreenshotSupport.editorMinimumContentSize(visibleSize: screen.size)
+        let visibleFrame = ScreenshotSupport.editorVisibleFrame(
+            anchorRect: captureAnchorRect,
+            screens: NSScreen.screens.map { (frame: $0.frame, visibleFrame: $0.visibleFrame) },
+            fallback: NSScreen.pointerVisibleFrame)
+        let visibleSize = visibleFrame.size
+        let minimumSize = ScreenshotSupport.editorMinimumContentSize(visibleSize: visibleSize)
         // The hosting view rewrites the window's size limits on its first
         // layout pass, so a contentMinSize set on the window is silently
         // lost. Declare the minimum on the hosted view and track just that:
@@ -1465,6 +1472,10 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         window.isMovableByWindowBackground = false
         window.isReleasedWhenClosed = false
         window.delegate = self
+        if let closeButton = window.standardWindowButton(.closeButton) {
+            closeButton.target = self
+            closeButton.action = #selector(windowCloseButtonPressed)
+        }
         window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
 
         // Chrome must equal the view's designed margins exactly (rail 64 +
@@ -1472,15 +1483,51 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         // opens with zero leftover stage around the capture.
         let contentSize = ScreenshotSupport.editorContentSize(
             imagePointSize: model.pointSize,
-            visibleSize: screen.size)
+            visibleSize: visibleSize)
         window.setContentSize(contentSize)
-        window.center()
+        let frame = window.frame
+        window.setFrameOrigin(NSPoint(x: visibleFrame.midX - frame.width / 2,
+                                      y: visibleFrame.midY - frame.height / 2))
 
         self.window = window
         installKeyMonitor()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         // Let the window appear before starting competing Vision workloads.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.window?.isVisible == true else { return }
+            self.model.recognizeText()
+            self.model.recognizeQRCodes()
+        }
+    }
+
+    /// Shows the editor inside the window that took the capture, replacing
+    /// the selection surface in place instead of opening another window on
+    /// another display. The caller has already sized and placed that window.
+    func show(in hostWindow: NSWindow) {
+        let content = ScreenshotEditorView(model: model, controller: self,
+                                           showsCloseButton: true)
+        let host = NSHostingController(rootView: content)
+        host.sizingOptions = []
+        let targetFrame = hostWindow.frame
+        hostWindow.contentViewController = host
+        hostWindow.setFrame(targetFrame, display: true)
+        if let view = hostWindow.contentView {
+            view.frame = CGRect(origin: .zero, size: targetFrame.size)
+            view.autoresizingMask = [.width, .height]
+        }
+        hostWindow.appearance = NSAppearance(named: .darkAqua)
+        hostWindow.backgroundColor = NSColor(white: 0.115, alpha: 1)
+        hostWindow.isOpaque = true
+        hostWindow.hasShadow = false
+        hostWindow.isMovableByWindowBackground = false
+        hostWindow.isReleasedWhenClosed = false
+        hostWindow.delegate = self
+        hostWindow.ignoresMouseEvents = false
+        self.window = hostWindow
+        installKeyMonitor()
+        NSApp.activate(ignoringOtherApps: true)
+        hostWindow.makeKeyAndOrderFront(nil)
         DispatchQueue.main.async { [weak self] in
             guard let self, self.window?.isVisible == true else { return }
             self.model.recognizeText()
@@ -1495,6 +1542,36 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     /// Closes without the discard confirmation used by the titlebar button.
     func discardAndClose() {
         window?.close()
+    }
+
+    /// Closes through the discard confirmation, used by Escape, by the
+    /// close button of an editor hosted in a capture window and by the
+    /// standard titlebar close button. The confirmation is a sheet on this
+    /// window so it always appears on the editor's display.
+    func requestClose() {
+        guard let window, !closeConfirmationPending else { return }
+        guard model.isDirty || model.hasPendingTextChanges else {
+            window.close()
+            return
+        }
+        closeConfirmationPending = true
+        let alert = NSAlert()
+        alert.messageText = strings.discardTitle
+        alert.informativeText = strings.discardMessage
+        alert.addButton(withTitle: strings.discardConfirm)
+        alert.addButton(withTitle: strings.cancel)
+        alert.alertStyle = .warning
+        alert.beginSheetModal(for: window) { [weak self, weak window] response in
+            guard let self else { return }
+            self.closeConfirmationPending = false
+            if response == .alertFirstButtonReturn {
+                window?.close()
+            }
+        }
+    }
+
+    @objc private func windowCloseButtonPressed() {
+        requestClose()
     }
 
     // MARK: Keyboard
@@ -1638,7 +1715,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             } else if model.selectedID != nil {
                 model.selectedID = nil
             } else {
-                window?.performClose(nil)
+                requestClose()
             }
             return true
         default:
@@ -1897,6 +1974,21 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         alert.addButton(withTitle: strings.discardConfirm)
         alert.addButton(withTitle: strings.cancel)
         alert.alertStyle = .warning
+        // Modal alerts center on the main display, which can be another
+        // screen than the one the capture and this editor are on. Center the
+        // alert over the editor's window and put it back once the modal loop
+        // has done its own placement.
+        alert.layout()
+        let alertSize = alert.window.frame.size
+        let visibleFrame = sender.screen?.visibleFrame ?? sender.frame
+        let origin = ScreenshotSupport.alertOrigin(alertSize: alertSize,
+                                                   anchorFrame: sender.frame,
+                                                   visibleFrame: visibleFrame)
+        alert.window.setFrameOrigin(origin)
+        let move = Timer(timeInterval: 0.01, repeats: false) { _ in
+            alert.window.setFrameOrigin(origin)
+        }
+        RunLoop.main.add(move, forMode: .modalPanel)
         return alert.runModal() == .alertFirstButtonReturn
     }
 
@@ -1915,6 +2007,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         }
         window?.delegate = nil
         window = nil
+        closeConfirmationPending = false
         ScreenshotService.shared.editorDidClose(self)
     }
 }

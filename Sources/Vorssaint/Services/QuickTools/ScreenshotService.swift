@@ -246,8 +246,9 @@ final class ScreenshotService: ObservableObject {
         route(capture)
     }
 
-    func receiveUnifiedScrollingRegion(_ region: RecorderSupport.Region) {
-        captureScrolling(region)
+    func receiveUnifiedScrollingRegion(_ region: RecorderSupport.Region,
+                                       inlineWindow: NSWindow? = nil) {
+        captureScrolling(region, inlineWindow: inlineWindow)
     }
 
     private func beginFullScreenCapture() {
@@ -288,7 +289,8 @@ final class ScreenshotService: ObservableObject {
         }
     }
 
-    private func captureScrolling(_ region: RecorderSupport.Region) {
+    private func captureScrolling(_ region: RecorderSupport.Region,
+                                  inlineWindow: NSWindow? = nil) {
         guard scrollingTask == nil else { return }
         let automatic = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotScrollingAutoScroll)
         if automatic, !Permissions.shared.accessibility {
@@ -337,13 +339,13 @@ final class ScreenshotService: ObservableObject {
             QuickToolHUD.dismissScrollingCapture()
             switch result {
             case .success(let capture):
-                self.route(capture)
+                self.route(self.inlineScrollingCapture(capture, window: inlineWindow))
             case .partial(let capture):
-                self.route(capture)
+                self.route(self.inlineScrollingCapture(capture, window: inlineWindow))
                 QuickToolHUD.show(icon: "rectangle.stack",
                                   message: self.strings.scrollingCapturePartialHUD)
             case .limited(let capture):
-                self.route(capture)
+                self.route(self.inlineScrollingCapture(capture, window: inlineWindow))
                 QuickToolHUD.show(icon: "rectangle.stack",
                                   message: self.strings.scrollingCaptureTooLongHUD)
             case .cancelled:
@@ -352,6 +354,17 @@ final class ScreenshotService: ObservableObject {
                 QuickToolHUD.show(icon: "camera.viewfinder", message: self.strings.captureFailed)
             }
         }
+    }
+
+    /// A scrolling capture keeps the window its area was picked in when Edit
+    /// is the after-capture action, so its stitched image opens for editing
+    /// in that same window. Another default action leaves the window out.
+    private func inlineScrollingCapture(_ capture: ScreenshotSelectionController.Capture,
+                                        window: NSWindow?) -> ScreenshotSelectionController.Capture {
+        guard let window, ScreenshotDefaultAction.current == .edit else { return capture }
+        var capture = capture
+        capture.inlineEditorWindow = window
+        return capture
     }
 
     // MARK: - Routing
@@ -394,7 +407,11 @@ final class ScreenshotService: ObservableObject {
             }
             // The editor decides what is kept. Its Add to Shelf puts the
             // finished picture there, so the raw capture is not shelved too.
-            openEditor(with: capture)
+            if let window = capture.inlineEditorWindow {
+                openInlineEditor(with: capture, in: window)
+            } else {
+                openEditor(with: capture)
+            }
             return
         }
         let pasteboardChangeCount = NSPasteboard.general.changeCount
@@ -586,6 +603,23 @@ final class ScreenshotService: ObservableObject {
         let editor = ScreenshotEditorController(capture: capture)
         editors.append(editor)
         editor.show()
+    }
+
+    /// Opens the editor inside the selection window that took the capture,
+    /// on the display the person picked on, instead of creating a separate
+    /// window that could land on another screen.
+    func openInlineEditor(with capture: ScreenshotSelectionController.Capture,
+                          in window: NSWindow) {
+        WindowActivationPolicy.retain()
+        withholdLatestCapture()
+        if let host = window as? InlineEditorHostWindow {
+            host.prepareForEditor()
+        }
+        window.ignoresMouseEvents = false
+        window.orderFrontRegardless()
+        let editor = ScreenshotEditorController(capture: capture)
+        editors.append(editor)
+        editor.show(in: window)
     }
 
     @MainActor
@@ -1170,7 +1204,9 @@ enum ScreenshotLastCaptureStore {
         stateLock.lock()
         generation += 1
         let operation = generation
-        pendingCapture = capture
+        var storedCapture = capture
+        storedCapture.inlineEditorWindow = nil
+        pendingCapture = storedCapture
         stateLock.unlock()
 
         writeQueue.async {
