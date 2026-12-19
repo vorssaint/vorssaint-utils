@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows
 - Copy a screenshot directly from Recent Captures. Thanks to @JoSsArNaUd.
 - Choose which apps show window previews in the Dock. You can include or exclude the apps on your list. Thanks to @ywu73 and @pengpoom.
 - You can turn off the pop-up after copying text from the screen. QR codes and empty results still show feedback. Thanks to @ywu73 and @EliezerDimbert.
+- Give the Spotlight key (F4), the dictation key (F5) and the Do Not Disturb key (F6) another job: press Command-F in the app in front, mute or unmute the microphone, or put the Mac to sleep. Each key is its own switch, off until you turn it on. F6 beeps instead of staying silent when sleep is disabled on the Mac.
 
 ### Changed
 - Clicking a reading in the combined menu bar item opens the panel again, so the panel stays within reach when the app icon is hidden. To open a reading's details instead, turn on “Click a metric to open its details” in Monitor settings. Thanks to @Memphizzz, @Valexander7 and @meng-zui.
