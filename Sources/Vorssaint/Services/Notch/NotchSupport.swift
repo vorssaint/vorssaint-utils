@@ -2030,8 +2030,8 @@ enum NotchSupport {
         }
     }
 
-    /// Power draw has a card of its own beside the battery; fans join once
-    /// the monitor reports one.
+    /// Power draw has a card of its own beside the battery; both chips'
+    /// temperatures share one card; fans join once the monitor reports one.
     static func systemCardCount(hasBattery: Bool, fans: Int = 0, in defaults: UserDefaults = .standard) -> Int {
         [.monitorCPU, .monitorGPU, .monitorMemory, .monitorDisk].filter {
             (feature: AppFeature) in feature.isAvailable(in: defaults)
@@ -2040,6 +2040,7 @@ enum NotchSupport {
             + (AppFeature.monitorPower.isAvailable(in: defaults) ? 1 : 0)
             + (fans > 0 && AppFeature.fanControl.isAvailable(in: defaults) ? 1 : 0)
             + (AppFeature.connectedDevices.isAvailable(in: defaults) ? 1 : 0)
+            + (NotchSystemCardSupport.showsTemperatures(in: defaults) ? 1 : 0)
     }
 
     /// Direct openings stay open unless pointer-exit closing is explicitly enabled.
