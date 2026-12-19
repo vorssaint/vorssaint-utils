@@ -606,6 +606,8 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Metrics/NetworkProcessSupport.swift
         Sources/Vorssaint/Services/Metrics/NetworkSampler.swift
         Sources/Vorssaint/Services/Metrics/NetworkAddressService.swift
+        Sources/Vorssaint/Services/Metrics/CaptivePortalSessionSupport.swift
+        Sources/Vorssaint/Services/Metrics/CaptivePortalSessionService.swift
         Sources/Vorssaint/Services/Metrics/SpeedTest.swift
         Sources/Vorssaint/Services/Metrics/PeripheralBatterySampler.swift
         Sources/Vorssaint/Services/Metrics/PeripheralBatterySupport.swift
