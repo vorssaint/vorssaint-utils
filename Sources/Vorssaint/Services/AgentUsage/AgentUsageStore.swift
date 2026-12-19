@@ -639,12 +639,26 @@ struct AgentLogRoot: Equatable {
         let claude = providers.contains(.claude) ? claudeProfile.logURLs(home: home).map {
             AgentLogRoot(provider: .claude, url: canonical($0))
         } : []
-        return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
+        var roots = claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
          (.cursor, ".cursor/projects")].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
         }
+        // Orca launches OpenCode with an isolated account, which moves its data
+        // behind XDG_DATA_HOME. Each managed account keeps its own database.
+        if providers.contains(.opencode) {
+            let accounts = home.appending(path: "Library/Application Support/orca/managed-data-accounts/opencode",
+                                          directoryHint: .isDirectory)
+            let folders = (try? FileManager.default.contentsOfDirectory(
+                at: accounts, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+            for folder in folders {
+                guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
+                let data = folder.appending(path: "data/opencode", directoryHint: .isDirectory)
+                roots.append(AgentLogRoot(provider: .opencode, url: canonical(data)))
+            }
+        }
+        return roots
     }
 
     /// The path the file system reports for `url`; the path as given while
