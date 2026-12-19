@@ -81,6 +81,8 @@ enum FanControlIdentifiers {
     func restoreAutomatic(withReply reply: @escaping (Data) -> Void)
     func restoreOwnedControl(withReply reply: @escaping (Data) -> Void)
     func prepareForUnregister(withReply reply: @escaping (Data) -> Void)
+    func chargeHoldStatus(withReply reply: @escaping (Data) -> Void)
+    func setChargeHold(_ setting: Data, withReply reply: @escaping (Data) -> Void)
 }
 
 enum FanControlIPC {

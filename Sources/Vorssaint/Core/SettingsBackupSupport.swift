@@ -221,6 +221,8 @@ enum SettingsBackupSupport {
         DefaultsKey.fanControlHelperVersion,
         // Control left running on one Mac must not start fans on another.
         DefaultsKey.fanControlResumeConfiguration,
+        // The charge limit to restore belongs to this Mac’s battery settings.
+        DefaultsKey.chargeHoldSaved,
         DefaultsKey.switcherNativeHotkeysSuppressed,
         DefaultsKey.systemShortcutsSuppressed,
         // DDC capability belongs to one physical monitor on one Mac port.
