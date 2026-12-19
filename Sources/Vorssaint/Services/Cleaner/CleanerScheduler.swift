@@ -133,7 +133,7 @@ final class CleanerScheduler: ObservableObject {
         guard isEnabled else { stop(); return }
         let cleaner = JunkCleaner.shared
         cleaner.presentations.dismissUnseenSuccess(cleaner.endHostedSession)
-        guard !cleaner.presentations.hasViewers, cleaner.phase == .idle, runObserver == nil else {
+        guard cleaner.phase == .idle, runObserver == nil else {
             // The user is in the middle of a manual session: their review
             // wins. Try again in ten minutes instead of losing the day.
             schedule(at: Date().addingTimeInterval(600))
@@ -144,6 +144,10 @@ final class CleanerScheduler: ObservableObject {
         // to every new subscriber, and that echo must not be read as "the
         // user interrupted the pass" before the pass even started.
         let token = UUID()
+        // A page left open on its start screen has nothing under review, and
+        // it can stay open for days. Only a view that arrives during the pass
+        // is someone coming to look at it.
+        let visitsAtStart = cleaner.presentations.visitCount
         let subscription = cleaner.$phase
             .dropFirst()
             .receive(on: DispatchQueue.main)
@@ -155,7 +159,7 @@ final class CleanerScheduler: ObservableObject {
                     // on the main queue. Leave their review and choices intact.
                     guard self.isEnabled else { self.stop(); return }
                     guard cleaner.scanToken == token, cleaner.phase == .results,
-                          !cleaner.presentations.hasViewers,
+                          !cleaner.presentations.hasViewers || cleaner.presentations.visitCount == visitsAtStart,
                           cleaner.items.allSatisfy({ $0.include == $0.recommended }) else {
                         self.runObserver = nil
                         self.schedule(at: Date().addingTimeInterval(600))

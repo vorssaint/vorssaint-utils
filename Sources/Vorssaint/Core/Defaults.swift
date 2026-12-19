@@ -164,6 +164,7 @@ enum DefaultsKey {
     static let appVolumes = "appVolumes"                  // [bundle id: 0...2]
     static let appVolumesArePositions = "appVolumesArePositions"
     static let appVolumeBoostFollowsCurve = "appVolumeBoostFollowsCurve"
+    static let curvedAppVolumeBoosts = "curvedAppVolumeBoosts"
     static let pendingAppVolumePositions = "pendingAppVolumePositions"
     static let appOutputDevices = "appOutputDevices"      // [bundle id: audio device UID]
     static let mixerCallAppVolumeEnabled = "mixerCallAppVolumeEnabled" // bundle ids explicitly allowed to process call audio despite screen-sharing echo
@@ -2896,22 +2897,49 @@ enum Defaults {
         }
     }
 
+    /// Older builds can overwrite individual sliders without clearing the
+    /// curve marker. Remember only the boosts written on this curve locally.
+    static func storeAppVolumePositions(_ positions: [String: Double], set: ([String: Double], String) -> Void) {
+        set(positions, DefaultsKey.appVolumes)
+        set(positions.filter { $0.value > 1 }, DefaultsKey.curvedAppVolumeBoosts)
+    }
+
     /// Before 3.4.2 local gains stopped at 2. From 3.4.2 through 3.4.6 the
     /// mixer squared positions below unity and applied boost linearly.
     /// Move 150% to about 122% so it still plays at 1.5x.
     static func migrateAppVolumesToPositions(in defaults: UserDefaults) {
         let positions = defaults.bool(forKey: DefaultsKey.appVolumesArePositions)
         let pending = DefaultsKey.pendingAppVolumePositions
+        let boosts = DefaultsKey.curvedAppVolumeBoosts
+        let converted: [String: Double]?
         if let saved = defaults.dictionary(forKey: pending) {
             // Resume an interrupted write without taking a second square root.
-            defaults.set(appVolumePositions(saved, from: .position), forKey: DefaultsKey.appVolumes)
-        } else {
-            if positions && defaults.bool(forKey: DefaultsKey.appVolumeBoostFollowsCurve) { return }
-            if let saved = defaults.dictionary(forKey: DefaultsKey.appVolumes) {
-                let converted = appVolumePositions(saved, from: positions ? .linearBoostPosition : .legacyGain)
-                defaults.set(converted, forKey: pending)
-                defaults.set(converted, forKey: DefaultsKey.appVolumes)
+            converted = appVolumePositions(saved, from: .position)
+        } else if positions && defaults.bool(forKey: DefaultsKey.appVolumeBoostFollowsCurve) {
+            let saved = defaults.dictionary(forKey: DefaultsKey.appVolumes)
+            var current = appVolumePositions(saved ?? [:], from: .position)
+            let boosted = current.filter { $0.value > 1 }
+            // A build that already migrated but predates the per-app record
+            // has no evidence of an older writer. Keep its existing curve.
+            guard let previous = defaults.dictionary(forKey: boosts) as? [String: Double] else {
+                defaults.set(boosted, forKey: boosts)
+                return
             }
+            guard previous != boosted else { return }
+            for (id, level) in boosted where previous[id] != level {
+                current[id] = MixerRoutingSupport.volume(forLinearBoostPosition: level)
+            }
+            converted = saved == nil ? nil : current
+        } else if let saved = defaults.dictionary(forKey: DefaultsKey.appVolumes) {
+            converted = appVolumePositions(saved, from: positions ? .linearBoostPosition : .legacyGain)
+        } else {
+            converted = nil
+        }
+        if let converted {
+            defaults.set(converted, forKey: pending)
+            storeAppVolumePositions(converted, set: defaults.set)
+        } else {
+            defaults.set([String: Double](), forKey: boosts)
         }
         defaults.set(true, forKey: DefaultsKey.appVolumesArePositions)
         defaults.set(true, forKey: DefaultsKey.appVolumeBoostFollowsCurve)
