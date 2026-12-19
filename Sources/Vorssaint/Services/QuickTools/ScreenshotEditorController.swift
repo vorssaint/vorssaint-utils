@@ -1417,12 +1417,25 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
 
 // MARK: - Window controller
 
-/// Hosts one editor window per capture and owns everything with a side
-/// effect: clipboard, files, pins, text recognition and the close-confirm.
+/// Screen geometry and optional frozen backdrop for editing a capture right
+/// where it was selected on screen instead of opening a centered window.
+struct ScreenshotInlineEditorContext {
+    let screenFrame: CGRect
+    let anchorRect: CGRect
+    let frozenBackground: CGImage?
+}
+
+/// Hosts one editor window (or inline region overlay) per capture and owns
+/// everything with a side effect: clipboard, files, pins, text recognition
+/// and the close-confirm.
 final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     let model: ScreenshotEditorModel
     let sourceFormat: MediaImageFormat
+    private let captureAnchorRect: CGRect
     private var window: NSWindow?
+    private var isInline = false
+    private var holdsBackgroundCursor = false
+    private var transitioningToWindow = false
     private var keyMonitor: Any?
     private var scrollMonitor: Any?
     private var pointerMonitor: Any?
@@ -1438,10 +1451,63 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     init(capture: ScreenshotSelectionController.Capture) {
         model = ScreenshotEditorModel(image: capture.image, scale: capture.scale)
         sourceFormat = capture.sourceFormat
+        captureAnchorRect = capture.anchorRect
         super.init()
     }
 
+    deinit {
+        releaseBackgroundCursor()
+    }
+
     func show() {
+        let targetScreen = Self.screen(for: captureAnchorRect)
+        if let screen = targetScreen,
+           ScreenshotSupport.usesInlineEditor(anchorRect: captureAnchorRect,
+                                              screenFrame: screen.frame,
+                                              imagePointSize: model.pointSize) {
+            let frozen = ScreenshotSelectionController.takePendingFrozenBackground(for: screen.displayID)
+            let background = frozen.flatMap { $0.screenFrame == screen.frame ? $0.image : nil }
+            let context = ScreenshotInlineEditorContext(screenFrame: screen.frame,
+                                                        anchorRect: captureAnchorRect,
+                                                        frozenBackground: background)
+            showInline(context: context)
+            return
+        }
+        showWindow()
+    }
+
+    private static func screen(for anchorRect: CGRect) -> NSScreen? {
+        guard anchorRect.width >= 4, anchorRect.height >= 4 else { return nil }
+        let center = CGPoint(x: anchorRect.midX, y: anchorRect.midY)
+        return NSScreen.screens.first { NSMouseInRect(center, $0.frame, false) }
+            ?? NSScreen.screens.first { $0.frame.intersects(anchorRect) }
+    }
+
+    private func showInline(context: ScreenshotInlineEditorContext) {
+        isInline = true
+        let content = ScreenshotEditorView(model: model, controller: self, inlineContext: context)
+        let host = NSHostingController(rootView: content)
+        host.sizingOptions = []
+        let panel = ScreenshotInlineEditorPanel(screenFrame: context.screenFrame,
+                                                contentViewController: host)
+        panel.delegate = self
+        panel.contentView?.layoutSubtreeIfNeeded()
+        panel.display()
+
+        window = panel
+        installKeyMonitor()
+        holdsBackgroundCursor = true
+        BackgroundCursor.push()
+        panel.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.window?.isVisible == true else { return }
+            self.model.recognizeText()
+            self.model.recognizeQRCodes()
+        }
+    }
+
+    private func showWindow() {
+        isInline = false
         let screen = NSScreen.pointerVisibleFrame
         let minimumSize = ScreenshotSupport.editorMinimumContentSize(visibleSize: screen.size)
         // The hosting view rewrites the window's size limits on its first
@@ -1488,6 +1554,29 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Moves an active inline editing session into the resizable editor window
+    /// while keeping all annotations, undo history and recognized text intact.
+    func switchToWindow() {
+        guard isInline else { return }
+        transitioningToWindow = true
+        removeMonitors()
+        releaseBackgroundCursor()
+        if let old = window {
+            old.delegate = nil
+            old.orderOut(nil)
+            old.close()
+        }
+        window = nil
+        transitioningToWindow = false
+        showWindow()
+    }
+
+    func requestClose() {
+        guard let window else { return }
+        guard windowShouldClose(window) else { return }
+        window.close()
+    }
+
     func close() {
         window?.close()
     }
@@ -1495,6 +1584,27 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     /// Closes without the discard confirmation used by the titlebar button.
     func discardAndClose() {
         window?.close()
+    }
+
+    private func releaseBackgroundCursor() {
+        guard holdsBackgroundCursor else { return }
+        holdsBackgroundCursor = false
+        BackgroundCursor.pop()
+    }
+
+    private func removeMonitors() {
+        if let pointerMonitor {
+            NSEvent.removeMonitor(pointerMonitor)
+            self.pointerMonitor = nil
+        }
+        if let scrollMonitor {
+            NSEvent.removeMonitor(scrollMonitor)
+            self.scrollMonitor = nil
+        }
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
     }
 
     // MARK: Keyboard
@@ -1638,7 +1748,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             } else if model.selectedID != nil {
                 model.selectedID = nil
             } else {
-                window?.performClose(nil)
+                requestClose()
             }
             return true
         default:
@@ -1837,7 +1947,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         panel.allowedContentTypes = [file.format.contentType]
         panel.nameFieldStringValue = ScreenshotSupport.fileName(
             prefix: strings.fileNamePrefix, date: Date(), fileExtension: file.format.fileExtension)
-        panel.beginSheetModal(for: window) { [weak self] response in
+        let handleResponse: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard let self, response == .OK, let url = panel.url else { return }
             do {
                 try file.data.write(to: url, options: .atomic)
@@ -1846,6 +1956,13 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             } catch {
                 NSSound.beep()
             }
+        }
+        if isInline {
+            panel.level = NSWindow.Level(rawValue: window.level.rawValue + 1)
+            NSApp.activate(ignoringOtherApps: true)
+            panel.begin(completionHandler: handleResponse)
+        } else {
+            panel.beginSheetModal(for: window, completionHandler: handleResponse)
         }
     }
 
@@ -1866,11 +1983,15 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         window?.close()
     }
 
-    /// Pinning snapshots the current export and leaves the editor open.
+    /// Pinning snapshots the current export. The window editor stays open;
+    /// the inline overlay closes so the live desktop and pin show cleanly.
     func pin() {
         guard let export = model.exportImage(withBackdrop: false) else { return }
         ScreenshotPinController.shared.pin(image: export.image, scale: export.scale)
         model.markExported()
+        if isInline {
+            window?.close()
+        }
     }
 
     /// Copies the words selected on the canvas as plain text.
@@ -1897,24 +2018,61 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         alert.addButton(withTitle: strings.discardConfirm)
         alert.addButton(withTitle: strings.cancel)
         alert.alertStyle = .warning
+        if isInline, let window {
+            alert.window.level = NSWindow.Level(rawValue: window.level.rawValue + 1)
+            NSApp.activate(ignoringOtherApps: true)
+        }
         return alert.runModal() == .alertFirstButtonReturn
     }
 
     func windowWillClose(_ notification: Notification) {
-        if let pointerMonitor {
-            NSEvent.removeMonitor(pointerMonitor)
-            self.pointerMonitor = nil
-        }
-        if let scrollMonitor {
-            NSEvent.removeMonitor(scrollMonitor)
-            self.scrollMonitor = nil
-        }
-        if let keyMonitor {
-            NSEvent.removeMonitor(keyMonitor)
-            self.keyMonitor = nil
-        }
+        guard !transitioningToWindow else { return }
+        removeMonitors()
+        releaseBackgroundCursor()
         window?.delegate = nil
         window = nil
         ScreenshotService.shared.editorDidClose(self)
     }
+}
+
+/// Full-display borderless panel hosting the inline region editor. Subclasses
+/// OverlayPanel so tiling window managers skip it, stays at `.statusBar` so
+/// menus, popovers, HUDs and QR panels render cleanly on top, and keeps key
+/// focus without stealing app activation or swiping full-screen spaces.
+private final class ScreenshotInlineEditorPanel: OverlayPanel {
+    let screenFrame: CGRect
+
+    init(screenFrame: CGRect, contentViewController: NSViewController) {
+        self.screenFrame = screenFrame
+        super.init(contentRect: screenFrame,
+                   styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered,
+                   defer: false)
+        self.contentViewController = contentViewController
+        isReleasedWhenClosed = false
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        animationBehavior = .none
+        level = .statusBar
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        hidesOnDeactivate = false
+        acceptsMouseMovedEvents = true
+        ignoresMouseEvents = false
+        appearance = NSAppearance(named: .darkAqua)
+    }
+
+    override func setFrame(_ frameRect: NSRect, display displayFlag: Bool) {
+        guard !screenFrame.isEmpty else {
+            super.setFrame(frameRect, display: displayFlag)
+            return
+        }
+        let drifted = abs(frameRect.width - screenFrame.width) > 1
+            || abs(frameRect.height - screenFrame.height) > 1
+            || abs(frameRect.minX - screenFrame.minX) > 1
+            || abs(frameRect.minY - screenFrame.minY) > 1
+        super.setFrame(drifted ? screenFrame : frameRect, display: displayFlag)
+    }
+
+    override var canBecomeKey: Bool { true }
 }
