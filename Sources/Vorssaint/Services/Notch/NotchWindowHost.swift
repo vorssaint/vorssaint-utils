@@ -11,6 +11,8 @@ struct NotchFileDropActions {
     let accept: (NSPasteboard) -> Bool
     let exit: () -> Void
     var update: ((CGPoint) -> Bool)? = nil
+    /// A file drag from another app over the window's transparent margin.
+    var marginDrag: (() -> Void)? = nil
 }
 
 /// `depart` keeps the leaving content on screen while the shape closes
@@ -1423,6 +1425,14 @@ private final class NotchCanvas: NSView {
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard containsVisiblePoint(convert(sender.draggingLocation, from: nil)) else {
             if acceptingDrag { acceptingDrag = false; dropActions?.exit() }
+            // Over this window's transparent margin the drag belongs to the window,
+            // and the global monitor that revealed the island hears nothing of it.
+            // The reveal is kept alive here, or it would drop away on the approach
+            // and come back only over the island itself.
+            if sender.draggingSource == nil,
+               sender.draggingPasteboard.types?.contains(.fileURL) == true {
+                dropActions?.marginDrag?()
+            }
             return []
         }
         let operation = acceptingDrag ? .copy : beginDrop(sender.draggingPasteboard, localSource: sender.draggingSource != nil)
