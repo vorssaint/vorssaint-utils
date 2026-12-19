@@ -39,6 +39,8 @@ struct UninstallerView: View {
             UninstallerHomebrewLastLog(compact: false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(CleanupPresentation(presentations: uninstaller.presentations,
+                                      dismissSuccess: uninstaller.endHostedSession))
         .onAppear { uninstaller.clearRefusal() }
         .onDisappear { uninstaller.clearRefusal() }
         .alert(l10n.s.homebrewConfirmUninstallTitle,
