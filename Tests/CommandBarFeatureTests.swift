@@ -3954,6 +3954,24 @@ enum CommandBarRememberedQueryContract {
         suite.expect(typed != nil && reset != nil && typed!.lowerBound < reset!.lowerBound
                      && hide.contains("lastQuery = typed"),
                      "closing remembers the search, read before the mode is reset, and never an argument")
+        let shown = hide.range(of: "let wasShown = isVisible")
+        let cleared = hide.range(of: "presentation = .window")
+        suite.expect(shown != nil && cleared != nil && shown!.lowerBound < cleared!.lowerBound
+                     && hide.contains("if wasShown { lastQuery = typed }"),
+                     "a second hide, as a link opened after its row closed the bar, keeps what the first remembered")
+
+        let emoji = body("func toggleEmoji() {")
+        let opened = emoji.range(of: "show()")
+        let emptied = emoji.range(of: "query = \"\"")
+        let category = emoji.range(of: "activeCategory = .emoji")
+        suite.expect(opened != nil && emptied != nil && category != nil
+                     && opened!.lowerBound < emptied!.lowerBound && emptied!.lowerBound < category!.lowerBound,
+                     "the emoji grid opens on every emoji, not filtered by a remembered search")
+
+        suite.expect(service.contains("restoredQuery = rememberedQueryToSelect")
+                     && service.contains("if restoredQuery != query { restoredQuery = nil }")
+                     && service.contains("} else if restoredQuery == nil {\n                scriptRunner.schedule(link: scriptMatch.link"),
+                     "a remembered search naming a saved script waits for Return instead of running it again")
 
         let show = body("private func show(promptingFor stableKey: String?) {")
         let remembered = show.range(of: "let remembered = reopening || stableKey != nil ? \"\" : lastQuery")

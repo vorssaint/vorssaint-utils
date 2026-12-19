@@ -264,6 +264,9 @@ final class CommandBarService: ObservableObject {
     /// The remembered text an opening put back, until the field selects it
     /// once so the first keystroke replaces it.
     private var rememberedQueryToSelect: String?
+    /// The remembered text an opening put back, while it stands untouched: a
+    /// saved script it names waits for Return instead of running on its own.
+    private var restoredQuery: String?
     /// Where the pointer sat when the bar opened. A row under a pointer that
     /// has not moved must not steal the selection from the keyboard.
     private var lastPointerLocation = NSPoint.zero
@@ -374,6 +377,8 @@ final class CommandBarService: ObservableObject {
             return
         }
         show()
+        // The grid opens on every emoji, not filtered by a remembered search.
+        query = ""
         activeCategory = .emoji
         selectedID = nil
         lastRankedQuery = nil
@@ -452,6 +457,7 @@ final class CommandBarService: ObservableObject {
         rememberPasteTarget(for: id)
         let remembered = reopening || stableKey != nil ? "" : lastQuery
         rememberedQueryToSelect = remembered.isEmpty ? nil : remembered
+        restoredQuery = rememberedQueryToSelect
         query = remembered
         refreshResults()
         adoptASCIIInputSource()
@@ -693,6 +699,9 @@ final class CommandBarService: ObservableObject {
     }
 
     func hide() {
+        // A second hide (a link opened after its row closed the bar) must not
+        // overwrite what the first one remembered.
+        let wasShown = isVisible
         pendingPaste?.cancel()
         pasteTarget = nil
         savedHistoryCount = nil
@@ -764,7 +773,7 @@ final class CommandBarService: ObservableObject {
         // What was typed is remembered for the next opening, where the first
         // keystroke replaces it. It never reaches disk: the promise is that
         // nothing typed here is saved, and memory is not saving.
-        lastQuery = typed
+        if wasShown { lastQuery = typed }
         query = ""
         presentationLifecycle.hide()
         clearIndex()
@@ -2014,13 +2023,14 @@ final class CommandBarService: ObservableObject {
             ? CommandBarLinks.matchingScriptLink(in: savedLinks, query: trimmed)
             : nil
         var scriptAnswer: CommandBarEntry?
+        if restoredQuery != query { restoredQuery = nil }
         if let scriptMatch, !hiddenCache.contains("link.\(scriptMatch.link.id.uuidString)") {
             if let result = scriptRunner.cachedResult(linkID: scriptMatch.link.id,
                                                        argument: scriptMatch.argument) {
                 scriptRunner.cancelPending()
                 scriptAnswer = CommandBarCatalog.scriptAnswerEntry(link: scriptMatch.link,
                                                                    result: result, bar: bar)
-            } else {
+            } else if restoredQuery == nil {
                 scriptRunner.schedule(link: scriptMatch.link, argument: scriptMatch.argument)
             }
         } else {
