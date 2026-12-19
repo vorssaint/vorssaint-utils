@@ -69,6 +69,9 @@ extension KeepAwakeLidSleepContract {
             if configured { disabled = on }
             return configured
         }
+        static func sleepDisabled() -> Bool? {
+            Shell.status == 0 ? disabled : nil
+        }
         static func install(completion: @escaping (Bool) -> Void) {
             installCompletions.append { ok in completion(ok && isConfigured()) }
         }
@@ -347,6 +350,14 @@ enum KeepAwakeClamshellTests {
         launchAndAutomation(expect: expect)
         batteryProtection(expect: expect)
         delayedRecovery(expect: expect)
+
+        let desynced = active()
+        C.Sudoers.disabled = false
+        C.Shell.output = "SleepDisabled 0"
+        desynced.refreshPasswordlessStatus(); C.drain()
+        expect(desynced.clamshellActive && C.Sudoers.disabled,
+               "opening the panel re-arms a closed-lid session the system reset")
+        C.Shell.output = nil
 
         let staleStatus = C.reset(); staleStatus.isActive = true
         staleStatus.refreshPasswordlessStatus()
