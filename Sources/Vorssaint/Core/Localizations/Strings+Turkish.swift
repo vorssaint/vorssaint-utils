@@ -766,6 +766,7 @@ extension Strings {
         monitorMenuBarReadingClicks: "Ayrıntılarını açmak için bir metriğe tıklayın",
         monitorMenuBarReadingClicksCaption: "Menü çubuğundaki her blok, ayrı öğeler gibi kendi ayrıntılarını açar. Simge yine paneli açar.",
         monitorNetworkUploadFirst: "Yükleme indirme üstünde",
+        monitorFanStacked: "Fanları üst üste göster",
         monitorShowCPU: "CPU",
         monitorShowMemory: "Bellek",
         monitorShowNetwork: "Ağ",

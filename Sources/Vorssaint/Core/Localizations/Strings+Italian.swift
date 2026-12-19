@@ -766,6 +766,7 @@ extension Strings {
         monitorMenuBarReadingClicks: "Clic su una metrica per aprirne i dettagli",
         monitorMenuBarReadingClicksCaption: "Ogni blocco nella barra dei menu apre i propri dettagli, come gli elementi propri. L’icona apre sempre il pannello.",
         monitorNetworkUploadFirst: "Upload sopra download",
+        monitorFanStacked: "Impila le ventole",
         monitorShowCPU: "CPU",
         monitorShowMemory: "Memoria",
         monitorShowNetwork: "Rete",
