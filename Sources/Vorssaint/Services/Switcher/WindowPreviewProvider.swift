@@ -46,6 +46,11 @@ final class WindowPreviewProvider {
     }
 
     func cachedPreview(for windowID: CGWindowID) -> CGImage? {
+        guard !BrowserPrivacyCache.shared.isRestricted(windowID: windowID) else {
+            cache.removeValue(for: windowID)
+            lastTouched[windowID] = nil
+            return nil
+        }
         guard let image = cache.value(for: windowID) else { return nil }
         lastTouched[windowID] = ProcessInfo.processInfo.systemUptime
         return image
@@ -65,6 +70,11 @@ final class WindowPreviewProvider {
             return nil
         }
 
+        let restricted = Set(items.filter(\.isPrivateBrowserWindow).compactMap(\.windowID))
+        for id in restricted {
+            cache.removeValue(for: id)
+            lastTouched[id] = nil
+        }
         var seen = Set<CGWindowID>()
         let targets: [PreviewTarget] = items.compactMap { item in
             guard let id = item.previewWindowID, !seen.contains(id) else { return nil }
@@ -372,8 +382,25 @@ final class WindowPreviewProvider {
     }
 
     private func store(_ bitmap: Downsampler.Bitmap, for id: CGWindowID) {
+        guard !BrowserPrivacyCache.shared.isRestricted(windowID: id) else { return }
         cache.insert(bitmap.image, cost: bitmap.cost, for: id)
         lastTouched[id] = ProcessInfo.processInfo.systemUptime
+    }
+
+    /// Drops thumbnails the privacy policy no longer allows to be shown. Any
+    /// capture already in flight is refused by `store` once the cache marks
+    /// the window restricted.
+    func forget(windowIDs: Set<CGWindowID>) {
+        for id in windowIDs {
+            cache.removeValue(for: id)
+            lastTouched[id] = nil
+        }
+    }
+
+    /// Drops every cached thumbnail when the privacy presentation changes.
+    func forgetAll() {
+        cache.removeAll()
+        lastTouched.removeAll()
     }
 
     // MARK: - Opportunistic warming
