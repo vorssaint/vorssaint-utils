@@ -193,15 +193,6 @@ struct HUDBackdrop: View {
         return Self.plateOpacity(dark: colorScheme == .dark)
     }
 
-    /// Laid under the glass, which keeps its edge and refraction on top.
-    /// Bare glass over a full white window in the dark theme, or a full black
-    /// one in the light theme, settles on a mid grey that text does not clear;
-    /// tinting the glass does not move it, as the system adapts the tint.
-    static func glassDimming(dark: Bool, contrast: Contrast) -> Color {
-        guard dark else { return Color.white.opacity(0.3) }
-        return Color.black.opacity(contrast == .high ? 0.65 : 0.5)
-    }
-
     /// Whether the backdrop is drawn as Liquid Glass instead of the classic
     /// material. Settings asks too, to know when `opacity` has nothing to fade.
     static func drawsLiquidGlass(enabled: Bool, reduceTransparency: Bool) -> Bool {
@@ -221,9 +212,6 @@ struct HUDBackdrop: View {
                 // goes on top of it: a plate there turns it into frosted
                 // plastic. Increase Contrast still gets one.
                 .glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                .background(
-                    Self.glassDimming(dark: colorScheme == .dark, contrast: contrast),
-                    in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .fill(colorScheme == .dark ? Color.black : Color.white)

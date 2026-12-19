@@ -93,10 +93,6 @@ enum PanelSurface {
         scheme == .light ? Color.white.opacity(0.68) : Color.black.opacity(0.42)
     }
 
-    static func glassDimming(for scheme: ColorScheme) -> Color {
-        scheme == .light ? Color.white.opacity(0.2) : Color.black.opacity(0.45)
-    }
-
     static func cardFill(for scheme: ColorScheme) -> Color {
         scheme == .light ? Color.white.opacity(0.38) : Color.white.opacity(0.075)
     }
@@ -227,10 +223,8 @@ private struct PanelGlassSurface: View {
         if notchPresentation {
             Rectangle().fill(notchGlassSurface ? Color.clear : .black)
         } else if nativeGlass {
-            // The popover draws the glass; this only dims it. Over a bright
-            // window in the dark theme, bare glass turns light grey and white
-            // text on it drops below 2:1. At this strength it clears 4.5:1.
-            PanelSurface.glassDimming(for: colorScheme).ignoresSafeArea()
+            // The popover's own Liquid Glass shows through untouched.
+            Color.clear
         } else if PanelSurface.popoverHostsFullSizeContent {
             standardSurface.ignoresSafeArea()
         } else {
