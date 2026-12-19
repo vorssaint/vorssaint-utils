@@ -927,6 +927,10 @@ enum ScreenshotFeatureTests {
                 && ScreenshotDefaultAction(rawValue: "saveAndCopy") == .saveAndCopy
                 && ScreenshotDefaultAction(rawValue: "bogus") == nil,
                "after-capture actions decode from their stored raw values")
+        suite.expect(ScreenshotDefaultAction(
+                rawValue: Defaults.registeredDefaults[DefaultsKey.screenshotDefaultAction] as? String ?? "")
+                == ScreenshotDefaultAction.edit,
+               "a setup that never chose an after-capture action opens the editor")
         suite.expect(ScreenshotDefaultAction.allCases.filter(\.copiesToClipboard)
                 == [.saveAndCopy, .copy],
                "only Copy and Save and copy put the capture on the clipboard")
@@ -4646,6 +4650,68 @@ enum ScreenshotFeatureTests {
             protectedWindowIDs: islandWindows.union([overlay]),
             islandWindowIDs: shown(preference: true, tool: false)) == ownWindows,
                      "a caller that protects the island keeps it out even when it shows in captures")
+
+        // Inline region editor layout contracts.
+        let mainScreen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        suite.expect(ScreenshotSupport.usesInlineEditor(
+            anchorRect: CGRect(x: 200, y: 300, width: 400, height: 300),
+            screenFrame: mainScreen,
+            imagePointSize: CGSize(width: 400, height: 300)),
+                     "on-screen region capture opens inline at the selected region")
+        suite.expect(!ScreenshotSupport.usesInlineEditor(
+            anchorRect: .zero,
+            screenFrame: mainScreen,
+            imagePointSize: CGSize(width: 400, height: 300)),
+                     "imported captures without an anchor fall back to the editor window")
+        suite.expect(!ScreenshotSupport.usesInlineEditor(
+            anchorRect: CGRect(x: 200, y: 100, width: 400, height: 300),
+            screenFrame: mainScreen,
+            imagePointSize: CGSize(width: 400, height: 2400)),
+                     "tall scrolling captures fall back to the scrollable editor window")
+
+        let unaltered = ScreenshotSupport.inlineCanvasLayout(
+            anchorRect: CGRect(x: 100, y: 200, width: 400, height: 300),
+            screenFrame: mainScreen,
+            contentPixelSize: CGSize(width: 800, height: 600),
+            scale: 2,
+            hasBackdrop: false,
+            zoomOverride: nil)
+        suite.expect(unaltered.rect == CGRect(x: 100, y: 400, width: 400, height: 300)
+                     && abs(unaltered.zoom - 0.5) < 0.001,
+                     "inline canvas keeps exact 1:1 flipped coordinates when unaltered")
+
+        let below = ScreenshotSupport.inlineToolbarPlacement(
+            canvasRect: CGRect(x: 200, y: 200, width: 400, height: 300),
+            screenSize: mainScreen.size,
+            barSize: CGSize(width: 720, height: 88))
+        suite.expect(below.edge == .below && below.origin == CGPoint(x: 200, y: 510),
+                     "inline toolbar sits below and left-aligned to the selection")
+
+        let clampedRight = ScreenshotSupport.inlineToolbarPlacement(
+            canvasRect: CGRect(x: 1000, y: 200, width: 300, height: 300),
+            screenSize: mainScreen.size,
+            barSize: CGSize(width: 720, height: 88))
+        suite.expect(clampedRight.edge == .below && clampedRight.origin == CGPoint(x: 710, y: 510),
+                     "inline toolbar clamps inside the right screen margin when near the edge")
+
+        let above = ScreenshotSupport.inlineToolbarPlacement(
+            canvasRect: CGRect(x: 400, y: 560, width: 500, height: 320),
+            screenSize: mainScreen.size,
+            barSize: CGSize(width: 720, height: 88))
+        suite.expect(above.edge == .above && above.origin == CGPoint(x: 400, y: 462),
+                     "inline toolbar flips above and stays left-aligned near the bottom edge")
+
+        let fullscreen = ScreenshotSupport.inlineToolbarPlacement(
+            canvasRect: CGRect(origin: .zero, size: mainScreen.size),
+            screenSize: mainScreen.size,
+            barSize: CGSize(width: 720, height: 88))
+        suite.expect(fullscreen.edge == .insideBottom
+                     && fullscreen.origin == CGPoint(x: 10, y: 792),
+                     "fullscreen captures float the inline toolbar inside the bottom-left edge")
+
+        suite.expect(ScreenshotSupport.inlineVisibleToolCount(total: 15, availableWidth: 500) == 15
+                     && ScreenshotSupport.inlineVisibleToolCount(total: 15, availableWidth: 200) < 15,
+                     "horizontal inline tool strip overflows cleanly when space is narrow")
     }
 }
 
