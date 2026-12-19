@@ -524,6 +524,71 @@ enum MetricsFeatureTests {
                "peripheral battery keeps one row per Bluetooth identity")
         suite.expect(!gattDevices.contains { $0.name == "Invalid Accessory" },
                "peripheral battery rejects invalid standard Bluetooth percentages")
+        let powerSourceXML = Data([
+            powerSourcePlist(name: "InternalBattery-0", identifier: nil, capacity: 80,
+                             type: "InternalBattery"),
+            powerSourcePlist(name: "soundcore Space Q45", identifier: "2", capacity: 17,
+                             category: "Headset"),
+            powerSourcePlist(name: "Travel Pointer", identifier: "3", capacity: 64,
+                             category: "Mouse"),
+            powerSourcePlist(name: "Beats Pill", identifier: "4", capacity: 10,
+                             category: "Headset"),
+            powerSourcePlist(name: "Long Range Speaker", identifier: "9", capacity: 250,
+                             maximum: 500, category: "Headset"),
+            powerSourcePlist(name: "Unreadable Accessory", identifier: "6", capacity: nil),
+            powerSourcePlist(name: "Oversized Accessory", identifier: "7", capacity: 101),
+            powerSourcePlist(name: "Back-UPS XS 1400U", identifier: "ups", capacity: 100,
+                             type: "UPS"),
+            powerSourcePlist(name: "AirPods Pro", identifier: "airpods-left", capacity: 92,
+                             category: "Headset", group: "airpods-group"),
+            powerSourcePlist(name: "AirPods Pro", identifier: "airpods-right", capacity: 90,
+                             category: "Headset", group: "airpods-group"),
+            powerSourcePlist(name: "AirPods Pro", identifier: "airpods-case", capacity: 30,
+                             category: "Audio Battery Case", group: "airpods-group"),
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist><dict><key>Name",
+        ].joined(separator: "\n").utf8)
+        let accessoryDevices = PeripheralBatterySupport.accessoryDevices(
+            fromPowerSourceXML: powerSourceXML, knownKinds: bluetoothKinds)
+        suite.expect(accessoryDevices.contains(PeripheralBatteryDevice(id: "Accessory:3",
+                                                                  name: "Travel Pointer",
+                                                                  percent: 64,
+                                                                  kind: .mouse)),
+               "peripheral battery parses an accessory from pmset with its known kind")
+        suite.expect(accessoryDevices.contains(PeripheralBatteryDevice(id: "Accessory:4",
+                                                                  name: "Beats Pill",
+                                                                  percent: 10,
+                                                                  kind: .audio)),
+               "peripheral battery takes a pmset accessory's kind from its category")
+        suite.expect(accessoryDevices.contains(PeripheralBatteryDevice(id: "Accessory:9",
+                                                                  name: "Long Range Speaker",
+                                                                  percent: 50,
+                                                                  kind: .audio)),
+               "peripheral battery derives a percentage from mAh capacities")
+        suite.expect(accessoryDevices.first { $0.name == "AirPods Pro" }
+                == PeripheralBatteryDevice(id: "Accessory:airpods-group",
+                                           name: "AirPods Pro",
+                                           percent: 30,
+                                           kind: .audio),
+               "peripheral battery reports one grouped pmset accessory at its lowest part")
+        suite.expect(!accessoryDevices.contains { $0.name.hasPrefix("InternalBattery") },
+               "peripheral battery leaves the Mac's own battery out of the accessory list")
+        suite.expect(!accessoryDevices.contains { $0.name.contains("UPS") },
+               "peripheral battery leaves a UPS out of the accessory list")
+        suite.expect(!accessoryDevices.contains { $0.name == "Unreadable Accessory" }
+               && !accessoryDevices.contains { $0.name == "Oversized Accessory" },
+               "peripheral battery skips malformed and out-of-range pmset entries")
+        suite.expect(!accessoryDevices.contains { $0.name == "Broken Plist" },
+               "peripheral battery skips a truncated pmset property list")
+        suite.expect(PeripheralBatterySupport.accessoryDevices(fromPowerSourceXML: Data()).isEmpty,
+               "peripheral battery reads no accessories from empty pmset output")
+        let mergedAccessories = PeripheralBatterySupport.mergingAccessoryDevices(accessoryDevices,
+                                                                                 into: bluetoothDevices)
+        suite.expect(mergedAccessories.first { $0.name.caseInsensitiveCompare("soundcore Space Q45") == .orderedSame }?.percent == 100,
+               "peripheral battery keeps richer profiler data over a duplicate pmset reading")
+        suite.expect(mergedAccessories.contains { $0.name == "Beats Pill" },
+               "peripheral battery adds a pmset accessory the profiler omitted")
+        suite.expect(mergedAccessories.first { $0.name == "Travel Pointer" }?.percent == 64,
+               "peripheral battery keeps one row per accessory identity")
         let keyboard = PeripheralBatteryDevice(id: "keyboard",
                                                name: "Magic Keyboard",
                                                percent: 78,
@@ -1276,5 +1341,39 @@ enum MetricsFeatureTests {
         }
 
         MetricFormat.locale = originalLocale
+    }
+
+    /// One power source as `pmset -g accps -xml` prints it, followed by the
+    /// next document directly: macOS concatenates complete property lists.
+    private static func powerSourcePlist(name: String,
+                                         identifier: String?,
+                                         capacity: Int?,
+                                         maximum: Int? = nil,
+                                         type: String = "Accessory Source",
+                                         category: String? = nil,
+                                         group: String? = nil) -> String {
+        var keys: [String] = []
+        if let identifier {
+            keys.append("<key>Accessory Identifier</key><string>\(identifier)</string>")
+        }
+        if let capacity {
+            keys.append("<key>Current Capacity</key><integer>\(capacity)</integer>")
+        }
+        if let maximum {
+            keys.append("<key>Max Capacity</key><integer>\(maximum)</integer>")
+        }
+        if let category {
+            keys.append("<key>Accessory Category</key><string>\(category)</string>")
+        }
+        if let group {
+            keys.append("<key>Group Identifier</key><string>\(group)</string>")
+        }
+        keys.append("<key>Name</key><string>\(name)</string>")
+        keys.append("<key>Type</key><string>\(type)</string>")
+        return """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict>\(keys.joined())</dict></plist>
+        """
     }
 }
