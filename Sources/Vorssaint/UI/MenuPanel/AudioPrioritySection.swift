@@ -139,7 +139,7 @@ struct AudioPriorityDisclosure: View {
 /// stored position and use their last-known name, and only they show a remove
 /// button. The visible control is a drag handle, and VoiceOver gets matching
 /// move actions.
-private struct PriorityDeviceList: View {
+struct PriorityDeviceList: View {
     @ObservedObject private var l10n = L10n.shared
     let priorityUIDs: [String]
     let isAvailable: (String) -> Bool
