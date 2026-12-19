@@ -35,6 +35,7 @@ struct DiskDeviceReading: Identifiable, Equatable {
     var fileSystem: String?
     var totalBytes: UInt64
     var freeBytes: UInt64
+    var physicalFreeBytes: UInt64? = nil
     var purgeableBytes: UInt64?
     var usedBytes: UInt64
     var isInternal: Bool
@@ -103,12 +104,12 @@ enum DiskSupport {
     /// bytes already free on the volume. Keep a real zero distinct from a
     /// missing reading, and calculate physical usage from the raw free count.
     static func capacity(total: UInt64, rawFree: UInt64?, importantFree: UInt64?)
-        -> (free: UInt64, used: UInt64, purgeable: UInt64?)? {
+        -> (free: UInt64, physicalFree: UInt64?, used: UInt64, purgeable: UInt64?)? {
         guard total > 0, rawFree != nil || importantFree != nil else { return nil }
         let free = min(total, max(rawFree ?? 0, importantFree ?? 0))
-        let physicalFree = min(total, rawFree ?? free)
-        let purgeable = rawFree != nil && free > physicalFree ? free - physicalFree : nil
-        return (free, total - physicalFree, purgeable)
+        let physicalFree = rawFree.map { min(total, $0) }
+        let purgeable = physicalFree.flatMap { free > $0 ? free - $0 : nil }
+        return (free, physicalFree, total - (physicalFree ?? free), purgeable)
     }
 
     /// Short user-facing label for a volume format. `type` is the mount table
