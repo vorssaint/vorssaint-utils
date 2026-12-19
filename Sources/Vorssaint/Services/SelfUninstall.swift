@@ -287,9 +287,10 @@ enum SelfUninstall {
     /// path is the running app's own location, checked to be an `.app`, so this
     /// can only ever remove this app. A detached helper does the move so the
     /// bundle is not mutated while it is running.
+    @MainActor
     private static func trashOwnBundleAndQuit() {
         let app = Bundle.main.bundlePath
-        guard app.hasSuffix(".app"), app != "/" else { NSApp.terminate(nil); return }
+        guard app.hasSuffix(".app"), app != "/" else { AppDelegate.terminateForBundleChange(); return }
         let pid = ProcessInfo.processInfo.processIdentifier
         let script = """
         #!/bin/sh
@@ -321,7 +322,7 @@ enum SelfUninstall {
             // to exit, so a child left in our session would be torn down with
             // us before it ever gets to move the bundle.
             try DetachedProcess.spawn("/bin/sh", [scriptURL.path, app, "\(pid)"])
-            NSApp.terminate(nil)
+            AppDelegate.terminateForBundleChange()
         } catch {
             try? FileManager.default.removeItem(at: scriptURL)
         }
