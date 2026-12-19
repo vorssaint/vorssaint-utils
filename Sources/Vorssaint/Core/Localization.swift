@@ -11,9 +11,8 @@ enum CountAgreement {
     /// Russian and Ukrainian: the number's last digits decide. 21 takes the
     /// first form and 22 the middle one, while 11 through 14 fall back to the last.
     case byLastDigits
-    /// Slovak: the whole number decides. Only one itself takes the first form
-    /// and only two through four the middle one, so 21 and 22 read
-    /// "21 súborov" and "22 súborov" the same way 25 does.
+    /// Slovak and Czech use the whole number. Only 1 takes the first form
+    /// and only 2 through 4 take the middle one. Both 21 and 22 take the last.
     case byWholeNumber
 }
 
@@ -21,11 +20,13 @@ enum CountAgreement {
 /// language; the onboarding and Settings let the user override it at any time.
 enum AppLanguage: String, CaseIterable, Identifiable {
     case enUS = "en-US"
+    case nl = "nl"
     case ptBR = "pt-BR"
     case tr = "tr"
     case ru = "ru"
     case es = "es"
     case sk = "sk"
+    case cs = "cs"
     case de = "de"
     case fr = "fr"
     case it = "it"
@@ -35,17 +36,16 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     case zhHans = "zh-Hans"
     case zhTW = "zh-TW"
     case zhHK = "zh-HK"
+    case ca = "ca"
 
     var id: String { rawValue }
 
-    /// How this language agrees a counted noun with the number in front of
-    /// it. Three of the fifteen put a distinct form between one and many, and
-    /// they disagree on which numbers take it, so the count itself is not
-    /// enough to pick a form without knowing the language's rule.
+    /// Some languages have an intermediate form between one and many.
+    /// Which numbers take that form depends on the language.
     var countAgreement: CountAgreement {
         switch self {
         case .ru, .uk: return .byLastDigits
-        case .sk: return .byWholeNumber
+        case .sk, .cs: return .byWholeNumber
         default: return .oneAndMany
         }
     }
@@ -54,11 +54,13 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .enUS: return "English (US)"
+        case .nl: return "Nederlands"
         case .ptBR: return "Português (Brasil)"
         case .tr: return "Türkçe"
         case .ru: return "Русский"
         case .es: return "Español"
         case .sk: return "Slovenčina"
+        case .cs: return "Čeština"
         case .de: return "Deutsch"
         case .fr: return "Français"
         case .it: return "Italiano"
@@ -68,6 +70,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         case .zhHK: return "繁體中文（香港）"
         case .zhTW: return "繁體中文（台灣）"
         case .uk: return "Українська"
+        case .ca: return "Català"
         }
     }
 
@@ -83,23 +86,22 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     }
 
     static var systemDefault: AppLanguage {
-        let preferred = Locale.preferredLanguages.first ?? "en"
-        let p = preferred.lowercased()
+        systemLanguage(for: Locale.preferredLanguages.first ?? "en")
+    }
 
-        if p.hasPrefix("zh-hk") || p.hasPrefix("zh-hant-hk") {
-            return .zhHK
+    static func systemLanguage(for preferred: String) -> AppLanguage {
+        let parts = preferred.lowercased().split(omittingEmptySubsequences: false) { $0 == "-" || $0 == "_" }
+        guard let code = parts.first else { return .enUS }
+        switch code {
+        case "pt": return .ptBR
+        case "zh":
+            let variant = parts.dropFirst()
+            if variant.first == "hk" || variant.starts(with: ["hant", "hk"]) { return .zhHK }
+            if variant.first == "tw" || variant.first == "hant" { return .zhTW }
+            return .zhHans
+        default:
+            return AppLanguage(rawValue: String(code)) ?? .enUS
         }
-
-        if p.hasPrefix("zh-tw") || p.hasPrefix("zh-hant-tw") || p.hasPrefix("zh-hant") {
-            return .zhTW
-        }
-
-        let matches: [(String, AppLanguage)] = [
-            ("pt", .ptBR), ("tr", .tr), ("ru", .ru), ("es", .es), ("sk", .sk), ("de", .de),
-            ("fr", .fr), ("it", .it), ("ja", .ja), ("ko", .ko), ("uk", .uk), ("zh", .zhHans),
-        ]
-        for (prefix, language) in matches where preferred.hasPrefix(prefix) { return language }
-        return .enUS
     }
 }
 
@@ -125,16 +127,23 @@ final class L10n: ObservableObject {
 }
 
 extension Strings {
+    /// Czech uses a noun for the menu and keeps the verb on edit controls.
+    static func editMenuTitle(_ language: AppLanguage) -> String {
+        language == .cs ? "Úpravy" : localized(language).menuEdit
+    }
+
     /// The catalog for a language other than the current one, as the
     /// feature string tables offer theirs.
     static func localized(_ language: AppLanguage) -> Strings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -144,12 +153,13 @@ extension Strings {
         case .zhHK: return .zhHK
         case .zhTW: return .zhTW
         case .uk: return .uk
+        case .ca: return .ca
         }
     }
 }
 
 /// Flat, compiler-checked catalog of UI strings. Adding a field here forces
-/// both translations to be provided.
+/// every translation to be provided.
 struct Strings {
     // MARK: Menu bar & context menu
     let statusIdleTooltip: String
@@ -954,6 +964,8 @@ struct Strings {
     let monitorCombineTemperaturesCaption: String
     let monitorSeparateMenuBarMetrics: String
     let monitorSeparateMenuBarMetricsCaption: String
+    let monitorMenuBarReadingClicks: String
+    let monitorMenuBarReadingClicksCaption: String
     let monitorNetworkUploadFirst: String
     let monitorShowCPU: String
     let monitorShowMemory: String
@@ -1250,6 +1262,7 @@ struct Strings {
     let launchAtLoginNeedsApproval: String
     let ocrRemoveLineBreaksToggle: String
     let ocrRemoveLineBreaksCaption: String
+    let ocrShowCopyConfirmationToggle: String
     let ocrQRToggle: String
     let ocrQRCaption: String
     let ocrQRCopied: String
@@ -2117,6 +2130,8 @@ extension Strings {
         monitorCombineTemperaturesCaption: "Quando uso e temperatura do mesmo item estiverem ativos, mostra tudo em um bloco só.",
         monitorSeparateMenuBarMetrics: "Separar métricas em itens próprios",
         monitorSeparateMenuBarMetricsCaption: "Separa os blocos ativos na barra de menus e mantém uso e temperatura juntos quando combinar estiver ativo.",
+        monitorMenuBarReadingClicks: "Clicar numa métrica abre os detalhes",
+        monitorMenuBarReadingClicksCaption: "Cada bloco na barra de menus abre os próprios detalhes, como os itens separados. O ícone continua abrindo o painel.",
         monitorNetworkUploadFirst: "Upload acima do download",
         monitorShowCPU: "CPU",
         monitorShowMemory: "Memória",
@@ -2337,8 +2352,8 @@ extension Strings {
         shelfShortcutToggle: "Atalho da área temporária",
         switcherUsageHintFormat: "Segure %@ para navegar; solte para ativar a janela. Shift ou ← volta; W fecha a janela; Q encerra o app; Esc cancela.",
         musicBlockSection: "Teclas de mídia",
-        musicBlockTitle: "Impedir que o Música abra sozinho",
-        musicBlockCaption: "Bloqueia a abertura do app de música após detectar uma tecla de mídia. Requer acesso à Acessibilidade. Comandos de fones sem uma tecla detectada são preservados.",
+        musicBlockTitle: "Impedir que teclas de mídia abram o Música",
+        musicBlockCaption: "Bloqueia a abertura do app de música após detectar uma tecla de mídia. Requer acesso à Acessibilidade. Fones sem fio enviam comandos sem tecla, então um toque neles ou colocá-los no ouvido ainda pode abrir o app.",
         musicBlockUnavailable: "Esta proteção está indisponível agora. Desligue e ligue a opção para tentar novamente.",
         musicBlockReplacementLabel: "Abrir no lugar",
         musicBlockReplacementNone: "Nenhum",
@@ -2398,6 +2413,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "O item de login está registrado, mas o macOS ainda precisa da sua aprovação. Nos Ajustes do Sistema, permita que o Vorssaint abra no login e funcione em segundo plano.",
         ocrRemoveLineBreaksToggle: "Remover quebras de linha",
         ocrRemoveLineBreaksCaption: "Remove as quebras de linha para que o texto copiado seja colado como um único parágrafo.",
+        ocrShowCopyConfirmationToggle: "Mostrar uma confirmação ao copiar texto",
         ocrQRToggle: "Ler QR codes",
         ocrQRCaption: "Se a área tiver um QR code, o conteúdo dele aparece para copiar ou abrir.",
         ocrQRCopied: "QR code copiado",
@@ -3266,6 +3282,8 @@ extension Strings {
         monitorCombineTemperaturesCaption: "When usage and temperature for the same item are enabled, show them in one block.",
         monitorSeparateMenuBarMetrics: "Separate metrics into their own items",
         monitorSeparateMenuBarMetricsCaption: "Separates active blocks in the menu bar and keeps usage and temperature together when combine is on.",
+        monitorMenuBarReadingClicks: "Click a metric to open its details",
+        monitorMenuBarReadingClicksCaption: "Each block in the menu bar opens its own details, as separate items do. The icon still opens the panel.",
         monitorNetworkUploadFirst: "Upload above download",
         monitorShowCPU: "CPU",
         monitorShowMemory: "Memory",
@@ -3486,8 +3504,8 @@ extension Strings {
         shelfShortcutToggle: "Shelf shortcut",
         switcherUsageHintFormat: "Hold %@ to navigate; release to activate the window. Shift or ← goes back; W closes the window; Q quits the app; Esc cancels.",
         musicBlockSection: "Media keys",
-        musicBlockTitle: "Stop Music from opening on its own",
-        musicBlockCaption: "Blocks the music app opening after a detected media key. Requires Accessibility access. Headphone commands without a detected key are left alone.",
+        musicBlockTitle: "Stop media keys from opening Music",
+        musicBlockCaption: "Blocks the music app opening after a detected media key. Requires Accessibility access. Wireless headphones send their commands without a key, so pressing them or putting them on can still open it.",
         musicBlockUnavailable: "This protection is unavailable right now. Turn it off and on to try again.",
         musicBlockReplacementLabel: "Open instead",
         musicBlockReplacementNone: "None",
@@ -3547,6 +3565,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "The login item is registered, but macOS still needs your approval. In System Settings, allow Vorssaint to open at login and to run in the background.",
         ocrRemoveLineBreaksToggle: "Remove line breaks",
         ocrRemoveLineBreaksCaption: "Removes line breaks so copied text pastes as one paragraph.",
+        ocrShowCopyConfirmationToggle: "Show a pop-up after copying text",
         ocrQRToggle: "Read QR codes",
         ocrQRCaption: "If the area has a QR code, its content is shown to copy or open.",
         ocrQRCopied: "QR code copied",

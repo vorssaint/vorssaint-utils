@@ -14,6 +14,7 @@ enum FinderNewFileService {
     // or the app itself are being removed.
     private static var tearingDown = false
     private static var quitting = false
+    private static var destinationPanel: NSOpenPanel?
 
     static var enabled: Bool {
         !tearingDown && AppFeature.finderNewFile.isAvailable
@@ -57,6 +58,7 @@ enum FinderNewFileService {
     // the persisted menu: the extension can launch the host again later.
     static func beginTermination() -> Bool {
         quitting = true
+        cancelDestinationPanel()
         return !io.isIdle
     }
 
@@ -116,6 +118,7 @@ enum FinderNewFileService {
     }
 
     private static func publish(enabled: Bool) {
+        if !enabled { cancelDestinationPanel() }
         let language = L10n.shared.language
         let strings = FeatureStrings.finderNewFile(language)
         let snapshot = FinderNewFileSnapshot(enabled: enabled, language: language.rawValue,
@@ -150,10 +153,60 @@ enum FinderNewFileService {
               let id = request.customID ?? request.kind?.itemID,
               let item = items.first(where: { $0.id == id && $0.isEnabled }),
               replayGuard.accept(request), let ticket = io.ticket else { return }
+        if let directory = request.directory {
+            enqueueCreation(of: item, in: directory, ticket: ticket)
+        } else {
+            chooseDirectory(for: item, ticket: ticket)
+        }
+    }
+
+    private static func cancelDestinationPanel() {
+        let panel = destinationPanel
+        destinationPanel = nil
+        if panel?.isVisible == true { panel?.cancel(nil) }
+    }
+
+    private static func chooseDirectory(for item: FinderNewFileItem, ticket: UUID) {
+        cancelDestinationPanel()
+        let panel = NSOpenPanel()
+        destinationPanel = panel
+        let strings = FeatureStrings.finderNewFile(L10n.shared.language)
+        panel.title = strings.title
+        panel.prompt = strings.create
+        panel.message = item.outputName
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+
+        // The front Finder window may have changed since its toolbar was
+        // clicked. Use its folder only as a suggestion for the user's choice.
+        DispatchQueue.global(qos: .userInitiated).async {
+            let suggestedPath = FinderBridge.insertionLocationPath(requestPermission: false)
+            FinderNewFileIO.onMain {
+                guard destinationPanel === panel else { return }
+                guard !quitting, io.isCurrent(ticket), enabled, extensionEnabled,
+                      items.contains(item) else { cancelDestinationPanel(); return }
+                if let suggestedPath {
+                    panel.directoryURL = URL(fileURLWithPath: suggestedPath, isDirectory: true)
+                }
+                NSApp.activate(ignoringOtherApps: true)
+                panel.begin { [weak panel] response in
+                    guard let panel, destinationPanel === panel else { return }
+                    destinationPanel = nil
+                    guard response == .OK, let directory = panel.url, !quitting,
+                          FinderNewFileRequest.isLocalDirectoryURL(directory) else { return }
+                    enqueueCreation(of: item, in: directory, ticket: ticket)
+                }
+                panel.makeKeyAndOrderFront(nil)
+            }
+        }
+    }
+
+    private static func enqueueCreation(of item: FinderNewFileItem, in directory: URL, ticket: UUID) {
         // The immutable request and item travel together. Before starting
         // I/O, recheck the main-thread configuration: a waiting request must
         // not run after disablement, editing or a permission reset.
-        io.enqueueCreation(in: request.directory, ticket: ticket, isConfigured: {
+        io.enqueueCreation(in: directory, ticket: ticket, isConfigured: {
             enabled && extensionEnabled && items.contains(item)
         }) { directory in
             do {
