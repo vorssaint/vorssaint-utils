@@ -2070,7 +2070,8 @@ def main():
     write("NotchMissionControlPolling.swift", "import Foundation\n"
           + "extension NotchMissionControlPollingTests {\nfinal class Host: State {\n"
           + "".join(declaration(canvas, prefix).replace("    private ", "    ", 1) for prefix in [
-              "    private func syncMissionControlMonitoring()", "    private var missionControlCheckInterval:",
+              "    private func syncMissionControlMonitoring()", "    private func overviewEventArrived()",
+              "    private var awaitsOverview:", "    private var missionControlCheckInterval:",
               "    private func updateMissionControlTimer()", "    private func refreshMissionControlState("])
           + "}\nfinal class DropHost: DropState {\n"
           + "".join(declaration(canvas, prefix).replace("    private ", "    ", 1) for prefix in [
