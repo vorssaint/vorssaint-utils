@@ -700,7 +700,8 @@ final class CommandBarService: ObservableObject {
 
     func hide() {
         // A second hide (a link opened after its row closed the bar) must not
-        // overwrite what the first one remembered.
+        // overwrite what the first one remembered, and the emoji grid's own
+        // filter is not a search to bring back.
         let wasShown = isVisible
         pendingPaste?.cancel()
         pasteTarget = nil
@@ -773,7 +774,7 @@ final class CommandBarService: ObservableObject {
         // What was typed is remembered for the next opening, where the first
         // keystroke replaces it. It never reaches disk: the promise is that
         // nothing typed here is saved, and memory is not saving.
-        if wasShown { lastQuery = typed }
+        if wasShown, activeCategory != .emoji { lastQuery = typed }
         query = ""
         presentationLifecycle.hide()
         clearIndex()
@@ -1633,6 +1634,9 @@ final class CommandBarService: ObservableObject {
     }
 
     private func refreshResults() {
+        // Every change of the field lands here, so any edit, even one back to
+        // the same text, ends the restored search's quiet.
+        if restoredQuery != query { restoredQuery = nil }
         guard !isTearingDown else { return }
         if searchedClipboardHistory != nil,
            !isEnabled(.clipboard) || mode != .search || (activeCategory != nil && activeCategory != .clipboard) {
@@ -2023,7 +2027,6 @@ final class CommandBarService: ObservableObject {
             ? CommandBarLinks.matchingScriptLink(in: savedLinks, query: trimmed)
             : nil
         var scriptAnswer: CommandBarEntry?
-        if restoredQuery != query { restoredQuery = nil }
         if let scriptMatch, !hiddenCache.contains("link.\(scriptMatch.link.id.uuidString)") {
             if let result = scriptRunner.cachedResult(linkID: scriptMatch.link.id,
                                                        argument: scriptMatch.argument) {
