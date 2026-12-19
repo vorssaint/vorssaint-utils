@@ -1829,6 +1829,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             menu.addItem(cleaningItem)
         }
 
+        if AppFeature.agentLock.isAvailable {
+            let agentLockItem = NSMenuItem(title: FeatureStrings.agentLock(L10n.shared.language).name,
+                                           action: #selector(menuAgentLock), keyEquivalent: "")
+            agentLockItem.target = self
+            menu.addItem(agentLockItem)
+        }
+
         if menu.items.isEmpty == false {
             menu.addItem(.separator())
         }
@@ -1879,6 +1886,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     @objc private func menuCleaningMode() {
         CleaningModeManager.shared.activate()
+    }
+
+    @objc private func menuAgentLock() {
+        CleaningModeManager.shared.activateAgentLock()
     }
 
     @objc private func menuActivateDuration(_ sender: NSMenuItem) {
