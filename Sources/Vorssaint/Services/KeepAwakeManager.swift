@@ -144,10 +144,20 @@ final class KeepAwakeManager: ObservableObject {
         let generation = clamshellOperationGeneration
         DispatchQueue.global(qos: .utility).async {
             let configured = Sudoers.isConfigured()
+            let sleepDisabled = Sudoers.sleepDisabled()
             DispatchQueue.main.async {
                 guard !self.isTerminating, !self.clamshellRestorePending,
                       self.clamshellOperationGeneration == generation else { return }
                 self.passwordlessClamshell = configured
+                // The system can reset SleepDisabled while a session runs: a
+                // panel open shows the real state and re-arms the preference
+                // instead of claiming sleep is disabled.
+                if self.clamshellActive, sleepDisabled == false {
+                    self.clamshellActive = false
+                    if self.clamshellPreferred, self.isActive, !self.sessionPausedForScreenLock {
+                        self.enableClamshell()
+                    }
+                }
             }
         }
     }
