@@ -35,6 +35,7 @@ final class WindowLayoutService: ObservableObject {
     @Published private(set) var directionalShortcutRegistrationFailed = false
     @Published private(set) var isGestureRunning = false
 
+    private var tileSnapshots = [WindowTileSnapshot]()
     private var frameHistory = WindowLayoutHistory()
     private var lastActions: [WindowLayoutWindowKey: WindowLayoutAction] = [:]
     // What a window measured before the first placement of a run of snaps put
@@ -199,6 +200,7 @@ final class WindowLayoutService: ObservableObject {
     /// the process terminates. Idempotent so permission and feature changes can
     /// call it freely.
     func suspend() {
+        tileSnapshots.removeAll()
         unregisterHotkeys()
         unregisterDirectionalHotkey()
         stopGestureTracking()
@@ -255,6 +257,9 @@ final class WindowLayoutService: ObservableObject {
     func apply(_ action: WindowLayoutAction) -> WindowLayoutResult {
         guard AXIsProcessTrusted() else {
             return finish(.failure(.missingAccessibility))
+        }
+        if action == .tileApp || action == .tileAll {
+            return finish(tileWindows(action))
         }
         guard let target = focusedTarget(for: action) else {
             return finish(.failure(.noWindow))
@@ -437,6 +442,92 @@ final class WindowLayoutService: ObservableObject {
               let settled = settledFrames[target.key] else { return false }
         return target.frame.isClose(to: settled.actual, tolerance: frameTolerance)
             || target.frame.isClose(to: settled.requested, tolerance: frameTolerance)
+    }
+
+    private func tileWindows(_ action: WindowLayoutAction) -> WindowLayoutResult {
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+        else { return .failure(.noWindow) }
+        let targets = tileTargets(on: screen, singleApp: action == .tileApp)
+        guard !targets.isEmpty else { return .failure(.noWindow) }
+
+        let visible = axFrame(fromAppKit: screen.windowLayoutVisibleFrame)
+        let grid = WindowTileGrid.frames(count: targets.count,
+                                         in: CGRect(origin: visible.origin, size: visible.size),
+                                         windowGap: WindowLayoutGaps.windowGap,
+                                         screenGap: WindowLayoutGaps.screenGap)
+        let keys = targets.map(\.key)
+        let current = targets.map(\.frame)
+        let previous = tileSnapshots.first { $0.action == action && $0.display == screen.displayID && $0.keys == keys }
+        let restoring = previous?.shouldRestore(current: current, grid: grid) == true
+        let original = previous?.original ?? current
+        let destinations = restoring ? original : grid
+        var actual = [WindowLayoutFrame]()
+        var failed = false
+        for (target, destination) in zip(targets, destinations) {
+            cancelSettle(for: target.windowID)
+            assistiveModeSuspensions.removeValue(forKey: target.windowID)?.resume()
+            lastActions.removeValue(forKey: target.key)
+            settledFrames.removeValue(forKey: target.key)
+            restoreFrames.removeValue(forKey: target.key)
+            let suspension = EnhancedUserInterfaceSuspension.suspend(forAppOf: target.window)
+            defer { suspension?.resume() }
+            applyFrame(destination, on: target.window)
+            // Terminals round to character cells and many apps enforce minimum sizes.
+            // Compare the next invocation with the accepted size, not just the ideal slot.
+            let result = frame(of: target.window)
+            if result == nil || (result == target.frame && !target.frame.isClose(to: destination, tolerance: frameTolerance)) {
+                failed = true
+            }
+            actual.append(result ?? destination)
+        }
+
+        // A different command touching these windows invalidates the old toggle.
+        let touched = Set(keys)
+        tileSnapshots.removeAll { !touched.isDisjoint(with: $0.keys) }
+        if !restoring || failed {
+            tileSnapshots.insert(WindowTileSnapshot(action: action, display: screen.displayID, keys: keys,
+                                                    original: original, requested: grid, actual: actual), at: 0)
+            if tileSnapshots.count > 32 { tileSnapshots.removeLast() }
+        }
+        return failed ? .failure(.failed) : .success(restored: restoring)
+    }
+
+    private func tileTargets(on screen: NSScreen, singleApp: Bool) -> [WindowLayoutTarget] {
+        guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                    kCGNullWindowID) as? [[String: Any]] else { return [] }
+        // Window Server ordering gives the frontmost eligible app even when
+        // the menu panel has focus. Restrict AX queries to visible owners.
+        var owners = [pid_t]()
+        var ids = Set<CGWindowID>()
+        for row in rows {
+            guard row[kCGWindowLayer as String] as? Int == 0,
+                  let pid = row[kCGWindowOwnerPID as String] as? pid_t,
+                  pid != ProcessInfo.processInfo.processIdentifier,
+                  let id = row[kCGWindowNumber as String] as? CGWindowID else { continue }
+            ids.insert(id)
+            if !owners.contains(pid) { owners.append(pid) }
+        }
+        var targets = [WindowLayoutTarget]()
+        for pid in owners {
+            guard let app = NSRunningApplication(processIdentifier: pid),
+                  app.activationPolicy == .regular, !app.isHidden, !app.isTerminated,
+                  !WindowLayoutIgnoredApps.shared.contains(bundleID: app.bundleIdentifier,
+                                                          executablePath: app.executableURL?.path)
+            else { continue }
+            let axApp = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(axApp, 0.35)
+            guard let windows = windowsAttribute(axApp) else { continue }
+            for window in windows {
+                guard stringAttribute(window, kAXSubroleAttribute as String) == kAXStandardWindowSubrole as String,
+                      let candidate = target(from: window, app: app, onScreenWindowIDs: ids, capability: .frame),
+                      bestScreen(for: candidate.frame) == screen,
+                      ids.remove(candidate.windowID) != nil else { continue }
+                targets.append(candidate)
+            }
+            if singleApp && !targets.isEmpty { break }
+        }
+        // Stable slots independent of changes to the stacking order.
+        return Array(targets.sorted { $0.windowID < $1.windowID }.prefix(WindowTileGrid.limit))
     }
 
     private func focusedTarget(for action: WindowLayoutAction) -> WindowLayoutTarget? {

@@ -37,6 +37,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
     case topLeft, topRight, bottomLeft, bottomRight
     case maximize, marginMaximize, fullScreen, center
     case previousDisplay, nextDisplay, restore
+    case tileApp, tileAll
 
     var id: String { rawValue }
 
@@ -50,7 +51,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth,
         .topLeft, .topRight, .bottomLeft, .bottomRight,
         .maximize, .marginMaximize, .fullScreen, .center, .restore,
-        .previousDisplay, .nextDisplay,
+        .previousDisplay, .nextDisplay, .tileApp, .tileAll,
     ]
 
     var supportsShortcut: Bool {
@@ -96,6 +97,8 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .fullScreen: return 53
         case .previousDisplay: return 54
         case .marginMaximize: return 55
+        case .tileApp: return 71
+        case .tileAll: return 72
         case .centerTwoThirds: return 56
         case .centerHalf: return 57
         case .upperMiddleQuarter: return 58
@@ -134,6 +137,8 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .bottomRight: return DefaultsKey.windowLayoutShortcutBottomRight
         case .maximize: return DefaultsKey.windowLayoutShortcutMaximize
         case .marginMaximize: return DefaultsKey.windowLayoutShortcutMarginMaximize
+        case .tileApp: return DefaultsKey.windowLayoutShortcutTileApp
+        case .tileAll: return DefaultsKey.windowLayoutShortcutTileAll
         case .fullScreen: return DefaultsKey.windowLayoutShortcutFullScreen
         case .center: return DefaultsKey.windowLayoutShortcutCenter
         case .restore: return DefaultsKey.windowLayoutShortcutRestore
@@ -194,7 +199,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
                 .topThird, .middleThird, .bottomThird, .topTwoThirds, .bottomTwoThirds,
                 .topQuarter, .upperMiddleQuarter, .lowerMiddleQuarter, .bottomQuarter,
                 .leftQuarter, .leftMiddleQuarter, .rightMiddleQuarter, .rightQuarter,
-                .marginMaximize, .fullScreen, .previousDisplay, .centerHalf, .centerTwoThirds:
+                .tileApp, .tileAll, .marginMaximize, .fullScreen, .previousDisplay, .centerHalf, .centerTwoThirds:
             // New actions must never claim a system-wide combination unasked.
             return nil
         }
@@ -249,6 +254,8 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .bottomRight: return text.bottomRight
         case .maximize: return text.maximize
         case .marginMaximize: return text.marginMaximize
+        case .tileApp: return text.tileApp
+        case .tileAll: return text.tileAll
         case .fullScreen: return text.fullScreen
         case .center: return text.center
         case .restore: return text.restore
@@ -316,6 +323,8 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .bottomRightSixth, .bottomRight: return "arrow.down.right"
         case .maximize: return "arrow.up.left.and.arrow.down.right"
         case .marginMaximize: return "rectangle.inset.filled"
+        case .tileApp: return "rectangle.split.2x2"
+        case .tileAll: return "square.grid.3x3"
         case .fullScreen: return "rectangle.fill"
         case .center: return "scope"
         case .previousDisplay: return "arrow.left.to.line"
@@ -577,7 +586,7 @@ enum WindowLayoutGeometry {
                                      windowGap: CGFloat) -> CGRect {
         guard windowGap > 0 else { return rect }
         switch action {
-        case .maximize, .marginMaximize, .fullScreen, .center, .restore,
+        case .tileApp, .tileAll, .maximize, .marginMaximize, .fullScreen, .center, .restore,
                 .previousDisplay, .nextDisplay:
             return rect
         default:
@@ -734,7 +743,7 @@ enum WindowLayoutGeometry {
                           height: height).integral
         case .previousDisplay, .nextDisplay:
             return current.integral
-        case .restore:
+        case .restore, .tileApp, .tileAll:
             return current.integral
         case .fullScreen:
             // Handled by the system, not by a frame.
@@ -812,7 +821,7 @@ enum WindowLayoutGeometry {
         case .marginMaximize, .center:
             origin.x = targetRect.midX - size.width / 2
             origin.y = targetRect.midY - size.height / 2
-        case .maximize, .previousDisplay, .nextDisplay, .restore, .fullScreen:
+        case .tileApp, .tileAll, .maximize, .previousDisplay, .nextDisplay, .restore, .fullScreen:
             break
         }
 
@@ -927,7 +936,7 @@ enum WindowLayoutGeometry {
                 && abs(actualRect.midY - targetRect.midY) <= anchorTolerance
         case .previousDisplay, .nextDisplay:
             return overlap > 0.72
-        case .restore:
+        case .restore, .tileApp, .tileAll:
             return false
         case .fullScreen:
             return false
