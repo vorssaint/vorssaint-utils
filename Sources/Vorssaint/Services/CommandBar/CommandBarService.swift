@@ -261,6 +261,9 @@ final class CommandBarService: ObservableObject {
     private var completedQuery: String?
     /// The last thing typed, kept only in memory so reopening can offer it.
     private var lastQuery = ""
+    /// The remembered text an opening put back, until the field selects it
+    /// once so the first keystroke replaces it.
+    private var rememberedQueryToSelect: String?
     /// Where the pointer sat when the bar opened. A row under a pointer that
     /// has not moved must not steal the selection from the keyboard.
     private var lastPointerLocation = NSPoint.zero
@@ -447,15 +450,22 @@ final class CommandBarService: ObservableObject {
         if let stableKey { deferredRowShortcut.schedule(stableKey, for: id) }
         reloadPreferenceCaches()
         rememberPasteTarget(for: id)
-        query = ""
+        let remembered = reopening || stableKey != nil ? "" : lastQuery
+        rememberedQueryToSelect = remembered.isEmpty ? nil : remembered
+        query = remembered
         refreshResults()
         adoptASCIIInputSource()
         present(panel, reopening: reopening)
         // Ordering the prepared panel is the keystroke path. Home is filled on
         // the next main-loop turn, when a close or newer opening can supersede it.
         DispatchQueue.main.async { [weak self] in
-            guard let self,
-                  self.presentationLifecycle.completeHomeHydration(
+            guard let self else { return }
+            // SwiftUI hands the remembered text to the field only now.
+            if let editor = (self.presentation == .island ? self.islandHost : self.panel)?.firstResponder as? NSTextView,
+               editor.isFieldEditor {
+                self.selectRememberedQuery(in: editor)
+            }
+            guard self.presentationLifecycle.completeHomeHydration(
                     id, isVisible: self.isVisible) else { return }
             self.prepareHomeForCurrentPresentation()
             self.refreshResults()
@@ -616,10 +626,23 @@ final class CommandBarService: ObservableObject {
     /// while SwiftUI gets around to its focus.
     @discardableResult
     private func focusField(in window: NSWindow) -> Bool {
-        if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor { return true }
+        if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
+            selectRememberedQuery(in: editor)
+            return true
+        }
         window.contentView?.layoutSubtreeIfNeeded()
-        guard let field = Self.editableField(in: window.contentView) else { return false }
-        return window.makeFirstResponder(field)
+        guard let field = Self.editableField(in: window.contentView),
+              window.makeFirstResponder(field) else { return false }
+        if let editor = window.firstResponder as? NSTextView { selectRememberedQuery(in: editor) }
+        return true
+    }
+
+    /// Selects the text an opening put back, once, and only while the field
+    /// shows exactly that text, so a later focus never selects what was typed.
+    private func selectRememberedQuery(in editor: NSTextView) {
+        guard let text = rememberedQueryToSelect, query == text, editor.string == text else { return }
+        rememberedQueryToSelect = nil
+        editor.setSelectedRange(NSRange(location: 0, length: (text as NSString).length))
     }
 
     private static func editableField(in view: NSView?) -> NSTextField? {
@@ -688,6 +711,10 @@ final class CommandBarService: ObservableObject {
         // Closing while listening for a combination must give every global key
         // back, or the whole app would go quiet until the next relaunch.
         if case .capturingShortcut = mode { endCapturingShortcut() }
+        // Only a search is remembered: text typed for an argument or another
+        // mode belongs to that row and must not come back as a search.
+        let typed = mode == .search ? query : ""
+        rememberedQueryToSelect = nil
         // Without the tap the monitors own the fallback debts; with the panel
         // gone they stop seeing events, so the debts would only swallow
         // fresh presses of keys the keyboard no longer holds. (A physical
@@ -737,7 +764,7 @@ final class CommandBarService: ObservableObject {
         // What was typed is remembered for the next opening, where the first
         // keystroke replaces it. It never reaches disk: the promise is that
         // nothing typed here is saved, and memory is not saving.
-        lastQuery = query
+        lastQuery = typed
         query = ""
         presentationLifecycle.hide()
         clearIndex()

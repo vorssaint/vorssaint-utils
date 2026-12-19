@@ -213,6 +213,7 @@ enum CommandBarFeatureTests {
         CommandBarAppSortContract.run(suite)
         CommandBarKillProcessOrderContract.run(suite)
         CommandBarDropletContract.run(suite)
+        CommandBarRememberedQueryContract.run(suite)
         let isCodeLine: (String) -> Bool = {
             !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//")
         }
@@ -3927,5 +3928,60 @@ enum CommandBarDropletContract {
         let fade = reveal.range(of: "self.fadeOut(current)")
         suite.expect(shown != nil && fade != nil && shown!.lowerBound < fade!.lowerBound,
                      "a landed drop hands over to the bar as is, then fades off it")
+    }
+}
+
+/// What was typed comes back on the next opening, selected so the first
+/// keystroke replaces it (#5147). It stays in memory only. Each body is cut at
+/// the next declaration, so a moved or renamed site fails here.
+enum CommandBarRememberedQueryContract {
+    static func run(_ suite: TestSuite) {
+        let service = ((try? String(contentsOfFile: "Sources/Vorssaint/Services/CommandBar/CommandBarService.swift",
+                                     encoding: .utf8)) ?? "")
+            .components(separatedBy: "\n")
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            .joined(separator: "\n")
+        func body(_ signature: String) -> String {
+            let parts = service.components(separatedBy: signature)
+            guard parts.count > 1 else { return "" }
+            return parts[1].components(separatedBy: "\n    func ").first?
+                .components(separatedBy: "\n    private func ").first ?? ""
+        }
+
+        let hide = body("func hide() {")
+        let typed = hide.range(of: "let typed = mode == .search ? query : \"\"")
+        let reset = hide.range(of: "mode = .search")
+        suite.expect(typed != nil && reset != nil && typed!.lowerBound < reset!.lowerBound
+                     && hide.contains("lastQuery = typed"),
+                     "closing remembers the search, read before the mode is reset, and never an argument")
+
+        let show = body("private func show(promptingFor stableKey: String?) {")
+        let remembered = show.range(of: "let remembered = reopening || stableKey != nil ? \"\" : lastQuery")
+        let restored = show.range(of: "query = remembered")
+        let presented = show.range(of: "present(panel, reopening: reopening)")
+        suite.expect(remembered != nil && restored != nil && presented != nil
+                     && restored!.lowerBound < presented!.lowerBound
+                     && show.contains("rememberedQueryToSelect = remembered.isEmpty ? nil : remembered")
+                     && !show.contains("query = \"\""),
+                     "opening puts the remembered search back before the field takes the keyboard")
+
+        let nextTurn = show.components(separatedBy: "DispatchQueue.main.async { [weak self] in").dropFirst().first ?? ""
+        let selected = nextTurn.range(of: "self.selectRememberedQuery(in: editor)")
+        let hydrated = nextTurn.range(of: "self.presentationLifecycle.completeHomeHydration(")
+        suite.expect(selected != nil && hydrated != nil && selected!.lowerBound < hydrated!.lowerBound,
+                     "the remembered search is selected on the next turn, once SwiftUI has put it in the field")
+
+        let focus = body("private func focusField(in window: NSWindow) -> Bool {")
+        suite.expect(focus.components(separatedBy: "selectRememberedQuery(in: editor)").count == 3,
+                     "both ways the field takes the keyboard select the remembered search")
+
+        let select = body("private func selectRememberedQuery(in editor: NSTextView) {")
+        suite.expect(select.contains("guard let text = rememberedQueryToSelect, query == text, editor.string == text")
+                     && select.contains("rememberedQueryToSelect = nil")
+                     && select.contains("editor.setSelectedRange(NSRange(location: 0, length: (text as NSString).length))"),
+                     "the remembered search is selected once, and only while the field still shows it")
+        suite.expect(!service.contains("UserDefaults.standard.set(lastQuery")
+                     && service.components(separatedBy: "lastQuery").count == 4,
+                     "the remembered search stays in memory and is read only by the opening")
     }
 }
