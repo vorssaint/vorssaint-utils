@@ -457,6 +457,21 @@ enum DefaultsKey {
     static let menuBarLabelStyle = "menuBarLabelStyle"     // compact | classic
     static let menuBarMemoryStyle = "menuBarMemoryStyle"   // dot | percent | both
     static let menuBarDiskStyle = "menuBarDiskStyle"       // percent | free | used
+    // Menu bar calendar — an independent date/time item (opt-in).
+    static let menuBarCalendarEnabled = "menuBarCalendarEnabled"
+    static let menuBarCalendarStyle = "menuBarCalendarStyle"
+    static let menuBarCalendarCustomFormat = "menuBarCalendarCustomFormat"
+    static let menuBarCalendarShowsSeconds = "menuBarCalendarShowsSeconds"
+    static let menuBarCalendarShowsNextEvent = "menuBarCalendarShowsNextEvent"
+    static let menuBarCalendarShowsIcon = "menuBarCalendarShowsIcon"
+    static let menuBarCalendarIconStyle = "menuBarCalendarIconStyle"
+    static let menuBarCalendarRow1Order = "menuBarCalendarRow1Order"
+    static let menuBarCalendarRow1Items = "menuBarCalendarRow1Items"
+    static let menuBarCalendarRow2Order = "menuBarCalendarRow2Order"
+    static let menuBarCalendarRow2Items = "menuBarCalendarRow2Items"
+    static let menuBarCalendarTwoLines = "menuBarCalendarTwoLines"
+    static let menuBarCalendarWeekNumbers = "menuBarCalendarWeekNumbers"
+    static let menuBarCalendarExcluded = "menuBarCalendarExcluded"
     static let monitorMemoryMetric = "monitorMemoryMetric" // used | app
     static let monitorInterval = "monitorIntervalSeconds"  // sampling cadence: 1/2/5
     static let temperatureUnit = "temperatureUnit"          // celsius | fahrenheit
@@ -1785,6 +1800,20 @@ enum Defaults {
         DefaultsKey.menuBarLabelStyle: "compact",
         DefaultsKey.menuBarMemoryStyle: "percent",
         DefaultsKey.menuBarDiskStyle: "percent",
+        DefaultsKey.menuBarCalendarEnabled: false,
+        DefaultsKey.menuBarCalendarStyle: MenuBarCalendarStyle.dateAndTime.rawValue,
+        DefaultsKey.menuBarCalendarCustomFormat: "",
+        DefaultsKey.menuBarCalendarShowsSeconds: false,
+        DefaultsKey.menuBarCalendarShowsNextEvent: true,
+        DefaultsKey.menuBarCalendarShowsIcon: false,
+        DefaultsKey.menuBarCalendarIconStyle: MenuBarCalendarIconStyle.plain.rawValue,
+        DefaultsKey.menuBarCalendarRow1Order: MenuBarCalendarSupport.defaultRowOrderRaw,
+        DefaultsKey.menuBarCalendarRow1Items: MenuBarCalendarSupport.defaultRow1ItemsRaw,
+        DefaultsKey.menuBarCalendarRow2Order: MenuBarCalendarSupport.defaultRowOrderRaw,
+        DefaultsKey.menuBarCalendarRow2Items: MenuBarCalendarSupport.defaultRow2ItemsRaw,
+        DefaultsKey.menuBarCalendarTwoLines: false,
+        DefaultsKey.menuBarCalendarWeekNumbers: false,
+        DefaultsKey.menuBarCalendarExcluded: [String](),
         DefaultsKey.monitorMemoryMetric: "used",
         DefaultsKey.monitorShowSystem: true,
         DefaultsKey.monitorShowNetwork: true,
