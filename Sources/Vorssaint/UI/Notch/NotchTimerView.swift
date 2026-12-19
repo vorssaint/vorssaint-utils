@@ -206,6 +206,7 @@ struct NotchTimerView: View {
 
     private var phaseTitle: String {
         service.session.cycleFinished ? text.pomodoroFinished
+            : service.session.canStartNext ? text.phase(service.session.nextPhase)
             : service.session.completed ? text.finished : text.phase(service.session.phase)
     }
 
@@ -233,9 +234,23 @@ struct NotchTimerView: View {
         .help([title, progress].compactMap { $0 }.joined(separator: ", "))
         .accessibilityElement(children: .combine)
     }
-
+    
     private var reading: some View {
-        let value = NotchTimerSupport.clockText(for: service.session, at: service.now)
+        let value: String
+        if service.session.canStartNext {
+            // assign remaining time depending on chosen pomodoro
+            let nextMinutes: Int
+            switch service.session.nextPhase {
+            case .focus: nextMinutes = service.session.configuration.focusMinutes
+            case .shortBreak: nextMinutes = service.session.configuration.shortBreakMinutes
+            case .longBreak: nextMinutes = service.session.configuration.longBreakMinutes
+            case .timer, .stopwatch: nextMinutes = 0
+            }
+            value = NotchTimerSupport.clockText(Double(nextMinutes) * 60)
+        }
+        else {
+            value = NotchTimerSupport.clockText(for: service.session, at: service.now)
+        }
         return clock(value, size: 62)
             .modifier(NotchRollingDigits(value: value, countsDown: !service.session.countsUp))
             .accessibilityElement(children: .ignore)
