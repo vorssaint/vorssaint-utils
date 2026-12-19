@@ -136,6 +136,8 @@ struct RadialMenuView: View {
             Circle()
                 .fill(Color.clear)
                 .glassEffect(.regular, in: Circle())
+                .background(HUDBackdrop.glassDimming(dark: colorScheme == .dark, contrast: .standard),
+                            in: Circle())
         } else {
             Circle()
                 .fill(.regularMaterial)

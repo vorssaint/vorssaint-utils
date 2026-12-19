@@ -1812,6 +1812,12 @@ final class ClipboardHistoryService: ObservableObject {
         UserDefaults.standard.set(Double(panel.frame.minY), forKey: DefaultsKey.clipboardHistoryWindowY)
     }
 
+    private var drawsGlass: Bool {
+        HUDBackdrop.drawsLiquidGlass(
+            enabled: UserDefaults.standard.bool(forKey: DefaultsKey.liquidGlassEnabled),
+            reduceTransparency: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
+    }
+
     /// Placed again on every open, so a changed display never strands it.
     /// Cards make a shelf along the bottom edge of the screen the pointer is
     /// on, over the Dock. The list keeps its chosen location when that
@@ -1835,8 +1841,10 @@ final class ClipboardHistoryService: ObservableObject {
                            display: true,
                            animate: false)
         case .list:
-            panel.isOpaque = true
-            panel.backgroundColor = .windowBackgroundColor
+            // Glass needs a clear window behind it, or it only shows the
+            // window's own grey.
+            panel.isOpaque = !drawsGlass
+            panel.backgroundColor = drawsGlass ? .clear : .windowBackgroundColor
             panel.styleMask.insert(.resizable)
             let defaults = UserDefaults.standard
             if defaults.object(forKey: DefaultsKey.clipboardHistoryWindowX) != nil,

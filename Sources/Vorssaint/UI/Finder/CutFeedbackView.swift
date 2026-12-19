@@ -26,10 +26,7 @@ struct CutFeedbackView: View {
         .frame(width: 286)
         .background(HUDBackdrop(cornerRadius: 16))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-        )
+        .hudEdge(Color.white.opacity(0.12), lineWidth: 1, cornerRadius: 16)
         .animation(.easeOut(duration: 0.18), value: service.marked)
         .animation(.easeOut(duration: 0.18), value: service.lastResult)
     }

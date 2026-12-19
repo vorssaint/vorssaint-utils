@@ -193,6 +193,15 @@ struct HUDBackdrop: View {
         return Self.plateOpacity(dark: colorScheme == .dark)
     }
 
+    /// Laid under the glass, which keeps its edge and refraction on top.
+    /// Bare glass over a full white window in the dark theme, or a full black
+    /// one in the light theme, settles on a mid grey that text does not clear;
+    /// tinting the glass does not move it, as the system adapts the tint.
+    static func glassDimming(dark: Bool, contrast: Contrast) -> Color {
+        guard dark else { return Color.white.opacity(0.3) }
+        return Color.black.opacity(contrast == .high ? 0.65 : 0.5)
+    }
+
     /// Whether the backdrop is drawn as Liquid Glass instead of the classic
     /// material. Settings asks too, to know when `opacity` has nothing to fade.
     static func drawsLiquidGlass(enabled: Bool, reduceTransparency: Bool) -> Bool {
@@ -208,10 +217,13 @@ struct HUDBackdrop: View {
            Self.drawsLiquidGlass(enabled: liquidGlassEnabled, reduceTransparency: reduceTransparency) {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(Color.clear)
-                // The glass draws its own lit edge and keeps text legible over
-                // what is behind it; a plate on top turns it into frosted
-                // plastic. Increase Contrast still gets the plate.
+                // The glass draws its own lit edge and refraction, so nothing
+                // goes on top of it: a plate there turns it into frosted
+                // plastic. Increase Contrast still gets one.
                 .glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .background(
+                    Self.glassDimming(dark: colorScheme == .dark, contrast: contrast),
+                    in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .fill(colorScheme == .dark ? Color.black : Color.white)
@@ -233,6 +245,60 @@ struct HUDBackdrop: View {
                     .fill(colorScheme == .dark ? Color.black : Color.white)
                     .opacity(plateOpacity)
             )
+    }
+}
+
+extension View {
+    /// The outline of a floating panel. Liquid Glass lights its own edge, so
+    /// on glass it is drawn only when it carries state (`alwaysShown`) or
+    /// Increase Contrast asks for firm outlines.
+    func hudEdge(_ color: Color, lineWidth: CGFloat, cornerRadius: CGFloat,
+                 alwaysShown: Bool = false) -> some View {
+        modifier(HUDEdgeModifier(color: color, lineWidth: lineWidth,
+                                 cornerRadius: cornerRadius, alwaysShown: alwaysShown))
+    }
+
+    /// The surface of a small message panel: Liquid Glass when the app's
+    /// setting asks for it, the system material otherwise.
+    func hudSurface(cornerRadius: CGFloat) -> some View {
+        modifier(HUDSurfaceModifier(cornerRadius: cornerRadius))
+    }
+}
+
+private struct HUDEdgeModifier: ViewModifier {
+    let color: Color
+    let lineWidth: CGFloat
+    let cornerRadius: CGFloat
+    let alwaysShown: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = true
+
+    private var isShown: Bool {
+        alwaysShown || contrast == .increased
+            || !HUDBackdrop.drawsLiquidGlass(enabled: liquidGlassEnabled, reduceTransparency: reduceTransparency)
+    }
+
+    func body(content: Content) -> some View {
+        content.overlay(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(isShown ? color : .clear, lineWidth: lineWidth)
+        )
+    }
+}
+
+private struct HUDSurfaceModifier: ViewModifier {
+    let cornerRadius: CGFloat
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = true
+
+    func body(content: Content) -> some View {
+        if HUDBackdrop.drawsLiquidGlass(enabled: liquidGlassEnabled, reduceTransparency: reduceTransparency) {
+            content.background(HUDBackdrop(cornerRadius: cornerRadius, contrast: .high))
+        } else {
+            content.background(.regularMaterial,
+                               in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        }
     }
 }
 

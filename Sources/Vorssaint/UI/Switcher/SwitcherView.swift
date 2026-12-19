@@ -112,10 +112,7 @@ struct SwitcherView: View {
         .overlay(alignment: .topTrailing) {
             searchChip
         }
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(minimalPreviews ? Color.clear : SwitcherIconStyle.stroke, lineWidth: 1)
-        )
+        .hudEdge(minimalPreviews ? Color.clear : SwitcherIconStyle.stroke, lineWidth: 1, cornerRadius: 24)
     }
 
     @ViewBuilder

@@ -207,14 +207,8 @@ private struct PermissionGuideCard: View {
         }
         .padding(14)
         .frame(width: 320, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(.regularMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
-                )
-        )
+        .hudSurface(cornerRadius: 14)
+        .hudEdge(Color.primary.opacity(0.12), lineWidth: 1, cornerRadius: 14)
         .animation(.easeOut(duration: 0.2), value: model.granted)
         .animation(.easeOut(duration: 0.2), value: model.stale)
     }
