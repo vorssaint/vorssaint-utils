@@ -607,6 +607,7 @@ struct SettingsView: View {
         case .portManager: PortManagerView()
         case .urlCleaner: URLCleanerSettings()
         case .cleaner: CleanerSettings()
+        case .iconChanger: IconChangerView()
         case .homebrew: HomebrewSettings()
         case .appUpdates: AppUpdatesSettings()
         case .media: MediaSettings(host: mediaHost)

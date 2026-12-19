@@ -127,6 +127,7 @@ enum ReleaseChangeAliases {
         case .uninstaller: return ["uninstaller"]
         case .homebrew: return ["homebrew", "package management", "package manager", "package updates",
             "package jobs"]
+        case .iconChanger: return ["icon changer", "app icons", "custom app icon", "custom app icons"]
         case .appUpdates: return ["app updates", "app update"]
         case .screenshot: return ["screenshot", "screenshots", "screenshot editor", "screen capture",
             "screen captures", "recent captures", "window capture", .exact("Window captures"), "magnifier",
