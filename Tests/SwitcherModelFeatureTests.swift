@@ -3082,8 +3082,8 @@ enum SwitcherModelFeatureTests {
         let panelGlassCode = stripCommentLines((panelThemeSource
             .components(separatedBy: "private struct PanelGlassSurface: View {").last ?? "")
             .components(separatedBy: "\n}").first ?? "")
-        suite.expect(panelGlassCode.contains("} else if nativeGlass {\n            Color.clear\n        } else if PanelSurface.popoverHostsFullSizeContent {\n            standardSurface.ignoresSafeArea()\n        } else {\n            Color.clear"),
-               "native glass shows the popover's own Liquid Glass; otherwise a full-size panel fills the arrow and an inset panel leaves the native popover material visible")
+        suite.expect(panelGlassCode.contains("} else if nativeGlass {\n            PanelSurface.glassDimming(for: colorScheme).ignoresSafeArea()\n        } else if PanelSurface.popoverHostsFullSizeContent {\n            standardSurface.ignoresSafeArea()\n        } else {\n            Color.clear"),
+               "native glass only dims the popover's own Liquid Glass; otherwise a full-size panel fills the arrow and an inset panel leaves the native popover material visible")
         suite.expect(!panelGlassCode.isEmpty
                    && !panelGlassCode.contains("RoundedRectangle")
                    && !panelGlassCode.contains("cornerRadius")
