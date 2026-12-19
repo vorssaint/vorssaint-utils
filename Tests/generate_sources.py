@@ -3430,6 +3430,7 @@ def main():
                     .replace("AXIsProcessTrusted()", "WindowEdgeSnapRuntimeTests.accessibilityGranted")
                     .replace("WindowLayoutProcessStartTime(",
                              "WindowEdgeSnapRuntimeTests.readProcessStartTime(")
+                    .replace("WindowCustomZoneLayouts.id(for: $0)", "$0.customZoneID")
                     for prefix in [
               "    private func observeEdgeSnapEvent(",
               "    private func handlePointerTapEvent(",
@@ -3450,6 +3451,8 @@ def main():
               "    private func isSnapped(",
               "    private func cancelSettle(",
               "    private func edgeSnapTarget(",
+              "    private func customZoneTarget(",
+              "    private var ordinaryEdgeSnapEnabled:",
               "    private var edgeSnapLayout:",
               "    private func scheduleEdgeSnapStillCheck()",
               "    private func armEdgeSnapStillCheck(",
