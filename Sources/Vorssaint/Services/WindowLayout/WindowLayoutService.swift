@@ -374,8 +374,10 @@ final class WindowLayoutService: ObservableObject {
                                 sideRepeatCyclesThirds: Bool = false) -> WindowLayoutResult {
         let currentRect = appKitFrame(fromAX: target.frame)
         let previousAction = cyclesRepeatedAction ? lastActions[target.key] : nil
-        let cyclePress = WindowLayoutGeometry.sideCyclePress(for: action,
-                                                             cyclesThirds: sideRepeatCyclesThirds)
+        let cyclePress = WindowLayoutGeometry.sideCyclePress(
+            for: action,
+            cyclesThirds: sideRepeatCyclesThirds,
+            maximizeCyclesCenterThird: cyclesRepeatedAction && WindowLayoutSideRepeat.maximizeCyclesCenterThird)
         // The size cycle only advances when the previous placement came from
         // the same side key and the window still sits where that step left
         // it: another shortcut, or a window dragged or resized by hand in

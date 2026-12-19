@@ -28,6 +28,7 @@ struct WindowLayoutSettings: View {
     @AppStorage(DefaultsKey.windowReserveStageManagerSpace) private var reserveStageManagerSpace = false
     @AppStorage(DefaultsKey.windowLayoutMarginPercent) private var marginPercent = WindowLayoutMargin.defaultPercent
     @AppStorage(DefaultsKey.windowLayoutSideRepeatCyclesThirds) private var sideRepeatCyclesThirds = false
+    @AppStorage(DefaultsKey.windowLayoutMaximizeRepeatCentersThird) private var maximizeRepeatCentersThird = false
     @State private var directionalError: String?
     @State private var systemTilingEnabled = WindowEdgeSnapSupport.isSystemTilingEnabled
     // Same preference the Switcher page exposes next to Dock Preview; it is
@@ -233,6 +234,7 @@ struct WindowLayoutSettings: View {
 
                 Section(text.other) {
                     actionRow(.maximize)
+                    Toggle(text.maximizeRepeatCenterThird, isOn: $maximizeRepeatCentersThird)
                     actionRow(.marginMaximize)
                     marginSlider
                     actionRow(.fullScreen)
