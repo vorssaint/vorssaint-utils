@@ -176,6 +176,7 @@ struct URLSessionLocalLanguageModelDownloader: LocalLanguageModelDownloading {
             gate.install(continuation)
             let task = resumeData.map { session.downloadTask(withResumeData: $0) } ?? session.downloadTask(with: url)
             if lock.withLock({ self.task = task; return failure == .cancelled }) {
+                task.cancel()
                 gate.finish(.failure(LocalLanguageModelDownloadFailure(reason: .cancelled, resumeData: nil)))
             } else { task.resume() }
         }
@@ -348,20 +349,24 @@ final class LocalLanguageModelStore: ObservableObject {
         defer { try? FileManager.default.removeItem(at: staging) }
         let id = model.id
         do {
+            try Task.checkCancellation()
             try await downloader.download(
                 from: model.downloadURL, to: staging, expectedBytes: model.sizeBytes,
                 resumeData: resumeData.removeValue(forKey: id),
                 progress: { [weak self] received, expected in
                     Task { @MainActor [weak self] in self?.reportProgress(id: id, token: token, received: received, expected: expected) }
                 })
-            guard downloads[id]?.token == token, !Task.isCancelled else { return }
+            guard downloads[id]?.token == token else { return }
+            try Task.checkCancellation()
             transientStates[id] = .verifying
             let verify = Task.detached(priority: .utility) {
                 try LocalLanguageModelFiles.verify(fileAt: staging, against: model)
-                try LocalLanguageModelFiles.install(stagedFile: staging, as: model, in: dir)
             }
             try await withTaskCancellationHandler { try await verify.value } onCancel: { verify.cancel() }
-            guard downloads[id]?.token == token else { try? LocalLanguageModelFiles.remove(model, in: dir); return }
+            // Commit on the store's actor so a cancelled attempt cannot overwrite or delete a retry.
+            guard downloads[id]?.token == token else { return }
+            try Task.checkCancellation()
+            try LocalLanguageModelFiles.install(stagedFile: staging, as: model, in: dir)
             downloads[id] = nil; transientStates[id] = nil
             installedModelIDs.insert(id)
             // The first model downloaded (or one replacing a missing selection) is put to use.

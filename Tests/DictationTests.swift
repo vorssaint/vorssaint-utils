@@ -238,6 +238,7 @@ enum DictationTests {
         suite.expect(all.count >= 40
                      && Set(all.map(\.id)).count == all.count
                      && Set(all.map(\.sha256)).count == all.count
+                     && Set(all.map { $0.fileName.lowercased() }).count == all.count
                      && required.allSatisfy { WhisperModelCatalog.model(id: $0) != nil },
                      "bundled speech catalog has unique ids/digests and covers curated ASR model families")
         for m in all {
@@ -341,6 +342,19 @@ enum DictationTests {
                      && WhisperBenchmarks.score(parsed!.benchmarks["ok-model"]!, languages: [DictationLanguage(identifier: "de")]) == nil
                      && WhisperBenchmarks.score(parsed!.benchmarks["ok-model"]!, languages: esEn) != nil,
                      "catalog parser filters non-ASR/NC/future-engine models and computes grades & scores")
+
+        let catalogText = String(decoding: catalogJSON, as: UTF8.self)
+        let oversized = catalogText.replacingOccurrences(of: "1024", with: String(Int64.max))
+        suite.expect(WhisperModelCatalog.parse(Data(oversized.utf8))?.models.isEmpty == true,
+                     "invalid catalog sizes are rejected before memory and disk estimates can overflow")
+        let conflicting = catalogText.replacingOccurrences(of: "ok-model", with: "other-id")
+            .replacingOccurrences(of: "ok-Q8_0.gguf", with: "OK-Q8_0.gguf")
+        if let parsed, let fetched = WhisperModelCatalog.parse(Data(conflicting.utf8)) {
+            suite.expect(fetched.models.count == 1 && WhisperModelCatalog.merged(parsed, fetched).models == parsed.models,
+                         "a new catalog id cannot claim the installed file of a bundled model")
+        } else {
+            suite.expect(false, "expected two valid catalogs for the filename collision test")
+        }
 
         let probe = DictationSystemCapabilities.current(
             modelsDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("WhisperCap-\(UUID().uuidString)/Models"))
@@ -520,10 +534,15 @@ enum DictationTests {
         spin { staged().isEmpty }
         suite.expect(tightStore.pendingDownloadBytes == 0 && staged().isEmpty, "cancelAllDownloads frees space and sweeps staging")
 
+        dl.set(.deliver(payload))
+        store.download(m1.id)?.cancel()
+        spin { !store.state(for: m1.id).isBusy }
+        suite.expect(store.state(for: m1.id) == .notInstalled && store.modelURL(for: m1.id) == nil && staged().isEmpty,
+                     "cancelling the returned download task leaves the speech model ready for retry")
+
         // Stale selection replaced on install
         defaults.set("stale-model", forKey: DefaultsKey.dictationWhisperModel)
         store.refresh()
-        dl.set(.deliver(payload))
         store.download(m1.id); spin { store.state(for: m1.id) == .installed }
         suite.expect(store.selectedModelID == m1.id, "newly installed model replaces uninstalled/stale selection")
 

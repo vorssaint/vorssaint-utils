@@ -64,7 +64,13 @@ enum WhisperModelCatalog {
     static func merged(_ base: Contents, _ fetched: Contents) -> Contents {
         let known = Dictionary(base.models.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let fetchedIDs = Set(fetched.models.map(\.id))
-        let models = fetched.models.map { model in known[model.id].map(model.keepingFile(of:)) ?? model }
+        // Two ids sharing a path can make the size check for one delete the other's model.
+        // Reserve bundled files first, including on case-insensitive volumes.
+        var files = Set(base.models.map { $0.fileName.lowercased() })
+        let models = fetched.models.compactMap { model -> WhisperModelDescriptor? in
+            if let existing = known[model.id] { return model.keepingFile(of: existing) }
+            return files.insert(model.fileName.lowercased()).inserted ? model : nil
+        }
             + base.models.filter { !fetchedIDs.contains($0.id) }
         return Contents(models: models, benchmarks: base.benchmarks.merging(fetched.benchmarks) { $1 })
     }
@@ -244,7 +250,8 @@ enum WhisperModelCatalog {
               model.repository.range(of: #"^\w[\w.-]*/\w[\w.-]*$"#, options: .regularExpression) != nil,
               model.revision.range(of: #"^[0-9a-f]{40}$"#, options: .regularExpression) != nil,
               file.sha256.range(of: #"^[0-9a-fA-F]{64}$"#, options: .regularExpression) != nil,
-              file.size > 0, !languages.isEmpty,
+              !file.filename.contains("\0"), !model.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              file.size > 0, file.size <= Int64.max / 2, !languages.isEmpty,
               let url = URL(string: "https://huggingface.co/\(model.repository)/resolve/\(model.revision)/\(file.filename)")
         else { return nil }
         return WhisperModelDescriptor(

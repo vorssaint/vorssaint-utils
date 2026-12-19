@@ -153,6 +153,11 @@ enum LocalLanguageModelTests {
         suite.expect(store.selectedModelID == nil && !store.selectedModelIsInstalled,
                      "local language model store refuses selecting an uninstalled model")
 
+        store.download(modelA.id)?.cancel()
+        spin { !store.state(for: modelA.id).isBusy }
+        suite.expect(store.state(for: modelA.id) == .notInstalled && store.modelURL(for: modelA.id) == nil,
+                     "cancelling the returned download task leaves the local model ready for retry")
+
         // Download A: verifies sha256, installs atomically, and auto-selects as first model.
         _ = store.download(modelA.id)
         spin { store.state(for: modelA.id) == .installed }

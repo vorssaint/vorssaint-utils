@@ -165,10 +165,10 @@ final class LocalLanguageModelRunner: @unchecked Sendable {
     func prewarm(model: URL, system: String) {
         queue.async { [self] in
             guard ensureProcess() == nil else { return }
-            ensureLoaded(model)
             let id = allocateID()
             pending[id] = { _ in }
             awaitingUse = true
+            ensureLoaded(model)
             write(.init(op: "warm", id: id, system: system))
         }
     }
@@ -182,8 +182,9 @@ final class LocalLanguageModelRunner: @unchecked Sendable {
                     if cancelledBeforeStart.remove(id) != nil { return continuation.resume(throwing: CancellationError()) }
                     if let error = ensureProcess() { return continuation.resume(throwing: error) }
                     awaitingUse = false
-                    ensureLoaded(model)
+                    // Writing the load request can synchronously fail and drain all pending replies.
                     pending[id] = { continuation.resume(with: $0) }
+                    ensureLoaded(model)
                     write(.init(op: "generate", id: id, system: system, user: user, maxTokens: maxTokens,
                                 stop: stop, noThink: true))
                 }
