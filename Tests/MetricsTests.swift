@@ -223,6 +223,8 @@ struct MetricsTests {
                 NetworkFeatureTests.run(suite)
                 SpeedTestTests.run(suite)
                 NetworkAddressTests.run { suite.expect($0, $1) }
+                CaptivePortalSessionTests.run { suite.expect($0, $1) }
+                CaptivePortalAlertTests.run { suite.expect($0, $1) }
             }),
             ("app-updates", {
                 AppUpdateHandoffTests.run(suite)
