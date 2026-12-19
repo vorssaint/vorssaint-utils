@@ -10,6 +10,7 @@ struct WindowLayoutSettings: View {
     @ObservedObject private var service = WindowLayoutService.shared
     @ObservedObject private var maximizer = WindowMaximizer.shared
     @AppStorage(DefaultsKey.windowMaximizeEnabled) private var maximizeEnabled = false
+    @AppStorage(DefaultsKey.windowMaximizeTitleBarDoubleClick) private var maximizeTitleBarDoubleClick = false
     @ObservedObject private var pointerDisplay = PointerDisplayService.shared
     @AppStorage(DefaultsKey.pointerDisplayEnabled) private var pointerDisplayEnabled = false
     @AppStorage(DefaultsKey.panelUtilityWindowLayout) private var showInPanel = true
@@ -66,7 +67,13 @@ struct WindowLayoutSettings: View {
                 windowMaximizerSection
             }
 
-            if AppFeature.windowLayout.isAvailable || AppFeature.windowMaximizer.isAvailable {
+            if AppFeature.titleBarMaximize.isAvailable {
+                titleBarMaximizeSection
+            }
+
+            if AppFeature.windowLayout.isAvailable
+                || AppFeature.windowMaximizer.isAvailable
+                || AppFeature.titleBarMaximize.isAvailable {
                 Section {
                     Toggle(WindowStageManagerStrings.localized(l10n.language).title,
                            isOn: $reserveStageManagerSpace)
@@ -273,6 +280,20 @@ struct WindowLayoutSettings: View {
             WindowMaximizerExclusionsList()
         }
         .settingsFormSectionAnchor(.windowMaximizer)
+    }
+
+    private var titleBarMaximizeSection: some View {
+        let titleBar = WindowMaximizerTitleBarStrings.localized(l10n.language)
+        return Section {
+            Toggle(titleBar.title, isOn: $maximizeTitleBarDoubleClick)
+                .onChange(of: maximizeTitleBarDoubleClick) { _, _ in
+                    WindowMaximizer.shared.syncWithPreferences()
+                }
+            Text(titleBar.caption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .settingsFormSectionAnchor(.titleBarMaximize)
     }
 
     private var directionalTrigger: WindowDirectionalTrigger {

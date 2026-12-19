@@ -63,6 +63,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case fanControl
     case monitorAlerts
     case windowMaximizer
+    case titleBarMaximize
 
     var page: SettingsPage {
         switch self {
@@ -84,7 +85,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
             return .screenshot
         case .keyboardBrightnessShortcuts: return .shortcuts
         case .fanControl, .monitorAlerts: return .monitor
-        case .windowMaximizer: return .windowLayout
+        case .windowMaximizer, .titleBarMaximize: return .windowLayout
         }
     }
 }
@@ -332,6 +333,8 @@ extension AppFeature {
         case .spacesOrder: return FeatureSettingsDestination(.dock, sectionAnchor: .spacesOrder)
         case .windowMaximizer:
             return FeatureSettingsDestination(.windowLayout, sectionAnchor: .windowMaximizer)
+        case .titleBarMaximize:
+            return FeatureSettingsDestination(.windowLayout, sectionAnchor: .titleBarMaximize)
         case .windowLayout: return FeatureSettingsDestination(.windowLayout)
         case .autoQuit: return FeatureSettingsDestination(.autoQuit)
         case .quitWindowProtection: return FeatureSettingsDestination(.quitProtection)
@@ -466,7 +469,7 @@ enum FeatureVisibilitySupport {
                              .middleClick, .mouseClickDebounce]
         case .switcher: return [.switcher]
         case .dock: return [.dockPreview, .dockClick, .spacesOrder]
-        case .windowLayout: return [.windowLayout, .windowMaximizer]
+        case .windowLayout: return [.windowLayout, .windowMaximizer, .titleBarMaximize]
         case .autoQuit: return [.autoQuit]
         case .quitProtection: return [.quitWindowProtection]
         case .clipboard: return [.clipboardHistory, .pastePlain, .finderCutPaste]
