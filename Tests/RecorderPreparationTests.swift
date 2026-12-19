@@ -76,6 +76,7 @@ enum RecorderPreparationTests {
         static let shared = RecorderTakeStore()
         var made: [Take] = []
         var deleted: [Take] = []
+        func makeVideoTake() -> Take? { makeTake() }
         func makeTake(audioContainer: AudioContainer? = nil) -> Take? {
             let path = "/fixture/\(UUID())." + (audioContainer?.rawValue ?? "mov")
             let take = Take(videoURL: URL(fileURLWithPath: path))
@@ -114,7 +115,7 @@ enum RecorderPreparationTests {
         var isFinishing = false
         var isTerminating = false
         var isPendingAudioStart = false
-        let pendingAudioWork = DispatchGroup()
+        let pendingFileWork = DispatchGroup()
         var isAwaitingMicrophone = false
         var isPreparingRecording = false
         var countdown: DispatchWorkItem?

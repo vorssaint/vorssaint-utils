@@ -60,6 +60,7 @@ final class RecorderWriter {
 
     private let writer: AVAssetWriter
     private let videoInput: AVAssetWriterInput?
+    let levels: RecorderAudioLevels
     private let systemAudioInput: AVAssetWriterInput?
     private let microphoneInput: AVAssetWriterInput?
     private let pauseClock: RecorderPauseClock
@@ -113,7 +114,10 @@ final class RecorderWriter {
         // Fragmented MOV preserves recoverable media if the app is interrupted.
         // Plain M4A uses its standard AAC container metadata and finalization.
         if !writesM4A {
-            writer.movieFragmentInterval = CMTime(seconds: 10, preferredTimescale: 600)
+            // Commit each video keyframe group so an interruption loses as
+            // little of the conversation as possible, even in short takes.
+            let interval = audioOnly ? 10 : RecorderSupport.takeQuality.keyframeSeconds
+            writer.movieFragmentInterval = CMTime(seconds: interval, preferredTimescale: 600)
         }
 
         var videoInput: AVAssetWriterInput?
@@ -172,6 +176,7 @@ final class RecorderWriter {
         self.writer = writer
         self.writesM4A = writesM4A
         self.videoInput = videoInput
+        levels = RecorderAudioLevels(system: capturesSystemAudio, microphone: capturesMicrophone)
         self.systemAudioInput = systemAudioInput
         self.microphoneInput = microphoneInput
         self.pauseClock = pauseClock
@@ -319,6 +324,7 @@ final class RecorderWriter {
                 return .dropped
             }
             if writesM4A { m4aAudioEnd = shifted + CMSampleBufferGetDuration(interleaved) }
+            levels.accept(interleaved, from: .system)
             systemAudioBufferCount += 1
             return .appended
         case .microphone:
@@ -336,6 +342,7 @@ final class RecorderWriter {
                 return .dropped
             }
             if writesM4A { m4aAudioEnd = shifted + CMSampleBufferGetDuration(interleaved) }
+            levels.accept(interleaved, from: .microphone)
             microphoneBufferCount += 1
             return .appended
         }

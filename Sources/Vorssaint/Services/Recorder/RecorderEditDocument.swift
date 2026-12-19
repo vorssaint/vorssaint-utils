@@ -54,6 +54,18 @@ struct RecorderEditDocument: Codable, Equatable {
     var keepsMicrophone: Bool
     var systemAudioGain: Double
     var microphoneGain: Double
+    // Immutable sidecars let undo restore the original sound without rewriting the movie.
+    var systemReplacement: UUID?
+    var microphoneReplacement: UUID?
+
+    func audioFiles(in folder: URL) -> [RecorderAudioSource: URL] {
+        let ids: [RecorderAudioSource: UUID?] = [.system: systemReplacement, .microphone: microphoneReplacement]
+        return ids.compactMapValues { $0.map { folder.appendingPathComponent($0.uuidString + ".m4a") } }
+    }
+
+    func replacesAudio(comparedTo other: Self) -> Bool {
+        systemReplacement != other.systemReplacement || microphoneReplacement != other.microphoneReplacement
+    }
 
     init(trimStart: Double = 0,
          trimEnd: Double = 0,
@@ -148,6 +160,8 @@ struct RecorderEditDocument: Codable, Equatable {
         keepsMicrophone = try container.decodeIfPresent(Bool.self, forKey: .keepsMicrophone) ?? true
         systemAudioGain = try container.decodeIfPresent(Double.self, forKey: .systemAudioGain) ?? 1
         microphoneGain = try container.decodeIfPresent(Double.self, forKey: .microphoneGain) ?? 1
+        systemReplacement = try container.decodeIfPresent(UUID.self, forKey: .systemReplacement)
+        microphoneReplacement = try container.decodeIfPresent(UUID.self, forKey: .microphoneReplacement)
     }
 
     // MARK: - Timeline
@@ -334,6 +348,7 @@ struct RecorderEditDocument: Codable, Equatable {
     func isEdited(duration: Double) -> Bool {
         let trim = trim(duration: duration)
         return trim.start > 0.01 || trim.end < duration - 0.01 || !keepsSystemAudio
+            || systemReplacement != nil || microphoneReplacement != nil
             || !keepsMicrophone || systemAudioGain != 1 || microphoneGain != 1
             || !cuts.isEmpty || !zoomSegments.isEmpty || !texts.isEmpty || !blurs.isEmpty
             || !images.isEmpty || exportTiming.speed != 1

@@ -291,7 +291,6 @@ def main():
           + "extension RecorderSystemAudioTrustTests {\n"
           + declaration(tap, "final class RecorderAudioFlag {")
           + declaration(tap, "final class RecorderAudioHostTime {")
-          + declaration(tap, "enum RecorderAudioProbe {")
           + "final class Session: Fixture {\n"
           + declaration(recorder, "    private func streamHeardSound(against").replace("private func", "func", 1)
           # The first line alone tells it from the one-line didStopWith callback.
@@ -1981,7 +1980,7 @@ def main():
           + declaration(recorder, "    @Published var document:").replace("@Published var", "override var", 1)
           + declaration(recorder, "    @Published var selectedZoomID:")
           + "".join(declaration(recorder, prefix) for prefix in [
-              "    private func documentDidChange(", "    func undo()", "    func redo()",
+              "    private func documentDidChange(", "    private func refreshAfterEdit(", "    func undo()", "    func redo()",
               "    private func apply(_ next:", "    func zoom(_ id:",
               "    func beginAiming(", "    func endAiming(", "    func aim(",
               "    func setSelectedZoomFocus(", "    private func applyDuringInteraction(",

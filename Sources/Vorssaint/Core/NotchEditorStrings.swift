@@ -70,6 +70,7 @@ struct NotchEditorStrings {
     let downloadsSummary: String
     let scratchpadSummary: String
     let agentsSummary: String
+    let projectsSummary: String
     let watchSummary: String
 
     func enableFeature(_ title: String) -> String { String(format: enableFeatureFormat, title) }
@@ -94,6 +95,7 @@ struct NotchEditorStrings {
         case .downloads: return downloadsSummary
         case .scratchpad: return scratchpadSummary
         case .agents: return agentsSummary
+        case .projects: return projectsSummary
         case .watch: return watchSummary
         }
     }
@@ -169,6 +171,7 @@ extension FeatureStrings {
             downloadsSummary: "Downloads in progress and just finished.",
             scratchpadSummary: "Quick notes that save by themselves.",
             agentsSummary: "Claude Code, Codex, OpenCode, GitHub Copilot and Cursor usage, limits and costs.",
+            projectsSummary: "Reopen a saved recording to continue editing.",
             watchSummary: "Any part of a window, read live, with an alert when it changes."
         )
         case .nl: return NotchEditorStrings(
@@ -238,6 +241,7 @@ extension FeatureStrings {
             downloadsSummary: "Lopende en zojuist voltooide downloads.",
             scratchpadSummary: "Snelle notities die vanzelf worden bewaard.",
             agentsSummary: "Gebruik, limieten en kosten van Claude Code, Codex, OpenCode, GitHub Copilot en Cursor.",
+            projectsSummary: "Open een bewaarde opname om verder te bewerken.",
             watchSummary: "Lees een venstergedeelte live, met een waarschuwing bij wijzigingen."
         )
         case .ptBR: return NotchEditorStrings(
@@ -307,6 +311,7 @@ extension FeatureStrings {
             downloadsSummary: "Downloads em andamento e os que acabaram de terminar.",
             scratchpadSummary: "Anotações rápidas que se salvam sozinhas.",
             agentsSummary: "Uso, limites e custos do Claude Code, do Codex, do OpenCode, do GitHub Copilot e do Cursor.",
+            projectsSummary: "Reabra uma gravação salva para continuar editando.",
             watchSummary: "Qualquer parte de uma janela, lida ao vivo, com aviso quando mudar."
         )
         case .es: return NotchEditorStrings(
@@ -376,6 +381,7 @@ extension FeatureStrings {
             downloadsSummary: "Descargas en curso y las recién terminadas.",
             scratchpadSummary: "Notas rápidas que se guardan solas.",
             agentsSummary: "Uso, límites y costes de Claude Code, Codex, OpenCode, GitHub Copilot y Cursor.",
+            projectsSummary: "Vuelve a abrir una grabación guardada para seguir editándola.",
             watchSummary: "Cualquier parte de una ventana, leída en directo, con aviso cuando cambie."
         )
         case .ca: return NotchEditorStrings(
@@ -445,6 +451,7 @@ extension FeatureStrings {
             downloadsSummary: "Les descàrregues en curs i les que acaben de finalitzar.",
             scratchpadSummary: "Notes ràpides que es desen soles.",
             agentsSummary: "Ús, límits i costos del Claude Code, el Codex, l’OpenCode, el GitHub Copilot i el Cursor.",
+            projectsSummary: "Torna a obrir una gravació desada per continuar editant-la.",
             watchSummary: "Qualsevol part d’una finestra, llegida en directe, amb un avís quan canvia."
         )
         case .sk: return NotchEditorStrings(
@@ -514,6 +521,7 @@ extension FeatureStrings {
             downloadsSummary: "Prebiehajúce a práve dokončené sťahovania.",
             scratchpadSummary: "Rýchle poznámky, ktoré sa ukladajú samy.",
             agentsSummary: "Využitie, limity a náklady Claude Code, Codexu, OpenCode, GitHub Copilot a Cursor.",
+            projectsSummary: "Otvorte uloženú nahrávku a pokračujte v úpravách.",
             watchSummary: "Ľubovoľná časť okna čítaná naživo s upozornením, keď sa zmení."
         )
         case .cs: return NotchEditorStrings(
@@ -583,6 +591,7 @@ extension FeatureStrings {
             downloadsSummary: "Probíhající a právě dokončená stahování.",
             scratchpadSummary: "Rychlé poznámky, které se ukládají samy.",
             agentsSummary: "Využití, limity a náklady Claude Code, Codexu, OpenCode, GitHub Copilot a Cursor.",
+            projectsSummary: "Otevřete uloženou nahrávku a pokračujte v úpravách.",
             watchSummary: "Libovolná část okna čtená živě s upozorněním, když se změní."
         )
         case .de: return NotchEditorStrings(
@@ -652,6 +661,7 @@ extension FeatureStrings {
             downloadsSummary: "Laufende und gerade fertige Downloads.",
             scratchpadSummary: "Schnelle Notizen, die sich selbst sichern.",
             agentsSummary: "Nutzung, Limits und Kosten von Claude Code, Codex, OpenCode, GitHub Copilot und Cursor.",
+            projectsSummary: "Gesicherte Aufnahme öffnen und weiter bearbeiten.",
             watchSummary: "Ein beliebiger Teil eines Fensters, live gelesen, mit Hinweis bei Änderungen."
         )
         case .fr: return NotchEditorStrings(
@@ -721,6 +731,7 @@ extension FeatureStrings {
             downloadsSummary: "Les téléchargements en cours et ceux qui viennent de finir.",
             scratchpadSummary: "Des notes rapides qui s’enregistrent seules.",
             agentsSummary: "Utilisation, limites et coûts de Claude Code, Codex, OpenCode, GitHub Copilot et Cursor.",
+            projectsSummary: "Rouvrez un enregistrement pour poursuivre le montage.",
             watchSummary: "N’importe quelle partie d’une fenêtre, lue en direct, avec une alerte quand elle change."
         )
         case .it: return NotchEditorStrings(
@@ -790,6 +801,7 @@ extension FeatureStrings {
             downloadsSummary: "Download in corso e appena completati.",
             scratchpadSummary: "Note veloci che si salvano da sole.",
             agentsSummary: "Uso, limiti e costi di Claude Code, Codex, OpenCode, GitHub Copilot e Cursor.",
+            projectsSummary: "Riapri una registrazione salvata per continuare il montaggio.",
             watchSummary: "Qualsiasi parte di una finestra, letta dal vivo, con un avviso quando cambia."
         )
         case .ru: return NotchEditorStrings(
@@ -859,6 +871,7 @@ extension FeatureStrings {
             downloadsSummary: "Текущие и только что завершённые загрузки.",
             scratchpadSummary: "Быстрые заметки, которые сохраняются сами.",
             agentsSummary: "Использование, лимиты и стоимость Claude Code, Codex, OpenCode, GitHub Copilot и Cursor.",
+            projectsSummary: "Открывайте сохранённые записи и продолжайте монтаж.",
             watchSummary: "Любая часть окна, читаемая вживую, с оповещением об изменениях."
         )
         case .tr: return NotchEditorStrings(
@@ -928,6 +941,7 @@ extension FeatureStrings {
             downloadsSummary: "Süren ve yeni biten indirmeler.",
             scratchpadSummary: "Kendi kendine kaydedilen hızlı notlar.",
             agentsSummary: "Claude Code, Codex, GitHub Copilot, OpenCode ve Cursor kullanımı, sınırları ve maliyetleri.",
+            projectsSummary: "Düzenlemeye devam etmek için kaydı yeniden açın.",
             watchSummary: "Bir pencerenin herhangi bir bölümü, canlı okunur ve değişince haber verilir."
         )
         case .ja: return NotchEditorStrings(
@@ -997,6 +1011,7 @@ extension FeatureStrings {
             downloadsSummary: "進行中と完了したばかりのダウンロード。",
             scratchpadSummary: "自動で保存されるクイックメモ。",
             agentsSummary: "Claude Code、Codex、OpenCode、GitHub Copilot、Cursorの使用量、上限、コスト。",
+            projectsSummary: "保存した収録を開いて編集を続けます。",
             watchSummary: "ウインドウの好きな部分をライブで読み取り、変化したら知らせます。"
         )
         case .ko: return NotchEditorStrings(
@@ -1066,6 +1081,7 @@ extension FeatureStrings {
             downloadsSummary: "진행 중이거나 방금 끝난 다운로드.",
             scratchpadSummary: "저절로 저장되는 빠른 메모.",
             agentsSummary: "Claude Code, Codex, OpenCode, GitHub Copilot, Cursor의 사용량, 한도, 비용.",
+            projectsSummary: "저장한 녹화를 다시 열어 편집을 계속합니다.",
             watchSummary: "윈도우의 원하는 부분을 실시간으로 읽고 바뀌면 알려 줍니다."
         )
         case .zhHans: return NotchEditorStrings(
@@ -1135,6 +1151,7 @@ extension FeatureStrings {
             downloadsSummary: "进行中和刚完成的下载。",
             scratchpadSummary: "自动保存的快速笔记。",
             agentsSummary: "Claude Code、Codex、OpenCode、GitHub Copilot 和 Cursor 的用量、限额和费用。",
+            projectsSummary: "重新打开已存储的录制内容以继续编辑。",
             watchSummary: "实时读取窗口的任意部分，变化时提醒你。"
         )
         case .zhTW: return NotchEditorStrings(
@@ -1204,6 +1221,7 @@ extension FeatureStrings {
             downloadsSummary: "進行中和剛完成的下載。",
             scratchpadSummary: "自動儲存的快速筆記。",
             agentsSummary: "Claude Code、Codex、OpenCode、GitHub Copilot 和 Cursor 的用量、限額和費用。",
+            projectsSummary: "重新打開已儲存的錄製內容以繼續編輯。",
             watchSummary: "即時讀取視窗的任何部分，變化時提醒你。"
         )
         case .zhHK: return NotchEditorStrings(
@@ -1273,6 +1291,7 @@ extension FeatureStrings {
             downloadsSummary: "進行中和剛完成的下載。",
             scratchpadSummary: "自動儲存的快速筆記。",
             agentsSummary: "Claude Code、Codex、OpenCode、GitHub Copilot 和 Cursor 的用量、限額和費用。",
+            projectsSummary: "重新開啟已儲存的錄製內容以繼續編輯。",
             watchSummary: "即時讀取視窗的任何部分，變化時提醒你。"
         )
         case .uk: return NotchEditorStrings(
@@ -1342,6 +1361,7 @@ extension FeatureStrings {
             downloadsSummary: "Завантаження, що тривають або щойно завершилися.",
             scratchpadSummary: "Швидкі нотатки, що зберігаються автоматично.",
             agentsSummary: "Використання Claude Code, Codex, OpenCode, GitHub Copilot і Cursor, ліміти й витрати.",
+            projectsSummary: "Відкрийте збережений запис і продовжуйте монтаж.",
             watchSummary: "Будь-яка частина вікна, яку читають наживо, зі сповіщенням про зміни."
         )
         }

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
-import Accelerate
 import AVFoundation
 import CoreAudio
 import CoreAudioTapCompat
@@ -31,33 +30,6 @@ final class RecorderAudioHostTime {
                 if OSAtomicCompareAndSwap64Barrier(current, replacement, &bits) { return }
             }
         }
-    }
-}
-
-/// Whether linear float audio holds anything but silence.
-enum RecorderAudioProbe {
-    static func containsSound(_ sampleBuffer: CMSampleBuffer) -> Bool {
-        guard let description = CMSampleBufferGetFormatDescription(sampleBuffer),
-              let stream = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee,
-              stream.mFormatID == kAudioFormatLinearPCM,
-              stream.mFormatFlags & kAudioFormatFlagIsFloat != 0,
-              stream.mBitsPerChannel == 32
-        else { return false }
-        let heard = try? sampleBuffer.withAudioBufferList(blockBufferMemoryAllocator: nil,
-                                                          flags: []) { list, _ in
-            list.contains { containsSound($0) }
-        }
-        return heard ?? false
-    }
-
-    /// One vectorised pass and no allocation, so the audio thread can ask.
-    static func containsSound(_ buffer: AudioBuffer) -> Bool {
-        guard let samples = buffer.mData?.assumingMemoryBound(to: Float.self) else { return false }
-        let count = Int(buffer.mDataByteSize) / MemoryLayout<Float>.size
-        guard count > 0 else { return false }
-        var peak: Float = 0
-        vDSP_maxmgv(samples, 1, &peak, vDSP_Length(count))
-        return peak > 0
     }
 }
 

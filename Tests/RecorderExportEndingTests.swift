@@ -59,7 +59,7 @@ enum RecorderExportEndingTests {
     private static let width = RecorderCaptureRateTests.width
     private static let height = RecorderCaptureRateTests.height
 
-    private static func feed(_ sample: CMSampleBuffer, kind: RecorderCaptureEngine.Kind,
+    static func feed(_ sample: CMSampleBuffer, kind: RecorderCaptureEngine.Kind,
                              to writer: RecorderWriter) async throws {
         for _ in 0..<4_000 {
             switch writer.append(sample, kind: kind) {
@@ -74,7 +74,7 @@ enum RecorderExportEndingTests {
     /// A take recorded by the recorder's own writer at 60 frames a second:
     /// one frame in each of `slots` and nothing while the screen rests, as a
     /// capture delivers them, with sound all the way through when asked.
-    private static func record(slots: [Int], seconds: Double, sound: Bool,
+    static func record(slots: [Int], seconds: Double, sound: Bool,
                                in folder: URL) async throws -> RecorderTakeStore.Take {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let take = RecorderTakeStore.Take(id: UUID(), folder: folder)

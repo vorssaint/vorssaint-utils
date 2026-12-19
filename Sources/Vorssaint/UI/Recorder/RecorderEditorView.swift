@@ -35,7 +35,7 @@ struct RecorderEditorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            topBand
+            topBand.disabled(model.importingAudio)
             HStack(spacing: 0) {
                 stage
                 Divider().opacity(0.5)
@@ -52,6 +52,9 @@ struct RecorderEditorView: View {
         .animation(.easeOut(duration: 0.18), value: model.isExporting)
         .animation(.easeOut(duration: 0.18), value: model.lastExportedURL)
         .frame(minWidth: 940, minHeight: 560)
+        .sheet(isPresented: $model.showingProjects) {
+            RecorderProjectsView(owner: controller.owner)
+        }
         .sheet(item: $sharedRecord) { record in
             RecorderSharedLinkView(record: record,
                                    strings: screenshotStrings,
@@ -64,7 +67,7 @@ struct RecorderEditorView: View {
     private var topBand: some View {
         HStack(spacing: 8) {
             BrandMark(width: 24, tint: Color(white: 0.92))
-            Text(strings.editorTitle)
+            Text(model.project?.folder.lastPathComponent ?? strings.editorTitle)
                 .font(.system(size: 13, weight: .semibold))
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -77,6 +80,7 @@ struct RecorderEditorView: View {
             .buttonStyle(RecorderToolbarButtonStyle(compact: true))
             .screenshotSafeHelp(recentCapturesTitle)
             .accessibilityLabel(recentCapturesTitle)
+            RecorderProjectMenu(model: model, controller: controller)
             Divider().frame(height: 18).padding(.horizontal, 3)
             Button(action: model.undo) {
                 Image(systemName: "arrow.uturn.backward")
@@ -138,21 +142,21 @@ struct RecorderEditorView: View {
                 .layoutPriority(1)
 
             Menu {
-                Button(strings.saveButton, action: controller.save)
-                    .keyboardShortcut("s", modifiers: .command)
+                Button(RecorderProjectStrings.current.export, action: controller.save)
+                    .keyboardShortcut("e", modifiers: .command)
                 Button(strings.saveAsButton, action: controller.saveAs)
                     .keyboardShortcut("s", modifiers: [.command, .shift])
                 Divider()
                 Button(strings.folderLabel + "…", action: controller.chooseSaveFolder)
             } label: {
-                Label(strings.saveButton, systemImage: "square.and.arrow.down")
+                Label(RecorderProjectStrings.current.export, systemImage: "square.and.arrow.down")
             } primaryAction: {
                 controller.save()
             }
             .menuStyle(.button)
             .buttonStyle(.borderedProminent)
             .disabled(model.isExporting)
-            .screenshotSafeHelp("⌘S")
+            .screenshotSafeHelp("⌘E")
             .fixedSize()
             .layoutPriority(1)
         }

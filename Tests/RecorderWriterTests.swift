@@ -8,6 +8,7 @@ enum RecorderWriterTests {
     static func run(_ suite: TestSuite) {
         checkClock(suite)
         checkAudioNormalization(suite)
+        checkMeters(suite)
         checkPreparation(suite)
         let finished = DispatchSemaphore(value: 0)
         Task.detached {
@@ -129,6 +130,8 @@ enum RecorderWriterTests {
             }
             let finished = await writer.finish(at: time(101.5 + sources.2))
             suite.expect(finished, "silent audio-only recording finalizes")
+            suite.expect(writer.levels.readings() == Array(repeating: .signal(0), count: dual ? 2 : 1),
+                         "only enabled tracks receive real writer samples")
             suite.expect(writer.videoFrameCount == 0, "audio-only does not encode video")
             guard finished else { continue }
 
@@ -333,6 +336,34 @@ enum RecorderWriterTests {
         let recovered = await store.recoverableAudioTakes()
         suite.expect(recovered.contains(take), "legacy MOV is discoverable once access is restored")
         try await store.discardAudio(take)
+    }
+
+    private static func checkMeters(_ suite: TestSuite) {
+        let levels = RecorderAudioLevels(system: true, microphone: true)
+        var converter: AVAudioConverter?
+        let raw = RecorderSampleTimingTests.audio(count: 480, time: .zero)
+        guard let quiet = RecorderWriter.interleavedAudioSample(raw, converter: &converter) else {
+            return suite.expect(false, "normalize silent samples")
+        }
+        let values = [Int16](repeating: -16_384, count: 960)
+        precondition(CMBlockBufferReplaceDataBytes(with: values, blockBuffer: CMSampleBufferGetDataBuffer(raw)!,
+            offsetIntoDestination: 0, dataLength: values.count * 2) == noErr)
+        guard let voice = RecorderWriter.interleavedAudioSample(raw, converter: &converter) else {
+            return suite.expect(false, "normalize nonzero samples")
+        }
+        suite.expect(levels.readings(now: 0) == [.waiting, .waiting], "meters start with no synthetic signal")
+        levels.accept(voice, from: .microphone, now: 0.01)
+        levels.accept(quiet, from: .microphone, now: 0.02)
+        suite.expect(levels.readings(now: 0.1) == [.waiting, .signal(0.5)], "independent peaks survive quiet buffers")
+        suite.expect(levels.readings(now: 0.2) == [.waiting, .signal(0)], "old peaks do not stick")
+        levels.accept(quiet, from: .system, now: 5)
+        suite.expect(levels.readings(now: 5) == [.silent, .missing], "digital silence differs from missing callbacks")
+        levels.accept(voice, from: .system, now: 6)
+        suite.expect(levels.readings(now: 6) == [.signal(0.5), .missing], "a new signal clears the warning")
+        levels.reset()
+        suite.expect(levels.readings(now: 120) == [.waiting, .waiting], "a pause resets the warning clock")
+        suite.expect(RecorderAudioLevels(system: false, microphone: false).readings().isEmpty,
+                     "video-only capture shows no meters")
     }
 
     private static func checkAudioNormalization(_ suite: TestSuite) {

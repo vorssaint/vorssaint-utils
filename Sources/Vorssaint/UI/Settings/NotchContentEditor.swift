@@ -178,6 +178,9 @@ struct NotchPagePreview: View {
             }
         // The live area belongs to the island; the preview explains it instead.
         case .watch: NotchWatchView(size: size)
+        case .projects:
+            // The settings preview never reads private recordings.
+            NotchEmptyView(symbol: module.symbol, message: FeatureStrings.notchEditor(l10n.language).summary(module))
         }
     }
 
@@ -406,6 +409,7 @@ extension NotchModule {
         case .scratchpad: return .yellow
         case .agents: return Color(red: 0.85, green: 0.47, blue: 0.34)
         case .watch: return .purple
+        case .projects: return .blue
         }
     }
 
