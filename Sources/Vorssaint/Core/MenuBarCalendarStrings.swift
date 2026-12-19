@@ -23,6 +23,14 @@ struct MenuBarCalendarStrings {
     let weekdayDateAndTime: String
     let twoLine: String
     let custom: String
+    let enable: String
+    let layout: String
+    let row1: String
+    let row2: String
+    let weekday: String
+    let nextEvent: String
+    let iconStyle: String
+    let iconPlain: String
 }
 
 extension FeatureStrings {
@@ -47,7 +55,7 @@ extension FeatureStrings {
             weekdayDate: "Weekday and date",
             weekdayDateAndTime: "Weekday, date and time",
             twoLine: "Two lines",
-            custom: "Custom")
+            custom: "Custom", enable: "Show in Menu Bar", layout: "Custom layout", row1: "Row 1", row2: "Row 2", weekday: "Weekday", nextEvent: "Next event", iconStyle: "Calendar icon", iconPlain: "Plain calendar")
         case .nl: return MenuBarCalendarStrings(
             title: "Menubalkkalender",
             description: "Toon de datum, tijd of uw volgende afspraak in de menubalk. Klik erop voor een volledige kalender met afspraken.",
@@ -67,7 +75,7 @@ extension FeatureStrings {
             weekdayDate: "Weekdag en datum",
             weekdayDateAndTime: "Weekdag, datum en tijd",
             twoLine: "Twee regels",
-            custom: "Aangepast")
+            custom: "Aangepast", enable: "Toon in menubalk", layout: "Aangepaste indeling", row1: "Rij 1", row2: "Rij 2", weekday: "Weekdag", nextEvent: "Volgende afspraak", iconStyle: "Kalenderpictogram", iconPlain: "Eenvoudige kalender")
         case .ptBR: return MenuBarCalendarStrings(
             title: "Calendário na Barra de Menus",
             description: "Mostre a data, a hora ou o próximo compromisso na barra de menus. Clique para abrir um calendário completo com eventos.",
@@ -87,7 +95,7 @@ extension FeatureStrings {
             weekdayDate: "Dia da semana e data",
             weekdayDateAndTime: "Dia da semana, data e hora",
             twoLine: "Duas linhas",
-            custom: "Personalizado")
+            custom: "Personalizado", enable: "Mostrar na Barra de Menus", layout: "Layout personalizado", row1: "Linha 1", row2: "Linha 2", weekday: "Dia da semana", nextEvent: "Próximo evento", iconStyle: "Ícone de calendário", iconPlain: "Calendário simples")
         case .tr: return MenuBarCalendarStrings(
             title: "Menü Çubuğu Takvimi",
             description: "Tarihi, saati veya sonraki randevunuzu menü çubuğunda gösterin. Etkinliklerle dolu tam takvimi açmak için tıklayın.",
@@ -107,7 +115,7 @@ extension FeatureStrings {
             weekdayDate: "Haftanın günü ve tarih",
             weekdayDateAndTime: "Haftanın günü, tarih ve saat",
             twoLine: "İki satır",
-            custom: "Özel")
+            custom: "Özel", enable: "Menü Çubuğunda Göster", layout: "Özel yerleşim", row1: "1. satır", row2: "2. satır", weekday: "Haftanın günü", nextEvent: "Sonraki etkinlik", iconStyle: "Takvim simgesi", iconPlain: "Düz takvim")
         case .ru: return MenuBarCalendarStrings(
             title: "Календарь в строке меню",
             description: "Показывайте дату, время или следующую встречу в строке меню. Нажмите, чтобы открыть полный календарь с событиями.",
@@ -127,7 +135,7 @@ extension FeatureStrings {
             weekdayDate: "День недели и дата",
             weekdayDateAndTime: "День недели, дата и время",
             twoLine: "Две строки",
-            custom: "Другой")
+            custom: "Другой", enable: "Показывать в строке меню", layout: "Своя раскладка", row1: "Строка 1", row2: "Строка 2", weekday: "День недели", nextEvent: "Следующее событие", iconStyle: "Значок календаря", iconPlain: "Обычный календарь")
         case .es: return MenuBarCalendarStrings(
             title: "Calendario en la barra de menús",
             description: "Muestra la fecha, la hora o tu próxima cita en la barra de menús. Haz clic para abrir un calendario completo con eventos.",
@@ -147,7 +155,7 @@ extension FeatureStrings {
             weekdayDate: "Día de la semana y fecha",
             weekdayDateAndTime: "Día de la semana, fecha y hora",
             twoLine: "Dos líneas",
-            custom: "Personalizado")
+            custom: "Personalizado", enable: "Mostrar en la barra de menús", layout: "Diseño personalizado", row1: "Fila 1", row2: "Fila 2", weekday: "Día de la semana", nextEvent: "Próximo evento", iconStyle: "Icono del calendario", iconPlain: "Calendario simple")
         case .sk: return MenuBarCalendarStrings(
             title: "Kalendár v paneli ponúk",
             description: "Zobrazte dátum, čas alebo najbližšiu udalosť v paneli ponúk. Kliknutím otvoríte celý kalendár s udalosťami.",
@@ -167,7 +175,7 @@ extension FeatureStrings {
             weekdayDate: "Deň v týždni a dátum",
             weekdayDateAndTime: "Deň v týždni, dátum a čas",
             twoLine: "Dva riadky",
-            custom: "Vlastný")
+            custom: "Vlastný", enable: "Zobraziť v paneli ponúk", layout: "Vlastné rozloženie", row1: "Riadok 1", row2: "Riadok 2", weekday: "Deň v týždni", nextEvent: "Ďalšia udalosť", iconStyle: "Ikona kalendára", iconPlain: "Jednoduchý kalendár")
         case .cs: return MenuBarCalendarStrings(
             title: "Kalendář v panelu nabídek",
             description: "Zobrazujte datum, čas nebo další schůzku v panelu nabídek. Kliknutím otevřete celý kalendář s událostmi.",
@@ -187,7 +195,7 @@ extension FeatureStrings {
             weekdayDate: "Den v týdnu a datum",
             weekdayDateAndTime: "Den v týdnu, datum a čas",
             twoLine: "Dva řádky",
-            custom: "Vlastní")
+            custom: "Vlastní", enable: "Zobrazit v panelu nabídek", layout: "Vlastní uspořádání", row1: "Řádek 1", row2: "Řádek 2", weekday: "Den v týdnu", nextEvent: "Další událost", iconStyle: "Ikona kalendáře", iconPlain: "Jednoduchý kalendář")
         case .de: return MenuBarCalendarStrings(
             title: "Kalender in der Menüleiste",
             description: "Zeigen Sie Datum, Uhrzeit oder den nächsten Termin in der Menüleiste. Klicken Sie für einen vollständigen Kalender mit Terminen.",
@@ -207,7 +215,7 @@ extension FeatureStrings {
             weekdayDate: "Wochentag und Datum",
             weekdayDateAndTime: "Wochentag, Datum und Uhrzeit",
             twoLine: "Zwei Zeilen",
-            custom: "Benutzerdefiniert")
+            custom: "Benutzerdefiniert", enable: "In der Menüleiste anzeigen", layout: "Eigenes Layout", row1: "Zeile 1", row2: "Zeile 2", weekday: "Wochentag", nextEvent: "Nächstes Ereignis", iconStyle: "Kalendersymbol", iconPlain: "Einfacher Kalender")
         case .fr: return MenuBarCalendarStrings(
             title: "Calendrier dans la barre des menus",
             description: "Affichez la date, l’heure ou votre prochain rendez-vous dans la barre des menus. Cliquez pour ouvrir un calendrier complet avec les événements.",
@@ -227,7 +235,7 @@ extension FeatureStrings {
             weekdayDate: "Jour et date",
             weekdayDateAndTime: "Jour, date et heure",
             twoLine: "Deux lignes",
-            custom: "Personnalisé")
+            custom: "Personnalisé", enable: "Afficher dans la barre des menus", layout: "Disposition personnalisée", row1: "Ligne 1", row2: "Ligne 2", weekday: "Jour de la semaine", nextEvent: "Événement suivant", iconStyle: "Icône de calendrier", iconPlain: "Calendrier simple")
         case .it: return MenuBarCalendarStrings(
             title: "Calendario nella barra dei menu",
             description: "Mostra la data, l’ora o il prossimo appuntamento nella barra dei menu. Fai clic per aprire un calendario completo con gli eventi.",
@@ -247,7 +255,7 @@ extension FeatureStrings {
             weekdayDate: "Giorno e data",
             weekdayDateAndTime: "Giorno, data e ora",
             twoLine: "Due righe",
-            custom: "Personalizzato")
+            custom: "Personalizzato", enable: "Mostra nella barra dei menu", layout: "Layout personalizzato", row1: "Riga 1", row2: "Riga 2", weekday: "Giorno della settimana", nextEvent: "Prossimo evento", iconStyle: "Icona del calendario", iconPlain: "Calendario semplice")
         case .ja: return MenuBarCalendarStrings(
             title: "メニューバーカレンダー",
             description: "日付、時刻、次の予定をメニューバーに表示します。クリックすると、予定付きのカレンダーが開きます。",
@@ -267,7 +275,7 @@ extension FeatureStrings {
             weekdayDate: "曜日と日付",
             weekdayDateAndTime: "曜日、日付、時刻",
             twoLine: "2行",
-            custom: "カスタム")
+            custom: "カスタム", enable: "メニューバーに表示", layout: "カスタムレイアウト", row1: "行 1", row2: "行 2", weekday: "曜日", nextEvent: "次の予定", iconStyle: "カレンダーアイコン", iconPlain: "シンプルなカレンダー")
         case .ko: return MenuBarCalendarStrings(
             title: "메뉴 막대 캘린더",
             description: "메뉴 막대에 날짜, 시간 또는 다음 일정을 표시합니다. 클릭하면 일정이 있는 전체 캘린더가 열립니다.",
@@ -287,7 +295,7 @@ extension FeatureStrings {
             weekdayDate: "요일 및 날짜",
             weekdayDateAndTime: "요일, 날짜 및 시간",
             twoLine: "2줄",
-            custom: "사용자 설정")
+            custom: "사용자 설정", enable: "메뉴 막대에 표시", layout: "사용자 설정 레이아웃", row1: "행 1", row2: "행 2", weekday: "요일", nextEvent: "다음 일정", iconStyle: "캘린더 아이콘", iconPlain: "간단한 캘린더")
         case .zhHans: return MenuBarCalendarStrings(
             title: "菜单栏日历",
             description: "在菜单栏中显示日期、时间或下一个日程。点按可打开包含事件的完整日历。",
@@ -307,7 +315,7 @@ extension FeatureStrings {
             weekdayDate: "星期和日期",
             weekdayDateAndTime: "星期、日期和时间",
             twoLine: "两行",
-            custom: "自定义")
+            custom: "自定义", enable: "在菜单栏中显示", layout: "自定义布局", row1: "第 1 行", row2: "第 2 行", weekday: "星期", nextEvent: "下一个日程", iconStyle: "日历图标", iconPlain: "简洁日历")
         case .zhTW: return MenuBarCalendarStrings(
             title: "選單列行事曆",
             description: "在選單列顯示日期、時間或下一個行程。按一下即可打開包含行程的完整行事曆。",
@@ -327,7 +335,7 @@ extension FeatureStrings {
             weekdayDate: "星期和日期",
             weekdayDateAndTime: "星期、日期和時間",
             twoLine: "兩行",
-            custom: "自訂")
+            custom: "自訂", enable: "在選單列中顯示", layout: "自訂版面", row1: "第 1 列", row2: "第 2 列", weekday: "星期", nextEvent: "下一個行程", iconStyle: "行事曆圖示", iconPlain: "簡潔行事曆")
         case .zhHK: return MenuBarCalendarStrings(
             title: "選單列日曆",
             description: "在選單列顯示日期、時間或下一個日程。按一下即可打開包含日程的完整日曆。",
@@ -347,7 +355,7 @@ extension FeatureStrings {
             weekdayDate: "星期和日期",
             weekdayDateAndTime: "星期、日期和時間",
             twoLine: "兩行",
-            custom: "自訂")
+            custom: "自訂", enable: "在選單列中顯示", layout: "自訂版面", row1: "第 1 行", row2: "第 2 行", weekday: "星期", nextEvent: "下一個行程", iconStyle: "日曆圖示", iconPlain: "簡潔日曆")
         case .uk: return MenuBarCalendarStrings(
             title: "Календар у рядку меню",
             description: "Показуйте дату, час або наступну подію в рядку меню. Натисніть, щоб відкрити повний календар із подіями.",
@@ -367,7 +375,7 @@ extension FeatureStrings {
             weekdayDate: "День тижня й дата",
             weekdayDateAndTime: "День тижня, дата й час",
             twoLine: "Два рядки",
-            custom: "Власний")
+            custom: "Власний", enable: "Показувати в рядку меню", layout: "Власне компонування", row1: "Рядок 1", row2: "Рядок 2", weekday: "День тижня", nextEvent: "Наступна подія", iconStyle: "Значок календаря", iconPlain: "Звичайний календар")
         case .ca: return MenuBarCalendarStrings(
             title: "Calendari a la barra de menús",
             description: "Mostra la data, l’hora o la propera cita a la barra de menús. Fes clic per obrir un calendari complet amb esdeveniments.",
@@ -387,7 +395,7 @@ extension FeatureStrings {
             weekdayDate: "Dia de la setmana i data",
             weekdayDateAndTime: "Dia de la setmana, data i hora",
             twoLine: "Dues línies",
-            custom: "Personalitzat")
+            custom: "Personalitzat", enable: "Mostra a la barra de menús", layout: "Disposició personalitzada", row1: "Fila 1", row2: "Fila 2", weekday: "Dia de la setmana", nextEvent: "Proper esdeveniment", iconStyle: "Icona del calendari", iconPlain: "Calendari senzill")
         }
     }
 }

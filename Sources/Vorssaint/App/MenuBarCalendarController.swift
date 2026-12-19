@@ -17,6 +17,7 @@ final class MenuBarCalendarController: NSObject {
     private var observers: [NSObjectProtocol] = []
     private var serviceSubscription: AnyCancellable?
     private var isObserving = false
+    private var renderedIconKey: String?
 
     private override init() { super.init() }
 
@@ -80,11 +81,13 @@ final class MenuBarCalendarController: NSObject {
         let style = MenuBarCalendarSupport.style
         let custom = MenuBarCalendarSupport.customFormat
         let seconds = MenuBarCalendarSupport.showsSeconds
+        let layout = MenuBarCalendarSupport.layout
         let title = MenuBarCalendarSupport.title(
             now: now, events: MenuBarCalendarService.shared.events,
             style: style, customFormat: custom, showsSeconds: seconds,
             showsNextEvent: MenuBarCalendarSupport.showsNextEvent,
-            locale: locale, untitled: FeatureStrings.notchCalendar(language).untitled)
+            locale: locale, untitled: FeatureStrings.notchCalendar(language).untitled,
+            layout: layout)
         let renderedTitle = title.isEmpty ? text.title : title
         let stacked = renderedTitle.contains("\n")
         let font = MenuBarRenderer.statusFont(stacked: stacked)
@@ -110,24 +113,34 @@ final class MenuBarCalendarController: NSObject {
             statusItem.length = NSStatusItem.variableLength
         }
         if MenuBarCalendarSupport.showsIcon {
-            if button.image == nil {
-                button.image = NSImage(systemSymbolName: "calendar", accessibilityDescription: nil)?
-                    .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
-                button.image?.isTemplate = true
+            let iconStyle = MenuBarCalendarSupport.iconStyle
+            let iconKey = MenuBarCalendarIcon.cacheKey(
+                style: iconStyle, now: now, locale: locale)
+            if renderedIconKey != iconKey {
+                button.image = MenuBarCalendarIcon.image(
+                    style: iconStyle, now: now, locale: locale)
+                renderedIconKey = iconKey
             }
             button.imagePosition = .imageLeading
             button.imageHugsTitle = true
         } else {
             button.image = nil
+            renderedIconKey = nil
             button.imagePosition = .noImage
         }
         button.toolTip = tooltip(now: now, locale: locale, language: language)
         button.setAccessibilityLabel(renderedTitle.replacingOccurrences(of: "\n", with: " "))
         scheduleClock(format: MenuBarCalendarSupport.dateFormat(
-            style: style, customFormat: custom, showsSeconds: seconds, locale: locale))
+            style: style, customFormat: custom, showsSeconds: seconds,
+            locale: locale, layout: layout))
     }
 
     private func tooltip(now: Date, locale: Locale, language: AppLanguage) -> String {
+        let style = MenuBarCalendarSupport.style
+        let layout = MenuBarCalendarSupport.layout
+        let wantsNextEvent = style == .layout
+            ? layout.rows.flatMap { $0 }.contains(.nextEvent)
+            : MenuBarCalendarSupport.showsNextEvent
         var parts = [now.formatted(
             .dateTime.weekday(.wide).month(.wide).day().year()
                 .hour().minute().locale(locale))]
@@ -139,7 +152,7 @@ final class MenuBarCalendarController: NSObject {
                 event.start, now: now, locale: locale)
             parts.append("\(name.isEmpty ? strings.untitled : name) · \(start)")
             if !event.location.isEmpty { parts.append(event.location) }
-        } else if MenuBarCalendarSupport.showsNextEvent {
+        } else if wantsNextEvent {
             parts.append(FeatureStrings.menuBarCalendar(language).description)
         }
         return parts.joined(separator: "\n")
@@ -147,7 +160,7 @@ final class MenuBarCalendarController: NSObject {
 
     private func scheduleClock(format: String) {
         clockTimer?.invalidate()
-        let seconds = MenuBarCalendarSupport.showsSeconds || format.contains("s")
+        let seconds = format.contains("s")
         let now = Date()
         let fire: Date
         if seconds {
@@ -232,6 +245,7 @@ final class MenuBarCalendarController: NSObject {
 
     func stop() {
         clockTimer?.invalidate(); clockTimer = nil
+        renderedIconKey = nil
         popover?.performClose(nil)
         popover = nil
         if let statusItem {
