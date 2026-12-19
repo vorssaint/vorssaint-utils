@@ -37,10 +37,13 @@ private final class RecorderSession: NSObject, RecorderCaptureEngineDelegate, @u
     private let capturesSystemAudio: Bool
     /// The Mac's sound read once per process, when the audio system grants
     /// one. Both it and the stream's audio run whenever the Mac's sound is
-    /// wanted; which of the two the file receives is settled in `start()`.
+    /// wanted. The stream takes over if the tap stops delivering samples.
     private var systemAudioTap: RecorderSystemAudioTap?
     private var audioDeviceWatch: RecorderAudioDeviceWatch?
     private let audioSelectionLock = NSLock()
+    // Both sources use the host clock. Guard progress and the handoff with
+    // the same lock so a late tap sample cannot follow the first stream sample.
+    private var lastTapTime = CMTime.invalid
     private var prefersTapAudio = false
     private var writesTapAudio: Bool {
         get { audioSelectionLock.withLock { prefersTapAudio } }
@@ -322,14 +325,30 @@ private final class RecorderSession: NSObject, RecorderCaptureEngineDelegate, @u
                     streamHeardSinceTap.raise()
                 }
             }
-            if writesTapAudio, !tapReaderLost.value { return }
+            let useStream = audioSelectionLock.withLock {
+                guard prefersTapAudio, !tapReaderLost.value else { return true }
+                // A Bluetooth profile change can leave a live device ID but
+                // no callbacks. Check delivery even after both sources heard sound.
+                guard RecorderSupport.tapDeliveryStalled(
+                    at: CMSampleBufferGetPresentationTimeStamp(sampleBuffer),
+                    pipelineStart: systemAudioTap?.pipelineStart ?? 0,
+                    lastSample: lastTapTime
+                ) else { return false }
+                tapReaderLost.raise()
+                return true
+            }
+            guard useStream else { return }
         }
         append(sampleBuffer, kind: kind)
     }
 
     private func appendTapSample(_ sampleBuffer: CMSampleBuffer) {
-        guard writesTapAudio, !tapReaderLost.value else { return }
-        append(sampleBuffer, kind: .systemAudio)
+        audioSelectionLock.withLock {
+            guard prefersTapAudio, !tapReaderLost.value else { return }
+            let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+            if time.isNumeric { lastTapTime = time }
+            append(sampleBuffer, kind: .systemAudio)
+        }
     }
 
     func captureEngine(_ engine: RecorderCaptureEngine, didStopWith failure: RecorderFailure) {

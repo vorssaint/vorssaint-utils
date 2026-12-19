@@ -334,6 +334,20 @@ enum RecorderSupport {
         return trusted
     }
 
+    /// Allow half a second of skew between the two capture queues. A new
+    /// reader gets the same grace period, even if the old one stalled.
+    /// Count silent buffers too: this measures delivery, not permission.
+    static func tapDeliveryStalled(at time: CMTime, pipelineStart: UInt64, lastSample: CMTime) -> Bool {
+        guard time.isNumeric else { return false }
+        var progress = lastSample
+        if pipelineStart != 0 {
+            let start = CMClockMakeHostTimeFromSystemUnits(pipelineStart)
+            if !progress.isNumeric || start > progress { progress = start }
+        }
+        // A tap waiting for an app's first audio process has neither.
+        return progress.isNumeric && time > progress + CMTime(value: 1, timescale: 2)
+    }
+
     /// How long an app's tap gets after its pipeline starts before the
     /// stream's sound counts against it.
     static let appTapSettling = CMTime(value: 1, timescale: 2)

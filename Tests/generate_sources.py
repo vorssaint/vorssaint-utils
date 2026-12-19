@@ -293,6 +293,7 @@ def main():
           + declaration(tap, "final class RecorderAudioHostTime {")
           + declaration(tap, "enum RecorderAudioProbe {")
           + "final class Session: Fixture {\n"
+          + declaration(recorder, "    private func appendTapSample(").replace("private func", "func", 1)
           + declaration(recorder, "    private func streamHeardSound(against").replace("private func", "func", 1)
           # The first line alone tells it from the one-line didStopWith callback.
           + declaration(recorder, "    func captureEngine(_ engine: RecorderCaptureEngine,\n")

@@ -35,16 +35,20 @@ enum RecorderSystemAudioTrustTests {
         let streamHeardSinceTap = RecorderAudioFlag()
         let tapReaderLost = RecorderAudioFlag()
         let systemAudioTap: Tap?
-        let writesTapAudio: Bool
+        let prefersTapAudio: Bool
+        let audioSelectionLock = NSLock()
+        var lastTapTime = CMTime.invalid
         private(set) var written: [RecorderCaptureEngine.Kind] = []
+        private(set) var writtenTimes: [CMTime] = []
 
         init(tap: Tap?, trusted: Bool) {
             systemAudioTap = tap
-            writesTapAudio = trusted
+            prefersTapAudio = trusted
         }
 
         func append(_ sampleBuffer: CMSampleBuffer, kind: RecorderCaptureEngine.Kind) {
             written.append(kind)
+            writtenTimes.append(CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
         }
     }
 
@@ -94,6 +98,7 @@ enum RecorderSystemAudioTrustTests {
         let revokedTap = Tap(hearsOneApp: true)
         revokedTap.start(at: hostTime(0))
         let revoked = Session(tap: revokedTap, trusted: true)
+        revoked.appendTapSample(audio(at: at(0.2), sound: false))
         hear(revoked, at: [0.2, 0.5])
         let trustedWhileSettling = trust(revoked, revokedTap, previously: true)
         hear(revoked, at: [0.6])
@@ -104,7 +109,10 @@ enum RecorderSystemAudioTrustTests {
         let late = Session(tap: lateTap, trusted: true)
         hear(late, at: [-0.4])
         lateTap.start(at: hostTime(0))
-        hear(late, at: [0.3, 1, 2])
+        for time in [0.3, 1.0, 2.0] {
+            late.appendTapSample(audio(at: at(time), sound: false))
+            hear(late, at: [time])
+        }
         suite.expect(!trust(late, lateTap, previously: true),
                      "a trusted app tap built late that then hears only silence loses its trust")
         // An app whose sound comes from a process its tap cannot tell apart
@@ -134,9 +142,50 @@ enum RecorderSystemAudioTrustTests {
         let untrusted = Session(tap: Tap(hearsOneApp: true), trusted: false)
         hear(untrusted, at: [0.1, 0.2])
         untrusted.captureEngine(engine, didOutput: audio(at: at(0.3), sound: false), of: .video)
-        suite.expect(revoked.written.isEmpty && display.written.isEmpty
+        suite.expect(revoked.written == [.systemAudio] && !revoked.tapReaderLost.value
+                        && display.written.isEmpty
                         && untrusted.written == [.systemAudio, .systemAudio, .video],
                      "the stream's sound is written only while the tap's is not")
+
+        // A Bluetooth profile change can leave the tap registered with no
+        // more callbacks. The stream keeps delivering on the same host clock.
+        let stalledTap = Tap(hearsOneApp: true)
+        stalledTap.start(at: hostTime(0))
+        let stalled = Session(tap: stalledTap, trusted: true)
+        stalled.appendTapSample(audio(at: at(0.356), sound: true))
+        hear(stalled, at: [0.4, 0.8])
+        suite.expect(stalled.written == [.systemAudio] && !stalled.tapReaderLost.value,
+                     "a brief gap after a tap sample does not duplicate system audio")
+        hear(stalled, at: [0.9])
+        suite.expect(stalled.tapReaderLost.value && stalled.written.count == 2,
+                     "the first stream buffer after a stalled tap is recorded in the same take")
+        stalled.appendTapSample(audio(at: at(0.95), sound: true))
+        hear(stalled, at: [1.0, 2.0])
+        suite.expect(stalled.writtenTimes == [0.356, 0.9, 1.0, 2.0].map(at),
+                     "late callbacks from the old tap cannot double the stream after fallback")
+
+        let noSamples = Session(tap: stalledTap, trusted: true)
+        hear(noSamples, at: [0.5, 0.51])
+        suite.expect(noSamples.writtenTimes == [at(0.51)],
+                     "a tap that starts but never delivers times out after half a second")
+
+        let liveTap = Tap(hearsOneApp: false)
+        liveTap.start(at: hostTime(0))
+        let live = Session(tap: liveTap, trusted: true)
+        for time in [0.2, 0.5, 0.8, 1.1] {
+            live.appendTapSample(audio(at: at(time), sound: false))
+            hear(live, at: [time + 0.1])
+        }
+        suite.expect(!live.tapReaderLost.value && live.written.count == 4,
+                     "silent tap buffers still prove the reader is running")
+        liveTap.start(at: hostTime(1.55))
+        hear(live, at: [1.8])
+        suite.expect(!live.tapReaderLost.value, "a rebuilt tap gets its own startup grace period")
+        hear(live, at: [2.1])
+        suite.expect(live.tapReaderLost.value && live.written.count == 5,
+                     "a rebuilt tap that never delivers falls back to the stream")
+        suite.expect(waiting.written.isEmpty && !waiting.tapReaderLost.value,
+                     "an app awaiting its first audio process has no reader to time out")
 
         // The tap's pipeline is Core Audio, so its bookkeeping is read as
         // source text.
