@@ -2902,7 +2902,7 @@ final class AppVolumeMixer: ObservableObject {
         } else {
             volumes[id] = volume
         }
-        UserDefaults.standard.set(volumes, forKey: DefaultsKey.appVolumes)
+        Defaults.storeAppVolumePositions(volumes, set: UserDefaults.standard.set)
     }
 
     private func persistOutputDeviceUID(_ uid: String?, for app: MixerApp) {
