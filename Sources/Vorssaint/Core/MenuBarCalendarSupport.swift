@@ -9,6 +9,7 @@ enum MenuBarCalendarStyle: String, CaseIterable, Identifiable {
     case dateAndTime
     case weekdayDate
     case weekdayDateAndTime
+    case twoLine
     case custom
 
     var id: String { rawValue }
@@ -24,6 +25,7 @@ enum MenuBarCalendarStyle: String, CaseIterable, Identifiable {
         case .dateAndTime: return text.dateAndTime
         case .weekdayDate: return text.weekdayDate
         case .weekdayDateAndTime: return text.weekdayDateAndTime
+        case .twoLine: return text.twoLine
         case .custom: return text.custom
         }
     }
@@ -118,12 +120,23 @@ enum MenuBarCalendarSupport {
         case .dateAndTime: template = showsSeconds ? "MMMd jmmss" : "MMMd j"
         case .weekdayDate: template = "EEEMMMd"
         case .weekdayDateAndTime: template = showsSeconds ? "EEEMMMd jmmss" : "EEEMMMd j"
+        case .twoLine:
+            let date = localizedPattern("MMMd", locale: locale, calendar: calendar)
+            let weekday = localizedPattern("EEE", locale: locale, calendar: calendar)
+            let time = localizedPattern(showsSeconds ? "jmmss" : "jmm",
+                                        locale: locale, calendar: calendar)
+            return date + "\n" + weekday + " " + time
         case .custom:
             let pattern = customFormat.trimmingCharacters(in: .whitespacesAndNewlines)
             return pattern.isEmpty ? dateFormat(style: .dateAndTime, customFormat: "",
                                                 showsSeconds: showsSeconds, locale: locale,
                                                 calendar: calendar) : pattern
         }
+        return localizedPattern(template, locale: locale, calendar: calendar)
+    }
+
+    private static func localizedPattern(_ template: String, locale: Locale,
+                                         calendar: Calendar) -> String {
         let formatter = DateFormatter()
         formatter.locale = locale
         formatter.calendar = calendar
@@ -167,8 +180,10 @@ enum MenuBarCalendarSupport {
     }
 
     static func compact(_ text: String, limit: Int) -> String {
-        let collapsed = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard collapsed.count > limit, limit > 1 else { return collapsed }
-        return String(collapsed.prefix(limit - 1)) + "…"
+        text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+            let collapsed = line.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard collapsed.count > limit, limit > 1 else { return collapsed }
+            return String(collapsed.prefix(limit - 1)) + "…"
+        }.joined(separator: "\n")
     }
 }

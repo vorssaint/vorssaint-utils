@@ -21,6 +21,7 @@ struct MenuBarCalendarStrings {
     let dateAndTime: String
     let weekdayDate: String
     let weekdayDateAndTime: String
+    let twoLine: String
     let custom: String
 }
 
@@ -45,6 +46,7 @@ extension FeatureStrings {
             dateAndTime: "Date and time",
             weekdayDate: "Weekday and date",
             weekdayDateAndTime: "Weekday, date and time",
+            twoLine: "Two lines",
             custom: "Custom")
         case .ptBR: return MenuBarCalendarStrings(
             title: "Calendário na Barra de Menus",
@@ -64,6 +66,7 @@ extension FeatureStrings {
             dateAndTime: "Data e hora",
             weekdayDate: "Dia da semana e data",
             weekdayDateAndTime: "Dia da semana, data e hora",
+            twoLine: "Duas linhas",
             custom: "Personalizado")
         case .tr: return MenuBarCalendarStrings(
             title: "Menü Çubuğu Takvimi",
@@ -83,6 +86,7 @@ extension FeatureStrings {
             dateAndTime: "Tarih ve saat",
             weekdayDate: "Haftanın günü ve tarih",
             weekdayDateAndTime: "Haftanın günü, tarih ve saat",
+            twoLine: "İki satır",
             custom: "Özel")
         case .ru: return MenuBarCalendarStrings(
             title: "Календарь в строке меню",
@@ -102,6 +106,7 @@ extension FeatureStrings {
             dateAndTime: "Дата и время",
             weekdayDate: "День недели и дата",
             weekdayDateAndTime: "День недели, дата и время",
+            twoLine: "Две строки",
             custom: "Другой")
         case .es: return MenuBarCalendarStrings(
             title: "Calendario en la barra de menús",
@@ -121,6 +126,7 @@ extension FeatureStrings {
             dateAndTime: "Fecha y hora",
             weekdayDate: "Día de la semana y fecha",
             weekdayDateAndTime: "Día de la semana, fecha y hora",
+            twoLine: "Dos líneas",
             custom: "Personalizado")
         case .sk: return MenuBarCalendarStrings(
             title: "Kalendár v paneli ponúk",
@@ -140,6 +146,7 @@ extension FeatureStrings {
             dateAndTime: "Dátum a čas",
             weekdayDate: "Deň v týždni a dátum",
             weekdayDateAndTime: "Deň v týždni, dátum a čas",
+            twoLine: "Dva riadky",
             custom: "Vlastný")
         case .de: return MenuBarCalendarStrings(
             title: "Kalender in der Menüleiste",
@@ -159,6 +166,7 @@ extension FeatureStrings {
             dateAndTime: "Datum und Uhrzeit",
             weekdayDate: "Wochentag und Datum",
             weekdayDateAndTime: "Wochentag, Datum und Uhrzeit",
+            twoLine: "Zwei Zeilen",
             custom: "Benutzerdefiniert")
         case .fr: return MenuBarCalendarStrings(
             title: "Calendrier dans la barre des menus",
@@ -178,6 +186,7 @@ extension FeatureStrings {
             dateAndTime: "Date et heure",
             weekdayDate: "Jour et date",
             weekdayDateAndTime: "Jour, date et heure",
+            twoLine: "Deux lignes",
             custom: "Personnalisé")
         case .it: return MenuBarCalendarStrings(
             title: "Calendario nella barra dei menu",
@@ -197,6 +206,7 @@ extension FeatureStrings {
             dateAndTime: "Data e ora",
             weekdayDate: "Giorno e data",
             weekdayDateAndTime: "Giorno, data e ora",
+            twoLine: "Due righe",
             custom: "Personalizzato")
         case .ja: return MenuBarCalendarStrings(
             title: "メニューバーカレンダー",
@@ -216,6 +226,7 @@ extension FeatureStrings {
             dateAndTime: "日付と時刻",
             weekdayDate: "曜日と日付",
             weekdayDateAndTime: "曜日、日付、時刻",
+            twoLine: "2行",
             custom: "カスタム")
         case .ko: return MenuBarCalendarStrings(
             title: "메뉴 막대 캘린더",
@@ -235,6 +246,7 @@ extension FeatureStrings {
             dateAndTime: "날짜 및 시간",
             weekdayDate: "요일 및 날짜",
             weekdayDateAndTime: "요일, 날짜 및 시간",
+            twoLine: "2줄",
             custom: "사용자 설정")
         case .zhHans: return MenuBarCalendarStrings(
             title: "菜单栏日历",
@@ -254,6 +266,7 @@ extension FeatureStrings {
             dateAndTime: "日期和时间",
             weekdayDate: "星期和日期",
             weekdayDateAndTime: "星期、日期和时间",
+            twoLine: "两行",
             custom: "自定义")
         case .zhTW: return MenuBarCalendarStrings(
             title: "選單列行事曆",
@@ -273,6 +286,7 @@ extension FeatureStrings {
             dateAndTime: "日期和時間",
             weekdayDate: "星期和日期",
             weekdayDateAndTime: "星期、日期和時間",
+            twoLine: "兩行",
             custom: "自訂")
         case .zhHK: return MenuBarCalendarStrings(
             title: "選單列日曆",
@@ -292,6 +306,7 @@ extension FeatureStrings {
             dateAndTime: "日期和時間",
             weekdayDate: "星期和日期",
             weekdayDateAndTime: "星期、日期和時間",
+            twoLine: "兩行",
             custom: "自訂")
         case .uk: return MenuBarCalendarStrings(
             title: "Календар у рядку меню",
@@ -311,6 +326,7 @@ extension FeatureStrings {
             dateAndTime: "Дата й час",
             weekdayDate: "День тижня й дата",
             weekdayDateAndTime: "День тижня, дата й час",
+            twoLine: "Два рядки",
             custom: "Власний")
         }
     }
