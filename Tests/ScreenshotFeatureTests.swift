@@ -1048,6 +1048,47 @@ enum ScreenshotFeatureTests {
                 && screenshotRouteBody.components(separatedBy: "presentPreview(").count == 2
                 && screenshotRouteBody.contains("dismissInterval: dismissInterval,"),
                "route shows exactly the preview the shared decision asks for")
+        for action in ScreenshotDefaultAction.allCases {
+            for saved in [false, true] {
+                for copied in [false, true] {
+                    suite.expect(!ScreenshotSupport.shouldRunBackgroundAutoCopy(
+                        autoCopyEnabled: false, defaultAction: action, saved: saved, copied: copied),
+                           "background automatic copy stays off when the preference is disabled (\(action), saved: \(saved), copied: \(copied))")
+                }
+            }
+        }
+        for action in [ScreenshotDefaultAction.none, .save, .edit] {
+            suite.expect(ScreenshotSupport.shouldRunBackgroundAutoCopy(
+                autoCopyEnabled: true, defaultAction: action),
+                   "background automatic copy runs when the default action does not copy (\(action))")
+        }
+        suite.expect(!ScreenshotSupport.shouldRunBackgroundAutoCopy(
+            autoCopyEnabled: true, defaultAction: .copy, saved: false, copied: true)
+                && !ScreenshotSupport.shouldRunBackgroundAutoCopy(
+                    autoCopyEnabled: true, defaultAction: .copy, saved: false, copied: false),
+               "copy default action already copies synchronously without a duplicate background copy")
+        suite.expect(ScreenshotSupport.shouldRunBackgroundAutoCopy(
+            autoCopyEnabled: true, defaultAction: .saveAndCopy, saved: false, copied: false)
+                && !ScreenshotSupport.shouldRunBackgroundAutoCopy(
+                    autoCopyEnabled: true, defaultAction: .saveAndCopy, saved: true, copied: true)
+                && !ScreenshotSupport.shouldRunBackgroundAutoCopy(
+                    autoCopyEnabled: true, defaultAction: .saveAndCopy, saved: true, copied: false),
+               "save-and-copy keeps background automatic copy only when saving failed before copying")
+        let routeCancelAutoCopyRange = screenshotRouteBody.range(of: "cancelPendingAutoCopy()")
+        let routeEditBranchRange = screenshotRouteBody.range(of: "if defaultAction == .edit {")
+        let routeSnapshotRange = screenshotRouteBody.range(of: "let pasteboardChangeCount = NSPasteboard.general.changeCount")
+        let routeRunDefaultRange = screenshotRouteBody.range(of: "let result = runDefaultAction(defaultAction, capture: capture)")
+        let routePostActionAutoCopyRange = screenshotRouteBody.range(of: "saved: result.saved != nil,\n            copied: result.performed.contains(.copy))")
+        suite.expect(screenshotRouteBody.components(separatedBy: "ScreenshotSupport.shouldRunBackgroundAutoCopy(").count == 3
+                && routeCancelAutoCopyRange != nil
+                && routeEditBranchRange != nil
+                && routeCancelAutoCopyRange!.upperBound < routeEditBranchRange!.lowerBound
+                && routeSnapshotRange != nil
+                && routeRunDefaultRange != nil && routePostActionAutoCopyRange != nil
+                && routeSnapshotRange!.upperBound < routeRunDefaultRange!.lowerBound
+                && routeRunDefaultRange!.upperBound < routePostActionAutoCopyRange!.lowerBound
+                && screenshotRouteBody.contains("autoCopy(capture, expectedPasteboardChangeCount: pasteboardChangeCount)"),
+               "route cancels any earlier automatic copy before branching, snapshots the pasteboard before running the default action, and delegates background automatic copy gating to the shared helper")
 
         // A gesture that ends with more than one release, like a drag made
         // with three fingers, delivers events after the capture is over.
@@ -1069,41 +1110,72 @@ enum ScreenshotFeatureTests {
         for tool in ScreenCaptureTool.allCases {
             suite.expect(tool.showsCaptureMenu(fromShortcut: true, defaults: captureMenuDefaults),
                    "an existing install keeps the capture menu for \(tool)")
-            suite.expect(Defaults.registeredDefaults[tool.showCaptureMenuOnShortcutKey] as? Bool == true
+            let menuOnByDefault = tool != .text && tool != .qr
+            suite.expect(Defaults.registeredDefaults[tool.showCaptureMenuOnShortcutKey] as? Bool == menuOnByDefault
                     && SettingsBackupSupport.exportKeys().contains(tool.showCaptureMenuOnShortcutKey),
-                   "capture menu preferences default on and travel with settings backups")
+                   "capture menu preferences travel with settings backups")
         }
         captureMenuDefaults.register(defaults: Defaults.registeredDefaults)
+        var shortcutMenu = Dictionary(uniqueKeysWithValues: ScreenCaptureTool.allCases.map { tool in
+            (tool, Defaults.registeredDefaults[tool.showCaptureMenuOnShortcutKey] as? Bool ?? true)
+        })
+        for (tool, on) in shortcutMenu {
+            captureMenuDefaults.set(on, forKey: tool.showCaptureMenuOnShortcutKey)
+        }
         for hiddenTool in ScreenCaptureTool.allCases {
             captureMenuDefaults.set(false, forKey: hiddenTool.showCaptureMenuOnShortcutKey)
             let reopenedDefaults = UserDefaults(suiteName: captureMenuSuite)!
             for tool in ScreenCaptureTool.allCases {
-                suite.expect(tool.showsCaptureMenu(fromShortcut: true, defaults: reopenedDefaults)
-                        == (tool != hiddenTool),
+                let expected = tool == hiddenTool ? false : shortcutMenu[tool] == true
+                suite.expect(tool.showsCaptureMenu(fromShortcut: true, defaults: reopenedDefaults) == expected,
                        "hiding the menu for \(hiddenTool) persists without changing \(tool)'s preference")
                 suite.expect(tool.showsCaptureMenu(fromShortcut: false, defaults: reopenedDefaults),
                        "buttons still open the capture menu even when a shortcut hides it")
             }
             for tool in ScreenCaptureTool.allCases {
+                let menuOff = tool == hiddenTool || shortcutMenu[tool] == false
                 suite.expect(tool.opensDuringRecording(fromShortcut: true, defaults: reopenedDefaults)
-                        == (tool == hiddenTool && tool != .recording),
-                       "only \(hiddenTool)'s menu-free shortcut may run over a recording, checked for \(tool)")
+                        == (menuOff && tool != .recording),
+                       "a menu-free shortcut may run over a recording, checked for \(tool) while hiding \(hiddenTool)")
                 suite.expect(!tool.opensDuringRecording(fromShortcut: false, defaults: reopenedDefaults),
                        "buttons open the capture menu, so they never run over a recording")
             }
             captureMenuDefaults.set(true, forKey: hiddenTool.showCaptureMenuOnShortcutKey)
+            shortcutMenu[hiddenTool] = true
             suite.expect(hiddenTool.showsCaptureMenu(fromShortcut: true, defaults: captureMenuDefaults),
                    "turning the setting back on restores the shortcut menu")
             suite.expect(!hiddenTool.opensDuringRecording(fromShortcut: true, defaults: captureMenuDefaults),
                    "turning the setting back on blocks the shortcut during a recording again")
         }
+        let shortCopy = CopiedCardLayout.measure(title: "Copied to clipboard",
+                                                 detail: "Hi",
+                                                 showsOpen: false,
+                                                 screenWidth: 1400)
+        let longCopy = CopiedCardLayout.measure(title: "Copied to clipboard",
+                                                detail: String(repeating: "A sentence of copied text. ", count: 40),
+                                                showsOpen: false,
+                                                screenWidth: 1400)
+        let narrowScreen = CopiedCardLayout.measure(title: "Copied to clipboard",
+                                                    detail: "https://example.com/very/long/link",
+                                                    showsOpen: true,
+                                                    screenWidth: 220)
+        suite.expect(shortCopy.cardSize.width < longCopy.cardSize.width
+                && shortCopy.cardSize.height < longCopy.cardSize.height
+                && !shortCopy.scrolls,
+               "a short copy stays smaller than a long one")
+        suite.expect(longCopy.cardSize.width <= CopiedCardLayout.maxCardWidth
+                && longCopy.detailHeight <= CopiedCardLayout.maxDetailHeight
+                && longCopy.scrolls,
+               "a long copy stops at the small cap and scrolls the rest")
+        suite.expect(narrowScreen.cardSize.width <= 180,
+               "a narrow display keeps the card on screen")
         let recordingOnly: Set<AppFeature> = [.screenRecorder]
         suite.expect(ScreenCaptureTool.available(isAvailable: recordingOnly.contains) == [.recording],
                "the capture chooser hides every uninstalled mode")
         let captureFeatures: Set<AppFeature> = [.screenshot, .screenRecorder,
                                                 .screenOCR, .colorPicker]
         suite.expect(ScreenCaptureTool.available(isAvailable: captureFeatures.contains)
-                == [.screenshot, .recording, .text, .color, .scrolling],
+                == [.screenshot, .recording, .text, .color, .scrolling, .qr],
                "the capture chooser keeps a stable order for every installed mode")
         let captureSettingsSource = (try? String(
             contentsOfFile: "Sources/Vorssaint/UI/Settings/ScreenCaptureSettings.swift",
@@ -1150,13 +1222,14 @@ enum ScreenshotFeatureTests {
                     selected: .screenshot,
                     isAvailable: { _ in false }),
                "a capture result is routed only while its selected feature remains installed")
-        suite.expect(ScreenCaptureTool.allCases.map(\.shortcutKey) == ["1", "2", "3", "4", "5"]
+        suite.expect(ScreenCaptureTool.allCases.map(\.shortcutKey) == ["1", "2", "3", "4", "5", "6"]
                 && ScreenCaptureTool.matchingShortcut("1") == .screenshot
                 && ScreenCaptureTool.matchingShortcut("2") == .recording
                 && ScreenCaptureTool.matchingShortcut("3") == .text
                 && ScreenCaptureTool.matchingShortcut("4") == .color
                 && ScreenCaptureTool.matchingShortcut("5") == .scrolling
-                && ScreenCaptureTool.matchingShortcut("6") == nil,
+                && ScreenCaptureTool.matchingShortcut("6") == .qr
+                && ScreenCaptureTool.matchingShortcut("7") == nil,
                "number keys select the same capture mode shown in the chooser")
         suite.expect(ScreenCaptureTool.available(isAvailable: { $0 == .screenshot })
                 == [.screenshot, .scrolling]
@@ -1192,6 +1265,11 @@ enum ScreenshotFeatureTests {
             screenshotFreeze: false,
             screenshotIncludePointer: true,
             screenshotHideVorssaintWindows: true)
+        let qrPolicy = ScreenshotSupport.unifiedCapturePolicy(
+            for: .qr,
+            screenshotFreeze: false,
+            screenshotIncludePointer: true,
+            screenshotHideVorssaintWindows: true)
         suite.expect(liveScreenshotPolicy == .init(freeze: false, includePointer: true,
                                              hideVorssaintWindows: true,
                                              keepsContentWindowsOut: true,
@@ -1203,7 +1281,8 @@ enum ScreenshotFeatureTests {
                 && textPolicy == .init(freeze: true, includePointer: false,
                                        hideVorssaintWindows: true,
                                        keepsContentWindowsOut: true,
-                                       usesGeometry: false),
+                                       usesGeometry: false)
+                && qrPolicy == textPolicy,
                "switching capture mode rebuilds the frozen frame, pointer and window policy")
         let colorPolicy = ScreenshotSupport.unifiedCapturePolicy(
             for: .color,
@@ -1471,6 +1550,12 @@ enum ScreenshotFeatureTests {
         suite.expect(quickPreviewCode.contains("takeFocus: presentationPolicy.takesFocus,")
                 && quickPreviewCode.contains("closeOnCollapse: presentationPolicy.closesOnCollapse,"),
                "the island preview takes the keyboard and closes on collapse exactly as the presentation policy says")
+        let showInNotchBody = quickPreviewCode.components(separatedBy: "func show(inNotch: Bool = true) {")
+            .dropFirst().first?.components(separatedBy: "\n    private func finishShowing()").first ?? ""
+        suite.expect(!showInNotchBody.contains("embedded: wantsNotch")
+                && showInNotchBody.contains("embedded: true)")
+                && showInNotchBody.contains("embedded: false)"),
+               "show(inNotch:) builds an embedded view only for the island and a floating view for the panel fallback")
         let makeKeyCount = quickPreviewCode.components(separatedBy: "makeKey").count - 1
         let panelMakeKeyCount = panelBody.components(separatedBy: "makeKey").count - 1
         suite.expect(makeKeyCount == panelMakeKeyCount + 1 && panelMakeKeyCount >= 1,
@@ -1791,20 +1876,16 @@ enum ScreenshotFeatureTests {
             .appendingPathComponent("ScreenshotCopyTests-\(UUID().uuidString)", isDirectory: true)
         let staleCopy = try? ScreenshotSupport.copiedFile(
             data: dragData, name: "Old.png", directory: copyRoot)
-        if let staleCopy {
-            try? FileManager.default.setAttributes(
-                [.modificationDate: Date(timeIntervalSince1970: 1)],
-                ofItemAtPath: staleCopy.path)
-        }
         let currentCopy = try? ScreenshotSupport.copiedFile(
             data: dragData, name: "../Capture.png", directory: copyRoot)
+        if let currentCopy {
+            // Advance the clock without modifying the cached file's identity.
+            ScreenshotSupport.pruneCopiedFiles(
+                in: copyRoot, preserving: currentCopy,
+                now: Date().addingTimeInterval(25 * 3600))
+        }
         let nextCopy = try? ScreenshotSupport.copiedFile(
             data: dragData, name: "Capture.png", directory: copyRoot)
-        if let nextCopy {
-            ScreenshotSupport.pruneCopiedFiles(
-                in: copyRoot, preserving: nextCopy,
-                now: Date(timeIntervalSince1970: 100_000))
-        }
         suite.expect(staleCopy.map { !FileManager.default.fileExists(atPath: $0.path) } == true,
                "copying a screenshot removes expired copied files")
         suite.expect(currentCopy?.lastPathComponent == "Capture.png"
@@ -1842,6 +1923,9 @@ enum ScreenshotFeatureTests {
                "copied screenshots reject a symlink cache without touching its target")
         try? FileManager.default.removeItem(at: copySymlink)
         try? FileManager.default.removeItem(at: copyRoot)
+        copiedScreenshotChecks(suite)
+        copiedScreenshotRetentionChecks(suite)
+        copiedScreenshotUpgradeChecks(suite)
 
         var counterList = [
             ScreenshotSupport.Annotation(tool: .counter, number: 1),
@@ -4253,8 +4337,26 @@ enum ScreenshotFeatureTests {
                     == DefaultsKey.screenshotShortcutEnabled,
                "the screenshot tool keeps the old general shortcut's keys as its own")
         suite.expect(ScreenCaptureTool.allCases.map { $0.dedicatedShortcut.role }
-                == [.screenshot, .screenRecorder, .screenOCR, .colorPicker, .screenshotScrolling],
+                == [.screenshot, .screenRecorder, .screenOCR, .colorPicker, .screenshotScrolling, .screenQR],
                "every capture tool owns a shortcut role, in tool order")
+        suite.expect(ScreenCaptureTool.qr.feature == .screenOCR
+                && ScreenCaptureTool.qr.dedicatedShortcut.enabledKey == DefaultsKey.screenQRShortcutEnabled
+                && GlobalShortcutRole.screenQR.defaultShortcut == .screenQRDefault
+                && GlobalShortcutRole.screenQR.storageKey == DefaultsKey.screenQRShortcut
+                && Defaults.registeredDefaults[DefaultsKey.screenQRShortcutEnabled] as? Bool == false
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.screenQRShortcut)
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.screenQRShortcutEnabled),
+               "QR scanning reuses screen text and keeps its own shortcut, off until enabled")
+        suite.expect(ScreenCaptureTool.text.textCaptureRead(dedicatedTextShortcut: true)
+                    == ScreenCaptureTool.TextCaptureRead.text
+                && ScreenCaptureTool.text.textCaptureRead(dedicatedTextShortcut: false)
+                    == ScreenCaptureTool.TextCaptureRead.combined
+                && ScreenCaptureTool.qr.textCaptureRead(dedicatedTextShortcut: false)
+                    == ScreenCaptureTool.TextCaptureRead.qr
+                && ScreenCaptureTool.qr.textCaptureRead(dedicatedTextShortcut: true)
+                    == ScreenCaptureTool.TextCaptureRead.qr
+                && ScreenCaptureTool.screenshot.textCaptureRead(dedicatedTextShortcut: true) == nil,
+               "the text shortcut reads OCR only, a QR selection stays codes only, and other text captures keep combined detection")
         // The keys a tool registers have to be the ones its settings row writes.
         // Three roles once had a row and no registrar, so the key was recorded
         // and the combination did nothing (issue #708).
@@ -4271,6 +4373,237 @@ enum ScreenshotFeatureTests {
                 == [.screenshot, .colorPicker],
                "capture roles are reordered for display and other roles fall away")
         GlobalShortcut.refreshLayoutLabels()
+    }
+
+    private static func copiedScreenshotUpgradeChecks(_ suite: TestSuite) {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        do {
+            try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            guard let png = ScreenshotRenderer.pngData(from: ScreenshotCanvasSupportTests.image(width: 2, height: 2),
+                                                       scale: 1) else { throw CocoaError(.fileWriteUnknown) }
+            func oldCopy(_ name: String, data: Data? = nil) throws -> URL {
+                let file = root.appendingPathComponent(name)
+                try (data ?? png).write(to: file, options: .atomic)
+                try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+                return file
+            }
+            let time = Date()
+            let names = Set(AppLanguage.allCases.map {
+                ScreenshotSupport.fileName(prefix: FeatureStrings.screenshot($0).fileNamePrefix, date: time)
+            })
+            let legacy = try names.map { try oldCopy($0) }
+            let base = ScreenshotSupport.fileName(prefix: "Screenshot", date: time)
+            func numbered(_ i: Int) -> String { String(base.dropLast(4)) + " \(i).png" }
+            let duplicate = try oldCopy(numbered(2))
+            let edited = try oldCopy(numbered(3))
+            let foreign = try oldCopy("User.png")
+            let invalid = try oldCopy(numbered(4), data: Data(repeating: 1, count: 128))
+            let truncated = try oldCopy(numbered(7), data: png.dropLast())
+            let publicCopy = try oldCopy(numbered(8))
+            try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: publicCopy.path)
+            let link = root.appendingPathComponent(numbered(5))
+            try fm.createSymbolicLink(at: link, withDestinationURL: foreign)
+            let shared = try oldCopy(numbered(6))
+            try fm.linkItem(at: shared, to: root.appendingPathComponent("elsewhere"))
+            let current = try ScreenshotSupport.copiedFile(data: png, name: base, directory: root)
+            func present(_ file: URL) -> Bool { fm.fileExists(atPath: file.path) }
+            ScreenshotSupport.pruneCopiedFiles(in: root, preserving: current)
+            suite.expect(legacy.allSatisfy(present) && present(duplicate), "migration respects the initial 24 hour window")
+            try Data("edited".utf8).write(to: edited)
+            let addedLater = try oldCopy(numbered(50))
+            let next = try ScreenshotSupport.copiedFile(data: png, name: base, directory: root)
+            ScreenshotSupport.pruneCopiedFiles(in: root, preserving: next, now: time.addingTimeInterval(25 * 3600))
+            suite.expect(!legacy.contains(where: present) && !present(duplicate) && !present(current) && present(next),
+                         "a later copy expires pre-index screenshots and numbered collisions in all app languages")
+            suite.expect([foreign, invalid, truncated, publicCopy, link, shared, edited, addedLater].allSatisfy(present),
+                         "migration ignores other names, malformed images, links, edits and unregistered later files")
+        } catch {
+            suite.expect(false, "legacy screenshot migration fixture failed: \(error)")
+        }
+    }
+
+    private static func copiedScreenshotRetentionChecks(_ suite: TestSuite) {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let cache = root.appendingPathComponent("Copies", isDirectory: true)
+        let png = Data([0x89, 0x50, 0x4e, 0x47])
+        defer { try? manager.removeItem(at: root) }
+        do {
+            func copy(_ name: String) throws -> URL {
+                try ScreenshotSupport.copiedFile(data: png, name: name, directory: cache)
+            }
+            func intact(_ url: URL) -> Bool { (try? Data(contentsOf: url)) == png }
+            try manager.createDirectory(at: cache, withIntermediateDirectories: true)
+            let legacy = cache.appendingPathComponent("Screenshot.png")
+            try png.write(to: legacy)
+            let migrated = try copy(legacy.lastPathComponent)
+            let first = try copy("Cópia 📷.png")
+            let renamed = cache.appendingPathComponent("Saved.png")
+            try manager.moveItem(at: first, to: renamed)
+            let reused = try copy(first.lastPathComponent)
+            let duplicate = try copy(first.lastPathComponent)
+            suite.expect(reused == first && duplicate.lastPathComponent == "Cópia 📷 2.png"
+                         && intact(reused) && intact(duplicate) && intact(renamed),
+                         "a reused name and its numbered copy both return complete PNG data")
+
+            let foreign = cache.appendingPathComponent("Photo.png")
+            try manager.copyItem(at: reused, to: foreign)
+            let replaced = try copy("Replaced.png")
+            try manager.removeItem(at: replaced)
+            try manager.copyItem(at: reused, to: replaced)
+            let edited = try copy("Edited.png")
+            let replacement = Data([1, 2, 3, 4])
+            try replacement.write(to: edited)
+            let current = try copy("Atual.png")
+            let failed = try? copy(String(repeating: "x", count: 300) + ".png")
+            suite.expect(failed == nil && intact(current), "a failed save preserves the current image")
+            var info = stat()
+            guard lstat(reused.path, &info) == 0 else { throw CocoaError(.fileReadUnknown) }
+            let modified = Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec)
+                                + Double(info.st_mtimespec.tv_nsec) / 1e9)
+            ScreenshotSupport.pruneCopiedFiles(in: cache, preserving: current,
+                                               now: modified.addingTimeInterval(24 * 3600))
+            suite.expect(intact(reused), "a copy is kept through exactly 24 hours")
+            let future = Date().addingTimeInterval(25 * 3600)
+            ScreenshotSupport.pruneCopiedFiles(in: cache, preserving: current, now: future)
+            suite.expect(intact(legacy) && !manager.fileExists(atPath: migrated.path),
+                         "an old cache keeps untracked images and expires only newly recorded copies")
+            suite.expect(intact(foreign) && intact(renamed) && intact(replaced),
+                         "expiry leaves foreign, renamed and replaced PNGs alone")
+            suite.expect((try? Data(contentsOf: edited)) == replacement,
+                         "expiry preserves an image edited in place at the same size")
+            suite.expect(!manager.fileExists(atPath: reused.path) && !manager.fileExists(atPath: duplicate.path)
+                         && intact(current), "expiry removes both original cache entries and preserves the current one")
+
+            let moved = root.appendingPathComponent("Moved", isDirectory: true)
+            try manager.moveItem(at: cache, to: moved)
+            let fresh = try copy(current.lastPathComponent)
+            ScreenshotSupport.pruneCopiedFiles(in: cache, preserving: fresh, now: future)
+            suite.expect(intact(fresh) && intact(moved.appendingPathComponent(current.lastPathComponent)),
+                         "recreating a renamed cache keeps both files at the reused name")
+            let outsider = cache.appendingPathComponent("Unrelated.png")
+            try manager.copyItem(at: fresh, to: outsider)
+            let prefixes = AppLanguage.allCases.map { FeatureStrings.screenshot($0).fileNamePrefix }
+            let date = Date(timeIntervalSince1970: 1_752_486_065)
+            var latest = fresh
+            for index in 1...201 {
+                let prefix = prefixes[index % prefixes.count]
+                let name = ScreenshotSupport.fileName(prefix: prefix, date: date.addingTimeInterval(Double(index)))
+                latest = try copy(name)
+                ScreenshotSupport.pruneCopiedFiles(in: cache, preserving: latest)
+                if index == 99 {
+                    let names = try manager.contentsOfDirectory(atPath: cache.path)
+                    suite.expect(names.count == 101 && intact(outsider) && intact(fresh),
+                                 "an unrelated PNG does not consume one of the 100 cache slots")
+                }
+            }
+            let retained = try manager.contentsOfDirectory(atPath: cache.path)
+            suite.expect(retained.count == 101 && intact(outsider) && !manager.fileExists(atPath: fresh.path),
+                         "successive copies keep rotating the oldest cache entries without touching other files")
+            let other = cache.appendingPathComponent("Other.png")
+            try png.write(to: other)
+            ScreenshotSupport.pruneCopiedFiles(in: cache, preserving: other, now: future)
+            suite.expect(intact(latest), "a foreign current item cannot trigger pruning")
+
+            let partial = Data("bplist00".utf8)
+            let result = partial.withUnsafeBytes {
+                setxattr(cache.path, "com.vorssaint.utils.copiedScreenshots",
+                         $0.baseAddress, $0.count, 0, 0)
+            }
+            suite.expect(result == 0, "the disposable directory accepts an incomplete index")
+            let recovered = try copy("Recovered.png")
+            let next = try copy("Recovered.png")
+            ScreenshotSupport.pruneCopiedFiles(in: cache, preserving: next, now: future)
+            suite.expect(intact(latest) && intact(outsider) && intact(next) && !manager.fileExists(atPath: recovered.path),
+                         "an incomplete index preserves unknown files and resumes retention on new copies")
+        } catch {
+            suite.expect(false, "copied screenshot retention checks failed: \(error)")
+        }
+    }
+
+    private static func copiedScreenshotChecks(_ suite: TestSuite) {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let parent = root.appendingPathComponent("Caches/test.bundle", isDirectory: true)
+        let cache = parent.appendingPathComponent("Copied Screenshots", isDirectory: true)
+        let data = Data([1, 2, 3])
+        func mode(_ url: URL) -> mode_t {
+            var info = stat()
+            return lstat(url.path, &info) == 0 ? info.st_mode & 0o777 : 0
+        }
+        defer { try? manager.removeItem(at: root) }
+        do {
+            let original = try ScreenshotSupport.copiedFile(data: data, name: "Cópia.png", directory: cache)
+            suite.expect(mode(cache) == 0o700 && mode(original) == 0o600,
+                         "a missing screenshot cache and its first file are private")
+            let dangling = cache.appendingPathComponent("Cópia 2.png", isDirectory: false)
+            try manager.createSymbolicLink(at: dangling, withDestinationURL: root.appendingPathComponent("missing"))
+            let link = cache.appendingPathComponent("Link.png", isDirectory: false)
+            try manager.createSymbolicLink(at: link, withDestinationURL: original)
+            suite.expect(!ScreenshotSupport.isCopiedScreenshot(link, in: cache),
+                         "a link to a regular PNG is not a copied screenshot")
+            let next = try ScreenshotSupport.copiedFile(data: Data([4]), name: "Cópia.png", directory: cache)
+            let saved = try Data(contentsOf: original)
+            suite.expect(next.lastPathComponent == "Cópia 3.png" && saved == data
+                         && (try? manager.destinationOfSymbolicLink(atPath: dangling.path)) != nil,
+                         "numbered copies preserve existing files and dangling links")
+            try manager.setAttributes([.posixPermissions: 0o750], ofItemAtPath: cache.path)
+            let moved = root.appendingPathComponent("Moved", isDirectory: true)
+            try manager.moveItem(at: parent, to: moved)
+            try manager.createSymbolicLink(at: parent, withDestinationURL: moved)
+            let target = moved.appendingPathComponent("Copied Screenshots", isDirectory: true)
+            let redirected = try? ScreenshotSupport.copiedFile(data: data, name: "New.png", directory: cache)
+            ScreenshotSupport.pruneCopiedFiles(in: cache, preserving: next, now: Date().addingTimeInterval(25 * 3600))
+            suite.expect(redirected == nil && mode(target) == 0o750
+                         && !manager.fileExists(atPath: target.appendingPathComponent("New.png").path),
+                         "a replaced cache parent cannot redirect a write or a permission change")
+            suite.expect(!ScreenshotSupport.isCopiedScreenshot(next, in: cache)
+                         && manager.fileExists(atPath: target.appendingPathComponent("Cópia.png").path),
+                         "a linked parent cannot admit another directory's files for recognition or pruning")
+            let missing = cache.appendingPathComponent("missing/subfolder", isDirectory: true)
+            let blocked = try? ScreenshotSupport.copiedFile(
+                data: data, name: "Image.png", directory: missing)
+            suite.expect(blocked == nil && !manager.fileExists(atPath: target.appendingPathComponent("missing").path),
+                         "creating missing cache components never follows an ancestor link")
+
+            let locked = root.appendingPathComponent("Locked", isDirectory: true)
+            try manager.createDirectory(at: locked, withIntermediateDirectories: false,
+                                        attributes: [.posixPermissions: 0o500])
+            let denied = try? ScreenshotSupport.copiedFile(data: data, name: "Image.png", directory: locked)
+            suite.expect(denied == nil && mode(locked) == 0o500,
+                         "copying does not grant write access to a restricted cache")
+
+            let normal = root.appendingPathComponent("Copies", isDirectory: true)
+            DispatchQueue.concurrentPerform(iterations: 8) { index in
+                _ = try? ScreenshotSupport.copiedFile(data: Data([UInt8(index)]), name: "Copy.png", directory: normal)
+            }
+            let copies = try manager.contentsOfDirectory(at: normal, includingPropertiesForKeys: nil)
+            let payloads = try copies.map { try Data(contentsOf: $0) }
+            suite.expect(copies.count == 8 && Set(payloads) == Set((0..<8).map { Data([UInt8($0)]) }),
+                         "concurrent copies with the same name retain every complete payload")
+            let tooLong = String(repeating: "a", count: 300) + ".png"
+            let failed = try? ScreenshotSupport.copiedFile(data: data, name: tooLong, directory: normal)
+            let remaining = try manager.contentsOfDirectory(at: normal, includingPropertiesForKeys: nil)
+            suite.expect(failed == nil && Set(remaining) == Set(copies),
+                         "a failed copy leaves no temporary file or overwritten payload")
+            let bounded = root.appendingPathComponent("Bounded", isDirectory: true)
+            let oldest = try ScreenshotSupport.copiedFile(data: data, name: "0.png", directory: bounded)
+            for index in 1..<100 {
+                _ = try ScreenshotSupport.copiedFile(data: data, name: "\(index).png", directory: bounded)
+            }
+            let latest = try ScreenshotSupport.copiedFile(data: data, name: "Última.png", directory: bounded)
+            ScreenshotSupport.pruneCopiedFiles(in: bounded, preserving: latest)
+            let kept = try manager.contentsOfDirectory(atPath: bounded.path)
+            suite.expect(kept.count == 100 && !kept.contains(oldest.lastPathComponent)
+                         && kept.contains(latest.lastPathComponent)
+                         && ScreenshotSupport.isCopiedScreenshot(latest, in: bounded),
+                         "the real cache keeps the latest published screenshot and prunes the oldest above 100 files")
+        } catch {
+            suite.expect(false, "copied screenshot cache checks failed: \(error)")
+        }
     }
 
     /// The island follows "Show in screenshots and videos" in Vorssaint's own
