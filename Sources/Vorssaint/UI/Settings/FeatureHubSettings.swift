@@ -462,12 +462,7 @@ struct FeatureHubSettings: View {
 
     private func groupHeader(_ group: FeatureGroup, installed: Int, total: Int) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: group.symbolName)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 26, height: 26)
-                .background(Color.accentColor.opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            FeatureIconTile(symbol: group.symbolName)
             Text(groupTitle(group)).font(.headline)
             Spacer(minLength: 12)
             Text("\(installed)/\(total)")
@@ -692,12 +687,7 @@ private struct PresetCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: preset.symbolName)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 34, height: 34)
-                .background(Color.accentColor.opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            FeatureIconTile(symbol: preset.symbolName, glyphSize: 16, side: 34, cornerRadius: 9)
             Text(name)
                 .font(.system(size: 13, weight: .semibold))
                 .lineLimit(1)
