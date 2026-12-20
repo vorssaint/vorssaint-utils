@@ -5,6 +5,7 @@ import AppKit
 import CoreFoundation
 import Foundation
 import FinderSync
+import notify
 
 enum FinderNewFileTests {
     static func run(_ suite: TestSuite) {
@@ -12,6 +13,10 @@ enum FinderNewFileTests {
         checkIsolatedMainRunLoop(suite)
         checkQueuedCreation(suite)
         checkMenuDestination(suite)
+        checkMenuImages(suite)
+        checkVolumeWatcherStartup(suite)
+        checkVolumeWatcherThreads(suite)
+        checkVolumeWatcher(suite)
         checkAtomicPublication(suite)
         let extensionID = "com.vorssaint.utils.dev.finder-new-file"
         func ignored(_ output: String) -> Bool {
@@ -301,6 +306,254 @@ enum FinderNewFileTests {
         suite.expect(toolbar(folder) == folder, "the toolbar can create directly in a known folder")
         suite.expect(toolbar(nil) == nil && toolbar(URL(fileURLWithPath: CommandLine.arguments[0])) == nil,
                      "missing and non-folder toolbar targets require an explicit choice")
+    }
+
+    private static func checkMenuImages(_ suite: TestSuite) {
+        for name in ["doc.text", "doc.badge.plus"] {
+            for dark in [true, false] {
+                let tone = "\(name) in \(dark ? "dark" : "light") mode"
+                guard let image = FinderNewFileExtension.menuImage(name, dark: dark) else {
+                    suite.expect(false, "menu image renders for \(tone)")
+                    continue
+                }
+                suite.expect(!image.isTemplate && image.size.width > 0 && image.size.height > 0,
+                             "menu image carries a baked tone and no template flag for \(tone)")
+                let roundTripped = image.tiffRepresentation.flatMap { NSImage(data: $0) }
+                suite.expect(roundTripped.map { hasInk($0, color: dark ? .white : .black) } == true,
+                             "menu image keeps its baked tone through a TIFF transfer for \(tone)")
+            }
+        }
+    }
+
+    private static func hasInk(_ image: NSImage, color: NSColor) -> Bool {
+        guard let expected = color.usingColorSpace(.deviceRGB),
+              let rep = image.representations.compactMap({ $0 as? NSBitmapImageRep }).first
+        else { return false }
+        for y in 0..<rep.pixelsHigh {
+            for x in 0..<rep.pixelsWide {
+                guard let actual = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                      actual.alphaComponent > 0.5 else { continue }
+                if abs(actual.redComponent - expected.redComponent) < 0.01,
+                   abs(actual.greenComponent - expected.greenComponent) < 0.01,
+                   abs(actual.blueComponent - expected.blueComponent) < 0.01 {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private static func checkVolumeWatcherStartup(_ suite: TestSuite) {
+        let root = URL(fileURLWithPath: "/", isDirectory: true)
+        let volumes = URL(fileURLWithPath: "/Volumes", isDirectory: true)
+        let share = URL(fileURLWithPath: "/Volumes/Share", isDirectory: true)
+        let renamed = URL(fileURLWithPath: "/Volumes/Renamed", isDirectory: true)
+
+        func check(_ name: String, before: [URL], after: [URL], workspaceEvent: Notification.Name?,
+                   duringRead: Bool) {
+            let center = NotificationCenter()
+            let event = "self.vorssaint.tests.finder-volumes.\(UUID().uuidString)"
+            var mounted = before
+            var reads = 0
+            var applied: [Set<URL>] = []
+            func change() {
+                mounted = after
+                if let workspaceEvent {
+                    center.post(name: workspaceEvent, object: nil)
+                } else {
+                    suite.expect(notify_post(event) == NOTIFY_STATUS_OK, "post \(name)")
+                }
+            }
+            func waitForDispatch(after count: Int) {
+                guard workspaceEvent == nil else { return }
+                let deadline = ProcessInfo.processInfo.systemUptime + 2
+                while reads == count && ProcessInfo.processInfo.systemUptime < deadline {
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+                }
+            }
+
+            var watcher: FinderNewFileVolumeWatcher? = FinderNewFileVolumeWatcher(
+                workspace: center, kernelEvents: [event],
+                mountedVolumes: {
+                    reads += 1
+                    let snapshot = mounted
+                    if duringRead && reads == 1 { change() }
+                    return snapshot
+                },
+                apply: { urls in
+                    if !duringRead && reads == 1 { change() }
+                    applied.append(urls)
+                })
+
+            // Check the first event before a replay on the same channel could hide a missed update.
+            waitForDispatch(after: 1)
+            let expected = [Set(before + [root, volumes]), Set(after + [root, volumes])]
+            suite.expect(reads == 2 && applied == expected, "\(name) updates the first snapshot in order")
+            let beforeReplay = reads
+            change()
+            waitForDispatch(after: beforeReplay)
+            suite.expect(reads == beforeReplay + 1 && applied == expected, "\(name) rereads without reapplying")
+
+            let released = { [weak watcher] in watcher == nil }
+            suite.expect(notify_post(event) == NOTIFY_STATUS_OK, "queue a final event for \(name)")
+            watcher = nil
+            mounted = before
+            let finished = reads
+            center.post(name: NSWorkspace.didUnmountNotification, object: nil)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+            suite.expect(released() && reads == finished, "\(name) stops receiving events on release")
+        }
+        check("mount during read", before: [], after: [share],
+              workspaceEvent: NSWorkspace.didMountNotification, duringRead: true)
+        check("unmount during apply", before: [share], after: [],
+              workspaceEvent: NSWorkspace.didUnmountNotification, duringRead: false)
+        check("rename during apply", before: [share], after: [renamed],
+              workspaceEvent: NSWorkspace.didRenameVolumeNotification, duringRead: false)
+        check("kernel mount during read", before: [], after: [share], workspaceEvent: nil, duringRead: true)
+        check("kernel mount during apply", before: [], after: [share], workspaceEvent: nil, duringRead: false)
+
+        // Force a synchronous delivery while the other sources are still being registered.
+        final class EarlyCenter: NotificationCenter, @unchecked Sendable {
+            private(set) var registrations = 0
+
+            override func addObserver(forName name: Notification.Name?, object obj: Any?, queue: OperationQueue?,
+                                      using block: @escaping @Sendable (Notification) -> Void) -> NSObjectProtocol {
+                let token = super.addObserver(forName: name, object: obj, queue: queue, using: block)
+                registrations += 1
+                if registrations == 1 { post(name: NSWorkspace.didMountNotification, object: nil) }
+                return token
+            }
+        }
+        let center = EarlyCenter()
+        var registrationsAtRead: [Int] = []
+        let watcher = FinderNewFileVolumeWatcher(workspace: center, kernelEvents: [], mountedVolumes: {
+            registrationsAtRead.append(center.registrations)
+            return []
+        }, apply: { _ in })
+        withExtendedLifetime(watcher) {
+            suite.expect(registrationsAtRead == [3], "a notification during registration waits for all workspace observers")
+        }
+    }
+
+    private static func checkVolumeWatcherThreads(_ suite: TestSuite) {
+        final class State {
+            var watcher: FinderNewFileVolumeWatcher?
+            var mounted: [URL] = []
+            var applied: [Set<URL>] = []
+        }
+        let state = State()
+        let center = NotificationCenter()
+        let event = "self.vorssaint.tests.finder-volumes.\(UUID().uuidString)"
+        let share = URL(fileURLWithPath: "/Volumes/Share", isDirectory: true)
+        let roots: Set<URL> = [URL(fileURLWithPath: "/", isDirectory: true),
+                               URL(fileURLWithPath: "/Volumes", isDirectory: true)]
+
+        func settle(_ count: Int) {
+            let deadline = ProcessInfo.processInfo.systemUptime + 2
+            while (state.watcher == nil || state.applied.count < count) && ProcessInfo.processInfo.systemUptime < deadline {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+            }
+        }
+
+        DispatchQueue.global().async { [state] in
+            let watcher = FinderNewFileVolumeWatcher(
+                workspace: center, kernelEvents: [event],
+                mountedVolumes: { [weak state] in
+                    suite.expect(Thread.isMainThread, "volume reads run on the main thread")
+                    return state?.mounted ?? []
+                },
+                apply: { [weak state] urls in
+                    suite.expect(Thread.isMainThread, "Finder receives directories on the main thread")
+                    state?.applied.append(urls)
+                })
+            DispatchQueue.main.async { state.watcher = watcher }
+        }
+        settle(1)
+        suite.expect(state.applied == [roots], "background startup delivers the initial directories")
+        state.mounted = [share]
+        DispatchQueue.global().async { center.post(name: NSWorkspace.didMountNotification, object: nil) }
+        settle(2)
+        suite.expect(state.applied == [roots, roots.union([share])], "a background workspace event adds the share")
+        state.mounted = []
+        DispatchQueue.global().async { notify_post(event) }
+        settle(3)
+        suite.expect(state.applied == [roots, roots.union([share]), roots], "a background kernel event removes the share")
+    }
+
+    private static func checkVolumeWatcher(_ suite: TestSuite) {
+        let root = URL(fileURLWithPath: "/", isDirectory: true)
+        let volumes = URL(fileURLWithPath: "/Volumes", isDirectory: true)
+        let share = URL(fileURLWithPath: "/Volumes/SharedDrive", isDirectory: true)
+        let renamed = URL(fileURLWithPath: "/Volumes/Team Share", isDirectory: true)
+        let disk = URL(fileURLWithPath: "/Volumes/External", isDirectory: true)
+        let center = NotificationCenter()
+        let kernelEvent = "com.vorssaint.tests.finder-volumes.\(UUID().uuidString)"
+        var mounted: [URL] = []
+        var reads = 0
+        var applied: [Set<URL>] = []
+        func settle(_ expected: Int) {
+            let deadline = ProcessInfo.processInfo.systemUptime + 2
+            while applied.count < expected && ProcessInfo.processInfo.systemUptime < deadline {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+            }
+        }
+        func quiet() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2)) }
+
+        var watcher: FinderNewFileVolumeWatcher? = FinderNewFileVolumeWatcher(
+            workspace: center, kernelEvents: [kernelEvent],
+            mountedVolumes: { reads += 1; return mounted }, apply: { applied.append($0) })
+        suite.expect(reads == 1 && applied == [[root, volumes]],
+                     "a quiet startup reads the volume list once and observes the startup disk and /Volumes")
+
+        // A share mounted after Finder started the extension is the reported case.
+        mounted = [root, share]
+        center.post(name: NSWorkspace.didMountNotification, object: nil)
+        settle(2)
+        suite.expect(applied.count == 2 && applied.last == [root, volumes, share],
+                     "a file share mounted later becomes an observed directory")
+
+        // The same mount is also reported by the kernel; Finder is told once.
+        notify_post(kernelEvent)
+        quiet()
+        suite.expect(applied.count == 2, "a repeated report of the same volumes does not update Finder again")
+
+        // NSWorkspace may stay silent for a network volume. The kernel event alone is enough.
+        mounted = [root, share, disk]
+        notify_post(kernelEvent)
+        settle(3)
+        suite.expect(applied.count == 3 && applied.last == [root, volumes, share, disk],
+                     "a kernel mount event alone adds the new volume")
+
+        mounted = [root, renamed, disk]
+        center.post(name: NSWorkspace.didRenameVolumeNotification, object: nil)
+        settle(4)
+        suite.expect(applied.count == 4 && applied.last == [root, volumes, renamed, disk],
+                     "a renamed volume is observed at its new mount point")
+
+        mounted = [root, disk]
+        center.post(name: NSWorkspace.didUnmountNotification, object: nil)
+        settle(5)
+        suite.expect(applied.count == 5 && applied.last == [root, volumes, disk],
+                     "an ejected volume is no longer observed")
+
+        watcher = nil
+        mounted = [root]
+        center.post(name: NSWorkspace.didUnmountNotification, object: nil)
+        notify_post(kernelEvent)
+        quiet()
+        suite.expect(watcher == nil && applied.count == 5, "a released watcher stops updating Finder")
+
+        suite.expect(FinderNewFileVolumeWatcher.kernelEvents == ["com.apple.system.kernel.mount",
+                        "com.apple.system.kernel.unmount", "com.apple.system.kernel.mountupdate"],
+                     "the kernel reports mounts, unmounts and mount point renames")
+
+        // The real mount table: the startup disk is visible and the hidden
+        // system volumes (always mounted with nobrowse) are skipped.
+        let visible = FinderNewFileVolumeWatcher.visibleMountPoints()
+        suite.expect(visible.contains(root) && visible.allSatisfy { $0.isFileURL && $0.hasDirectoryPath },
+                     "the kernel mount table lists the startup disk as a folder URL")
+        suite.expect(!visible.contains { $0.path == "/dev" || $0.path.hasPrefix("/System/Volumes/") },
+                     "hidden system volumes are not observed")
     }
 
     private static func checkQueuedCreation(_ suite: TestSuite) {

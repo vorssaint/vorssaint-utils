@@ -13,6 +13,7 @@ struct PanelUninstallerView: View {
     @Environment(\.notchPresentation) private var inNotch
     @State private var dropTargeted = false
     @State private var showingAppPicker = false
+    @State private var scanHost = UUID()
     @State private var pendingHomebrewRemoval: AppUninstaller.HomebrewRemovalConfirmation?
 
     var onClose: () -> Void
@@ -23,6 +24,8 @@ struct PanelUninstallerView: View {
             content
             UninstallerHomebrewLastLog(compact: true)
         }
+        .modifier(CleanupPresentation(presentations: uninstaller.presentations,
+                                      dismissSuccess: uninstaller.endHostedSession))
         .dropDestination(for: URL.self) { urls, _ in
             let selected = selectFirstApp(from: urls)
             // The empty state explains a refusal, so the list gives way to it too.
@@ -77,9 +80,7 @@ struct PanelUninstallerView: View {
                 .font(.system(size: 12, weight: .semibold))
             Spacer()
             Button {
-                // Closing means cancel: a scan left running would come back
-                // on the next open. A removal in progress is left alone.
-                if uninstaller.phase == .scanning { uninstaller.reset() }
+                uninstaller.cancelHostedScan(from: scanHost)
                 onClose()
             } label: {
                 Image(systemName: "xmark.circle.fill")
@@ -127,7 +128,7 @@ struct PanelUninstallerView: View {
             showingAppPicker = false
         } onSelect: { url in
             showingAppPicker = false
-            uninstaller.select(appURL: url)
+            uninstaller.select(appURL: url, host: scanHost)
         } loadApps: { UninstallerSupport.offeredApplications() }
         .panelCard()
     }
@@ -385,7 +386,7 @@ struct PanelUninstallerView: View {
     @ViewBuilder
     private var homebrewStatus: some View {
         if uninstaller.homebrewCheckFailed {
-            UninstallerHomebrewFailureNote(onRetry: uninstaller.retryHomebrewCheck)
+            UninstallerHomebrewFailureNote { uninstaller.retryHomebrewCheck(host: scanHost) }
         } else if let package = uninstaller.selectedHomebrewPackage {
             if let status = homebrew.operationStatus,
                status.action == .uninstall,
@@ -445,7 +446,7 @@ struct PanelUninstallerView: View {
         guard let app = urls.first(where: { $0.pathExtension == "app" }) ?? urls.first else {
             return false
         }
-        return uninstaller.select(appURL: app)
+        return uninstaller.select(appURL: app, host: scanHost)
     }
 
     private func choose() {
