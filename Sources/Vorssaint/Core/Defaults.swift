@@ -179,6 +179,7 @@ enum DefaultsKey {
     static let mixerSwitchToOutputOnConnect = "mixerSwitchToOutputOnConnect"
     static let mixerSwitchToOutputOnConnectUID = "mixerSwitchToOutputOnConnectUID" // output selected when that device connects
     static let mixerSwitchToOutputOnConnectName = "mixerSwitchToOutputOnConnectName" // last name of that output, shown while it is away
+    static let notchAudioDeviceChange = "notchAudioDeviceChange" // island notice when the system output or input device changes
     static let preciseVolumeRollerEnabled = "preciseVolumeRollerEnabled"
     static let soundOutputSwitcherEnabled = "soundOutputSwitcherEnabled"
     static let soundOutputSwitcherShortcut = "soundOutputSwitcherShortcut"
@@ -1646,6 +1647,7 @@ enum Defaults {
         DefaultsKey.notchQuickAccessLayout: Data(),
         DefaultsKey.notchVolume: true,
         DefaultsKey.notchInputSource: true,
+        DefaultsKey.notchAudioDeviceChange: true,
         DefaultsKey.notchLevelBelow: false,
         DefaultsKey.notchMicrophone: true,
         DefaultsKey.notchBrightness: true,
