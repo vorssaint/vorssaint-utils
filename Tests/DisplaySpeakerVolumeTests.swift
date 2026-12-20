@@ -1278,6 +1278,14 @@ enum DisplaySpeakerVolumeTests {
                          && speakers.writes.isEmpty,
                          "an unsupported or reserved audio reply cannot authorize mute")
         }
+        for maximum: UInt16 in [2, 0xff] {
+            let speakers = connect(mixer, raw: 0, unmutedReads: 0, muteMaximum: maximum)
+            mixer.requestOutputAdjustment(volume: 0.05)
+            speakers.finish()
+            suite.expect(speakers.writes == [Write(BrightnessSupport.audioVolumeCode, 5), Write(mute, 2)]
+                         && mixer.systemOutputVolume == 0.05 && mixer.systemOutputMuted == nil,
+                         "a zero mute reply with a maximum of 2 or 255 releases the latch when leaving zero")
+        }
         for (image, maximum): (UInt8, UInt16) in [(1, 2), (0, 0x0200), (0, 0xffff)] {
             let speakers = connect(mixer, raw: 0, unmutedReads: 0, muteImageByte: image, muteMaximum: maximum)
             mixer.requestOutputAdjustment(volume: 0.02)
