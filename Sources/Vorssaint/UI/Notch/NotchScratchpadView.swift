@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import Combine
 import SwiftUI
 
 /// The scratchpad's document inside the island: the editor or its formatted
@@ -32,6 +33,7 @@ struct NotchScratchpadView: View {
         weak var view: NSTextView?
         var padID: UUID?
         var isVisible = false
+        var observations = Set<AnyCancellable>()
     }
 
     /// The island discards its page on collapse. Keep only positions, never
@@ -171,24 +173,13 @@ struct NotchScratchpadView: View {
         .onAppear {
             loadFailed = !pad.loadForEmbedding()
             editor.isVisible = !loadFailed
+            if !loadFailed { observePositionChanges() }
         }
         .onDisappear {
-            rememberPosition()
+            editor.observations.removeAll()
+            Self.rememberPosition(in: editor, for: pad)
             editor.isVisible = false
             pad.commitEdits()
-        }
-        .onReceive(pad.$selectedPadID) { next in
-            // Published sends before the shared editor gets the next text.
-            if next != pad.selectedPadID {
-                rememberPosition()
-                // A round trip in preview can be coalesced into one update.
-                if pad.isPreviewing { editor.padID = nil }
-            }
-            Self.positions = Self.positions.filter { id, _ in pad.pads.contains { $0.id == id } }
-        }
-        .onReceive(pad.$isPreviewing) { previewing in
-            // A hidden editor can scroll when a different pad is loaded.
-            if previewing { rememberPosition() }
         }
         .onChange(of: pad.selectedPadID) { _, _ in
             editor.padID = nil
@@ -393,8 +384,28 @@ struct NotchScratchpadView: View {
         .contentShape(Capsule())
     }
 
-    private func rememberPosition() {
-        guard !pad.isPreviewing, let entry = selectedPad, entry.id == editor.padID,
+    private func observePositionChanges() {
+        // SwiftUI can defer onReceive during menu tracking until the shared
+        // editor already holds the next note. Read the outgoing note in willSet.
+        editor.observations.removeAll()
+        pad.$selectedPadID.sink { [weak editor, pad] next in
+            guard let editor else { return }
+            if next != pad.selectedPadID {
+                Self.rememberPosition(in: editor, for: pad)
+                // A round trip in preview can be coalesced into one update.
+                if pad.isPreviewing { editor.padID = nil }
+            }
+            Self.positions = Self.positions.filter { id, _ in pad.pads.contains { $0.id == id } }
+        }.store(in: &editor.observations)
+        pad.$isPreviewing.sink { [weak editor, pad] previewing in
+            // A hidden editor can scroll when a different pad is loaded.
+            if previewing, let editor { Self.rememberPosition(in: editor, for: pad) }
+        }.store(in: &editor.observations)
+    }
+
+    private static func rememberPosition(in editor: EditorHandle, for pad: ScratchpadService) {
+        guard !pad.isPreviewing, let entry = pad.pads.first(where: { $0.id == pad.selectedPadID }),
+              entry.id == editor.padID,
               let view = editor.view, !view.hasMarkedText(), ReadingPosition.matches(view.string, entry.text),
               let viewport = view.enclosingScrollView?.documentVisibleRect, !viewport.isEmpty else { return }
         let (top, bottom) = ReadingPosition.edges(of: viewport, in: view)
