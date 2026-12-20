@@ -4820,6 +4820,8 @@ enum MiddleClickTrackpadContract {
         var fingerCountSince: TimeInterval = 0
         func releaseHeldMiddleButton() {}
         func resetTapCandidateLocked() {}
+        func resetEdgeSlidersLocked() {}
+        func closeEdgeActuators() {}
     }
 
     static func run(_ suite: TestSuite) {

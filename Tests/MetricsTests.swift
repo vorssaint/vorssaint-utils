@@ -40,6 +40,7 @@ struct MetricsTests {
                 MainThreadGateTests.run(suite)
                 MainHandledTapTests.run(suite)
                 MouseNavigationTapTransitionContract.MouseNavigationService.transitionChecks(suite)
+                TrackpadEdgeSliderTests.run(suite)
                 MouseSpacesGestureTapTests.run(suite)
                 SmoothScrollRoutingTests.run(suite)
                 KeyboardDebounceTapTests.run(suite)
