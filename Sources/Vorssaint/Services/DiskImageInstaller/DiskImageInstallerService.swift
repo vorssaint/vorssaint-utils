@@ -158,6 +158,7 @@ final class DiskImageInstallerService {
         let useUserApplications = UserDefaults.standard.bool(
             forKey: DefaultsKey.diskImageInstallerUseUserApplications)
         guard apps.count == 1, let appURL = apps.first,
+              DiskImageInstallerSupport.hasApplicationsLink(in: mountURL, fileManager: fm),
               let collisionURLs = DiskImageInstallerSupport.collisionURLs(for: appURL,
                 useUserApplications: useUserApplications,
                 fileManager: fm),

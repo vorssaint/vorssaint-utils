@@ -48,6 +48,28 @@ enum DiskImageInstallerSupport {
         return true
     }
 
+    /// A drag-to-install image shows a link to Applications next to its app.
+    /// Images without one, such as VMware Fusion's, expect their app to be
+    /// opened from the image so it can run its own installer (issue #1043).
+    /// The link's name is often blank or localized, so only its target counts.
+    static func hasApplicationsLink(in volumeURL: URL, fileManager fm: FileManager = .default) -> Bool {
+        guard let entries = try? fm.contentsOfDirectory(at: volumeURL,
+                                                        includingPropertiesForKeys: [
+                                                            .isSymbolicLinkKey, .isAliasFileKey,
+                                                        ],
+                                                        options: [.skipsHiddenFiles])
+        else { return false }
+        let applicationsPaths = Set(([URL(fileURLWithPath: "/Applications", isDirectory: true)]
+            + fm.urls(for: .applicationDirectory, in: .userDomainMask)).map { normalizedPath($0.path) })
+        return entries.contains { entry in
+            guard let values = try? entry.resourceValues(forKeys: [.isSymbolicLinkKey, .isAliasFileKey]),
+                  values.isSymbolicLink == true || values.isAliasFile == true,
+                  let target = try? URL(resolvingAliasFileAt: entry, options: [.withoutUI, .withoutMounting])
+            else { return false }
+            return applicationsPaths.contains(normalizedPath(target.path))
+        }
+    }
+
     /// Used only for the cleanup checkbox. Neither Downloads nor quarantine
     /// establishes who mounted the image.
     static func hasDownloadOrigin(_ imageURL: URL, downloadsURL: URL?) -> Bool {
