@@ -230,6 +230,8 @@ final class AppSwitcher: ObservableObject {
     /// Apps already asked to quit this session, so a repeated Q is ignored
     /// while a window closing through W is not.
     private var quittingPIDs: Set<pid_t> = []
+    /// Apps hidden with H in this session. Letting go on one leaves it hidden.
+    private var hiddenByLetterPIDs: Set<pid_t> = []
 
     // Virtual key codes handled during a session.
     private enum KeyCode {
@@ -1226,10 +1228,10 @@ final class AppSwitcher: ObservableObject {
         default:
             let text = printableSearchText(from: event)
             // The first letter typed is a command: W closes the highlighted
-            // window, Q quits its app, S pins the search field open so typing
-            // no longer needs the session's modifier held. Once a search is
-            // under way (or already pinned) every key belongs to the query,
-            // so all three letters can still be typed.
+            // window, Q quits its app, H hides it, S pins the search field open
+            // so typing no longer needs the session's modifier held. Once a
+            // search is under way (or already pinned) every key belongs to the
+            // query, so all four letters can still be typed.
             if searchQuery.isEmpty, !isSearchPinned,
                let action = SwitcherSupport.letterAction(typedCharacter: text, keyCode: keyCode, pinSearchEnabled: searchPinEnabled) {
                 // One window per press: holding the key down must never walk
@@ -1237,6 +1239,7 @@ final class AppSwitcher: ObservableObject {
                 if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
                     switch action {
                     case .closeWindow, .quitApp: runProtectedLetterAction(action, claim: claim)
+                    case .hideApp: hideSelectedApp(claim: claim)
                     case .pinSearch: pinSearch()
                     }
                 }
@@ -1915,7 +1918,7 @@ final class AppSwitcher: ObservableObject {
         switch action {
         case .closeWindow: closeSelectedWindow { stillSelected() && claim() }
         case .quitApp: quitSelectedApp(target) { stillSelected() && claim() }
-        case .pinSearch: break
+        case .hideApp, .pinSearch: break
         }
     }
 
@@ -1932,6 +1935,20 @@ final class AppSwitcher: ObservableObject {
     private func closeSelectedWindow(claim: () -> Bool = { true }) {
         guard windows.indices.contains(selectedIndex) else { return }
         closeWindow(windows[selectedIndex], claim: claim)
+    }
+
+    /// Hides the app owning the selected window (⌘Tab → H) and keeps the
+    /// session open, like the system switcher. Hiding is undone by showing
+    /// the app again, so it needs no confirmation.
+    private func hideSelectedApp(claim: () -> Bool) {
+        guard windows.indices.contains(selectedIndex),
+              let target = sessionCloseTargets[windows[selectedIndex].id],
+              target.matches(windows[selectedIndex]), target.isCurrent,
+              target.app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              claim() else { return }
+        if target.app.hide() || target.app.isHidden {
+            hiddenByLetterPIDs.insert(target.app.processIdentifier)
+        }
     }
 
     /// Asks the app owning the selected window to quit (⌘Tab → Q) and keeps the
@@ -2161,6 +2178,12 @@ final class AppSwitcher: ObservableObject {
             commitPendingForClose = true
             return
         }
+        // Letting go on an app just hidden with H must not show it again.
+        if windows.indices.contains(selectedIndex),
+           hiddenByLetterPIDs.contains(windows[selectedIndex].pid) {
+            endSession()
+            return
+        }
         // A window that was just closed is still listed for a moment; letting
         // go right after must land on what takes its place, never on it.
         let frontAppSession = sessionScope == .frontmostApp
@@ -2320,6 +2343,7 @@ final class AppSwitcher: ObservableObject {
         shiftBackChordDeadline = 0
         closingItemIDs = []
         quittingPIDs = []
+        hiddenByLetterPIDs = []
         commitPendingForClose = false
     }
 

@@ -367,6 +367,7 @@ enum SwitcherHoverSelectionTests {
         var pendingShow: DispatchWorkItem?
         var closingItemIDs: Set<String> = []
         var quittingPIDs: Set<pid_t> = []
+        var hiddenByLetterPIDs: Set<pid_t> = []
         var commitPendingForClose = false
         var searchQuery = ""
         var isSearchPinned = false
@@ -399,6 +400,9 @@ enum SwitcherHoverSelectionTests {
         }
         func runProtectedLetterAction(_ action: SwitcherLetterAction, claim: () -> Bool) {
             onLetter(action, claim)
+        }
+        func hideSelectedApp(claim: () -> Bool) {
+            onLetter(.hideApp, claim)
         }
     }
 
