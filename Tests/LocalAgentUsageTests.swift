@@ -6,6 +6,7 @@ import Foundation
 enum LocalAgentUsageTests {
     static func run(_ suite: TestSuite) {
         lmStudioServerLog(suite)
+        lmStudioInfoTurnsAndToolCalls(suite)
         lmStudioConversation(suite)
         ollamaUsageJSONL(suite)
         localMergePreservesZeroCost(suite)
@@ -76,6 +77,53 @@ enum LocalAgentUsageTests {
         suite.expect(store.records.count == 1, "LM Studio duplicate prediction id is deduplicated")
     }
 
+    private static func lmStudioInfoTurnsAndToolCalls(_ suite: TestSuite) {
+        let now = AgentTimestamp.parse("2026-12-20T12:00:00Z")!
+        var state = AgentLogState()
+        let store = AgentUsageStore()
+        store.reportsTransitions = true
+
+        // INFO-level log (no DEBUG POST line), nested tool_calls[].id, and Responses API usage shape.
+        let lines = [
+            "[2026-12-20 08:40:02][INFO][qwen/qwen4-35b-a3b] Running chat completion on conversation with 2 messages.",
+            "[2026-12-20 08:40:16][INFO][qwen/qwen4-35b-a3b] Prompt processing progress: 50.0%",
+            "[2026-12-20 08:41:26][INFO][qwen/qwen4-35b-a3b] Done reasoning. Reasoned for 12.0 seconds.",
+            "[2026-12-20 08:41:31][INFO][qwen/qwen4-35b-a3b] Generated prediction: {",
+            "  \"id\": \"resp-top-level-1\",",
+            "  \"model\": \"qwen/qwen4-35b-a3b\",",
+            "  \"choices\": [",
+            "    { \"message\": { \"tool_calls\": [ { \"id\": \"call_nested_must_not_overwrite\" } ] } }",
+            "  ],",
+            "  \"usage\": {",
+            "    \"input_tokens\": 800,",
+            "    \"output_tokens\": 300,",
+            "    \"input_tokens_details\": { \"cached_tokens\": 150 },",
+            "    \"output_tokens_details\": { \"reasoning_tokens\": 100 }",
+            "  }",
+            "}",
+        ]
+        var openedModel = ""
+        for line in lines {
+            let entries = AgentLogParser.parseLMStudio(Data(line.utf8), state: &state, now: now)
+            store.apply(entries, file: "2026-12-20.1.log", provider: .lmstudio, tracksTurns: true, modified: now, now: now)
+            if let turn = store.turns["2026-12-20.1.log"], !turn.model.isEmpty { openedModel = turn.model }
+        }
+        suite.expect(openedModel == "qwen/qwen4-35b-a3b", "INFO-level Running chat completion opens live turn with model")
+        suite.expect(store.turns.isEmpty, "prediction usage closes INFO-level live turn")
+        suite.expect(state.lmStudioPredictionID == "resp-top-level-1", "nested tool_calls id does not clobber prediction id")
+        if let rec = store.records.first {
+            suite.expect(rec.tokens.input == 650 && rec.tokens.cacheRead == 150 && rec.tokens.output == 300 && rec.tokens.reasoning == 100,
+                         "LM Studio Responses API input_tokens/output_tokens/details parse accurately")
+        }
+
+        // Server stopped closes an open turn cleanly.
+        let begin = AgentLogParser.parseLMStudio(Data("[2026-12-20 08:50:00][INFO][qwen/qwen4-35b-a3b] Running chat completion on conversation with 1 messages.".utf8), state: &state, now: now)
+        store.apply(begin, file: "2026-12-20.1.log", provider: .lmstudio, tracksTurns: true, modified: now, now: now)
+        let stop = AgentLogParser.parseLMStudio(Data("[2026-12-20 08:50:10][INFO] Server stopped.".utf8), state: &state, now: now)
+        store.apply(stop, file: "2026-12-20.1.log", provider: .lmstudio, tracksTurns: true, modified: now, now: now)
+        suite.expect(store.turns.isEmpty, "LM Studio Server stopped closes open turn")
+    }
+
     private static func lmStudioConversation(_ suite: TestSuite) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vorssaint-lms-test-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -136,14 +184,16 @@ enum LocalAgentUsageTests {
 
         let nativeLine = #"{"id":"ol-1","model":"qwen2.5-coder:14b","created_at":"2026-11-29T11:55:00Z","prompt_eval_count":500,"prompt_eval_cached_count":100,"eval_count":250}"#
         let openAILine = #"{"id":"ol-2","model":"llama3.3:70b","timestamp":"2026-11-29T11:56:00Z","usage":{"prompt_tokens":300,"completion_tokens":120,"completion_tokens_details":{"reasoning_tokens":40}}}"#
+        let streamingChunk = #"{"id":"ol-partial","model":"llama3.3:70b","done":false,"eval_count":10}"#
+        let flatLine = #"{"id":"ol-3","model":"gemma3:27b","timestamp":"2026-11-29T11:57:00Z","input_tokens":200,"cached_tokens":50,"output_tokens":80}"#
 
-        for line in [nativeLine, openAILine] {
+        for line in [nativeLine, openAILine, streamingChunk, flatLine] {
             let entries = AgentLogParser.parseOllama(Data(line.utf8), state: &state, now: now)
             store.apply(entries, file: "usage.jsonl", provider: .ollama, tracksTurns: false, modified: now, now: now)
         }
 
-        suite.expect(store.records.count == 2, "Ollama usage.jsonl parses both native and OpenAI shapes")
-        if store.records.count == 2 {
+        suite.expect(store.records.count == 3, "Ollama usage.jsonl parses native, OpenAI, and flat shapes while skipping done:false")
+        if store.records.count == 3 {
             let first = store.records[0]
             suite.expect(first.provider == .ollama && first.model == "qwen2.5-coder:14b", "Ollama native record model and provider match")
             suite.expect(first.tokens.input == 400 && first.tokens.cacheRead == 100 && first.tokens.output == 250, "Ollama native tokens match")
@@ -151,6 +201,9 @@ enum LocalAgentUsageTests {
 
             let second = store.records[1]
             suite.expect(second.model == "llama3.3:70b" && second.tokens.input == 300 && second.tokens.output == 120 && second.tokens.reasoning == 40, "Ollama OpenAI-shape tokens match")
+
+            let third = store.records[2]
+            suite.expect(third.model == "gemma3:27b" && third.tokens.input == 150 && third.tokens.cacheRead == 50 && third.tokens.output == 80, "Ollama flat input_tokens/cached_tokens/output_tokens match")
         }
     }
 

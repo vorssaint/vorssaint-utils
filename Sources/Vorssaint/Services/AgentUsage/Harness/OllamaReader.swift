@@ -11,19 +11,35 @@ struct OllamaReader: AgentHarnessReader {
 
     func parse(_ line: Data, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
         guard let obj = AgentLogParser.object(line) else { return [] }
+        // Ignore intermediate streaming chunks if raw Ollama stream lines are logged.
+        if let done = obj["done"] as? Bool, !done { return [] }
 
         var promptTokens = AgentLogParser.int(obj["prompt_eval_count"])
+        if promptTokens == 0 { promptTokens = AgentLogParser.int(obj["prompt_tokens"]) }
+        if promptTokens == 0 { promptTokens = AgentLogParser.int(obj["input_tokens"]) }
+
         var cachedTokens = AgentLogParser.int(obj["prompt_eval_cached_count"])
+        if cachedTokens == 0 { cachedTokens = AgentLogParser.int(obj["cached_tokens"]) }
+
         var completionTokens = AgentLogParser.int(obj["eval_count"])
+        if completionTokens == 0 { completionTokens = AgentLogParser.int(obj["completion_tokens"]) }
+        if completionTokens == 0 { completionTokens = AgentLogParser.int(obj["output_tokens"]) }
+
         var reasoningTokens = AgentLogParser.int(obj["reasoning_tokens"])
 
         if let usage = obj["usage"] as? [String: Any] {
-            if promptTokens == 0 { promptTokens = AgentLogParser.int(usage["prompt_tokens"]) }
-            if completionTokens == 0 { completionTokens = AgentLogParser.int(usage["completion_tokens"]) }
-            if let promptDetails = usage["prompt_tokens_details"] as? [String: Any] {
+            if promptTokens == 0 {
+                promptTokens = AgentLogParser.int(usage["prompt_tokens"])
+                if promptTokens == 0 { promptTokens = AgentLogParser.int(usage["input_tokens"]) }
+            }
+            if completionTokens == 0 {
+                completionTokens = AgentLogParser.int(usage["completion_tokens"])
+                if completionTokens == 0 { completionTokens = AgentLogParser.int(usage["output_tokens"]) }
+            }
+            if let promptDetails = (usage["prompt_tokens_details"] ?? usage["input_tokens_details"]) as? [String: Any] {
                 cachedTokens = max(cachedTokens, AgentLogParser.int(promptDetails["cached_tokens"]))
             }
-            if let completionDetails = usage["completion_tokens_details"] as? [String: Any] {
+            if let completionDetails = (usage["completion_tokens_details"] ?? usage["output_tokens_details"]) as? [String: Any] {
                 reasoningTokens = max(reasoningTokens, AgentLogParser.int(completionDetails["reasoning_tokens"]))
             }
         }

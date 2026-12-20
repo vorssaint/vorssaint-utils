@@ -27,6 +27,12 @@ struct LMStudioReader: AgentHarnessReader {
             return parseConversationEntry(obj, now: now)
         }
 
+        // Fast path: skip large content/reasoning_content lines inside a prediction block
+        // without allocating a UTF-8 String (top-level id/model/usage lines are always short).
+        if state.lmStudioInPrediction, !state.lmStudioInUsage, line.count > 512, line.first != 0x5B, line.first != 0x7D {
+            return []
+        }
+
         // 2) Incremental line-by-line state machine for LM Studio server logs.
         guard let raw = String(data: line, encoding: .utf8) else { return [] }
 
@@ -50,7 +56,7 @@ struct LMStudioReader: AgentHarnessReader {
             state.lmStudioInCompletionDetails = false
             state.lmStudioInPromptDetails = false
             state.lmStudioPredictionDate = parseLogDate(raw) ?? now
-            state.lmStudioPredictionModel = extractHeaderModel(raw)
+            state.lmStudioPredictionModel = extractHeaderModel(raw, before: "] Generated prediction: {")
             state.lmStudioPredictionID = ""
             state.lmStudioPromptTokens = 0
             state.lmStudioCompletionTokens = 0
@@ -61,6 +67,29 @@ struct LMStudioReader: AgentHarnessReader {
         if raw.contains("Prompt cache restore:"), let cached = extractKeyValueInt(raw, key: "cached_tokens=") {
             state.lmStudioCachedTokens = cached
             return []
+        }
+
+        // Default INFO-level turn lifecycle (when DEBUG request logging is off).
+        if raw.contains("] Running chat completion") || raw.contains("] Running completion") {
+            let date = parseLogDate(raw) ?? now
+            let marker = raw.contains("] Running chat completion") ? "] Running chat completion" : "] Running completion"
+            let model = extractHeaderModel(raw, before: marker)
+            let entry: AgentLogEntry = state.turnOpen ? .turnActive(date) : .turnBegan(date)
+            state.turnOpen = true
+            if !model.isEmpty {
+                state.model = model
+                return [entry, .turnContext(model: model, project: "LM Studio")]
+            }
+            return [entry]
+        }
+
+        if state.turnOpen, (raw.contains("] Prompt processing progress:") || raw.contains("] Done reasoning.")) {
+            return [.turnActive(parseLogDate(raw) ?? now)]
+        }
+
+        if state.turnOpen, raw.contains("] Server stopped.") {
+            state.turnOpen = false
+            return [.turnEnded(parseLogDate(raw) ?? now, completed: false, duration: nil)]
         }
 
         if raw.contains("Received request: POST to "), isInferenceEndpoint(raw) {
@@ -86,12 +115,24 @@ struct LMStudioReader: AgentHarnessReader {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if state.lmStudioInUsage {
-            if trimmed.hasPrefix("\"completion_tokens_details\"") && trimmed.contains("{") {
-                state.lmStudioInCompletionDetails = true
+            if (trimmed.hasPrefix("\"completion_tokens_details\"") || trimmed.hasPrefix("\"output_tokens_details\"")) && trimmed.contains("{") {
+                if trimmed.contains("}") {
+                    if let value = extractInlineJSONInt(trimmed, key: "\"reasoning_tokens\"") {
+                        state.lmStudioReasoningTokens = value
+                    }
+                } else {
+                    state.lmStudioInCompletionDetails = true
+                }
                 return []
             }
-            if trimmed.hasPrefix("\"prompt_tokens_details\"") && trimmed.contains("{") {
-                state.lmStudioInPromptDetails = true
+            if (trimmed.hasPrefix("\"prompt_tokens_details\"") || trimmed.hasPrefix("\"input_tokens_details\"")) && trimmed.contains("{") {
+                if trimmed.contains("}") {
+                    if let value = extractInlineJSONInt(trimmed, key: "\"cached_tokens\"") {
+                        state.lmStudioCachedTokens = max(state.lmStudioCachedTokens, value)
+                    }
+                } else {
+                    state.lmStudioInPromptDetails = true
+                }
                 return []
             }
             if trimmed == "}" || trimmed == "}," {
@@ -106,9 +147,9 @@ struct LMStudioReader: AgentHarnessReader {
                 state.lmStudioInUsage = false
                 return finishUsage(state: &state, now: now)
             }
-            if let value = extractJSONInt(trimmed, key: "\"prompt_tokens\"") {
+            if let value = extractJSONInt(trimmed, key: "\"prompt_tokens\"") ?? extractJSONInt(trimmed, key: "\"input_tokens\"") {
                 state.lmStudioPromptTokens = value
-            } else if let value = extractJSONInt(trimmed, key: "\"completion_tokens\"") {
+            } else if let value = extractJSONInt(trimmed, key: "\"completion_tokens\"") ?? extractJSONInt(trimmed, key: "\"output_tokens\"") {
                 state.lmStudioCompletionTokens = value
             } else if let value = extractJSONInt(trimmed, key: "\"reasoning_tokens\"") {
                 state.lmStudioReasoningTokens = value
@@ -118,13 +159,15 @@ struct LMStudioReader: AgentHarnessReader {
             return []
         }
 
-        // Outside `usage`: only read `"id"`, `"model"`, and the opening of `"usage"`.
-        // `"content"` and `"reasoning_content"` are intentionally ignored.
-        if trimmed.hasPrefix("\"usage\"") && trimmed.contains("{") {
+        // Outside `usage`: only read top-level `"id"`, `"model"`, and the opening of `"usage"`.
+        // Requiring 2-space indent (and first `"id"`) prevents nested `tool_calls[].id` from
+        // clobbering the prediction's top-level identifier. `"content"` and `"reasoning_content"`
+        // are intentionally ignored.
+        if raw.hasPrefix("  \"usage\"") && trimmed.contains("{") {
             state.lmStudioInUsage = true
-        } else if trimmed.hasPrefix("\"id\""), let id = extractJSONString(trimmed) {
+        } else if state.lmStudioPredictionID.isEmpty, raw.hasPrefix("  \"id\""), let id = extractJSONString(trimmed) {
             state.lmStudioPredictionID = AgentLogParser.native(id)
-        } else if trimmed.hasPrefix("\"model\""), let model = extractJSONString(trimmed), !model.isEmpty {
+        } else if raw.hasPrefix("  \"model\""), let model = extractJSONString(trimmed), !model.isEmpty {
             state.lmStudioPredictionModel = AgentLogParser.native(model)
         }
         return []
@@ -226,18 +269,20 @@ struct LMStudioReader: AgentHarnessReader {
                           let stats = genInfo["stats"] as? [String: Any] else { continue }
                     let prompt = AgentLogParser.int(stats["promptTokensCount"])
                     let predicted = AgentLogParser.int(stats["predictedTokensCount"])
+                    let reasoning = AgentLogParser.int(stats["reasoningTokensCount"])
                     guard prompt > 0 || predicted > 0 else { continue }
                     let model = (genInfo["indexedModelIdentifier"] as? String)
                         ?? (genInfo["identifier"] as? String)
                         ?? fallbackModel
-                    let stepID = (step["stepIdentifier"] as? String) ?? "\(verIndex)-\(stepIndex)"
+                    let stepID = (step["stepIdentifier"] as? String) ?? "\(stepIndex)"
                     let payload: [String: Any] = [
                         "type": "lmstudio_chat",
-                        "id": "\(fileName)#\(msgIndex)#\(stepID)",
+                        "id": "\(fileName)#\(msgIndex)#\(verIndex)#\(stepID)",
                         "date": conversationDate.timeIntervalSince1970,
                         "model": model,
                         "prompt_tokens": prompt,
                         "completion_tokens": predicted,
+                        "reasoning_tokens": reasoning,
                     ]
                     if let encoded = try? JSONSerialization.data(withJSONObject: payload) {
                         line(encoded)
@@ -251,7 +296,8 @@ struct LMStudioReader: AgentHarnessReader {
 
     private func isInferenceEndpoint(_ line: String) -> Bool {
         line.contains("/v1/chat/completions") || line.contains("/v1/completions")
-            || line.contains("/api/v0/chat/completions") || line.contains("/v1/responses")
+            || line.contains("/api/v0/chat/completions") || line.contains("/api/v1/chat")
+            || line.contains("/v1/responses")
     }
 
     private func parseLogDate(_ line: String) -> Date? {
@@ -263,9 +309,9 @@ struct LMStudioReader: AgentHarnessReader {
         return Self.dateFormatterLock.withLock { Self.serverDateFormatter.date(from: text) }
     }
 
-    private func extractHeaderModel(_ line: String) -> String {
-        guard let marker = line.range(of: "] Generated prediction: {") else { return "" }
-        let prefix = line[..<marker.lowerBound]
+    private func extractHeaderModel(_ line: String, before marker: String) -> String {
+        guard let range = line.range(of: marker) else { return "" }
+        let prefix = line[..<range.lowerBound]
         guard let open = prefix.lastIndex(of: "[") else { return "" }
         return AgentLogParser.native(String(prefix[prefix.index(after: open)...]))
     }
@@ -296,6 +342,24 @@ struct LMStudioReader: AgentHarnessReader {
         if rest.hasSuffix(",") { rest.removeLast() }
         guard let value = Int(rest), value >= 0 else { return nil }
         return min(value, Self.maxTokenCount)
+    }
+
+    private func extractInlineJSONInt(_ line: String, key: String) -> Int? {
+        guard let range = line.range(of: key),
+              let colon = line[range.upperBound...].firstIndex(of: ":") else { return nil }
+        var index = line.index(after: colon)
+        while index < line.endIndex, line[index] == " " || line[index] == "\t" {
+            index = line.index(after: index)
+        }
+        var value = 0
+        var digits = 0
+        while index < line.endIndex, let ascii = line[index].asciiValue, (0x30...0x39).contains(ascii) {
+            let digit = Int(ascii - 0x30)
+            value = value <= (Self.maxTokenCount - digit) / 10 ? value * 10 + digit : Self.maxTokenCount
+            digits += 1
+            index = line.index(after: index)
+        }
+        return digits > 0 ? value : nil
     }
 
     private func extractJSONString(_ trimmed: String) -> String? {
