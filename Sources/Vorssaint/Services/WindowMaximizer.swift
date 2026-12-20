@@ -145,7 +145,7 @@ final class WindowMaximizer: ObservableObject {
               isNamedWindow(window),
               pid(of: window) == candidate.pid,
               !boolAttribute(window, "AXFullScreen"),
-              let buttonFrame = greenButtonFrame(in: window, containing: point),
+              let buttonFrame = greenButtonFrame(in: window, under: element, containing: point),
               let windowID = AXWindowResolver.windowID(for: window),
               let frame = frame(of: window)
         else { return nil }
@@ -341,21 +341,41 @@ final class WindowMaximizer: ObservableObject {
         return nil
     }
 
-    private func greenButtonFrame(in window: AXUIElement, containing point: CGPoint) -> ButtonFrame? {
+    private func greenButtonFrame(in window: AXUIElement,
+                                  under element: AXUIElement,
+                                  containing point: CGPoint) -> ButtonFrame? {
         for entry in [
             (attribute: kAXZoomButtonAttribute as String, allowsNativeFallback: true),
             (attribute: kAXFullScreenButtonAttribute as String, allowsNativeFallback: false)
         ] {
             guard let button = elementAttribute(window, entry.attribute),
-                  boolAttribute(button, kAXEnabledAttribute as String, default: true),
-                  let frame = frame(of: button),
-                  frame.insetBy(dx: -3, dy: -3).contains(point)
+                  let buttonFrame = pressableFrame(of: button, containing: point)
             else { continue }
             return ButtonFrame(button: button,
-                               frame: frame,
+                               frame: buttonFrame,
                                allowsNativeFallback: entry.allowsNativeFallback)
         }
-        return nil
+
+        // An app that draws its own title bar, such as iTerm2 with its Minimal
+        // theme, hides the standard buttons and still reports them through the
+        // window, at a frame that is not where they are drawn. The button under
+        // the pointer is then the one the user pressed.
+        guard role(of: element) == (kAXButtonRole as String),
+              let allowsNativeFallback = WindowMaximizerSupport.greenButtonAllowsNativeFallback(
+                  subrole: stringAttribute(element, kAXSubroleAttribute as String)),
+              let buttonFrame = pressableFrame(of: element, containing: point)
+        else { return nil }
+        return ButtonFrame(button: element,
+                           frame: buttonFrame,
+                           allowsNativeFallback: allowsNativeFallback)
+    }
+
+    private func pressableFrame(of button: AXUIElement, containing point: CGPoint) -> AXFrame? {
+        guard boolAttribute(button, kAXEnabledAttribute as String, default: true),
+              let frame = frame(of: button),
+              frame.insetBy(dx: -3, dy: -3).contains(point)
+        else { return nil }
+        return frame
     }
 
     // Some apps commit Accessibility size changes with a short delay, so reading
@@ -488,6 +508,13 @@ final class WindowMaximizer: ObservableObject {
         var pid: pid_t = 0
         AXUIElementGetPid(element, &pid)
         return pid == 0 ? nil : pid
+    }
+
+    private func stringAttribute(_ element: AXUIElement, _ attribute: String) -> String? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success
+        else { return nil }
+        return value as? String
     }
 
     private func role(of element: AXUIElement) -> String? {
