@@ -12,6 +12,12 @@ enum BrightnessOSD {
     private static var dismissWork: DispatchWorkItem?
     private static var generation = 0
 
+    /// Puts the confirmed level on an overlay already up, without holding it any longer.
+    static func correct(level: Double, kind: BrightnessOSDView.Kind) {
+        guard let panel, panel.isVisible, let host else { return }
+        host.rootView = BrightnessOSDView(level: level, kind: kind)
+    }
+
     /// Volume presses skip the island's brightness face, which is for brightness only.
     static func show(displayID: CGDirectDisplayID, level: Double,
                      kind: BrightnessOSDView.Kind = .brightness) {

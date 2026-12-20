@@ -54,10 +54,15 @@ enum DisplaySpeakerVolumeTests {
                     }
                 }
             }
-            func stop() {}
+            var isPlaying: Bool { false }
+            func copy() -> Any { Sound() }
             func play() { Service.shared.clickDeviceUIDs.append(playbackDeviceIdentifier) }
         }
+        typealias NSSound = Sound
         static let volumeFeedback: Sound? = Sound()
+        static var soundingClicks: [Sound] = []
+        /// Runs playback inline so tests see each click.
+        enum feedbackQueue { static func async(_ work: () -> Void) { work() } }
         static let shared = Self()
         func syncWithPreferences() {}
     }
