@@ -12,6 +12,7 @@ enum LocalLLMTelemetryTests {
         loopbackURLAcceptsAndRejects(suite)
         parseLMStudioModelsFiltersAndParses(suite)
         parseOllamaParsesFields(suite)
+        localUsageScalesChartsByTokens(suite)
     }
 
     // MARK: - 1. Parallel LM Studio requests
@@ -373,5 +374,21 @@ enum LocalLLMTelemetryTests {
             suite.expect(second.vramBytes == nil,
                           "parseOllamaPS sets vramBytes to nil when size_vram is absent")
         }
+    }
+
+    private static func localUsageScalesChartsByTokens(_ suite: TestSuite) {
+        let now = AgentTimestamp.parse("2026-12-20T12:00:00Z")!
+        let store = AgentUsageStore()
+        let tokens = AgentTokens(input: 4000, output: 1000)
+        let rec = AgentUsageRecord(provider: .lmstudio, date: now, model: "qwen/qwen4-35b-a3b", project: "LM Studio",
+                                   session: "", requests: 1, tokens: tokens, cost: 0.0, savings: 0.0, reportedCost: true)
+        store.apply([.usage(key: "lmstudio:trend-1", record: rec, billable: AgentBillable(tokens: tokens))],
+                    file: "2026-12-20.1.log", provider: .lmstudio, tracksTurns: false, modified: now, now: now)
+        let snap = store.snapshot(plans: [:], providers: [.lmstudio], now: now)
+        let today = snap.usage(.today)
+        suite.expect(today.fullyPriced, "local $0.00 usage keeps fullyPriced true for API spend headline")
+        suite.expect(!today.scalesByCost, "local usage switches Trend, Models and Split bars to token weighting")
+        suite.expect(!snap.activityScalesByCost, "local usage switches Activity heatmap to token weighting")
+        suite.expect(today.total.weight(byCost: today.scalesByCost) == 5000, "Trend bar weight reflects local tokens instead of $0.00")
     }
 }

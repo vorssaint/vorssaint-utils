@@ -131,10 +131,10 @@ struct NotchAgentsView: View {
             NotchAgentTrendCard(snapshot: snapshot, providers: providers, period: shown, text: text)
         case .models:
             NotchAgentShareCard(title: text.modelsCard, symbol: NotchAgentCard.models.symbol,
-                                shares: snapshot.usage(shown).models, byCost: snapshot.usage(shown).fullyPriced, text: text)
+                                shares: snapshot.usage(shown).models, byCost: snapshot.usage(shown).scalesByCost, text: text)
         case .projects:
             NotchAgentShareCard(title: text.projectsCard, symbol: NotchAgentCard.projects.symbol,
-                                shares: snapshot.usage(shown).projects, byCost: snapshot.usage(shown).fullyPriced, text: text)
+                                shares: snapshot.usage(shown).projects, byCost: snapshot.usage(shown).scalesByCost, text: text)
         case .activity:
             NotchAgentActivityCard(snapshot: snapshot, text: text)
         case .resets:
@@ -628,7 +628,7 @@ private struct NotchAgentSpendCard: View {
     }
 
     @ViewBuilder private func split(_ usage: AgentPeriodUsage) -> some View {
-        let byCost = usage.fullyPriced
+        let byCost = usage.scalesByCost
         let parts = providers.map { usage.byProvider[$0]?.weight(byCost: byCost) ?? 0 }
         let total = parts.reduce(0, +)
         let shown = parts.filter { $0 > 0 }.count
@@ -775,7 +775,7 @@ private struct NotchAgentTrendCard: View {
     }
 
     var body: some View {
-        let byCost = snapshot.usage(period).fullyPriced
+        let byCost = snapshot.usage(period).scalesByCost
         let caption = self.caption(byCost: byCost)
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 6) {
@@ -918,7 +918,7 @@ private struct NotchAgentActivityCard: View {
 
     var body: some View {
         let total = snapshot.historyTotal
-        let byCost = total.unpriced == 0
+        let byCost = snapshot.activityScalesByCost
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 6) {
                 NotchAgentCardHeader(title: text.activityCard, symbol: NotchAgentCard.activity.symbol) {
