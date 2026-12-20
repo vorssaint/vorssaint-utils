@@ -238,6 +238,7 @@ enum NotchAgentTests {
                         && AgentPlans.claude(organizationType: nil, rateLimitTier: nil) == nil
                         // Pro has multiple monthly prices: https://learn.chatgpt.com/docs/pricing
                         && AgentPlans.codex(planType: "pro") == AgentPlan(name: "Pro", monthlyPrice: nil)
+                        && AgentPlans.codex(planType: "prolite") == AgentPlan(name: "Pro", monthlyPrice: nil)
                         && AgentPlans.codex(planType: "business") == AgentPlan(name: "Business", monthlyPrice: nil)
                         // Free and Go monthly prices: https://learn.chatgpt.com/docs/pricing
                         && AgentPlans.codex(planType: "free") == AgentPlan(name: "Free", monthlyPrice: 0)

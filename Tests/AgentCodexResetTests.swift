@@ -23,11 +23,11 @@ enum AgentCodexResetTests {
         // Shaped like a real answer, with the account left out.
         let read = json("""
         {"ordinaryUsageAllowed":true,
-         "rateLimits":{"limitId":"codex","primary":{"usedPercent":89,"windowDurationMins":10080,"resetsAt":1791046700},"secondary":null},
+         "rateLimits":{"limitId":"codex","planType":"plus","primary":{"usedPercent":89,"windowDurationMins":10080,"resetsAt":1791046700},"secondary":null},
          "rateLimitsByLimitId":{
-           "codex":{"limitId":"codex","primary":{"usedPercent":89,"windowDurationMins":10080,"resetsAt":1791046700},
+           "codex":{"limitId":"codex","planType":"prolite","primary":{"usedPercent":89,"windowDurationMins":10080,"resetsAt":1791046700},
                     "secondary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":1790640000}},
-           "codex_other":{"limitId":"codex_other","primary":{"usedPercent":99,"windowDurationMins":10080}}},
+           "codex_other":{"limitId":"codex_other","planType":"business","primary":{"usedPercent":99,"windowDurationMins":10080}}},
          "rateLimitResetCredits":{"availableCount":3,"credits":[
            {"id":"late","resetType":"codexRateLimits","status":"available","grantedAt":1790109494,"expiresAt":1792701494,
             "title":"Full reset","description":"One free reset."},
@@ -38,7 +38,8 @@ enum AgentCodexResetTests {
         """)
         let summary = AgentCodexServer.summary(read, now: now)
         suite.expect(summary?.available == 3 && summary?.resets.map(\.id) == ["soon", "late"]
-                        && summary?.nextExpiry == Date(timeIntervalSince1970: 1_791_173_960),
+                        && summary?.nextExpiry == Date(timeIntervalSince1970: 1_791_173_960)
+                        && summary?.plan == "prolite",
                      "resets list soonest to expire first, without used or expired ones, beside the account's count")
         let windows = summary?.limits?.windows
         suite.expect(summary?.limits?.source == .account && summary?.limits?.observedAt == now
@@ -63,9 +64,12 @@ enum AgentCodexResetTests {
 
         let countOnly = AgentCodexServer.summary(json(#"{"rateLimitResetCredits":{"availableCount":2,"credits":null}}"#), now: now)
         let none = AgentCodexServer.summary(json(#"{"rateLimitResetCredits":null}"#), now: now)
+        let fallback = AgentCodexServer.summary(json(#"{"rateLimits":{"limitId":"codex","planType":"plus","primary":{"usedPercent":5,"windowDurationMins":300}},"rateLimitsByLimitId":{"codex":{"limitId":"codex","primary":{"usedPercent":5,"windowDurationMins":300}}},"rateLimitResetCredits":null}"#), now: now)
+        let otherPlan = AgentCodexServer.summary(json(#"{"rateLimits":{"limitId":"codex_other","planType":"business"},"rateLimitsByLimitId":{"codex_other":{"limitId":"codex_other","planType":"business"}},"rateLimitResetCredits":null}"#), now: now)
         suite.expect(countOnly?.available == 2 && countOnly?.resets.isEmpty == true && countOnly?.nextExpiry == nil
-                        && none?.available == 0 && none?.limits == nil,
-                     "a count without its list, or no resets at all, still reads")
+                        && none?.available == 0 && none?.limits == nil
+                        && fallback?.plan == "plus" && otherPlan?.plan == nil,
+                     "a count without its list, or no resets at all, still reads; the main plan alone is kept")
         suite.expect(AgentCodexServer.summary(json(#"{"rateLimits":{}}"#), now: now) == nil,
                      "a Codex that does not report resets reads as one to update")
 
@@ -97,6 +101,16 @@ enum AgentCodexResetTests {
                     file: "log", provider: .codex, tracksTurns: true, modified: now)
         suite.expect(kept == .account && store.limits[.codex]?.source == .sessionLog,
                      "a log read late never replaces the account's newer reading, and a newer log line does")
+
+        let plans = AgentUsageStore()
+        let older = now.addingTimeInterval(-60)
+        plans.updateCodexPlan("plus", observedAt: older)
+        plans.updateCodexPlan("prolite", observedAt: now)
+        plans.updateCodexPlan("plus", observedAt: older)
+        plans.apply([.plan("plus", observedAt: older)], file: "old", provider: .codex, tracksTurns: true,
+                    modified: now)
+        suite.expect(plans.codexPlan == "prolite",
+                     "a newer account plan replaces stale Plus state, and an older log cannot change it back")
     }
 
     // MARK: Discovery
@@ -168,7 +182,7 @@ enum AgentCodexResetTests {
                 printf '%s\n' '{"id":3,"result":{"rateLimits":{"limitId":"codex"}}}'
               else
                 printf '%s\n' 'not json' '{"method":"account/rateLimits/updated","params":{}}' \
-                  '{"id":3,"result":{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":0,"windowDurationMins":10080,"resetsAt":4102444800}}},"rateLimitResetCredits":{"availableCount":1,"credits":[{"id":"only","status":"available","expiresAt":4102444800}]}}}'
+                  '{"id":3,"result":{"rateLimitsByLimitId":{"codex":{"planType":"prolite","primary":{"usedPercent":0,"windowDurationMins":10080,"resetsAt":4102444800}}},"rateLimitResetCredits":{"availableCount":1,"credits":[{"id":"only","status":"available","expiresAt":4102444800}]}}}'
               fi ;;
             *'"method":"account/rateLimitResetCredit/consume"'*)
               case "$line" in
@@ -204,7 +218,7 @@ enum AgentCodexResetTests {
         let checked = AgentCodexServer.check(server, environment: environment("plan"))
         let summary = try? checked.get()
         suite.expect(summary?.available == 1 && summary?.resets.first?.id == "only"
-                        && summary?.limits?.windows.first?.usedPercent == 0,
+                        && summary?.limits?.windows.first?.usedPercent == 0 && summary?.plan == "prolite",
                      "a check introduces the app, asks for the account and then its resets, past other messages")
         suite.expect(AgentCodexServer.check(server, environment: environment("signedOut")) == .failure(.needsSignIn)
                         && AgentCodexServer.check(server, environment: environment("old")) == .failure(.outdated),
