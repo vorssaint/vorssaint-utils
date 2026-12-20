@@ -138,6 +138,9 @@ enum PreferencesFeatureTests {
         suite.expect(IconPaint.resolve(style: .followAccent, isMulticolor: true, symbol: "trash") == .hue(.red)
                 && IconPaint.resolve(style: .followAccent, isMulticolor: true, symbol: "unlisted") == .hue(.blue),
                "Multicolor gives listed tools their own colour and leaves the rest blue")
+        suite.expect(IconPaint.resolve(style: .followAccent, isMulticolor: true, symbol: "camera.viewfinder") == .hue(.neutral)
+                && IconPaint.resolve(style: .followAccent, isMulticolor: false, symbol: "camera.viewfinder") == .accent,
+               "tools Apple paints gray are neutral under Multicolor and still follow a fixed accent")
         suite.expect(IconPaint.resolve(style: .monochrome, isMulticolor: true, symbol: "trash") == .primary
                 && IconPaint.resolve(style: .monochrome, isMulticolor: false, symbol: "trash") == .primary,
                "monochrome ignores the accent colour")

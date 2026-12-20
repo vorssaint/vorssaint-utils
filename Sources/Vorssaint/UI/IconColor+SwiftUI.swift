@@ -68,7 +68,7 @@ private extension IconHue {
         case .teal: return .teal
         case .cyan: return .cyan
         case .indigo: return .indigo
-        case .gray: return .gray
+        case .neutral: return .primary
         }
     }
 }

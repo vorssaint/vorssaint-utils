@@ -21,17 +21,20 @@ enum IconColorStyle: String, CaseIterable, Identifiable {
 /// A colour belongs to a symbol, so a tool looks the same in the sidebar, the
 /// menu bar panel and the Features page.
 enum IconHue: CaseIterable {
-    case blue, purple, pink, red, orange, yellow, green, teal, cyan, indigo, gray
+    case blue, purple, pink, red, orange, yellow, green, teal, cyan, indigo
+    /// White in dark mode and black in light mode. Gray looks switched off.
+    case neutral
 
     /// Symbols not listed stay blue, the colour they had before.
     static func forSymbol(_ symbol: String) -> IconHue { table[symbol] ?? .blue }
 
     private static let table: [String: IconHue] = {
         // Each group follows the Apple app or System Settings pane closest to
-        // the tool: Keyboard and Desktop & Dock are gray, Sound is pink,
-        // Displays and Bluetooth are blue, Notes is yellow, Focus is indigo.
+        // the tool: Sound is pink, Displays and Bluetooth are blue, Notes is
+        // yellow, Focus is indigo. The ones Apple paints gray, such as Keyboard
+        // and Desktop & Dock, are neutral.
         let groups: [IconHue: [String]] = [
-            .gray: ["gearshape", "gearshape.2", "menubar.rectangle", "keyboard", "command",
+            .neutral: ["gearshape", "gearshape.2", "menubar.rectangle", "keyboard", "command",
                     "computermouse", "button.programmable", "hand.tap", "cursorarrow.click",
                     "cursorarrow.click.2", "cursorarrow.rays", "cursorarrow.motionlines",
                     "cursorarrow.and.square.on.square.dashed", "arrow.up.arrow.down",
