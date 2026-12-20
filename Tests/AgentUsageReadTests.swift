@@ -88,6 +88,11 @@ enum AgentUsageReadTests {
         func closeEndedTurns(_ roots: [AgentLogRoot], atLaunch: Bool) {}
         func readClaudePlan() {}
         func readClaudeApp(now: Date) {}
+        var antigravityModified: Date?
+        var antigravitySummary = AgentAntigravityReader.Summary()
+        var antigravityInstalled = false
+        var antigravityAccountUnreachable = 0
+        @discardableResult func readAntigravityLocal(now: Date) -> Bool { false }
         func watch(_ roots: [AgentLogRoot]) { watchedRoots = roots }
         func startPolling() {}
         func syncPolling() {}
@@ -175,6 +180,7 @@ enum AgentUsageReadTests {
                 case .opencode: entries += AgentLogParser.parseOpenCode(line, state: &cursor.state, now: now)
                 case .copilot: entries += AgentLogParser.parseCopilot(line, state: &cursor.state, now: now)
                 case .cursor: entries += AgentLogParser.parseCursor(line, state: &cursor.state, now: now)
+                case .antigravity: entries += provider.reader.parse(line, state: &cursor.state, now: now)
                 }
             }
             if provider == .copilot {

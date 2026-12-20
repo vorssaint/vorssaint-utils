@@ -19,6 +19,7 @@ struct NotchAgentsView: View {
     @AppStorage(DefaultsKey.notchAgentsOpenCode) private var opencode = true
     @AppStorage(DefaultsKey.notchAgentsCopilot) private var copilot = true
     @AppStorage(DefaultsKey.notchAgentsCursor) private var cursor = true
+    @AppStorage(DefaultsKey.notchAgentsAntigravity) private var antigravity = true
 
     private var text: NotchAgentStrings { FeatureStrings.notchAgents(l10n.language) }
     private var chosenPeriod: AgentPeriod { AgentPeriod(rawValue: period) ?? .today }
@@ -33,9 +34,10 @@ struct NotchAgentsView: View {
     /// Only agents that left something on this Mac, or whose accounts were
     /// added, get cards.
     private var providers: [AgentProvider] {
-        _ = (claude, codex, opencode, copilot, cursor)
+        _ = (claude, codex, opencode, copilot, cursor, antigravity)
         return NotchAgentSupport.pageProviders(snapshot: usage.snapshot, hasCodexAccounts: !codexAccounts.isEmpty,
-                                               hasClaudeAccount: !usage.claudeProfile.isDefault)
+                                               hasClaudeAccount: !usage.claudeProfile.isDefault,
+                                               hasAntigravity: usage.snapshot.antigravityFound)
     }
 
     private var rows: [[NotchAgentTile]] {
@@ -147,6 +149,14 @@ struct NotchAgentsView: View {
                 plan: usage.snapshot.plans[.claude]?.name, checking: usage.claudeAccountChecking,
                 failure: usage.claudeAccountFailure.map(text.claudeCode), refreshHint: strings.refreshHint,
                 checkLabel: strings.check, refresh: usage.checkClaudeAccount)
+        }
+        if tile.provider == .antigravity {
+            let strings = FeatureStrings.codexAccounts(l10n.language)
+            return NotchAgentAccount(name: "",
+                limits: usage.snapshot.limits[.antigravity],
+                plan: nil, checking: usage.antigravityAccountChecking,
+                failure: usage.antigravityAccountFailure.map(text.antigravity), refreshHint: strings.refreshHint,
+                checkLabel: strings.check, refresh: usage.checkAntigravityAccount)
         }
         guard let id = tile.accountID, let state = codexAccounts.first(where: { $0.id == id }) else { return nil }
         let strings = FeatureStrings.codexAccounts(l10n.language)
@@ -281,9 +291,10 @@ private struct NotchAgentLimitsCard: View {
 
     var body: some View {
         let windows = windows
+        let detail = [account?.name, accountName].compactMap { $0 }.first { !$0.isEmpty }
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 6) {
-                NotchAgentCardHeader(title: (account?.name ?? accountName).map { provider.displayName + " · " + $0 }
+                NotchAgentCardHeader(title: detail.map { provider.displayName + " · " + $0 }
                                         ?? provider.displayName,
                                      symbol: provider.symbol, tint: provider.tint, provider: provider) {
                     HStack(spacing: 4) {
@@ -306,7 +317,7 @@ private struct NotchAgentLimitsCard: View {
                         }
                     }
                 }
-                .help(account?.name ?? accountName ?? provider.displayName)
+                .help(detail ?? provider.displayName)
                 if let account {
                     let notes = NotchAgentSupport.accountNotes(
                         hasWindows: !windows.isEmpty, checking: account.checking, failure: account.failure,
@@ -655,7 +666,7 @@ private struct NotchAgentLiveCard: View {
             // Tokens the agent wrote, as its own window counts them; every
             // call also reads the whole context again, which the tooltip and
             // the cost include.
-            if session.provider != .cursor {
+            if session.provider != .cursor && session.provider != .antigravity {
                 Text([AgentPricing.displayName(session.model),
                       session.tokens.output > 0 ? text.written(AgentFormat.tokens(session.tokens.output)) : "",
                       session.cost > 0 ? AgentFormat.cost(session.cost) : ""]
@@ -665,7 +676,7 @@ private struct NotchAgentLiveCard: View {
                     .lineLimit(1)
             }
         }
-        .help(session.provider == .cursor ? session.provider.displayName : text.tokens(AgentFormat.tokens(session.tokens.total)) + " · "
+        .help((session.provider == .cursor || session.provider == .antigravity) ? session.provider.displayName : text.tokens(AgentFormat.tokens(session.tokens.total)) + " · "
               + text.cached(AgentFormat.percent(session.tokens.cacheHitRate ?? 0)))
     }
 
