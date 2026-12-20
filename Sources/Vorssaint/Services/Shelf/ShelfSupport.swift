@@ -314,6 +314,10 @@ enum ShelfInteractionSupport {
 @objc protocol ShelfWorkspaceOpening {
     func openURL(_ reference: NSURL, configuration: NSWorkspace.OpenConfiguration,
                  completionHandler: ((NSRunningApplication?, Error?) -> Void)?)
+    func openURLs(_ references: NSArray, withApplicationAtURL application: NSURL,
+                  configuration: NSWorkspace.OpenConfiguration,
+                  completionHandler: ((NSRunningApplication?, Error?) -> Void)?)
+    func activateFileViewerSelectingURLs(_ references: NSArray)
 }
 
 /// The one answer to "is this shelf file still there?", shared by the drag
@@ -332,19 +336,68 @@ enum ShelfFileResolution {
             self.bookmark = bookmark
         }
 
+        init(shelving url: URL) {
+            self.init(id: UUID(), url: url, bookmark: ShelfFileResolution.bookmark(for: url))
+        }
+
         /// Run on the resolution queue. A path can be occupied again even
         /// when the tile and its bookmark haven't changed.
         func openingURL(in result: Result) -> NSURL? {
-            let keys: Set<URLResourceKey> = [.fileIdentifierKey, .volumeUUIDStringKey, .creationDateKey]
-            guard let file = result.file(for: id), let bookmark,
-                  let reference = ShelfFileResolution.fileReference(to: file.url),
+            guard let file = result.file(for: id) else { return nil }
+            if lacksVolumeIdentity, file.url.path == url.path {
+                return ShelfFileResolution.fileReference(to: file.url)
+            }
+            return verifiedReference(to: file.url, refreshed: file.bookmark)
+        }
+
+        /// A saved path can be reused before the next gesture, including
+        /// after a successful rename. Keep path-only items usable for drags.
+        fileprivate var hasSavedIdentity: Bool {
+            guard let saved = savedIdentity else { return false }
+            return saved.volumeUUIDString != nil && saved.creationDate != nil
+        }
+
+        /// Some shared drives report no volume ID or creation date. Their
+        /// bookmarks are valid, but only the saved path can name the file.
+        fileprivate var lacksVolumeIdentity: Bool {
+            savedIdentity != nil && !hasSavedIdentity
+        }
+
+        private var savedIdentity: URLResourceValues? {
+            bookmark.flatMap {
+                URL.resourceValues(forKeys: [.volumeUUIDStringKey, .creationDateKey], fromBookmarkData: $0)
+            }
+        }
+
+        /// Every consumer that can update the tile must verify the move,
+        /// including actions that never open the file themselves.
+        fileprivate func verifiedReference(to target: URL, refreshed: Data? = nil) -> NSURL? {
+            verifiedFile(at: target, refreshed: refreshed)?.reference
+        }
+
+        /// Some editors implement a save by deleting the old document and
+        /// writing a new one. The same sequence can leave an unrelated file.
+        /// Only an explicit Open can offer to bind this specific replacement.
+        func replacementForConfirmation() -> File? {
+            guard hasSavedIdentity,
+                  let proposed = verifiedFile(at: url, allowReplacement: true), proposed.savedOver,
+                  let bookmark = ShelfFileResolution.bookmark(for: URL(filePath: url.path)),
+                  let current = Candidate(id: id, url: url, bookmark: bookmark).verifiedFile(at: url),
+                  !current.savedOver, current.reference == proposed.reference else { return nil }
+            return File(id: id, url: url, healed: true, bookmark: bookmark, reference: current.reference)
+        }
+
+        /// `savedOver` means the tile's path holds a newer save of the same
+        /// document, so its bookmark names a file that is no longer there.
+        fileprivate func verifiedFile(at target: URL, refreshed: Data? = nil,
+                                      allowReplacement: Bool = false) -> (reference: NSURL, savedOver: Bool)? {
+            let keys = ShelfFileResolution.identityKeys
+            guard let bookmark, let reference = ShelfFileResolution.fileReference(to: target),
                   let current = try? reference.resourceValues(forKeys: Array(keys)) else { return nil }
 
-            func matches(_ data: Data) -> Bool {
-                guard let saved = URL.resourceValues(forKeys: keys.union([.pathKey]), fromBookmarkData: data),
-                      let created = saved.creationDate, current[.creationDateKey] as? Date == created,
-                      let volume = saved.volumeUUIDString, current[.volumeUUIDStringKey] as? String == volume else { return false }
-                if let identifier = saved.fileIdentifier {
+            func isOriginal(_ data: Data, _ saved: URLResourceValues) -> Bool {
+                guard current[.creationDateKey] as? Date == saved.creationDate else { return false }
+                if let identifier = saved.fileIdentifier ?? ShelfFileResolution.legacyFileIdentifier(in: data) {
                     return identifier == (current[.fileIdentifierKey] as? NSNumber)?.uint64Value
                 }
                 // Older bookmarks lack an explicit file ID. Foundation can
@@ -361,12 +414,57 @@ enum ShelfFileResolution {
                 return true
             }
 
-            guard matches(bookmark) else { return nil }
+            /// A safe save can preserve the creation date, but so can a
+            /// different document. Check where the original went first.
+            func isSavedOver(_ saved: URLResourceValues, _ data: Data) -> Bool {
+                guard target.path == url.path else { return false }
+                let identifier = saved.fileIdentifier ?? ShelfFileResolution.legacyFileIdentifier(in: data)
+                let currentID = (current[.fileIdentifierKey] as? NSNumber)?.uint64Value
+                // Setting an older modification date can move creation back.
+                if let identifier, identifier == currentID { return true }
+                var info = stat()
+                guard saved.isRegularFile != false, saved.isDirectory != true,
+                      saved.isSymbolicLink != true, current[.isRegularFileKey] as? Bool == true,
+                      lstat(target.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+                      info.st_ino == currentID else { return false }
+                switch ShelfFileResolution.whereabouts(of: identifier, onVolumeOf: target) {
+                case .gone, .unsupported:
+                    if let document = saved.documentIdentifier, document > 0 {
+                        return document == (current[.documentIdentifierKey] as? NSNumber)?.intValue || allowReplacement
+                    }
+                    // A coordinated save can carry both original timestamps
+                    // across the replacement even without a document ID.
+                    if let added = saved.addedToDirectoryDate,
+                       added == current[.addedToDirectoryDateKey] as? Date,
+                       saved.creationDate == current[.creationDateKey] as? Date { return true }
+                    return allowReplacement
+                case let .found(path):
+                    return allowReplacement && ShelfFileResolution.isBackup(path, of: target)
+                case .unknown:
+                    return false
+                }
+            }
+
+            /// Whether the bookmark names this file, and if so whether the
+            /// file is a newer save. Nil for a different file.
+            func savedOver(_ data: Data) -> Bool? {
+                guard let saved = URL.resourceValues(forKeys: keys.union([.pathKey]), fromBookmarkData: data),
+                      saved.creationDate != nil, let volume = saved.volumeUUIDString,
+                      current[.volumeUUIDStringKey] as? String == volume else { return nil }
+                if isOriginal(data, saved) { return false }
+                return isSavedOver(saved, data) ? true : nil
+            }
+
+            guard let replaced = savedOver(bookmark) else { return nil }
             // A temporary replacement may have occupied the new path when
-            // resolution made the bookmark that will be saved after opening.
-            if let refreshed = file.bookmark, refreshed != bookmark, !matches(refreshed) { return nil }
-            return reference
+            // resolution made the bookmark that will be saved with the tile.
+            if let refreshed, refreshed != bookmark, savedOver(refreshed) == nil { return nil }
+            return (reference, replaced)
         }
+    }
+
+    static func isAbsolutePath(_ path: String) -> Bool {
+        path.hasPrefix("/") && !path.utf8.contains(0)
     }
 
     /// A remote URL can have the same path as a local document. Mounted
@@ -397,11 +495,58 @@ enum ShelfFileResolution {
         return reference as NSURL
     }
 
+    /// Where a volume keeps a file now, looked up by its ID.
+    private enum Whereabouts {
+        case found(path: String)
+        case gone
+        /// ExFAT, FAT and shared drives cannot look files up by ID. Their
+        /// IDs also change when a document is saved.
+        case unsupported
+        case unknown
+    }
+
+    private static func whereabouts(of identifier: UInt64?, onVolumeOf url: URL) -> Whereabouts {
+        var volume = statfs()
+        guard statfs(url.path, &volume) == 0 else { return .unknown }
+        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        // Bookmarks from volumes without lookup can have no ID at all.
+        guard fsgetpath(&path, path.count, &volume.f_fsid, identifier ?? 0) < 0 else {
+            return identifier == nil ? .unknown : .found(path: String(cString: path))
+        }
+        switch errno {
+        case ENOENT: return identifier == nil ? .unknown : .gone
+        case ENOTSUP: return .unsupported
+        default: return .unknown
+        }
+    }
+
+    /// Bookmarks made before the Shelf asked for the file ID still carry it
+    /// under the key Foundation uses for itself.
+    private static func legacyFileIdentifier(in bookmark: Data) -> UInt64? {
+        let key = URLResourceKey("_NSURLFileIDKey")
+        return (NSURL.resourceValues(forKeys: [key], fromBookmarkData: bookmark)?[key] as? NSNumber)?.uint64Value
+    }
+
+    /// Some editors rename the old version beside the document and write a
+    /// new file, such as `notes.txt~` or `notes.txt.bak`.
+    private static func isBackup(_ path: String, of document: URL) -> Bool {
+        let backup = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+        let folder = document.deletingLastPathComponent().resolvingSymlinksInPath()
+        let name = document.lastPathComponent
+        guard backup.deletingLastPathComponent().path == folder.path else { return false }
+        return backup.lastPathComponent == name + "~" || backup.lastPathComponent == name + ".bak"
+    }
+
+    private static let identityKeys: Set<URLResourceKey> = [
+        .fileIdentifierKey, .volumeUUIDStringKey, .creationDateKey, .addedToDirectoryDateKey,
+        .documentIdentifierKey, .isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey
+    ]
+
     /// Include the file ID in the existing bookmark read at intake. A
     /// provider without these keys can still supply a normal drag bookmark.
     static func bookmark(for url: URL) -> Data? {
-        let keys: Set<URLResourceKey> = [.fileIdentifierKey, .volumeUUIDStringKey, .creationDateKey]
-        return (try? url.bookmarkData(includingResourceValuesForKeys: keys)) ?? (try? url.bookmarkData())
+        guard isLocalFile(url) else { return nil }
+        return (try? url.bookmarkData(includingResourceValuesForKeys: identityKeys)) ?? (try? url.bookmarkData())
     }
 
     /// A candidate that is still alive, possibly under a new path when its
@@ -409,9 +554,18 @@ enum ShelfFileResolution {
     struct File: Equatable {
         let id: UUID
         let url: URL
+        /// Also true when the document was saved over at the same path.
         let healed: Bool
-        /// Fresh bookmark for a healed file; nil when the path never moved.
+        /// Fresh bookmark for a healed file; nil when the tile is unchanged.
         let bookmark: Data?
+        /// Bound while resolving this leaf, before the next provider can stall.
+        var reference: NSURL?
+
+        /// A tile saved over in place keeps its title, which is not always
+        /// the file name. One found under another path takes the new name.
+        func title(replacing title: String, at path: URL?) -> String {
+            url == path ? title : url.lastPathComponent
+        }
     }
 
     struct Result {
@@ -473,6 +627,7 @@ enum ShelfFileResolution {
     /// and returns an empty result no caller may act on.
     static func resolve(_ candidates: [Candidate],
                         wantsPackageContent: Bool = false,
+                        bindMenuFiles: Bool = false,
                         presence: (String) -> Presence = presence(ofPath:),
                         isPackageAt: (URL) -> Bool = isPackage,
                         resolveBookmark: (Data) -> String? = ShelfPersistenceSupport.resolvedBookmarkPath,
@@ -494,10 +649,28 @@ enum ShelfFileResolution {
         }
         for candidate in candidates {
             if isCancelled() { return Result(cancelled: true) }
+            guard isLocalFile(candidate.url) else { continue }
+            // With no saved identity the first lookup defines the gesture's
+            // file. Even the presence check can outlive a rename on a slow provider.
+            let pathOnlyReference = bindMenuFiles && (candidate.bookmark == nil || candidate.lacksVolumeIdentity)
+                ? fileReference(to: candidate.url) : nil
             let current = presence(candidate.url.path)
             if current == .present {
+                var reference = pathOnlyReference
+                var renewed: Data?
+                if reference == nil, bindMenuFiles || candidate.hasSavedIdentity {
+                    guard let file = candidate.verifiedFile(at: candidate.url) else { continue }
+                    reference = file.reference
+                    if file.savedOver {
+                        // Follow the new save from here on. The tile's URL
+                        // can still cache the file ID it had before.
+                        renewed = Self.bookmark(for: URL(filePath: candidate.url.path, directoryHint: .inferFromPath))
+                        reference = candidate.verifiedReference(to: candidate.url, refreshed: renewed)
+                        guard reference != nil else { continue }
+                    }
+                }
                 result.living.append(File(id: candidate.id, url: candidate.url,
-                                          healed: false, bookmark: nil))
+                                          healed: renewed != nil, bookmark: renewed, reference: reference))
                 notePackageContent(candidate.url)
                 continue
             }
@@ -514,8 +687,11 @@ enum ShelfFileResolution {
             switch presence(path) {
             case .present:
                 let healed = URL(fileURLWithPath: path)
+                let refreshed = Self.bookmark(for: healed)
+                // A replacement or an unverifiable move is not proof of deletion.
+                guard let reference = candidate.verifiedReference(to: healed, refreshed: refreshed) else { continue }
                 result.living.append(File(id: candidate.id, url: healed, healed: true,
-                                          bookmark: Self.bookmark(for: healed) ?? bookmark))
+                                          bookmark: refreshed ?? bookmark, reference: reference))
                 notePackageContent(healed)
             case .unknown:
                 // The bookmark names a file the process cannot read right
@@ -534,6 +710,7 @@ enum ShelfFileResolution {
     @discardableResult
     static func resolve(_ candidates: [Candidate], on queue: DispatchQueue,
                         wantsPackageContent: Bool = false,
+                        bindMenuFiles: Bool = false,
                         presence: @escaping (String) -> Presence = presence(ofPath:),
                         isPackageAt: @escaping (URL) -> Bool = isPackage,
                         resolveBookmark: @escaping (Data) -> String? = ShelfPersistenceSupport.resolvedBookmarkPath,
@@ -541,7 +718,7 @@ enum ShelfFileResolution {
                         completion: @escaping (Result) -> Void) -> Cancellation {
         let cancellation = Cancellation()
         queue.async {
-            completion(resolve(candidates, wantsPackageContent: wantsPackageContent,
+            completion(resolve(candidates, wantsPackageContent: wantsPackageContent, bindMenuFiles: bindMenuFiles,
                                presence: presence, isPackageAt: isPackageAt,
                                resolveBookmark: resolveBookmark,
                                isCancelled: { isCancelled() || cancellation.isCancelled }))
@@ -598,6 +775,7 @@ enum ShelfActionPresentation: Hashable {
 struct ShelfActionLeaf: Hashable {
     let id: UUID
     let path: String?
+    var bookmark: Data? = nil
 }
 
 /// The complete identity of a pending action request. A right-click on one
@@ -610,12 +788,15 @@ struct ShelfActionRequest: Hashable {
 
     let source: ObjectIdentifier
     let generation: UUID?
+    let selection: Set<UUID>
 
-    init(presentation: ShelfActionPresentation, leaves: [ShelfActionLeaf], origin: ShelfActionOrigin) {
+    init(presentation: ShelfActionPresentation, leaves: [ShelfActionLeaf], origin: ShelfActionOrigin,
+         selection: Set<UUID> = []) {
         self.presentation = presentation
         self.leaves = leaves
         self.source = origin.identity
         self.generation = origin.generation
+        self.selection = selection
     }
 }
 
@@ -680,6 +861,40 @@ enum ShelfTilePresentation {
     static func isStillOnScreen(view: NSView, in window: NSWindow?) -> Bool {
         guard let window, view.window === window, window.isVisible else { return false }
         return !view.isHiddenOrHasHiddenAncestor
+    }
+}
+
+/// Paths describe the menu. Only the references captured before looking up
+/// applications may be handed to a destination while the menu is tracking.
+struct ShelfMenuFiles {
+    let urls: [URL]
+    private let references: [NSURL]
+    let isCurrent: () -> Bool
+
+    init(_ result: ShelfFileResolution.Result, isCurrent: @escaping () -> Bool) {
+        let files = result.living.compactMap { file in file.reference.map { (file.url, $0) } }
+        urls = files.map { $0.0 }
+        references = files.map { $0.1 }
+        self.isCurrent = isCurrent
+    }
+
+    var currentReferences: [NSURL] { isCurrent() ? references : [] }
+
+    func open(using workspace: AnyObject, with application: URL? = nil) {
+        guard isCurrent(), !references.isEmpty else { return }
+        if let application {
+            workspace.openURLs?(references as NSArray, withApplicationAtURL: application as NSURL,
+                                configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+        } else {
+            for reference in references {
+                workspace.openURL?(reference, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+            }
+        }
+    }
+
+    func reveal(using workspace: AnyObject) {
+        guard isCurrent(), !references.isEmpty else { return }
+        workspace.activateFileViewerSelectingURLs?(references as NSArray)
     }
 }
 
@@ -822,6 +1037,22 @@ enum ShelfPasteboardSupport {
         if directDroppableTypes.contains(rawValue) { return true }
         guard let utType = UTType(rawValue) else { return false }
         return supportedUTTypes.contains { utType.conforms(to: $0) }
+    }
+
+    /// A file wins over its alternate representations. Asking the source
+    /// for a TIFF or text as well can block the drop on the main thread.
+    static func copyForDrop(_ item: NSPasteboardItem) -> NSPasteboardItem {
+        let copy = NSPasteboardItem()
+        if item.types.contains(.fileURL), let raw = item.string(forType: .fileURL),
+           let url = URL(string: raw, encodingInvalidCharacters: false),
+           ShelfFileResolution.isLocalFile(url), copy.setString(raw, forType: .fileURL) {
+            return copy
+        }
+        for type in item.types where isDroppablePasteboardType(type.rawValue)
+            && !isFilePromiseType(type.rawValue) {
+            if let data = item.data(forType: type) { copy.setData(data, forType: type) }
+        }
+        return copy
     }
 
     /// Only modern promises identify a single file. A legacy batch may
@@ -1266,9 +1497,16 @@ struct ShelfPersistedItem: Codable, Equatable {
     /// and older app versions simply ignore it.
     var bookmark: Data?
     var children: [ShelfPersistedItem]?
+
     /// Kept after a drag-out and a Clear all. Nil rather than false when
     /// unpinned, so the common case adds nothing to the saved blob.
     var pinned: Bool?
+
+    /// A path-only record must remain path-only across every save and restore.
+    var restoredFile: ShelfFileResolution.Candidate? {
+        guard kind == .file, let path, ShelfFileResolution.isAbsolutePath(path) else { return nil }
+        return .init(id: id, url: URL(fileURLWithPath: path), bookmark: bookmark)
+    }
 
     init(id: UUID,
          kind: Kind,
@@ -1484,15 +1722,19 @@ enum ShelfPersistenceSupport {
             guard remainingLeaves > 0 else { break }
             switch item.kind {
             case .file:
-                guard let path = item.path, !path.isEmpty else { continue }
+                guard let path = item.path, ShelfFileResolution.isAbsolutePath(path) else { continue }
                 var keptPath = path
                 var keptTitle = item.title
                 if !fileExists(path) {
                     guard let bookmark = item.bookmark,
                           let healed = resolveBookmark(bookmark),
                           fileExists(healed) else { continue }
-                    keptPath = healed
-                    keptTitle = (healed as NSString).lastPathComponent
+                    // A race at the new path must leave the original record
+                    // available for a later retry, including its pin and title.
+                    if item.restoredFile?.verifiedReference(to: URL(fileURLWithPath: healed)) != nil {
+                        keptPath = healed
+                        keptTitle = (healed as NSString).lastPathComponent
+                    }
                 }
                 remainingLeaves -= 1
                 result.append(ShelfPersistedItem(id: item.id, kind: .file, title: keptTitle,

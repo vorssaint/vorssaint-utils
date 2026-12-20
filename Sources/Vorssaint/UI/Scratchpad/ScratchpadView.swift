@@ -318,10 +318,13 @@ struct ScratchpadView: View {
                 }
 
             if service.isPreviewing {
-                MarkdownPreview(blocks: ScratchpadSupport.markdownPreview(service.text),
+                MarkdownPreview(source: service.text,
                                 baseSize: textSize,
                                 taskStates: (done: text.taskDone, notDone: text.taskNotDone),
-                                documentUndo: { [service] in service.editorUndoManager },
+                                document: { [service] in service.previewDocument },
+                                isCurrent: { [service, id = service.selectedPadID] in
+                                    service.isPreviewing && service.selectedPadID == id
+                                },
                                 onToggleTask: { service.toggleTask(box: $0) })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -581,11 +584,12 @@ private struct ScratchpadResizeOverlay: NSViewRepresentable {
 /// not receive clicks reliably.
 /// Shared with the island's page, which shows the same formatted reading.
 struct MarkdownPreview: NSViewRepresentable {
-    let blocks: [ScratchpadMarkdownBlock]
+    let source: String
     var baseSize: CGFloat = PlainTextEditor.defaultFontSize
     /// How a task's checkbox tells VoiceOver it is done or not.
     let taskStates: (done: String, notDone: String)
-    var documentUndo: () -> UndoManager?
+    var document: () -> (text: String, editor: NSTextView?)
+    let isCurrent: () -> Bool
     /// Called with the text offset of the box whose checkbox is clicked; the
     /// owner edits the text, and the preview follows from it.
     var onToggleTask: ((Int) -> Void)?
@@ -615,22 +619,30 @@ struct MarkdownPreview: NSViewRepresentable {
         textView.isRichText = true
         textView.textContainerInset = NSSize(width: 7, height: 2)
         textView.linkTextAttributes = [.foregroundColor: NSColor.controlAccentColor]
-        context.coordinator.show(blocks, base: baseSize, taskStates: taskStates, in: textView)
+        context.coordinator.show(source, base: baseSize, taskStates: taskStates, in: textView)
         return scroll
     }
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {
         guard let textView = nsView.documentView as? TaskPreviewTextView else { return }
         connect(textView, to: context.coordinator)
-        context.coordinator.show(blocks, base: baseSize, taskStates: taskStates, in: textView)
+        context.coordinator.show(source, base: baseSize, taskStates: taskStates, in: textView)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     private func connect(_ view: TaskPreviewTextView, to coordinator: Coordinator) {
-        coordinator.documentUndo = documentUndo
-        view.onToggleTask = { [weak view, onToggleTask] box in
-            view?.focusForUndo()
+        coordinator.documentUndo = { [document] in document().editor?.undoManager }
+        view.onToggleTask = { [weak view, source, document, isCurrent, onToggleTask] box in
+            // Different tabs can have identical text. A pending click belongs
+            // only to the note whose preview is still open.
+            guard let view, view.window != nil, isCurrent() else { return }
+            view.focusForUndo()
+            // A tab change or undo can reach the editor before the preview
+            // redraws. Only apply offsets to the exact source we rendered.
+            let (text, editor) = document()
+            guard (source as NSString).isEqual(to: text),
+                  (source as NSString).isEqual(to: editor?.string ?? text) else { return }
             onToggleTask?(box)
         }
         coordinator.onToggleTask = view.onToggleTask
@@ -835,13 +847,26 @@ struct MarkdownPreview: NSViewRepresentable {
         /// checkbox attachments, and two attachments never compare equal, so
         /// the drawn text cannot tell an unchanged reading from a new one;
         /// replacing it on every view update would drop its selection.
-        private var shown: (blocks: [ScratchpadMarkdownBlock], base: CGFloat, done: String, notDone: String)?
+        private var shown: (source: String, blocks: [ScratchpadMarkdownBlock], base: CGFloat,
+                            done: String, notDone: String)?
 
-        func show(_ blocks: [ScratchpadMarkdownBlock], base: CGFloat,
-                  taskStates: (done: String, notDone: String), in textView: NSTextView) {
-            if let shown, shown.blocks == blocks, shown.base == base,
-               shown.done == taskStates.done, shown.notDone == taskStates.notDone { return }
-            shown = (blocks, base, taskStates.done, taskStates.notDone)
+        func show(_ source: String, base: CGFloat, taskStates: (done: String, notDone: String),
+                  in textView: NSTextView,
+                  parse: (String) -> [ScratchpadMarkdownBlock] = ScratchpadSupport.markdownPreview) {
+            // SwiftUI updates a preview again just after making it. Task offsets
+            // are in UTF-16, so even equivalent spellings can need a new parse.
+            let blocks: [ScratchpadMarkdownBlock]
+            if let shown, (shown.source as NSString).isEqual(to: source) {
+                blocks = shown.blocks
+            } else {
+                blocks = parse(source)
+            }
+            // Keep the latest spelling for the next redraw even if the
+            // rendered blocks compare equal and the selection can stay put.
+            let previous = shown
+            shown = (source, blocks, base, taskStates.done, taskStates.notDone)
+            if let previous, previous.blocks == blocks, previous.base == base,
+               previous.done == taskStates.done, previous.notDone == taskStates.notDone { return }
             textView.textStorage?.setAttributedString(MarkdownPreview.rendered(blocks, base: base, taskStates: taskStates))
         }
 

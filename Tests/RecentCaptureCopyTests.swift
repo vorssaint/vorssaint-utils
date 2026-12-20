@@ -14,7 +14,7 @@ extension ScreenshotClipboardTests {
     }
 
     enum AppFeature {
-        case screenshot
+        case screenshot, screenRecorder
         static var available = true
         var isAvailable: Bool { Self.available }
     }
@@ -54,6 +54,16 @@ extension ScreenshotClipboardTests {
             store = RecentCaptureStore(directoryURL: url)
         }
         func refreshPanelLayout() {}
+        /// The history keeps one panel between openings. Never show it here.
+        final class Panel: NSPanel {
+            override func orderFrontRegardless() {}
+            override func makeKey() {}
+        }
+        private lazy var panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                       backing: .buffered, defer: true)
+        func ensurePanel() -> NSPanel { panel }
+        func position(_ panel: NSPanel, over anchor: NSWindow?) {}
+        func installPanelMonitors(for panel: NSPanel) {}
     }
 
     private static func wait(_ seconds: TimeInterval = 3, until done: () -> Bool) -> Bool {
@@ -201,6 +211,13 @@ extension ScreenshotClipboardTests {
                          && decoded(.tiff)?.pixelsWide == 32 && decoded(.png)?.size.width == 32
                          && contents.string(forType: .fileURL) == nil && files() == kept,
                          "retry after a stale count succeeds with 1x image-only output")
+            replaceClipboard("copied while the history was closed")
+            _ = NSApplication.shared
+            history.showHistoryWindow()
+            suite.expect(ready(history), "opening the history again prepares Copy")
+            history.copy(second)
+            suite.expect(ready(history) && decoded(.png)?.pixelsWide == 32,
+                         "the first Copy works after something else was copied")
             // Deliver the first job after the newer one, even though the
             // production history queue ordinarily runs the two in order.
             let delayed = history.queue
@@ -258,20 +275,56 @@ extension ScreenshotClipboardTests {
                 replacementGate.signal()
             }
 
-            let reading = DispatchSemaphore(value: 0)
-            let resume = DispatchSemaphore(value: 0)
-            board.beforeCount = {
-                board.beforeCount = nil
-                reading.signal()
-                _ = resume.wait(timeout: .now() + 4)
+            func duringCount(_ service: History, _ entry: RecentCaptureEntry,
+                             _ change: () throws -> Void) rethrows {
+                let reading = DispatchGroup()
+                reading.enter()
+                let resume = DispatchSemaphore(value: 0)
+                defer { resume.signal() }
+                board.beforeCount = {
+                    board.beforeCount = nil
+                    reading.leave()
+                    _ = resume.wait(timeout: .now() + 4)
+                }
+                service.copy(entry)
+                guard wait(until: { reading.wait(timeout: .now()) == .success }) else {
+                    suite.expect(false, "the copy reaches its final count check")
+                    return
+                }
+                try change()
             }
-            history.copy(first)
-            suite.expect(wait { history.staged != nil } && reading.wait(timeout: .now() + 1) == .success,
-                         "the first write reaches its final count check")
+
+            let priorCount = contents.changeCount
             let beforeRace = QuickToolHUD.messages.count
-            UserDefaults.standard.set(true, forKey: DefaultsKey.screenshotCopyImageOnly)
-            history.copy(second)
-            resume.signal()
+            var replaced: URL?
+            try duringCount(history, first) {
+                guard let staged = history.staged else { throw CocoaError(.fileNoSuchFile) }
+                replaced = staged
+                try otherPNG.write(to: staged, options: .atomic)
+            }
+            suite.expect(ready(history) && contents.changeCount == priorCount
+                         && replaced.flatMap { try? Data(contentsOf: $0) } == otherPNG,
+                         "a file replaced during the count read is neither published nor deleted")
+            if let replaced { try manager.removeItem(at: replaced) }
+            try duringCount(history, first) {
+                guard let staged = history.staged else { throw CocoaError(.fileNoSuchFile) }
+                try manager.removeItem(at: staged)
+            }
+            suite.expect(ready(history) && contents.changeCount == priorCount && files() == published,
+                         "cleanup during the count read cannot publish a missing URL")
+            duringCount(history, first) { AppFeature.available = false }
+            suite.expect(ready(history) && contents.changeCount == priorCount && wait { files() == published },
+                         "disabling screenshots during the count read discards the prepared copy")
+            AppFeature.available = true
+            duringCount(history, first) { replaceClipboard("external during count") }
+            suite.expect(ready(history) && contents.string(forType: .string) == "external during count"
+                         && QuickToolHUD.messages.count == beforeRace && wait { files() == published },
+                         "a newer clipboard survives the count read without a success HUD")
+            duringCount(history, first) {
+                UserDefaults.standard.set(true, forKey: DefaultsKey.screenshotCopyImageOnly)
+                history.copy(second)
+                suite.expect(wait { files() == published }, "cancellation releases the file while the read stalls")
+            }
             suite.expect(ready(history) && decoded(.png)?.pixelsWide == 64
                          && contents.string(forType: .fileURL) == nil
                          && QuickToolHUD.messages.count == beforeRace + 1 && wait { files() == published },
@@ -299,7 +352,9 @@ extension ScreenshotClipboardTests {
             history.copy(first)
             suite.expect(ready(history) && decoded(.png)?.pixelsWide == 40, "a retry works after expiry")
 
-            let restoredRoot = base.appendingPathComponent("Restored", isDirectory: true)
+            let restoredCache = base.appendingPathComponent("Restored", isDirectory: true)
+            let restoredRoot = restoredCache.appendingPathComponent("History", isDirectory: true)
+            try manager.createDirectory(at: restoredCache, withIntermediateDirectories: false)
             try manager.copyItem(at: root, to: restoredRoot)
             let restored = History(restoredRoot)
             restored.reload()
@@ -309,6 +364,37 @@ extension ScreenshotClipboardTests {
             restored.copy(second)
             suite.expect(ready(restored) && decoded(.png)?.pixelsWide == 64,
                          "a restored capture remains copyable without its previous device or inode")
+            let beforePrune = contents.changeCount
+            try duringCount(restored, second) {
+                try manager.removeItem(at: restoredRoot.appendingPathComponent(secondURL.lastPathComponent))
+                restored.reload()
+                suite.expect(wait { restored.entries == [first] && !restored.isCopying },
+                             "pruning the selected entry cancels the copy during the count read")
+            }
+            restored.prepareForCopy()
+            suite.expect(ready(restored) && contents.changeCount == beforePrune,
+                         "the pruned request cannot publish after the next entry takes its place")
+
+            let redirected = base.appendingPathComponent("Redirected", isDirectory: true)
+            try manager.createDirectory(at: redirected, withIntermediateDirectories: false)
+            copyDirectory = restoredCache.appendingPathComponent("Copies", isDirectory: true)
+            UserDefaults.standard.set(false, forKey: DefaultsKey.screenshotCopyImageOnly)
+            ScreenshotService.beforeRender = {
+                do {
+                    try manager.moveItem(at: restoredCache, to: base.appendingPathComponent("Original"))
+                    try manager.createSymbolicLink(at: restoredCache, withDestinationURL: redirected)
+                } catch {
+                    suite.expect(false, "redirect the synthetic cache during rendering: \(error)")
+                }
+            }
+            restored.copy(first)
+            suite.expect(ready(restored) && contents.changeCount == beforePrune
+                         && (try? manager.destinationOfSymbolicLink(atPath: restoredCache.path)) != nil
+                         && (try? manager.contentsOfDirectory(atPath: redirected.path)) == [],
+                         "a cache redirected during rendering receives no staged screenshot")
+            ScreenshotService.beforeRender = nil
+            copyDirectory = copies
+            UserDefaults.standard.set(true, forKey: DefaultsKey.screenshotCopyImageOnly)
             let oldRoot = base.appendingPathComponent("Legacy", isDirectory: true)
             let legacyStore = RecentCaptureStore(directoryURL: oldRoot)
             var legacy = first
@@ -326,8 +412,12 @@ extension ScreenshotClipboardTests {
             suite.expect(wait { old.entries == [legacy] } && ready(old), "older history loads without migration")
             old.copy(legacy)
             suite.expect(ready(old) && decoded(.png)?.pixelsWide == 40, "an older capture is still copyable")
-            try otherPNG.write(to: oldRoot.appendingPathComponent(firstURL.lastPathComponent), options: .atomic)
             let unchanged = contents.changeCount
+            try duringCount(old, legacy) {
+                try otherPNG.write(to: oldRoot.appendingPathComponent(firstURL.lastPathComponent), options: .atomic)
+            }
+            suite.expect(ready(old) && contents.changeCount == unchanged && files() == published,
+                         "an image-only copy rejects a legacy source replaced during the count read")
             old.copy(legacy)
             suite.expect(ready(old) && contents.changeCount == unchanged,
                          "legacy captures reject a substituted file that no longer matches the thumbnail")

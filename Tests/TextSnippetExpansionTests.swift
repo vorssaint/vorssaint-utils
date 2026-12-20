@@ -18,6 +18,7 @@ enum TextSnippetExpansionTests {
     static var focusedSelection: (range: NSRange, textLength: Int)?
     static var textBefore: String?
     static var ownWindowIsKey = false
+    static var onKeyDown: ((CGKeyCode) -> Bool)?
 
     final class CGEventSource {
         var userData: Int64 = 0
@@ -27,9 +28,11 @@ enum TextSnippetExpansionTests {
     final class CGEvent {
         let keyCode: CGKeyCode
         let keyDown: Bool
+        var timestamp: CGEventTimestamp = 0
         var flags: CGEventFlags = []
         var text = ""
         init?(keyboardEventSource: CGEventSource?, virtualKey: CGKeyCode, keyDown: Bool) {
+            if keyDown && onKeyDown?(virtualKey) == false { return nil }
             keyCode = virtualKey
             self.keyDown = keyDown
         }
@@ -43,6 +46,14 @@ enum TextSnippetExpansionTests {
             } else {
                 log.append(keyCode == CGKeyCode(kVK_Delete) ? "⌫" : "key \(keyCode)")
             }
+        }
+    }
+
+    enum GlobalShortcut {
+        static var label = "X"
+        static func layoutKeyLabel(for key: Int64, usesCommand: Bool,
+                                   usesShift: Bool, capsLockOn: Bool) -> String? {
+            usesShift ? label : "X"
         }
     }
 
@@ -70,11 +81,19 @@ enum TextSnippetExpansionTests {
     /// Posts at once what the real paste posts after the modifiers come up.
     final class TransientPaste {
         static let shared = TransientPaste()
+        var whileWaiting: (() -> Void)?
+        var fail = false
         func paste(_ text: String,
+                   admit: () -> Bool = { true },
+                   prepareShortcut: (() -> Bool)? = nil,
                    willPostShortcut: (() -> Void)? = nil,
                    didPostShortcut: (() -> Void)? = nil,
                    didFail: (() -> Void)? = nil) -> Bool {
+            guard admit() else { return false }
             log.append("modifiers up")
+            whileWaiting?()
+            if fail { didFail?(); return true }
+            guard prepareShortcut?() != false else { return true }
             willPostShortcut?()
             log.append("paste \(text)")
             didPostShortcut?()
@@ -100,11 +119,89 @@ enum TextSnippetExpansionTests {
             focusedSelection = nil
             textBefore = nil
             ownWindowIsKey = false
+            onKeyDown = nil
+            GlobalShortcut.label = "X"
+            TransientPaste.shared.whileWaiting = nil
+            TransientPaste.shared.fail = false
             PastePlainService.shared.holdsStandardPaste = false
         }
         defer { reset() }
         let completion = (range: NSRange(location: 6, length: 2), textLength: 8)
         let deletes = { (count: Int) in Array(repeating: "⌫", count: count) }
+
+        for accepted in [false, true] {
+            reset()
+            focusedSelection = completion
+            textBefore = "gitgra"
+            let typed = postExpansion(deleteCount: 6, typedTrigger: "gitgra", text: "StartEnd",
+                                      trailingKeyCode: CGKeyCode(kVK_Tab), trailingFlags: [],
+                                      commit: { log.append("decide"); return accepted },
+                                      didExpand: { log.append("sound") })
+            let sent = deletes(7) + ["StartEnd", "key \(kVK_Tab)", "sound"]
+            suite.expect(typed == accepted && log == ["ask", "ask text 0..<6", "decide"] + (accepted ? sent : []),
+                         "only a decision after both selection reads can start typing, including the delimiter")
+
+            reset()
+            let pasted = postExpansion(deleteCount: 1, typedTrigger: ";", text: "one\ntwo",
+                                       trailingKeyCode: nil, trailingFlags: [], failureKeyCode: CGKeyCode(kVK_ANSI_X),
+                                       commit: { log.append("decide"); return accepted },
+                                       didExpand: { log.append("sound") })
+            let paste = ["modifiers up", "ask", "⌫", "paste one\ntwo", "sound"]
+            suite.expect(pasted == accepted && log == ["decide"] + (accepted ? paste : []),
+                         "paste admission decides once and a refused key needs no synthetic fallback")
+        }
+
+        reset()
+        let expired = postExpansion(deleteCount: 0, typedTrigger: "", text: "replacement",
+                                    trailingKeyCode: nil, trailingFlags: [], commit: { false })
+        suite.expect(!expired && log.isEmpty, "an expired single-key trigger cannot insert text either")
+
+        for count in [0, 1] {
+            reset()
+            onKeyDown = { key in log.append("create \(key)"); return false }
+            let claimed = postExpansion(deleteCount: count, typedTrigger: count == 0 ? "" : ";",
+                                        text: "text", trailingKeyCode: nil, trailingFlags: [],
+                                        commit: { log.append("decide"); return true },
+                                        didExpand: { log.append("sound") })
+            suite.expect(!claimed && log == (count == 0 ? ["create 0"] : ["create \(kVK_Delete)"]),
+                         "a missing first event leaves the trigger unclaimed")
+        }
+
+        reset()
+        onKeyDown = { $0 != CGKeyCode(kVK_Delete) }
+        let refused = postExpansion(deleteCount: 1, typedTrigger: ";", text: "a\nb",
+                                    trailingKeyCode: nil, trailingFlags: [], failureKeyCode: CGKeyCode(kVK_ANSI_X),
+                                    commit: { log.append("decide"); return true })
+        suite.expect(!refused && log.isEmpty, "a missing Delete leaves the key native before paste admission")
+
+        reset()
+        var pending = true
+        onKeyDown = { _ in pending = false; return true }
+        let late = postExpansion(deleteCount: 0, typedTrigger: "", text: "body",
+                                 trailingKeyCode: nil, trailingFlags: [], commit: { pending })
+        suite.expect(!late && log.isEmpty, "creating a single-key expansion can exhaust the deadline")
+
+        for scenario in ["before", "waiting", "write", "layout", "stable"] {
+            reset()
+            var sameApp = scenario != "before"
+            let paste = TransientPaste.shared
+            paste.fail = ["write", "layout", "stable"].contains(scenario)
+            paste.whileWaiting = {
+                if scenario == "waiting" || scenario == "write" { sameApp = false }
+                if scenario == "layout" { GlobalShortcut.label = "Z" }
+            }
+            PastePlainService.shared.holdsStandardPaste = true
+            let accepted = postExpansion(deleteCount: 1, typedTrigger: ";", text: "a\nb",
+                                         trailingKeyCode: nil, trailingFlags: [],
+                                         failureKeyCode: CGKeyCode(kVK_ANSI_X), failureFlags: [.maskShift],
+                                         destination: { (sameApp, 42) },
+                                         commit: { log.append("decide"); return true },
+                                         didExpand: { log.append("sound") })
+            let expected = scenario == "before" ? [] : ["decide", "modifiers up"]
+            let fallback = scenario == "stable" ? ["key \(kVK_ANSI_X)"] : []
+            suite.expect(accepted == (scenario != "before") && log == expected + fallback,
+                         "a changed target cancels before selection, and only a stable failure replays the key: \(scenario)")
+        }
 
         reset()
         focusedSelection = completion
