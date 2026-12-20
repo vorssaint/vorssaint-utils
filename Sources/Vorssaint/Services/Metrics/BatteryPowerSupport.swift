@@ -37,7 +37,19 @@ enum BatteryPowerSupport {
     /// has not reported yet still reads as external power rather than dropping
     /// back to a level.
     static func menuBarSymbol(percent: Int, isCharging: Bool, externalConnected: Bool) -> String {
-        if isCharging || externalConnected { return "battery.100.bolt" }
+        if showsBolt(isCharging: isCharging, externalConnected: externalConnected) { return "battery.100.bolt" }
+        return levelSymbol(percent: percent)
+    }
+
+    /// Whether a battery glyph carries the bolt, for the reasons above.
+    static func showsBolt(isCharging: Bool, externalConnected: Bool) -> Bool {
+        isCharging || externalConnected
+    }
+
+    /// The battery emptied to the charge, without the bolt. SF Symbols draws
+    /// the bolt only on a full battery, so a glyph that keeps the level on
+    /// external power lays the bolt over this one itself (issue #3030).
+    static func levelSymbol(percent: Int) -> String {
         switch percent {
         case 85...: return "battery.100"
         case 60..<85: return "battery.75"
