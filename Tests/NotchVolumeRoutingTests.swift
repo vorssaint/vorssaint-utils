@@ -345,6 +345,29 @@ enum NotchVolumeRoutingTests {
         suite.expect(Hardware.volume == 0.5625 && NotchService.shared.shownLevels.last == 0.5625,
                      "the replacement output applies and announces its first ordinary step")
 
+        for remaining in [[0x0b00], [0x0a01, 0x0a01, 0x0b00]] {
+            service = reset()
+            let down = route(.volumeUp, states: [0x0a00])
+            drain()
+            suite.expect(down.consumed == [true] && Hardware.volume == 0.5625 && BrightnessService.shared.clicks == 0,
+                         "the island adjusts the original output and waits for release")
+            Hardware.device = 2
+            Hardware.volume = 0.25
+            AppVolumeMixer.shared.selectOutput(2, volume: 0.25, muted: false)
+            Hardware.writes = []
+            NotchService.shared.shownLevels = []
+            let held = route(.volumeUp, states: remaining)
+            drain()
+            suite.expect(held.consumed.allSatisfy { $0 } && held.events.allSatisfy { $0.posts == 0 }
+                         && Hardware.writes.isEmpty && NotchService.shared.shownLevels.isEmpty,
+                         "a held island key cannot step or replay on a new output (writes: \(Hardware.writes))")
+            suite.expect(BrightnessService.shared.clicks == 0, "the old key cannot click on the new output")
+            let fresh = route(.volumeUp, states: tap)
+            drain()
+            suite.expect(fresh.consumed == [true, true] && Hardware.volume == 0.3125 && BrightnessService.shared.clicks == 1,
+                         "a fresh press adjusts the new output and clicks once")
+        }
+
         service = reset()
         let pendingPress = route(.volumeDown, states: tap)
         suite.expect(pendingPress.consumed == [true, true],
