@@ -68,6 +68,32 @@ enum MixerFeatureTests {
         suite.expect(MixerRoutingSupport.displayPercent(forVolume: -.infinity) == 0, "negative infinity shows as 0%")
         suite.expect(MixerRoutingSupport.displayPercent(forVolume: .nan) == 0, "NaN shows as 0%")
         suite.expect(MixerRoutingSupport.displayPercent(forVolume: 1e300) == 100_000, "a huge finite volume cannot overflow")
+
+        for maximum in [1.0, 2.0] {
+            let first = maximum / 3, second = 2 * maximum / 3
+            for (level, waves) in [(0.0, 1), (first.nextDown, 1), (first, 2), (second.nextDown, 2),
+                                   (second, 3), (maximum, 3)] {
+                let symbol = MixerRoutingSupport.speakerSymbol(volume: level, maximum: maximum, muted: false)
+                suite.expect(symbol == "speaker.wave.\(waves).fill"
+                             && NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil,
+                             "a fader at \(level) of \(maximum) has a native symbol for its third")
+            }
+        }
+        for (level, percent, waves) in [(1.0, 100, 2), (1.003, 101, 2), (1.25, 125, 2),
+                                        (1.33, 133, 2), (1.34, 134, 3), (2.0, 200, 3)] {
+            let symbol = MixerRoutingSupport.speakerSymbol(volume: level, maximum: 2, muted: false)
+            suite.expect(MixerRoutingSupport.displayPercent(forAppVolume: level) == percent
+                         && symbol == "speaker.wave.\(waves).fill",
+                         "the app shows \(percent)% with \(waves) waves on its 200% scale")
+        }
+        for level: Double? in [nil, Double.nan, 0, 1] {
+            suite.expect(MixerRoutingSupport.speakerSymbol(volume: level, maximum: 1, muted: true) == "speaker.slash.fill",
+                         "mute takes precedence even if the device reports a stored or unavailable level")
+        }
+        suite.expect(MixerRoutingSupport.speakerSymbol(volume: nil, maximum: 1, muted: false) == "speaker.wave.2.fill"
+                     && MixerRoutingSupport.speakerSymbol(volume: .nan, maximum: 1, muted: false) == "speaker.wave.2.fill",
+                     "an unavailable level keeps the neutral output icon")
+
         suite.expectClose(MixerRoutingSupport.volume(forGain: 0.25), 0.5,
                     "a saved gain moves to the slider position that plays it")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.appVolumesArePositions),
@@ -100,6 +126,34 @@ enum MixerFeatureTests {
                               "a boosted app plays exactly as loud as before, converted once")
             suite.expectClose(Double(MixerRoutingSupport.gain(forVolume: boosted["com.example.top"] ?? -1)), 2,
                               "a 200% app keeps its +6 dB instead of jumping to +12 dB")
+            // A downgrade retains both flags. The old slider only rewrites the shared map.
+            var older = boosted
+            older["com.example.top"] = 2
+            older["new"] = 1.5
+            older["quiet"] = 0.4
+            older["muted"] = 0
+            curveDefaults.set(older, forKey: DefaultsKey.appVolumes)
+            Defaults.migrateAppVolumesToPositions(in: curveDefaults)
+            Defaults.migrateAppVolumesToPositions(in: curveDefaults)
+            let updated = curveDefaults.dictionary(forKey: DefaultsKey.appVolumes) as? [String: Double] ?? [:]
+            suite.expect(updated["com.example.boosted"] == boosted["com.example.boosted"]
+                         && updated["com.example.top"] == boosted["com.example.top"]
+                         && updated["new"] == boosted["com.example.boosted"]
+                         && updated["quiet"] == 0.4 && updated["muted"] == 0,
+                         "only boosts changed by an older build move to the new curve, exactly once")
+            curveDefaults.removeObject(forKey: DefaultsKey.appVolumes)
+            Defaults.migrateAppVolumesToPositions(in: curveDefaults)
+            curveDefaults.set(["new": updated["new"] ?? -1], forKey: DefaultsKey.appVolumes)
+            Defaults.migrateAppVolumesToPositions(in: curveDefaults)
+            let added = curveDefaults.dictionary(forKey: DefaultsKey.appVolumes)?["new"] as? Double ?? 0
+            suite.expectClose(Double(MixerRoutingSupport.gain(forVolume: added)), updated["new"] ?? -1,
+                              "a removed app leaves no stale curve record when an old build adds it back")
+            curveDefaults.removeObject(forKey: DefaultsKey.curvedAppVolumeBoosts)
+            curveDefaults.set(["existing": 2.0], forKey: DefaultsKey.appVolumes)
+            Defaults.migrateAppVolumesToPositions(in: curveDefaults)
+            Defaults.migrateAppVolumesToPositions(in: curveDefaults)
+            suite.expect(curveDefaults.dictionary(forKey: DefaultsKey.appVolumes)?["existing"] as? Double == 2,
+                         "an already migrated build without the per-app record keeps its curve")
             // A crash between writing the converted map and its flags must
             // not amplify a cut or convert a boost for the second time.
             for positions in [false, true] {
@@ -117,7 +171,8 @@ enum MixerFeatureTests {
             let restored = curveDefaults.dictionary(forKey: DefaultsKey.appVolumes) as? [String: Double] ?? [:]
             suite.expectClose(restored["com.example.quiet"] ?? -1, 0.5,
                         "a backup restored from before the change is converted on the next launch")
-            curveDefaults.set(["com.example.quiet": 0.5, "com.example.boosted": 1.5], forKey: DefaultsKey.appVolumes)
+            Defaults.storeAppVolumePositions(["com.example.quiet": 0.5, "com.example.boosted": 1.5],
+                                             set: curveDefaults.set)
             let exported = SettingsBackupSupport.payload(appVersion: "test") { curveDefaults.object(forKey: $0) }
             let exportedSettings = exported[SettingsBackupSupport.settingsKey] as? [String: Any] ?? [:]
             let exportedVolumes = exportedSettings[DefaultsKey.appVolumes] as? [String: Double] ?? [:]
@@ -126,8 +181,9 @@ enum MixerFeatureTests {
             suite.expectClose(exportedVolumes["com.example.boosted"] ?? -1, 2.25,
                         "a backup saves a boosted level as the gain it plays")
             suite.expect(exportedSettings[DefaultsKey.appVolumesArePositions] == nil
-                   && exportedSettings[DefaultsKey.appVolumeBoostFollowsCurve] == nil,
-                   "a backup leaves both migration markers out")
+                   && exportedSettings[DefaultsKey.appVolumeBoostFollowsCurve] == nil
+                   && exportedSettings[DefaultsKey.curvedAppVolumeBoosts] == nil,
+                   "a backup leaves local migration records out")
             let imported = SettingsBackupSupport.sanitizedSettings(from: exported) ?? [:]
             SettingsFileTests.Backup.apply(settings: imported, in: curveDefaults)
             Defaults.migrateAppVolumesToPositions(in: curveDefaults)

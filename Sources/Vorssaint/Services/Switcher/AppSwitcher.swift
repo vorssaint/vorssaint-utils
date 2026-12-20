@@ -90,6 +90,8 @@ final class AppSwitcher: ObservableObject {
 
     private var panel: NSPanel?
     private var sessionItems: [SwitcherItem] = []
+    // A process can exit and its PID be reused before the first Q or W.
+    private var sessionCloseTargets: [String: SwitcherCloseTarget] = [:]
     private var sessionWindowServerSnapshot: SwitcherWindowServerSnapshot?
 
     /// Keep the first main-thread sample through inventory callbacks and activation.
@@ -189,10 +191,11 @@ final class AppSwitcher: ObservableObject {
     /// was selected when it started, so moving on never confirms by surprise.
     private struct PendingLetterConfirmation {
         let action: SwitcherLetterAction
-        let itemID: String
+        let target: SwitcherCloseTarget
         let expiry: DispatchWorkItem
     }
     private var pendingLetterConfirmation: PendingLetterConfirmation?
+    // Paired on the tap thread, including when a claimed close outlasts the gate.
     private var swallowingMiddleMouseUp = false
     /// Fires while the pointer stays on the last visible overflow icon.
     private var iconRowEdgeHoverWork: DispatchWorkItem?
@@ -473,8 +476,10 @@ final class AppSwitcher: ObservableObject {
 
     private func removeTap() {
         if sessionActive { cancelSession() }
-        swallowingMiddleMouseUp = false
-        routeLock.withLock { routePendingStarts.removeAll() }
+        routeLock.withLock {
+            swallowingMiddleMouseUp = false
+            routePendingStarts.removeAll()
+        }
         invalidateSecureInputReplays()
         unregisterSecureInputActionHotKeys()
         let snapshot = lifecycleLock.withLock {
@@ -849,6 +854,7 @@ final class AppSwitcher: ObservableObject {
                 return Unmanaged.passUnretained(event)
             }
             let needsRecovery = routeLock.withLock {
+                swallowingMiddleMouseUp = false
                 guard !routeTapRecoveryPending else { return false }
                 routeTapRecoveryPending = true
                 routePendingStarts.removeAll()
@@ -862,7 +868,6 @@ final class AppSwitcher: ObservableObject {
                 guard let self, self.lifecycleLock.withLock({ !self.shouldStopTapThread && self.tap === currentTap })
                 else { return }
                 if self.sessionActive { self.cancelSession() }
-                self.swallowingMiddleMouseUp = false
                 self.releaseSecureInputActionsIfIdle()
                 if self.tapIsWanted, CFMachPortIsValid(currentTap) {
                     self.routeLock.withLock { self.routeTapRecoveryPending = false }
@@ -881,6 +886,17 @@ final class AppSwitcher: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
 
+        if type == .otherMouseDown || type == .otherMouseUp {
+            let button = event.getIntegerValueField(.mouseEventButtonNumber)
+            if button == 2 {
+                let paired = routeLock.withLock {
+                    defer { swallowingMiddleMouseUp = false }
+                    return SwitcherSupport.shouldSwallowMiddleMouseUp(
+                        eventType: type, buttonNumber: button, swallowedMouseDown: swallowingMiddleMouseUp)
+                }
+                if paired { return nil }
+            }
+        }
         let (active, shortcut, windowShortcut, allWindowsShortcut, canStartSession, hasPendingStart, passThrough) = routeLock.withLock {
             (routeHasInteractiveSession, routeShortcut, routeWindowShortcut, routeAllWindowsShortcut, routeCanStartSession,
              routePendingSessionStart != nil, routeCapturing || routeYieldsToExclusiveFullscreen || routeTapRecoveryPending)
@@ -976,15 +992,35 @@ final class AppSwitcher: ObservableObject {
     /// Asks the main thread what becomes of an event the session may consume,
     /// and waits for the answer only as long as `MainThreadGate` allows.
     ///
-    /// A main thread that does not answer in time is not showing a panel
-    /// anyone can steer, so the session is given up the way it is when the
-    /// system switches the tap off: this event and the ones after it go on
-    /// untouched, and the main thread discards the session once it is back.
+    /// A claimed close still consumes its event if the action itself stalls.
+    /// Track completion separately so both a missed event and a stalled action
+    /// give up the session, while a normal pass-through keeps it open.
     private func verdictFromMain(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        let outcome = MainThreadGate.mainQueue.run { self.handle(type: type, event: event) }
-        if case .completed(let verdict) = outcome { return verdict }
-        _ = route(type: .tapDisabledByTimeout, event: event)
-        return Unmanaged.passUnretained(event)
+        let generation = routeLock.withLock { sessionStartGeneration }
+        let finished = DispatchSemaphore(value: 0)
+        let consumed = MainThreadGate.mainQueue.runDeciding { pending, commit in
+            guard pending() else { return }
+            guard self.routeLock.withLock({ self.sessionStartGeneration == generation }) else { return }
+            var claimed = false
+            let verdict = self.handle(type: type, event: event) {
+                guard self.routeLock.withLock({
+                    self.routeHasInteractiveSession && self.sessionStartGeneration == generation
+                        && !self.routeTapRecoveryPending && !self.routeCapturing && !self.routeYieldsToExclusiveFullscreen
+                }) else { return false }
+                guard !claimed else { return false }
+                claimed = commit(true)
+                return claimed
+            }
+            if claimed || commit(verdict == nil) { finished.signal() }
+        }
+        if finished.wait(timeout: .now()) == .timedOut,
+           routeLock.withLock({ sessionStartGeneration == generation }) {
+            _ = route(type: .tapDisabledByTimeout, event: event)
+        }
+        if consumed, type == .otherMouseDown, event.getIntegerValueField(.mouseEventButtonNumber) == 2 {
+            routeLock.withLock { swallowingMiddleMouseUp = true }
+        }
+        return consumed ? nil : Unmanaged.passUnretained(event)
     }
 
     /// The window scan can hand the keyboard back while the tap is matching
@@ -1043,7 +1079,7 @@ final class AppSwitcher: ObservableObject {
 
     /// Main-thread side of the tap; reached only for events `route` decided
     /// the switcher may care about.
-    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    private func handle(type: CGEventType, event: CGEvent, claim: () -> Bool = { true }) -> Unmanaged<CGEvent>? {
         // A hand-back on main can precede an active-session event dispatched by the tap.
         guard !yieldsToExclusiveFullscreen else { return Unmanaged.passUnretained(event) }
         // With Accessibility revoked the AX lookups behind a session would hang
@@ -1074,7 +1110,7 @@ final class AppSwitcher: ObservableObject {
             }
             return nil
         case .keyDown:
-            return handleKeyDown(event)
+            return handleKeyDown(event, claim: claim)
         case .flagsChanged:
             if sessionActive, !isSearchPinned {
                 if let shortcut = sessionShortcut,
@@ -1098,31 +1134,18 @@ final class AppSwitcher: ObservableObject {
                    location: NSEvent.mouseLocation,
                    itemIsHovered: true
                ) {
-                swallowingMiddleMouseUp = true
                 self.hoveredWindowIndex = nil
-                closeWindow(windows[hoveredWindowIndex])
+                closeWindow(windows[hoveredWindowIndex], claim: claim)
                 return nil
             }
-            swallowingMiddleMouseUp = false
             dismissForClickOutsidePanel(event)
-            return Unmanaged.passUnretained(event)
-        case .otherMouseUp:
-            let shouldSwallow = SwitcherSupport.shouldSwallowMiddleMouseUp(
-                   eventType: type,
-                   buttonNumber: event.getIntegerValueField(.mouseEventButtonNumber),
-                   swallowedMouseDown: swallowingMiddleMouseUp
-               )
-            swallowingMiddleMouseUp = false
-            if shouldSwallow {
-                return nil
-            }
             return Unmanaged.passUnretained(event)
         default:
             return Unmanaged.passUnretained(event)
         }
     }
 
-    private func handleKeyDown(_ event: CGEvent) -> Unmanaged<CGEvent>? {
+    private func handleKeyDown(_ event: CGEvent, claim: () -> Bool) -> Unmanaged<CGEvent>? {
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
         let flags = event.flags
 
@@ -1213,7 +1236,7 @@ final class AppSwitcher: ObservableObject {
                 // through the list closing or quitting everything on the way.
                 if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
                     switch action {
-                    case .closeWindow, .quitApp: runProtectedLetterAction(action)
+                    case .closeWindow, .quitApp: runProtectedLetterAction(action, claim: claim)
                     case .pinSearch: pinSearch()
                     }
                 }
@@ -1503,6 +1526,9 @@ final class AppSwitcher: ObservableObject {
             return
         }
         sessionItems = list
+        if !pending.commitWhenReady {
+            sessionCloseTargets = SwitcherCloseTarget.targets(for: list)
+        }
         windowInventory.setSessionActive(true)
         sessionWindowServerSnapshot = windowServerSnapshot
         totalWindowCount = list.count
@@ -1517,11 +1543,15 @@ final class AppSwitcher: ObservableObject {
         if let source, pending.scope == .allApps, !usesIndividualWindows(pending.scope),
            let grouped = windowInventory.groupedSource(frontmostPID: reportedFrontPID, representative: source) {
             sessionOrigin?.groupedSource = grouped
-            windowInventory.onRemoval = { [weak self] removal in
-                guard let self, self.sessionOrigin?.generation == generation,
-                      removal.removes(source) || grouped.confirmed.map(removal.removes) == true else { return }
-                self.sessionOrigin?.removals.insert(removal)
-            }
+        }
+        // A destroyed window may be replaced under the same number before
+        // an outstanding close reaches its button.
+        windowInventory.onRemoval = { [weak self] removal in
+            guard let self, self.sessionOrigin?.generation == generation,
+                  self.sessionItems.contains(where: removal.removes)
+                    || source.map(removal.removes) == true
+                    || self.sessionOrigin?.groupedSource?.confirmed.map(removal.removes) == true else { return }
+            self.sessionOrigin?.removals.insert(removal)
         }
         // The layout pass below reads usesWindowRow, which depends on the
         // session scope; teardown resets it to .allApps, so assigning it after
@@ -1765,7 +1795,11 @@ final class AppSwitcher: ObservableObject {
             SwitcherSearchRecord(id: item.id, title: item.title, appName: item.appName)
         }
         let visibleIDs = Set(SwitcherSupport.filteredSearchIDs(records: records, query: searchQuery))
+        let hoveredID = hoveredWindowIndex.flatMap { windows.indices.contains($0) ? windows[$0].id : nil }
         windows = sessionItems.filter { visibleIDs.contains($0.id) }
+        if let index = hoveredWindowIndex, !windows.indices.contains(index) || windows[index].id != hoveredID {
+            hoveredWindowIndex = nil
+        }
         selectedIndex = SwitcherSupport.searchSelectionIndex(itemIDs: windows.map(\.id),
                                                              preferredID: preferredItemID,
                                                              previousIndex: selectedIndex)
@@ -1773,18 +1807,26 @@ final class AppSwitcher: ObservableObject {
         resizePanel()
     }
 
-    func closeWindow(_ item: SwitcherItem) {
-        guard sessionActive,
-              windows.contains(where: { $0.id == item.id }),
-              !closingItemIDs.contains(item.id),
-              let windowID = item.windowID
-        else { return }
-
-        closingItemIDs.insert(item.id)
+    func closeWindow(_ item: SwitcherItem, claim: () -> Bool = { true }) {
         let generation = routeLock.withLock { sessionStartGeneration }
-        WindowActivator.closeWindowIncludingHiddenState(item) { [weak self] didClose in
-            guard let self, self.sessionActive,
-                  self.routeLock.withLock({ self.sessionStartGeneration == generation }) else { return }
+        guard sessionActive, Permissions.shared.accessibility, !closingItemIDs.contains(item.id),
+              let windowID = item.windowID, let target = sessionCloseTargets[item.id], target.matches(item),
+              windows.contains(where: target.matches) else { return }
+
+        func sessionIsCurrent() -> Bool {
+            routeLock.withLock {
+                routeHasInteractiveSession && !routeTapRecoveryPending && sessionStartGeneration == generation
+            }
+        }
+        func isCurrent() -> Bool {
+            target.isCurrent && sessionItems.contains(where: target.matches)
+                && sessionOrigin?.removals.contains(where: { $0.removes(item) }) != true
+                && Permissions.shared.accessibility && sessionIsCurrent()
+        }
+        guard sessionIsCurrent() else { return }
+        closingItemIDs.insert(item.id)
+        WindowActivator.closeWindowIncludingHiddenState(item, isCurrent: isCurrent, claim: claim) { [weak self] didClose in
+            guard let self, sessionIsCurrent() else { return }
             guard didClose else {
                 self.closingItemIDs.remove(item.id)
                 self.resumePendingCommitAfterClose()
@@ -1839,40 +1881,40 @@ final class AppSwitcher: ObservableObject {
     /// see: it yields the keyboard for the whole session. Ask for the second
     /// press here instead, so turning the protection on still means something
     /// where a single letter closes a window the user is not looking at.
-    private func runProtectedLetterAction(_ action: SwitcherLetterAction) {
-        guard windows.indices.contains(selectedIndex) else { return }
-        let item = windows[selectedIndex]
+    private func runProtectedLetterAction(_ action: SwitcherLetterAction, claim: () -> Bool) {
+        let generation = routeLock.withLock { sessionStartGeneration }
+        guard windows.indices.contains(selectedIndex),
+              let target = sessionCloseTargets[windows[selectedIndex].id], target.matches(windows[selectedIndex]) else { return }
         let shortcut: QuitProtectionShortcut = action == .quitApp ? .quit : .close
-        guard let confirmation = QuitProtectionService.shared.selectionConfirmation(
-            for: shortcut,
-            bundleIdentifier: NSRunningApplication(processIdentifier: item.pid)?.bundleIdentifier
-        ) else {
-            performLetterAction(action)
-            return
+        let confirmation = QuitProtectionService.shared.selectionConfirmation(
+            for: shortcut, bundleIdentifier: target.app.bundleIdentifier)
+        func stillSelected() -> Bool {
+            windows.indices.contains(selectedIndex) && target.matches(windows[selectedIndex])
+                && searchQuery.isEmpty && !isSearchPinned && Permissions.shared.accessibility
+                && sessionOrigin?.removals.contains(where: { $0.removes(target.item) }) != true
+                && routeLock.withLock {
+                    routeHasInteractiveSession && !routeTapRecoveryPending && sessionStartGeneration == generation
+                }
         }
-
+        guard stillSelected() else { return }
         let pending = pendingLetterConfirmation
-        cancelLetterConfirmation()
-        if let pending, pending.action == action, pending.itemID == item.id {
-            performLetterAction(action)
+        let confirmed = pending?.action == action && pending?.target.matches(target) == true
+        if confirmation != nil { cancelLetterConfirmation() }
+        guard target.isCurrent, stillSelected() else { return }
+        if let confirmation, !confirmed {
+            guard claim() else { return }
+            let expiry = DispatchWorkItem { [weak self] in self?.cancelLetterConfirmation() }
+            pendingLetterConfirmation = PendingLetterConfirmation(action: action, target: target, expiry: expiry)
+            if confirmation.showsFeedback {
+                QuitProtectionService.shared.showSelectionHUD(for: shortcut, on: placementScreen)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + confirmation.intervalMilliseconds / 1_000,
+                                          execute: expiry)
             return
         }
-
-        let expiry = DispatchWorkItem { [weak self] in self?.cancelLetterConfirmation() }
-        pendingLetterConfirmation = PendingLetterConfirmation(action: action,
-                                                             itemID: item.id,
-                                                             expiry: expiry)
-        if confirmation.showsFeedback {
-            QuitProtectionService.shared.showSelectionHUD(for: shortcut, on: placementScreen)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + confirmation.intervalMilliseconds / 1_000,
-                                      execute: expiry)
-    }
-
-    private func performLetterAction(_ action: SwitcherLetterAction) {
         switch action {
-        case .closeWindow: closeSelectedWindow()
-        case .quitApp: quitSelectedApp()
+        case .closeWindow: closeSelectedWindow { stillSelected() && claim() }
+        case .quitApp: quitSelectedApp(target) { stillSelected() && claim() }
         case .pinSearch: break
         }
     }
@@ -1887,9 +1929,9 @@ final class AppSwitcher: ObservableObject {
     /// Closes the highlighted window (⌘Tab → W) and keeps the session open, so
     /// the app stays running and the panel moves on to the next window. Same
     /// path as the card's close button.
-    private func closeSelectedWindow() {
+    private func closeSelectedWindow(claim: () -> Bool = { true }) {
         guard windows.indices.contains(selectedIndex) else { return }
-        closeWindow(windows[selectedIndex])
+        closeWindow(windows[selectedIndex], claim: claim)
     }
 
     /// Asks the app owning the selected window to quit (⌘Tab → Q) and keeps the
@@ -1898,19 +1940,28 @@ final class AppSwitcher: ObservableObject {
     /// windows are treated like closing ones: still listed, never raised on
     /// release, gone when macOS reports the app gone, and given back if it is
     /// still running after about as long as a closing window gets.
-    private func quitSelectedApp() {
-        guard windows.indices.contains(selectedIndex) else { return }
-        let pid = windows[selectedIndex].pid
-        guard let app = NSRunningApplication(processIdentifier: pid),
-              app.bundleIdentifier != Defaults.finderBundleIdentifier else { return }
-        guard !quittingPIDs.contains(pid), app.terminate() else { return }
+    private func quitSelectedApp(_ target: SwitcherCloseTarget, claim: () -> Bool) {
+        let pid = target.item.pid
+        let app = target.app
+        let generation = routeLock.withLock { sessionStartGeneration }
+        guard app.bundleIdentifier != Defaults.finderBundleIdentifier,
+              !quittingPIDs.contains(pid), claim() else { return }
+        // A nested modifier release during terminate() must wait for this quit.
         quittingPIDs.insert(pid)
         // Only what this quit marked is given back; a window W is closing
         // keeps its own mark.
         let markedIDs = Set(sessionItems.lazy.filter { $0.pid == pid }.map(\.id))
             .subtracting(closingItemIDs)
         closingItemIDs.formUnion(markedIDs)
-        let generation = routeLock.withLock { sessionStartGeneration }
+        let accepted = app.terminate()
+        guard routeLock.withLock({ routeHasInteractiveSession && !routeTapRecoveryPending && sessionStartGeneration == generation }),
+              quittingPIDs.contains(pid) else { return }
+        guard accepted else {
+            quittingPIDs.remove(pid)
+            closingItemIDs.subtract(markedIDs)
+            resumePendingCommitAfterClose()
+            return
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
             guard let self, self.sessionActive,
                   self.routeLock.withLock({ self.sessionStartGeneration == generation }),
@@ -1955,6 +2006,7 @@ final class AppSwitcher: ObservableObject {
         let removedBeforeSelection = windows[..<selectedIndex].filter { $0.pid == pid }.count
         sessionItems.removeAll { $0.pid == pid }
         totalWindowCount = sessionItems.count
+        hoveredWindowIndex = nil
         windows.removeAll { $0.pid == pid }
         let remaining = Set(windows.compactMap(\.previewWindowID))
         previews = previews.filter { remaining.contains($0.key) }
@@ -1988,6 +2040,8 @@ final class AppSwitcher: ObservableObject {
         }
 
         let refreshed = WindowEnumerator.listWindows(for: pid, maximumCount: 64)
+        guard routeLock.withLock({ routeHasInteractiveSession && !routeTapRecoveryPending && sessionStartGeneration == generation }),
+              closingItemIDs.contains(itemID) else { return }
         guard !refreshed.contains(where: { $0.windowID == windowID }) else {
             // Still there after the retries: the app kept it, so it is a
             // normal entry again and the release may raise it.
@@ -2033,6 +2087,7 @@ final class AppSwitcher: ObservableObject {
         sessionItems.removeAll { $0.id == itemID }
         totalWindowCount = sessionItems.count
         let remaining = Set(state.remainingItemIDs)
+        hoveredWindowIndex = nil
         windows = windows.filter { remaining.contains($0.id) }
         let remainingPreviews = Set(windows.compactMap(\.previewWindowID))
         previews = previews.filter { remainingPreviews.contains($0.key) && $0.key != windowID }
@@ -2204,6 +2259,18 @@ final class AppSwitcher: ObservableObject {
 
     private func resumePendingCommitAfterClose() {
         guard commitPendingForClose, closingItemIDs.isEmpty, sessionActive else { return }
+        let generation = routeLock.withLock { sessionStartGeneration }
+        if windows.indices.contains(selectedIndex) {
+            let item = windows[selectedIndex]
+            let valid = sessionCloseTargets[item.id]?.isCurrent == true
+            guard routeLock.withLock({ routeHasInteractiveSession && !routeTapRecoveryPending && sessionStartGeneration == generation })
+            else { return }
+            guard valid, Permissions.shared.accessibility, selectedItemID == item.id,
+                  sessionOrigin?.removals.contains(where: { $0.removes(item) }) != true else {
+                cancelSession()
+                return
+            }
+        }
         commitPendingForClose = false
         commitSession()
     }
@@ -2228,6 +2295,7 @@ final class AppSwitcher: ObservableObject {
         panel?.orderOut(nil)
         unregisterSecureInputActionHotKeys()
         sessionItems = []
+        sessionCloseTargets = [:]
         sessionWindowServerSnapshot = nil
         windows = []
         previews = [:]

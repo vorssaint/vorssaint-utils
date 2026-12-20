@@ -159,6 +159,18 @@ extension KeepAwakeLidSleepContract.Service {
     var assertionsHeld: Bool { hasSystemAssertion }
     var assertionReleases: Int { powerAssertions.releases.count }
 
+    func readPowerSample() -> KeepAwakeLidSleepContract.BatteryInfo? {
+        powerReads += 1
+        if !powerSamples.isEmpty { return powerSamples.removeFirst() }
+        if let battery = KeepAwakeLidSleepContract.SystemInfo.battery {
+            return .init(percent: battery.percent, isCharging: false,
+                         isOnBattery: battery.isOnBattery, isOnExternalPower: !battery.isOnBattery)
+        }
+        guard let powerSample else { return nil }
+        return .init(percent: 80, isCharging: false, isOnBattery: powerSample.isOnBattery,
+                     isOnExternalPower: powerSample.isOnExternalPower)
+    }
+
     func IOPMAssertionCreateWithName(_ type: CFString, _ level: UInt32, _ reason: CFString,
                                      _ id: inout UInt32) -> Int {
         let type = type as String
@@ -286,6 +298,8 @@ enum KeepAwakeLidSleepTests {
         KeepAwakeClamshellTests.run(expect: expect)
         KeepAwakeDimmingTests.run(expect: expect)
         powerNotifications(expect: expect)
+        powerSnapshots(expect: expect)
+        powerAtUnlock(expect: expect)
         powerDisconnectDelay(expect: expect)
         openEndedSessionFollowsPowerRule(expect: expect)
         powerRuleSessionNeighbors(expect: expect)
@@ -325,6 +339,11 @@ enum KeepAwakeLidSleepTests {
         automatic.recoveryCompleted = true
         automatic.matchingConditions = [.power]
         automatic.powerAssertions.refused = display
+        automatic.powerSamples = [C.BatteryInfo(percent: 80, isCharging: false,
+                                                isOnBattery: false, isOnExternalPower: true), nil]
+        automatic.evaluateAutomation()
+        expect(automatic.powerReads == 1 && automatic.automationSuppressedUntilConditionsClear,
+               "refusing an automatic activation uses the original power match for suppression")
         automatic.evaluateAutomation()
         automatic.evaluateAutomation()
         expect(!automatic.isActive && automatic.activeAutomationConditions.isEmpty
@@ -430,6 +449,149 @@ enum KeepAwakeLidSleepTests {
                "a second reported dropout gets a new deadline even before the debounce would fire")
     }
 
+    private static func powerSnapshots(expect: (Bool, String) -> Void) {
+        let ac = C.BatteryInfo(percent: 80, isCharging: false, isOnBattery: false, isOnExternalPower: true)
+        let missing = C.BatteryInfo(percent: 80, isCharging: false, isOnBattery: false, isOnExternalPower: false)
+        let low = C.BatteryInfo(percent: 10, isCharging: false, isOnBattery: true, isOnExternalPower: false)
+        func service(delay: Int = 0) -> C.Service {
+            let service = C.reset()
+            service.clamshellPreferred = false
+            service.recoveryCompleted = true
+            service.matchingConditions = [.power]
+            C.UserDefaults.standard.set(delay, forKey: C.DefaultsKey.keepAwakePowerDisconnectDelay)
+            return service
+        }
+
+        for automatic in [false, true] {
+            let session = service()
+            C.UserDefaults.standard.set(10, forKey: C.DefaultsKey.batteryLimit)
+            session.powerSamples = [ac, nil, ac, nil, missing, ac]
+            if automatic { session.evaluateAutomation() } else { session.activate(minutes: 0) }
+            let trigger: C.SessionTrigger = automatic ? .automation : .manual
+            for read in 1...6 {
+                if read > 1 { session.evaluateAutomation() }
+                expect(session.powerReads == read && session.isActive && session.sessionTrigger == trigger
+                       && session.assertionReleases == 0 && session.powerDisconnectEvaluation == nil,
+                       "\(trigger) uses one source per evaluation and keeps AC through unknown reading \(read)")
+            }
+            session.matchingConditions = []
+            session.evaluateAutomation()
+            expect(!session.isActive, "confirmed battery still ends the \(trigger) session without a delay")
+        }
+
+        for restore in [false, true] {
+            let first = service(delay: 20)
+            if restore {
+                C.UserDefaults.standard.set(["end": 0.0], forKey: C.DefaultsKey.keepAwakeSessionEnd)
+                first.activateOnLaunchIfNeeded()
+            } else {
+                first.activate(minutes: 0)
+            }
+            first.matchingConditions = []
+            first.evaluateAutomation()
+            let deadline = first.powerDisconnectEvaluation?.deadline
+            expect(first.isActive && first.sessionTrigger == .manual && first.waitingForPower
+                   && deadline != nil && first.assertionReleases == 0,
+                   "the first unplug gets a delay even without an intervening AC evaluation (restore \(restore))")
+            first.powerSamples = [nil, missing]
+            for _ in 0..<3 { first.evaluateAutomation() }
+            expect(first.waitingForPower && first.powerDisconnectEvaluation?.deadline == deadline,
+                   "unknown and repeated battery readings do not extend the first delay")
+            first.matchingConditions = [.power]
+            first.evaluateAutomation()
+            expect(first.isActive && !first.waitingForPower && first.powerDisconnectEvaluation == nil,
+                   "reconnecting clears the manual waiting status and deadline")
+            first.deactivate(reason: .manual)
+        }
+
+        let stopped = service()
+        stopped.evaluateAutomation()
+        stopped.toggle()
+        stopped.powerSamples = [nil, missing, ac]
+        for _ in 0..<3 { stopped.evaluateAutomation() }
+        expect(stopped.automationSuppressedUntilConditionsClear && !stopped.isActive,
+               "unknown power cannot undo a manual stop while still connected")
+        stopped.matchingConditions = []
+        stopped.evaluateAutomation()
+        stopped.matchingConditions = [.power]
+        stopped.evaluateAutomation()
+        expect(stopped.isActive, "a confirmed unplug and reconnect release suppression")
+        stopped.deactivate(reason: .manual)
+        stopped.powerSamples = [nil]
+        stopped.evaluateAutomation()
+        expect(!stopped.isActive, "the previous session cannot start a new one on an unknown source")
+
+        let cutoff = service(delay: 20)
+        cutoff.activate(minutes: 0)
+        C.UserDefaults.standard.set(10, forKey: C.DefaultsKey.batteryLimit)
+        cutoff.powerSamples = [low, ac]
+        var ended: [C.EndReason] = []
+        cutoff.onSessionEnded = { ended.append($0) }
+        cutoff.evaluateAutomation()
+        expect(!cutoff.isActive && ended == [.battery] && cutoff.powerSamples.count == 1,
+               "protection checks the same reading that starts the delay")
+    }
+
+    private static func powerAtUnlock(expect: (Bool, String) -> Void) {
+        let ac = C.BatteryInfo(percent: 80, isCharging: false, isOnBattery: false, isOnExternalPower: true)
+        let battery = C.BatteryInfo(percent: 11, isCharging: false, isOnBattery: true, isOnExternalPower: false)
+        let low = C.BatteryInfo(percent: 10, isCharging: false, isOnBattery: true, isOnExternalPower: false)
+        func paused(automatic: Bool, delay: Int = 5, minutes: Int = 0) -> C.Service {
+            let service = C.reset()
+            C.BrightnessService.lid = false
+            C.UserDefaults.standard.set(true, forKey: C.DefaultsKey.keepAwakePauseWhenLocked)
+            C.UserDefaults.standard.set(delay, forKey: C.DefaultsKey.keepAwakePowerDisconnectDelay)
+            C.UserDefaults.standard.set(10, forKey: C.DefaultsKey.batteryLimit)
+            service.recoveryCompleted = true
+            service.matchingConditions = [.power]
+            if automatic { service.evaluateAutomation() } else { service.activate(minutes: minutes) }
+            C.drain()
+            service.screenLockStateDidChange(locked: true)
+            C.drain()
+            return service
+        }
+
+        for automatic in [false, true] {
+            let delayed = paused(automatic: automatic)
+            delayed.powerSamples = [battery, ac]
+            delayed.screenLockStateDidChange(locked: false)
+            expect(delayed.waitingForPower && delayed.assertionsHeld && delayed.powerSamples.count == 1
+                   && delayed.powerDisconnectEvaluation != nil && delayed.batteryTimer != nil,
+                   "an unplug at unlock starts the delay from one reading (automatic \(automatic))")
+            delayed.evaluateAutomation()
+            expect(delayed.isActive && !delayed.waitingForPower && delayed.powerDisconnectEvaluation == nil,
+                   "only a later evaluation can confirm the reconnect")
+            delayed.deactivate(reason: .manual)
+            C.drain()
+
+            let cutoff = paused(automatic: automatic)
+            var reasons = [C.EndReason]()
+            cutoff.onSessionEnded = { reasons.append($0) }
+            cutoff.powerSamples = [low, ac]
+            cutoff.screenLockStateDidChange(locked: false)
+            C.drain()
+            expect(!cutoff.isActive && reasons == [.battery] && cutoff.powerSamples.count == 1
+                   && cutoff.powerAssertions.requests.count == 2 && C.Sudoers.calls == [true, false],
+                   "battery protection wins before any unlock reactivation (automatic \(automatic))")
+
+            let immediate = paused(automatic: automatic, delay: 0)
+            immediate.matchingConditions = []
+            immediate.screenLockStateDidChange(locked: false)
+            C.drain()
+            expect(!immediate.isActive && immediate.powerAssertions.requests.count == 2
+                   && C.Sudoers.calls == [true, false] && immediate.batteryTimer == nil,
+                   "unlock without a delay never briefly enables closed-lid mode (automatic \(automatic))")
+        }
+
+        let expired = paused(automatic: false, minutes: 15)
+        expired.endDate = .distantPast
+        expired.powerSamples = [low, ac]
+        expired.screenLockStateDidChange(locked: false)
+        C.drain()
+        expect(!expired.isActive && expired.powerSamples.count == 1 && expired.powerAssertions.requests.count == 2,
+               "a rejected timer handoff at unlock cannot start over from a second reading")
+    }
+
     private static func powerDisconnectDelay(expect: (Bool, String) -> Void) {
         func evaluate(_ service: C.Service, matching conditions: Set<KeepAwakeAutomationCondition>) {
             service.matchingConditions = conditions
@@ -485,9 +647,17 @@ enum KeepAwakeLidSleepTests {
 
         // Exercise all five-second deadlines in the same pass through the main run loop.
         let manual = poweredSession(delay: 5)
+        let infinite = poweredSession(delay: 5)
+        infinite.activate(minutes: 0)
+        evaluate(infinite, matching: [])
+        infinite.powerSample = nil
+        expect(infinite.waitingForPower && infinite.powerDisconnectEvaluation != nil,
+               "the first unplug of an Infinite replacement starts the manual delay")
         let any = poweredSession(delay: 5, conditions: [.power, .runningApps])
         let allWithDisplay = poweredSession(delay: 5, conditions: [.power, .externalDisplay], requireAll: true)
         let locked = poweredSession(delay: 5)
+        let pausedManual = poweredSession(delay: 5)
+        pausedManual.activate(minutes: 0)
         let delayed = poweredSession(delay: 5)
         C.UserDefaults.standard.set(true, forKey: C.DefaultsKey.keepAwakePauseWhenLocked)
 
@@ -503,6 +673,9 @@ enum KeepAwakeLidSleepTests {
                "a selected app can take over while an Any session is waiting for power")
         evaluate(allWithDisplay, matching: [.externalDisplay])
 
+        pausedManual.screenLockStateDidChange(locked: true)
+        evaluate(pausedManual, matching: [])
+        pausedManual.powerSample = nil
         locked.screenLockStateDidChange(locked: true)
         evaluate(locked, matching: [])
         expect(locked.sessionPausedForScreenLock && !locked.assertionsHeld && !locked.waitingForPower,
@@ -525,9 +698,13 @@ enum KeepAwakeLidSleepTests {
                "reconnecting power cancels the pending stop without releasing assertions")
         evaluate(delayed, matching: [])
         let timeout = Date().addingTimeInterval(7)
-        while (delayed.isActive || allWithDisplay.isActive || any.powerDisconnectEvaluation != nil), Date() < timeout {
+        while (delayed.isActive || infinite.isActive || allWithDisplay.isActive || any.powerDisconnectEvaluation != nil),
+              Date() < timeout {
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
         }
+        expect(!infinite.isActive && !infinite.assertionsHeld && !infinite.waitingForPower
+               && infinite.powerDisconnectEvaluation == nil,
+               "a missing reading at expiry cannot renew a confirmed manual disconnect")
         expect(!delayed.isActive && !delayed.assertionsHeld && delayed.powerDisconnectEvaluation == nil,
                "a later disconnect expires on its own and releases assertions")
         delayed.evaluateAutomation()
@@ -542,6 +719,10 @@ enum KeepAwakeLidSleepTests {
         locked.screenLockStateDidChange(locked: false)
         expect(!locked.isActive && !locked.assertionsHeld && locked.powerDisconnectEvaluation == nil,
                "unlocking after the deadline on battery leaves the automatic session stopped")
+        pausedManual.screenLockStateDidChange(locked: false)
+        expect(!pausedManual.isActive && pausedManual.powerAssertions.requests.count == 2
+               && pausedManual.powerDisconnectEvaluation == nil,
+               "an expired manual delay with no new reading never reacquires assertions at unlock")
         expect(manual.isActive && manual.assertionsHeld && manualEnd != nil && manual.endDate == manualEnd,
                "the old power deadline leaves the replacement session and its chosen end time intact")
         manual.deactivate(reason: .manual)
@@ -643,7 +824,7 @@ enum KeepAwakeLidSleepTests {
         ruleOff.deactivate(reason: .manual)
 
         let desktop = service(onPower: false)
-        desktop.powerSourceReadable = false
+        desktop.powerSample = nil
         desktop.activate(minutes: 0)
         desktop.evaluateAutomation()
         expect(desktop.isActive, "a Mac with no readable battery never loses an Infinite session to the Power rule")
@@ -655,6 +836,19 @@ enum KeepAwakeLidSleepTests {
         expect(anyMode.isActive, "another matching Any condition keeps an Infinite session when power is lost")
         evaluate(anyMode, matching: [])
         expect(!anyMode.isActive, "and losing the last match ends it")
+
+        let anyDelayed = service(delay: 20, conditions: [.power, .runningApps])
+        anyDelayed.activate(minutes: 0)
+        evaluate(anyDelayed, matching: [.runningApps])
+        let deadline = anyDelayed.powerDisconnectEvaluation?.deadline
+        expect(anyDelayed.isActive && !anyDelayed.waitingForPower && deadline != nil,
+               "another Any match hides the manual wait without cancelling the deadline")
+        evaluate(anyDelayed, matching: [])
+        expect(anyDelayed.waitingForPower && anyDelayed.powerDisconnectEvaluation?.deadline == deadline,
+               "losing the other match reveals only the remaining wait")
+        anyDelayed.deactivate(reason: .quit)
+        expect(!anyDelayed.waitingForPower && anyDelayed.powerDisconnectEvaluation == nil,
+               "quitting cancels the manual wait")
 
         let allMode = service(conditions: [.power, .externalDisplay], requireAll: true)
         allMode.activate(minutes: 0)
@@ -718,7 +912,8 @@ enum KeepAwakeLidSleepTests {
         evaluate(ruleRemoved, matching: [])
         ruleRemoved.enabledConditions = []
         ruleRemoved.evaluateAutomation()
-        expect(ruleRemoved.isActive && ruleRemoved.assertionsHeld && ruleRemoved.sessionTrigger == .manual,
+        expect(ruleRemoved.isActive && ruleRemoved.assertionsHeld && ruleRemoved.sessionTrigger == .manual
+               && !ruleRemoved.waitingForPower && ruleRemoved.powerDisconnectEvaluation == nil,
                "switching the Power rule off during the unplug delay leaves the Infinite session to the person")
         ruleRemoved.deactivate(reason: .manual)
 

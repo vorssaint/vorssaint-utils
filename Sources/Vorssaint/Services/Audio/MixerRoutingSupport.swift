@@ -260,6 +260,17 @@ enum MixerRoutingSupport {
 
     private static let forbiddenScalars = CharacterSet.controlCharacters.union(.newlines)
 
+    /// Split the slider's range into thirds. Unity is in the middle for
+    /// apps and at the top for the system output. Keep the usual two waves
+    /// when a device reports no level, and let its mute state take priority.
+    static func speakerSymbol(volume: Double?, maximum: Double, muted: Bool) -> String {
+        if muted { return "speaker.slash.fill" }
+        guard let volume, volume.isFinite, maximum.isFinite, maximum > 0 else { return "speaker.wave.2.fill" }
+        let fraction = volume / maximum
+        if fraction < 1.0 / 3 { return "speaker.wave.1.fill" }
+        return fraction < 2.0 / 3 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
+    }
+
     /// The whole percent a slider position is shown as. A device can report a
     /// level that is not a number, and converting that to an integer traps, so
     /// it reads as 0% here instead of taking the app down.

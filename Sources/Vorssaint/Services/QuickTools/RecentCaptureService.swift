@@ -5,6 +5,7 @@ import AppKit
 import AVFoundation
 import Carbon.HIToolbox
 import CryptoKit
+import Darwin
 import ImageIO
 import SwiftUI
 
@@ -71,6 +72,9 @@ final class RecentCaptureService: ObservableObject {
         let anchor = NSApp.keyWindow?.isVisible == true ? NSApp.keyWindow : nil
         let panel = ensurePanel()
         reload()
+        // The panel is kept between openings, so its view doesn't appear again.
+        // Anything copied since the last one would make Copy refuse.
+        prepareForCopy()
         position(panel, over: anchor)
         installPanelMonitors(for: panel)
         panel.alphaValue = 0
@@ -418,8 +422,14 @@ final class RecentCaptureService: ObservableObject {
                 version = nil
             } else {
                 let name = ScreenshotSupport.fileName(prefix: prefix, date: Date())
-                guard let folder = ScreenshotSupport.copiedFilesDirectory(),
-                      let url = try? ScreenshotSupport.copiedFile(data: png, name: name, directory: folder),
+                guard let folder = ScreenshotSupport.copiedFilesDirectory() else { return nil }
+                // Rendering can outlast the original cache path. Reject redirected
+                // parents before writing a file we could neither verify nor clean up.
+                let parent = Darwin.open(folder.deletingLastPathComponent().path,
+                                         O_EVTONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+                guard parent >= 0 else { return nil }
+                close(parent)
+                guard let url = try? ScreenshotSupport.copiedFile(data: png, name: name, directory: folder),
                       let stamp = RecentCaptureFileVersion.at(url) else { return nil }
                 file = url
                 version = stamp
@@ -486,10 +496,14 @@ final class RecentCaptureService: ObservableObject {
         let file = request.output?.file
         let stagedVersion = request.output?.version
         GeneralPasteboardAccess.shared.async({ [weak request] in
-            // Hold no request or payload across a potentially stalled read.
-            guard request != nil, RecentCaptureFileVersion.at(source) == version,
-                  file.flatMap(RecentCaptureFileVersion.at) == stagedVersion,
-                  AppFeature.screenshot.isAvailable, NSPasteboard.general.changeCount == count,
+            func isCurrent() -> Bool {
+                request != nil && AppFeature.screenshot.isAvailable
+                    && RecentCaptureFileVersion.at(source) == version
+                    && file.flatMap(RecentCaptureFileVersion.at) == stagedVersion
+            }
+            // Either file can change while the pasteboard stalls. Recheck both
+            // without retaining the request or payload across the read.
+            guard isCurrent(), NSPasteboard.general.changeCount == count, isCurrent(),
                   let request, DispatchTime.now() < request.deadline else { return false }
             return request.output?.publish() == true
         }) { [weak self, weak request] copied in

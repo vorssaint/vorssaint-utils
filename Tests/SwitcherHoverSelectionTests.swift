@@ -99,6 +99,7 @@ enum SwitcherHoverSelectionTests {
     }
     enum Queue {
         static let main = Scheduler()
+        static var gate: MainThreadGate?
         static var time: TimeInterval = 0
         static var jobs: [(Instant, DispatchWorkItem)] = []
         static var mainIsBusy = false
@@ -113,12 +114,19 @@ enum SwitcherHoverSelectionTests {
             }
             /// The bounded wait the tap thread uses: a busy main queue is
             /// waited for once and then given up on.
-            func run<Value>(_ work: @escaping () -> Value) -> MainThreadGate.Outcome<Value> {
+            func runDeciding(_ work: @escaping (() -> Bool, (Bool) -> Bool) -> Void) -> Bool {
+                if let gate = Queue.gate { return gate.runDeciding(work) }
                 guard !Queue.mainIsBusy else {
                     Queue.waitsWhileBusy += 1
-                    return .skipped
+                    return false
                 }
-                return .completed(work())
+                var decision: Bool?
+                work({ decision == nil }) { consume in
+                    guard decision == nil else { return false }
+                    decision = consume
+                    return true
+                }
+                return decision ?? false
             }
             func asyncAfter(deadline: Instant, execute work: DispatchWorkItem) {
                 Queue.jobs.append((deadline, work))
@@ -136,6 +144,19 @@ enum SwitcherHoverSelectionTests {
                 work.perform()
             }
             time = end
+        }
+    }
+    struct SwitcherCloseTarget {
+        let item: SwitcherItem
+        let instance: Int
+        static func targets(for items: [SwitcherItem]) -> [String: Self] {
+            Dictionary(uniqueKeysWithValues: items.map {
+                ($0.id, Self(item: $0, instance: SwitcherWindowCloseTests.instance))
+            })
+        }
+        var isCurrent: Bool { instance == SwitcherWindowCloseTests.instance }
+        func matches(_ other: SwitcherItem) -> Bool {
+            other.id == item.id && other.pid == item.pid && other.windowOwnerPID == item.windowOwnerPID
         }
     }
     enum Activator {
@@ -157,7 +178,15 @@ enum SwitcherHoverSelectionTests {
             onActivation?(item)
         }
         static func closeWindowIncludingHiddenState(_ item: SwitcherItem,
+                                                   isCurrent: @escaping () -> Bool,
+                                                   claim: () -> Bool,
                                                    completion: @escaping (Bool) -> Void) {
+            if Queue.gate != nil {
+                SwitcherWindowCloseTests.Activator.closeWindowIncludingHiddenState(
+                    item, isCurrent: isCurrent, claim: claim, completion: completion)
+                return
+            }
+            guard isCurrent(), claim() else { completion(false); return }
             closed.append((item, completion))
         }
     }
@@ -165,9 +194,12 @@ enum SwitcherHoverSelectionTests {
         typealias DisplayScope = SwitcherFullscreenScopeTests.Enumerator.DisplayScope
         static var listed: [SwitcherItem] = []
         static var reads = 0
+        static var onList: (() -> Void)?
         static func listWindows(for pid: pid_t, maximumCount: Int) -> [SwitcherItem] {
             reads += 1
-            return listed.filter { $0.pid == pid }
+            let result = listed.filter { $0.pid == pid }
+            onList?()
+            return result
         }
     }
     struct Grid {
@@ -311,6 +343,7 @@ enum SwitcherHoverSelectionTests {
         var sessionScope: SwitcherSessionScope = .allApps
         var windows: [SwitcherItem] = []
         var sessionItems: [SwitcherItem] = []
+        var sessionCloseTargets: [String: SwitcherCloseTarget] = [:]
         var previews: [CGWindowID: CGImage] = [:]
         var previewCaptureTask: Task<Void, Never>?
         var pendingPreviewUpdates: [CGWindowID: CGImage] = [:]
@@ -361,8 +394,11 @@ enum SwitcherHoverSelectionTests {
             recordedIDs.append(item.id)
             useTracker?.recordSwitch(to: item.windowID, pid: item.pid, from: previous, focusPID: focusPID, sourceRequest: sourceRequest)
         }
-        var runProtectedLetterAction: (SwitcherLetterAction) -> Void = { _ in
+        var onLetter: (SwitcherLetterAction, () -> Bool) -> Void = { _, _ in
             preconditionFailure("quit-protection commands are covered separately")
+        }
+        func runProtectedLetterAction(_ action: SwitcherLetterAction, claim: () -> Bool) {
+            onLetter(action, claim)
         }
     }
 
@@ -371,6 +407,7 @@ enum SwitcherHoverSelectionTests {
         checkTitleBurstsDuringSearch(suite)
         checkSessionPreviewCancellation(suite)
         checkTapRecovery(suite)
+        checkCloseDecisions(suite)
         checkPendingWindowSelection(suite)
         checkOpeningOriginAndHiddenApp(suite)
         checkFreshFrontAppWindows(suite)
@@ -541,16 +578,21 @@ enum SwitcherHoverSelectionTests {
                            mouseCursorPosition: Pointer.mouseLocation, mouseButton: .center)!
         let up = CGEvent(mouseEventSource: nil, mouseType: .otherMouseUp,
                          mouseCursorPosition: Pointer.mouseLocation, mouseButton: .center)!
-        suite.expect(middle.handle(type: .otherMouseDown, event: down) == nil
+        suite.expect(middle.route(type: .otherMouseDown, event: down) == nil
                      && Activator.closed.map(\.item.id) == [underPointer.id] && middle.selectedIndex == 1,
                      "middle click closes the hovered window without selecting it")
-        suite.expect(middle.handle(type: .otherMouseUp, event: up) == nil,
+        suite.expect(middle.route(type: .otherMouseUp, event: up) == nil,
                      "the matching middle release is swallowed")
         Activator.closed[0].completion(false)
         middle.hoverSelect(index: 2)
         middle.hoverSelectEnded(index: 2)
-        suite.expect(middle.handle(type: .otherMouseDown, event: down) != nil && Activator.closed.count == 1,
+        suite.expect(middle.route(type: .otherMouseDown, event: down) != nil && Activator.closed.count == 1,
                      "middle click on panel chrome cannot close the selected window")
+        middle.hoveredWindowIndex = 2
+        let removed = middle.windows[2]
+        middle.applyClosedWindowRemoval(itemID: removed.id, windowID: removed.windowID!)
+        suite.expect(middle.route(type: .otherMouseDown, event: down) != nil && Activator.closed.count == 1,
+                     "an old hover cannot close the card that moved into a removed window's position")
         var card = Card(window: underPointer)
         var preview = Preview(window: underPointer)
         card.isHovering = true
@@ -651,6 +693,26 @@ enum SwitcherHoverSelectionTests {
         suite.expect(retrying.sessionActive && retrying.windows.count == 5
                      && retrying.selectedIndex == 1 && retrying.closingItemIDs.isEmpty && Enumerator.reads == 2,
                      "a normal retry updates selection and close state within the same session")
+
+        let replacedProcess = fresh()
+        SwitcherWindowCloseTests.instance += 1
+        replacedProcess.closeSelectedWindow()
+        suite.expect(Activator.closed.isEmpty && replacedProcess.closingItemIDs.isEmpty,
+                     "the first close cannot target a replacement process from after session opening")
+        SwitcherWindowCloseTests.instance = 0
+
+        let restarted = fresh()
+        restarted.closeSelectedWindow()
+        Activator.closed[0].completion(true)
+        Enumerator.listed = []
+        Enumerator.onList = {
+            Enumerator.onList = nil
+            restarted.cancelSession()
+            restarted.open()
+        }
+        Queue.advance(to: 0.2)
+        suite.expect(restarted.sessionActive && restarted.windows == Inventory.sampleWindows,
+                     "a list read that outlives the session cannot remove a new session's window")
 
         for result in [false, true] {
             let service = fresh()
@@ -1572,7 +1634,7 @@ enum SwitcherHoverSelectionTests {
                              "\(scenario) finishes the selection on modifier release and returns the keyboard")
                 if scenario == .heldTyping {
                     var commands: [SwitcherLetterAction] = []
-                    service.runProtectedLetterAction = { commands.append($0) }
+                    service.onLetter = { action, _ in commands.append(action) }
                     for (key, character) in [(13, "w"), (12, "q")] {
                         let letter = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(key), keyDown: true)!
                         letter.flags = []
@@ -2164,7 +2226,7 @@ enum SwitcherHoverSelectionTests {
         }
         var delivered: [String] = []
         var commands: [SwitcherLetterAction] = []
-        service.runProtectedLetterAction = { commands.append($0) }
+        service.onLetter = { action, _ in commands.append(action) }
         func typeLetter(_ text: String = "w", code: CGKeyCode = 13, eventPID: pid_t = 0, recipient: String? = nil) {
             let letter = key(code, flags: [])
             let characters = Array(text.utf16)
@@ -2386,6 +2448,112 @@ enum SwitcherHoverSelectionTests {
         service.windowInventory.publish(Inventory.sampleWindows)
         suite.expect(service.startedGenerations == [generation] && service.sessionActive,
                      "the configured Escape shortcut opens once when its window inventory arrives")
+    }
+
+    private static func checkCloseDecisions(_ suite: TestSuite) {
+        typealias Close = SwitcherWindowCloseTests
+        let middle = CGEvent(mouseEventSource: nil, mouseType: .otherMouseDown,
+                             mouseCursorPosition: .zero, mouseButton: .center)!
+        let up = CGEvent(mouseEventSource: nil, mouseType: .otherMouseUp,
+                         mouseCursorPosition: .zero, mouseButton: .center)!
+        func letter(_ code: CGKeyCode, _ text: String) -> CGEvent {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!
+            event.flags = .maskCommand
+            event.keyboardSetUnicodeString(stringLength: 1, unicodeString: Array(text.utf16))
+            return event
+        }
+        let w = letter(13, "w"), q = letter(12, "q")
+        defer {
+            Queue.gate = nil
+            Queue.jobs = []
+            Close.reset()
+        }
+        for event in [w, q, middle] {
+            for phase in ["normal", "read", "effect", "new session", "nested release"] {
+                Close.reset()
+                Close.Bridge.parked = false
+                Queue.jobs = []
+                let main = HeldMainThread()
+                let slow = phase == "read" || phase == "effect"
+                Queue.gate = MainThreadGate(schedule: main.schedule, limits: .init(start: 10, run: slow ? 0.1 : 10))
+                let service = Service()
+                service.open()
+                service.tap = Tap()
+                service.hoveredWindowIndex = 2
+                let returned = DispatchSemaphore(value: 0)
+                let done = DispatchSemaphore(value: 0)
+                var passed = false, released = false, quits = 0
+                func pause(_ point: String) {
+                    if phase == "nested release", point == "read" {
+                        // A nested loop serves a different ticket before the close decides.
+                        let inner = DispatchSemaphore(value: 0)
+                        let release = CGEvent(source: nil)!
+                        release.type = .flagsChanged
+                        release.flags = .maskCommand
+                        Foundation.Thread.detachNewThread {
+                            if service.verdictFromMain(type: .flagsChanged, event: release)?.takeUnretainedValue() === release {
+                                inner.signal()
+                            }
+                        }
+                        guard main.waitForPending(1) else {
+                            suite.expect(false, "nested release never reached the gate")
+                            return
+                        }
+                        main.runNewest()
+                        suite.expect(inner.wait(timeout: .now() + 5) == .success, "the nested flags event passes unchanged")
+                    }
+                    if phase == "new session", point == "read" {
+                        service.cancelSession()
+                        service.open()
+                    }
+                    if phase == point { released = returned.wait(timeout: .now() + 5) == .success }
+                }
+                Close.onButtonRead = { pause("read") }
+                Close.nextPress = { pause("effect") }
+                service.onLetter = { [weak service] action, claim in
+                    if action == .closeWindow {
+                        service?.closeSelectedWindow(claim: claim)
+                    } else {
+                        pause("read")
+                        guard claim() else { return }
+                        quits += 1
+                        pause("effect")
+                    }
+                }
+                let report: (Bool) -> Void = { result in
+                    passed = result
+                    returned.signal()
+                    done.signal()
+                }
+                Foundation.Thread.detachNewThread {
+                    report(service.route(type: event.type, event: event)?.takeUnretainedValue() === event)
+                }
+                guard main.waitForPending(1) else {
+                    suite.expect(false, "close decision did not reach the gate")
+                    return
+                }
+                main.drain()
+                guard done.wait(timeout: .now() + 5) == .success else {
+                    suite.expect(false, "a close decision held the tap")
+                    return
+                }
+                Queue.gate = nil
+                service.onLetter = { _, _ in }
+                Queue.advance(to: Queue.time)
+                let acted = phase == "normal" || phase == "effect" || phase == "nested release"
+                let label = event === middle ? "middle" : (event === q ? "Q" : "W")
+                suite.expect(passed == (phase == "read") && released == slow && service.sessionActive == !slow
+                             && quits == (acted && event === q ? 1 : 0)
+                             && Close.events.filter { $0 == "press" }.count == (acted && event !== q ? 1 : 0)
+                             && Close.events.contains("intent:11") == (acted && event === w)
+                             && Close.events.contains("intent:12") == (acted && event === middle),
+                             "\(label) event and action have one owner during \(phase)")
+                if event === middle {
+                    let swallowed = service.route(type: .otherMouseUp, event: up) == nil
+                    suite.expect(swallowed == !passed, "middle click release follows its down during \(phase)")
+                }
+            }
+        }
     }
 
     private static func checkTapRecovery(_ suite: TestSuite) {
@@ -2633,6 +2801,7 @@ extension SwitcherHoverSelectionTests.Service {
         panel = SwitcherHoverSelectionTests.Panel()
         windows = SwitcherHoverSelectionTests.Inventory.sampleWindows
         sessionItems = windows
+        sessionCloseTargets = SwitcherHoverSelectionTests.SwitcherCloseTarget.targets(for: windows)
         totalWindowCount = windows.count
         SwitcherHoverSelectionTests.Enumerator.listed = windows
         iconRowLayout = SwitcherHoverSelectionTests.Row()

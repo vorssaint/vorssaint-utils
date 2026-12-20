@@ -73,6 +73,8 @@ final class MainThreadGate {
 
     private final class Ticket {
         var state = State.pending
+        var deadline = DispatchTime.distantFuture
+        var decision: Bool?
         /// Signalled when the work starts and again when it finishes in time.
         let progress = DispatchSemaphore(value: 0)
     }
@@ -123,6 +125,35 @@ final class MainThreadGate {
     func run<Value>(for owner: AnyObject? = nil,
                     discardingLate discard: ((Value) -> Void)? = nil,
                     _ work: @escaping () -> Value) -> Outcome<Value> {
+        run(ticket: Ticket(), owner: owner, discard: discard, work)
+    }
+
+    /// Use pending to skip further reads, never to authorize an effect.
+    /// Call commit immediately before acting, with the verdict for this key.
+    /// A false return forbids the action. Otherwise the tap keeps waiting for
+    /// normal event ordering, but even if the action outlasts the wait it
+    /// already knows whether to swallow the key. Unclaimed keys pass through.
+    func runDeciding(_ work: @escaping (_ pending: () -> Bool,
+                                        _ commit: (_ consume: Bool) -> Bool) -> Void) -> Bool {
+        let ticket = Ticket()
+        let _: Outcome<Void> = run(ticket: ticket, owner: nil, discard: nil, deciding: true) { [self] in
+            func pendingLocked() -> Bool {
+                ticket.state == .running && ticket.decision == nil && DispatchTime.now() < ticket.deadline
+            }
+            work({ lock.withLock { pendingLocked() } }) { consume in
+                lock.withLock {
+                    guard pendingLocked() else { return false }
+                    ticket.decision = consume
+                    return true
+                }
+            }
+        }
+        // Expiration and commit take the same lock. No later commit can win.
+        return ticket.decision ?? false
+    }
+
+    private func run<Value>(ticket: Ticket, owner: AnyObject?, discard: ((Value) -> Void)?,
+                            deciding: Bool = false, _ work: @escaping () -> Value) -> Outcome<Value> {
         lock.lock()
         if stalled {
             noteMissedLocked(owner)
@@ -136,15 +167,16 @@ final class MainThreadGate {
         let startLimit = startLimitLocked()
         lock.unlock()
 
-        let ticket = Ticket()
+        let startDeadline = deciding ? DispatchTime.now() + startLimit : .distantFuture
         let box = Box<Value>()
         schedule { [self] in
             lock.lock()
-            guard ticket.state == .pending else {
+            guard ticket.state == .pending, !deciding || DispatchTime.now() < startDeadline else {
                 lock.unlock()
                 return
             }
             ticket.state = .running
+            if deciding { ticket.deadline = .now() + limits.run }
             running.append(ticket)
             lock.unlock()
             ticket.progress.signal()
@@ -166,7 +198,7 @@ final class MainThreadGate {
             }
         }
 
-        if ticket.progress.wait(timeout: .now() + startLimit) == .timedOut {
+        if ticket.progress.wait(timeout: deciding ? startDeadline : .now() + startLimit) == .timedOut {
             lock.lock()
             if ticket.state == .pending {
                 ticket.state = .abandoned
@@ -180,7 +212,7 @@ final class MainThreadGate {
 
         // The work started. Each wake is checked against the state, since the
         // start signal may still be waiting to be taken here.
-        let deadline = DispatchTime.now() + limits.run
+        let deadline = deciding ? ticket.deadline : DispatchTime.now() + limits.run
         while true {
             let timedOut = ticket.progress.wait(timeout: deadline) == .timedOut
             lock.lock()

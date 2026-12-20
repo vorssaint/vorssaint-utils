@@ -374,6 +374,7 @@ final class ScreenRecorderService: ObservableObject {
     /// Set while a stop is being finalized, so a second press of the shortcut
     /// cannot start a recording on top of one still closing its file.
     @Published private var isFinishing = false
+    private var videoQuitDeadline: SuspendingClock.Instant?
     /// Set while the disk is being asked how much room is left, so a slow
     /// answer cannot pile the next second's question on top of it.
     private var isCheckingDisk = false
@@ -865,8 +866,11 @@ final class ScreenRecorderService: ObservableObject {
 
     private func finishStop(_ session: RecorderSession, written: Bool,
                             cancelsAudioStartup: Bool, reason: String?) {
-        self.session = nil
-        isFinishing = false
+        func releaseSession() {
+            self.session = nil
+            isFinishing = false
+        }
+        if session.isAudioOnly { releaseSession() }
         if isTerminating, session.isAudioOnly {
             // A session may have received samples before its start callback
             // reached the UI. Keep the finalized private master for recovery.
@@ -892,7 +896,21 @@ final class ScreenRecorderService: ObservableObject {
             }
             report(session.finalizationFailure ?? .writerFailed)
         }
+        // Keep video protected through delivery, including any synchronous
+        // callbacks from showing the editor or reporting a failed save.
+        if !session.isAudioOnly {
+            videoQuitDeadline = nil
+            releaseSession()
+        }
         sweepTakes()
+    }
+
+    func shouldCancelTerminationForVideo() -> Bool {
+        guard RecorderSupport.shouldCancelVideoQuit(isFinishing: isFinishing,
+                                                    isAudioOnly: session?.isAudioOnly,
+                                                    deadline: &videoQuitDeadline) else { return false }
+        QuickToolHUD.show(icon: "record.circle", message: strings.exportingLabel)
+        return true
     }
 
     func beginTermination() -> Bool {

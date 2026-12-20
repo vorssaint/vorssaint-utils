@@ -154,8 +154,10 @@ def main():
     resolver_constants = "".join(
         next(line for line in resolver_lines if line.startswith(prefix))
         .replace("private static", "static", 1) + "\n"
-        for prefix in ["    private static let remoteElementIDLimit:",
-                       "    static let remoteLookupBudget:"])
+        for prefix in ["    static let remoteElementIDLimit:",
+                       "    static let remoteLookupBudget:",
+                       "    static let chosenWindowIDLimit:",
+                       "    static let chosenWindowBudget:"])
     write("AXHiddenSpaceLookup.swift", "import ApplicationServices\nimport CoreGraphics\nimport Foundation\n"
           + "extension AXHiddenSpaceLookupTests.Resolver {\n"
           + resolver_constants
@@ -387,13 +389,19 @@ def main():
           + declaration("Sources/Vorssaint/UI/Notch/NotchView.swift", "    func title(_ language: AppLanguage)",
                         scope="extension NotchModule: PanelOrderItem {")
           + "}\n")
+    scrolling = declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotScrollingCapture.swift",
+                            "enum ScreenshotScrollingCapture {")
+    # A virtual clock must replace both sides of the sampling interval.
+    # Mixing real sleeps with a frozen clock would hang the capture loop.
+    if scrolling.count("ProcessInfo.processInfo.systemUptime") != 4 or scrolling.count("Task.sleep(nanoseconds:") != 1:
+        raise ValueError("Expected the scrolling capture clock reads and sample delay")
     write("ScrollingCaptureLoop.swift", "import AppKit\nimport CoreGraphics\n"
           + "extension ScreenshotScrollingCaptureTests {\n"
           + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotAutomaticScroller.swift",
                         "final class ScreenshotAutomaticScroller:").replace("event.post(tap:", "Desktop.record(event, tap:")
-          + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotScrollingCapture.swift",
-                        "enum ScreenshotScrollingCapture {").replace(
-                            "    private static func stitch(", "    static func stitch(")
+          + scrolling.replace("    private static func stitch(", "    static func stitch(")
+          .replace("ProcessInfo.processInfo.systemUptime", "source.clock.now")
+          .replace("Task.sleep(nanoseconds:", "source.clock.sleep(nanoseconds:")
           + "}\n")
     write("ClipboardHistoryImageEditor.swift", "import AppKit\nimport UniformTypeIdentifiers\n"
           + "extension ClipboardHistoryImageEditorTests {\nfinal class Host: Fixture {\n"
@@ -443,7 +451,8 @@ def main():
           + "".join(declaration(recent_captures, prefix).replace(
               "ScreenshotSupport.copiedFilesDirectory()", "ScreenshotClipboardTests.copyDirectory")
               for prefix in [
-                  "    func prepareForCopy()", "    private final class CopyRequest {",
+                  "    func showHistoryWindow()", "    func prepareForCopy()",
+                  "    private final class CopyRequest {",
                   "    private final class CopyOutput {", "    func copy(", "    private func publishCopy(",
                   "    private func finishCopy(", "    private func loadScreenshot(",
                   "    private static func isSafeName(", "    func recordScreenshot(",
@@ -1028,6 +1037,8 @@ def main():
               "    func canPastePlainText(", "    func pasteQuickEntryAsPlainText(",
               "    private func invalidatePlainPaste("]).replace("private func invalidatePlainPaste", "func invalidatePlainPaste")
           + declaration(clipboard, "    private var plainPasteSessionIsActive:")
+          + declaration(clipboard, "    private var historySessionIsActive:")
+          + declaration(clipboard, "    var canCopyFromCommandBar:")
           + declaration(clipboard, "    private var anotherWindowHasKeys:").replace("private var", "var", 1)
           + declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift",
                         "    private func pasteIntoPreviousApp(").replace("private func", "func", 1)
@@ -1663,6 +1674,11 @@ def main():
               "    func reset()", "    func endHostedSession()", "    func cancelHostedScan(",
               "    func scan(", "    func cleanSelected(",
               "    func setInclude(_ include: Bool, for id:"])
+          + "}\nfinal class Schedule: ScheduleState {\ntypealias JunkCleaner = Scanner\n"
+          + declaration("Sources/Vorssaint/Services/Cleaner/CleanerScheduler.swift",
+                        "    private func runAutomaticCleanup()")
+            .replace("private func", "func", 1)
+            .replace(".receive(on: DispatchQueue.main)\n            .sink {", ".sinkOnQueue {", 1)
           + "}\n}\n")
 
     super_key = "Sources/Vorssaint/Services/SuperKey/SuperKeyService.swift"
@@ -1708,7 +1724,9 @@ def main():
     # the drain logic itself — held-key routing, generation guards, settling — is read
     # from production on every build.
     tap = "Sources/Vorssaint/Services/ShortcutRecordingTap.swift"
-    write("ShortcutRecordingTap.swift", "import ApplicationServices\nimport Carbon.HIToolbox\n"
+    # Avoid a #fileID collision with the production path in #sourceLocation.
+    (OUTPUT / "ShortcutRecordingTap.swift").unlink(missing_ok=True)
+    write("ShortcutRecordingTapContract.swift", "import ApplicationServices\nimport Carbon.HIToolbox\n"
           + "import CoreGraphics\nimport Foundation\n"
           + "enum ShortcutRecordingTapContract {\n"
           + "final class SuperKeyStub {\n"
@@ -1876,6 +1894,7 @@ def main():
           + "static let menuPreparationQueue = DispatchQueue(label: \"shelf-menu-preparation-test\")\n"
           + "var pendingFileActions = ShelfActionFlights<ShelfActionRequest>()\n"
           + "var firstFileClick: (file: ShelfFileResolution.Candidate, origin: ShelfActionOrigin)?\n"
+          + "var confirmReplacement: (URL) -> Bool = { _ in false }\n"
           + "var menuRequests = ShelfContextMenuRequests<ShelfActionRequest, NSEvent>()\n"
           + "var menuResolution: ShelfFileResolution.Cancellation?\nvar menuApplications: DispatchWorkItem?\n"
           + "func noteInteraction() {}\n"
@@ -1985,7 +2004,7 @@ def main():
     scratchpad_service = "Sources/Vorssaint/Services/QuickTools/ScratchpadService.swift"
     scratchpad_view = "Sources/Vorssaint/UI/Notch/NotchScratchpadView.swift"
     scratchpad_reading = "Sources/Vorssaint/UI/Scratchpad/ScratchpadView.swift"
-    write("NotchCompact.swift", "import AppKit\nimport AVFoundation\nimport Carbon.HIToolbox\nimport SwiftUI\nextension NotchCompactTests {\n"
+    write("NotchCompact.swift", "import AppKit\nimport AVFoundation\nimport Carbon.HIToolbox\nimport Combine\nimport SwiftUI\nextension NotchCompactTests {\n"
           + declaration("Sources/Vorssaint/UI/CameraPreview/CameraPreviewView.swift", "private struct CameraLayerView:")
               .replace("private struct CameraLayerView", "struct CameraLayerView", 1)
           + declaration("Sources/Vorssaint/UI/Notch/NotchCameraView.swift", "struct NotchCameraView:")
@@ -3225,7 +3244,8 @@ def main():
         "    private func activeAutomationMatches(",
         "    private func clearPowerDisconnectGrace(",
         "    private func automationConditionsHold(",
-        "    private func automaticSessionAllowedByBatteryProtection(",
+        "    private var batteryLimit:",
+        "    private func batteryProtectionPercent(for",
         "    private func startBatteryWatch(",
         "    private func stopBatteryWatch(",
         "    private func checkBattery(",
@@ -3252,10 +3272,10 @@ def main():
     keep_awake_matches = declaration(keep_awake, "    private func currentMatchingAutomationConditions(")
     keep_awake_matches = (keep_awake_matches.replace("private func", "func", 1)
                           .replace("Self.hasExternalDisplay()", "Optional(matchingConditions.contains(.externalDisplay))")
-                          .replace("SystemInfo.batterySnapshot()", "powerSample")
                           .replace(r"NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)",
                                    "matchingConditions.contains(.runningApps) ? runningAppBundleIDs : []"))
     write("KeepAwakeLidSleep.swift", "import Foundation\nimport os\n\nextension KeepAwakeLidSleepContract {\n"
+          + declaration("Sources/Vorssaint/Services/SystemInfo.swift", "struct BatteryInfo:")
           # The extracted dimming bodies unwrap `Unmanaged<KeepAwakeManager>`
           # for the IOKit callback's context; this makes that name resolve to
           # the fixture's own class instead of leaving it undefined.
@@ -3272,7 +3292,7 @@ def main():
           + "var hasSystemAssertion = false\nvar hasDisplayAssertion = false\n"
           + "var systemAssertion = IOPMAssertionID(0)\nvar displayAssertion = IOPMAssertionID(0)\n"
           + "let powerAssertions = PowerAssertions()\nvar automationSuppressedUntilConditionsClear = false\n"
-          + "var sessionSawPower = false\n"
+          + "var sessionSawPower = false\nvar lastExternalPowerConnected = false\n"
           + "var powerDisconnectGrace = KeepAwakePowerDisconnectGrace()\n"
           + "var powerDisconnectEvaluation: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?\n"
           + "var endTimer: Timer?\nvar batteryTimer: Timer?\nvar endDate: Date?\nvar sessionTrigger: SessionTrigger?\nvar sessionMinutes: Int?\n"
@@ -3281,12 +3301,14 @@ def main():
           + "var automationEvaluationWorkItem: DispatchWorkItem?\nvar lastExternalDisplayConnected: Bool?\n"
           + "let runningAppBundleIDs = [\"com.example.selected\"]\n"
           + "var powerSample: (isOnBattery: Bool, isOnExternalPower: Bool)?\n"
+          + "var powerSamples: [BatteryInfo?] = []\nvar powerReads = 0\n"
           + "var matchingConditions = Set<KeepAwakeAutomationCondition>() { didSet {\n"
           + "let powered = matchingConditions.contains(.power)\npowerSample = (!powered, powered)\n} }\n"
           + "var enabledConditions: Set<KeepAwakeAutomationCondition> = [.power]\nvar requireAll = false\n"
           + keep_awake_matches
+          + declaration(keep_awake, "    private func batterySnapshot(")
+            .replace("SystemInfo.batterySnapshot()", "readPowerSample()")
           + "func currentEnabledAutomationConditions() -> Set<KeepAwakeAutomationCondition> { enabledConditions }\n"
-          + "var powerSourceReadable = true\nfunc powerSourceIsReadable() -> Bool { powerSourceReadable }\n"
           + "func automationRequiresAllConditions() -> Bool { requireAll }\n"
           + "var onSessionEnded: ((EndReason) -> Void)?\n"
           + "var lidDimmingNotificationPort: IONotificationPortRef?\nvar lidDimmingNotification: io_object_t = 0\n"
@@ -3316,11 +3338,13 @@ def main():
           + "var matching: Set<KeepAwakeAutomationCondition> = []\n"
           + "var requireAll = false\nvar batteryAllows = true\n"
           + "var activations: [(end: Date?, trigger: SessionTrigger)] = []\n"
-          + "func automaticSessionAllowedByBatteryProtection() -> Bool { batteryAllows }\n"
-          + "func currentMatchingAutomationConditions(enabled: Set<KeepAwakeAutomationCondition>) -> Set<KeepAwakeAutomationCondition> { matching }\n"
+          + "typealias BatteryInfo = KeepAwakeLidSleepContract.BatteryInfo\n"
+          + "func batterySnapshot(powerEnabled: Bool) -> BatteryInfo? { nil }\n"
+          + "func batteryProtectionPercent(for battery: BatteryInfo?) -> Int? { batteryAllows ? nil : 0 }\n"
+          + "func currentMatchingAutomationConditions(enabled: Set<KeepAwakeAutomationCondition>, battery: BatteryInfo?) -> Set<KeepAwakeAutomationCondition> { matching }\n"
           + "func currentEnabledAutomationConditions() -> Set<KeepAwakeAutomationCondition> { enabled }\n"
           + "func automationRequiresAllConditions() -> Bool { requireAll }\n"
-          + "func activate(end: Date?, trigger: SessionTrigger, assertionFailureReason: EndReason) { activations.append((end, trigger)) }\n"
+          + "func activate(end: Date?, trigger: SessionTrigger, assertionFailureReason: EndReason, battery: BatteryInfo?) { activations.append((end, trigger)) }\n"
           + declaration(keep_awake, "    private func continueAutomaticallyAfterTimerIfNeeded()")
             .replace("private func", "func", 1)
           + "}\n}\n")
