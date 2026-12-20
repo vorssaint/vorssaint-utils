@@ -486,6 +486,7 @@ private struct NotchAgentLimitsCard: View {
                             Text("· \(Int(tps.rounded())) tok/s")
                                 .font(.system(size: 9.5, weight: .medium))
                                 .monospacedDigit()
+                                .contentTransition(.numericText())
                                 .foregroundStyle(provider.tint)
                                 .lineLimit(1)
                         }
@@ -493,11 +494,13 @@ private struct NotchAgentLimitsCard: View {
                         Text(text.tokens(AgentFormat.tokens(localUsage.tokens.total)))
                             .font(.system(size: 12, weight: .semibold, design: .rounded))
                             .monospacedDigit()
+                            .contentTransition(.numericText())
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
                     HStack(spacing: 4) {
                         if let first = loaded.first {
+                            Circle().fill(.green.opacity(0.85)).frame(width: 5, height: 5)
                             let mem = (first.vramBytes ?? first.sizeBytes).flatMap { $0 > 0 ? String(format: " · %.1f GB", Double($0) / 1_073_741_824) : nil } ?? ""
                             Text(AgentPricing.displayName(first.name) + mem + (loaded.count > 1 ? " +\(loaded.count - 1)" : ""))
                                 .font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -509,6 +512,8 @@ private struct NotchAgentLimitsCard: View {
                         lastUsed
                     }
                 }
+                .help("↑\(AgentFormat.tokens(localUsage.tokens.prompt)) ↓\(AgentFormat.tokens(localUsage.tokens.output))"
+                      + (localUsage.tokens.cacheHitRate.map { $0 > 0 ? " · " + text.cached(AgentFormat.percent($0)) : "" } ?? ""))
             } else if let first = loaded.first {
                 let mem = (first.vramBytes ?? first.sizeBytes).flatMap { $0 > 0 ? String(format: "%.1f GB", Double($0) / 1_073_741_824) : nil }
                 Text(AgentPricing.displayName(first.name) + (loaded.count > 1 ? " +\(loaded.count - 1)" : ""))
@@ -730,6 +735,10 @@ private struct NotchAgentLiveCard: View {
                     .font(.system(size: 9.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                if session.provider.isLocal, let progress = session.promptProgress {
+                    NotchAgentMeter(value: progress, tint: session.provider.tint, height: 3)
+                        .animation(.easeInOut(duration: 0.25), value: progress)
+                }
             }
         }
         .help(session.provider == .cursor ? session.provider.displayName : text.tokens(AgentFormat.tokens(session.tokens.total)) + " · "

@@ -33,16 +33,17 @@ enum LocalLLMRuntimeMonitor {
             return false
         }
 
-        var count = proc_listallpids(nil, 0)
+        let count = proc_listallpids(nil, 0)
         guard count > 0 else { return false }
 
-        var pids = [pid_t](repeating: 0, count: Int(count))
-        count = pids.withUnsafeMutableBufferPointer { ptr in
+        var pids = [pid_t](repeating: 0, count: Int(count) + 64)
+        let bytes = pids.withUnsafeMutableBufferPointer { ptr in
             proc_listallpids(ptr.baseAddress, Int32(ptr.count * MemoryLayout<pid_t>.size))
         }
-        guard count > 0 else { return false }
+        guard bytes > 0 else { return false }
+        let filled = min(pids.count, Int(bytes) / MemoryLayout<pid_t>.size)
 
-        for pid in pids.prefix(Int(count)) {
+        for pid in pids.prefix(filled) {
             guard pid > 0 else { continue }
             var buf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
             let len = proc_name(pid, &buf, UInt32(buf.count))
@@ -161,12 +162,7 @@ enum LocalLLMRuntimeMonitor {
             else { return nil }
 
             let name = (entry["display_name"] as? String) ?? key
-            var sizeBytes: Int64?
-            if let raw = entry["size_bytes"] as? Int, raw > 0 {
-                sizeBytes = Int64(raw)
-            } else if let raw = entry["size_bytes"] as? Double, raw > 0 {
-                sizeBytes = Int64(raw)
-            }
+            let sizeBytes = positiveInt64(entry["size_bytes"])
 
             return LocalLoadedModel(id: key, name: name, sizeBytes: sizeBytes, vramBytes: nil)
         }
@@ -184,22 +180,18 @@ enum LocalLLMRuntimeMonitor {
             let raw = (entry["name"] as? String) ?? (entry["model"] as? String)
             guard let identifier = raw, !identifier.isEmpty else { return nil }
 
-            var sizeBytes: Int64?
-            if let raw = entry["size"] as? Int, raw > 0 {
-                sizeBytes = Int64(raw)
-            } else if let raw = entry["size"] as? Double, raw > 0 {
-                sizeBytes = Int64(raw)
-            }
-
-            var vramBytes: Int64?
-            if let raw = entry["size_vram"] as? Int, raw > 0 {
-                vramBytes = Int64(raw)
-            } else if let raw = entry["size_vram"] as? Double, raw > 0 {
-                vramBytes = Int64(raw)
-            }
+            let sizeBytes = positiveInt64(entry["size"])
+            let vramBytes = positiveInt64(entry["size_vram"])
 
             return LocalLoadedModel(id: identifier, name: identifier, sizeBytes: sizeBytes, vramBytes: vramBytes)
         }
+    }
+
+    private static func positiveInt64(_ value: Any?) -> Int64? {
+        if let n = value as? Int64, n > 0 { return n }
+        if let n = value as? Int, n > 0 { return Int64(n) }
+        if let d = value as? Double, d.isFinite, d > 0, d < Double(Int64.max) { return Int64(d) }
+        return nil
     }
 
     // MARK: - fetchLoadedModels
@@ -209,69 +201,58 @@ enum LocalLLMRuntimeMonitor {
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         completion: @escaping ([AgentProvider: [LocalLoadedModel]]) -> Void
     ) {
-        let localProviders = providers.filter { $0.isLocal && isRunning($0) }
+        DispatchQueue.global(qos: .utility).async {
+            let localProviders = providers.filter { $0.isLocal && isRunning($0) }
 
-        guard !localProviders.isEmpty else {
-            completion([:])
-            return
-        }
-
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 1.0
-        config.timeoutIntervalForResource = 1.5
-        config.waitsForConnectivity = false
-
-        let session = URLSession(configuration: config)
-        let group = DispatchGroup()
-        var results: [AgentProvider: [LocalLoadedModel]] = [:]
-        let lock = NSLock()
-
-        for provider in localProviders {
-            let url: URL?
-            switch provider {
-            case .lmstudio:
-                url = lmStudioModelsURL(home: home)
-            case .ollama:
-                url = ollamaPSURL()
-            default:
-                url = nil
+            guard !localProviders.isEmpty else {
+                completion([:])
+                return
             }
 
-            guard let requestURL = url else {
-                lock.lock()
-                results[provider] = []
-                lock.unlock()
-                continue
-            }
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = 1.0
+            config.timeoutIntervalForResource = 1.5
+            config.waitsForConnectivity = false
 
-            group.enter()
+            let session = URLSession(configuration: config)
+            let group = DispatchGroup()
+            var results: [AgentProvider: [LocalLoadedModel]] = [:]
+            let lock = NSLock()
 
-            var request = URLRequest(url: requestURL)
-            request.httpMethod = "GET"
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-
-            let task = session.dataTask(with: request) { data, _, _ in
-                defer { group.leave() }
-
-                let models: [LocalLoadedModel]
-                if let data, provider == .lmstudio {
-                    models = parseLMStudioModels(data)
-                } else if let data, provider == .ollama {
-                    models = parseOllamaPS(data)
-                } else {
-                    models = []
+            for provider in localProviders {
+                let url: URL? = switch provider {
+                case .lmstudio: lmStudioModelsURL(home: home)
+                case .ollama: ollamaPSURL()
+                default: nil
                 }
+                guard let requestURL = url else { continue }
 
-                lock.lock()
-                results[provider] = models
-                lock.unlock()
+                group.enter()
+                var request = URLRequest(url: requestURL)
+                request.httpMethod = "GET"
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+                session.dataTask(with: request) { data, _, _ in
+                    defer { group.leave() }
+                    let models: [LocalLoadedModel]
+                    if let data, provider == .lmstudio {
+                        models = parseLMStudioModels(data)
+                    } else if let data, provider == .ollama {
+                        models = parseOllamaPS(data)
+                    } else {
+                        models = []
+                    }
+                    guard !models.isEmpty else { return }
+                    lock.lock()
+                    results[provider] = models
+                    lock.unlock()
+                }.resume()
             }
-            task.resume()
-        }
 
-        group.notify(queue: .global()) {
-            session.finishTasksAndInvalidate()
-            completion(results)
+            group.notify(queue: .global(qos: .utility)) {
+                session.finishTasksAndInvalidate()
+                completion(results)
+            }
         }
     }
 }

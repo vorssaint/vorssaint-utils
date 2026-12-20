@@ -82,6 +82,7 @@ final class AgentUsageService: ObservableObject {
     private var pageVisible = false
     /// On-demand timer that refreshes loaded local models only while the AI page is open.
     private var localRefreshTimer: Timer?
+    private var localRefreshInFlight = false
 
     // Confined to `queue`.
     private var readerSession = -1
@@ -289,15 +290,20 @@ final class AgentUsageService: ObservableObject {
     private func stopLocalRefreshTimer() {
         localRefreshTimer?.invalidate()
         localRefreshTimer = nil
+        localRefreshInFlight = false
     }
 
     private func refreshLocalLoadedModels() {
-        guard running, !paused else { return }
+        guard running, !paused, !localRefreshInFlight else { return }
         let wanted = Set(providers.filter(\.isLocal))
         guard !wanted.isEmpty else { return }
+        localRefreshInFlight = true
         let currentSession = session
         LocalLLMRuntimeMonitor.fetchLoadedModels(for: wanted, home: home) { [weak self] loaded in
             guard let self else { return }
+            DispatchQueue.main.async {
+                if self.session == currentSession { self.localRefreshInFlight = false }
+            }
             self.queue.async {
                 guard self.readerSession == currentSession else { return }
                 guard self.localLoadedModels != loaded else { return }

@@ -51,6 +51,7 @@ struct NotchAgentStrip: View {
                                 ZStack {
                                     NotchAgentRing(value: progress, tint: provider.tint, lineWidth: 1.6)
                                         .frame(width: iconSize + 4, height: iconSize + 4)
+                                        .animation(.easeInOut(duration: 0.25), value: progress)
                                     NotchAgentGlyph(provider: provider, size: max(7, iconSize - 4))
                                 }
                             } else {
@@ -61,6 +62,7 @@ struct NotchAgentStrip: View {
                             Text("×\(localParallel)")
                                 .font(.system(size: max(9, textSize - 3), weight: .semibold))
                                 .monospacedDigit()
+                                .contentTransition(.numericText())
                                 .foregroundStyle(tint)
                                 .lineLimit(1)
                         }
