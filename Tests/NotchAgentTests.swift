@@ -22,6 +22,7 @@ enum NotchAgentTests {
         CopilotAgentTests.run(suite)
         CursorAgentTests.run(suite)
         LocalAgentUsageTests.run(suite)
+        LocalLLMTelemetryTests.run(suite)
         HarnessReaderContractTests.run(suite)
         timestamps(suite)
         summary(suite)

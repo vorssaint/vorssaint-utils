@@ -474,12 +474,21 @@ private struct NotchAgentLimitsCard: View {
             let monthUsage = snapshot.usage(.month).byProvider[provider]
             let activePeriod: AgentPeriod = (todayUsage?.tokens.total ?? 0) > 0 ? .today : .month
             let localUsage = activePeriod == .today ? todayUsage : monthUsage
+            let loaded = snapshot.loadedModels[provider] ?? []
+            let tps = snapshot.lastTokensPerSecond[provider]
             if let localUsage, localUsage.tokens.total > 0 || localUsage.requests > 0 {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
                         Text(text.period(activePeriod))
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.white.opacity(0.85))
+                        if let tps, tps.isFinite, tps > 0 {
+                            Text("· \(Int(tps.rounded())) tok/s")
+                                .font(.system(size: 9.5, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(provider.tint)
+                                .lineLimit(1)
+                        }
                         Spacer(minLength: 2)
                         Text(text.tokens(AgentFormat.tokens(localUsage.tokens.total)))
                             .font(.system(size: 12, weight: .semibold, design: .rounded))
@@ -488,21 +497,23 @@ private struct NotchAgentLimitsCard: View {
                             .minimumScaleFactor(0.8)
                     }
                     HStack(spacing: 4) {
-                        Text("↑\(AgentFormat.tokens(localUsage.tokens.prompt)) ↓\(AgentFormat.tokens(localUsage.tokens.output))")
-                            .font(.system(size: 9.5))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        if let rate = localUsage.tokens.cacheHitRate, rate > 0 {
-                            Text("· " + text.cached(AgentFormat.percent(rate)))
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(.tertiary)
-                                .lineLimit(1)
+                        if let first = loaded.first {
+                            let mem = (first.vramBytes ?? first.sizeBytes).flatMap { $0 > 0 ? String(format: " · %.1f GB", Double($0) / 1_073_741_824) : nil } ?? ""
+                            Text(AgentPricing.displayName(first.name) + mem + (loaded.count > 1 ? " +\(loaded.count - 1)" : ""))
+                                .font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        } else {
+                            Text("↑\(AgentFormat.tokens(localUsage.tokens.prompt)) ↓\(AgentFormat.tokens(localUsage.tokens.output))")
+                                .font(.system(size: 9.5)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer(minLength: 2)
                         lastUsed
                     }
                 }
+            } else if let first = loaded.first {
+                let mem = (first.vramBytes ?? first.sizeBytes).flatMap { $0 > 0 ? String(format: "%.1f GB", Double($0) / 1_073_741_824) : nil }
+                Text(AgentPricing.displayName(first.name) + (loaded.count > 1 ? " +\(loaded.count - 1)" : ""))
+                    .font(.system(size: 10.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                if let mem { Text(mem).font(.system(size: 9.5)).monospacedDigit().foregroundStyle(.secondary) }
             } else {
                 Text(text.noSession).font(.system(size: 10.5)).foregroundStyle(.secondary)
                 lastUsed
@@ -686,6 +697,9 @@ private struct NotchAgentLiveCard: View {
                     .font(.system(size: 11, weight: .semibold))
                     .lineLimit(1)
                     .truncationMode(.middle)
+                if session.provider.isLocal, session.activeRequests > 1 {
+                    NotchAgentChip(text: "×\(session.activeRequests)", tint: session.provider.tint)
+                }
                 Spacer(minLength: 4)
                 Text(AgentFormat.clock(now.timeIntervalSince(session.started)))
                     .font(.system(size: 11, weight: .medium))
@@ -696,7 +710,20 @@ private struct NotchAgentLiveCard: View {
             // call also reads the whole context again, which the tooltip and
             // the cost include.
             if session.provider != .cursor {
+                let phaseText: String = {
+                    guard session.provider.isLocal else { return "" }
+                    if let progress = session.promptProgress {
+                        return "Prompt \(AgentFormat.percent(progress))"
+                    }
+                    switch session.phase {
+                    case .promptProcessing: return "Prompt"
+                    case .reasoning: return "Reasoning"
+                    case .generating: return "Generating"
+                    case nil: return ""
+                    }
+                }()
                 Text([AgentPricing.displayName(session.model),
+                      phaseText,
                       session.tokens.output > 0 ? text.written(AgentFormat.tokens(session.tokens.output)) : "",
                       session.cost > 0 ? AgentFormat.cost(session.cost) : ""]
                         .filter { !$0.isEmpty }.joined(separator: " · "))

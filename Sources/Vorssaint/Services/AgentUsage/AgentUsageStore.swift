@@ -24,6 +24,8 @@ final class AgentUsageStore {
     private var codexPlanObserved = Date.distantPast
     /// Open turns by log file.
     private(set) var turns: [String: AgentLiveSession] = [:]
+    /// Last post-completion throughput (tok/s) observed per local provider.
+    private(set) var lastTokensPerSecond: [AgentProvider: Double] = [:]
     /// Turns gone quiet, by log file: not shown as working, but work that
     /// resumes after an approval or a long command goes on with them.
     private(set) var waiting: [String: AgentLiveSession] = [:]
@@ -91,6 +93,7 @@ final class AgentUsageStore {
                 result.lastActivity[.cursor] = max(result.lastActivity[.cursor] ?? .distantPast, cursorLastActivity)
             }
         }
+        result.lastTokensPerSecond = lastTokensPerSecond.filter { providers.contains($0.key) }
         return result
     }
 
@@ -164,6 +167,23 @@ final class AgentUsageStore {
                 } else {
                     turns[file] = AgentLiveSession(id: file, provider: provider, started: moment, lastActivity: moment,
                                                    model: "", project: "", tokens: AgentTokens(), cost: 0)
+                }
+            case .turnProgress(let activeRequests, let promptProgress, let phase):
+                guard tracksTurns else { continue }
+                if var turn = turns[file] {
+                    turn.activeRequests = max(1, activeRequests)
+                    turn.promptProgress = promptProgress
+                    turn.phase = phase
+                    turns[file] = turn
+                } else if var turn = waiting[file] {
+                    turn.activeRequests = max(1, activeRequests)
+                    turn.promptProgress = promptProgress
+                    turn.phase = phase
+                    waiting[file] = turn
+                }
+            case .throughput(let entryProvider, let tps):
+                if tps.isFinite, tps > 0 {
+                    lastTokensPerSecond[entryProvider] = tps
                 }
             case .turnSettled(let date):
                 guard tracksTurns, var turn = turns[file] ?? waiting.removeValue(forKey: file) else { continue }

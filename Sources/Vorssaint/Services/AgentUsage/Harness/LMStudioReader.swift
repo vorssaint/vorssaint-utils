@@ -74,29 +74,58 @@ struct LMStudioReader: AgentHarnessReader {
             let date = parseLogDate(raw) ?? now
             let marker = raw.contains("] Running chat completion") ? "] Running chat completion" : "] Running completion"
             let model = extractHeaderModel(raw, before: marker)
+            pruneInFlight(state: &state, at: date)
+            if let lastIdx = state.lmStudioInFlight.indices.last,
+               state.lmStudioInFlight[lastIdx].model.isEmpty,
+               abs(date.timeIntervalSince(state.lmStudioInFlight[lastIdx].startedAt)) <= 2.0 {
+                state.lmStudioInFlight[lastIdx].model = model
+                state.lmStudioInFlight[lastIdx].lastActivity = date
+            } else {
+                pushInFlight(state: &state, model: model, at: date)
+            }
             let entry: AgentLogEntry = state.turnOpen ? .turnActive(date) : .turnBegan(date)
             state.turnOpen = true
+            var entries: [AgentLogEntry] = [entry]
             if !model.isEmpty {
                 state.model = model
-                return [entry, .turnContext(model: model, project: "LM Studio")]
+                entries.append(.turnContext(model: model, project: "LM Studio"))
             }
-            return [entry]
+            entries.append(progressEntry(state: state))
+            return entries
         }
 
-        if state.turnOpen, (raw.contains("] Prompt processing progress:") || raw.contains("] Done reasoning.")) {
-            return [.turnActive(parseLogDate(raw) ?? now)]
+        if raw.contains("] Prompt processing progress:") {
+            let date = parseLogDate(raw) ?? now
+            let model = extractHeaderModel(raw, before: "] Prompt processing progress:")
+            pruneInFlight(state: &state, at: date)
+            if state.lmStudioInFlight.isEmpty { pushInFlight(state: &state, model: model, at: date) }
+            if let pct = extractPercent(raw, after: "Prompt processing progress:") {
+                updatePromptProgress(state: &state, model: model, percent: pct, at: date)
+            }
+            let entry: AgentLogEntry = state.turnOpen ? .turnActive(date) : .turnBegan(date)
+            state.turnOpen = true
+            return [entry, progressEntry(state: state)]
+        }
+
+        if state.turnOpen, raw.contains("] Done reasoning.") {
+            let date = parseLogDate(raw) ?? now
+            markGenerating(state: &state, model: extractHeaderModel(raw, before: "] Done reasoning."), at: date)
+            return [.turnActive(date), progressEntry(state: state)]
         }
 
         if state.turnOpen, raw.contains("] Server stopped.") {
+            state.lmStudioInFlight.removeAll()
             state.turnOpen = false
             return [.turnEnded(parseLogDate(raw) ?? now, completed: false, duration: nil)]
         }
 
         if raw.contains("Received request: POST to "), isInferenceEndpoint(raw) {
             let date = parseLogDate(raw) ?? now
+            pruneInFlight(state: &state, at: date)
+            pushInFlight(state: &state, model: "", at: date)
             let entry: AgentLogEntry = state.turnOpen ? .turnActive(date) : .turnBegan(date)
             state.turnOpen = true
-            return [entry]
+            return [entry, progressEntry(state: state)]
         }
 
         return []
@@ -198,9 +227,23 @@ struct LMStudioReader: AgentHarnessReader {
                                           cost: 0.0, savings: 0.0, reportedCost: true)
             entries.append(.usage(key: key, record: record, billable: AgentBillable(tokens: tokens)))
         }
+        let completedSlot = popInFlight(state: &state, model: model, at: date)
+        if completion > 0, let slot = completedSlot {
+            let dt = date.timeIntervalSince(slot.generationStartedAt ?? slot.startedAt)
+            if dt >= 2.0 {
+                let tps = Double(completion) / dt
+                if tps.isFinite, tps > 0, tps < 100_000 {
+                    entries.append(.throughput(provider: .lmstudio, tokensPerSecond: tps))
+                }
+            }
+        }
         if state.turnOpen {
-            state.turnOpen = false
-            entries.append(.turnEnded(date, completed: true, duration: nil))
+            if state.lmStudioInFlight.isEmpty {
+                state.turnOpen = false
+                entries.append(.turnEnded(date, completed: true, duration: nil))
+            } else {
+                entries.append(progressEntry(state: state))
+            }
         }
         return entries
     }
@@ -219,7 +262,11 @@ struct LMStudioReader: AgentHarnessReader {
         let record = AgentUsageRecord(provider: .lmstudio, date: date, model: model, project: "LM Studio",
                                       session: "", requests: 1, tokens: tokens,
                                       cost: 0.0, savings: 0.0, reportedCost: true)
-        return [.usage(key: "lmstudio-chat:\(id)", record: record, billable: AgentBillable(tokens: tokens))]
+        var entries: [AgentLogEntry] = [.usage(key: "lmstudio-chat:\(id)", record: record, billable: AgentBillable(tokens: tokens))]
+        if let tps = (obj.value("tokens_per_second") as? NSNumber)?.doubleValue, tps.isFinite, tps > 0, tps < 100_000 {
+            entries.append(.throughput(provider: .lmstudio, tokensPerSecond: tps))
+        }
+        return entries
     }
 
     // MARK: Desktop Conversations
@@ -275,7 +322,7 @@ struct LMStudioReader: AgentHarnessReader {
                         ?? (genInfo["identifier"] as? String)
                         ?? fallbackModel
                     let stepID = (step["stepIdentifier"] as? String) ?? "\(stepIndex)"
-                    let payload: [String: Any] = [
+                    var payload: [String: Any] = [
                         "type": "lmstudio_chat",
                         "id": "\(fileName)#\(msgIndex)#\(verIndex)#\(stepID)",
                         "date": conversationDate.timeIntervalSince1970,
@@ -284,12 +331,83 @@ struct LMStudioReader: AgentHarnessReader {
                         "completion_tokens": predicted,
                         "reasoning_tokens": reasoning,
                     ]
+                    if let tps = (stats["tokensPerSecond"] as? NSNumber)?.doubleValue, tps.isFinite, tps > 0 {
+                        payload["tokens_per_second"] = tps
+                    }
                     if let encoded = try? JSONSerialization.data(withJSONObject: payload) {
                         line(encoded)
                     }
                 }
             }
         }
+    }
+
+    // MARK: In-flight FIFO queue helpers
+
+    private static let maxInFlight = 32
+    private static let promptStaleTimeout: TimeInterval = 90
+    private static let activeStaleTimeout: TimeInterval = 10 * 60
+
+    private func pruneInFlight(state: inout AgentLogState, at date: Date) {
+        state.lmStudioInFlight.removeAll { slot in
+            let age = date.timeIntervalSince(slot.lastActivity)
+            guard age >= 0 else { return false }
+            return slot.phase == .promptProcessing ? age >= Self.promptStaleTimeout : age >= Self.activeStaleTimeout
+        }
+    }
+
+    private func pushInFlight(state: inout AgentLogState, model: String, at date: Date) {
+        if state.lmStudioInFlight.count >= Self.maxInFlight { state.lmStudioInFlight.removeFirst() }
+        state.lmStudioInFlight.append(LMStudioInFlightRequest(
+            startedAt: date, model: model, phase: .promptProcessing,
+            promptProgress: nil, generationStartedAt: nil, lastActivity: date
+        ))
+    }
+
+    private func updatePromptProgress(state: inout AgentLogState, model: String, percent: Double, at date: Date) {
+        guard let idx = state.lmStudioInFlight.lastIndex(where: { !model.isEmpty && ($0.model == model || $0.model.isEmpty) })
+            ?? state.lmStudioInFlight.indices.last else { return }
+        if state.lmStudioInFlight[idx].model.isEmpty, !model.isEmpty { state.lmStudioInFlight[idx].model = model }
+        state.lmStudioInFlight[idx].lastActivity = date
+        if percent >= 99.5 {
+            state.lmStudioInFlight[idx].promptProgress = nil
+            state.lmStudioInFlight[idx].phase = .generating
+            if state.lmStudioInFlight[idx].generationStartedAt == nil { state.lmStudioInFlight[idx].generationStartedAt = date }
+        } else {
+            state.lmStudioInFlight[idx].phase = .promptProcessing
+            state.lmStudioInFlight[idx].promptProgress = min(1.0, max(0.0, percent / 100.0))
+        }
+    }
+
+    private func markGenerating(state: inout AgentLogState, model: String, at date: Date) {
+        guard let idx = state.lmStudioInFlight.firstIndex(where: { !model.isEmpty && $0.model == model })
+            ?? state.lmStudioInFlight.indices.first else { return }
+        state.lmStudioInFlight[idx].phase = .generating
+        state.lmStudioInFlight[idx].promptProgress = nil
+        state.lmStudioInFlight[idx].lastActivity = date
+    }
+
+    private func popInFlight(state: inout AgentLogState, model: String, at date: Date) -> LMStudioInFlightRequest? {
+        pruneInFlight(state: &state, at: date)
+        guard !state.lmStudioInFlight.isEmpty else { return nil }
+        if let idx = state.lmStudioInFlight.firstIndex(where: { !model.isEmpty && $0.model == model }) {
+            return state.lmStudioInFlight.remove(at: idx)
+        }
+        return state.lmStudioInFlight.removeFirst()
+    }
+
+    private func progressEntry(state: AgentLogState) -> AgentLogEntry {
+        let lead = state.lmStudioInFlight.last(where: { $0.phase == .promptProcessing && $0.promptProgress != nil })
+            ?? state.lmStudioInFlight.first
+        return .turnProgress(activeRequests: max(1, state.lmStudioInFlight.count), promptProgress: lead?.promptProgress, phase: lead?.phase)
+    }
+
+    private func extractPercent(_ line: String, after marker: String) -> Double? {
+        guard let range = line.range(of: marker),
+              let pctIdx = line[range.upperBound...].firstIndex(of: "%"),
+              let val = Double(line[range.upperBound..<pctIdx].trimmingCharacters(in: .whitespaces)),
+              val.isFinite else { return nil }
+        return min(100, max(0, val))
     }
 
     // MARK: Helpers

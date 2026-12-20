@@ -21,6 +21,10 @@ enum AgentLogEntry: Equatable {
     case turnContext(model: String, project: String)
     /// Work continues; nil when the line was not worth decoding for its time.
     case turnActive(Date?)
+    /// Local inference progress (parallel request count, prompt % and phase).
+    case turnProgress(activeRequests: Int, promptProgress: Double?, phase: LocalInferencePhase?)
+    /// Post-completion generation throughput in tokens per second.
+    case throughput(provider: AgentProvider, tokensPerSecond: Double)
     /// A step ended expecting the agent to go on; unless work follows soon,
     /// the agent stopped there and its turn is over.
     case turnSettled(Date)
@@ -105,6 +109,8 @@ struct AgentLogState: Equatable {
     var lmStudioPromptTokens = 0
     var lmStudioCompletionTokens = 0
     var lmStudioReasoningTokens = 0
+    /// Ephemeral FIFO queue of in-flight LM Studio server requests (not archived).
+    var lmStudioInFlight: [LMStudioInFlightRequest] = []
 
     mutating func setUnmeteredResponse(_ response: CursorUnmeteredResponse?, id: String) {
         let previous = cursorUnmeteredResponses[id]
@@ -143,6 +149,17 @@ struct AgentLogState: Equatable {
         }
         return changed
     }
+}
+
+/// An in-flight LM Studio server request tracked in memory for parallel
+/// concurrency count, prompt-processing progress, and post-turn tok/s.
+struct LMStudioInFlightRequest: Equatable {
+    var startedAt: Date
+    var model: String
+    var phase: LocalInferencePhase
+    var promptProgress: Double?
+    var generationStartedAt: Date?
+    var lastActivity: Date
 }
 
 /// Per-session turn and model tracking for OpenCode databases.

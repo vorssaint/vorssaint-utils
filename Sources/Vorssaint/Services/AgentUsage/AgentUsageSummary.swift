@@ -115,6 +115,10 @@ struct AgentUsageSnapshot: Equatable {
     var lastActivity: [AgentProvider: Date] = [:]
     /// Providers with anything on disk: usage, limits or a turn.
     var seen: Set<AgentProvider> = []
+    /// Post-completion generation throughput (tokens/sec) for local providers.
+    var lastTokensPerSecond: [AgentProvider: Double] = [:]
+    /// On-demand loaded local models reported by loopback runtime APIs.
+    var loadedModels: [AgentProvider: [LocalLoadedModel]] = [:]
     /// The enabled Cursor transcript root can exist before the first session.
     var cursorProjectsFound = false
     private(set) var hasUndatedCursorActivity = false

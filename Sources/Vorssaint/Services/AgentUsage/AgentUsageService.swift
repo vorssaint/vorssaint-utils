@@ -80,6 +80,8 @@ final class AgentUsageService: ObservableObject {
     private var online = true
     /// The AI page is on the island, which asks Claude Code more often.
     private var pageVisible = false
+    /// On-demand timer that refreshes loaded local models only while the AI page is open.
+    private var localRefreshTimer: Timer?
 
     // Confined to `queue`.
     private var readerSession = -1
@@ -107,6 +109,7 @@ final class AgentUsageService: ObservableObject {
     private var claudeAppHistory: AgentClaudeAppUsage.History?
     private var claudeAppSamples: [AgentClaudeAppUsage.Sample] { claudeAppHistory?.samples ?? [] }
     private var claudeAccountLimits: AgentLimits?
+    private var localLoadedModels: [AgentProvider: [LocalLoadedModel]] = [:]
     private var shippedPrices: AgentPriceList?
     private var previousLimits: [AgentProvider: AgentLimits] = [:]
     /// Warned windows, each waiting for its renewal.
@@ -157,6 +160,7 @@ final class AgentUsageService: ObservableObject {
         // A page torn down with the island never reports leaving, so the
         // minute cadence would outlive it.
         pageVisible = false
+        stopLocalRefreshTimer()
         guard running, !paused else { return }
         paused = true
         cancelClaudeLimits()
@@ -189,6 +193,7 @@ final class AgentUsageService: ObservableObject {
     func stop(keepingProgress keeps: Bool = true, pausingAccounts: Bool = true) {
         if pausingAccounts { CodexProfileLimitsService.shared.pause() }
         pageVisible = false
+        stopLocalRefreshTimer()
         // A first read still going stops at its next chunk, so the wait
         // below is short.
         if running { cancellation.cancel() }
@@ -230,6 +235,7 @@ final class AgentUsageService: ObservableObject {
             claudeProfileReading = ClaudeAccountProfile.Reading()
             claudeAppHistory = nil
             claudeAccountLimits = nil
+            localLoadedModels.removeAll()
             savedMark = nil
             lastSave = .distantPast
         }
@@ -253,6 +259,8 @@ final class AgentUsageService: ObservableObject {
         if !preview { pageVisible = true }
         guard running else { return }
         refreshClaudeLimits(pageShows: true)
+        refreshLocalLoadedModels()
+        startLocalRefreshTimerIfNeeded()
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             readClaudePlan()
@@ -264,6 +272,39 @@ final class AgentUsageService: ObservableObject {
 
     func pageDidDisappear() {
         pageVisible = false
+        stopLocalRefreshTimer()
+    }
+
+    private func startLocalRefreshTimerIfNeeded() {
+        stopLocalRefreshTimer()
+        guard running, !paused, pageVisible, providers.contains(where: \.isLocal) else { return }
+        let timer = Timer(timeInterval: 8, repeats: true) { [weak self] _ in
+            self?.refreshLocalLoadedModels()
+        }
+        timer.tolerance = 2
+        RunLoop.main.add(timer, forMode: .common)
+        localRefreshTimer = timer
+    }
+
+    private func stopLocalRefreshTimer() {
+        localRefreshTimer?.invalidate()
+        localRefreshTimer = nil
+    }
+
+    private func refreshLocalLoadedModels() {
+        guard running, !paused else { return }
+        let wanted = Set(providers.filter(\.isLocal))
+        guard !wanted.isEmpty else { return }
+        let currentSession = session
+        LocalLLMRuntimeMonitor.fetchLoadedModels(for: wanted, home: home) { [weak self] loaded in
+            guard let self else { return }
+            self.queue.async {
+                guard self.readerSession == currentSession else { return }
+                guard self.localLoadedModels != loaded else { return }
+                self.localLoadedModels = loaded
+                self.schedulePublish()
+            }
+        }
     }
 
     /// A deliberate retry after choosing or signing in to an account.
@@ -709,9 +750,11 @@ final class AgentUsageService: ObservableObject {
         if let codex = AgentPlans.codex(planType: store.codexPlan) { plans[.codex] = codex }
         let hasCursor = watchedRoots.contains { $0.provider == .cursor }
         let transcripts = hasCursor ? cursors.values.filter { $0.provider == .cursor } : []
-        let next = store.snapshot(plans: plans, providers: enabled, now: Date(), cursorProjectsFound: hasCursor,
+        var next = store.snapshot(plans: plans, providers: enabled, now: Date(), cursorProjectsFound: hasCursor,
                                   cursorActivity: transcripts.map { $0.transcriptActivity(in: store) },
                                   cursorLastActivity: transcripts.compactMap(\.state.cursorLastActivity).max())
+        next.loadedModels = localLoadedModels.filter { enabled.contains($0.key) && !$0.value.isEmpty }
+        for provider in next.loadedModels.keys { next.seen.insert(provider) }
         published = next
         checkBudget(next)
         let checked = enabled.contains(.claude) ? claudeAppSamples.last?.date : nil

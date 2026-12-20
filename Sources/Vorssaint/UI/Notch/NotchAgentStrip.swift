@@ -40,11 +40,30 @@ struct NotchAgentStrip: View {
             ? geometry.compactActivityEdgeInset(boxHeight: iconSize + 4, radius: (iconSize + 4) / 2) : 0
         let textInset = !geometry.compactActivityUsesFooter
             ? geometry.compactActivityEdgeInset(boxHeight: textSize * 0.72, radius: 0) : 0
+        let localPromptProgress = live.first(where: { $0.provider.isLocal && $0.promptProgress != nil })?.promptProgress
+        let localParallel = live.filter(\.provider.isLocal).reduce(0) { $0 + max(1, $1.activeRequests) }
         HStack(spacing: 0) {
             Button { service.openActivity(.agents) } label: {
-                HStack(spacing: 1) {
+                HStack(spacing: 2) {
                     if geometry.compactActivityWingWidth >= 28 {
-                        ForEach(working) { NotchAgentGlyph(provider: $0, size: iconSize) }
+                        ForEach(working) { provider in
+                            if provider.isLocal, let progress = localPromptProgress {
+                                ZStack {
+                                    NotchAgentRing(value: progress, tint: provider.tint, lineWidth: 1.6)
+                                        .frame(width: iconSize + 4, height: iconSize + 4)
+                                    NotchAgentGlyph(provider: provider, size: max(7, iconSize - 4))
+                                }
+                            } else {
+                                NotchAgentGlyph(provider: provider, size: iconSize)
+                            }
+                        }
+                        if localParallel > 1 {
+                            Text("×\(localParallel)")
+                                .font(.system(size: max(9, textSize - 3), weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(tint)
+                                .lineLimit(1)
+                        }
                     }
                 }
                 .padding(.leading, iconInset)

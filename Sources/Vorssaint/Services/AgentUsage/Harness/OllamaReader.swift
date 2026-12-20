@@ -67,6 +67,15 @@ struct OllamaReader: AgentHarnessReader {
         let record = AgentUsageRecord(provider: .ollama, date: date, model: model, project: project,
                                       session: session, requests: 1, tokens: tokens,
                                       cost: 0.0, savings: 0.0, reportedCost: true)
-        return [.usage(key: key, record: record, billable: AgentBillable(tokens: tokens))]
+        var entries: [AgentLogEntry] = [.usage(key: key, record: record, billable: AgentBillable(tokens: tokens))]
+        // Native Ollama responses report `eval_duration` in nanoseconds.
+        if completionTokens > 0, let durationNs = (obj["eval_duration"] as? NSNumber)?.doubleValue,
+           durationNs.isFinite, durationNs >= 500_000_000 {
+            let tps = Double(completionTokens) / (durationNs / 1_000_000_000)
+            if tps.isFinite, tps > 0, tps < 100_000 {
+                entries.append(.throughput(provider: .ollama, tokensPerSecond: tps))
+            }
+        }
+        return entries
     }
 }

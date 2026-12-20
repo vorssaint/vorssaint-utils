@@ -148,6 +148,13 @@ struct AgentPlan: Equatable {
     let monthlyPrice: Double?
 }
 
+/// Phase of an active local LLM inference turn.
+enum LocalInferencePhase: Equatable {
+    case promptProcessing
+    case reasoning
+    case generating
+}
+
 /// A turn an agent is working on right now, from its session log.
 struct AgentLiveSession: Equatable, Identifiable {
     let id: String
@@ -158,6 +165,10 @@ struct AgentLiveSession: Equatable, Identifiable {
     var project: String
     var tokens: AgentTokens
     var cost: Double
+    /// Ephemeral local-LLM live telemetry (not persisted to the usage archive).
+    var activeRequests: Int = 1
+    var promptProgress: Double? = nil
+    var phase: LocalInferencePhase? = nil
 }
 
 /// Something worth a moment in the closed island.

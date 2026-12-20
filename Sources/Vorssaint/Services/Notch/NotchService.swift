@@ -5026,8 +5026,16 @@ final class NotchService: ObservableObject {
         }
         switch event {
         case .finished(let provider, let duration, let cost, _, _):
+            let tpsText: String = {
+                guard provider.isLocal,
+                      let tps = AgentUsageService.shared.snapshot.lastTokensPerSecond[provider],
+                      tps.isFinite, tps > 0 else { return "" }
+                return "\(Int(tps.rounded())) tok/s"
+            }()
             show(NotchNotice(event: .agents, title: text.finished(provider.displayName),
-                             detail: [AgentFormat.duration(duration, locale: locale), cost > 0 ? AgentFormat.cost(cost) : ""]
+                             detail: [AgentFormat.duration(duration, locale: locale),
+                                      cost > 0 ? AgentFormat.cost(cost) : "",
+                                      tpsText]
                                 .filter { !$0.isEmpty }.joined(separator: " · "),
                              symbol: provider.symbol, agent: provider))
             // After the notice, the companion cheers the finished task.
