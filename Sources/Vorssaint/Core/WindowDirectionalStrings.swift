@@ -8,11 +8,14 @@ struct WindowDirectionalStrings {
     static func localized(_ language: AppLanguage) -> WindowDirectionalStrings {
         switch language {
         case .enUS: return .init(title: "Shortcut + pointer layout", caption: "Hold the shortcut, move the pointer toward an edge or corner, then release to place the active window.")
+        case .nl: return .init(title: "Vensterindeling met sneltoets en aanwijzer", caption: "Houd de sneltoets ingedrukt, beweeg de aanwijzer naar een rand of hoek en laat los om het actieve venster te plaatsen.")
         case .ptBR: return .init(title: "Atalho + ponteiro", caption: "Segure o atalho, mova o ponteiro para uma borda ou canto e solte para posicionar a janela ativa.")
         case .tr: return .init(title: "Kestirme + işaretçi düzeni", caption: "Kestirmeyi basılı tutun, işaretçiyi bir kenara veya köşeye götürün ve etkin pencereyi yerleştirmek için bırakın.")
         case .ru: return .init(title: "Сочетание + указатель", caption: "Удерживайте сочетание, переместите указатель к краю или углу и отпустите, чтобы разместить активное окно.")
         case .es: return .init(title: "Atajo + puntero", caption: "Mantén el atajo, mueve el puntero hacia un borde o esquina y suéltalo para colocar la ventana activa.")
+        case .ca: return .init(title: "Disposició amb drecera + punter", caption: "Mantén premuda la drecera, mou el punter cap a una vora o un angle i deixa-la anar per col·locar la finestra activa.")
         case .sk: return .init(title: "Skratka + kurzor", caption: "Podržte skratku, presuňte kurzor k okraju alebo rohu a uvoľnením umiestnite aktívne okno.")
+        case .cs: return .init(title: "Zkratka + kurzor", caption: "Podržte zkratku, přesuňte kurzor k okraji nebo rohu a uvolněním umístěte aktivní okno.")
         case .de: return .init(title: "Kürzel + Zeiger", caption: "Kürzel halten, Zeiger zu einem Rand oder einer Ecke bewegen und loslassen, um das aktive Fenster anzuordnen.")
         case .fr: return .init(title: "Raccourci + pointeur", caption: "Maintenez le raccourci, déplacez le pointeur vers un bord ou un coin, puis relâchez pour placer la fenêtre active.")
         case .it: return .init(title: "Scorciatoia + puntatore", caption: "Tieni premuta la scorciatoia, sposta il puntatore verso un bordo o angolo e rilascia per posizionare la finestra attiva.")
