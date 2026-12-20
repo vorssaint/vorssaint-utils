@@ -340,6 +340,8 @@ enum LocalizationTests {
             .zhTW: ("最高 ", "寬高減半，最小 \(minimum) 像素", "從編輯器匯出"),
             .zhHK: ("最高 ", "闊度和高度減半，最小 \(minimum) 像素", "從編輯器匯出"),
             .uk: ("до ", "½ ширини й висоти, від \(minimum) пікс.", "з редактора"),
+            .ar: ("الحد الأقصى ", "نصف العرض والارتفاع، الحد الأدنى \(minimum) px", "من المحرر"),
+            .fa: ("حداکثر ", "نصف عرض و ارتفاع، حداقل \(minimum) px", "از ویرایشگر"),
         ]
         let cap = RecorderSupport.exportFrameRate(captured: 60, quality: .fast)
         suite.expect(Set(hints.keys) == Set(AppLanguage.allCases), "check every recorder translation")

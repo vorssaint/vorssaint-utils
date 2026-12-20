@@ -202,6 +202,7 @@ extension WindowPreviewExclusionStrings {
     )
 
     static let ar = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "تحدد هذه القائمة أيقونات شريط الأيقونات التي تعرض معاينة النوافذ عند تمرير المؤشر عليها.",
         sectionTitle: "مصغّرات النوافذ",
         listTitle: "الإيقاف المؤقت في هذه التطبيقات",
         addButton: "إضافة تطبيق…",
@@ -210,6 +211,7 @@ extension WindowPreviewExclusionStrings {
     )
 
     static let fa = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "این فهرست مشخص می‌کند با قرار دادن اشاره‌گر روی کدام نمادهای داک، پیش‌نمایش پنجره‌ها نشان داده شود.",
         sectionTitle: "تصاویر بندانگشتی پنجره",
         listTitle: "توقف در این برنامه‌ها",
         addButton: "افزودن برنامه…",

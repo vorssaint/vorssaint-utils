@@ -169,6 +169,8 @@ enum ShelfReplacementStrings {
         case .zhHans: return "此位置已有其他文件。要打开它并更新文件架吗？"
         case .zhTW, .zhHK: return "此位置有其他檔案。要打開並更新檔案架嗎？"
         case .uk: return "Тут інший файл. Відкрити його й оновити полицю?"
+        case .ar: return "يوجد ملف آخر هنا. هل تريد فتحه وتحديث الرف؟"
+        case .fa: return "فایل دیگری اینجا هست. باز شود و قفسه به‌روز شود؟"
         }
     }
 }

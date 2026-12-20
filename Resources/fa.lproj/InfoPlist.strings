@@ -2,7 +2,7 @@
 "NSAppleEventsUsageDescription" = "‏Vorssaint از خودکارسازی برای انتقال فایل‌ها، بردن موارد به سطل زباله، باز کردن فرمان‌های درخواستی و کنترل پخش در برنامه‌های رسانهٔ شما استفاده می‌کند.";
 
 /* macOS Screen & System Audio Recording permission prompt. */
-"NSAudioCaptureUsageDescription" = "‏Vorssaint از صدای هر برنامه برای تنظیم میزان صدای آن در میکسر، برای حرکت دادن نوارهای موسیقی Dynamic Island و برای گنجاندن صدای مک در ضبط‌های صفحه‌ای که شما آغاز می‌کنید استفاده می‌کند. چیزی مک شما را ترک نمی‌کند.";
+"NSAudioCaptureUsageDescription" = "‏Vorssaint از صدای هر برنامه برای میکسر صدا و نوارهای موسیقی Dynamic Island استفاده می‌کند. شما تصمیم می‌گیرید صدای مک در ضبط‌های صوتی یا ضبط‌های صفحه گنجانده شود، از طریق AirPlay پخش شود، یا ضبطی به اشتراک گذاشته شود.";
 
 /* macOS Bluetooth permission prompt. */
 "NSBluetoothAlwaysUsageDescription" = "‏Vorssaint از بلوتوث فقط برای خواندن سطح باتری لوازم جانبی متصل استفاده می‌کند. چیزی مک شما را ترک نمی‌کند.";
