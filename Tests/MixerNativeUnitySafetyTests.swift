@@ -53,14 +53,14 @@ enum MixerNativeUnitySafetyTests {
         }
         let skipped = Host()
         skipped.apps = [app]
-        let token = skipped.builds.begin(app.id)!
+        let token = skipped.builds.begin(app.id, configuration: .init(objects: app.audioObjects, outputDeviceUID: app.effectiveOutputDeviceUID!), volume: app.volume)!.token
         skipped.finishUnsafeUnityBuild(for: app, token: token)
         suite.expect(!skipped.apps[0].nativeOutputMatchesDefault && skipped.reconciledEvidence == [false]
                      && skipped.refreshes == 1 && !skipped.needsPermission && !skipped.builds.isCurrent(app.id, token: token),
                      "an unsafe preparation skips IO without a permission error or an immediate rebuild from stale evidence")
         let obsolete = Host()
         obsolete.apps = [app]
-        let oldToken = obsolete.builds.begin(app.id)!
+        let oldToken = obsolete.builds.begin(app.id, configuration: .init(objects: app.audioObjects, outputDeviceUID: app.effectiveOutputDeviceUID!), volume: app.volume)!.token
         obsolete.builds.invalidateAll()
         obsolete.finishUnsafeUnityBuild(for: app, token: oldToken)
         suite.expect(obsolete.apps[0].nativeOutputMatchesDefault && obsolete.refreshes == 0,
@@ -107,7 +107,7 @@ enum MixerNativeUnitySafetyTests {
         changedTarget.apps = [newRoute]
         suite.expect(changedTarget.admitCompletedUnityBuild(superseded, for: app) && superseded.stops == 0,
                      "an old build for another target is left to normal install validation rather than misclassified as unsafe unity")
-        let routeToken = changedTarget.builds.begin(app.id)!
+        let routeToken = changedTarget.builds.begin(app.id, configuration: .init(objects: app.audioObjects, outputDeviceUID: app.effectiveOutputDeviceUID!), volume: app.volume)!.token
         changedTarget.finishUnsafeUnityBuild(for: app, token: routeToken)
         suite.expect(changedTarget.rerouted == [newRoute] && changedTarget.apps[0].nativeOutputMatchesDefault
                      && changedTarget.refreshes == 0,
