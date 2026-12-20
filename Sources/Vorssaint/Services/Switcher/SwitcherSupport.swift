@@ -1496,10 +1496,15 @@ enum SwitcherSupport {
     /// keep a closed window in their list with that flag set (issue #512,
     /// Finder), and the window keeps its Space, so the leftover check cannot
     /// see it. A window the Dock really holds carries the window server's
-    /// minimized tag. One that is off screen, ordered out and without the tag
-    /// was closed. Every missing answer, a hidden app and a visible surface
-    /// keep the window, so a real minimized window is never dropped on a
-    /// guess. The window server questions are asked only for a suspect.
+    /// minimized tag, also with "Minimize windows into application icon"
+    /// (measured on macOS 27.2 with TextEdit and Finder). One that is off
+    /// screen, ordered out and without the tag was closed. Every missing
+    /// answer, a hidden app and a visible surface keep the window, so a real
+    /// minimized window is never dropped on a guess. The window server
+    /// questions are asked only for a suspect.
+    /// `SpaceWindowBridge.unlistedWindowWasClosed` covers the opposite case,
+    /// a closed window the app no longer lists, with the same ordering and
+    /// tag. Keep the two in step.
     static func minimizedClaimIsStale(isOnScreen: Bool,
                                       isAppHidden: Bool,
                                       isOrderedIn: () -> Bool?,
