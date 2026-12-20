@@ -496,7 +496,8 @@ final class WindowLayoutService: ObservableObject {
                         app: NSRunningApplication,
                         onScreenWindowIDs: Set<CGWindowID>,
                         capability: WindowLayoutTargetCapability) -> WindowLayoutTarget? {
-        guard role(of: window) == (kAXWindowRole as String),
+        // The app named this element as its focused, main or listed window.
+        guard SwitcherSupport.describesWindow(role: role(of: window), bundleIdentifier: app.bundleIdentifier),
               !boolAttribute(window, kAXMinimizedAttribute as String),
               stringAttribute(window, kAXSubroleAttribute as String) != "AXFloatingWindow",
               let windowID = AXWindowResolver.windowID(for: window),
