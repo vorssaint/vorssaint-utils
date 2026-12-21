@@ -17,6 +17,12 @@ enum NotchFileToolsSupport {
     static func optimizationTool(for urls: [URL]) -> MediaTool? {
         if MediaTool.imageCompressor.acceptsInputs(urls) { return .imageCompressor }
         if MediaTool.videoCompressor.acceptsInputs(urls) { return .videoCompressor }
+        // Two or more PDFs, or PDFs with images, open the merge tool; a single PDF has no tool
+        // and goes to the shelf. Images alone keep the image tool, and the workspace's tool
+        // picker reaches Text and PDF from there, as it reaches GIF from a video.
+        if urls.count >= MediaTool.pdfMerger.minimumInputs, MediaTool.pdfMerger.acceptsInputs(urls) {
+            return .pdfMerger
+        }
         return nil
     }
 
