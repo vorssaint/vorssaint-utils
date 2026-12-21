@@ -549,30 +549,32 @@ enum MenuBarCalendarIcon {
         let weekday = text(template: "EEE", now: now, locale: locale, calendar: calendar)
         let day = text(template: "d", now: now, locale: locale, calendar: calendar)
         let ink = NSColor.black
-        let canvas = NSSize(width: 19, height: 17)
+        // As tall as the two-line clock, inside the 22 pt status canvas, with
+        // room between the day number and the bottom edge of the page.
+        let canvas = NSSize(width: 21, height: 20)
         let image = NSImage(size: canvas, flipped: false) { _ in
             ink.setStroke()
             let page = NSBezierPath(
-                roundedRect: NSRect(x: 1.5, y: 0.8, width: 16, height: 13.7),
-                xRadius: 2.4, yRadius: 2.4)
+                roundedRect: NSRect(x: 1, y: 0.6, width: 19, height: 16.8),
+                xRadius: 2.8, yRadius: 2.8)
             page.lineWidth = 1.05
             page.stroke()
             let header = NSBezierPath()
             header.lineWidth = 1
-            header.move(to: NSPoint(x: 2.4, y: 11.4))
-            header.line(to: NSPoint(x: 16.6, y: 11.4))
+            header.move(to: NSPoint(x: 1.9, y: 14.6))
+            header.line(to: NSPoint(x: 19.1, y: 14.6))
             header.stroke()
             let rings = NSBezierPath()
             rings.lineWidth = 1.1
             rings.lineCapStyle = .round
-            for x in [CGFloat(5.1), 13.9] {
-                rings.move(to: NSPoint(x: x, y: 13.2))
-                rings.line(to: NSPoint(x: x, y: 16.1))
+            for x in [CGFloat(5.6), 15.4] {
+                rings.move(to: NSPoint(x: x, y: 15.6))
+                rings.line(to: NSPoint(x: x, y: 19.4))
             }
             rings.stroke()
-            let weekdayLine = line(weekday, font: NSFont.systemFont(ofSize: 4.9, weight: .semibold),
+            let weekdayLine = line(weekday, font: NSFont.systemFont(ofSize: 5.4, weight: .semibold),
                                    ink: ink)
-            let dayLine = line(day, font: NSFont.systemFont(ofSize: 7.8, weight: .bold),
+            let dayLine = line(day, font: NSFont.systemFont(ofSize: 9, weight: .bold),
                                ink: ink)
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             func drawCentered(_ line: CTLine, centerY: CGFloat) {
@@ -581,8 +583,8 @@ enum MenuBarCalendarIcon {
                                                y: centerY - bounds.midY)
                 CTLineDraw(line, context)
             }
-            drawCentered(weekdayLine, centerY: 8.9)
-            drawCentered(dayLine, centerY: 4.1)
+            drawCentered(weekdayLine, centerY: 11.9)
+            drawCentered(dayLine, centerY: 5.4)
             return true
         }
         image.isTemplate = true
