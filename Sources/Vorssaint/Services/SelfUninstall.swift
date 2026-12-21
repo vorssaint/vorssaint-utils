@@ -281,6 +281,9 @@ enum SelfUninstall {
         try? FileManager.default.removeItem(atPath: "\(home)/Library/HTTPStorages/\(id)")
         try? FileManager.default.removeItem(
             atPath: "\(home)/Library/HTTPStorages/\(id).binarycookies")
+        // The hook "Set up" added to Claude Code would otherwise keep running
+        // for an app that is gone. Only Vorssaint's own entries are removed.
+        for profile in ClaudeHookSetup.knownProfiles() { try? ClaudeHookSetup.disconnect(profile: profile) }
     }
 
     /// Moves the app's own bundle to the Trash after it quits, then quits. The
