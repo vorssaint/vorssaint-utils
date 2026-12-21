@@ -198,7 +198,7 @@ struct NotchLockScreenPlayer: View {
             Text(playback.track.title ?? text.mediaNowPlaying)
                 .font(.system(size: 18, weight: .bold))
                 .lineLimit(1)
-            if let artist = playback.track.artist ?? playback.track.album {
+            if let artist = playback.track.displayArtist ?? playback.track.album {
                 Text(artist)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(.white.opacity(0.72))
@@ -221,7 +221,7 @@ struct NotchLockScreenPlayer: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(playback.track.title ?? text.mediaNowPlaying)
                         .font(.system(size: 16, weight: .bold))
-                    if let artist = playback.track.artist ?? playback.track.album {
+                    if let artist = playback.track.displayArtist ?? playback.track.album {
                         Text(artist).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.72))
                     }
                 }
