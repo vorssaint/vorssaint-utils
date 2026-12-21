@@ -10,7 +10,7 @@ import Foundation
 /// running token totals, and `meta.json` beside it the times and working
 /// folder; Vibe replaces each file whole. Older sessions keep one `meta.json`
 /// in a `session_*` folder, with the totals under `stats`. Only the session's
-/// identifier, times, working folder, turn status and token totals are decoded; the
+/// identifier, times, working folder, turn status, model and token totals are decoded; the
 /// transcript, journal and chunks are never opened.
 struct VibeReader: AgentHarnessReader {
     static let metadata = "meta.json"
@@ -43,21 +43,32 @@ struct VibeReader: AgentHarnessReader {
         let environment = meta["environment"] as? [String: Any]
         if let folder = (environment?["working_directory"] ?? meta["cwd"] ?? meta["origin_directory"]) as? String,
            !folder.isEmpty {
-            state.project = AgentLogParser.projectName(folder)
+            let name = AgentLogParser.projectName(folder)
+            state.project = UUID(uuidString: name) == nil ? name : ""
         }
-        let activity = Self.activity(meta, project: state.project, now: now)
+        let model = Self.model(meta)
+        let activity = Self.activity(meta, project: state.project, model: model, now: now)
         guard tokens.total > 0 else { return activity }
         // The totals cover the whole session and grow with each save; one key
-        // per session keeps the largest reading. The files name no model, so
-        // no list price applies, and count no responses, so none is recorded.
+        // per session keeps the largest reading. The selected model labels the session,
+        // not individual responses after a model switch.
         return activity + [.usage(key: "vibe:\(state.session)", record: AgentUsageRecord(
-            provider: .vibe, date: date, model: "", project: state.project, session: state.session,
+            provider: .vibe, date: date, model: model, project: state.project, session: state.session,
             requests: 0, tokens: tokens, cost: nil, savings: 0), billable: AgentBillable(tokens: tokens, isAggregate: true))]
+    }
+
+    private static func model(_ meta: [String: Any]) -> String {
+        let config = meta["config"] as? [String: Any]
+        for case let name as String in [meta["active_model"], config?["active_model"], config?["model_name"]] {
+            let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !value.isEmpty && value.count <= 128 { return AgentLogParser.native(value) }
+        }
+        return ""
     }
 
     // CURRENT is replaced atomically. Each snapshot must stand alone, even
     // before the first billable reply or after a missed intermediate save.
-    private static func activity(_ meta: [String: Any], project: String, now: Date) -> [AgentLogEntry] {
+    private static func activity(_ meta: [String: Any], project: String, model: String, now: Date) -> [AgentLogEntry] {
         guard let status = meta["sessionStatus"] as? String,
               let updated = AgentLogParser.seconds(meta["updatedAt"]) else { return [] }
         let date = min(updated, now)
@@ -68,7 +79,7 @@ struct VibeReader: AgentHarnessReader {
                 entries.append(.turnBegan(start))
             }
             return entries + [.turnActive(date), .turnBlocked(status == "blocked"),
-                              .turnContext(model: "", project: project)]
+                              .turnContext(model: model, project: project)]
         case "idle", "failed", "archived":
             let completed = status == "idle" && meta["turnStatus"] as? String == "completed"
             return [.turnEnded(AgentLogParser.seconds(meta["turnEnd"]) ?? date, completed: completed, duration: nil)]
@@ -78,7 +89,7 @@ struct VibeReader: AgentHarnessReader {
     }
 
     // The desktop app publishes the listing before it checkpoints the turn.
-    // Keep only the public status and timestamps, never the preview or reason.
+    // Keep only the public status, model and timestamps, never the preview or reason.
     static func liveSummary(_ data: Data, files: CursorTranscriptAccess) -> Data? {
         guard let entry = AgentLogParser.object(data)?["entry"] as? [String: Any],
               let session = entry["session"] as? [String: Any],
@@ -88,7 +99,9 @@ struct VibeReader: AgentHarnessReader {
               let type = status["type"] as? String,
               let updated = session["updatedAt"] as? NSNumber else { return nil }
         var result: [String: Any] = ["session_id": id, "sessionStatus": type, "updatedAt": updated]
+        result["active_model"] = (entry["metadata"] as? [String: Any])?["active_model"]
         if let meta = files.contents(of: metadata, limit: AgentLogReader.maximumLine).flatMap(AgentLogParser.object) {
+            if result["active_model"] == nil { result["active_model"] = model(meta) }
             result["origin_directory"] = meta["origin_directory"]
         }
         return try? JSONSerialization.data(withJSONObject: result)
@@ -118,6 +131,7 @@ struct VibeReader: AgentHarnessReader {
         if let folder = (meta["environment"] as? [String: Any])?["working_directory"] {
             object["environment"] = ["working_directory": folder]
         }
+        object["active_model"] = model(meta)
         object["tokenUsage"] = session["tokenUsage"]
         object["updatedAt"] = session["updatedAt"]
         // Do not surface subagents as separate tasks or copy callback details.

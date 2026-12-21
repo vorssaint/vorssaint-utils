@@ -657,7 +657,7 @@ private struct NotchAgentLiveCard: View {
             // Tokens the agent wrote, as its own window counts them; every
             // call also reads the whole context again, which the tooltip and
             // the cost include.
-            if session.provider != .cursor && session.provider != .vibe {
+            if session.provider != .cursor && (session.provider != .vibe || !session.model.isEmpty) {
                 Text([AgentPricing.displayName(session.model),
                       session.tokens.output > 0 ? text.written(AgentFormat.tokens(session.tokens.output)) : "",
                       session.cost > 0 ? AgentFormat.cost(session.cost) : ""]

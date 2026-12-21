@@ -56,7 +56,7 @@ enum HarnessReaderContractTests {
             let root = AgentLogRoot(provider: .vibe, url: AgentLogRoot.canonical(folder))
             let listing = root.url.appending(path: "unified/x/listing-summary.json")
             try FileManager.default.createDirectory(at: listing.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let summary = #"{"entry":{"session":{"id":"x","status":{"type":"running"},"updatedAt":1790000300000,"preview":"private"}}}"#
+            let summary = #"{"entry":{"metadata":{"active_model":"mistral-5-0-flash"},"session":{"id":"x","status":{"type":"running"},"updatedAt":1790000300000,"preview":"private"}}}"#
             try line(summary).write(to: listing)
             suite.expect(AgentLogReader.isLog(listing.path) && root.accepts(listing.path), "Vibe watches the live listing")
             let cursor = AgentLogCursor(path: listing.path, provider: .vibe)
@@ -65,6 +65,10 @@ enum HarnessReaderContractTests {
                 suite.expect(!String(decoding: data, as: UTF8.self).contains("private"), "Vibe drops listing previews")
                 activity = VibeReader().parse(data, state: &cursor.state, now: now)
             }
+            suite.expect(activity.contains(.turnContext(model: "mistral-5-0-flash", project: "")),
+                         "Vibe reports the selected model before the checkpoint")
+            suite.expect(AgentPricing.displayName("mistral-5-0-flash") == "Mistral 5.0 Flash",
+                         "Vibe shows a readable version and model family")
             suite.expect(activity.contains(.turnActive(now)), "Vibe starts from a listing before CURRENT advances")
             _ = try publish("running")
             suite.expect(store.turns["x"]?.blocked == false, "Vibe resumes")
@@ -348,7 +352,7 @@ enum HarnessReaderContractTests {
                       "CURRENT")
         }
         do {
-            try write(#"{"archived_at":null,"end_time":null,"environment":{"working_directory":"/Users/me/code/app"},"#
+            try write(#"{"config":{"model_name":"mistral-5-0-flash"},"end_time":null,"environment":{"working_directory":"/Users/me/code/app"},"#
                       + #""origin_directory":"/Users/me/code","session_id":"\#(id)","#
                       + #""start_time":"2026-09-21T23:40:00Z","title":"private title","username":"me"}"#, "meta.json")
             try write(#"{"role":"user","content":"private"}"# + "\n", "journal/0000000000000004.jsonl")
@@ -385,7 +389,7 @@ enum HarnessReaderContractTests {
         AgentLogReader.readAppended(cursor, line: consume)
         suite.expect(read.count == 1 && read.first.map {
             $0.tokens == AgentTokens(input: 400, cacheRead: 600, output: 200) && $0.session == id
-                && $0.project == "app" && $0.model.isEmpty && $0.cost == nil && $0.requests == 0
+                && $0.project == "app" && $0.model == "mistral-5-0-flash" && $0.cost == nil && $0.requests == 0
                 && $0.date == Date(timeIntervalSince1970: 1_790_000_300)
         } == true, "a unified Vibe session counts its projected totals once, cached input apart, at its last update")
 
