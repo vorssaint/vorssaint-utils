@@ -2685,16 +2685,54 @@ enum NotchAgentTests {
                      "only a reading that gains or loses a character changes the strip's width")
         let geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), safeAreaTop: 32,
                                      cameraWidth: 185, layout: .spacious, compactSideRoom: 300)
-        suite.expect(geometry.compactAgentGeometry(wing: 57.2).compactActivityWingWidth == 58
-                        && geometry.compactAgentGeometry(wing: 57.2).compactActivitySize.width == 185 + 116,
-                     "the wings take the width the reading needs, with the camera between them")
-        suite.expect(geometry.compactAgentGeometry(wing: 12).compactActivityWingWidth == 44
-                        && geometry.compactAgentGeometry(wing: 300).compactActivityWingWidth == 80,
-                     "a wing is never narrower than the music strip's nor wider than the menus allow")
+        let strips = [599, 600, 3599, 3600].map { elapsed in
+            geometry.compactAgentGeometry(providers: 1, reading: AgentFormat.clock(TimeInterval(elapsed)))
+        }
+        let frames = strips.map { $0.frame(for: $0.compactActivitySize) }
+        suite.expect(frames.allSatisfy { $0.minX == frames[0].minX }
+                        && frames[0].maxX < frames[1].maxX && frames[1].maxX == frames[2].maxX
+                        && frames[2].maxX < frames[3].maxX,
+                     "a timer gaining digits grows only the reading side of a single-provider strip")
+        let many = geometry.compactAgentGeometry(providers: 5, reading: "9:59")
+        let frame = many.frame(for: many.compactActivitySize)
+        let wings = many.agentStripLayout?.wings ?? .zero
+        suite.expect(many.agentStripLayout?.visibleMarks == 5 && frame.minX < frames[0].minX
+                        && frame.maxX == frames[0].maxX && frame.minX + wings.leading == geometry.physicalCamera?.minX
+                        && frame.maxX - wings.trailing == geometry.physicalCamera?.maxX,
+                     "all five provider marks fit on their own side while the camera and reading stay in place")
         var crowded = geometry
+        crowded.compactSideRoom = 56.5
+        let clipped = crowded.compactAgentGeometry(providers: 5, reading: "1:00:00")
+        let limitedWings = clipped.agentStripLayout?.wings ?? .zero
+        suite.expect(clipped.agentStripLayout?.visibleMarks == 2 && limitedWings.leading <= 56
+                        && limitedWings.trailing == 56 && !clipped.compactActivityUsesFooter,
+                     "a crowded menu bar fits only whole marks and bounds the reading independently")
+        let fitted = NotchGeometry(screen: geometry.screen, safeAreaTop: 32, cameraWidth: 185,
+                                   physicalCameraX: geometry.screen.midX - 90, compactSideRoom: 200,
+                                   cameraFit: NotchCameraFit(width: -10, height: 0))
+        let fittedStrip = fitted.compactAgentGeometry(providers: 1, reading: "9:59")
+        let fittedLayout = fittedStrip.agentStripLayout!
+        let fittedFrame = fittedStrip.frame(for: fittedStrip.compactActivitySize)
+        let glyphEnd = fittedFrame.minX + fittedLayout.markInset + NotchAgentStripLayout.glyphSide(fittedLayout.markSize)
+        let readingStart = fittedFrame.maxX - fittedLayout.wings.trailing + fittedLayout.textCameraInset
+        suite.expect(glyphEnd <= fitted.physicalCamera!.minX - 6 && readingStart >= fitted.physicalCamera!.maxX + 6,
+                     "a narrowed manual fit leaves clearance at both physical edges of an off-center camera")
+        let picker = crowded.compactAgentGeometry(providers: 5, reading: "1:00:00", centered: true)
+        suite.expect(picker.surfaceShift == 0 && picker.compactActivitySize.width == 185 + 2 * 56,
+                     "the activity picker's header reserves both sides of the camera")
+        crowded.compactSideRoom = 43
+        suite.expect(crowded.compactAgentGeometry(providers: 1, reading: "1%").agentStripLayout?.visibleMarks == 1,
+                     "one whole mark can fit in less than 44 points")
+        let status = CGRect(x: geometry.screen.midX + 185 / 2 + 48, y: 950, width: 120, height: 32)
+        var uneven = geometry
+        uneven.compactMenuRoom = NotchMenuBarLayout.sideRoom(screen: geometry.screen, cameraWidth: 185,
+                                                             barHeight: 32, occupied: [status])
+        let unevenStrip = uneven.compactAgentGeometry(providers: 5, reading: "1:00:00")
+        suite.expect(unevenStrip.agentStripLayout?.visibleMarks == 5 && unevenStrip.frame(for: unevenStrip.compactActivitySize).maxX <= status.minX - 8,
+                     "a menu beside the timer leaves all five logos visible on the unobstructed side")
         crowded.compactSideRoom = 30
-        suite.expect(crowded.compactAgentGeometry(wing: 57).compactActivityWingWidth == 0
-                        && !crowded.compactAgentGeometry(wing: 57).compactActivityUsesFooter,
+        let bare = crowded.compactAgentGeometry(providers: 1, reading: "1:00:00")
+        suite.expect(bare.agentStripLayout?.visibleMarks == 0 && bare.compactActivitySize == CGSize(width: 185, height: 32),
                      "without room beside the camera the strip keeps to the cutout, never below it")
     }
 
@@ -3378,8 +3416,8 @@ enum NotchAgentTests {
                         && geometry.expandedSize(module: .agents, agentsHeight: 0).height
                         == geometry.headerTopInset + geometry.headerChromeHeight + NotchLayout.emptyHeight,
                      "a short set of cards leaves a short island and a long one scrolls inside the budget")
-        let strip = geometry.compactAgentGeometry(wing: 72)
-        suite.expect(!strip.compactActivityUsesFooter && strip.compactActivityWingWidth == 72,
+        let strip = geometry.compactAgentGeometry(providers: 1, reading: "1:02:05")
+        suite.expect(!strip.compactActivityUsesFooter && strip.agentStripLayout?.visibleMarks == 1,
                      "a working agent stays beside the camera")
     }
 
