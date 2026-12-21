@@ -140,6 +140,11 @@ final class ScrollInverter: ObservableObject {
 
     private func start() {
         ScrollWheelHIDStage.shared.setWatching(true, for: .wheelTap)
+        ScrollWheelHIDStage.shared.setGridProcessor { [weak self] event in
+            guard let self else { return Unmanaged.passUnretained(event) }
+            return self.processDockGridAtHID(event)
+        }
+        DockStackGridTracker.shared.setWatching(true)
         if let port = tapStateLock.withLock({ tap }) {
             CGEvent.tapEnable(tap: port, enable: true)
             setSourceTracking(true)
@@ -163,6 +168,8 @@ final class ScrollInverter: ObservableObject {
         ) else {
             ScrollWheelTarget.shared.setEnabled(false)
             setSourceTracking(false)
+            ScrollWheelHIDStage.shared.setGridProcessor(nil)
+            DockStackGridTracker.shared.setWatching(false)
             ScrollWheelHIDStage.shared.setWatching(false, for: .wheelTap)
             isRunning = false
             // A create that fails during the session handoff gets one more look once the switch settles.
@@ -204,6 +211,8 @@ final class ScrollInverter: ObservableObject {
         tapCreationRetryWork = nil
         tapCreationRetryUsed = false
         setSourceTracking(false)
+        ScrollWheelHIDStage.shared.setGridProcessor(nil)
+        DockStackGridTracker.shared.setWatching(false)
         ScrollWheelHIDStage.shared.setWatching(false, for: .wheelTap)
         let (port, source) = tapStateLock.withLock { () -> (CFMachPort?, CFRunLoopSource?) in
             let current = (tap, runLoopSource)
@@ -223,6 +232,61 @@ final class ScrollInverter: ObservableObject {
         linearCarryVertical = 0
         linearCarryHorizontal = 0
         isRunning = false
+    }
+
+    /// The Dock stack grid reads its wheel before the annotated tap can turn
+    /// it. Over that grid, turn the event at the HID stage and mark it so the
+    /// annotated tap leaves it alone. Every other target keeps the existing
+    /// annotated path untouched.
+    private func processDockGridAtHID(_ event: CGEvent) -> Unmanaged<CGEvent>? {
+        guard DockStackGridTracker.shared.contains(event.location),
+              !DockGridWheelLedger.shared.contains(event),
+              isMouseWheelEvent(event) else {
+            return Unmanaged.passUnretained(event)
+        }
+        let before = wheelState(event)
+        let result = handle(type: .scrollWheel, event: event)
+        guard let result else { return nil }
+        let output = result.takeUnretainedValue()
+        // Record only an event this pass actually changed. An excepted app or
+        // a wheel no option touches keeps its ordinary annotated-tap path.
+        if wheelState(output) != before {
+            DockGridWheelLedger.shared.record(output)
+        }
+        return result
+    }
+
+    private struct WheelState: Equatable {
+        let axis1: ScrollWheelAxisDelta
+        let axis2: ScrollWheelAxisDelta
+        let sourceUserData: Int64
+        let flags: CGEventFlags
+    }
+
+    private func wheelState(_ event: CGEvent) -> WheelState {
+        WheelState(
+            axis1: ScrollWheelAxisDelta(event, axis: .vertical),
+            axis2: ScrollWheelAxisDelta(event, axis: .horizontal),
+            sourceUserData: event.getIntegerValueField(.eventSourceUserData),
+            flags: event.flags
+        )
+    }
+
+    /// Classification only, without the gesture timestamp update `handle`
+    /// makes once it commits to processing a wheel event.
+    private func isMouseWheelEvent(_ event: CGEvent) -> Bool {
+        let traits = ScrollWheelEventTraits(
+            isContinuous: event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0,
+            momentumPhase: event.getIntegerValueField(.scrollWheelEventMomentumPhase),
+            scrollPhase: event.getIntegerValueField(.scrollWheelEventScrollPhase),
+            scrollCount: event.getIntegerValueField(.scrollWheelEventScrollCount)
+        )
+        let timestamp = EventTimestamp.nanoseconds(of: event)
+        let secondsSinceGesturePhase = lastGesturePhaseTimestamp.map {
+            Double(timestamp &- $0) / 1_000_000_000.0
+        }
+        return ScrollWheelSupport.isMouseWheel(
+            traits, secondsSinceLastGesturePhase: secondsSinceGesturePhase)
     }
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
@@ -248,6 +312,11 @@ final class ScrollInverter: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
         guard type == .scrollWheel else { return Unmanaged.passUnretained(event) }
+        // A wheel the HID stage already prepared for an open Dock stack grid
+        // must reach the grid exactly once, without a second annotated turn.
+        guard !DockGridWheelLedger.shared.contains(event) else {
+            return Unmanaged.passUnretained(event)
+        }
         // A remote screen posts its scroll below the HID stage, already
         // turned and paced the controlling computer's way, trackpad
         // included. A HID tap never saw it, and neither does this one.
