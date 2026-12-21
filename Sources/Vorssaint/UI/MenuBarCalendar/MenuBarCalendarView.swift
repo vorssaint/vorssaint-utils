@@ -49,7 +49,7 @@ struct MenuBarCalendarView: View {
     }
 
     /// Header, weekdays, a six-week grid, the agenda title and the footer.
-    private static let chromeHeight: CGFloat = 430
+    private static let chromeHeight: CGFloat = 455
 
     private var calendarBody: some View {
         VStack(spacing: 0) {
@@ -145,7 +145,8 @@ struct MenuBarCalendarView: View {
         return Button { select(day) } label: {
             MenuBarCalendarDayCell(
                 day: day, focus: focus, selected: selectedDay, now: Date(),
-                colors: events.prefix(3).map(\.color))
+                colors: events.filter { !$0.allDay }.prefix(3).map(\.color),
+                allDayColors: events.filter(\.allDay).prefix(2).map(\.color))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).month(.wide).day()))
@@ -375,6 +376,10 @@ private struct MenuBarCalendarDayCell: View {
     let selected: Date
     let now: Date
     let colors: [NotchCalendarColor]
+    /// All-day events draw as bars under the dots, the convention of
+    /// Calendar and Fantastical, so a trip or a birthday reads apart from
+    /// a timed meeting at a glance.
+    let allDayColors: [NotchCalendarColor]
 
     private var isToday: Bool { Calendar.current.isDate(day, inSameDayAs: now) }
     private var isSelected: Bool { Calendar.current.isDate(day, inSameDayAs: selected) }
@@ -398,9 +403,18 @@ private struct MenuBarCalendarDayCell: View {
                 }
             }
             .frame(height: 5)
+            VStack(spacing: 1.5) {
+                ForEach(Array(allDayColors.enumerated()), id: \.offset) { _, color in
+                    RoundedRectangle(cornerRadius: 1, style: .continuous)
+                        .fill(isSelected ? Color.white : color.color)
+                        .frame(height: 2)
+                }
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 5.5, alignment: .top)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 38)
+        .frame(height: 42)
         .background {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(isSelected ? Color.accentColor
