@@ -14,6 +14,7 @@ struct FanControlSection: View {
     @AppStorage(DefaultsKey.fanControlResume) private var resume = false
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnit =
         TemperatureUnit.celsius.rawValue
+    @State private var panelID = UUID()
     var collapsible = true
     var fallbackFanSpeeds: [Double] = []
 
@@ -30,6 +31,7 @@ struct FanControlSection: View {
                                   accessState: service.accessState,
                                   error: service.error,
                                   isWorking: service.isWorking,
+                                  readingState: service.readingState,
                                   systemControlUnconfirmed: service.awaitingSystemControl,
                                   interruption: service.interruption,
                                   mode: modeBinding,
@@ -41,8 +43,8 @@ struct FanControlSection: View {
                                   applyConfiguration: service.applyConfiguration,
                                   stopCooling: service.returnToSystem)
                 .panelCard()
-                .onAppear { service.panelDidAppear() }
-                .onDisappear { service.panelDidDisappear() }
+                .onAppear { service.panelDidAppear(panelID) }
+                .onDisappear { service.panelDidDisappear(panelID) }
                 .onChange(of: resume) { _, _ in service.resumePreferenceDidChange() }
         }
     }
@@ -84,6 +86,7 @@ struct FanControlCardContent: View {
     let accessState: FanControlService.AccessState
     let error: FanControlErrorCode?
     let isWorking: Bool
+    let readingState: FanControlReadingState
     let systemControlUnconfirmed: Bool
     let interruption: FanControlInterruption?
     @Binding var mode: FanControlMode
@@ -99,11 +102,19 @@ struct FanControlCardContent: View {
         VStack(alignment: .leading, spacing: 10) {
             statusHeader
 
-            if !fallbackFanSpeeds.isEmpty,
+            if !fallbackFanSpeeds.isEmpty, error != .noFans,
                snapshot.fans.isEmpty || error == .helperUnavailable {
                 fallbackFanRows
-            } else if !snapshot.fans.isEmpty {
+            } else if !snapshot.fans.isEmpty, error != .helperUnavailable {
                 fanRows
+            } else if error != .noFans {
+                HStack {
+                    Text(strings.fanSpeed)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(verbatim: "—")
+                }
+                .font(.system(size: 10.5))
             }
 
             if error != .helperUnavailable, error != .controlFailed {
@@ -218,8 +229,10 @@ struct FanControlCardContent: View {
         }
     }
 
+    private var loadingFirstReading: Bool { readingState == .pending && error == nil }
+
     private var statusHeader: some View {
-        let cooling = snapshot.isCooling && !systemControlUnconfirmed
+        let cooling = snapshot.isCooling && readingState == .confirmed && !systemControlUnconfirmed
         return HStack(spacing: 8) {
             Image(systemName: cooling ? "fanblades.fill" : "fanblades")
                 .font(.system(size: 17, weight: .semibold))
@@ -338,6 +351,8 @@ struct FanControlCardContent: View {
 
     private var statusText: String {
         if systemControlUnconfirmed { return strings.controlUnconfirmed }
+        if loadingFirstReading { return strings.checkingControl }
+        guard readingState == .confirmed else { return strings.controlUnconfirmed }
         guard snapshot.isCooling else { return strings.systemControl }
         let level = snapshot.coolingLevel ?? FanControlPolicy.defaultCoolingLevel
         switch snapshot.configuration?.mode ?? .manual {
@@ -364,14 +379,14 @@ struct FanControlCardContent: View {
         case .alreadyControlled: return strings.alreadyControlled
         case .unsupportedHardware: return strings.unsupported
         case .helperUnavailable: return strings.helperUnavailable
-        case .controlFailed where !systemControlUnconfirmed: return strings.failed
+        case .controlFailed where !systemControlUnconfirmed: return readingState == .confirmed ? strings.failed : nil
         case .authorizationRequired: return strings.approvalCaption
         case .controlFailed, .noFans, .none: break
         }
         if accessState == .notRegistered, !snapshot.fans.isEmpty { return strings.approvalCaption }
         if accessState == .requiresApproval { return strings.approvalCaption }
         if systemControlUnconfirmed { return strings.awaitingSystemControl }
-        guard !snapshot.isCooling else { return nil }
+        guard !loadingFirstReading, !snapshot.isCooling else { return nil }
         switch interruption {
         case .dismissed: return nil
         case .applyFailed: return strings.applyFailed

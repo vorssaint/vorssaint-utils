@@ -8,6 +8,8 @@ import os
 /// Resuming fan control after a restart or wake runs the production decisions
 /// against doubles: nothing here can reach the helper or the fans.
 enum FanControlResumeContract {
+    private static let panelID = UUID()
+
     enum Environment {
         static var available = true
     }
@@ -156,8 +158,19 @@ enum FanControlResumeContract {
         static var shared = Service()
         static var helperVersion = "bundled"
         static let log = Logger(subsystem: "com.vorssaint.tests", category: "FanControlResume")
-        var accessState = AccessState.enabled
+        var pendingPanelRead: UUID?
         var snapshot = FanControlSnapshot.empty
+        var readingState = FanControlReadingState.pending
+        var onReadPanel: ((@escaping (AccessState, FanControlResponse?) -> Void) -> Void)?
+        func readPanel(completion: @escaping (AccessState, FanControlResponse?) -> Void) {
+            if let onReadPanel {
+                onReadPanel(completion)
+            } else {
+                let state = Self.appService.status ?? accessState
+                completion(state, state == .enabled ? nil : .success(.empty))
+            }
+        }
+        var accessState = AccessState.enabled
         var error: FanControlErrorCode?
         var statusResponse: FanControlResponse?
         var controller: FanControlRecoveryContract.Controller?
@@ -171,7 +184,11 @@ enum FanControlResumeContract {
         var registrationAttemptedVersion: String?
         var requestGeneration = 0
         var requestInFlight: FanControlRequest?
-        var panelIsVisible = false
+        var visiblePanels: Set<UUID> = []
+        var panelIsVisible: Bool {
+            get { !visiblePanels.isEmpty }
+            set { visiblePanels = newValue ? [panelID] : [] }
+        }
         var timer: Invalidating?
         var connection: Invalidating? {
             didSet { connection?.client = self }
@@ -188,6 +205,7 @@ enum FanControlResumeContract {
             operation(proxy) { completion(self.controller?.statusResponse() ?? self.statusResponse) }
         }
         func refreshAccessState() {
+            pendingPanelRead = nil
             if let status = Self.appService.status { accessState = status }
         }
         func applyConfiguration(_ configuration: FanControlConfiguration, resuming: Bool) {
@@ -197,7 +215,6 @@ enum FanControlResumeContract {
         func scheduleResumeAttempt(after delay: TimeInterval) { scheduledResumes.append(delay) }
         func cancelResumeAttempt() { scheduledResumes.removeAll() }
         func authorize() { events.append("authorize") }
-        func refreshLocalProbe() { events.append("probe") }
         func startObservingSystemState() { observing = true }
         func stopObservingSystemState() {
             guard observing else { return }
@@ -236,6 +253,79 @@ enum FanControlResumeContract {
             ProcessInfo.processInfo.thermalState = .nominal
         }
         var storedResume: String? { defaults.string(forKey: DefaultsKey.fanControlResumeConfiguration) }
+
+        for result: FanControlResponse in [.success(.empty), .failure(.unsupportedHardware),
+                                            .failure(.alreadyControlled, snapshot: idleHelper().statusResponse().snapshot)] {
+            reset(resume: false, stored: nil)
+            var reads: [(Service.AccessState, FanControlResponse?) -> Void] = []
+            service.onReadPanel = { reads.append($0) }
+            service.panelDidAppear(panelID)
+            service.refresh()
+            suite.expect(reads.count == 1 && service.readingState == .pending,
+                         "polls share the pending registration and local telemetry read")
+            service.panelDidDisappear(panelID)
+            service.panelDidAppear(panelID)
+            reads.first?(.notRegistered, result)
+            suite.expect(reads.count == 2 && service.accessState == .enabled && service.readingState == .pending
+                            && service.snapshot == .empty && service.error == nil,
+                         "a closed visit cannot publish registration, readings or errors to the reopened panel")
+            let notch = UUID()
+            service.panelDidAppear(notch)
+            service.panelDidDisappear(panelID)
+            suite.expect(reads.count == 2 && service.timer != nil,
+                         "moving from the menu bar to the notch preserves the current read and polling")
+            reads.last?(.notRegistered, result)
+            suite.expect(service.readingState == (result.succeeded ? .confirmed : .unconfirmed)
+                            && service.snapshot == result.snapshot && service.error == result.error,
+                         "the remaining panel receives its own complete reading")
+            service.panelDidDisappear(notch)
+            suite.expect(service.timer == nil, "closing the last idle fan panel stops polling")
+        }
+
+        for lateResponse: FanControlResponse? in [nil, .success(.empty)] {
+            reset(resume: false, stored: nil)
+            service.proxy.holdNextStatus = true
+            service.panelDidAppear(panelID)
+            let oldReply = service.proxy.heldStatus
+            service.panelDidDisappear(panelID)
+            service.proxy.holdNextStatus = true
+            service.panelDidAppear(panelID)
+            let newReply = service.proxy.heldStatus
+            service.statusResponse = lateResponse
+            oldReply?()
+            suite.expect(service.proxy.statusReads == 2 && service.requestInFlight == .read
+                            && service.readingState == .pending && service.error == nil,
+                         "abandoning an idle helper connection isolates its late status from the next visit")
+            service.statusResponse = .success(.empty)
+            newReply?()
+            suite.expect(service.readingState == .confirmed && service.requestInFlight == nil,
+                         "a current empty helper reply completes the new visit")
+        }
+
+        for approval: Service.AccessState in [.requiresApproval, .enabled] {
+            reset()
+            service.statusResponse = idleHelper().statusResponse()
+            service.panelDidAppear(panelID)
+            service.panelDidDisappear(panelID)
+            let savedResume = storedResume
+            Service.appService.status = approval
+            var replyToOpeningRead: ((Service.AccessState, FanControlResponse?) -> Void)?
+            service.onReadPanel = { replyToOpeningRead = $0 }
+            service.panelDidAppear(panelID)
+            service.proxy.holdNextApply = true
+            service.applyConfiguration(manual)
+            replyToOpeningRead?(.enabled, nil)
+            if approval == .requiresApproval {
+                suite.expect(service.accessState == .requiresApproval && service.proxy.writes.isEmpty
+                                && !defaults.bool(forKey: DefaultsKey.fanControlRecoveryNeeded)
+                                && storedResume == savedResume && service.events.isEmpty,
+                             "Apply during reopening honors revoked approval without arming recovery or changing resume")
+            } else {
+                suite.expect(service.proxy.writes == [manual] && service.requestInFlight == .apply
+                                && defaults.bool(forKey: DefaultsKey.fanControlRecoveryNeeded),
+                             "Apply during reopening still dispatches once when the helper is approved")
+            }
+        }
 
         reset(resume: false, recovery: true)
         Service.recoverIfNeeded()
@@ -796,7 +886,7 @@ enum FanControlResumeContract {
             reset(resume: panelOpen, stored: nil)
             MainActor.assumeIsolated { checkCardFeedback(suite, scenario: .sensorStop(panelOpen: panelOpen)) }
         }
-        for scenario: CardScenario in [.applyAvailability(.manual), .applyAvailability(.curve),
+        for scenario: CardScenario in [.firstReading, .refusedResume, .applyAvailability(.manual), .applyAvailability(.curve),
                                        .otherClientStop(.heartbeat), .otherClientStop(.sleep), .otherClientStop(.otherOwnerActive),
                                        .activeConnectionLost(statusInFlight: false), .activeConnectionLost(statusInFlight: true),
                                        .failedFirstApply, .acceptedApplyReplyLost(sleepDuringApply: false),
@@ -843,7 +933,7 @@ enum FanControlResumeContract {
     private enum Confirmation { case missingReason, unobservedSession, knownReason }
     private enum FirstObservation { case heartbeat, sleep, otherOwnerActive }
     private enum CardScenario {
-        case sensorStop(panelOpen: Bool), failedFirstApply, acceptedApplyReplyLost(sleepDuringApply: Bool), confirm(Confirmation)
+        case firstReading, refusedResume, sensorStop(panelOpen: Bool), failedFirstApply, acceptedApplyReplyLost(sleepDuringApply: Bool), confirm(Confirmation)
         case activeConnectionLost(statusInFlight: Bool), applyAvailability(FanControlMode), otherClientStop(FirstObservation)
     }
 
@@ -876,10 +966,11 @@ enum FanControlResumeContract {
                 set: { defaults.set($0, forKey: DefaultsKey.fanControlMode) }
             )).modeBinding
         }
-        func renderCard(apply: ((FanControlConfiguration) -> Void)? = nil) -> NSHostingView<FanControlCardContent> {
+        func renderCard(fallbackFanSpeeds: [Double] = [], apply: ((FanControlConfiguration) -> Void)? = nil) -> NSHostingView<FanControlCardContent> {
             let card = FanControlCardContent(
-                strings: strings, betaLabel: "Beta", snapshot: service.snapshot, fallbackFanSpeeds: [],
+                strings: strings, betaLabel: "Beta", snapshot: service.snapshot, fallbackFanSpeeds: fallbackFanSpeeds,
                 accessState: service.accessState, error: service.error, isWorking: service.isWorking,
+                readingState: service.readingState,
                 systemControlUnconfirmed: service.awaitingSystemControl, interruption: service.interruption,
                 mode: mode, coolingLevel: .constant(defaults.values[DefaultsKey.fanControlCoolingLevel] as? Int ?? 100),
                 curves: .constant([FanControlConfiguration.defaultCurve]),
@@ -927,6 +1018,53 @@ enum FanControlResumeContract {
 
         let panelOpen: Bool
         switch scenario {
+        case .refusedResume:
+            let manual = FanControlConfiguration.manual(level: 65)
+            defaults.set(FanControlConfiguration.encodeResume(manual), forKey: DefaultsKey.fanControlResumeConfiguration)
+            service.proxy.onApply = { _ in service.statusResponse = .failure(.controlFailed, retryableApply: true) }
+            service.proxy.onStatus = { service.statusResponse = .success(.empty) }
+            for _ in 0...FanControlResumePolicy.retryDelays.count {
+                service.sendConfiguration(manual, resuming: true)
+                expectFeedback(status: strings.systemControl, message: strings.failed,
+                               "a confirmed idle reply and a failed resume are both reported")
+            }
+            suite.expect(service.scheduledResumes == FanControlResumePolicy.retryDelays
+                            && service.interruption == .resumeFailed,
+                         "the confirmed status survives retry backoff and exhaustion")
+            return
+        case .firstReading:
+            expectFeedback(status: strings.checkingControl, message: nil, "the initial accessible status waits for evidence")
+            let pending = texts(renderCard()).map { $0.text }
+            suite.expect(pending.contains(strings.fanSpeed) && pending.contains("—"),
+                         "the first reading displays one unknown speed without guessing fan count or RPM")
+            let pendingNotch = texts(renderCard(fallbackFanSpeeds: [1375])).map { $0.text }
+            suite.expect(pendingNotch.contains(String(format: strings.currentRPMFormat, 1375))
+                            && pendingNotch.contains(strings.checkingControl) && !pendingNotch.contains("—"),
+                         "the notch may already know RPM while control status is still pending")
+            service.applyStatus(idleHelper().statusResponse())
+            let measured = texts(renderCard()).map { $0.text }
+            suite.expect(!measured.contains("—") && service.snapshot.fans.contains { fan in
+                measured.contains(String(format: strings.currentRPMFormat, Int(fan.actualRPM.rounded())))
+            }, "the full reading replaces the dash with measured RPM")
+            service.statusResponse = nil
+            service.requestStatus()
+            let lost = texts(renderCard()).map { $0.text }
+            suite.expect(lost.contains("—") && service.snapshot.fans.allSatisfy { fan in
+                !lost.contains(String(format: strings.currentRPMFormat, Int(fan.actualRPM.rounded())))
+            }, "a transport failure cannot label a cached speed as current")
+            let notch = texts(renderCard(fallbackFanSpeeds: [1450])).map { $0.text }
+            suite.expect(notch.contains(String(format: strings.currentRPMFormat, 1450)) && !notch.contains("—"),
+                         "the notch can still show its own measured speed when the helper is unavailable")
+            service.applyStatus(.success(.empty))
+            expectFeedback(status: strings.systemControl, message: nil, "confirmed System can have empty telemetry")
+            Service.shared = Service()
+            service.requestStatus()
+            expectFeedback(status: strings.controlUnconfirmed, message: strings.helperUnavailable,
+                           "an initial transport failure cannot confirm System control")
+            service.applyStatus(.failure(.controlFailed))
+            expectFeedback(status: strings.controlUnconfirmed, message: nil,
+                           "a failed status read cannot announce a return to System in the caption")
+            return
         case .applyAvailability(let selection):
             mode.wrappedValue = selection
             defaults.set(65, forKey: DefaultsKey.fanControlCoolingLevel)
@@ -995,6 +1133,7 @@ enum FanControlResumeContract {
         defaults.set(65, forKey: DefaultsKey.fanControlCoolingLevel)
         mode.wrappedValue = .curve
         service.panelIsVisible = true
+        service.applyStatus(.success(.empty))
         service.proxy.holdNextApply = true
         service.applyConfiguration(curve)
         expectFeedback(status: strings.systemControl, message: nil,
@@ -1080,7 +1219,7 @@ enum FanControlResumeContract {
         service.panelIsVisible = true
         service.connection = Invalidating()
         Service.recoverIfNeeded()
-        expectFeedback(status: strings.systemControl, message: nil,
+        expectFeedback(status: strings.checkingControl, message: nil,
                        "relaunching does not resurrect the dismissed diagnosis before the first status reply")
         service.controller = controller
         service.requestStatus()
@@ -1108,7 +1247,7 @@ enum FanControlResumeContract {
                            "a different global stop retires the dismissal and shows a neutral message")
             Service.shared = Service()
             Service.recoverIfNeeded()
-            expectFeedback(status: strings.systemControl, message: nil,
+            expectFeedback(status: strings.checkingControl, message: nil,
                            "relaunch does not resurrect the retired cause of the failed handoff")
             service.statusResponse = .success(laterStop)
             service.requestStatus()
@@ -1289,6 +1428,8 @@ enum FanControlResumeContract {
         expect(strings.systemControl, strings.safetyStopped,
                "a new recovery identified by the refused Apply can report the same stop after confirmation")
         Service.shared = Service()
+        expect(strings.checkingControl, nil, "a saved stop cannot confirm the current fan status")
+        Service.shared.applyStatus(.success(.empty))
         expect(strings.systemControl, strings.safetyStopped,
                "the stop confirmed by this Apply retains its diagnosis after relaunch")
     }
@@ -1361,7 +1502,7 @@ enum FanControlResumeContract {
             helper.shutdown { _ in shutdowns += 1 }
             helper.connectionClosed(other)
         }
-        client.panelDidAppear()
+        client.panelDidAppear(panelID)
         deliverRegistrationCallbacks()
         var heartbeat: FanControlResponse?
         helper.heartbeat(session: other) { heartbeat = FanControlIPC.decode($0) }
@@ -1404,7 +1545,7 @@ enum FanControlResumeContract {
         connect(client, to: helper, session: requester)
         client.proxy.holdNextStatus = event == .takeover
         client.proxy.holdPreparation = event != .takeover
-        client.panelDidAppear()
+        client.panelDidAppear(panelID)
         deliverRegistrationCallbacks()
         if event == .takeover {
             let held = client.proxy.heldStatus
@@ -1428,7 +1569,7 @@ enum FanControlResumeContract {
                 client.accessState = .requiresApproval
                 held?() // The callback must recheck authorization before unregistering.
             } else if event == .panelCloses {
-                client.panelDidDisappear()
+                client.panelDidDisappear(panelID)
             } else {
                 client.connection?.invalidate()
             }
@@ -1460,8 +1601,8 @@ enum FanControlResumeContract {
             reservedWhenUnregistered = helper.unregisterSession == requester && denied.error == .alreadyControlled
             helper.shutdown { _ in }
         }
-        client.panelDidAppear()
-        if outcome == .panelClosed { client.panelDidDisappear() }
+        client.panelDidAppear(panelID)
+        if outcome == .panelClosed { client.panelDidDisappear(panelID) }
         if outcome == .featureDisabled || outcome == .reenabled {
             Environment.available = false
             client.syncWithPreferences()
@@ -2414,11 +2555,14 @@ enum FanControlResumeContract {
                      "confirmation (\(source)) keeps the raw reply and stores only a cause attributable to this handoff")
         expect(strings.systemControl, strings.controlStopped, "the confirmed handoff (\(source)) has no attributable cause")
         Service.shared = Service()
+        expect(strings.checkingControl, nil, "the previous visit's diagnosis waits for current status")
+        Service.shared.applyStatus(.success(.empty))
         expect(strings.systemControl, strings.controlStopped, "the confirmed diagnosis (\(source)) survives a relaunch")
         if source == .knownReason {
             UserDefaults.standard.set(FanControlStopReason.temperatureUnavailable.rawValue,
                                       forKey: DefaultsKey.fanControlInterruptedStop)
             Service.shared = Service()
+            Service.shared.applyStatus(.success(.empty))
             expect(strings.systemControl, strings.controlStopped,
                    "a sensor stop saved by an older client carries no proof of local ownership")
         }
