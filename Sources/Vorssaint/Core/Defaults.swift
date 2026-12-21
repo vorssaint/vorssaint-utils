@@ -496,6 +496,7 @@ enum DefaultsKey {
     static let monitorSysTemps = "monitorSysTemps"
     static let monitorSysCPU = "monitorSysCPU"
     static let monitorSysCPUCores = "monitorSysCPUCores"
+    static let monitorSysCPUClock = "monitorSysCPUClock"
     static let monitorSysGPU = "monitorSysGPU"
     static let monitorSysBattery = "monitorSysBattery"
     static let monitorSysMemory = "monitorSysMemory"
@@ -1812,6 +1813,8 @@ enum Defaults {
         DefaultsKey.monitorSysTemps: true,
         DefaultsKey.monitorSysCPU: true,
         DefaultsKey.monitorSysCPUCores: true,
+        // Opt-in: reads the private IOReport library.
+        DefaultsKey.monitorSysCPUClock: false,
         DefaultsKey.monitorSysGPU: true,
         DefaultsKey.monitorSysBattery: true,
         DefaultsKey.monitorSysMemory: true,

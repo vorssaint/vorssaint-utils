@@ -386,7 +386,7 @@ struct SystemSection: View {
                 // them CPU expands straight to its apps, like GPU and Memory.
                 if sysCPUCores, expanded == .cpu {
                     if !monitor.snapshot.cpuCoreUsage.isEmpty {
-                        CPUCoreMatrix(usage: monitor.snapshot.cpuCoreUsage)
+                        CPUCoreMatrix(usage: monitor.snapshot.cpuCoreUsage, clockMHz: monitor.snapshot.cpuClockMHz)
                     }
                     Button {
                         toggleCPUApps()
