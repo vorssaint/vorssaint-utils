@@ -92,12 +92,14 @@ enum NotchAgentSupport {
     }
 
     static func pageProviders(snapshot: AgentUsageSnapshot, hasCodexAccounts: Bool, hasClaudeAccount: Bool,
+                              hubProviders: Set<AgentProvider> = [],
                               in defaults: UserDefaults = .standard) -> [AgentProvider] {
         providers(in: defaults).filter { provider in
             snapshot.seen.contains(provider)
                 || (provider == .cursor && snapshot.cursorProjectsFound)
                 || (provider == .codex && hasCodexAccounts)
                 || (provider == .claude && hasClaudeAccount)
+                || hubProviders.contains(provider)
         }
     }
 
@@ -132,6 +134,17 @@ enum NotchAgentSupport {
     /// Added Codex accounts have cards only in the Limits card's place.
     static func showsCodexAccounts(in defaults: UserDefaults = .standard) -> Bool {
         providers(in: defaults).contains(.codex) && !hiddenCards(in: defaults).contains(.limits)
+    }
+
+    /// A hub's accounts have cards only in the Limits card's place, and only
+    /// for an agent that is on.
+    static func showsHubAccounts(in defaults: UserDefaults = .standard) -> Bool {
+        !shownHubProviders(in: defaults).isEmpty
+    }
+
+    static func shownHubProviders(in defaults: UserDefaults = .standard) -> Set<AgentProvider> {
+        guard !hiddenCards(in: defaults).contains(.limits) else { return [] }
+        return Set(providers(in: defaults).filter { $0 == .claude || $0 == .codex })
     }
 
     static func period(in defaults: UserDefaults = .standard) -> AgentPeriod {
@@ -311,25 +324,33 @@ enum NotchAgentSupport {
     static let pairWidth: CGFloat = 390
 
     /// Codex homes the person added take the place of Codex's one limits
-    /// card, the usual home among them when they add it.
+    /// card, the usual home among them when they add it. A hub's accounts
+    /// follow them, and take the default card's place in the same way.
     static func tiles(cards: [NotchAgentCard], providers: [AgentProvider],
                       codexAccounts: [String] = [], claudeAccount: String? = nil,
+                      hubAccounts: [AgentHubAccount] = [],
                       snapshot: AgentUsageSnapshot = AgentUsageSnapshot()) -> [NotchAgentTile] {
+        let hasHubCodex = hubAccounts.contains { $0.provider == .codex }
         let activityOnly = providers == [.cursor] && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
         let shown = activityOnly ? cards.filter { $0 == .live } : cards
         return shown.flatMap { card -> [NotchAgentTile] in
             switch card {
             case .limits: return providers.filter(\.reportsLimits).flatMap { provider -> [NotchAgentTile] in
+                let hub = hubAccounts.filter { $0.provider == provider }
+                    .map { NotchAgentTile(card: .limits, provider: provider, accountID: $0.id) }
                 if provider == .claude, let claudeAccount {
-                    return [NotchAgentTile(card: .limits, provider: provider, accountID: claudeAccount)]
+                    return [NotchAgentTile(card: .limits, provider: provider, accountID: claudeAccount)] + hub
                 }
-                guard provider == .codex, !codexAccounts.isEmpty else { return [NotchAgentTile(card: .limits, provider: provider)] }
-                return codexAccounts.map { NotchAgentTile(card: .limits, provider: provider, accountID: $0) }
+                if provider == .codex, !codexAccounts.isEmpty {
+                    return codexAccounts.map { NotchAgentTile(card: .limits, provider: provider, accountID: $0) } + hub
+                }
+                return hub.isEmpty ? [NotchAgentTile(card: .limits, provider: provider)] : hub
             }
             // Banked resets belong to a Codex account: the default one, which
             // the card names once others have cards.
             case .resets: return providers.contains(.codex)
-                ? [NotchAgentTile(card: .resets, provider: .codex, namesDefaultAccount: !codexAccounts.isEmpty)] : []
+                ? [NotchAgentTile(card: .resets, provider: .codex,
+                                  namesDefaultAccount: !codexAccounts.isEmpty || hasHubCodex)] : []
             case .live:
                 let working = snapshot.live.contains { providers.contains($0.provider) }
                 return [NotchAgentTile(card: .live, provider: nil, idleProviderCount: working ? 0 : providers.count)]
