@@ -1071,6 +1071,8 @@ extension Strings {
         highlightsSeeAll: "Voir tous les changements",
         switcherCurrentSpaceOnly: "Afficher uniquement le bureau actuel",
         switcherCurrentSpaceOnlyCaption: "Affiche les fenêtres du bureau actuel. Si les fenêtres plein écran sont affichées, elles apparaissent aussi depuis les autres bureaux.",
+        switcherCurrentSpaceFirst: "Lister d’abord le bureau actuel",
+        switcherCurrentSpaceFirstCaption: "Les fenêtres du bureau actuel passent avant celles des autres bureaux. Chaque groupe garde l’ordre d’utilisation récente.",
         shelfFileMissing: "Le fichier n’existe plus",
         previewSizeSmall: "Petite",
         mixerSoundEffectsOutputTitle: "Sons du système",

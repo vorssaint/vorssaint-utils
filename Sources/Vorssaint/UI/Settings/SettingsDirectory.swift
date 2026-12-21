@@ -38,7 +38,7 @@ struct SettingsSearchState: Equatable {
             DefaultsKey.monitorAlertCPUTemperature, DefaultsKey.monitorAlertDisk,
             DefaultsKey.monitorAlertBattery, DefaultsKey.monitorAlertBatteryTemperature,
             DefaultsKey.notchVolume, DefaultsKey.notchBrightness, DefaultsKey.notchKeyboardLight,
-            DefaultsKey.menuBarSeparateMetrics,
+            DefaultsKey.menuBarSeparateMetrics, DefaultsKey.switcherCurrentSpaceOnly,
         ].filter { defaults.bool(forKey: $0) })
     }
 
@@ -460,6 +460,8 @@ enum SettingsDirectory {
                                        ], terms: [
                                         .init([s.switcherTreatHiddenAppsLikeMinimized], feature: .switcher,
                                               when: state.groupsMinimizedWindows),
+                                        .init([s.switcherCurrentSpaceFirst], feature: .switcher,
+                                              when: !state.on(DefaultsKey.switcherCurrentSpaceOnly)),
                                         .init([s.switcherShowShortcutHints], feature: .switcher,
                                               when: state.on(DefaultsKey.switcherSimpleMode) || state.on(DefaultsKey.switcherIconRowMode)),
                                        ]),

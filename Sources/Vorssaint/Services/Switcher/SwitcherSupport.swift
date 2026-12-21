@@ -1414,6 +1414,14 @@ enum SwitcherSupport {
         return grouped
     }
 
+    /// Puts the windows on the current desktop ahead of those on other
+    /// desktops. Each part keeps the order it came in, so recent use still
+    /// decides within it. Entries without a window count as here.
+    static func currentDesktopFirst(_ windows: [SwitcherItem],
+                                    isOnHiddenSpace: (SwitcherItem) -> Bool) -> [SwitcherItem] {
+        windows.filter { !isOnHiddenSpace($0) } + windows.filter { isOnHiddenSpace($0) }
+    }
+
     /// Windows belong to the display containing most of their frame.
     /// Windowless apps and off-display windows have no current display.
     static func itemsOnDisplay(_ items: [SwitcherItem],

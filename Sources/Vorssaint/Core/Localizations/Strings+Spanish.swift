@@ -1071,6 +1071,8 @@ extension Strings {
         highlightsSeeAll: "Ver todos los cambios",
         switcherCurrentSpaceOnly: "Mostrar solo el escritorio actual",
         switcherCurrentSpaceOnlyCaption: "Muestra las ventanas del escritorio actual. Si está activada la opción de mostrar ventanas en pantalla completa, estas también aparecen desde otros escritorios.",
+        switcherCurrentSpaceFirst: "Mostrar primero el escritorio actual",
+        switcherCurrentSpaceFirstCaption: "Las ventanas del escritorio actual aparecen antes que las de otros escritorios. Cada grupo mantiene el orden de uso reciente.",
         shelfFileMissing: "El archivo ya no existe",
         previewSizeSmall: "Pequeño",
         mixerSoundEffectsOutputTitle: "Sonidos del sistema",

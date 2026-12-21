@@ -1070,6 +1070,8 @@ extension Strings {
         highlightsSeeAll: "Zobrazit všechny změny",
         switcherCurrentSpaceOnly: "Zobrazit jen aktuální plochu",
         switcherCurrentSpaceOnlyCaption: "Zobrazuje okna aktuální plochy. Pokud je zapnuté zobrazování oken na celé obrazovce, zobrazují se i z ostatních ploch.",
+        switcherCurrentSpaceFirst: "Nejdřív vypsat aktuální plochu",
+        switcherCurrentSpaceFirstCaption: "Okna aktuální plochy jsou před okny ostatních ploch. Každá skupina si zachová pořadí podle posledního použití.",
         shelfFileMissing: "Soubor už neexistuje",
         previewSizeSmall: "Malá",
         mixerSoundEffectsOutputTitle: "Systémové zvuky",

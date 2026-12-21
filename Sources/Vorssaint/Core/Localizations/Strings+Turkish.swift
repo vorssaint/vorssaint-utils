@@ -1071,6 +1071,8 @@ extension Strings {
         highlightsSeeAll: "Tüm değişiklikleri gör",
         switcherCurrentSpaceOnly: "Yalnızca geçerli masaüstünü göster",
         switcherCurrentSpaceOnlyCaption: "Geçerli masaüstündeki pencereleri listeler. Tam ekran pencereleri gösterme seçeneği açıkken, diğer masaüstlerindeki tam ekran pencereleri de gösterilir.",
+        switcherCurrentSpaceFirst: "Önce geçerli masaüstünü listele",
+        switcherCurrentSpaceFirstCaption: "Geçerli masaüstündeki pencereler diğer masaüstlerindekilerden önce gelir. Her grup son kullanım sırasını korur.",
         shelfFileMissing: "Dosya artık yok",
         previewSizeSmall: "Küçük",
         mixerSoundEffectsOutputTitle: "Sistem sesleri",
