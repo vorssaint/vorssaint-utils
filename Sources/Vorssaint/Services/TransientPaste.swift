@@ -190,14 +190,39 @@ final class TransientPaste {
     func pasteCurrentContents(willPostShortcut: (() -> Void)? = nil,
                               didPostShortcut: (() -> Void)? = nil,
                               didFail: (() -> Void)? = nil) -> Bool {
+        forwardShortcut(keyCode: kVK_ANSI_V, targetProcessID: nil, willPost: willPostShortcut,
+                        didPost: didPostShortcut, didFail: didFail)
+    }
+
+    /// Sends the copy shortcut to the app in front, after the same modifier
+    /// wait. The app copies its own content, with its formatting, so the
+    /// clipboard and its history get a real copy. `processID` is the app the
+    /// selection came from: when another app is in front by the time the
+    /// shortcut would go out, nothing is sent, so its selection cannot
+    /// replace the clipboard.
+    @discardableResult
+    func forwardCopy(to processID: pid_t, didFail: (() -> Void)? = nil) -> Bool {
+        forwardShortcut(keyCode: kVK_ANSI_C, targetProcessID: processID, willPost: nil, didPost: nil,
+                        didFail: didFail)
+    }
+
+    /// Sends one Command shortcut to the app in front, after the modifier
+    /// wait. One shortcut at a time: false while another one is in progress.
+    private func forwardShortcut(keyCode: Int,
+                                 targetProcessID: pid_t?,
+                                 willPost: (() -> Void)?,
+                                 didPost: (() -> Void)?,
+                                 didFail: (() -> Void)?) -> Bool {
         guard Thread.isMainThread, !isPerforming else { return false }
         isPerforming = true
         GeneralPasteboardAccess.shared.async({ NSPasteboard.general.changeCount }) { changeCount in
-            Self.postPasteWhenModifiersReleased(attempt: 0,
-                                                expectedChangeCount: changeCount,
-                                                willPost: willPostShortcut,
-                                                didPost: didPostShortcut,
-                                                didFail: didFail) {
+            Self.postShortcutWhenModifiersReleased(keyCode: keyCode,
+                                                   targetProcessID: targetProcessID,
+                                                   attempt: 0,
+                                                   expectedChangeCount: changeCount,
+                                                   willPost: willPost,
+                                                   didPost: didPost,
+                                                   didFail: didFail) {
                 self.isPerforming = false
             }
         }
@@ -260,7 +285,9 @@ final class TransientPaste {
             DispatchQueue.main.async {
                 ClipboardHistoryService.shared.ignoreNextChange(upTo: changeCount)
                 self.pendingRestore = (snapshot, changeCount)
-                Self.postPasteWhenModifiersReleased(
+                Self.postShortcutWhenModifiersReleased(
+                    keyCode: kVK_ANSI_V,
+                    targetProcessID: nil,
                     attempt: 0,
                     expectedChangeCount: changeCount,
                     prepare: prepareShortcut,
@@ -318,56 +345,81 @@ final class TransientPaste {
         return snapshot
     }
 
-    private static func postPasteWhenModifiersReleased(attempt: Int,
-                                                       expectedChangeCount: Int,
-                                                       prepare: (() -> Bool)? = nil,
-                                                       willPost: (() -> Void)?,
-                                                       didPost: (() -> Void)?,
-                                                       didFail: (() -> Void)?,
-                                                       completion: @escaping () -> Void) {
+    /// True when the shortcut has no target app, or that app is still the
+    /// one in front.
+    static func isTargetInFront(_ target: pid_t?, frontmost: pid_t?) -> Bool {
+        guard let target else { return true }
+        return target == frontmost
+    }
+
+    private static func postShortcutWhenModifiersReleased(keyCode: Int,
+                                                          targetProcessID: pid_t?,
+                                                          attempt: Int,
+                                                          expectedChangeCount: Int,
+                                                          prepare: (() -> Bool)? = nil,
+                                                          willPost: (() -> Void)?,
+                                                          didPost: (() -> Void)?,
+                                                          didFail: (() -> Void)?,
+                                                          completion: @escaping () -> Void) {
         let held = CGEventSource.flagsState(.combinedSessionState)
             .intersection([.maskCommand, .maskAlternate, .maskShift, .maskControl])
         if held.isEmpty || attempt >= 100 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
                 // A copy made while waiting belongs to the user, not this
-                // operation. Do not paste it or delete a snippet's trigger.
+                // operation. Do not send the shortcut: a paste would paste
+                // that copy or delete a snippet's trigger.
                 // Read on the shared lane: pboard can block even for its count.
                 GeneralPasteboardAccess.shared.async({
                     NSPasteboard.general.changeCount == expectedChangeCount
                 }) { isCurrent in
-                    guard isCurrent else {
+                    // Checked last, right before the post: the wait above can
+                    // outlast an app switch.
+                    let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
+                    guard isCurrent, isTargetInFront(targetProcessID, frontmost: frontmost) else {
                         didFail?()
                         completion()
                         return
                     }
-                    postPasteShortcut(prepare: prepare, willPost: willPost, didPost: didPost,
-                                      didFail: didFail, completion: completion)
+                    postShortcut(keyCode: keyCode, prepare: prepare, willPost: willPost,
+                                 didPost: didPost, didFail: didFail, completion: completion)
                 }
             }
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) {
-            postPasteWhenModifiersReleased(attempt: attempt + 1,
-                                           expectedChangeCount: expectedChangeCount,
-                                           prepare: prepare,
-                                           willPost: willPost,
-                                           didPost: didPost,
-                                           didFail: didFail,
-                                           completion: completion)
+            postShortcutWhenModifiersReleased(keyCode: keyCode,
+                                              targetProcessID: targetProcessID,
+                                              attempt: attempt + 1,
+                                              expectedChangeCount: expectedChangeCount,
+                                              prepare: prepare,
+                                              willPost: willPost,
+                                              didPost: didPost,
+                                              didFail: didFail,
+                                              completion: completion)
         }
     }
 
-    private static func postPasteShortcut(prepare: (() -> Bool)?, willPost: (() -> Void)?,
-                                          didPost: (() -> Void)?, didFail: (() -> Void)?,
-                                          completion: @escaping () -> Void) {
-        // The key that is ⌘V on the current keyboard. The QWERTY V key is
-        // another shortcut on some: ⌘K on Dvorak, ⌘C on Turkish F.
-        let paste = GlobalShortcut.pasteKeyCode
+    /// The key that types `ansiKeyCode`'s letter under Command on the current
+    /// keyboard. The QWERTY V key is ⌘K on Dvorak and ⌘C on Turkish F, and
+    /// the QWERTY C key is another shortcut on some layouts too.
+    static func layoutKeyCode(forANSI ansiKeyCode: Int) -> CGKeyCode {
+        let letters = [kVK_ANSI_V: "V", kVK_ANSI_C: "C"]
+        guard let letter = letters[ansiKeyCode] else { return CGKeyCode(ansiKeyCode) }
+        return CGKeyCode(GlobalShortcut.commandKeyCode(typing: letter, ansiKeyCode: Int64(ansiKeyCode)))
+    }
+
+    private static func postShortcut(keyCode: Int,
+                                     prepare: (() -> Bool)?,
+                                     willPost: (() -> Void)?,
+                                     didPost: (() -> Void)?,
+                                     didFail: (() -> Void)?,
+                                     completion: @escaping () -> Void) {
+        let key = layoutKeyCode(forANSI: keyCode)
         guard let keyDown = CGEvent(keyboardEventSource: nil,
-                                    virtualKey: paste,
+                                    virtualKey: key,
                                     keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: nil,
-                                  virtualKey: paste,
+                                  virtualKey: key,
                                   keyDown: false)
         else {
             didFail?()
