@@ -1963,6 +1963,31 @@ enum NotchAgentTests {
                                             since: horizon)
         suite.expect(found.map(\.path) == [database.path] && found.first?.provider == .opencode,
                      "OpenCode's database is found at its known path")
+
+        let home = FileManager.default.temporaryDirectory.appending(path: "vorss-opencode-orca-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let standardDb = home.appending(path: ".local/share/opencode/opencode.db")
+        let managedBase = home.appending(path: "Library/Application Support/orca/managed-data-accounts/opencode")
+        let accountADb = managedBase.appending(path: "acct-a/data/opencode/opencode.db")
+        let accountBDb = managedBase.appending(path: "acct-b/data/opencode/opencode.db")
+        let hiddenDb = managedBase.appending(path: ".hidden/data/opencode/opencode.db")
+        let snapshotDb = managedBase.appending(path: "acct-a/data/opencode/snapshot/project/opencode.db")
+        let accountsJson = managedBase.appending(path: "accounts.json")
+        for file in [standardDb, accountADb, accountBDb, hiddenDb, snapshotDb, accountsJson] {
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: file.path, contents: Data())
+        }
+        let roots = AgentLogRoot.all(home: home, providers: [.opencode])
+        let discovered = AgentLogReader.discover(roots, since: horizon)
+        let canonical = { (u: URL) in AgentLogRoot.canonical(u.deletingLastPathComponent()).appending(path: u.lastPathComponent).path }
+        let expected = Set([canonical(standardDb), canonical(accountADb), canonical(accountBDb)])
+        suite.expect(Set(discovered.map(\.path)) == expected && discovered.allSatisfy { $0.provider == .opencode },
+                     "OpenCode discovery finds Orca managed-account databases alongside the standard database")
+        suite.expect(roots.contains { $0.accepts(canonical(accountADb)) }
+                        && !roots.contains { $0.accepts(canonical(hiddenDb)) }
+                        && !roots.contains { $0.accepts(canonical(snapshotDb)) }
+                        && !roots.contains { $0.accepts(canonical(accountsJson)) },
+                     "Orca managed-account OpenCode root accepts only account data/opencode/opencode.db")
     }
 
     // MARK: OpenCode turns
