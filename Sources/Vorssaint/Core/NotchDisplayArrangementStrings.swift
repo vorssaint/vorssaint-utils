@@ -15,6 +15,7 @@ struct NotchDisplayArrangementStrings {
     let setupsSaveCurrent: String
     let setupsNamePlaceholder: String
     let setupsDelete: String
+    let setupApplied: String
     let tileAccessibilityFormat: String
 
     func tileAccessibilityLabel(_ name: String) -> String { String(format: tileAccessibilityFormat, name) }
@@ -35,6 +36,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "Save Current Arrangement As…",
             setupsNamePlaceholder: "Setup name",
             setupsDelete: "Delete setup",
+            setupApplied: "Setup Applied",
             tileAccessibilityFormat: "%@, drag to reposition")
         case .nl: return NotchDisplayArrangementStrings(
             title: "Schermindeling",
@@ -48,6 +50,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "Huidige indeling opslaan als…",
             setupsNamePlaceholder: "Naam van opstelling",
             setupsDelete: "Opstelling verwijderen",
+            setupApplied: "Opstelling toegepast",
             tileAccessibilityFormat: "%@, sleep om te verplaatsen")
         case .ptBR: return NotchDisplayArrangementStrings(
             title: "Organização dos monitores",
@@ -61,6 +64,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "Salvar organização atual como…",
             setupsNamePlaceholder: "Nome da configuração",
             setupsDelete: "Excluir configuração",
+            setupApplied: "Configuração aplicada",
             tileAccessibilityFormat: "%@, arraste para reposicionar")
         case .es: return NotchDisplayArrangementStrings(
             title: "Organización de pantallas",
@@ -74,6 +78,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "Guardar organización actual como…",
             setupsNamePlaceholder: "Nombre de la configuración",
             setupsDelete: "Eliminar configuración",
+            setupApplied: "Configuración aplicada",
             tileAccessibilityFormat: "%@, arrastra para reposicionar")
         case .ca: return NotchDisplayArrangementStrings(
             title: "Organització de pantalles",
@@ -87,6 +92,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "Desa l’organització actual com a…",
             setupsNamePlaceholder: "Nom de la configuració",
             setupsDelete: "Elimina la configuració",
+            setupApplied: "Configuració aplicada",
             tileAccessibilityFormat: "%@, arrossega per reposicionar")
         case .sk: return NotchDisplayArrangementStrings(
             title: "Usporiadanie displejov",
@@ -100,6 +106,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "Uložiť aktuálne usporiadanie ako…",
             setupsNamePlaceholder: "Názov nastavenia",
             setupsDelete: "Odstrániť nastavenie",
+            setupApplied: "Nastavenie použité",
             tileAccessibilityFormat: "%@, presuňte myšou na zmenu polohy")
         case .cs: return NotchDisplayArrangementStrings(
             title: "Uspořádání displejů",
@@ -113,6 +120,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "Uložit aktuální uspořádání jako…",
             setupsNamePlaceholder: "Název nastavení",
             setupsDelete: "Odstranit nastavení",
+            setupApplied: "Nastavení použito",
             tileAccessibilityFormat: "%@, přetažením změníte polohu")
         case .de: return NotchDisplayArrangementStrings(
             title: "Bildschirmanordnung",
@@ -126,6 +134,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "Aktuelle Anordnung speichern als…",
             setupsNamePlaceholder: "Name des Setups",
             setupsDelete: "Setup löschen",
+            setupApplied: "Setup angewendet",
             tileAccessibilityFormat: "%@, zum Verschieben ziehen")
         case .fr: return NotchDisplayArrangementStrings(
             title: "Disposition des écrans",
@@ -139,6 +148,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "Enregistrer la disposition actuelle sous…",
             setupsNamePlaceholder: "Nom de la configuration",
             setupsDelete: "Supprimer la configuration",
+            setupApplied: "Configuration appliquée",
             tileAccessibilityFormat: "%@, faites glisser pour repositionner")
         case .it: return NotchDisplayArrangementStrings(
             title: "Disposizione degli schermi",
@@ -152,6 +162,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "Salva disposizione attuale come…",
             setupsNamePlaceholder: "Nome della configurazione",
             setupsDelete: "Elimina configurazione",
+            setupApplied: "Configurazione applicata",
             tileAccessibilityFormat: "%@, trascina per riposizionare")
         case .ru: return NotchDisplayArrangementStrings(
             title: "Расположение дисплеев",
@@ -165,6 +176,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "Сохранить текущее расположение как…",
             setupsNamePlaceholder: "Название настройки",
             setupsDelete: "Удалить настройку",
+            setupApplied: "Настройка применена",
             tileAccessibilityFormat: "%@, перетащите, чтобы изменить положение")
         case .tr: return NotchDisplayArrangementStrings(
             title: "Ekran düzeni",
@@ -178,6 +190,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "Geçerli düzeni farklı kaydet…",
             setupsNamePlaceholder: "Düzen adı",
             setupsDelete: "Düzeni sil",
+            setupApplied: "Düzen uygulandı",
             tileAccessibilityFormat: "%@, yeniden konumlandırmak için sürükleyin")
         case .ja: return NotchDisplayArrangementStrings(
             title: "ディスプレイの配置",
@@ -191,6 +204,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "現在の配置を名前を付けて保存…",
             setupsNamePlaceholder: "設定名",
             setupsDelete: "設定を削除",
+            setupApplied: "設定を適用しました",
             tileAccessibilityFormat: "%@、ドラッグして位置を変更")
         case .ko: return NotchDisplayArrangementStrings(
             title: "디스플레이 배치",
@@ -204,6 +218,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "현재 배치를 다른 이름으로 저장…",
             setupsNamePlaceholder: "설정 이름",
             setupsDelete: "설정 삭제",
+            setupApplied: "설정 적용됨",
             tileAccessibilityFormat: "%@, 드래그하여 위치 변경")
         case .uk: return NotchDisplayArrangementStrings(
             title: "Розташування дисплеїв",
@@ -217,6 +232,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "Зберегти поточне розташування як…",
             setupsNamePlaceholder: "Назва налаштування",
             setupsDelete: "Видалити налаштування",
+            setupApplied: "Налаштування застосовано",
             tileAccessibilityFormat: "%@, перетягніть, щоб змінити положення")
         case .zhHans: return NotchDisplayArrangementStrings(
             title: "显示器排列",
@@ -230,6 +246,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "将当前排列另存为…",
             setupsNamePlaceholder: "设置名称",
             setupsDelete: "删除设置",
+            setupApplied: "已应用设置",
             tileAccessibilityFormat: "%@，拖移以重新定位")
         case .zhTW: return NotchDisplayArrangementStrings(
             title: "顯示器排列",
@@ -243,6 +260,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "將目前排列另存為…",
             setupsNamePlaceholder: "設定名稱",
             setupsDelete: "刪除設定",
+            setupApplied: "已套用設定",
             tileAccessibilityFormat: "%@，拖移以重新定位")
         case .zhHK: return NotchDisplayArrangementStrings(
             title: "顯示器排列",
@@ -256,6 +274,7 @@ extension FeatureStrings {
             setupsSaveCurrent: "將目前排列另存為…",
             setupsNamePlaceholder: "設定名稱",
             setupsDelete: "刪除設定",
+            setupApplied: "已套用設定",
             tileAccessibilityFormat: "%@，拖移以重新定位")
         }
     }

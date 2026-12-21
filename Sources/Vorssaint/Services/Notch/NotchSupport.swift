@@ -1624,10 +1624,11 @@ enum NotchQuickAccessLayout {
 }
 
 enum NotchEvent: String, CaseIterable {
-    case volume, brightness, battery, clipboard, capture, systemNotification, keyboardLight, timer, accessory, download, agents, track, microphone, watch, inputSource
+    case volume, brightness, battery, clipboard, capture, systemNotification, keyboardLight, timer, accessory, download, agents, track, microphone, watch, inputSource, displays
 
     var preferenceKey: String {
         switch self {
+        case .displays: return DefaultsKey.notchDisplayArrangementEnabled
         case .microphone: return DefaultsKey.notchMicrophone
         case .track: return DefaultsKey.notchTrackChange
         case .timer: return DefaultsKey.notchTimerEnabled
@@ -1650,7 +1651,7 @@ enum NotchEvent: String, CaseIterable {
         switch self {
         case .volume, .brightness, .keyboardLight, .microphone, .inputSource: return 3
         case .capture, .timer, .watch: return 2
-        case .battery, .systemNotification, .accessory, .agents: return 1
+        case .battery, .systemNotification, .accessory, .agents, .displays: return 1
         case .clipboard, .download, .track: return 0
         }
     }
@@ -1661,7 +1662,7 @@ enum NotchEvent: String, CaseIterable {
         case .systemNotification, .track: return 3
         case .timer, .download, .watch: return 6
         case .agents: return 5
-        case .battery, .accessory: return 4
+        case .battery, .accessory, .displays: return 4
         case .clipboard: return 2.5
         case .capture: return 12
         }
@@ -2088,6 +2089,7 @@ enum NotchSupport {
         case .track: return modules(in: defaults).contains(.music)
         // A layout notice needs no feature of its own, only its own toggle.
         case .inputSource: return true
+        case .displays: return AppFeature.notchDisplayArrangement.isAvailable(in: defaults)
         }
     }
 

@@ -176,6 +176,8 @@ final class NotchDisplayArrangementService: ObservableObject {
         // made after a matching setup connects would keep snapping back.
         if setChanged, let profile = DisplayArrangementSupport.matchingProfile(profiles, connected: Set(current.map(\.key))) {
             applyProfile(profile)
+            let text = FeatureStrings.notchDisplayArrangement(L10n.shared.language)
+            NotchService.shared.show(NotchNotice(event: .displays, title: text.setupApplied, detail: profile.name, symbol: "display.2"))
             return
         }
         guard newOnes.contains(where: { !DisplayArrangementSupport.isQuiet($0, quietList: quietKeys) }) else { return }
