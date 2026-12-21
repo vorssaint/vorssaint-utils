@@ -874,6 +874,14 @@ enum DefaultsKey {
     static let windowLayoutShortcutBottomLeftSixth = "windowLayoutShortcutBottomLeftSixth"
     static let windowLayoutShortcutBottomCenterSixth = "windowLayoutShortcutBottomCenterSixth"
     static let windowLayoutShortcutBottomRightSixth = "windowLayoutShortcutBottomRightSixth"
+    static let windowLayoutShortcutTopLeftEighth = "windowLayoutShortcutTopLeftEighth"
+    static let windowLayoutShortcutTopCenterLeftEighth = "windowLayoutShortcutTopCenterLeftEighth"
+    static let windowLayoutShortcutTopCenterRightEighth = "windowLayoutShortcutTopCenterRightEighth"
+    static let windowLayoutShortcutTopRightEighth = "windowLayoutShortcutTopRightEighth"
+    static let windowLayoutShortcutBottomLeftEighth = "windowLayoutShortcutBottomLeftEighth"
+    static let windowLayoutShortcutBottomCenterLeftEighth = "windowLayoutShortcutBottomCenterLeftEighth"
+    static let windowLayoutShortcutBottomCenterRightEighth = "windowLayoutShortcutBottomCenterRightEighth"
+    static let windowLayoutShortcutBottomRightEighth = "windowLayoutShortcutBottomRightEighth"
 
     // Text snippets: type a trigger, get the expansion.
     static let textSnippetsEnabled = "textSnippetsEnabled"
@@ -2120,6 +2128,14 @@ enum Defaults {
         DefaultsKey.windowLayoutShortcutBottomLeftSixth: WindowLayoutAction.clearedShortcutStorageValue,
         DefaultsKey.windowLayoutShortcutBottomCenterSixth: WindowLayoutAction.clearedShortcutStorageValue,
         DefaultsKey.windowLayoutShortcutBottomRightSixth: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutTopLeftEighth: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutTopCenterLeftEighth: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutTopCenterRightEighth: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutTopRightEighth: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutBottomLeftEighth: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutBottomCenterLeftEighth: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutBottomCenterRightEighth: WindowLayoutAction.clearedShortcutStorageValue,
+        DefaultsKey.windowLayoutShortcutBottomRightEighth: WindowLayoutAction.clearedShortcutStorageValue,
         DefaultsKey.windowLayoutShortcutFullScreen: WindowLayoutAction.clearedShortcutStorageValue,
     ]
 

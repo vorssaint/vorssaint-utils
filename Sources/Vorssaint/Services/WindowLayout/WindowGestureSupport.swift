@@ -411,7 +411,7 @@ enum WindowEdgeSnapZone: String, CaseIterable {
 /// Center, full screen, restore and the display moves depend on the window or
 /// leave the screen, so they are left out.
 enum WindowEdgeSnapPlacementGroup: CaseIterable {
-    case halves, thirds, quarterRows, quarterColumns, sixths, corners, other
+    case halves, thirds, quarterRows, quarterColumns, sixths, eighths, corners, other
 
     var actions: [WindowLayoutAction] {
         switch self {
@@ -427,6 +427,9 @@ enum WindowEdgeSnapPlacementGroup: CaseIterable {
         case .sixths:
             return [.topLeftSixth, .topCenterSixth, .topRightSixth,
                     .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth]
+        case .eighths:
+            return [.topLeftEighth, .topCenterLeftEighth, .topCenterRightEighth, .topRightEighth,
+                    .bottomLeftEighth, .bottomCenterLeftEighth, .bottomCenterRightEighth, .bottomRightEighth]
         case .corners:
             return [.topLeft, .topRight, .bottomLeft, .bottomRight]
         case .other:
@@ -441,6 +444,7 @@ enum WindowEdgeSnapPlacementGroup: CaseIterable {
         case .quarterRows: return text.quarterRows
         case .quarterColumns: return text.quarterColumns
         case .sixths: return text.sixths
+        case .eighths: return text.eighths
         case .corners: return text.corners
         case .other: return text.other
         }

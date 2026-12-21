@@ -361,6 +361,10 @@ struct WindowLayoutSettings: View {
         .topLeftSixth, .topCenterSixth, .topRightSixth,
         .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth,
     ]
+    private static let eighthActions: [WindowLayoutAction] = [
+        .topLeftEighth, .topCenterLeftEighth, .topCenterRightEighth, .topRightEighth,
+        .bottomLeftEighth, .bottomCenterLeftEighth, .bottomCenterRightEighth, .bottomRightEighth,
+    ]
     private static let cornerActions: [WindowLayoutAction] = [
         .topLeft, .topRight, .bottomLeft, .bottomRight,
     ]
@@ -382,6 +386,7 @@ struct WindowLayoutSettings: View {
         actionSection(text.quarterRows, Self.quarterRowActions)
         actionSection(text.quarterColumns, Self.quarterColumnActions)
         actionSection(text.sixths, Self.sixthActions)
+        actionSection(text.eighths, Self.eighthActions)
         actionSection(text.corners, Self.cornerActions)
     }
 
