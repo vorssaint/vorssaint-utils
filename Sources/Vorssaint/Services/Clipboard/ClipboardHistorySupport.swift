@@ -1057,6 +1057,82 @@ enum ClipboardHistoryPreview {
     static func handlesSpace(selectionIsVisible: Bool, hasModifiers: Bool) -> Bool {
         selectionIsVisible && !hasModifiers
     }
+
+    enum ShiftTapAction: Equatable {
+        case openLargeImage
+        case closeLargeImage
+        case none
+    }
+
+    /// A Shift tap shows the chosen image large and a second one puts it
+    /// away. Like Space, it opens only after arrow navigation has made the
+    /// selection visible, and only on an entry that holds a picture.
+    static func shiftTapAction(largeImageIsOpen: Bool, selectionIsVisible: Bool,
+                               selectionHasImage: Bool) -> ShiftTapAction {
+        if largeImageIsOpen { return .closeLargeImage }
+        return selectionIsVisible && selectionHasImage ? .openLargeImage : .none
+    }
+}
+
+/// Tells a tap of Shift on its own from Shift held for something else: a
+/// capital letter in search, a Shift-click, or a longer chord being let go.
+struct ClipboardHistoryShiftTap {
+    static let maximumDuration: TimeInterval = 0.4
+
+    private var held: NSEvent.ModifierFlags
+    private var pressedAt: TimeInterval?
+
+    /// `held` is what is down as the window opens, so letting go of the
+    /// shortcut that opened it never counts as a tap.
+    init(held: NSEvent.ModifierFlags) {
+        self.held = Self.relevant(held)
+    }
+
+    /// True when this change completes a tap.
+    mutating func flagsChanged(_ modifiers: NSEvent.ModifierFlags, at timestamp: TimeInterval) -> Bool {
+        let previous = held
+        held = Self.relevant(modifiers)
+        if held == [.shift] {
+            if previous.isEmpty {
+                pressedAt = timestamp
+            } else if previous != [.shift] {
+                pressedAt = nil
+            }
+            return false
+        }
+        defer { pressedAt = nil }
+        guard held.isEmpty, let pressedAt else { return false }
+        return timestamp - pressedAt <= Self.maximumDuration
+    }
+
+    /// A key or a click while Shift is down makes it a chord, not a tap.
+    mutating func cancel() {
+        pressedAt = nil
+    }
+
+    private static func relevant(_ modifiers: NSEvent.ModifierFlags) -> NSEvent.ModifierFlags {
+        modifiers.intersection([.command, .option, .shift, .control])
+    }
+}
+
+enum ClipboardLargeImagePreviewLayout {
+    /// The share of the screen's usable area the image may fill.
+    static let screenFraction: CGFloat = 0.85
+
+    /// The image at its own size, shrunk only as far as the screen needs,
+    /// and centered on it.
+    static func frame(imageSize: NSSize, visibleFrame: NSRect) -> NSRect {
+        guard imageSize.width > 0, imageSize.height > 0 else { return .zero }
+        let scale = min(1,
+                        visibleFrame.width * screenFraction / imageSize.width,
+                        visibleFrame.height * screenFraction / imageSize.height)
+        let size = NSSize(width: (imageSize.width * scale).rounded(),
+                          height: (imageSize.height * scale).rounded())
+        return NSRect(x: (visibleFrame.midX - size.width / 2).rounded(),
+                      y: (visibleFrame.midY - size.height / 2).rounded(),
+                      width: size.width,
+                      height: size.height)
+    }
 }
 
 enum ClipboardHistoryNavigation {
@@ -1082,19 +1158,22 @@ enum ClipboardHistoryNavigation {
 
 enum ClipboardHistoryEscape {
     enum Action: Equatable {
+        case closeLargeImage
         case clearBatchSelection
         case hideWindow
     }
 
-    /// Esc backs out one layer at a time - selection, then the window.
+    /// Esc backs out one layer at a time - the large image a Shift tap
+    /// opened, then the selection, then the window.
     /// Preview is a persistent view setting, not a layer: only clicking its
     /// own toggle turns it off (or Space, but only once arrow-key navigation
     /// has made a row's selection visible - see `ClipboardHistoryPreview
     /// .handlesSpace`; while the search field has focus, Space just types),
     /// so a keystroke meant to close the panel can never silently re-hide
     /// it first.
-    static func action(batchCount: Int) -> Action {
-        batchCount > 0 ? .clearBatchSelection : .hideWindow
+    static func action(batchCount: Int, largeImageIsOpen: Bool) -> Action {
+        if largeImageIsOpen { return .closeLargeImage }
+        return batchCount > 0 ? .clearBatchSelection : .hideWindow
     }
 }
 
