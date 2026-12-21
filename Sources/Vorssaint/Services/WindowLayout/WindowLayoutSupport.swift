@@ -361,6 +361,12 @@ enum WindowLayoutSideRepeat {
     static var cyclesThirds: Bool {
         UserDefaults.standard.bool(forKey: DefaultsKey.windowLayoutSideRepeatCyclesThirds)
     }
+
+    /// Whether a repeated Maximize switches the window between maximized and
+    /// the center third of the same display.
+    static var maximizeCyclesCenterThird: Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.windowLayoutMaximizeRepeatCentersThird)
+    }
 }
 
 enum WindowLayoutGeometry {
@@ -390,12 +396,14 @@ enum WindowLayoutGeometry {
     /// The window size cycle for a repeated side action: half, then
     /// two thirds, then one third, then back to the half. Only sizes reached
     /// from the same side count, so a left after a right third starts over.
+    /// A repeated Maximize alternates with the center third the same way.
     static func sideCycleAction(for action: WindowLayoutAction,
                                 previousAction: WindowLayoutAction?) -> WindowLayoutAction? {
         let cycle: [WindowLayoutAction]
         switch action {
         case .leftHalf: cycle = [.leftHalf, .leftTwoThirds, .leftThird]
         case .rightHalf: cycle = [.rightHalf, .rightTwoThirds, .rightThird]
+        case .maximize: cycle = [.maximize, .centerThird]
         default: return nil
         }
         guard let previousAction, let index = cycle.firstIndex(of: previousAction) else { return nil }
@@ -403,13 +411,16 @@ enum WindowLayoutGeometry {
     }
 
     /// The key a placement records for the size cycle: only a left or right
-    /// half pressed while the cycle is on. Every other placement records none,
-    /// so a two thirds shortcut or a pointer snap is never read back for the
-    /// cycle and the next side press starts again at the half.
+    /// half pressed while the cycle is on, or Maximize while its own cycle is
+    /// on. Every other placement records none, so a two thirds shortcut or a
+    /// pointer snap is never read back for the cycle and the next side press
+    /// starts again at the half.
     static func sideCyclePress(for action: WindowLayoutAction,
-                               cyclesThirds: Bool) -> WindowLayoutAction? {
-        guard cyclesThirds, action == .leftHalf || action == .rightHalf else { return nil }
-        return action
+                               cyclesThirds: Bool,
+                               maximizeCyclesCenterThird: Bool = false) -> WindowLayoutAction? {
+        if cyclesThirds, action == .leftHalf || action == .rightHalf { return action }
+        if maximizeCyclesCenterThird, action == .maximize { return action }
+        return nil
     }
 
     /// Whether the previous placement was asked for with the same side key,
