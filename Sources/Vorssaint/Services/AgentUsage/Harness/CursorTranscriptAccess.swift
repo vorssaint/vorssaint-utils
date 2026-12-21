@@ -68,6 +68,22 @@ struct CursorTranscriptAccess {
         return file.info
     }
 
+    /// A regular file at `relative` under the root, read whole; nil past
+    /// `limit` bytes, through a link, or for a path that is absolute or has
+    /// an empty or dot-led component. Vibe reads a session's files this way.
+    func contents(of relative: String, limit: Int) -> Data? {
+        guard !relative.utf8.contains(0),
+              relative.split(separator: "/", omittingEmptySubsequences: false)
+                  .allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") }) else { return nil }
+        let fd = descriptor(for: relative, flags: O_RDONLY)
+        guard fd >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_size <= limit,
+              let data = try? handle.read(upToCount: limit + 1), data.count <= limit else { return nil }
+        return data
+    }
+
     func openFile(at path: String, mode: Int32 = O_RDONLY) -> File? {
         guard !path.utf8.contains(0), AgentLogRoot(provider: .cursor, url: root).accepts(path) else { return nil }
         let relative = String(path.dropFirst(root.path.count + 1))
