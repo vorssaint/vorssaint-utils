@@ -423,7 +423,7 @@ struct NotchFilesView: View {
 /// The island owns only its own Quick Look session. Never activate the app
 /// or open a file externally when the preview preference is on.
 @MainActor
-private final class ShelfFilePreview: NSObject, ObservableObject, @MainActor QLPreviewPanelDataSource, @MainActor QLPreviewPanelDelegate {
+private final class ShelfFilePreview: NSObject, ObservableObject, @preconcurrency QLPreviewPanelDataSource, QLPreviewPanelDelegate {
     @Published private(set) var itemID: UUID?
     private var urls: [URL] = []
     private weak var panel: QLPreviewPanel?
