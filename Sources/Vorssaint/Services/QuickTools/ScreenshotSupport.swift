@@ -1840,8 +1840,9 @@ enum ScreenshotSupport {
         /// The tool a new editor opens with. Select, crop and expand canvas
         /// act on the capture as a whole and an image is never picked by
         /// hand, so each falls back to arrow and the editor opens ready to draw.
-        static func startingTool(remembered raw: String?) -> Tool {
+        static func startingTool(remembered raw: String?, hidden: Set<Tool> = []) -> Tool {
             let tool = Tool(rawValue: raw ?? "") ?? .arrow
+            guard !hidden.contains(tool) else { return .select }
             return [.select, .crop, .expandCanvas, .image].contains(tool) ? .arrow : tool
         }
 
@@ -1851,8 +1852,8 @@ enum ScreenshotSupport {
             var seen = Set<Tool>()
             var result: [Tool] = []
             for id in (raw ?? "").split(separator: ",") {
-                guard let tool = Tool(rawValue: String(id)), tool != .image,
-                      seen.insert(tool).inserted
+                guard let tool = Tool(rawValue: String(id.drop(while: { $0 == "-" }))),
+                      tool != .image, seen.insert(tool).inserted
                 else { continue }
                 result.append(tool)
             }
@@ -1862,11 +1863,35 @@ enum ScreenshotSupport {
             return result
         }
 
+        /// Hidden tools are saved in place with a leading "-" ("arrow,-crop"),
+        /// so an untouched order is still exactly `defaultOrderStorage`.
+        /// Select is the fallback tool and cannot be hidden.
+        static func hidden(from raw: String?) -> Set<Tool> {
+            var result = Set<Tool>()
+            for id in (raw ?? "").split(separator: ",") where id.hasPrefix("-") {
+                if let tool = Tool(rawValue: String(id.dropFirst())), tool != .select, tool != .image {
+                    result.insert(tool)
+                }
+            }
+            return result
+        }
+
+        /// The tools the rail shows and the number keys count.
+        static func visible(from raw: String?) -> [Tool] {
+            let hidden = hidden(from: raw)
+            return ordered(from: raw).filter { !hidden.contains($0) }
+        }
+
+        static func storage(order: [Tool], hidden: Set<Tool>) -> String {
+            order.map { hidden.contains($0) ? "-" + $0.rawValue : $0.rawValue }
+                .joined(separator: ",")
+        }
+
         static func shortcutTool(number: Int,
                                  orderRaw: String?,
                                  enabled: Bool) -> Tool? {
             guard enabled, (1...shortcutLimit).contains(number) else { return nil }
-            let order = ordered(from: orderRaw)
+            let order = visible(from: orderRaw)
             let index = number - 1
             return order.indices.contains(index) ? order[index] : nil
         }
@@ -1875,7 +1900,7 @@ enum ScreenshotSupport {
                                    orderRaw: String?,
                                    enabled: Bool) -> Int? {
             guard enabled,
-                  let index = ordered(from: orderRaw).firstIndex(of: tool),
+                  let index = visible(from: orderRaw).firstIndex(of: tool),
                   index < shortcutLimit
             else { return nil }
             return index + 1
@@ -1930,7 +1955,9 @@ enum ScreenshotSupport {
                                  number: Int? = nil, orderRaw: String?,
                                  bindingsRaw: String?, enabled: Bool, capsLockOn: Bool = false) -> Tool? {
             guard enabled else { return nil }
+            let hidden = hidden(from: orderRaw)
             let bindings = activeBindings(from: bindingsRaw, capsLockOn: capsLockOn)
+                .filter { !hidden.contains($0.key) }
             // The event's printed digit is authoritative, including input
             // methods whose output differs from the underlying keycap table.
             if !modifiers.hasPrimaryModifier, let number, (1...shortcutLimit).contains(number) {
@@ -2013,7 +2040,7 @@ enum ScreenshotSupport {
             let order = shortcut == nil || digit != nil
                 ? assigningShortcut(digit, to: tool, orderRaw: orderRaw)
                 : ordered(from: orderRaw)
-            return (order.map(\.rawValue).joined(separator: ","), bindingsStorage(bindings))
+            return (storage(order: order, hidden: hidden(from: orderRaw)), bindingsStorage(bindings))
         }
 
         /// Assigning a number is the same operation as moving the tool into
@@ -2022,9 +2049,11 @@ enum ScreenshotSupport {
         static func assigningShortcut(_ number: Int?,
                                       to tool: Tool,
                                       orderRaw: String?) -> [Tool] {
-            var order = ordered(from: orderRaw)
-            guard let current = order.firstIndex(of: tool) else { return order }
-            if number == nil, current >= shortcutLimit { return order }
+            let full = ordered(from: orderRaw)
+            let hidden = hidden(from: orderRaw)
+            var order = full.filter { !hidden.contains($0) }
+            guard let current = order.firstIndex(of: tool) else { return full }
+            if number == nil, current >= shortcutLimit { return full }
             order.remove(at: current)
             let destination: Int
             if let number, (1...shortcutLimit).contains(number) {
@@ -2033,6 +2062,10 @@ enum ScreenshotSupport {
                 destination = min(shortcutLimit, order.count)
             }
             order.insert(tool, at: destination)
+            // Numbers count visible tools only; hidden ones keep their slots.
+            for (index, hiddenTool) in full.enumerated() where hidden.contains(hiddenTool) {
+                order.insert(hiddenTool, at: min(index, order.count))
+            }
             return order
         }
     }
