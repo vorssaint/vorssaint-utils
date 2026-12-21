@@ -244,6 +244,8 @@ extension Strings {
         switcherInstantSelectionCaption: "Verplaatst de markering en scrolpositie direct terwijl je door apps en vensters bladert.",
         switcherIgnoreHoverSelection: "Selecteer niet bij aanwijzen",
         switcherIgnoreHoverSelectionCaption: "De markering blijft staan als je de aanwijzer over apps en vensters beweegt. Met een klik activeer je nog steeds een app of venster.",
+        switcherIgnoreShiftAlone: "Shift alleen negeren",
+        switcherIgnoreShiftAloneCaption: "De markering blijft staan als je alleen op Shift drukt. Shift met Tab gaat nog steeds terug.",
         switcherMergeTabs: "Toon één vermelding per app",
         switcherMergeTabsCaption: "Bundelt alle vensters van een app in één vermelding in de wisselaar, in plaats van één vermelding per venster.",
         switcherWindowlessApps: "Apps zonder open venster",

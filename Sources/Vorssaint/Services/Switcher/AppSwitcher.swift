@@ -1625,7 +1625,9 @@ final class AppSwitcher: ObservableObject {
         guard let shortcut = sessionShortcut,
               SwitcherSupport.shouldNavigateBackwardOnShiftPress(shiftIsNavigationModifier: shortcut.shiftIsNavigationModifier,
                                                                   wasShiftHeld: shiftBackNavigationHeld,
-                                                                  isShiftHeld: shiftHeld)
+                                                                  isShiftHeld: shiftHeld,
+                                                                  ignoresShiftAlone: UserDefaults.standard.bool(
+                                                                      forKey: DefaultsKey.switcherIgnoreShiftAlone))
         else { return false }
         advanceSelection(by: -1)
         shiftBackChordDeadline = ProcessInfo.processInfo.systemUptime
