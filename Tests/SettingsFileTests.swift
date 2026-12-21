@@ -20,6 +20,34 @@ enum SettingsFileTests {
             defaults.removePersistentDomain(forName: domain)
             try? manager.removeItem(at: root)
         }
+        // A backup exported before setup finished may have no onboarding markers.
+        // Run the same first-launch preparation that follows the import's relaunch.
+        let switcher = AppFeature.switcher.availabilityKey
+        let mixer = AppFeature.mixer.availabilityKey
+        let selection: [String: Any] = [switcher: true, mixer: false]
+        defaults.set(1, forKey: DefaultsKey.onboardingStep)
+        Backup.apply(settings: SettingsBackupSupport.settingsForFeaturePicker(selection), in: defaults)
+        FeaturePreset.prepareFirstRunAvailability(in: defaults)
+        suite.expect(defaults.bool(forKey: switcher) && !defaults.bool(forKey: mixer)
+                     && !defaults.bool(forKey: DefaultsKey.hasOnboarded)
+                     && defaults.integer(forKey: DefaultsKey.onboardingStep) == 1,
+                     "a picker import preserves an unfinished backup's features across relaunch")
+        let preferencesOnly = SettingsBackupSupport.settingsForFeaturePicker([DefaultsKey.appearance: "dark"])
+        Backup.apply(settings: preferencesOnly, in: defaults)
+        FeaturePreset.prepareFirstRunAvailability(in: defaults)
+        suite.expect(!defaults.bool(forKey: switcher) && defaults.bool(forKey: mixer)
+                     && defaults.string(forKey: DefaultsKey.appearance) == "dark",
+                     "a backup without a feature selection still gets the first-run preset")
+        for (finished, step) in [(true, 0), (false, 2)] {
+            let saved: [String: Any] = [switcher: true, DefaultsKey.hasOnboarded: finished,
+                                        DefaultsKey.onboardingStep: step]
+            Backup.apply(settings: SettingsBackupSupport.settingsForFeaturePicker(saved), in: defaults)
+            suite.expect(defaults.bool(forKey: DefaultsKey.hasOnboarded) == finished
+                         && defaults.integer(forKey: DefaultsKey.onboardingStep) == step,
+                         "a picker import respects saved onboarding progress")
+        }
+        defaults.removePersistentDomain(forName: domain)
+
         let link = root.appendingPathComponent("settings.plist")
         let target = root.appendingPathComponent("repo/settings.plist")
         func launch(_ arguments: [String] = ["Vorssaint"], bundle: String? = "fixture",

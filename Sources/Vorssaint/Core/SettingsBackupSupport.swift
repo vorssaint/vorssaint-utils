@@ -51,6 +51,17 @@ enum SettingsBackupSupport {
         return keys
     }
 
+    /// On relaunch, a fresh welcome step seeds Essentials over the imported
+    /// selection. Resume at the picker if the backup has no later progress.
+    static func settingsForFeaturePicker(_ settings: [String: Any]) -> [String: Any] {
+        guard settings[DefaultsKey.hasOnboarded] as? Bool != true,
+              (settings[DefaultsKey.onboardingStep] as? Int ?? 0) == 0,
+              AppFeature.allCases.contains(where: { settings[$0.availabilityKey] != nil }) else { return settings }
+        var restored = settings
+        restored[DefaultsKey.onboardingStep] = 1
+        return restored
+    }
+
     /// Backups written before Dynamic Island existed have no island keys.
     /// Importing one must not erase the receiving Mac's island preferences.
     static func omitsDynamicIslandSettings(_ settings: [String: Any]) -> Bool {
