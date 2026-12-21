@@ -202,7 +202,9 @@ class SwiftFile:
                 if re.search(r'\bstatic\s*$|\bprivate\s*\(set\)\s*$', pre) or 'static' in pre.split('\n')[-1]:
                     continue
                 typ = fm.group(3).strip()
-                if fm.group(1) == 'var' and typ.endswith('{'): continue
+                # The type match swallows brackets; keep the depth right for what follows.
+                d += sum(map(typ.count, '{([')) - sum(map(typ.count, '})]'))
+                if fm.group(1) == 'var' and '{' in typ: continue  # computed property
                 alls.append(fm.group(2))
                 if not fm.group(4): fields.append(fm.group(2))
             yield mm.group(1), fields, alls, self.line(mm.start())
