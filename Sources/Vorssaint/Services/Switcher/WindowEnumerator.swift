@@ -128,6 +128,17 @@ enum WindowEnumerator {
         let ownWindowTitles: [CGWindowID: String]
         let screenFrames: [CGRect]
         let displayIDsByUUID: [String: CGDirectDisplayID]
+        /// Own windows that stay switchable above the normal layer, such as a
+        /// capture editor floated over a full-screen Space (#3112).
+        var floatingOwnWindowIDs: Set<CGWindowID> = []
+    }
+
+    /// Marks an own window that floats only to stay visible and must still
+    /// be offered by the switcher.
+    static let switchableFloatingIdentifier = NSUserInterfaceItemIdentifier("vorssaint.switchableFloating")
+
+    static func isSwitchableFloating(_ window: NSWindow) -> Bool {
+        window.identifier == switchableFloatingIdentifier && ownWindowID(for: window) != nil
     }
 
     /// Window surfaces larger than this are considered real, switchable windows.
@@ -315,15 +326,18 @@ enum WindowEnumerator {
     static func snapshot(includingRunningApps: Bool = true) -> Snapshot {
         dispatchPrecondition(condition: .onQueue(.main))
         var ownWindowTitles: [CGWindowID: String] = [:]
+        var floatingOwnWindowIDs: Set<CGWindowID> = []
         for window in NSApp.windows {
             guard let windowID = ownWindowID(for: window), ownWindowTitles[windowID] == nil else { continue }
             ownWindowTitles[windowID] = window.title.isEmpty ? AppInfo.name : window.title
+            if isSwitchableFloating(window) { floatingOwnWindowIDs.insert(windowID) }
         }
         return Snapshot(accessibilityGranted: Permissions.shared.accessibility,
                         runningApps: includingRunningApps ? runningApplications() : [],
                         ownWindowTitles: ownWindowTitles,
                         screenFrames: NSScreen.screens.map(\.frame),
-                        displayIDsByUUID: SpaceWindowBridge.displayIDsByUUID())
+                        displayIDsByUUID: SpaceWindowBridge.displayIDsByUUID(),
+                        floatingOwnWindowIDs: floatingOwnWindowIDs)
     }
 
     /// `scopedToFrontmostPID` is set for a session that shows only the front
@@ -975,10 +989,12 @@ enum WindowEnumerator {
         // activation MRU, and only then trimmed, so the cap always cuts the
         // least recently used tail.
         for info in raw {
-            guard let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue, layer == 0,
+            guard let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue,
                   let windowID = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
                   !seen.contains(windowID),
                   let windowOwnerPID = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+                  layer == 0 || (windowOwnerPID == ownPid
+                                 && snapshot.floatingOwnWindowIDs.contains(windowID)),
                   let boundsDict = info[kCGWindowBounds as String] as? [String: Any]
             else { continue }
             let appPID = regularApps[windowOwnerPID] != nil

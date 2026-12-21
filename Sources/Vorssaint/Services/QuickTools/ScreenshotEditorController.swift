@@ -1470,7 +1470,11 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         // normal-level auxiliary window, so the editor opened there out of
         // sight and out of reach (#3112). Float it above them instead.
         let overFullScreenSpace = Self.activeSpaceIsFullScreen()
-        if overFullScreenSpace { window.level = .floating }
+        if overFullScreenSpace {
+            window.level = .floating
+            // Floating leaves layer 0; keep it in the switcher regardless.
+            window.identifier = WindowEnumerator.switchableFloatingIdentifier
+        }
 
         // Chrome must equal the view's designed margins exactly (rail 64 +
         // sides, action band above, style band below), so a fresh window
