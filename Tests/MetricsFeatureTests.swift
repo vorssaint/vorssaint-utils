@@ -348,6 +348,16 @@ enum MetricsFeatureTests {
                                                       externalConnected: false),
                     "battery.0",
                     "an unplugged Mac keeps the level thresholds it always had")
+        // The island keeps the level while charging and lays the bolt over it
+        // itself, since SF Symbols has no partial battery with a bolt (#3030).
+        expectEqual(BatteryPowerSupport.levelSymbol(percent: 42), "battery.50",
+                    "a charging battery at 42% still draws half full")
+        expectEqual(BatteryPowerSupport.levelSymbol(percent: 100), "battery.100",
+                    "a full battery draws full")
+        suite.expect(BatteryPowerSupport.showsBolt(isCharging: true, externalConnected: false)
+                     && BatteryPowerSupport.showsBolt(isCharging: false, externalConnected: true)
+                     && !BatteryPowerSupport.showsBolt(isCharging: false, externalConnected: false),
+                     "the bolt follows a charge or the adapter, never an unplugged Mac")
 
         suite.expect(BatteryPowerSupport.state(isCharging: false,
                                                externalConnected: true,

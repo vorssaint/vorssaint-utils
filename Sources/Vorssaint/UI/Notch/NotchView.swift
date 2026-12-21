@@ -625,11 +625,39 @@ enum NotchRestingBattery {
         }
     }
 
-    /// The icon empties with the charge, as the menu bar's does.
+    /// The icon empties with the charge, on the adapter too; the bolt is
+    /// drawn over it there (issue #3030).
     static func symbol(for power: PowerReading) -> String {
-        BatteryPowerSupport.menuBarSymbol(percent: power.chargePercent ?? 100,
-                                          isCharging: power.isCharging,
-                                          externalConnected: power.externalConnected)
+        BatteryPowerSupport.levelSymbol(percent: power.chargePercent ?? 100)
+    }
+
+    static func showsBolt(for power: PowerReading) -> Bool {
+        BatteryPowerSupport.showsBolt(isCharging: power.isCharging, externalConnected: power.externalConnected)
+    }
+}
+
+/// The resting charge's glyph: the level it holds, with the bolt over it on
+/// external power, cut out of the fill as the system's own battery draws it.
+struct NotchRestingBatteryGlyph: View {
+    let power: PowerReading
+    let size: CGFloat
+    var weight: Font.Weight = .regular
+
+    var body: some View {
+        Image(systemName: NotchRestingBattery.symbol(for: power))
+            .font(.system(size: size, weight: weight))
+            .overlay {
+                if NotchRestingBattery.showsBolt(for: power) {
+                    ZStack {
+                        Image(systemName: "bolt.fill").font(.system(size: size * 0.62, weight: .black))
+                            .blendMode(.destinationOut)
+                        Image(systemName: "bolt.fill").font(.system(size: size * 0.5, weight: .regular))
+                    }
+                    // Centred on the body, not on the body and its tip.
+                    .offset(x: -size * 0.09)
+                }
+            }
+            .compositingGroup()
     }
 }
 
@@ -654,8 +682,6 @@ struct NotchRestingStrip: View {
         NotchRestingBattery.tint(for: service.power, tint: lowBatteryTint, threshold: lowBatteryThreshold,
                                  early: earlyBatteryWarning, earlyThreshold: earlyBatteryThreshold)
     }
-
-    private var batterySymbol: String { NotchRestingBattery.symbol(for: service.power) }
 
     /// Centre battery content inside the wing's visible area, past its curved shoulder.
     private var restingBatteryInset: CGFloat {
@@ -687,7 +713,7 @@ struct NotchRestingStrip: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 5))
                             }
                         case .battery:
-                            Image(systemName: batterySymbol).font(.system(size: 12))
+                            NotchRestingBatteryGlyph(power: service.power, size: 12)
                                 .foregroundStyle(batteryTint)
                                 .padding(.leading, restingBatteryInset)
                         case .agents:
