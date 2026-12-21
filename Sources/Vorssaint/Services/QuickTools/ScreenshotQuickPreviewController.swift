@@ -6,8 +6,8 @@ import Carbon.HIToolbox
 import SwiftUI
 
 /// Drives the QR button, which appears after the capture is scanned so the
-/// preview never waits on detection to show, and the buttons grayed out
-/// because the after-capture action already did their work.
+/// preview never waits on detection to show, and the Save button grayed out
+/// after an automatic save so a second click cannot write a duplicate file.
 final class ScreenshotQuickPreviewModel: ObservableObject {
     @Published var qr: BarcodeDetector.Reading?
     @Published var disabledActions: Set<ScreenshotQuickPreviewController.Action> = []
@@ -79,7 +79,15 @@ final class ScreenshotQuickPreviewController {
         self.share = share
         self.shareFile = shareFile
         self.onClose = onClose
-        model.disabledActions = completedActions.intersection([.save, .copy])
+        model.disabledActions = Self.disabledActions(for: completedActions)
+    }
+
+    /// Only Save is disabled once completed so a second click cannot write a
+    /// duplicate file. Copy stays available: re-copying to the clipboard is
+    /// idempotent and lets the person recover if the pasteboard changed or a
+    /// paste target rejected the earlier copy.
+    static func disabledActions(for completedActions: Set<Action>) -> Set<Action> {
+        completedActions.intersection([.save])
     }
 
     func show(inNotch: Bool = true) {
@@ -89,47 +97,40 @@ final class ScreenshotQuickPreviewController {
         let presentationPolicy = ScreenshotSupport.confirmationPreviewPresentationPolicy(
             dismissInterval: baseDismissDuration,
             defaults: .standard)
-        let content = ScreenshotQuickPreviewView(
-            image: Self.thumbnail(for: capture.image),
-            strings: strings,
-            model: model,
-            perform: { [weak self] action in self?.perform(action) },
-            dragItem: { [weak self] in
-                guard let self else { return NSItemProvider() }
-                return ScreenshotService.dragItemProvider(image: self.capture.image,
-                                                          scale: self.capture.scale,
-                                                          strings: self.strings)
-                    ?? NSItemProvider()
-            },
-            share: { [weak self] duration in self?.performShare(duration) },
-            systemShare: { [weak self] in self?.performSystemShare() },
-            shareAnchor: shareAnchor,
-            copySharedLink: { [weak self] in self?.copySharedLink() },
-            deleteSharedLink: { [weak self] in self?.deleteSharedLink() },
-            showQR: { [weak self] in self?.showQRResult() },
-            dismiss: { [weak self] in self?.close() },
-            hoverChanged: { [weak self] inside in self?.hoverChanged(inside) },
-            showsDismissButton: presentationPolicy.showsDismissButton,
-            embedded: wantsNotch)
-        if wantsNotch, NotchService.shared.presentCapture(
-            id: presentationID, content: AnyView(content), actions: AnyView(content.toolbar), height: Self.size(showingLink: model.sharedRecord != nil).height,
-            takeFocus: presentationPolicy.takesFocus,
-            closeOnCollapse: presentationPolicy.closesOnCollapse,
-            fallback: { [weak self] in
-                guard let self else { return }
-                self.shownInNotch = false
-                self.pointerInside = false
-                if let keyMonitor = self.keyMonitor { NSEvent.removeMonitor(keyMonitor) }
-                self.keyMonitor = nil
-                self.show(inNotch: false)
-            },
-            close: { [weak self] in self?.close() },
-            hover: { [weak self] inside in self?.hoverChanged(inside) }) {
-            shownInNotch = true
-            if let window = NotchService.shared.presentationWindow { installKeyMonitor(for: window) }
-            finishShowing()
-            return
+        let thumbnail = Self.thumbnail(for: capture.image)
+        if wantsNotch {
+            let embeddedContent = makePreviewView(
+                thumbnail: thumbnail,
+                showsDismissButton: presentationPolicy.showsDismissButton,
+                embedded: true)
+            if NotchService.shared.presentCapture(
+                id: presentationID,
+                content: AnyView(embeddedContent),
+                actions: AnyView(embeddedContent.toolbar),
+                height: Self.size(showingLink: model.sharedRecord != nil).height,
+                takeFocus: presentationPolicy.takesFocus,
+                closeOnCollapse: presentationPolicy.closesOnCollapse,
+                fallback: { [weak self] in
+                    guard let self else { return }
+                    self.shownInNotch = false
+                    self.pointerInside = false
+                    if let keyMonitor = self.keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+                    self.keyMonitor = nil
+                    self.show(inNotch: false)
+                },
+                close: { [weak self] in self?.close() },
+                dismiss: { [weak self] in self?.dismissForClickElsewhere() },
+                hover: { [weak self] inside in self?.hoverChanged(inside) }) {
+                shownInNotch = true
+                if let window = NotchService.shared.presentationWindow { installKeyMonitor(for: window) }
+                finishShowing()
+                return
+            }
         }
+        let content = makePreviewView(
+            thumbnail: thumbnail,
+            showsDismissButton: presentationPolicy.showsDismissButton,
+            embedded: false)
         let host = NSHostingController(rootView: content)
         let size = Self.size(showingLink: model.sharedRecord != nil)
         let panel = ScreenshotQuickPreviewPanel(
@@ -171,6 +172,40 @@ final class ScreenshotQuickPreviewController {
         scheduleAutoDismiss()
     }
 
+    private func makePreviewView(thumbnail: CGImage,
+                                 showsDismissButton: Bool,
+                                 embedded: Bool) -> ScreenshotQuickPreviewView {
+        ScreenshotQuickPreviewView(
+            image: thumbnail,
+            strings: strings,
+            model: model,
+            perform: { [weak self] action in self?.perform(action) },
+            dragItem: { [weak self] in
+                guard let self else { return NSItemProvider() }
+                return ScreenshotService.dragItemProvider(image: self.capture.image,
+                                                          scale: self.capture.scale,
+                                                          strings: self.strings)
+                    ?? NSItemProvider()
+            },
+            share: { [weak self] duration in self?.performShare(duration) },
+            systemShare: { [weak self] in self?.performSystemShare() },
+            shareAnchor: shareAnchor,
+            copySharedLink: { [weak self] in self?.copySharedLink() },
+            deleteSharedLink: { [weak self] in self?.deleteSharedLink() },
+            showQR: { [weak self] in self?.showQRResult() },
+            copyText: { [weak self] in self?.copyText() },
+            dismiss: { [weak self] in self?.close() },
+            hoverChanged: { [weak self] inside in self?.hoverChanged(inside) },
+            showsDismissButton: showsDismissButton,
+            embedded: embedded)
+    }
+
+    /// Closing while a share link is being made would delete that link.
+    private func dismissForClickElsewhere() {
+        guard !model.sharing else { return }
+        close()
+    }
+
     private func hoverChanged(_ inside: Bool) {
         pointerInside = inside
         dismissWork?.cancel()
@@ -199,6 +234,20 @@ final class ScreenshotQuickPreviewController {
         guard let reading = model.qr else { return }
         close()
         QRResultController.shared.show(reading: reading)
+    }
+
+    /// The screenshot is already available at full resolution, so OCR can
+    /// begin without showing another capture surface.
+    private func copyText() {
+        guard !closed, AppFeature.screenOCR.isAvailable else { return }
+        let image = capture.image
+        close()
+        // An after-capture copy landing during recognition would make the
+        // clipboard newer than the text, which would then be dropped, so
+        // recognition starts once that copy is in.
+        ScreenshotService.shared.afterAutoCopy {
+            ScreenTextService.shared.copyText(from: image)
+        }
     }
 
     private static func thumbnail(for image: CGImage) -> CGImage {
@@ -511,6 +560,7 @@ private struct ScreenshotQuickPreviewView: View {
     let image: CGImage
     let strings: ScreenshotFeatureStrings
     @ObservedObject var model: ScreenshotQuickPreviewModel
+    @ObservedObject private var featureRuntime = FeatureRuntime.shared
     let perform: (ScreenshotQuickPreviewController.Action) -> Void
     let dragItem: () -> NSItemProvider
     let share: (ScreenshotShareDuration) -> Void
@@ -519,6 +569,7 @@ private struct ScreenshotQuickPreviewView: View {
     let copySharedLink: () -> Void
     let deleteSharedLink: () -> Void
     let showQR: () -> Void
+    let copyText: () -> Void
     let dismiss: () -> Void
     let hoverChanged: (Bool) -> Void
     let showsDismissButton: Bool
@@ -551,6 +602,10 @@ private struct ScreenshotQuickPreviewView: View {
             if model.qr != nil {
                 qrControl
                     .transition(.scale.combined(with: .opacity))
+            }
+            // The floating preview shows Copy text on its thumbnail.
+            if embedded, featureRuntime.isAvailable(.screenOCR) {
+                textControl
             }
             actionButton(symbol: "square.and.arrow.down",
                          title: strings.saveButton,
@@ -617,6 +672,10 @@ private struct ScreenshotQuickPreviewView: View {
 
     private var thumbnailButtons: some View {
         HStack(spacing: 5) {
+            if featureRuntime.isAvailable(.screenOCR) {
+                thumbnailButton(symbol: "text.viewfinder", title: strings.copyTextButton,
+                                action: copyText)
+            }
             thumbnailButton(symbol: "square.and.arrow.up", title: strings.shareButton,
                             action: systemShare)
                 .background(ShelfSharePickerAnchor(anchor: shareAnchor))
@@ -668,8 +727,8 @@ private struct ScreenshotQuickPreviewView: View {
             }
             .overlay(alignment: .topTrailing) {
                 // The floating action row already fills its fixed width in
-                // longer languages, so share and pin ride on the thumbnail
-                // there instead of squeezing Save, Copy and Edit.
+                // longer languages, so Copy text, share and pin ride on the
+                // thumbnail there instead of squeezing Save, Copy and Edit.
                 if !embedded { thumbnailButtons }
             }
 
@@ -768,6 +827,17 @@ private struct ScreenshotQuickPreviewView: View {
         .tint(.accentColor)
         .screenshotSafeHelp(L10n.shared.s.qrResultTitle)
         .accessibilityLabel(L10n.shared.s.qrResultTitle)
+    }
+
+    /// Runs OCR against the full-resolution capture and copies its text.
+    private var textControl: some View {
+        Button(action: copyText) {
+            Image(systemName: "text.viewfinder").frame(width: 28, height: 28)
+        }
+        .modifier(ScreenshotPreviewActionStyle(embedded: true))
+        .controlSize(.small)
+        .screenshotSafeHelp(strings.copyTextButton)
+        .accessibilityLabel(strings.copyTextButton)
     }
 
     @ViewBuilder private var shareMenu: some View {

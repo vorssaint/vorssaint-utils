@@ -15,6 +15,7 @@ dist/
 
 # Local-only working notes
 AGENTS.md
+CLAUDE.md
 
 # macOS noise
 .DS_Store
@@ -23,3 +24,4 @@ AGENTS.md
 *.xcodeproj
 xcuserdata/
 .swiftpm/
+.worktrees/

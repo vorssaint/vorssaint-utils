@@ -17,15 +17,13 @@ struct QuickTogglesSection: View {
                      collapsible: collapsible,
                      supportsEditing: true,
                      resetAction: QuickTogglesList.resetPanelDefaults) { editing in
+            // No dismissal hold here: losing activation does not close the
+            // panel, so a toggle that restarts the Finder leaves a toggle-back
+            // one click away, and the Trash confirmation holds the panel
+            // itself for as long as it asks.
             QuickTogglesList(editing: editing, draggingItem: $draggingItem) {
                 appDelegate()?.closePopover()
             }
-            // Actions here activate other apps (the Finder restarting, System
-            // Events, the Trash confirmation), which would dismiss the panel
-            // mid-flow; holding it open keeps a toggle-back one click away.
-            // The status icon and switching tabs still close as always.
-            .onAppear { PanelInteractionState.shared.viewKeepsPopoverOpen = true }
-            .onDisappear { PanelInteractionState.shared.viewKeepsPopoverOpen = false }
         }
     }
 }
@@ -76,6 +74,7 @@ struct QuickTogglesList: View {
     @AppStorage(DefaultsKey.panelToggleKeyboardLight) private var showKeyboardLight = true
     @AppStorage(DefaultsKey.panelToggleMicMute) private var showMicMute = true
     @AppStorage(DefaultsKey.panelToggleEmptyTrash) private var showEmptyTrash = true
+    @AppStorage(DefaultsKey.panelToggleQuitAllApps) private var showQuitAllApps = true
     @AppStorage(DefaultsKey.panelToggleEjectDisks) private var showEjectDisks = true
     @AppStorage(DefaultsKey.panelToggleHiddenFiles) private var showHiddenFiles = true
     @AppStorage(DefaultsKey.panelToggleDesktopIcons) private var showDesktopIcons = true
@@ -112,7 +111,7 @@ struct QuickTogglesList: View {
         let defaults = UserDefaults.standard
         for key in [DefaultsKey.panelToggleDarkMode, DefaultsKey.panelToggleKeyboardLight,
                     DefaultsKey.panelToggleMicMute,
-                    DefaultsKey.panelToggleEmptyTrash,
+                    DefaultsKey.panelToggleEmptyTrash, DefaultsKey.panelToggleQuitAllApps,
                     DefaultsKey.panelToggleEjectDisks, DefaultsKey.panelToggleHiddenFiles,
                     DefaultsKey.panelToggleDesktopIcons, DefaultsKey.panelToggleLockScreen,
                     DefaultsKey.panelToggleDisplayOff, DefaultsKey.panelToggleScreenSaver] {
@@ -153,6 +152,7 @@ struct QuickTogglesList: View {
         case .keyboardLight: return $showKeyboardLight
         case .micMute: return $showMicMute
         case .emptyTrash: return $showEmptyTrash
+        case .quitAllApps: return $showQuitAllApps
         case .ejectDisks: return $showEjectDisks
         case .hiddenFiles: return $showHiddenFiles
         case .desktopIcons: return $showDesktopIcons
@@ -193,11 +193,12 @@ struct QuickTogglesList: View {
                            visibility: visibilityBinding(item))
         case .micMute:
             UtilityActionButton(title: micMute.isMuted ? l10n.s.micUnmuteName : l10n.s.micMuteName,
-                                caption: l10n.s.micMuteCaption,
-                                systemImage: micMute.isMuted ? "mic.slash.fill" : "mic",
+                                caption: micMute.warning?.message ?? l10n.s.micMuteCaption,
+                                systemImage: micMute.controlSymbol,
                                 isEditing: editing,
                                 showsDragHandle: true,
                                 visibility: $showMicMute,
+                                needsAttention: micMute.warning != nil,
                                 shortcutHint: shortcutHint(.micMute),
                                 action: {
                                     MicMuteService.shared.toggle()
@@ -217,6 +218,17 @@ struct QuickTogglesList: View {
                                     // The confirmation alert opens centered and
                                     // key; the panel stays put behind it.
                                     QuickTogglesService.shared.emptyTrash()
+                                })
+        case .quitAllApps:
+            UtilityActionButton(title: strings.quitAllTitle,
+                                caption: caption(for: item, idle: l10n.s.quitAppsCaption),
+                                systemImage: "xmark.app",
+                                isEditing: editing,
+                                showsDragHandle: true,
+                                visibility: visibilityBinding(item),
+                                shortcutHint: shortcutHint(.quitAll),
+                                action: {
+                                    QuickTogglesService.shared.showQuitApps()
                                 })
         case .ejectDisks:
             // Anything but the plain description is news: nothing to eject,
@@ -323,7 +335,7 @@ struct QuickTogglesList: View {
     private func shortcutHint(_ role: GlobalShortcutRole) -> String? {
         guard role.requiredEnableKeys.allSatisfy({ UserDefaults.standard.bool(forKey: $0) })
         else { return nil }
-        return role.savedShortcut.displayString
+        return role.assignedShortcut()?.displayString
     }
 
     private func ejectCaption(_ strings: QuickToggleFeatureStrings) -> String {

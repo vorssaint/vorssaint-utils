@@ -24,6 +24,8 @@ struct NotchEditorStrings {
     let hoverPreview: String
     let hoverExpand: String
     let hiddenUntilHover: String
+    let hiddenShowsActivity: String
+    let hiddenShowsActivityHint: String
     let resting: String
     let destinations: String
     let separate: String
@@ -36,6 +38,7 @@ struct NotchEditorStrings {
     let activationTime: String
     let activationTimeHint: String
     let activationTimeFormat: String
+    let closeOnPointerExit: String
     let closeTime: String
     let closeTimeHint: String
     let enableFeatureFormat: String
@@ -68,6 +71,7 @@ struct NotchEditorStrings {
     let scratchpadSummary: String
     let agentsSummary: String
     let watchSummary: String
+    let displaysSummary: String
 
     func enableFeature(_ title: String) -> String { String(format: enableFeatureFormat, title) }
     func enableSetting(_ title: String) -> String { String(format: enableSettingFormat, title) }
@@ -92,6 +96,7 @@ struct NotchEditorStrings {
         case .scratchpad: return scratchpadSummary
         case .agents: return agentsSummary
         case .watch: return watchSummary
+        case .displays: return displaysSummary
         }
     }
 }
@@ -120,6 +125,8 @@ extension FeatureStrings {
             hoverPreview: "Preview on hover",
             hoverExpand: "Expand on hover",
             hiddenUntilHover: "Hidden until hover",
+            hiddenShowsActivity: "Show activity and indicators",
+            hiddenShowsActivityHint: "Comes into view while an activity runs or an indicator shows, then hides again.",
             resting: "At rest",
             destinations: "Where things open",
             separate: "Separate window",
@@ -132,6 +139,7 @@ extension FeatureStrings {
             activationTime: "Activation time",
             activationTimeHint: "Keep the pointer over the island for this long to open it.",
             activationTimeFormat: "%.2f s",
+            closeOnPointerExit: "Close when the pointer leaves",
             closeTime: "Closing time",
             closeTimeHint: "Wait this long after the pointer leaves the island before closing it.",
             enableFeatureFormat: "Enable “%@” in Features.",
@@ -162,8 +170,79 @@ extension FeatureStrings {
             cameraSummary: "A mirror to check yourself before a call.",
             downloadsSummary: "Downloads in progress and just finished.",
             scratchpadSummary: "Quick notes that save by themselves.",
-            agentsSummary: "Claude Code, Codex, OpenCode and GitHub Copilot usage, limits and costs.",
-            watchSummary: "Any part of a window, read live, with an alert when it changes."
+            agentsSummary: "Claude Code, Codex, OpenCode, GitHub Copilot and Cursor usage, limits and costs.",
+            watchSummary: "Any part of a window, read live, with an alert when it changes.",
+            displaysSummary: "Opens a map to arrange a newly connected display, then closes itself automatically."
+        )
+        case .nl: return NotchEditorStrings(
+            layout: "Indeling",
+            content: "Inhoud",
+            activity: "Activiteit",
+            behavior: "Gedrag",
+            layoutHint: "Klik op + om een knop toe te voegen. Sleep knoppen over het eiland. Klik op een knop om deze te wijzigen.",
+            addButton: "Voeg knop toe",
+            editButton: "Wijzig knop",
+            removeButton: "Verwijder knop",
+            buttonName: "Naam",
+            position: "Positie",
+            bottom: "Onder",
+            sectionActions: "Open een sectie",
+            quickActions: "Snelle acties",
+            findAction: "Zoek een actie",
+            reorderHint: "Sleep om de volgorde te wijzigen. Klik op het vinkje om te tonen of te verbergen.",
+            opening: "Openen",
+            clickOpen: "Klik om te openen",
+            hoverPreview: "Voorvertoning bij aanwijzen",
+            hoverExpand: "Klap uit bij aanwijzen",
+            hiddenUntilHover: "Verborgen tot aanwijzen",
+            hiddenShowsActivity: "Toon activiteit en aanduidingen",
+            hiddenShowsActivityHint: "Verschijnt zolang een activiteit loopt of een aanduiding zichtbaar is en wordt daarna weer verborgen.",
+            resting: "In rust",
+            destinations: "Waar onderdelen openen",
+            separate: "Apart venster",
+            feedback: "Aanduidingen",
+            privacy: "Privacy",
+            reopening: "Bij opnieuw openen",
+            lastPage: "Laatste pagina",
+            openActivity: "Open de zichtbare activiteit",
+            openActivityHint: "Als het gesloten eiland muziek, een timer of een andere activiteit toont, opent het op die pagina.",
+            activationTime: "Activeringstijd",
+            activationTimeHint: "Houd de aanwijzer zo lang boven het eiland om het te openen.",
+            activationTimeFormat: "%.2f s",
+            closeOnPointerExit: "Sluit als de aanwijzer het eiland verlaat",
+            closeTime: "Sluittijd",
+            closeTimeHint: "Wacht zo lang nadat de aanwijzer het eiland verlaat voordat het sluit.",
+            enableFeatureFormat: "Schakel ‘%@’ in bij Functies.",
+            enableSettingFormat: "Schakel ‘%@’ in bij de eigen instellingen.",
+            showPageFormat: "Toon ‘%@’ op het tabblad ‘Inhoud’.",
+            keyboardLightUnavailable: "Toetsenbordverlichting kan niet worden geregeld op deze Mac.",
+            appPanelHint: "Kies waar klikken op het Vorssaint-menubalksymbool het apppaneel opent, op elk beeldscherm.",
+            hideMenuBarIcon: "Verberg het menubalksymbool",
+            hideMenuBarIconHint: "Instellingen en het apppaneel openen vanuit Dynamic Island. Het symbool keert terug als het eiland uitstaat of verborgen is bij schermvullende weergave, bij een beschikbare update of als de microfoon gedempt is.",
+            sections: "Secties",
+            sectionsHint: "Sleep om de volgorde te wijzigen. Vink een sectie uit om deze uit het eiland te verbergen.",
+            preview: "Voorvertoning",
+            hiddenInIsland: "Verborgen uit het eiland",
+            openFeatures: "Open Functies",
+            cameraPreview: "De camera gaat alleen in het eiland aan.",
+            noOptions: "Deze sectie heeft geen opties.",
+            controlsSummary: "Afspelen, volume, helderheid en je sneltoetsen.",
+            mixerSummary: "Het volume per app en waar geluid wordt afgespeeld.",
+            musicSummary: "Het huidige nummer met bediening.",
+            clipboardSummary: "Je recente kopieën, klaar om opnieuw te plakken.",
+            capturesSummary: "Je nieuwste schermafbeeldingen en opnamen.",
+            filesSummary: "Een bestandsplank voor bestanden die je op het eiland neerzet.",
+            systemSummary: "CPU, geheugen, schijf, netwerk en batterij in één oogopslag.",
+            toolsSummary: "Hulpmiddelen en hulpprogramma’s met één klik.",
+            calendarSummary: "Afspraken van vandaag en de komende maand.",
+            notificationsSummary: "Meldingen van je Mac, bewaard in het eiland.",
+            timerSummary: "Timer, Pomodoro en stopwatch.",
+            cameraSummary: "Een spiegel om jezelf vóór een gesprek te bekijken.",
+            downloadsSummary: "Lopende en zojuist voltooide downloads.",
+            scratchpadSummary: "Snelle notities die vanzelf worden bewaard.",
+            agentsSummary: "Gebruik, limieten en kosten van Claude Code, Codex, OpenCode, GitHub Copilot en Cursor.",
+            watchSummary: "Lees een venstergedeelte live, met een waarschuwing bij wijzigingen.",
+            displaysSummary: "Opent een kaart om een nieuw aangesloten scherm te rangschikken en sluit daarna vanzelf."
         )
         case .ptBR: return NotchEditorStrings(
             layout: "Layout",
@@ -186,6 +265,8 @@ extension FeatureStrings {
             hoverPreview: "Prévia ao aproximar",
             hoverExpand: "Expandir ao aproximar",
             hiddenUntilHover: "Ocultar até aproximar",
+            hiddenShowsActivity: "Mostrar atividade e indicadores",
+            hiddenShowsActivityHint: "Aparece durante uma atividade ou enquanto um indicador é exibido, e depois se oculta de novo.",
             resting: "Em repouso",
             destinations: "Onde abrir",
             separate: "Janela separada",
@@ -198,6 +279,7 @@ extension FeatureStrings {
             activationTime: "Tempo de ativação",
             activationTimeHint: "Mantenha o ponteiro sobre a ilha por esse tempo para abrir.",
             activationTimeFormat: "%.2f s",
+            closeOnPointerExit: "Fechar quando o ponteiro sair",
             closeTime: "Tempo de fechamento",
             closeTimeHint: "Aguarde esse tempo depois que o ponteiro sair da ilha antes de fechá-la.",
             enableFeatureFormat: "Ative “%@” em Recursos.",
@@ -228,8 +310,9 @@ extension FeatureStrings {
             cameraSummary: "Um espelho para se ver antes de uma chamada.",
             downloadsSummary: "Downloads em andamento e os que acabaram de terminar.",
             scratchpadSummary: "Anotações rápidas que se salvam sozinhas.",
-            agentsSummary: "Uso, limites e custos do Claude Code, do Codex, do OpenCode e do GitHub Copilot.",
-            watchSummary: "Qualquer parte de uma janela, lida ao vivo, com aviso quando mudar."
+            agentsSummary: "Uso, limites e custos do Claude Code, do Codex, do OpenCode, do GitHub Copilot e do Cursor.",
+            watchSummary: "Qualquer parte de uma janela, lida ao vivo, com aviso quando mudar.",
+            displaysSummary: "Abre um mapa para organizar um monitor recém-conectado e se fecha sozinho em seguida."
         )
         case .es: return NotchEditorStrings(
             layout: "Diseño",
@@ -252,6 +335,8 @@ extension FeatureStrings {
             hoverPreview: "Vista previa al acercarse",
             hoverExpand: "Expandir al acercarse",
             hiddenUntilHover: "Ocultar hasta acercarse",
+            hiddenShowsActivity: "Mostrar actividad e indicadores",
+            hiddenShowsActivityHint: "Aparece durante una actividad o mientras se muestra un indicador, y luego se oculta de nuevo.",
             resting: "En reposo",
             destinations: "Dónde abrir",
             separate: "Ventana separada",
@@ -264,6 +349,7 @@ extension FeatureStrings {
             activationTime: "Tiempo de activación",
             activationTimeHint: "Mantén el puntero sobre la isla durante este tiempo para abrirla.",
             activationTimeFormat: "%.2f s",
+            closeOnPointerExit: "Cerrar al retirar el puntero",
             closeTime: "Tiempo de cierre",
             closeTimeHint: "Espera este tiempo después de que el puntero salga de la isla antes de cerrarla.",
             enableFeatureFormat: "Activa “%@” en Funciones.",
@@ -294,8 +380,79 @@ extension FeatureStrings {
             cameraSummary: "Un espejo para verte antes de una llamada.",
             downloadsSummary: "Descargas en curso y las recién terminadas.",
             scratchpadSummary: "Notas rápidas que se guardan solas.",
-            agentsSummary: "Uso, límites y costes de Claude Code, Codex, OpenCode y GitHub Copilot.",
-            watchSummary: "Cualquier parte de una ventana, leída en directo, con aviso cuando cambie."
+            agentsSummary: "Uso, límites y costes de Claude Code, Codex, OpenCode, GitHub Copilot y Cursor.",
+            watchSummary: "Cualquier parte de una ventana, leída en directo, con aviso cuando cambie.",
+            displaysSummary: "Abre un mapa para organizar una pantalla recién conectada y se cierra solo después."
+        )
+        case .ca: return NotchEditorStrings(
+            layout: "Disposició",
+            content: "Contingut",
+            activity: "Activitat",
+            behavior: "Comportament",
+            layoutHint: "Fes clic a + per afegir un botó. Arrossega els botons al voltant de la Dynamic Island. Fes clic a un botó per editar-lo.",
+            addButton: "Afegeix un botó",
+            editButton: "Edita el botó",
+            removeButton: "Elimina el botó",
+            buttonName: "Nom",
+            position: "Posició",
+            bottom: "A baix",
+            sectionActions: "Obre una secció",
+            quickActions: "Accions ràpides",
+            findAction: "Cerca una acció",
+            reorderHint: "Arrossega per reordenar. Fes clic a la marca de selecció per mostrar o ocultar.",
+            opening: "Obertura",
+            clickOpen: "Fes clic per obrir",
+            hoverPreview: "Previsualitza en passar el punter",
+            hoverExpand: "Amplia en passar el punter",
+            hiddenUntilHover: "Oculta fins que hi passis el punter",
+            hiddenShowsActivity: "Mostra l’activitat i els indicadors",
+            hiddenShowsActivityHint: "Apareix mentre hi ha una activitat en curs o es mostra un indicador, i després es torna a ocultar.",
+            resting: "En repòs",
+            destinations: "On s’obre cada cosa",
+            separate: "Finestra separada",
+            feedback: "Indicadors",
+            privacy: "Privacitat",
+            reopening: "En tornar a obrir",
+            lastPage: "Última pàgina",
+            openActivity: "Obre l’activitat visible",
+            openActivityHint: "Quan la Dynamic Island tancada mostra música, un temporitzador o una altra activitat, s’obre a la pàgina d’aquesta activitat.",
+            activationTime: "Temps d’activació",
+            activationTimeHint: "Mantén el punter sobre la Dynamic Island durant aquest temps per obrir-la.",
+            activationTimeFormat: "%.2f s",
+            closeOnPointerExit: "Tanca quan el punter en surti",
+            closeTime: "Temps de tancament",
+            closeTimeHint: "Espera aquest temps després que el punter surti de la Dynamic Island abans de tancar-la.",
+            enableFeatureFormat: "Activa “%@” a Funcions.",
+            enableSettingFormat: "Activa “%@” a la configuració corresponent.",
+            showPageFormat: "Mostra “%@” a la pestanya Contingut.",
+            keyboardLightUnavailable: "La retroil·luminació del teclat no es pot controlar en aquest Mac.",
+            appPanelHint: "Tria on s’obre el tauler de l’app en fer clic a la icona del Vorssaint a la barra de menús, en qualsevol pantalla.",
+            hideMenuBarIcon: "Oculta la icona de la barra de menús",
+            hideMenuBarIconHint: "La configuració i el tauler de l’app s’obren des de la Dynamic Island. La icona torna quan la Dynamic Island està desactivada o oculta en pantalla completa, o quan hi ha una actualització a punt o el micròfon està silenciat.",
+            sections: "Seccions",
+            sectionsHint: "Arrossega per reordenar. Desmarca una secció per ocultar-la de la Dynamic Island.",
+            preview: "Previsualització",
+            hiddenInIsland: "Oculta a la Dynamic Island",
+            openFeatures: "Obre Funcions",
+            cameraPreview: "La càmera només s’encén a la Dynamic Island.",
+            noOptions: "Aquesta secció no té opcions.",
+            controlsSummary: "Reproducció, volum, brillantor i dreceres.",
+            mixerSummary: "El volum de cada app i on sona l’àudio.",
+            musicSummary: "La cançó que sona ara, amb els controls.",
+            clipboardSummary: "El que has copiat fa poc, a punt per tornar-ho a enganxar.",
+            capturesSummary: "Les últimes captures de pantalla i gravacions.",
+            filesSummary: "Un prestatge per als arxius que deixes anar a la Dynamic Island.",
+            systemSummary: "CPU, memòria, disc, xarxa i bateria d’un cop d’ull.",
+            toolsSummary: "Eines i utilitats a un clic.",
+            calendarSummary: "Els esdeveniments d’avui i els del mes.",
+            notificationsSummary: "Les notificacions del Mac, recollides a la Dynamic Island.",
+            timerSummary: "Temporitzador, Pomodoro i cronòmetre.",
+            cameraSummary: "Un mirall per veure’t abans d’una trucada.",
+            downloadsSummary: "Les descàrregues en curs i les que acaben de finalitzar.",
+            scratchpadSummary: "Notes ràpides que es desen soles.",
+            agentsSummary: "Ús, límits i costos del Claude Code, el Codex, l’OpenCode, el GitHub Copilot i el Cursor.",
+            watchSummary: "Qualsevol part d’una finestra, llegida en directe, amb un avís quan canvia.",
+            displaysSummary: "Obre un mapa per organitzar una pantalla acabada de connectar i es tanca tot sol després."
         )
         case .sk: return NotchEditorStrings(
             layout: "Rozloženie",
@@ -318,6 +475,8 @@ extension FeatureStrings {
             hoverPreview: "Náhľad pri prejdení myšou",
             hoverExpand: "Rozbaliť pri prejdení myšou",
             hiddenUntilHover: "Skryté, kým naň neprejdete myšou",
+            hiddenShowsActivity: "Zobraziť aktivitu a indikátory",
+            hiddenShowsActivityHint: "Zobrazí sa počas aktivity alebo kým je zobrazený indikátor, a potom sa znova skryje.",
             resting: "V pokoji",
             destinations: "Kde sa veci otvárajú",
             separate: "Samostatné okno",
@@ -330,6 +489,7 @@ extension FeatureStrings {
             activationTime: "Čas aktivácie",
             activationTimeHint: "Podržte kurzor nad Dynamic Island takto dlho, aby sa otvoril.",
             activationTimeFormat: "%.2f s",
+            closeOnPointerExit: "Zavrieť po odchode kurzora",
             closeTime: "Čas zatvorenia",
             closeTimeHint: "Po odchode kurzora z Dynamic Island počkajte takto dlho, kým sa zatvorí.",
             enableFeatureFormat: "Zapnite „%@“ vo Funkciách.",
@@ -360,8 +520,79 @@ extension FeatureStrings {
             cameraSummary: "Zrkadlo, v ktorom sa pred hovorom skontrolujete.",
             downloadsSummary: "Prebiehajúce a práve dokončené sťahovania.",
             scratchpadSummary: "Rýchle poznámky, ktoré sa ukladajú samy.",
-            agentsSummary: "Využitie, limity a náklady Claude Code, Codexu, OpenCode a GitHub Copilot.",
-            watchSummary: "Ľubovoľná časť okna čítaná naživo s upozornením, keď sa zmení."
+            agentsSummary: "Využitie, limity a náklady Claude Code, Codexu, OpenCode, GitHub Copilot a Cursor.",
+            watchSummary: "Ľubovoľná časť okna čítaná naživo s upozornením, keď sa zmení.",
+            displaysSummary: "Otvorí mapu na usporiadanie novo pripojeného displeja a potom sa sám zatvorí."
+        )
+        case .cs: return NotchEditorStrings(
+            layout: "Rozložení",
+            content: "Obsah",
+            activity: "Aktivita",
+            behavior: "Chování",
+            layoutHint: "Kliknutím na + přidáte tlačítko. Tlačítka přesouvejte po Dynamic Island. Kliknutím na tlačítko ho upravíte.",
+            addButton: "Přidat tlačítko",
+            editButton: "Upravit tlačítko",
+            removeButton: "Odstranit tlačítko",
+            buttonName: "Název",
+            position: "Poloha",
+            bottom: "Dole",
+            sectionActions: "Otevřít sekci",
+            quickActions: "Rychlé akce",
+            findAction: "Najít akci",
+            reorderHint: "Přetažením změníte pořadí. Kliknutím na fajfku zobrazíte nebo skryjete.",
+            opening: "Otevírání",
+            clickOpen: "Otevřít kliknutím",
+            hoverPreview: "Náhled při najetí myší",
+            hoverExpand: "Rozbalit při najetí myší",
+            hiddenUntilHover: "Skryté, dokud na něj nenajedete myší",
+            hiddenShowsActivity: "Zobrazit aktivitu a indikátory",
+            hiddenShowsActivityHint: "Zobrazí se během aktivity nebo dokud je zobrazen indikátor, a potom se znovu skryje.",
+            resting: "V klidu",
+            destinations: "Kde se věci otevírají",
+            separate: "Samostatné okno",
+            feedback: "Indikátory",
+            privacy: "Soukromí",
+            reopening: "Při opětovném otevření",
+            lastPage: "Poslední stránka",
+            openActivity: "Otevřít zobrazenou aktivitu",
+            openActivityHint: "Když zavřený Dynamic Island zobrazuje hudbu, časovač nebo jinou aktivitu, otevře se na stránce této aktivity.",
+            activationTime: "Doba aktivace",
+            activationTimeHint: "Podržte kurzor nad Dynamic Island takto dlouho, aby se otevřel.",
+            activationTimeFormat: "%.2f s",
+            closeOnPointerExit: "Zavřít po odchodu kurzoru",
+            closeTime: "Doba zavření",
+            closeTimeHint: "Po odchodu kurzoru z Dynamic Island počkejte takto dlouho, než se zavře.",
+            enableFeatureFormat: "Zapněte „%@“ ve Funkcích.",
+            enableSettingFormat: "Zapněte „%@“ v jeho nastavení.",
+            showPageFormat: "Zobrazte „%@“ na kartě Obsah.",
+            keyboardLightUnavailable: "Ovládání podsvícení klávesnice není na tomto Macu k dispozici.",
+            appPanelHint: "Vyberte, kde se otevře panel aplikace po kliknutí na ikonu Vorssaint na liště, na kterémkoli displeji.",
+            hideMenuBarIcon: "Skrýt ikonu na liště",
+            hideMenuBarIconHint: "Nastavení a panel aplikace se otevírají z Dynamic Island. Ikona se vrátí, když je Dynamic Island vypnutý nebo skrytý v režimu celé obrazovky, nebo když je připravená aktualizace či ztlumený mikrofon.",
+            sections: "Sekce",
+            sectionsHint: "Přetažením změníte pořadí. Zrušením fajfky sekci skryjete z Dynamic Island.",
+            preview: "Náhled",
+            hiddenInIsland: "Skryté v Dynamic Island",
+            openFeatures: "Otevřít Funkce",
+            cameraPreview: "Kamera se zapne jen v Dynamic Island.",
+            noOptions: "Tato sekce nemá žádné možnosti.",
+            controlsSummary: "Přehrávání, hlasitost, jas a vaše zkratky.",
+            mixerSummary: "Hlasitost jednotlivých aplikací a kam jde zvuk.",
+            musicSummary: "Skladba, která právě hraje, i s ovládáním.",
+            clipboardSummary: "Co jste nedávno zkopírovali, připravené k opětovnému vložení.",
+            capturesSummary: "Vaše nejnovější snímky obrazovky a nahrávky.",
+            filesSummary: "Police na soubory, které pustíte na Dynamic Island.",
+            systemSummary: "CPU, paměť, disk, síť a baterie na jeden pohled.",
+            toolsSummary: "Nástroje a pomůcky na jedno kliknutí.",
+            calendarSummary: "Dnešní události a nadcházející měsíc.",
+            notificationsSummary: "Oznámení vašeho Macu, shromážděná v Dynamic Island.",
+            timerSummary: "Časovač, Pomodoro a stopky.",
+            cameraSummary: "Zrcadlo, ve kterém se před hovorem zkontrolujete.",
+            downloadsSummary: "Probíhající a právě dokončená stahování.",
+            scratchpadSummary: "Rychlé poznámky, které se ukládají samy.",
+            agentsSummary: "Využití, limity a náklady Claude Code, Codexu, OpenCode, GitHub Copilot a Cursor.",
+            watchSummary: "Libovolná část okna čtená živě s upozorněním, když se změní.",
+            displaysSummary: "Otevře mapu k uspořádání nově připojeného displeje a poté se sám zavře."
         )
         case .de: return NotchEditorStrings(
             layout: "Layout",
@@ -384,6 +615,8 @@ extension FeatureStrings {
             hoverPreview: "Vorschau bei Annäherung",
             hoverExpand: "Bei Annäherung erweitern",
             hiddenUntilHover: "Bis zur Annäherung ausblenden",
+            hiddenShowsActivity: "Aktivität und Anzeigen einblenden",
+            hiddenShowsActivityHint: "Erscheint während einer Aktivität oder solange eine Anzeige zu sehen ist, und blendet sich danach wieder aus.",
             resting: "Im Ruhezustand",
             destinations: "Öffnungsort",
             separate: "Eigenes Fenster",
@@ -396,6 +629,7 @@ extension FeatureStrings {
             activationTime: "Aktivierungszeit",
             activationTimeHint: "Halte den Zeiger so lange über der Insel, um sie zu öffnen.",
             activationTimeFormat: "%.2f s",
+            closeOnPointerExit: "Schließen, wenn der Zeiger die Insel verlässt",
             closeTime: "Schließzeit",
             closeTimeHint: "Wartet nach dem Verlassen der Insel mit dem Zeiger so lange, bevor sie sich schließt.",
             enableFeatureFormat: "Aktiviere „%@“ unter Funktionen.",
@@ -426,8 +660,9 @@ extension FeatureStrings {
             cameraSummary: "Ein Spiegel, um dich vor einem Anruf zu sehen.",
             downloadsSummary: "Laufende und gerade fertige Downloads.",
             scratchpadSummary: "Schnelle Notizen, die sich selbst sichern.",
-            agentsSummary: "Nutzung, Limits und Kosten von Claude Code, Codex, OpenCode und GitHub Copilot.",
-            watchSummary: "Ein beliebiger Teil eines Fensters, live gelesen, mit Hinweis bei Änderungen."
+            agentsSummary: "Nutzung, Limits und Kosten von Claude Code, Codex, OpenCode, GitHub Copilot und Cursor.",
+            watchSummary: "Ein beliebiger Teil eines Fensters, live gelesen, mit Hinweis bei Änderungen.",
+            displaysSummary: "Öffnet eine Karte, um einen neu verbundenen Bildschirm anzuordnen, und schließt sich danach von selbst."
         )
         case .fr: return NotchEditorStrings(
             layout: "Disposition",
@@ -450,6 +685,8 @@ extension FeatureStrings {
             hoverPreview: "Aperçu au survol",
             hoverExpand: "Déployer au survol",
             hiddenUntilHover: "Masquer jusqu’au survol",
+            hiddenShowsActivity: "Afficher l’activité et les indicateurs",
+            hiddenShowsActivityHint: "Apparaît pendant une activité ou tant qu’un indicateur s’affiche, puis se masque à nouveau.",
             resting: "Au repos",
             destinations: "Lieu d’ouverture",
             separate: "Fenêtre séparée",
@@ -462,6 +699,7 @@ extension FeatureStrings {
             activationTime: "Délai d’activation",
             activationTimeHint: "Laissez le pointeur sur l’île pendant cette durée pour l’ouvrir.",
             activationTimeFormat: "%.2f s",
+            closeOnPointerExit: "Fermer lorsque le pointeur quitte l’île",
             closeTime: "Délai de fermeture",
             closeTimeHint: "Après que le pointeur a quitté l’île, attendre cette durée avant de la fermer.",
             enableFeatureFormat: "Activez « %@ » dans Fonctionnalités.",
@@ -492,8 +730,9 @@ extension FeatureStrings {
             cameraSummary: "Un miroir pour vous voir avant un appel.",
             downloadsSummary: "Les téléchargements en cours et ceux qui viennent de finir.",
             scratchpadSummary: "Des notes rapides qui s’enregistrent seules.",
-            agentsSummary: "Utilisation, limites et coûts de Claude Code, Codex, OpenCode et GitHub Copilot.",
-            watchSummary: "N’importe quelle partie d’une fenêtre, lue en direct, avec une alerte quand elle change."
+            agentsSummary: "Utilisation, limites et coûts de Claude Code, Codex, OpenCode, GitHub Copilot et Cursor.",
+            watchSummary: "N’importe quelle partie d’une fenêtre, lue en direct, avec une alerte quand elle change.",
+            displaysSummary: "Ouvre une carte pour disposer un écran nouvellement connecté, puis se referme tout seul."
         )
         case .it: return NotchEditorStrings(
             layout: "Layout",
@@ -516,6 +755,8 @@ extension FeatureStrings {
             hoverPreview: "Anteprima al passaggio",
             hoverExpand: "Espandi al passaggio",
             hiddenUntilHover: "Nascondi fino al passaggio",
+            hiddenShowsActivity: "Mostra attività e indicatori",
+            hiddenShowsActivityHint: "Compare durante un’attività o mentre è visibile un indicatore, poi si nasconde di nuovo.",
             resting: "A riposo",
             destinations: "Dove aprire",
             separate: "Finestra separata",
@@ -528,6 +769,7 @@ extension FeatureStrings {
             activationTime: "Tempo di attivazione",
             activationTimeHint: "Mantieni il puntatore sull’isola per questo tempo per aprirla.",
             activationTimeFormat: "%.2f s",
+            closeOnPointerExit: "Chiudi quando il puntatore esce",
             closeTime: "Tempo di chiusura",
             closeTimeHint: "Dopo che il puntatore lascia l’isola, attendi questo tempo prima di chiuderla.",
             enableFeatureFormat: "Attiva “%@” in Funzioni.",
@@ -558,8 +800,9 @@ extension FeatureStrings {
             cameraSummary: "Uno specchio per guardarti prima di una chiamata.",
             downloadsSummary: "Download in corso e appena completati.",
             scratchpadSummary: "Note veloci che si salvano da sole.",
-            agentsSummary: "Uso, limiti e costi di Claude Code, Codex, OpenCode e GitHub Copilot.",
-            watchSummary: "Qualsiasi parte di una finestra, letta dal vivo, con un avviso quando cambia."
+            agentsSummary: "Uso, limiti e costi di Claude Code, Codex, OpenCode, GitHub Copilot e Cursor.",
+            watchSummary: "Qualsiasi parte di una finestra, letta dal vivo, con un avviso quando cambia.",
+            displaysSummary: "Apre una mappa per disporre uno schermo appena collegato, poi si chiude da solo."
         )
         case .ru: return NotchEditorStrings(
             layout: "Макет",
@@ -582,6 +825,8 @@ extension FeatureStrings {
             hoverPreview: "Просмотр при наведении",
             hoverExpand: "Развернуть при наведении",
             hiddenUntilHover: "Скрывать до наведения",
+            hiddenShowsActivity: "Показывать активность и индикаторы",
+            hiddenShowsActivityHint: "Появляется во время активности или пока виден индикатор, затем снова скрывается.",
             resting: "В покое",
             destinations: "Где открывать",
             separate: "Отдельное окно",
@@ -594,6 +839,7 @@ extension FeatureStrings {
             activationTime: "Время активации",
             activationTimeHint: "Удерживайте указатель над островом в течение этого времени, чтобы открыть его.",
             activationTimeFormat: "%.2f с",
+            closeOnPointerExit: "Закрывать, когда указатель покидает остров",
             closeTime: "Время закрытия",
             closeTimeHint: "После того как указатель покинет остров, ждать столько времени перед закрытием.",
             enableFeatureFormat: "Включите «%@» в разделе функций.",
@@ -624,8 +870,9 @@ extension FeatureStrings {
             cameraSummary: "Зеркало, чтобы посмотреть на себя перед звонком.",
             downloadsSummary: "Текущие и только что завершённые загрузки.",
             scratchpadSummary: "Быстрые заметки, которые сохраняются сами.",
-            agentsSummary: "Использование, лимиты и стоимость Claude Code, Codex, OpenCode и GitHub Copilot.",
-            watchSummary: "Любая часть окна, читаемая вживую, с оповещением об изменениях."
+            agentsSummary: "Использование, лимиты и стоимость Claude Code, Codex, OpenCode, GitHub Copilot и Cursor.",
+            watchSummary: "Любая часть окна, читаемая вживую, с оповещением об изменениях.",
+            displaysSummary: "Открывает карту для расположения недавно подключённого дисплея, а затем закрывается сама."
         )
         case .tr: return NotchEditorStrings(
             layout: "Yerleşim",
@@ -648,6 +895,8 @@ extension FeatureStrings {
             hoverPreview: "Üzerine gelince önizle",
             hoverExpand: "Üzerine gelince genişlet",
             hiddenUntilHover: "Üzerine gelene kadar gizle",
+            hiddenShowsActivity: "Etkinliği ve göstergeleri göster",
+            hiddenShowsActivityHint: "Bir etkinlik sürerken veya bir gösterge görünürken belirir, ardından yeniden gizlenir.",
             resting: "Beklerken",
             destinations: "Açılacak yer",
             separate: "Ayrı pencere",
@@ -660,6 +909,7 @@ extension FeatureStrings {
             activationTime: "Etkinleştirme süresi",
             activationTimeHint: "Açmak için imleci bu süre boyunca adanın üzerinde tutun.",
             activationTimeFormat: "%.2f sn",
+            closeOnPointerExit: "İmleç ayrıldığında kapat",
             closeTime: "Kapanma süresi",
             closeTimeHint: "İmleç adadan ayrıldıktan sonra kapatmadan önce bu süre kadar bekleyin.",
             enableFeatureFormat: "Özellikler’de “%@” özelliğini etkinleştirin.",
@@ -690,8 +940,9 @@ extension FeatureStrings {
             cameraSummary: "Aramadan önce kendinize bakmak için bir ayna.",
             downloadsSummary: "Süren ve yeni biten indirmeler.",
             scratchpadSummary: "Kendi kendine kaydedilen hızlı notlar.",
-            agentsSummary: "Claude Code, Codex, GitHub Copilot ve OpenCode kullanımı, sınırları ve maliyetleri.",
-            watchSummary: "Bir pencerenin herhangi bir bölümü, canlı okunur ve değişince haber verilir."
+            agentsSummary: "Claude Code, Codex, GitHub Copilot, OpenCode ve Cursor kullanımı, sınırları ve maliyetleri.",
+            watchSummary: "Bir pencerenin herhangi bir bölümü, canlı okunur ve değişince haber verilir.",
+            displaysSummary: "Yeni bağlanan bir ekranı düzenlemek için bir harita açar, ardından kendiliğinden kapanır."
         )
         case .ja: return NotchEditorStrings(
             layout: "レイアウト",
@@ -714,6 +965,8 @@ extension FeatureStrings {
             hoverPreview: "ポイントでプレビュー",
             hoverExpand: "ポイントで展開",
             hiddenUntilHover: "ポイントするまで非表示",
+            hiddenShowsActivity: "アクティビティとインジケータを表示",
+            hiddenShowsActivityHint: "アクティビティの実行中やインジケータの表示中に現れ、終わると再び隠れます。",
             resting: "待機中",
             destinations: "開く場所",
             separate: "別のウインドウ",
@@ -726,6 +979,7 @@ extension FeatureStrings {
             activationTime: "開くまでの時間",
             activationTimeHint: "島の上にポインタをこの時間置くと開きます。",
             activationTimeFormat: "%.2f 秒",
+            closeOnPointerExit: "ポインタが離れたら閉じる",
             closeTime: "閉じるまでの時間",
             closeTimeHint: "ポインタが島から離れてからこの時間が経つと閉じます。",
             enableFeatureFormat: "機能で「%@」を有効にしてください。",
@@ -756,8 +1010,9 @@ extension FeatureStrings {
             cameraSummary: "通話前に身だしなみを確認できるミラー。",
             downloadsSummary: "進行中と完了したばかりのダウンロード。",
             scratchpadSummary: "自動で保存されるクイックメモ。",
-            agentsSummary: "Claude Code、Codex、OpenCode、GitHub Copilotの使用量、上限、コスト。",
-            watchSummary: "ウインドウの好きな部分をライブで読み取り、変化したら知らせます。"
+            agentsSummary: "Claude Code、Codex、OpenCode、GitHub Copilot、Cursorの使用量、上限、コスト。",
+            watchSummary: "ウインドウの好きな部分をライブで読み取り、変化したら知らせます。",
+            displaysSummary: "新しく接続されたディスプレイを配置するためのマップを開き、その後自動的に閉じます。"
         )
         case .ko: return NotchEditorStrings(
             layout: "레이아웃",
@@ -780,6 +1035,8 @@ extension FeatureStrings {
             hoverPreview: "포인터로 미리보기",
             hoverExpand: "포인터로 펼치기",
             hiddenUntilHover: "포인터를 올릴 때만 표시",
+            hiddenShowsActivity: "활동 및 표시기 보기",
+            hiddenShowsActivityHint: "활동이 진행 중이거나 표시기가 보이는 동안 나타나고, 끝나면 다시 숨겨집니다.",
             resting: "대기 중",
             destinations: "열리는 위치",
             separate: "별도 윈도우",
@@ -792,6 +1049,7 @@ extension FeatureStrings {
             activationTime: "활성화 시간",
             activationTimeHint: "이 시간 동안 섬 위에 포인터를 두면 열립니다.",
             activationTimeFormat: "%.2f초",
+            closeOnPointerExit: "포인터가 벗어나면 닫기",
             closeTime: "닫힘 시간",
             closeTimeHint: "포인터가 섬을 벗어난 후 이 시간이 지나면 닫힙니다.",
             enableFeatureFormat: "기능에서 “%@”을(를) 활성화하세요.",
@@ -822,8 +1080,9 @@ extension FeatureStrings {
             cameraSummary: "통화 전에 모습을 확인하는 거울.",
             downloadsSummary: "진행 중이거나 방금 끝난 다운로드.",
             scratchpadSummary: "저절로 저장되는 빠른 메모.",
-            agentsSummary: "Claude Code, Codex, OpenCode, GitHub Copilot의 사용량, 한도, 비용.",
-            watchSummary: "윈도우의 원하는 부분을 실시간으로 읽고 바뀌면 알려 줍니다."
+            agentsSummary: "Claude Code, Codex, OpenCode, GitHub Copilot, Cursor의 사용량, 한도, 비용.",
+            watchSummary: "윈도우의 원하는 부분을 실시간으로 읽고 바뀌면 알려 줍니다.",
+            displaysSummary: "새로 연결된 디스플레이를 배치할 수 있는 지도를 열고, 이후 자동으로 닫힙니다."
         )
         case .zhHans: return NotchEditorStrings(
             layout: "布局",
@@ -846,6 +1105,8 @@ extension FeatureStrings {
             hoverPreview: "悬停时预览",
             hoverExpand: "悬停时展开",
             hiddenUntilHover: "悬停时才显示",
+            hiddenShowsActivity: "显示活动和提示",
+            hiddenShowsActivityHint: "有活动进行或显示提示时出现，结束后再次隐藏。",
             resting: "空闲时",
             destinations: "打开位置",
             separate: "单独窗口",
@@ -858,6 +1119,7 @@ extension FeatureStrings {
             activationTime: "激活时间",
             activationTimeHint: "将指针在岛上停留此时长即可打开。",
             activationTimeFormat: "%.2f 秒",
+            closeOnPointerExit: "指针离开时关闭",
             closeTime: "关闭时间",
             closeTimeHint: "指针离开岛后等待此时长再关闭。",
             enableFeatureFormat: "在功能中启用“%@”。",
@@ -888,8 +1150,9 @@ extension FeatureStrings {
             cameraSummary: "通话前照一照的镜子。",
             downloadsSummary: "进行中和刚完成的下载。",
             scratchpadSummary: "自动保存的快速笔记。",
-            agentsSummary: "Claude Code、Codex、OpenCode 和 GitHub Copilot 的用量、限额和费用。",
-            watchSummary: "实时读取窗口的任意部分，变化时提醒你。"
+            agentsSummary: "Claude Code、Codex、OpenCode、GitHub Copilot 和 Cursor 的用量、限额和费用。",
+            watchSummary: "实时读取窗口的任意部分，变化时提醒你。",
+            displaysSummary: "打开一张地图来排列新连接的显示器，随后自动关闭。"
         )
         case .zhTW: return NotchEditorStrings(
             layout: "佈局",
@@ -912,6 +1175,8 @@ extension FeatureStrings {
             hoverPreview: "停留時預覽",
             hoverExpand: "停留時展開",
             hiddenUntilHover: "停留時才顯示",
+            hiddenShowsActivity: "顯示活動與提示",
+            hiddenShowsActivityHint: "有活動進行或顯示提示時出現，結束後再次隱藏。",
             resting: "閒置時",
             destinations: "開啟位置",
             separate: "獨立視窗",
@@ -924,6 +1189,7 @@ extension FeatureStrings {
             activationTime: "啟用時間",
             activationTimeHint: "將指標停留在島上達此時間即可開啟。",
             activationTimeFormat: "%.2f 秒",
+            closeOnPointerExit: "指標離開時關閉",
             closeTime: "關閉時間",
             closeTimeHint: "指標離開島後等待此時間再關閉。",
             enableFeatureFormat: "在功能中啟用「%@」。",
@@ -954,8 +1220,9 @@ extension FeatureStrings {
             cameraSummary: "通話前照一照的鏡子。",
             downloadsSummary: "進行中和剛完成的下載。",
             scratchpadSummary: "自動儲存的快速筆記。",
-            agentsSummary: "Claude Code、Codex、OpenCode 和 GitHub Copilot 的用量、限額和費用。",
-            watchSummary: "即時讀取視窗的任何部分，變化時提醒你。"
+            agentsSummary: "Claude Code、Codex、OpenCode、GitHub Copilot 和 Cursor 的用量、限額和費用。",
+            watchSummary: "即時讀取視窗的任何部分，變化時提醒你。",
+            displaysSummary: "開啟一張地圖來排列新連接的螢幕，隨後自動關閉。"
         )
         case .zhHK: return NotchEditorStrings(
             layout: "佈局",
@@ -978,6 +1245,8 @@ extension FeatureStrings {
             hoverPreview: "停留時預覽",
             hoverExpand: "停留時展開",
             hiddenUntilHover: "停留時才顯示",
+            hiddenShowsActivity: "顯示活動與提示",
+            hiddenShowsActivityHint: "有活動進行或顯示提示時出現，結束後再次隱藏。",
             resting: "閒置時",
             destinations: "開啟位置",
             separate: "獨立視窗",
@@ -990,6 +1259,7 @@ extension FeatureStrings {
             activationTime: "啟用時間",
             activationTimeHint: "將指標停留在島上達此時間即可開啟。",
             activationTimeFormat: "%.2f 秒",
+            closeOnPointerExit: "指標離開時關閉",
             closeTime: "關閉時間",
             closeTimeHint: "指標離開島後等待此時間再關閉。",
             enableFeatureFormat: "在功能中啟用「%@」。",
@@ -1020,8 +1290,9 @@ extension FeatureStrings {
             cameraSummary: "通話前照一照的鏡子。",
             downloadsSummary: "進行中和剛完成的下載。",
             scratchpadSummary: "自動儲存的快速筆記。",
-            agentsSummary: "Claude Code、Codex、OpenCode 和 GitHub Copilot 的用量、限額和費用。",
-            watchSummary: "即時讀取視窗的任何部分，變化時提醒你。"
+            agentsSummary: "Claude Code、Codex、OpenCode、GitHub Copilot 和 Cursor 的用量、限額和費用。",
+            watchSummary: "即時讀取視窗的任何部分，變化時提醒你。",
+            displaysSummary: "開啟一張地圖來排列新連接的螢幕，隨後自動關閉。"
         )
         case .uk: return NotchEditorStrings(
             layout: "Розкладка",
@@ -1044,6 +1315,8 @@ extension FeatureStrings {
             hoverPreview: "Перегляд при наведенні",
             hoverExpand: "Розгортати при наведенні",
             hiddenUntilHover: "Приховано до наведення",
+            hiddenShowsActivity: "Показувати активність та індикатори",
+            hiddenShowsActivityHint: "З’являється під час активності або поки видно індикатор, а потім знову ховається.",
             resting: "У стані спокою",
             destinations: "Де відкривається",
             separate: "Окреме вікно",
@@ -1056,6 +1329,7 @@ extension FeatureStrings {
             activationTime: "Час активації",
             activationTimeHint: "Тримайте вказівник над острівцем стільки часу, щоб відкрити його.",
             activationTimeFormat: "%.2f с",
+            closeOnPointerExit: "Закривати, коли вказівник залишає острів",
             closeTime: "Час закриття",
             closeTimeHint: "Після того як вказівник покине острівець, чекати стільки часу перед закриттям.",
             enableFeatureFormat: "Увімкніть «%@» у Функціях.",
@@ -1086,8 +1360,9 @@ extension FeatureStrings {
             cameraSummary: "Дзеркало, щоб перевірити себе перед викликом.",
             downloadsSummary: "Завантаження, що тривають або щойно завершилися.",
             scratchpadSummary: "Швидкі нотатки, що зберігаються автоматично.",
-            agentsSummary: "Використання Claude Code, Codex, OpenCode і GitHub Copilot, ліміти й витрати.",
-            watchSummary: "Будь-яка частина вікна, яку читають наживо, зі сповіщенням про зміни."
+            agentsSummary: "Використання Claude Code, Codex, OpenCode, GitHub Copilot і Cursor, ліміти й витрати.",
+            watchSummary: "Будь-яка частина вікна, яку читають наживо, зі сповіщенням про зміни.",
+            displaysSummary: "Відкриває карту для розташування щойно підключеного дисплея, а потім закривається сама."
         )
         }
     }

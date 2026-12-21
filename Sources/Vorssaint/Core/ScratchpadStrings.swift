@@ -38,6 +38,10 @@ struct ScratchpadFeatureStrings {
     let padLimitFormat: String
     let previewFormatting: String
     let editText: String
+    /// How a task's checkbox in the formatted reading tells VoiceOver whether
+    /// it is done.
+    let taskDone: String
+    let taskNotDone: String
     let markBold: String
     let markItalic: String
     let markStrikethrough: String
@@ -55,11 +59,14 @@ extension FeatureStrings {
     static func scratchpad(_ language: AppLanguage) -> ScratchpadFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -108,6 +115,8 @@ extension ScratchpadFeatureStrings {
         padLimitFormat: "You can keep up to %d scratchpads",
         previewFormatting: "Show formatting",
         editText: "Edit text",
+        taskDone: "Done",
+        taskNotDone: "Not done",
         markBold: "Bold",
         markItalic: "Italic",
         markStrikethrough: "Strikethrough",
@@ -119,6 +128,55 @@ extension ScratchpadFeatureStrings {
         markLink: "Link",
         formatMarks: "Formatting",
         textSize: "Text size"
+    )
+
+    static let nl = ScratchpadFeatureStrings(
+        pageTitle: "Kladblok",
+        hubDescription: "Zwevende blokken voor tijdelijke notities",
+        panelCaption: "Snelle notities in aparte tabbladen",
+        openButton: "Open kladblok",
+        placeholder: "Typ wat je wilt. Het wordt vanzelf bewaard.",
+        copyAll: "Kopieer alles",
+        copied: "Gekopieerd",
+        exportAction: "Bewaar als bestand",
+        exportFailed: "Het bestand kon niet worden bewaard",
+        loadFailed: "Je notities konden niet worden geopend. Ze zijn ongewijzigd gebleven.",
+        saveFailed: "Je notities konden niet worden bewaard. Kopieer ze ergens anders naartoe voordat je stopt.",
+        clearAction: "Wis",
+        retentionTitle: "Wis automatisch",
+        retentionNever: "Nooit",
+        retentionDay: "Na een dag ongebruikt",
+        retentionWeek: "Na een week ongebruikt",
+        retentionMonth: "Na een maand ongebruikt",
+        retentionCaption: "Het kladblok wordt geleegd zodra de tekst zo lang niet is gewijzigd.",
+        closeOnClickOutside: "Sluit als ik erbuiten klik",
+        keepOpen: "Houd open",
+        backgroundOpacity: "Kladblokachtergrond",
+        backgroundTranslucent: "Doorschijnend",
+        backgroundOpaque: "Ondoorzichtig",
+        newPad: "Nieuw kladblok",
+        padActions: "Kladblokacties",
+        renamePad: "Wijzig kladbloknaam",
+        closePad: "Sluit kladblok",
+        saveName: "Bewaar",
+        cancel: "Annuleer",
+        deletePadMessageFormat: "‘%@’ en alle inhoud verwijderen?",
+        padLimitFormat: "Je kunt maximaal %d kladblokken bewaren",
+        previewFormatting: "Toon opmaak",
+        editText: "Wijzig tekst",
+        taskDone: "Gereed",
+        taskNotDone: "Niet gereed",
+        markBold: "Vet",
+        markItalic: "Cursief",
+        markStrikethrough: "Doorhalen",
+        markHeading: "Kop",
+        markBullet: "Opsomming",
+        markNumbered: "Genummerde lijst",
+        markQuote: "Citaat",
+        markCode: "Code",
+        markLink: "Link",
+        formatMarks: "Opmaak",
+        textSize: "Tekstgrootte"
     )
 
     static let ptBR = ScratchpadFeatureStrings(
@@ -155,6 +213,8 @@ extension ScratchpadFeatureStrings {
         padLimitFormat: "Você pode manter até %d rascunhos",
         previewFormatting: "Ver formatação",
         editText: "Editar texto",
+        taskDone: "Concluída",
+        taskNotDone: "Não concluída",
         markBold: "Negrito",
         markItalic: "Itálico",
         markStrikethrough: "Tachado",
@@ -202,6 +262,8 @@ extension ScratchpadFeatureStrings {
         padLimitFormat: "%d adede kadar karalama defteri tutabilirsiniz",
         previewFormatting: "Biçimlendirmeyi göster",
         editText: "Metni düzenle",
+        taskDone: "Tamamlandı",
+        taskNotDone: "Tamamlanmadı",
         markBold: "Kalın",
         markItalic: "İtalik",
         markStrikethrough: "Üstü çizili",
@@ -249,6 +311,8 @@ extension ScratchpadFeatureStrings {
         padLimitFormat: "Можно хранить до %d черновиков",
         previewFormatting: "Показать форматирование",
         editText: "Редактировать текст",
+        taskDone: "Выполнено",
+        taskNotDone: "Не выполнено",
         markBold: "Полужирный",
         markItalic: "Курсив",
         markStrikethrough: "Зачёркнутый",
@@ -296,6 +360,8 @@ extension ScratchpadFeatureStrings {
         padLimitFormat: "Puedes guardar hasta %d borradores",
         previewFormatting: "Ver formato",
         editText: "Editar texto",
+        taskDone: "Completada",
+        taskNotDone: "Sin completar",
         markBold: "Negrita",
         markItalic: "Cursiva",
         markStrikethrough: "Tachado",
@@ -307,6 +373,56 @@ extension ScratchpadFeatureStrings {
         markLink: "Enlace",
         formatMarks: "Formato",
         textSize: "Tamaño del texto"
+    )
+
+    static let ca = ScratchpadFeatureStrings(
+        // Scratchpad is for taking notes, and macOS uses “esborrany” for “draft”. The backup description must contain this title (FeatureCatalogTests).
+        pageTitle: "Bloc de notes",
+        hubDescription: "Blocs flotants per a notes efímeres",
+        panelCaption: "Notes ràpides en pestanyes separades",
+        openButton: "Obre el bloc de notes",
+        placeholder: "Escriu el que vulguis. Es desa tot sol.",
+        copyAll: "Copia-ho tot",
+        copied: "Copiat",
+        exportAction: "Desa com a arxiu",
+        exportFailed: "No s’ha pogut desar l’arxiu",
+        loadFailed: "No s’han pogut obrir les notes. No s’hi ha fet cap canvi.",
+        saveFailed: "No s’han pogut desar les notes. Copia-les en un altre lloc abans de sortir.",
+        clearAction: "Esborra",
+        retentionTitle: "Esborrat automàtic",
+        retentionNever: "Mai",
+        retentionDay: "Després d’un dia sense ús",
+        retentionWeek: "Després d’una setmana sense ús",
+        retentionMonth: "Després d’un mes sense ús",
+        retentionCaption: "El bloc es buida quan el text passa aquest temps sense canvis.",
+        closeOnClickOutside: "Tanca en fer clic a fora",
+        keepOpen: "Mantén obert",
+        backgroundOpacity: "Fons del bloc",
+        backgroundTranslucent: "Translúcid",
+        backgroundOpaque: "Opac",
+        newPad: "Bloc de notes nou",
+        padActions: "Accions del bloc de notes",
+        renamePad: "Canvia el nom del bloc de notes",
+        closePad: "Tanca el bloc de notes",
+        saveName: "Desa",
+        cancel: "Cancel·la",
+        deletePadMessageFormat: "Vols eliminar “%@” i tot el que conté?",
+        padLimitFormat: "Pots tenir fins a %d blocs de notes",
+        previewFormatting: "Mostra el format",
+        editText: "Edita el text",
+        taskDone: "Feta",
+        taskNotDone: "Sense fer",
+        markBold: "Negreta",
+        markItalic: "Cursiva",
+        markStrikethrough: "Ratllat",
+        markHeading: "Capçalera",
+        markBullet: "Llista de vinyetes",
+        markNumbered: "Llista numerada",
+        markQuote: "Cita",
+        markCode: "Codi",
+        markLink: "Enllaç",
+        formatMarks: "Format",
+        textSize: "Mida del text"
     )
 
     static let sk = ScratchpadFeatureStrings(
@@ -343,6 +459,8 @@ extension ScratchpadFeatureStrings {
         padLimitFormat: "Maximálny počet poznámkových blokov: %d",
         previewFormatting: "Zobraziť formátovanie",
         editText: "Upraviť text",
+        taskDone: "Dokončená",
+        taskNotDone: "Nedokončená",
         markBold: "Tučné",
         markItalic: "Kurzíva",
         markStrikethrough: "Prečiarknuté",
@@ -354,6 +472,55 @@ extension ScratchpadFeatureStrings {
         markLink: "Odkaz",
         formatMarks: "Formátovanie",
         textSize: "Veľkosť textu"
+    )
+
+    static let cs = ScratchpadFeatureStrings(
+        pageTitle: "Poznámkový blok",
+        hubDescription: "Plovoucí bloky pro krátkodobé poznámky",
+        panelCaption: "Rychlé poznámky v samostatných kartách",
+        openButton: "Otevřít poznámkový blok",
+        placeholder: "Napište cokoli. Ukládá se samo.",
+        copyAll: "Kopírovat vše",
+        copied: "Zkopírováno",
+        exportAction: "Uložit jako soubor",
+        exportFailed: "Soubor se nepodařilo uložit",
+        loadFailed: "Poznámky se nepodařilo otevřít. Zůstaly beze změny.",
+        saveFailed: "Poznámky se nepodařilo uložit. Před ukončením je zkopírujte jinam.",
+        clearAction: "Smazat",
+        retentionTitle: "Smazat automaticky",
+        retentionNever: "Nikdy",
+        retentionDay: "Po dni bez použití",
+        retentionWeek: "Po týdnu bez použití",
+        retentionMonth: "Po měsíci bez použití",
+        retentionCaption: "Blok se sám vyprázdní, když text zůstane tak dlouho bez úprav.",
+        closeOnClickOutside: "Zavřít při kliknutí mimo",
+        keepOpen: "Nechat otevřené",
+        backgroundOpacity: "Pozadí bloku",
+        backgroundTranslucent: "Průsvitné",
+        backgroundOpaque: "Neprůhledné",
+        newPad: "Nový poznámkový blok",
+        padActions: "Akce poznámkového bloku",
+        renamePad: "Přejmenovat poznámkový blok",
+        closePad: "Zavřít poznámkový blok",
+        saveName: "Uložit",
+        cancel: "Zrušit",
+        deletePadMessageFormat: "Smazat „%@“ a celý jeho obsah?",
+        padLimitFormat: "Maximální počet poznámkových bloků: %d",
+        previewFormatting: "Zobrazit formátování",
+        editText: "Upravit text",
+        taskDone: "Dokončená",
+        taskNotDone: "Nedokončená",
+        markBold: "Tučné",
+        markItalic: "Kurzíva",
+        markStrikethrough: "Přeškrtnuté",
+        markHeading: "Nadpis",
+        markBullet: "Seznam s odrážkami",
+        markNumbered: "Číslovaný seznam",
+        markQuote: "Citace",
+        markCode: "Kód",
+        markLink: "Odkaz",
+        formatMarks: "Formátování",
+        textSize: "Velikost textu"
     )
 
     static let de = ScratchpadFeatureStrings(
@@ -390,6 +557,8 @@ extension ScratchpadFeatureStrings {
         padLimitFormat: "Du kannst bis zu %d Schmierzettel behalten",
         previewFormatting: "Formatierung zeigen",
         editText: "Text bearbeiten",
+        taskDone: "Erledigt",
+        taskNotDone: "Nicht erledigt",
         markBold: "Fett",
         markItalic: "Kursiv",
         markStrikethrough: "Durchgestrichen",
@@ -437,6 +606,8 @@ extension ScratchpadFeatureStrings {
         padLimitFormat: "Vous pouvez conserver jusqu’à %d brouillons",
         previewFormatting: "Afficher la mise en forme",
         editText: "Modifier le texte",
+        taskDone: "Terminée",
+        taskNotDone: "Non terminée",
         markBold: "Gras",
         markItalic: "Italique",
         markStrikethrough: "Barré",
@@ -484,6 +655,8 @@ extension ScratchpadFeatureStrings {
         padLimitFormat: "Puoi conservare fino a %d bozze",
         previewFormatting: "Mostra formattazione",
         editText: "Modifica testo",
+        taskDone: "Completata",
+        taskNotDone: "Non completata",
         markBold: "Grassetto",
         markItalic: "Corsivo",
         markStrikethrough: "Barrato",
@@ -531,6 +704,8 @@ extension ScratchpadFeatureStrings {
         padLimitFormat: "クイックメモは最大%d個まで作成できます",
         previewFormatting: "書式を表示",
         editText: "テキストを編集",
+        taskDone: "完了",
+        taskNotDone: "未完了",
         markBold: "太字",
         markItalic: "斜体",
         markStrikethrough: "取り消し線",
@@ -578,6 +753,8 @@ extension ScratchpadFeatureStrings {
         padLimitFormat: "빠른 메모는 최대 %d개까지 만들 수 있습니다",
         previewFormatting: "서식 보기",
         editText: "텍스트 편집",
+        taskDone: "완료됨",
+        taskNotDone: "완료되지 않음",
         markBold: "굵게",
         markItalic: "기울임꼴",
         markStrikethrough: "취소선",
@@ -625,6 +802,8 @@ extension ScratchpadFeatureStrings {
         padLimitFormat: "最多可保留 %d 个草稿板",
         previewFormatting: "显示格式",
         editText: "编辑文本",
+        taskDone: "已完成",
+        taskNotDone: "未完成",
         markBold: "粗体",
         markItalic: "斜体",
         markStrikethrough: "删除线",
@@ -672,6 +851,8 @@ extension ScratchpadFeatureStrings {
         padLimitFormat: "最多可保留 %d 個草稿板",
         previewFormatting: "顯示格式",
         editText: "編輯文字",
+        taskDone: "已完成",
+        taskNotDone: "未完成",
         markBold: "粗體",
         markItalic: "斜體",
         markStrikethrough: "刪除線",
@@ -719,6 +900,8 @@ extension ScratchpadFeatureStrings {
         padLimitFormat: "最多可保留 %d 個草稿板",
         previewFormatting: "顯示格式",
         editText: "編輯文字",
+        taskDone: "已完成",
+        taskNotDone: "未完成",
         markBold: "粗體",
         markItalic: "斜體",
         markStrikethrough: "刪除線",
@@ -765,6 +948,8 @@ extension ScratchpadFeatureStrings {
         padLimitFormat: "Ви можете зберігати до %d нотатників",
         previewFormatting: "Показувати форматування",
         editText: "Редагувати текст",
+        taskDone: "Виконано",
+        taskNotDone: "Не виконано",
         markBold: "Жирний",
         markItalic: "Курсив",
         markStrikethrough: "Закреслений",

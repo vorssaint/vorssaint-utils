@@ -6,8 +6,8 @@ import SwiftUI
 
 /// Per-app volume sliders, the mixer macOS never shipped. Shows every app
 /// holding an audio connection (a green dot marks the ones playing right now).
-/// 100% is untouched passthrough; below it attenuates and above it (up to 200%)
-/// boosts, with the slider and percentage turning amber in the boost range.
+/// The slider attenuates below 100% and boosts up to 200%. An explicit reset
+/// restores direct playback when the app has no output route to enforce.
 struct MixerSection: View {
     @Environment(\.notchPresentation) private var inNotch
     @ObservedObject private var l10n = L10n.shared
@@ -157,10 +157,9 @@ struct MixerSection: View {
             }
 
             if let volume = mixer.systemOutputVolume {
+                let showsMute = mixer.systemOutputMuted == true || (!mixer.outputIsMonitorSpeakers && volume <= 0.001)
                 HStack(spacing: 8) {
-                    Image(systemName: mixer.systemOutputMuted == true || volume <= 0.001
-                          ? "speaker.slash.fill"
-                          : "speaker.wave.2.fill")
+                    Image(systemName: showsMute ? "speaker.slash.fill" : "speaker.wave.2.fill")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 16)
@@ -174,13 +173,13 @@ struct MixerSection: View {
                                       maximum: 1,
                                       accessibilityLabel: l10n.s.mixerSystemOutputTitle)
 
-                    EditableVolumePercent(currentPercent: Int((volume * 100).rounded()),
+                    EditableVolumePercent(currentPercent: MixerRoutingSupport.displayPercent(forVolume: volume),
                                           maximumPercent: 100,
                                           width: 36,
                                           editorID: "system-output",
                                           editingID: $editingVolumeID,
                                           accessibilityLabel: l10n.s.mixerSystemOutputTitle) {
-                        Text("\(Int((volume * 100).rounded()))%")
+                        Text("\(MixerRoutingSupport.displayPercent(forVolume: volume))%")
                             .font(.system(size: 10.5, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
@@ -262,9 +261,10 @@ struct MixerSection: View {
     private func setSystemOutputVolume(_ value: Double) {
         if inNotch {
             // The slider shows the level; the island's header need not repeat it.
-            NotchService.shared.noteOwnVolumeAdjustment()
-            mixer.requestOutputAdjustment(volume: value)
-        } else { mixer.setCurrentOutputVolume(value) }
+            NotchService.shared.noteOwnLevelAdjustment(.volume)
+        }
+        // Both panels share the key queue, so a drag supersedes an older key.
+        mixer.requestOutputAdjustment(volume: value)
     }
 
     private var systemOutputVolumeBinding: Binding<Double> {
@@ -325,8 +325,9 @@ struct MixerSection: View {
             }
 
             if let volume = inputManager.inputVolume {
+                let valueLabel = MixerRoutingSupport.inputPercentText(forVolume: volume)
                 HStack(spacing: 8) {
-                    Image(systemName: volume <= 0.001 ? "mic.slash.fill" : "mic.fill")
+                    Image(systemName: volume == 0 ? "mic.slash.fill" : "mic.fill")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 16)
@@ -338,15 +339,17 @@ struct MixerSection: View {
                                       accentRevision: accentRevision,
                                       glassEnabled: glassEnabled,
                                       maximum: 1,
-                                      accessibilityLabel: l10n.s.mixerInputTitle)
+                                      accessibilityLabel: l10n.s.mixerInputTitle,
+                                      valueLabel: valueLabel)
 
-                    EditableVolumePercent(currentPercent: Int((volume * 100).rounded()),
+                    EditableVolumePercent(currentPercent: MixerRoutingSupport.displayPercent(forVolume: volume),
                                           maximumPercent: 100,
                                           width: 36,
                                           editorID: "microphone-input",
                                           editingID: $editingVolumeID,
-                                          accessibilityLabel: l10n.s.mixerInputTitle) {
-                        Text("\(Int((volume * 100).rounded()))%")
+                                          accessibilityLabel: l10n.s.mixerInputTitle,
+                                          valueLabel: valueLabel, inputVolume: volume) {
+                        Text(valueLabel)
                             .font(.system(size: 10.5, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
@@ -364,6 +367,9 @@ struct MixerSection: View {
             } else if let lastError = inputManager.lastError {
                 inputMessage(String(format: l10n.s.mixerInputErrorFormat, lastError),
                              systemImage: "exclamationmark.triangle")
+            }
+            if let warning = micMute.warning {
+                inputMessage(warning.message, systemImage: "exclamationmark.triangle")
             }
         }
     }
@@ -475,7 +481,6 @@ struct MixerSection: View {
                                     visibleIDs: visibleApps.compactMap(\.persistenceID))
                         }
                     }))
-                .help(FeatureStrings.mixer(l10n.language).arrange)
         }
     }
 
@@ -674,7 +679,8 @@ struct MixerOptionsControls: View {
         var seen = Set<String>()
         var choices = mixer.hiddenApps.map { hidden -> MixerListChoice in
             seen.insert(hidden.id)
-            return MixerListChoice(id: hidden.id, name: hidden.name, isListed: false, canToggle: true)
+            return MixerListChoice(id: hidden.id, name: hidden.displayName(otherAudioName: l10n.s.mixerOtherAudioName),
+                                   isListed: false, canToggle: true)
         }
         for app in mixer.apps {
             let id = app.persistenceID ?? app.id
@@ -893,13 +899,14 @@ private struct MixerRow: View {
     let moveDown: (() -> Void)?
 
     private var arrangementStrings: MixerFeatureStrings { FeatureStrings.mixer(l10n.language) }
+    private var sharingStrings: MixerScreenSharingStrings { .localized(l10n.language) }
 
     /// Warm accent to flag the boost range, darkened in Light Mode for contrast.
     private var boostColor: Color { PanelMetricColor.orange(for: colorScheme) }
-    /// Tie the visual state to the displayed percentage, so "amber" and ">100%"
-    /// always agree and the reset hides exactly when the row reads 100%.
-    private var isBoosting: Bool { (app.volume * 100).rounded() > 100 }
-    private var isAtUnity: Bool { (app.volume * 100).rounded() == 100 }
+    /// Tie the boost color to the displayed percentage.
+    private var percent: Int { MixerRoutingSupport.displayPercent(forAppVolume: app.volume) }
+    private var isBoosting: Bool { percent > 100 }
+    private var canResetVolume: Bool { mixer.canResetVolume(for: app) }
 
     /// SoundSource-sized icon spanning the row's two lines (issue #166); the
     /// bitmap must be requested at this size or the upscale looks blurry.
@@ -920,6 +927,7 @@ private struct MixerRow: View {
                         .offset(x: -1, y: -1)
                 }
             }
+            .help(arrangementStrings.arrange)
 
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {
@@ -927,6 +935,7 @@ private struct MixerRow: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .help(arrangementStrings.arrange)
 
                     if isPinned {
                         Image(systemName: "pin.fill")
@@ -943,8 +952,8 @@ private struct MixerRow: View {
                         .menuStyle(.borderlessButton)
                         .menuIndicator(.hidden)
                         .fixedSize()
-                        .help(isPinned ? arrangementStrings.unpin : arrangementStrings.pin)
-                        .accessibilityLabel("\(isPinned ? arrangementStrings.unpin : arrangementStrings.pin): \(app.name)")
+                        .help(arrangementStrings.actions)
+                        .accessibilityLabel("\(arrangementStrings.actions): \(app.name)")
                     }
                     if !app.isBypassed {
                         outputPicker
@@ -952,13 +961,10 @@ private struct MixerRow: View {
                 }
 
                 if app.isBypassed {
-                    // Zoom and pro audio apps are listed but never tapped
-                    // (issue #177): the row explains itself instead of the
-                    // app silently missing from the mixer.
-                    Text(l10n.s.mixerBypassedCaption)
+                    Text(app.supportsVolumeOverride ? sharingStrings.protectedCaption : l10n.s.mixerBypassedCaption)
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(app.supportsVolumeOverride ? nil : 2)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     HStack(spacing: 8) {
@@ -969,31 +975,32 @@ private struct MixerRow: View {
                                           accentRevision: accentRevision,
                                           glassEnabled: glassEnabled,
                                           maximum: AppVolumeMixer.maxVolume,
-                                          accessibilityLabel: app.name)
+                                          accessibilityLabel: app.name,
+                                          valueLabel: "\(percent)%")
 
-                        EditableVolumePercent(currentPercent: Int((app.volume * 100).rounded()),
+                        EditableVolumePercent(currentPercent: percent,
                                               maximumPercent: Int(AppVolumeMixer.maxVolume * 100),
                                               width: 42,
-                                              editorID: "app:\(app.id)",
+                                              editorID: "app:\(app.volumeEditorID)",
                                               editingID: $editingVolumeID,
-                                              accessibilityLabel: app.name) {
+                                              accessibilityLabel: app.name, inputVolume: app.volume) {
                             HStack(spacing: 2) {
                                 if isBoosting {
                                     Image(systemName: "bolt.fill")
                                         .font(.system(size: 8, weight: .bold))
                                         .foregroundStyle(boostColor)
                                 }
-                                Text("\(Int((app.volume * 100).rounded()))%")
+                                Text("\(percent)%")
                                     .font(.system(size: 10.5, weight: .medium))
                                     .monospacedDigit()
                                     .foregroundStyle(isBoosting ? boostColor : Color.secondary)
                             }
                         } onCommit: {
-                            mixer.setVolume($0, for: app)
+                            mixer.setVolume($0, for: app, keepingUnityTap: false)
                         }
 
                         Button {
-                            mixer.setVolume(1, for: app)
+                            mixer.resetVolume(for: app)
                         } label: {
                             Image(systemName: "arrow.counterclockwise")
                                 .font(.system(size: 9.5, weight: .semibold))
@@ -1002,8 +1009,8 @@ private struct MixerRow: View {
                         }
                         .buttonStyle(.plain)
                         .help(l10n.s.mixerResetTooltip)
-                        .opacity(isAtUnity ? 0 : 1)
-                        .disabled(isAtUnity)
+                        .opacity(canResetVolume ? 1 : 0)
+                        .disabled(!canResetVolume)
 
                         Button {
                             mixer.toggleMute(app)
@@ -1018,6 +1025,12 @@ private struct MixerRow: View {
                         .buttonStyle(.plain)
                     }
 
+                    if app.supportsVolumeOverride {
+                        Label(sharingStrings.sharingWarning, systemImage: "exclamationmark.triangle")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if app.outputDeviceUnavailable {
                         Label(l10n.s.mixerOutputFallback, systemImage: "speaker.badge.exclamationmark")
                             .font(.system(size: 9.5))
@@ -1047,6 +1060,13 @@ private struct MixerRow: View {
         Button(action: togglePin) {
             Label(isPinned ? arrangementStrings.unpin : arrangementStrings.pin,
                   systemImage: isPinned ? "pin.slash" : "pin")
+        }
+        if app.supportsVolumeOverride {
+            Divider()
+            Toggle(sharingStrings.allowVolumeControl, isOn: Binding(
+                get: { !app.isBypassed },
+                set: { mixer.setCallAppVolumeControl($0, for: app) }))
+                .help(sharingStrings.sharingWarning)
         }
     }
 
@@ -1110,10 +1130,13 @@ struct EditableVolumePercent<Label: View>: View {
     let editorID: String
     @Binding var editingID: String?
     let accessibilityLabel: String
+    var valueLabel: String?
+    var inputVolume: Double?
     @ViewBuilder let label: () -> Label
     let onCommit: (Double) -> Void
 
     @State private var draft = ""
+    @State private var initialInputDraft: String?
 
     private var isEditing: Bool { editingID == editorID }
 
@@ -1152,19 +1175,30 @@ struct EditableVolumePercent<Label: View>: View {
             .buttonStyle(.plain)
             .opacity(isEditing ? 0 : 1)
             .allowsHitTesting(!isEditing)
-            .accessibilityLabel("\(accessibilityLabel) \(currentPercent)%")
+            .accessibilityLabel(accessibilityLabel + " " + (valueLabel ?? "\(currentPercent)%"))
             .accessibilityHidden(isEditing)
         }
         .frame(width: width, alignment: .trailing)
     }
 
     private func beginEditing() {
-        draft = String(currentPercent)
+        initialInputDraft = inputVolume.map { volume in
+            let percent = Float(volume) * 100
+            if percent == Float(currentPercent) { return String(currentPercent) }
+            return String(percent).replacingOccurrences(of: ".", with: Locale.current.decimalSeparator ?? ".")
+        }
+        draft = initialInputDraft ?? String(currentPercent)
         editingID = editorID
     }
 
     @discardableResult
     private func commit() -> Bool {
+        // Keep the exact level, including any adjustment made externally
+        // while the field was open, when the user leaves its text untouched.
+        if draft == initialInputDraft {
+            editingID = nil
+            return true
+        }
         guard let volume = MixerRoutingSupport.volumeFraction(
             fromPercentageText: draft,
             maximumPercent: maximumPercent
@@ -1274,6 +1308,9 @@ private struct AutofocusingVolumeTextField: NSViewRepresentable {
         func control(_ control: NSControl,
                      textView: NSTextView,
                      doCommandBy commandSelector: Selector) -> Bool {
+            // SwiftUI can rebind the delegate to the new row before AppKit
+            // finishes delivering a command from the retired field editor.
+            guard isActive, !isFinishing else { return false }
             if commandSelector == #selector(NSResponder.insertNewline(_:)) {
                 text.wrappedValue = (control as? NSTextField)?.stringValue ?? text.wrappedValue
                 if onSubmit() { isFinishing = true }
@@ -1350,9 +1387,10 @@ private struct MixerVolumeSlider: View {
     let glassEnabled: Bool
     let maximum: Double
     let accessibilityLabel: String
+    var valueLabel: String?
 
     private var activeTint: Color { isBoosting ? boostTint : normalTint }
-    private var percentage: Int { Int((value * 100).rounded()) }
+    private var percentage: String { valueLabel ?? "\(MixerRoutingSupport.displayPercent(forVolume: value))%" }
 
     var body: some View {
         Group {
@@ -1362,18 +1400,20 @@ private struct MixerVolumeSlider: View {
                                        tint: activeTint,
                                        isBoosting: isBoosting,
                                        maximum: maximum,
-                                       accessibilityLabel: accessibilityLabel)
+                                       accessibilityLabel: accessibilityLabel,
+                                       valueLabel: percentage)
             } else {
                 nativeSlider
                     .accessibilityLabel(accessibilityLabel)
-                    .accessibilityValue("\(percentage)%")
+                    .accessibilityValue(percentage)
             }
 #else
             nativeSlider
                 .accessibilityLabel(accessibilityLabel)
-                .accessibilityValue("\(percentage)%")
+                .accessibilityValue(percentage)
 #endif
         }
+        .overlay(SliderScrollArea(value: $value, range: 0...maximum))
     }
 
     private var nativeSlider: some View {
@@ -1395,6 +1435,7 @@ private struct LiquidGlassMixerSlider: View {
     let isBoosting: Bool
     let maximum: Double
     let accessibilityLabel: String
+    let valueLabel: String
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var colorScheme
 
@@ -1437,7 +1478,7 @@ private struct LiquidGlassMixerSlider: View {
         }
         .frame(height: knobHeight)
         .accessibilityLabel(accessibilityLabel)
-        .accessibilityValue("\(Int((value * 100).rounded()))%")
+        .accessibilityValue(valueLabel)
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment:

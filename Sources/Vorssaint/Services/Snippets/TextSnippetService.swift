@@ -266,10 +266,13 @@ final class TextSnippetService {
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            // stop() switches the tap off itself, and that is reported here
+            // like a disable by the system. A stop under way has nothing to
+            // recover: syncing would start the tap again under a suspend().
             let currentTap = tapLifecycleLock.withLock { shouldStopTapThread ? nil : tap }
             if SessionActivity.shared.isActive, AXIsProcessTrusted(), let currentTap {
                 CGEvent.tapEnable(tap: currentTap, enable: true)
-            } else {
+            } else if currentTap != nil {
                 DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
             }
             return Unmanaged.passUnretained(event)
@@ -331,16 +334,18 @@ final class TextSnippetService {
             // A delimiter can complete an afterDelimiter trigger. The typed
             // delimiter is swallowed and kept after the replacement, either
             // in the same paste or as the original key after typed injection.
-            let matched = inputLock.withLock { () -> TextSnippet? in
-                let match = TextSnippetSupport.match(buffer: buffer,
-                                                     expansion: .afterDelimiter,
-                                                     snippets: delimiterSnippets)
+            let matched = inputLock.withLock { () -> (snippet: TextSnippet, deleteCount: Int, typedTrigger: String)? in
+                let match = TextSnippetSupport.expansionMatch(buffer: buffer,
+                                                              expansion: .afterDelimiter,
+                                                              snippets: delimiterSnippets,
+                                                              swallowed: "")
                 buffer = ""
                 return match
             }
             if let matched {
-                return expand(matched,
-                              deleteCount: matched.trigger.count,
+                return expand(matched.snippet,
+                              deleteCount: matched.deleteCount,
+                              typedTrigger: matched.typedTrigger,
                               trailingKeyCode: CGKeyCode(keyCode),
                               trailingFlags: event.flags,
                               trailingText: typed,
@@ -351,19 +356,21 @@ final class TextSnippetService {
             return Unmanaged.passUnretained(event)
         }
 
-        let matched = inputLock.withLock { () -> TextSnippet? in
+        let matched = inputLock.withLock { () -> (snippet: TextSnippet, deleteCount: Int, typedTrigger: String)? in
             buffer = TextSnippetSupport.bufferAppending(buffer, typed: typed)
-            let match = TextSnippetSupport.match(buffer: buffer,
-                                                 expansion: .immediate,
-                                                 snippets: immediateSnippets)
+            let match = TextSnippetSupport.expansionMatch(buffer: buffer,
+                                                          expansion: .immediate,
+                                                          snippets: immediateSnippets,
+                                                          swallowed: typed)
             if match != nil { buffer = "" }
             return match
         }
         if let matched {
             // Suppress the final trigger event once the replacement path has
             // accepted it. A busy transient paste fails open to normal typing.
-            return expand(matched,
-                          deleteCount: max(0, matched.trigger.count - typed.count),
+            return expand(matched.snippet,
+                          deleteCount: matched.deleteCount,
+                          typedTrigger: matched.typedTrigger,
                           trailingKeyCode: nil,
                           trailingFlags: [],
                           trailingText: "",
@@ -380,13 +387,33 @@ final class TextSnippetService {
     @discardableResult
     private func expand(_ snippet: TextSnippet,
                         deleteCount: Int,
+                        typedTrigger: String,
                         trailingKeyCode: CGKeyCode?,
                         trailingFlags: CGEventFlags,
                         trailingText: String,
                         failureKeyCode: CGKeyCode?,
                         failureFlags: CGEventFlags = []) -> Bool {
         let didExpand = expansionSoundCue()
-        let post = { () -> Bool in
+        func post(pending: () -> Bool, commit: () -> Bool) -> Bool {
+            guard pending() else { return false }
+            // Remember the destination before resolving a variable or waiting
+            // for promised data. A nonactivating panel owns its own keys.
+            func keyWindow() -> ObjectIdentifier? {
+                MainActor.assumeIsolated { NSApp.keyWindow.map(ObjectIdentifier.init) }
+            }
+            let window = keyWindow()
+            let app = window == nil ? NSWorkspace.shared.frontmostApplication : nil
+            guard window != nil || (app?.processIdentifier ?? 0) > 0,
+                  let started = tapLifecycleLock.withLock({ tap }), pending() else { return false }
+            func destination() -> (valid: Bool, pid: pid_t?) {
+                guard self.tapLifecycleLock.withLock({ self.tap === started && !self.shouldStopTapThread }),
+                      SessionActivity.shared.isActive, !IsSecureEventInputEnabled(),
+                      keyWindow() == window else { return (false, nil) }
+                if window != nil { return (true, nil) }
+                let current = NSWorkspace.shared.frontmostApplication
+                return (current == app, current?.processIdentifier)
+            }
+
             // Variable expansion is decided while the triggering event still
             // belongs to this callback. Only an explicit clipboard variable
             // pays for a synchronous read; the multiline write itself runs on
@@ -394,21 +421,31 @@ final class TextSnippetService {
             let clipboard = TextSnippetSupport.needsClipboard(snippet.replacement)
                 ? NSPasteboard.general.string(forType: .string)
                 : nil
+            guard pending() else { return false }
             let text = TextSnippetSupport.expand(
                 snippet.replacement,
                 date: Date(),
                 clipboard: clipboard
             )
             return Self.postExpansion(deleteCount: deleteCount,
+                                      typedTrigger: typedTrigger,
                                       text: text,
                                       trailingKeyCode: trailingKeyCode,
                                       trailingFlags: trailingFlags,
                                       trailingText: trailingText,
                                       failureKeyCode: failureKeyCode,
                                       failureFlags: failureFlags,
+                                      destination: destination,
+                                      pending: pending,
+                                      commit: commit,
                                       didExpand: didExpand)
         }
-        return Thread.isMainThread ? post() : DispatchQueue.main.sync(execute: post)
+        if Thread.isMainThread { return post(pending: { true }, commit: { true }) }
+        // A late read leaves the key with the app. Once typing or a paste
+        // has been accepted, a slow send must not also release that key.
+        return MainThreadGate.mainQueue.runDeciding { pending, commit in
+            _ = post(pending: pending, commit: { commit(true) })
+        }
     }
 
     /// Hung off the replacement going out rather than off `postExpansion`'s
@@ -430,46 +467,137 @@ final class TextSnippetService {
         }
     }
 
+    /// Whether one of this app's windows takes the keys. A panel that never
+    /// activates the app, like the island's scratchpad, is key while the app
+    /// behind it stays frontmost, and that app's field is not where the
+    /// backspaces land. AppKit is read on the main thread, where both
+    /// expansion paths post their backspaces; anywhere else counts as ours,
+    /// so no other app is asked.
+    private static var ownWindowIsKey: Bool {
+        guard Thread.isMainThread else { return true }
+        return MainActor.assumeIsolated { NSApp.keyWindow != nil }
+    }
+
     /// Also the snippet library's insertion path (deleteCount 0): one typing
-    /// routine, one synthetic marker, one set of quirks.
+    /// routine, one synthetic marker, one set of quirks. `typedTrigger` is
+    /// the text the `deleteCount` backspaces clear.
     @discardableResult
     static func postExpansion(deleteCount: Int,
+                              typedTrigger: String,
                               text: String,
                               trailingKeyCode: CGKeyCode?,
                               trailingFlags: CGEventFlags,
                               trailingText: String = "",
                               failureKeyCode: CGKeyCode? = nil,
                               failureFlags: CGEventFlags = [],
+                              destination: (() -> (valid: Bool, pid: pid_t?))? = nil,
+                              pending: () -> Bool = { true },
+                              commit: () -> Bool = { true },
                               didExpand: (() -> Void)? = nil) -> Bool {
         let source = CGEventSource(stateID: .hidSystemState)
         source?.userData = syntheticMarker
 
-        func post(_ event: CGEvent?) {
-            event?.post(tap: .cghidEventTap)
+        func post(_ event: CGEvent) {
+            event.post(tap: .cghidEventTap)
         }
-        func postKey(_ keyCode: CGKeyCode, flags: CGEventFlags = []) {
+        func postKey(_ keyCode: CGKeyCode, flags: CGEventFlags = [], allowed: () -> Bool = { true }) {
             for down in [true, false] {
-                let event = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: down)
-                event?.flags = flags
+                guard let event = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: down)
+                else { return }
+                event.flags = flags
+                if down && !allowed() { return }
                 post(event)
             }
+        }
+        // A paste takes the trigger before it waits. If we cannot create
+        // the first Delete, leave the original key with the app instead.
+        let delete = CGKeyCode(kVK_Delete)
+        let firstDelete: (down: CGEvent, up: CGEvent)?
+        if deleteCount > 0 {
+            guard let down = CGEvent(keyboardEventSource: source, virtualKey: delete, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: source, virtualKey: delete, keyDown: false),
+                  pending() else { return false }
+            down.flags = []
+            up.flags = []
+            firstDelete = (down, up)
+        } else {
+            firstDelete = nil
+        }
+
+        // Asked right before the backspaces go out, so the count covers a
+        // completion the field shows by then. Typing waits while the field
+        // answers, so every question, up to five for a selection that looks
+        // like a completion, shares one short time limit. Runs on the main
+        // thread on the typed and the pasted path alike.
+        @discardableResult
+        func postDeletes(commit: () -> Bool = { true }) -> Bool {
+            // Only ask the app we just checked. Never recheck after measuring
+            // the selection, when a disappearing suggestion changes the count.
+            let target = destination?()
+            guard target?.valid != false else { return false }
+            guard let firstDelete else { return true }
+            let pid = target == nil && !ownWindowIsKey
+                ? NSWorkspace.shared.frontmostApplication?.processIdentifier : target?.pid
+            let selection = pid.flatMap {
+                SelectedTextReader.focusedTextSelection(processID: $0, timeout: 0.15)
+            }
+            let count = TextSnippetSupport.triggerDeleteCount(
+                deleteCount, typed: typedTrigger,
+                focusedSelection: selection.map { (range: $0.range, textLength: $0.textLength) }
+            ) { selection?.text(in: $0) }
+            // The selection and its preceding text can both take us past
+            // the deadline. Decide once, immediately before the first post.
+            guard commit() else { return false }
+            post(firstDelete.down)
+            post(firstDelete.up)
+            for _ in 1..<count { postKey(delete) }
+            return true
         }
 
         if TextSnippetSupport.requiresPaste(text) {
             let payload = TextSnippetSupport.pastePayload(text: text, trailingText: trailingText)
+            func fallbackLabel() -> String? {
+                guard trailingKeyCode == nil, let failureKeyCode else { return nil }
+                return GlobalShortcut.layoutKeyLabel(for: Int64(failureKeyCode), usesCommand: false,
+                                                     usesShift: failureFlags.contains(.maskShift),
+                                                     capsLockOn: failureFlags.contains(.maskAlphaShift))
+            }
+            let label = fallbackLabel()
+            guard destination?().valid != false else { return false }
+            // Plain-text paste on Command-V would take this paste for a press
+            // of its own shortcut, with the trigger already erased.
+            var releasedPlainPaste = false
             return TransientPaste.shared.paste(
                 payload,
-                willPostShortcut: {
-                    for _ in 0..<deleteCount { postKey(CGKeyCode(kVK_Delete)) }
+                admit: commit,
+                prepareShortcut: {
+                    if let firstDelete {
+                        firstDelete.down.timestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+                        firstDelete.up.timestamp = firstDelete.down.timestamp
+                    }
+                    return postDeletes()
                 },
-                didPostShortcut: { didExpand?() },
+                willPostShortcut: {
+                    releasedPlainPaste = PastePlainService.shared.releaseForStandardPaste()
+                },
+                didPostShortcut: {
+                    if releasedPlainPaste { PastePlainService.shared.syncWithPreferences() }
+                    didExpand?()
+                },
                 didFail: {
-                    if let failureKeyCode { postKey(failureKeyCode, flags: failureFlags) }
+                    guard let failureKeyCode else { return }
+                    postKey(failureKeyCode, flags: failureFlags) {
+                        fallbackLabel() == label && destination?().valid != false
+                    }
                 }
             )
         }
 
-        for _ in 0..<deleteCount { postKey(CGKeyCode(kVK_Delete)) }
+        if deleteCount > 0 {
+            guard postDeletes(commit: commit) else { return false }
+        } else if text.isEmpty {
+            guard destination?().valid != false, commit() else { return false }
+        }
 
         // Typed injection instead of pasting: the clipboard stays untouched.
         // Keystroke events carry at most ~20 UTF-16 units reliably.
@@ -484,8 +612,14 @@ final class TextSnippetService {
             }
             let chunk = Array(units[index..<end])
             for down in [true, false] {
-                guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else { continue }
+                let first = deleteCount == 0 && index == 0 && down
+                guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else {
+                    if first { return false }
+                    continue
+                }
                 event.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
+                // With a single-key trigger there was no Delete to claim it.
+                if first && (destination?().valid == false || !commit()) { return false }
                 post(event)
             }
             index = end
