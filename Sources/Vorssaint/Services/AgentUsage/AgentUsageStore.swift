@@ -530,7 +530,7 @@ final class AgentUsageStore {
             Saved.Record(key: keys[$0], record: records[$0], billable: billables[$0], sources: sources[$0])
         }
         return Saved(records: kept,
-                     limits: limits.values.sorted { $0.provider.rawValue < $1.provider.rawValue },
+                     limits: limits.values.filter { $0.provider != .antigravity }.sorted { $0.provider.rawValue < $1.provider.rawValue },
                      codexPlan: codexPlan, codexPlanObserved: codexPlanObserved,
                      turns: turns.values.filter { $0.provider != .opencode }.sorted { $0.id < $1.id },
                      waiting: waiting.values.filter { $0.provider != .opencode }.sorted { $0.id < $1.id })
@@ -643,7 +643,8 @@ struct AgentLogRoot: Equatable {
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
          (.cursor, ".cursor/projects"),
          (.antigravity, ".gemini/antigravity/brain"),
-         (.antigravity, ".gemini/antigravity-ide/brain")].compactMap { provider, path in
+         (.antigravity, ".gemini/antigravity-ide/brain"),
+         (.antigravity, ".gemini/antigravity-cli/brain")].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
         }
