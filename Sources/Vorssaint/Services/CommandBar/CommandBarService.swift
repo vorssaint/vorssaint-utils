@@ -3879,6 +3879,12 @@ final class CommandBarService: ObservableObject {
                 self.completeSelection()
                 return nil
             default:
+                // "=" after a sum carries its result on, the way Tab does.
+                if event.characters == "=", navigationModifiers.subtracting(.shift).isEmpty,
+                   self.mode == .search, self.selectedEntry?.reusableExpression != nil {
+                    self.completeSelection()
+                    return nil
+                }
                 // ⌘1…⌘9 run by position; plain digits belong to the field.
                 if event.modifierFlags.contains(.command),
                    let index = Self.digitIndex(for: event.keyCode) {
