@@ -246,7 +246,9 @@ extension ClipboardFeatureStrings {
         showSourceAppIconsInList: "목록 보기에 원본 앱 아이콘 표시",
         addNote: "설명 추가…",
         editNote: "설명 편집…",
-        noteTitle: "설명"
+        noteTitle: "설명",
+        moveReusedToTop: "재사용한 항목을 맨 위로 이동",
+        moveReusedToTopCaption: "끄면 기록에서 붙여넣거나 다시 복사한 항목이 제자리에 있고 시간만 바뀝니다."
     )
 }
 
@@ -607,6 +609,8 @@ struct ClipboardFeatureStrings {
     let addNote: String
     let editNote: String
     let noteTitle: String
+    let moveReusedToTop: String
+    let moveReusedToTopCaption: String
 
     static let enUS = ClipboardFeatureStrings(
         title: "Clipboard",
@@ -679,7 +683,9 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Show source app icons in list view",
         addNote: "Add Description…",
         editNote: "Edit Description…",
-        noteTitle: "Description"
+        noteTitle: "Description",
+        moveReusedToTop: "Move reused items to the top",
+        moveReusedToTopCaption: "When off, an item you paste from the history or copy again keeps its place and only its time changes."
     )
 
     static let nl = ClipboardFeatureStrings(
@@ -753,7 +759,9 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Toon symbolen van bronapps in lijstweergave",
         addNote: "Voeg beschrijving toe…",
         editNote: "Wijzig beschrijving…",
-        noteTitle: "Beschrijving"
+        noteTitle: "Beschrijving",
+        moveReusedToTop: "Verplaats hergebruikte items naar boven",
+        moveReusedToTopCaption: "Uit: een item dat je uit de geschiedenis plakt of opnieuw kopieert, blijft op zijn plek en alleen de tijd verandert."
     )
 
     static let ptBR = ClipboardFeatureStrings(
@@ -827,7 +835,9 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Mostrar ícones dos apps de origem na lista",
         addNote: "Adicionar descrição…",
         editNote: "Editar descrição…",
-        noteTitle: "Descrição"
+        noteTitle: "Descrição",
+        moveReusedToTop: "Mover itens reutilizados para o topo",
+        moveReusedToTopCaption: "Desativado, um item colado do histórico ou copiado de novo fica no mesmo lugar e só a hora muda."
     )
 
     static let tr = ClipboardFeatureStrings(
@@ -901,7 +911,9 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Liste görünümünde kaynak uygulama simgelerini göster",
         addNote: "Açıklama Ekle…",
         editNote: "Açıklamayı Düzenle…",
-        noteTitle: "Açıklama"
+        noteTitle: "Açıklama",
+        moveReusedToTop: "Yeniden kullanılan öğeleri en üste taşı",
+        moveReusedToTopCaption: "Kapalıyken geçmişten yapıştırılan veya yeniden kopyalanan bir öğe yerinde kalır, yalnızca zamanı güncellenir."
     )
 
     static let ru = ClipboardFeatureStrings(
@@ -975,7 +987,9 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Показывать значки исходных приложений в списке",
         addNote: "Добавить описание…",
         editNote: "Изменить описание…",
-        noteTitle: "Описание"
+        noteTitle: "Описание",
+        moveReusedToTop: "Перемещать повторно использованные элементы наверх",
+        moveReusedToTopCaption: "Если выключено, элемент, вставленный из истории или скопированный снова, остаётся на месте, меняется только время."
     )
 
     static let es = ClipboardFeatureStrings(
@@ -1049,7 +1063,9 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Mostrar iconos de las apps de origen en la lista",
         addNote: "Añadir descripción…",
         editNote: "Editar descripción…",
-        noteTitle: "Descripción"
+        noteTitle: "Descripción",
+        moveReusedToTop: "Mover arriba los elementos reutilizados",
+        moveReusedToTopCaption: "Si está desactivado, un elemento que pegas desde el historial o vuelves a copiar se queda en su sitio y solo cambia su hora."
     )
 
     static let ca = ClipboardFeatureStrings(
@@ -1123,7 +1139,9 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Mostra les icones de les apps d’origen a la vista de llista",
         addNote: "Afegeix una descripció…",
         editNote: "Edita la descripció…",
-        noteTitle: "Descripció"
+        noteTitle: "Descripció",
+        moveReusedToTop: "Mou a dalt els elements reutilitzats",
+        moveReusedToTopCaption: "Si està desactivat, un element que enganxes des de l’historial o tornes a copiar es queda al seu lloc i només canvia l’hora."
     )
 
     static let sk = ClipboardFeatureStrings(
@@ -1197,7 +1215,9 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Zobraziť ikony zdrojových aplikácií v zozname",
         addNote: "Pridať popis…",
         editNote: "Upraviť popis…",
-        noteTitle: "Popis"
+        noteTitle: "Popis",
+        moveReusedToTop: "Presunúť znova použité položky navrch",
+        moveReusedToTopCaption: "Keď je vypnuté, položka vložená z histórie alebo znova skopírovaná zostane na mieste a zmení sa len jej čas."
     )
 
     static let cs = ClipboardFeatureStrings(
@@ -1271,7 +1291,9 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Zobrazit ikony zdrojových aplikací v seznamu",
         addNote: "Přidat popis…",
         editNote: "Upravit popis…",
-        noteTitle: "Popis"
+        noteTitle: "Popis",
+        moveReusedToTop: "Přesunout znovu použité položky nahoru",
+        moveReusedToTopCaption: "Když je vypnuto, položka vložená z historie nebo znovu zkopírovaná zůstane na místě a změní se jen její čas."
     )
 
     static let de = ClipboardFeatureStrings(
@@ -1345,7 +1367,9 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Symbole der Quell-Apps in der Liste anzeigen",
         addNote: "Beschreibung hinzufügen…",
         editNote: "Beschreibung bearbeiten…",
-        noteTitle: "Beschreibung"
+        noteTitle: "Beschreibung",
+        moveReusedToTop: "Wiederverwendete Einträge nach oben verschieben",
+        moveReusedToTopCaption: "Wenn aus, bleibt ein Eintrag, den du aus dem Verlauf einsetzt oder erneut kopierst, an seiner Stelle; nur die Zeit ändert sich."
     )
 
     static let fr = ClipboardFeatureStrings(
@@ -1419,7 +1443,9 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Afficher les icônes des apps sources dans la liste",
         addNote: "Ajouter une description…",
         editNote: "Modifier la description…",
-        noteTitle: "Description"
+        noteTitle: "Description",
+        moveReusedToTop: "Placer en haut les éléments réutilisés",
+        moveReusedToTopCaption: "Désactivé, un élément collé depuis l’historique ou copié à nouveau garde sa place ; seule son heure change."
     )
 
     static let it = ClipboardFeatureStrings(
@@ -1493,7 +1519,9 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "Mostra le icone delle app di origine nell’elenco",
         addNote: "Aggiungi descrizione…",
         editNote: "Modifica descrizione…",
-        noteTitle: "Descrizione"
+        noteTitle: "Descrizione",
+        moveReusedToTop: "Sposta in cima gli elementi riutilizzati",
+        moveReusedToTopCaption: "Se disattivato, un elemento incollato dalla cronologia o copiato di nuovo resta al suo posto e cambia solo l’ora."
     )
 
     static let ja = ClipboardFeatureStrings(
@@ -1567,7 +1595,9 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "リストにコピー元のアプリのアイコンを表示",
         addNote: "説明を追加…",
         editNote: "説明を編集…",
-        noteTitle: "説明"
+        noteTitle: "説明",
+        moveReusedToTop: "再利用した項目を先頭に移動",
+        moveReusedToTopCaption: "オフにすると、履歴からペーストした項目や再びコピーした項目は同じ位置のままで、時刻だけが更新されます。"
     )
 
     static let zhHans = ClipboardFeatureStrings(
@@ -1641,7 +1671,9 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "在列表中显示来源应用图标",
         addNote: "添加说明…",
         editNote: "编辑说明…",
-        noteTitle: "说明"
+        noteTitle: "说明",
+        moveReusedToTop: "将重复使用的项目移到顶部",
+        moveReusedToTopCaption: "关闭后，从历史记录粘贴或再次拷贝的项目会保持原位，只更新时间。"
     )
 
     static let zhTW = ClipboardFeatureStrings(
@@ -1715,7 +1747,9 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "在列表中顯示來源 App 圖示",
         addNote: "新增說明…",
         editNote: "編輯說明…",
-        noteTitle: "說明"
+        noteTitle: "說明",
+        moveReusedToTop: "將重複使用的項目移到最上方",
+        moveReusedToTopCaption: "關閉後，從紀錄貼上或再次複製的項目會留在原位，只更新時間。"
     )
 
     static let zhHK = ClipboardFeatureStrings(
@@ -1789,7 +1823,9 @@ struct ClipboardFeatureStrings {
         showSourceAppIconsInList: "在列表中顯示來源 App 圖示",
         addNote: "新增說明…",
         editNote: "編輯說明…",
-        noteTitle: "說明"
+        noteTitle: "說明",
+        moveReusedToTop: "將重複使用的項目移到最上方",
+        moveReusedToTopCaption: "關閉後，從記錄貼上或再次複製的項目會留在原位，只更新時間。"
     )
 }
 
@@ -4054,7 +4090,9 @@ extension ClipboardFeatureStrings {
         showSourceAppIconsInList: "Показувати значки вихідних програм у списку",
         addNote: "Додати опис…",
         editNote: "Змінити опис…",
-        noteTitle: "Опис"
+        noteTitle: "Опис",
+        moveReusedToTop: "Переміщати повторно використані елементи вгору",
+        moveReusedToTopCaption: "Якщо вимкнено, елемент, вставлений з історії або скопійований знову, лишається на місці, змінюється лише час."
     )
 }
 
