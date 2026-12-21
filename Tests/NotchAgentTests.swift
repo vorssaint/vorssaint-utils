@@ -2675,6 +2675,43 @@ enum NotchAgentTests {
                         && NotchAgentSupport.restingLimit(resting, focus: .mostUsed, now: now)
                             .map { $0.provider == .claude && $0.window.usedPercent == 95 } == true,
                      "the resting island falls back to the most used window only when no account reports the chosen one")
+        let codexTight = AgentLimits(provider: .codex, windows: [
+            AgentLimitWindow(id: "cs", kind: .session, minutes: 300, scope: nil, usedPercent: 88,
+                             resetsAt: now.addingTimeInterval(3_600)),
+            AgentLimitWindow(id: "cw", kind: .weekly, minutes: 10_080, scope: nil, usedPercent: 40,
+                             resetsAt: now.addingTimeInterval(86_400))], observedAt: now, source: .sessionLog)
+        let together = snapshot([session(.claude, startedAgo: 754), session(.codex, startedAgo: 60)],
+                                limits: [.claude: limited.limits[.claude]!, .codex: codexTight])
+        suite.expect(NotchAgentSupport.stripReading(together, readout: .limit, display: .used, now: now)
+                        == AgentFormat.percent(0.88)
+                        && NotchAgentSupport.stripProvider(together, readout: .limit, focus: .mostUsed, now: now) == .codex,
+                     "with several agents working the strip shows the tightest limit in that agent's colour")
+        suite.expect(NotchAgentSupport.stripReading(together, readout: .limit, display: .used, focus: .weekly, now: now)
+                        == AgentFormat.percent(0.79)
+                        && NotchAgentSupport.stripProvider(together, readout: .limit, focus: .weekly, now: now) == .claude
+                        && NotchAgentSupport.stripReading(together, readout: .limit, display: .used, focus: .session, now: now)
+                            == AgentFormat.percent(0.88),
+                     "the tightest of the chosen windows wins, and an agent without one does not stand in for it")
+        let onlyClaude = snapshot([session(.claude, startedAgo: 754)], limits: [.claude: limited.limits[.claude]!, .codex: codexTight])
+        suite.expect(NotchAgentSupport.stripReading(onlyClaude, readout: .limit, display: .used, now: now)
+                        == AgentFormat.percent(0.79),
+                     "an idle agent's limit never reaches the strip")
+        let unlimitedFirst = snapshot([session(.claude, startedAgo: 754), session(.codex, startedAgo: 60)],
+                                      limits: [.codex: codexTight])
+        suite.expect(NotchAgentSupport.stripReading(unlimitedFirst, readout: .limit, display: .used, now: now)
+                        == AgentFormat.percent(0.88)
+                        && NotchAgentSupport.stripProvider(unlimitedFirst, readout: .elapsed, focus: .mostUsed, now: now) == .claude
+                        && NotchAgentSupport.stripSampleSnapshot(unlimitedFirst, provider: .claude, focus: .mostUsed, now: now)
+                            == unlimitedFirst,
+                     "a working agent without a known limit leaves the reading to one that has one, with no example data")
+        let tied = snapshot([session(.claude, startedAgo: 754), session(.codex, startedAgo: 60)],
+                            limits: [.claude: limited.limits[.claude]!,
+                                     .codex: AgentLimits(provider: .codex, windows: [
+                                        AgentLimitWindow(id: "t", kind: .weekly, minutes: 10_080, scope: nil, usedPercent: 79,
+                                                         resetsAt: now.addingTimeInterval(86_400))],
+                                                         observedAt: now, source: .sessionLog)])
+        suite.expect(NotchAgentSupport.stripProvider(tied, readout: .limit, focus: .mostUsed, now: now) == .claude,
+                     "on a tie the first working agent keeps the strip")
         let expiredAt = now.addingTimeInterval(86_401)
         suite.expect(NotchAgentSupport.stripReading(limited, readout: .limit, display: .remaining, now: expiredAt)
                         == AgentFormat.percent(1),
