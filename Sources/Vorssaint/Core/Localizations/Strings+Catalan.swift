@@ -1105,6 +1105,8 @@ extension Strings {
         highlightsSeeAll: "Mostra tots els canvis",
         switcherCurrentSpaceOnly: "Mostra només l’escriptori actual",
         switcherCurrentSpaceOnlyCaption: "Mostra les finestres de l’escriptori actual. Les finestres a pantalla completa d’altres escriptoris també hi apareixen mentre “Mostra les finestres a pantalla completa” està activat.",
+        switcherCurrentSpaceFirst: "Mostra primer l’escriptori actual",
+        switcherCurrentSpaceFirstCaption: "Les finestres de l’escriptori actual apareixen abans que les d’altres escriptoris. Cada grup manté l’ordre d’ús recent.",
         shelfFileMissing: "L’arxiu ja no existeix",
         previewSizeSmall: "Petita",
         mixerSoundEffectsOutputTitle: "Sons del sistema",

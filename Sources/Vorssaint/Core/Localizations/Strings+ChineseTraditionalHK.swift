@@ -1072,6 +1072,8 @@ extension Strings {
         highlightsSeeAll: "查看所有變更",
         switcherCurrentSpaceOnly: "僅顯示目前的桌面",
         switcherCurrentSpaceOnlyCaption: "顯示目前桌面的視窗。啟用顯示全螢幕視窗時，也會顯示其他桌面的全螢幕視窗。",
+        switcherCurrentSpaceFirst: "優先列出目前的桌面",
+        switcherCurrentSpaceFirstCaption: "目前桌面的視窗會排在其他桌面的視窗之前。每組仍按最近使用的順序排列。",
         shelfFileMissing: "檔案已不存在",
         previewSizeSmall: "小",
         mixerSoundEffectsOutputTitle: "系統聲音",

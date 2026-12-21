@@ -1287,6 +1287,8 @@ struct Strings {
     let highlightsSeeAll: String
     let switcherCurrentSpaceOnly: String
     let switcherCurrentSpaceOnlyCaption: String
+    let switcherCurrentSpaceFirst: String
+    let switcherCurrentSpaceFirstCaption: String
     let shelfFileMissing: String
     let previewSizeSmall: String
     let mixerSoundEffectsOutputTitle: String
@@ -2438,6 +2440,8 @@ extension Strings {
         highlightsSeeAll: "Ver todas as mudanças",
         switcherCurrentSpaceOnly: "Mostrar só a Mesa atual",
         switcherCurrentSpaceOnlyCaption: "Mostra as janelas da Mesa atual. Janelas em tela cheia de outras Mesas também aparecem enquanto “Mostrar janelas em tela cheia” estiver ativo.",
+        switcherCurrentSpaceFirst: "Listar a Mesa atual primeiro",
+        switcherCurrentSpaceFirstCaption: "As janelas da Mesa atual aparecem antes das de outras Mesas. Cada grupo mantém a ordem de uso recente.",
         shelfFileMissing: "O arquivo não existe mais",
         previewSizeSmall: "Pequeno",
         mixerSoundEffectsOutputTitle: "Sons do sistema",
@@ -3590,6 +3594,8 @@ extension Strings {
         highlightsSeeAll: "See all changes",
         switcherCurrentSpaceOnly: "Show only the current desktop",
         switcherCurrentSpaceOnlyCaption: "Lists windows from the current desktop. Fullscreen windows from other desktops also appear while “Show fullscreen windows” is on.",
+        switcherCurrentSpaceFirst: "List the current desktop first",
+        switcherCurrentSpaceFirstCaption: "Windows on the current desktop come before those on other desktops. Each group keeps its recent-use order.",
         shelfFileMissing: "The file no longer exists",
         previewSizeSmall: "Small",
         mixerSoundEffectsOutputTitle: "System sounds",

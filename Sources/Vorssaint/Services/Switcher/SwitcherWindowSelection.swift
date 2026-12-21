@@ -78,6 +78,7 @@ enum SwitcherWindowSelection {
             showFullscreenWindows: showFullscreen,
             preservingGroupedWindows: preservesGroupedWindows,
             currentSpaceOnly: currentSpaceOnly,
+            currentSpaceFirst: defaults.bool(forKey: DefaultsKey.switcherCurrentSpaceFirst),
             windowsOnly: scope == .allWindows,
             scopedToFrontmostPID: scope == .frontmostApp ? frontmostPID : nil,
             displayScope: displayScope,

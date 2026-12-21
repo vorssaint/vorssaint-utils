@@ -25,6 +25,7 @@ struct SwitcherSettings: View {
     @AppStorage(DefaultsKey.switcherScreenPlacement) private var switcherScreenPlacement = SwitcherScreenPlacement.fallback.rawValue
     @AppStorage(DefaultsKey.switcherCurrentDisplayOnly) private var switcherCurrentDisplayOnly = false
     @AppStorage(DefaultsKey.switcherCurrentSpaceOnly) private var switcherCurrentSpaceOnly = false
+    @AppStorage(DefaultsKey.switcherCurrentSpaceFirst) private var switcherCurrentSpaceFirst = false
     @AppStorage(DefaultsKey.switcherSearchPinEnabled) private var switcherSearchPinEnabled = false
     @AppStorage(DefaultsKey.switcherShowShortcutHints) private var switcherShowShortcutHints = true
     @AppStorage(DefaultsKey.switcherAppearanceDelay) private var switcherAppearanceDelay = SwitcherSupport.defaultAppearanceDelayMilliseconds
@@ -296,6 +297,13 @@ struct SwitcherSettings: View {
             SettingsRow(symbol: "rectangle.3.group", title: l10n.s.switcherCurrentSpaceOnly,
                         caption: l10n.s.switcherCurrentSpaceOnlyCaption) {
                 Toggle(l10n.s.switcherCurrentSpaceOnly, isOn: $switcherCurrentSpaceOnly).labelsHidden()
+            }
+            // With only the current desktop listed there is nothing to put after it.
+            if !switcherCurrentSpaceOnly {
+                SettingsRow(symbol: "rectangle.stack", title: l10n.s.switcherCurrentSpaceFirst,
+                            caption: l10n.s.switcherCurrentSpaceFirstCaption) {
+                    Toggle(l10n.s.switcherCurrentSpaceFirst, isOn: $switcherCurrentSpaceFirst).labelsHidden()
+                }
             }
             Divider()
             chipRow(symbol: "app.dashed", title: l10n.s.switcherWindowlessApps,

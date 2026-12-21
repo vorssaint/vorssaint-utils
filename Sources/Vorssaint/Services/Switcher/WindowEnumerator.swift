@@ -356,6 +356,7 @@ enum WindowEnumerator {
             preservingGroupedWindows: preservingGroupedWindows,
             marksHiddenSpaces: true,
             includesFullscreenAcrossSpaces: true,
+            currentSpaceFirst: UserDefaults.standard.bool(forKey: DefaultsKey.switcherCurrentSpaceFirst),
             snapshot: snapshot,
             windowsOnly: windowsOnly,
             displayScope: displayScope,
@@ -577,6 +578,7 @@ enum WindowEnumerator {
                                     preservingGroupedWindows: Bool,
                                     marksHiddenSpaces: Bool,
                                     includesFullscreenAcrossSpaces: Bool = false,
+                                    currentSpaceFirst: Bool = false,
                                     snapshot: Snapshot,
                                     windowsOnly: Bool = false,
                                     displayScope: DisplayScope? = nil,
@@ -607,6 +609,7 @@ enum WindowEnumerator {
                                  showFullscreenWindows: showFullscreenWindows,
                                  preservingGroupedWindows: preservingGroupedWindows,
                                  currentSpaceOnly: currentSpaceOnly,
+                                 currentSpaceFirst: currentSpaceFirst,
                                  includesFullscreenAcrossSpaces: includesFullscreenAcrossSpaces && showFullscreenWindows,
                                  marksHiddenSpaces: marksHiddenSpaces,
                                  snapshot: snapshot,
@@ -678,6 +681,7 @@ enum WindowEnumerator {
                                     showFullscreenWindows: Bool,
                                     preservingGroupedWindows: Bool,
                                     currentSpaceOnly: Bool,
+                                    currentSpaceFirst: Bool = false,
                                     includesFullscreenAcrossSpaces: Bool = false,
                                     marksHiddenSpaces: Bool,
                                     snapshot: Snapshot,
@@ -1147,6 +1151,7 @@ enum WindowEnumerator {
             showFullscreenWindows: showFullscreenWindows,
             preservingGroupedWindows: preservingGroupedWindows,
             currentSpaceOnly: currentSpaceOnly,
+            currentSpaceFirst: currentSpaceFirst,
             windowsOnly: windowsOnly,
             scopedToFrontmostPID: scopedToFrontmostPID,
             displayScope: displayScope,
@@ -1199,6 +1204,7 @@ enum WindowEnumerator {
         showFullscreenWindows: Bool,
         preservingGroupedWindows: Bool,
         currentSpaceOnly: Bool,
+        currentSpaceFirst: Bool = false,
         windowsOnly: Bool,
         scopedToFrontmostPID: pid_t?,
         displayScope: DisplayScope?,
@@ -1232,17 +1238,26 @@ enum WindowEnumerator {
                 return isOnHiddenSpace(windowID)
             })
         }
+        // Recent use orders the list; with the current desktop first, it
+        // orders the windows here and those elsewhere each on their own.
+        func byUse(_ items: [SwitcherItem]) -> [SwitcherItem] {
+            let used = orderByUse(items, frontToBack: frontToBack)
+            guard currentSpaceFirst else { return used }
+            return SwitcherSupport.currentDesktopFirst(used, isOnHiddenSpace: { item in
+                item.windowID.map(isOnHiddenSpace) ?? false
+            })
+        }
         var ordered: [SwitcherItem]
         if minimizedPlacement == .end {
             let primary = scoped.filter { !affectedByMinimizedPlacement($0) }
             let deferred = scoped.filter { affectedByMinimizedPlacement($0) }
-            let orderedPrimary = orderByUse(primary, frontToBack: frontToBack)
-            let orderedDeferred = orderByUse(deferred, frontToBack: frontToBack)
+            let orderedPrimary = byUse(primary)
+            let orderedDeferred = byUse(deferred)
             let groupedPrimary = groupByApp ? groupedByApp(orderedPrimary) : orderedPrimary
             let groupedDeferred = groupByApp ? groupedByApp(orderedDeferred) : orderedDeferred
             ordered = groupedPrimary + groupedDeferred
         } else {
-            let orderedRaw = orderByUse(scoped, frontToBack: frontToBack)
+            let orderedRaw = byUse(scoped)
             ordered = groupByApp ? groupedByApp(orderedRaw) : orderedRaw
         }
         let backingOrdered: [SwitcherItem]
@@ -1250,9 +1265,9 @@ enum WindowEnumerator {
             if minimizedPlacement == .end {
                 let primary = groupedBackingWindows.filter { !affectedByMinimizedPlacement($0) }
                 let deferred = groupedBackingWindows.filter { affectedByMinimizedPlacement($0) }
-                backingOrdered = orderByUse(primary, frontToBack: frontToBack) + orderByUse(deferred, frontToBack: frontToBack)
+                backingOrdered = byUse(primary) + byUse(deferred)
             } else {
-                backingOrdered = orderByUse(groupedBackingWindows, frontToBack: frontToBack)
+                backingOrdered = byUse(groupedBackingWindows)
             }
         } else {
             backingOrdered = []

@@ -1071,6 +1071,8 @@ extension Strings {
         highlightsSeeAll: "Vedi tutte le modifiche",
         switcherCurrentSpaceOnly: "Mostra solo la scrivania attuale",
         switcherCurrentSpaceOnlyCaption: "Mostra le finestre della scrivania attuale. Se la visualizzazione delle finestre a schermo intero è attiva, queste appaiono anche dalle altre scrivanie.",
+        switcherCurrentSpaceFirst: "Elenca prima la scrivania attuale",
+        switcherCurrentSpaceFirstCaption: "Le finestre della scrivania attuale vengono prima di quelle delle altre scrivanie. Ogni gruppo mantiene l’ordine di uso recente.",
         shelfFileMissing: "Il file non esiste più",
         previewSizeSmall: "Piccola",
         mixerSoundEffectsOutputTitle: "Suoni di sistema",
