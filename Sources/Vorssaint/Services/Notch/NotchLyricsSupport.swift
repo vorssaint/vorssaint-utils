@@ -101,6 +101,32 @@ struct NotchLyricsMemory {
     mutating func clear() { self = Self() }
 }
 
+/// Parses artist credits shared by lyrics matching and Now Playing display.
+/// Separators are only used to split credits for lookup and deduplication;
+/// display keeps the original artist text verbatim.
+enum ArtistCredits {
+    private static let separatorRegex = try? NSRegularExpression(
+        pattern: #"[,;，、]|\s+[/&•]\s+|\s+(?:feat\.?|ft\.?|featuring)\s+"#, options: .caseInsensitive)
+    private static let featuredRegex = try? NSRegularExpression(
+        pattern: #"[\(\[]\s*(?:feat\.?|ft\.?|featuring)\s+([^\)\]]+)[\)\]]"#, options: .caseInsensitive)
+
+    static func names(in text: String) -> [String] {
+        let separated = separatorRegex?.stringByReplacingMatches(
+            in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "\n") ?? text
+        return separated.components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    static func featuredNames(in title: String) -> [String] {
+        guard let regex = featuredRegex else { return [] }
+        return regex.matches(in: title, range: NSRange(title.startIndex..., in: title)).flatMap { match -> [String] in
+            guard let range = Range(match.range(at: 1), in: title) else { return [] }
+            return names(in: String(title[range]))
+        }
+    }
+}
+
 /// A server-side lookup failure may still have working search results. Network
 /// failures and client/rate-limit responses must not fan out into more requests.
 enum NotchLyricsDownloadResult {
@@ -290,12 +316,7 @@ enum NotchLyricsSupport {
     }
 
     private static func featuredNames(_ title: String) -> [String] {
-        let pattern = #"[\(\[]\s*(?:feat\.?|ft\.?|featuring)\s+([^\)\]]+)[\)\]]"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return [] }
-        return regex.matches(in: title, range: NSRange(title.startIndex..., in: title)).flatMap { match -> [String] in
-            guard let range = Range(match.range(at: 1), in: title) else { return [] }
-            return artistNames(String(title[range]))
-        }
+        ArtistCredits.featuredNames(in: title).map(stripGroupPrefix)
     }
 
     private static func titlesMatch(_ title: String, _ track: NotchMusicIdentity) -> Bool {
@@ -352,13 +373,12 @@ enum NotchLyricsSupport {
     }
 
     private static func artistNames(_ text: String) -> [String] {
-        let separated = text.replacingOccurrences(
-            of: #"[,;，、]|\s+[/&•]\s+|\s+(?:feat\.?|ft\.?|featuring)\s+"#,
-            with: "\n", options: [.regularExpression, .caseInsensitive])
-        return separated.components(separatedBy: "\n").map {
-            $0.trimmingCharacters(in: .whitespacesAndNewlines)
-                .replacingOccurrences(of: #"^группа\s+"#, with: "", options: [.regularExpression, .caseInsensitive])
-        }.filter { !$0.isEmpty }
+        ArtistCredits.names(in: text).map(stripGroupPrefix).filter { !$0.isEmpty }
+    }
+
+    private static func stripGroupPrefix(_ name: String) -> String {
+        name.replacingOccurrences(of: #"^группа\s+"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Catalog credits may omit contributors or reorder known names, but

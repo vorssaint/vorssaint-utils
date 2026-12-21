@@ -947,6 +947,15 @@ enum UtilitiesFeatureTests {
             album: nil, artworkData: nil, appBundleIdentifier: "com.spotify.client", appPID: 77)
         suite.expect(spotifyDuplicates.displayArtist == "Future, DRAKE, 21 Savage",
                "Spotify display credits split multiple guests and skip names already in the artist field")
+        let ampersandBand = RadialNowPlayingSnapshot(
+            title: "Song (feat. X)", artist: "Earth, Wind & Fire", album: nil, artworkData: nil,
+            appBundleIdentifier: "com.spotify.client", appPID: 77)
+        let ampersandDuo = RadialNowPlayingSnapshot(
+            title: "Song (feat. X)", artist: "Simon & Garfunkel", album: nil, artworkData: nil,
+            appBundleIdentifier: "com.spotify.client", appPID: 77)
+        suite.expect(ampersandBand.displayArtist == "Earth, Wind & Fire, X"
+                && ampersandDuo.displayArtist == "Simon & Garfunkel, X",
+               "Spotify featured credits keep the original artist string verbatim when it contains & or commas")
         let otherPlayer = RadialNowPlayingSnapshot(
             title: "Life Is Good (feat. Drake)", artist: "Future", album: nil, artworkData: nil,
             appBundleIdentifier: "com.apple.Music", appPID: 42)
