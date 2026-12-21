@@ -250,6 +250,7 @@ private struct FanControlCurveGraph: View {
     let accessibilityValue: String
     let disabled: Bool
     @State private var draggedPoint: Int?
+    @State private var lastPointClick: (point: FanControlCurvePoint, date: Date)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -299,6 +300,7 @@ private struct FanControlCurveGraph: View {
             .gesture(DragGesture(minimumDistance: 3)
                 .onChanged { value in
                     if draggedPoint == nil {
+                        lastPointClick = nil
                         draggedPoint = nearestPoint(to: value.startLocation, in: size)
                     }
                     guard let draggedPoint else { return }
@@ -307,13 +309,16 @@ private struct FanControlCurveGraph: View {
                 .onEnded { _ in draggedPoint = nil }
                 .exclusively(before: SpatialTapGesture().onEnded { value in
                     let location = value.location
+                    if let index = nearestPoint(to: location, in: size),
+                       squaredDistance(position(for: points[index], in: size), location) <= 36 {
+                        clickPoint(at: index)
+                        return
+                    }
+                    lastPointClick = nil
                     let hitStyle = StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round)
                     let hitArea = curvePath.strokedPath(hitStyle)
                     let clickedTemperature = temperature(at: location.x, in: size)
                     guard hitArea.contains(location),
-                          !points.contains(where: {
-                              squaredDistance(position(for: $0, in: size), location) <= 36
-                          }),
                           let updated = FanControlPolicy.addingCurvePoint(to: points,
                                                                         at: clickedTemperature) else { return }
                     points = updated
@@ -369,6 +374,19 @@ private struct FanControlCurveGraph: View {
             - FanControlPolicy.minimumCurveTemperature
         return FanControlPolicy.minimumCurveTemperature
             + Int((fraction * CGFloat(temperatureRange)).rounded())
+    }
+
+    /// A double click removes the point. Pairing the clicks here, not with a two-click gesture,
+    /// keeps adding a point immediate and never removes the one the first click just added.
+    private func clickPoint(at index: Int) {
+        guard let last = lastPointClick, last.point == points[index],
+              Date().timeIntervalSince(last.date) <= NSEvent.doubleClickInterval else {
+            lastPointClick = (points[index], Date())
+            return
+        }
+        lastPointClick = nil
+        guard points.count > FanControlPolicy.minimumCurvePointCount else { return }
+        points.remove(at: index)
     }
 
     private func movePoint(at index: Int, to location: CGPoint, in size: CGSize) {
