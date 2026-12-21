@@ -21,6 +21,7 @@ struct ClipboardHistoryWriteResult {
 enum ClipboardHistoryWrite {
     case text(String)
     case image(png: Data, tiff: Data?)
+    case svg(svg: Data, png: Data?, tiff: Data?)
     case files([NSURL])
     case rich(NSAttributedString, plain: String)
 
@@ -68,6 +69,17 @@ enum ClipboardHistoryWrite {
                 succeeded = pasteboard.setString(text, forType: .string)
             case let .image(png, tiff):
                 succeeded = pasteboard.setData(png, forType: .png)
+                if succeeded, let tiff, !isExpired() {
+                    _ = pasteboard.setData(tiff, forType: .tiff)
+                }
+            case let .svg(svg, png, tiff):
+                succeeded = pasteboard.setData(svg, forType: .svgImage)
+                if succeeded, !isExpired() {
+                    _ = pasteboard.setData(svg, forType: .svgXML)
+                }
+                if succeeded, let png, !isExpired() {
+                    _ = pasteboard.setData(png, forType: .png)
+                }
                 if succeeded, let tiff, !isExpired() {
                     _ = pasteboard.setData(tiff, forType: .tiff)
                 }

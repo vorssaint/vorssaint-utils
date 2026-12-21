@@ -7,12 +7,14 @@ struct ClipboardHistoryWriteTests {
     static func run(_ suite: TestSuite) {
         let png = Data([1, 2, 3])
         let tiff = Data([4, 5, 6])
+        let svg = Data("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"/>".utf8)
         let rich = NSAttributedString(string: "saved rich text")
         let writes: [(String, ClipboardHistoryWrite, String)] = [
             ("text", .text("saved text"), "string"),
             ("files", .files([NSURL(fileURLWithPath: "/tmp/saved-file")]), "objects"),
             ("rich", .rich(rich, plain: "fallback"), "objects"),
             ("PNG", .image(png: png, tiff: tiff), "png"),
+            ("SVG", .svg(svg: svg, png: png, tiff: tiff), "svg"),
         ]
         for (name, write, requiredOperation) in writes {
             let pasteboard = FakeHistoryPasteboard()
@@ -26,6 +28,9 @@ struct ClipboardHistoryWriteTests {
 
         for (name, write, optionalOperation) in [
             ("PNG", ClipboardHistoryWrite.image(png: png, tiff: tiff), "tiff"),
+            ("SVG-xml", ClipboardHistoryWrite.svg(svg: svg, png: png, tiff: tiff), "svgXML"),
+            ("SVG-png", ClipboardHistoryWrite.svg(svg: svg, png: png, tiff: tiff), "png"),
+            ("SVG-tiff", ClipboardHistoryWrite.svg(svg: svg, png: png, tiff: tiff), "tiff"),
             ("rich", ClipboardHistoryWrite.rich(rich, plain: "fallback"), "string"),
         ] {
             let pasteboard = FakeHistoryPasteboard()
@@ -35,7 +40,8 @@ struct ClipboardHistoryWriteTests {
                    "successful \(name) remains successful if optional representation fails")
             suite.expect(pasteboard.operations.contains(optionalOperation),
                    "successful \(name) attempts optional representation")
-            suite.expect(result?.changeCount == 13, "\(name) returns count after optional write")
+            let expectedCount = name.hasPrefix("SVG") ? 15 : 13
+            suite.expect(result?.changeCount == expectedCount, "\(name) returns count after optional write")
         }
 
         for (name, write, _) in writes {
@@ -49,6 +55,7 @@ struct ClipboardHistoryWriteTests {
         for (name, write, requiredOperation) in writes {
             var mutations = ["clear", requiredOperation]
             if name == "PNG" { mutations.append("tiff") }
+            if name == "SVG" { mutations.append(contentsOf: ["svgXML", "png", "tiff"]) }
             if name == "rich" { mutations.append("string") }
             for allowedCalls in 0...(mutations.count + 1) {
                 let pasteboard = FakeHistoryPasteboard()
@@ -130,6 +137,16 @@ struct ClipboardHistoryWriteTests {
         let imagePasteboard = FakeHistoryPasteboard()
         _ = ClipboardHistoryWrite.image(png: png, tiff: tiff).write(to: imagePasteboard, isExpired: { false })
         suite.expect(imagePasteboard.data == [png, tiff], "image write preserves PNG and TIFF payloads")
+        let svgPasteboard = FakeHistoryPasteboard()
+        _ = ClipboardHistoryWrite.svg(svg: svg, png: png, tiff: tiff).write(to: svgPasteboard, isExpired: { false })
+        suite.expect(svgPasteboard.data == [svg, svg, png, tiff],
+                     "svg write preserves SVG vector payloads alongside optional PNG and TIFF fallbacks")
+        let svgOnlyPasteboard = FakeHistoryPasteboard()
+        let svgOnlyResult = ClipboardHistoryWrite.svg(svg: svg, png: nil, tiff: nil).write(
+            to: svgOnlyPasteboard, isExpired: { false })
+        suite.expect(svgOnlyResult?.succeeded == true && svgOnlyPasteboard.data == [svg, svg]
+                     && svgOnlyPasteboard.operations == ["clear", "svg", "svgXML", "count"],
+                     "svg write succeeds even without raster fallback data")
     }
 }
 
@@ -182,7 +199,14 @@ private final class FakeHistoryPasteboard: ClipboardHistoryPasteboard {
 
     func setData(_ value: Data?, forType type: NSPasteboard.PasteboardType) -> Bool {
         if let value { data.append(value) }
-        return mutate(type == .png ? "png" : "tiff")
+        let operation: String
+        switch type {
+        case .svgImage: operation = "svg"
+        case .svgXML: operation = "svgXML"
+        case .png: operation = "png"
+        default: operation = "tiff"
+        }
+        return mutate(operation)
     }
 
     func writeObjects(_ objects: [NSPasteboardWriting]) -> Bool {
