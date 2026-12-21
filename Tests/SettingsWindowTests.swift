@@ -144,6 +144,12 @@ enum SettingsWindowTests {
                "Settings keeps its own full-screen mode")
         expect(!SettingsWindowSupport.collectionBehavior.contains(.canJoinAllSpaces),
                "Settings stays on one Space; it does not follow every Space switch")
+        expect(SettingsWindowSupport.feedbackCollectionBehavior.contains(.moveToActiveSpace)
+                && SettingsWindowSupport.feedbackCollectionBehavior.contains(.fullScreenAuxiliary),
+               "the Feedback window opens on the Space being shown, over a full-screen app too")
+        expect(!SettingsWindowSupport.feedbackCollectionBehavior.contains(.fullScreenPrimary)
+                && !SettingsWindowSupport.feedbackCollectionBehavior.contains(.canJoinAllSpaces),
+               "the Feedback window has no full screen of its own and stays on one Space")
         expect(SettingsWindowSupport.keepsAppRegular(overFullScreenApp: false),
                "away from a full-screen app Settings gives Vorssaint a Dock icon and a place in Command Tab")
         expect(!SettingsWindowSupport.keepsAppRegular(overFullScreenApp: true),
