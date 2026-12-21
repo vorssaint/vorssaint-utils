@@ -1862,6 +1862,54 @@ enum MixerInputVolumeContract {
         runReleaseIntentTests(suite)
         runControlRetryTests(suite)
         runCallAppUnmuteTests(suite)
+        runLaunchMuteTests(suite)
+    }
+
+    /// A desktop's USB or Bluetooth microphone can connect after the app
+    /// opens. The launch mute waits for it instead of being dropped.
+    private static func runLaunchMuteTests(_ suite: TestSuite) {
+        let list = HAL.key(AudioObjectID(kAudioObjectSystemObject), 0, kAudioHardwarePropertyDevices,
+                           scope: kAudioObjectPropertyScopeGlobal)
+        for interruption in ["none", "unmute", "option off"] {
+            HAL.reset()
+            HAL.devices = []
+            HAL.levels[HAL.key(10)] = 0.5
+            UserDefaults.standard.set(true, forKey: DefaultsKey.micMuteAtLaunch)
+            let service = MicMuteService.shared
+            service.muteAtLaunchIfNeeded()
+            DispatchQueue.drain()
+            suite.expect(!service.isMuted && HAL.listeners.contains(list),
+                         "a launch mute with no input yet keeps watching the device list (\(interruption))")
+            switch interruption {
+            case "unmute":
+                service.setMuted(false)
+                DispatchQueue.drain()
+            case "option off":
+                UserDefaults.standard.set(false, forKey: DefaultsKey.micMuteAtLaunch)
+            default: break
+            }
+            HAL.devices = [10]
+            _ = HAL.notifyIfRegistered(list)
+            DispatchQueue.drain()
+            if interruption == "none" {
+                suite.expect(service.isMuted && HAL.levels[HAL.key(10)] == 0
+                                && UserDefaults.standard.bool(forKey: DefaultsKey.micMuteActive),
+                             "the launch mute reaches a microphone that connects after launch")
+                service.setMuted(false)
+                DispatchQueue.drain()
+                HAL.devices = []
+                _ = HAL.notifyIfRegistered(list)
+                DispatchQueue.drain()
+                HAL.devices = [10]
+                _ = HAL.notifyIfRegistered(list)
+                DispatchQueue.drain()
+                suite.expect(!service.isMuted && HAL.levels[HAL.key(10)] == 0.5,
+                             "once applied, the launch mute does not come back after the user unmutes")
+            } else {
+                suite.expect(!service.isMuted && HAL.levels[HAL.key(10)] == 0.5,
+                             "a launch mute still waiting is withdrawn by \(interruption)")
+            }
+        }
     }
 
     private static func runReleaseIntentTests(_ suite: TestSuite) {
