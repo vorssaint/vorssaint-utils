@@ -69,6 +69,31 @@ enum AgentClaudeServerTests {
                         && limits?.windows.first?.resetsAt == AgentTimestamp.parse("2026-10-15T10:39:59.973389Z")
                         && limits?.windows.first?.estimatedResetsAt == nil,
                      "structured CLI usage preserves account-wide percentages, model windows and exact resets")
+        // What Claude Code 2.1.334 answers for a plan with a Fable week: the
+        // model has no key of its own and is named in the list of limits.
+        func scopedEntry(_ name: Any, _ used: Any = 37, kind: String = "weekly_scoped", surface: Any = NSNull(),
+                         resets: Any = "2026-10-17T22:59:59.973411+00:00") -> [String: Any] {
+            ["kind": kind, "group": "weekly", "percent": used, "percent_precise": 36.6, "severity": "normal",
+             "resets_at": resets, "scope": ["model": ["id": NSNull(), "display_name": name], "surface": surface],
+             "is_active": true]
+        }
+        var named = result()
+        var rates = named["rate_limits"] as? [String: Any] ?? [:]
+        rates["limits"] = [
+            ["kind": "weekly_all", "group": "weekly", "percent": 9, "resets_at": "2026-10-17T22:59:59.973411+00:00",
+             "scope": NSNull(), "is_active": false],
+            scopedEntry("Fable"), scopedEntry("opus", 1), scopedEntry("Fable", 99),
+            scopedEntry("Past", resets: "2026-10-15T06:00:00Z"), scopedEntry(""), scopedEntry(NSNull()),
+            scopedEntry("Text", "5"), scopedEntry("Desk", surface: "cowork"), scopedEntry("Day", kind: "daily_scoped")]
+        named["rate_limits"] = rates
+        let scoped = AgentClaudeServer.limits(named, observed: now)
+        rates["limits"] = "Fable"
+        named["rate_limits"] = rates
+        suite.expect(scoped?.windows.map(\.id) == ["claude.fh", "claude.sd", "claude.so", "claude.model.fable"]
+                        && scoped?.windows.last.map { $0.kind == .weekly && $0.scope == "Fable" && $0.usedPercent == 37
+                            && $0.minutes == 10_080 && $0.resetsAt == AgentTimestamp.parse("2026-10-17T22:59:59.973411Z") } == true
+                        && AgentClaudeServer.limits(named, observed: now) == limits,
+                     "a week the plan keeps for a model it names is read once, and an entry of another kind or shape is left out")
         suite.expect(AgentClaudeServer.limits(["rate_limits_available": false], observed: now) == nil
                         && AgentClaudeServer.limits(["rate_limits_available": true, "rate_limits": NSNull()], observed: now) == nil,
                      "unsupported or unavailable accounts never produce invented limits")
