@@ -810,6 +810,7 @@ enum SettingsFeatureTests {
                 && backupKeys.contains(DefaultsKey.fanControlCurves)
                 && backupKeys.contains(DefaultsKey.menuBarFanSpeed)
                 && backupKeys.contains(DefaultsKey.fanControlResume)
+                && backupKeys.contains(DefaultsKey.fanControlShowLivePosition)
                 && !backupKeys.contains(DefaultsKey.fanControlRecoveryNeeded)
                 && !backupKeys.contains(DefaultsKey.fanControlUnregisterPending)
                 && !backupKeys.contains(DefaultsKey.fanControlHelperVersion)
