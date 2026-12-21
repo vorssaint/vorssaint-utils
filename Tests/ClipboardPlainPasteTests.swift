@@ -16,7 +16,9 @@ enum ClipboardPlainPasteTests {
         }
     }
     @resultBuilder enum MenuBuilder {
-        static func buildBlock(_ items: Item...) -> [Item] { items }
+        static func buildExpression(_ item: Item) -> [Item] { [item] }
+        static func buildOptional(_ items: [Item]?) -> [Item] { items ?? [] }
+        static func buildBlock(_ items: [Item]...) -> [Item] { items.flatMap { $0 } }
     }
     struct Menu {
         enum Role { case destructive }
@@ -32,6 +34,9 @@ enum ClipboardPlainPasteTests {
             Item(title: title, perform: action)
         }
         func Divider() -> Item { Item(title: "", perform: {}) }
+        final class Shares { var entries: [ClipboardHistoryEntry] = [] }
+        let shares = Shares()
+        func share(_ entry: ClipboardHistoryEntry) { shares.entries.append(entry) }
     }
 
     static func run(_ suite: TestSuite) {
@@ -72,6 +77,21 @@ enum ClipboardPlainPasteTests {
                          && host.copiedCardIDs.isEmpty && host.clipboardCount == 12,
                          "only the chosen text reaches the original process in \(language)")
         }
+        let shareHost = opened()
+        let shareMenu = menu(shareHost)
+        let shareTitle = Strings.enUS.shelfActionShare
+        let copiedFiles = ClipboardHistoryEntry(text: "", kind: .files, filePaths: ["/Users/me/report.pdf"])
+        let copiedImage = ClipboardHistoryEntry(text: "", kind: .image, imageFile: "saved.png")
+        for shareable in [copiedFiles, copiedImage] {
+            let actions = shareMenu.entryActions(shareable)
+            let titles = actions.map(\.title)
+            actions.first { $0.title == shareTitle }?.perform()
+            suite.expect(titles.firstIndex(of: shareTitle) == titles.firstIndex(of: shareMenu.text.previewLabel).map { $0 + 1 }
+                         && shareMenu.shares.entries.last == shareable,
+                         "a copied \(shareable.kind) offers Share after Preview and shares that entry")
+        }
+        suite.expect(!menu(shareHost).entryActions(entry).contains { $0.title == shareTitle },
+                     "a text entry offers no Share")
         suite.expect(Strings.localized(.nl).pastePlainName == "Plak als platte tekst", "use the Dutch label")
         let regular = opened()
         menu(regular).entryActions(entry).first?.perform()

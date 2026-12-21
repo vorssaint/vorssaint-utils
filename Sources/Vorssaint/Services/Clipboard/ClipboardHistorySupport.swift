@@ -1397,6 +1397,45 @@ enum ClipboardHistorySensitiveText {
     }
 }
 
+/// What the system share menu gets for a history entry: the files it names,
+/// or the saved image. Text and links have no file to share.
+enum ClipboardHistoryShare {
+    /// Whether the entry gets a Share action at all. Decided without the
+    /// disk, since menus are built for every row.
+    static func canShare(_ entry: ClipboardHistoryEntry) -> Bool {
+        switch entry.kind {
+        case .files: return !entry.filePaths.isEmpty
+        case .image: return storedImageName(entry) != nil
+        case .text: return false
+        }
+    }
+
+    /// The files to share, leaving out any that are gone. Nothing comes back
+    /// for an entry whose files all moved or whose saved image was removed.
+    static func urls(for entry: ClipboardHistoryEntry, imageDirectory: URL?,
+                     fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> [URL] {
+        let candidates: [URL]
+        switch entry.kind {
+        case .files:
+            candidates = entry.filePaths.map { URL(fileURLWithPath: $0) }
+        case .image:
+            guard let name = storedImageName(entry), let imageDirectory else { return [] }
+            candidates = [imageDirectory.appendingPathComponent(name, isDirectory: false)]
+        case .text:
+            return []
+        }
+        return candidates.filter { fileExists($0.path) }
+    }
+
+    /// The saved image's name, only when it names a file inside the store.
+    private static func storedImageName(_ entry: ClipboardHistoryEntry) -> String? {
+        guard entry.kind == .image, let name = entry.imageFile, !name.isEmpty,
+              (name as NSString).lastPathComponent == name, name != "..", name != "."
+        else { return nil }
+        return name
+    }
+}
+
 enum ClipboardHistoryImageSupport {
     /// An image copied in Finder lands as a one-file entry, so it gets the
     /// same Edit action as an image copied from a browser.
