@@ -2637,6 +2637,10 @@ enum NotchAgentTests {
                         && NotchAgentSupport.stripReading(limited, readout: .limit, display: .used, now: now) == AgentFormat.percent(0.79)
                         && NotchAgentSupport.stripReading(short, readout: .limit, display: .remaining, now: now) == "12:34",
                      "a limit reads as left or used, and falls back to the time while none is known")
+        let activeLimit = NotchAgentSupport.stripReadout(limited, readout: .limit, display: .remaining, focus: .mostUsed, now: now)
+        let fallback = NotchAgentSupport.stripReadout(short, readout: .limit, display: .remaining, focus: .mostUsed, now: now)
+        suite.expect(activeLimit.showsLimit && !fallback.showsLimit,
+                     "only an available limit reserves space for its full percentage")
         suite.expect(NotchAgentSupport.limitShare(window, display: .remaining, text: .enUS)
                         == "\(AgentFormat.percent(0.21)) left"
                         && NotchAgentSupport.limitShare(window, display: .used, text: .enUS)
@@ -2688,14 +2692,127 @@ enum NotchAgentTests {
         suite.expect(geometry.compactAgentGeometry(wing: 57.2).compactActivityWingWidth == 58
                         && geometry.compactAgentGeometry(wing: 57.2).compactActivitySize.width == 185 + 116,
                      "the wings take the width the reading needs, with the camera between them")
-        suite.expect(geometry.compactAgentGeometry(wing: 12).compactActivityWingWidth == 44
-                        && geometry.compactAgentGeometry(wing: 300).compactActivityWingWidth == 80,
-                     "a wing is never narrower than the music strip's nor wider than the menus allow")
+        suite.expect(geometry.compactAgentGeometry(wing: 12).compactActivityWingWidth == 12
+                        && geometry.compactAgentGeometry(wing: 300).compactActivityWingWidth == 300,
+                     "physical agent wings use their measured footprint within native menu space")
+        let simulated = NotchGeometry(screen: geometry.screen, safeAreaTop: 0, cameraWidth: 0, compactSideRoom: 300)
+        suite.expect(simulated.compactAgentGeometry(wing: 12).compactActivityWingWidth == 44
+                        && simulated.compactAgentGeometry(wing: 300).compactActivityWingWidth == 80,
+                     "a simulated cutout keeps its original strip limits")
         var crowded = geometry
         crowded.compactSideRoom = 30
         suite.expect(crowded.compactAgentGeometry(wing: 57).compactActivityWingWidth == 0
                         && !crowded.compactAgentGeometry(wing: 57).compactActivityUsesFooter,
                      "without room beside the camera the strip keeps to the cutout, never below it")
+        compactWidthContracts(suite, screen: geometry.screen)
+        compactWingMidpointContracts(suite, screen: geometry.screen)
+    }
+
+    private static func compactWidthContracts(_ suite: TestSuite, screen: CGRect) {
+        let font = NotchCompactTypography.reading
+        let short = NotchCompactTypography.width("85%", font: font)
+        let full = NotchCompactTypography.width("100%", font: font)
+        for fit: Double in [-10, 0, 10] {
+            for offset: CGFloat in [-4, 4] {
+                var geometry = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 185,
+                                             physicalCameraX: screen.midX - 92.5 + offset, menuBarHeight: 33,
+                                             compactSideRoom: 100, cameraFit: NotchCameraFit(width: fit, height: 2),
+                                             hideMenuBarGap: true)
+                func wing(_ width: CGFloat, mark: CGFloat = 11, single: CGFloat = 0) -> CGFloat {
+                    geometry.agentWingWidth(readingWidth: width, readingHeight: font.capHeight, markWidth: mark,
+                                            markHeight: 11, fallbackMarkWidth: single)
+                }
+                let partial = geometry.compactAgentGeometry(wing: wing(short))
+                let complete = geometry.compactAgentGeometry(wing: wing(full))
+                let side = complete.compactActivityWingWidth
+                suite.expect(partial.compactActivitySize.width < complete.compactActivitySize.width
+                             && complete.compactActivitySize.width == geometry.cameraWidth + 2 * side
+                             && side - geometry.agentCameraInset(leading: false) - geometry.agentOuterInset(height: font.capHeight) >= full,
+                             "at Width \(fit) and offset \(offset), both wings grow enough for the actual third digit")
+                suite.expect(complete.compactActivityCenter == 17.5
+                             && geometry.restingAgentGeometry(wing: 0).collapsed == geometry.restingSize(showsContent: false),
+                             "a fitted row centers in its own shell and an empty reading leaves the preferred bare width")
+
+                let reserve = wing(full, mark: 0)
+                geometry.compactSideRoom = reserve
+                let tight = geometry.compactAgentGeometry(wing: wing(full, mark: 50, single: 15))
+                suite.expect(tight.compactActivityWingWidth == reserve,
+                             "the reading fits even when an optional agent mark cannot")
+                geometry.compactSideRoom = reserve - 1
+                let blocked = geometry.compactAgentGeometry(wing: wing(full, mark: 50))
+                suite.expect(blocked.compactActivityWingWidth == 0,
+                             "an unavailable side does not clip the reading or extend into native items")
+            }
+        }
+    }
+
+    private static func compactWingMidpointContracts(_ suite: TestSuite, screen: CGRect) {
+        let cutout: CGFloat = 185
+        let halfCutout = cutout / 2
+        for fit: Double in [-10, 0, 10] {
+            for cameraOffset: CGFloat in [-4, 0, 4] {
+                let cameraX = screen.midX - halfCutout + cameraOffset
+                let base = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: cutout,
+                                         physicalCameraX: cameraX, menuBarHeight: 33, compactSideRoom: 100,
+                                         cameraFit: NotchCameraFit(width: fit, height: 0), hideMenuBarGap: true)
+                let resting = base.restingAgentGeometry(wing: 42)
+                let active = base.compactAgentGeometry(wing: 48)
+                for (geometry, wing) in [(resting, resting.restingWingWidth), (active, active.compactActivityWingWidth)] {
+                    let shoulder = NotchLayout.shoulder(height: geometry.stripHeight)
+                    let width = geometry.cameraWidth + 2 * wing
+                    let leftEdge = screen.midX - width / 2 + shoulder
+                    let rightEdge = screen.midX + width / 2 - shoulder
+                    let leftExpected = (cameraX + leftEdge) / 2
+                    let rightExpected = (cameraX + cutout + rightEdge) / 2
+                    let left = geometry.physicalAgentWingBand(width: wing, leading: true, boxHeight: 11, radius: 5.5)
+                    let right = geometry.physicalAgentWingBand(width: wing, leading: false, boxHeight: 7)
+                    let leftCenter = left?.center(for: 11).map { screen.midX - geometry.cameraWidth / 2 - $0 }
+                    let rightCenter = right?.center(for: 17).map { screen.midX + geometry.cameraWidth / 2 + $0 }
+                    suite.expect(leftCenter.map { abs($0 - leftExpected) < 0.001 } == true
+                                 && rightCenter.map { abs($0 - rightExpected) < 0.001 } == true,
+                                 "closed agents center in both painted wings at Width \(fit), cutout offset \(cameraOffset)")
+                }
+            }
+        }
+
+        let wide = NotchGeometry(screen: screen, safeAreaTop: 33, cameraWidth: cutout,
+                                 cameraFit: NotchCameraFit(width: 10, height: 0))
+        if let short = wide.physicalAgentWingBand(width: 21, leading: false, boxHeight: 7),
+           let center = short.center(for: 12) {
+            suite.expect(center == short.midpoint && center - 6 < 0 && center - 6 >= short.safeInner,
+                         "a short reading can use the exposed part of the fitted gap")
+        } else {
+            suite.expect(false, "the widened fit leaves room for a short reading")
+        }
+
+        let narrow = NotchGeometry(screen: screen, safeAreaTop: 33, cameraWidth: cutout,
+                                   cameraFit: NotchCameraFit(width: -10, height: 0))
+        if let band = narrow.physicalAgentWingBand(width: 42, leading: false, boxHeight: 7),
+           let center = band.center(for: band.width - 0.25) {
+            let half = (band.width - 0.25) / 2
+            suite.expect(center > band.midpoint && abs(center - half - band.safeInner) < 0.001,
+                         "a nearly full right wing clears the physical camera without dropping the reading")
+            suite.expect(band.center(for: band.width + 0.01) == nil,
+                         "a reading wider than the entire safe band has no clipped fallback")
+        } else {
+            suite.expect(false, "the right wing has a safe band beside the camera")
+        }
+
+        let normal = NotchGeometry(screen: screen, safeAreaTop: 33, cameraWidth: cutout)
+        if let band = normal.physicalAgentWingBand(width: 42, leading: false, boxHeight: 24),
+           let center = band.center(for: band.width - 0.25) {
+            let half = (band.width - 0.25) / 2
+            suite.expect(center < band.midpoint && abs(center + half - band.safeOuter) < 0.001,
+                         "a tall reading clears the right wing's curved outer edge")
+        } else {
+            suite.expect(false, "a tall reading has a safe band inside the software contour")
+        }
+
+        let external = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, silhouette: .capsule)
+        let simulated = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0)
+        suite.expect(external.physicalAgentWingBand(width: 42, leading: true, boxHeight: 11) == nil
+                     && simulated.physicalAgentWingBand(width: 42, leading: false, boxHeight: 7) == nil,
+                     "displays with no physical cutout keep their original layouts")
     }
 
     /// A Claude session quit or killed mid-turn ends the turn by its process
