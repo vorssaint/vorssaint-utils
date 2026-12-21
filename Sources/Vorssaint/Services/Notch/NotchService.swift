@@ -1094,7 +1094,9 @@ final class NotchService: ObservableObject {
                 : resting
         }
         let resting = geometry.restingSize(showsContent: idleContent != .none || mascotShows(on: geometry))
-        return hoverEmphasized ? NotchHoverEmphasis.size(from: resting, geometry: geometry) : resting
+        guard hoverEmphasized, !statusItemOverlap else { return resting }
+        return NotchHoverEmphasis.size(from: resting, geometry: geometry,
+                                       overCamera: geometry.isNotched && resting.width == geometry.restingCutoutWidth)
     }
 
     /// How far the island's centre sits right of the camera's. Only a closed
@@ -2924,7 +2926,7 @@ final class NotchService: ObservableObject {
             // A simulated cutout yields to the menu bar when it reappears in full screen.
             if hiddenInFullscreen && !geometry.isNotched && !NotchSupport.coversMenus() {
                 panel?.setPresentationLevel(NotchPanel.fullscreenLevel)
-            } else if #available(macOS 27, *), let camera = geometry.physicalCamera,
+            } else if #available(macOS 27, *), let camera = geometry.restingCamera,
                       resting == camera, hoverOpeningEnabled, displayHasMenuBar,
                       let displayID, let host = windowHost {
                 // A full-width menu bar host can take the camera's tracking events.
@@ -2937,7 +2939,7 @@ final class NotchService: ObservableObject {
                     guard let self, let host, self.windowHost === host,
                           self.running, !self.suspended, self.displayID == displayID,
                           self.hoverOpeningEnabled, !self.hiddenUntilHover, self.displayHasMenuBar,
-                          self.restingMenuSpaceFrame == camera, self.geometry.physicalCamera == camera,
+                          self.restingMenuSpaceFrame == camera, self.geometry.restingCamera == camera,
                           host.restsAtCamera(camera) else { return }
                     host.panel.setPresentationLevel(NotchPanel.normalLevel)
                 }
