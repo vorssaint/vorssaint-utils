@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import Foundation
+import IOKit.hid
 
 struct MouseAccelerationDeviceIdentity: Codable, Equatable {
     let vendorID: Int64?
@@ -124,5 +125,51 @@ enum MouseAccelerationSupport {
             return MouseAccelerationStoredValue(rawValue: 1, isBoolean: originalIsBoolean)
         }
         return MouseAccelerationStoredValue(rawValue: -1, isBoolean: false)
+    }
+}
+
+/// Watch mouse services without opening input devices, which can require Input Monitoring.
+final class MouseServiceObservation {
+    private let port: IONotificationPortRef
+    private var iterators: [io_iterator_t] = []
+    private let onChange: () -> Void
+
+    init?(onChange: @escaping () -> Void) {
+        guard let port = IONotificationPortCreate(kIOMainPortDefault) else { return nil }
+        self.port = port
+        self.onChange = onChange
+        IONotificationPortSetDispatchQueue(port, .main)
+        for notification in [kIOFirstMatchNotification, kIOTerminatedNotification] {
+            let match = IOServiceMatching("IOHIDEventService") as NSMutableDictionary
+            match[kIOPropertyMatchKey] = [
+                "PrimaryUsagePage": kHIDPage_GenericDesktop,
+                "PrimaryUsage": kHIDUsage_GD_Mouse,
+            ]
+            var iterator: io_iterator_t = 0
+            let result = IOServiceAddMatchingNotification(
+                port, notification, match,
+                { context, iterator in
+                    MouseServiceObservation.drain(iterator)
+                    guard let context else { return }
+                    Unmanaged<MouseServiceObservation>.fromOpaque(context).takeUnretainedValue().onChange()
+                },
+                Unmanaged.passUnretained(self).toOpaque(), &iterator
+            )
+            if iterator != 0 { iterators.append(iterator) }
+            guard result == KERN_SUCCESS else { return nil }
+            // Drain the initial matches to arm the notification without reporting a change.
+            Self.drain(iterator)
+        }
+    }
+
+    private static func drain(_ iterator: io_iterator_t) {
+        while case let entry = IOIteratorNext(iterator), entry != 0 {
+            IOObjectRelease(entry)
+        }
+    }
+
+    deinit {
+        for iterator in iterators { IOObjectRelease(iterator) }
+        IONotificationPortDestroy(port)
     }
 }

@@ -477,6 +477,18 @@ enum FeatureCatalogTests {
         suite.expect(mouseJournal.entriesToRestore(preserving: [:]) == [mouseRecovery],
                "stopping acceleration control still restores every saved entry")
 
+        // Exercise real IOKit registration in the test process without opening a device.
+        var mouseChanges = 0
+        weak var previousObservation: MouseServiceObservation?
+        for _ in 0..<2 {
+            let observation = MouseServiceObservation { mouseChanges += 1 }
+            suite.expect(observation != nil && mouseChanges == 0,
+                   "starting mouse observation arms notifications without reporting existing devices")
+            previousObservation = observation
+        }
+        suite.expect(previousObservation == nil,
+               "stopping mouse observation releases the watcher after a restart")
+
         var mouseReapplication = MouseAccelerationReapplySchedule()
         let initialMouseConnection = mouseReapplication.restart()
         suite.expect(mouseReapplication.nextDelay(for: initialMouseConnection) == 0,
