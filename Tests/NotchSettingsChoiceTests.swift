@@ -39,6 +39,7 @@ enum NotchSettingsChoiceTests {
                 (agents.limitAt, AnyView(LimitAt(language: language)), indentedColumn),
                 (agents.budget, AnyView(Budget(language: language)), column),
                 (agents.limitFocus, AnyView(LimitFocus(language: language)), column),
+                (FeatureStrings.snippets(language).soundPickerLabel, AnyView(FinishSound(language: language)), indentedColumn),
             ]
             for (title, row, textColumn) in menus {
                 let overflow = problems(row, width: narrowest, textColumn: textColumn)
