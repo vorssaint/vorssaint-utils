@@ -4,15 +4,24 @@
 import SwiftUI
 
 /// The calendar controls live inside General's Menu Bar card, not a page of
-/// their own, so every menu bar option sits in one place.
+/// their own, so every menu bar option sits in one place. The clock comes
+/// first, as one or two rows picked from live examples; the calendar the
+/// click opens follows.
 struct MenuBarCalendarSettings: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var calendar = MenuBarCalendarService.shared
     @AppStorage(DefaultsKey.menuBarCalendarEnabled) private var enabled = false
+    @AppStorage(DefaultsKey.menuBarCalendarTwoLines) private var twoLines = false
     @AppStorage(DefaultsKey.menuBarCalendarStyle)
-    private var styleRaw = MenuBarCalendarStyle.dateAndTime.rawValue
+    private var styleRaw = MenuBarCalendarSupport.defaultStyle.rawValue
     @AppStorage(DefaultsKey.menuBarCalendarCustomFormat) private var customFormat = ""
+    @AppStorage(DefaultsKey.menuBarCalendarLine1Style)
+    private var line1StyleRaw = MenuBarCalendarSupport.defaultLine1Style.rawValue
+    @AppStorage(DefaultsKey.menuBarCalendarLine1CustomFormat) private var line1CustomFormat = ""
+    @AppStorage(DefaultsKey.menuBarCalendarLine2Style)
+    private var line2StyleRaw = MenuBarCalendarSupport.defaultLine2Style.rawValue
+    @AppStorage(DefaultsKey.menuBarCalendarLine2CustomFormat) private var line2CustomFormat = ""
     @AppStorage(DefaultsKey.menuBarCalendarShowsSeconds) private var showsSeconds = false
     @AppStorage(DefaultsKey.menuBarCalendarShowsNextEvent) private var showsNextEvent = true
     @AppStorage(DefaultsKey.menuBarCalendarShowsIcon) private var showsIcon = false
@@ -20,37 +29,40 @@ struct MenuBarCalendarSettings: View {
     private var iconStyleRaw = MenuBarCalendarIconStyle.plain.rawValue
     @AppStorage(DefaultsKey.menuBarCalendarAlignment)
     private var alignmentRaw = MenuBarCalendarAlignment.center.rawValue
-    @AppStorage(DefaultsKey.menuBarCalendarRow1Order)
-    private var row1Order = MenuBarCalendarSupport.defaultRowOrderRaw
-    @AppStorage(DefaultsKey.menuBarCalendarRow1Items)
-    private var row1Items = MenuBarCalendarSupport.defaultRow1ItemsRaw
-    @AppStorage(DefaultsKey.menuBarCalendarRow2Order)
-    private var row2Order = MenuBarCalendarSupport.defaultRowOrderRaw
-    @AppStorage(DefaultsKey.menuBarCalendarRow2Items)
-    private var row2Items = MenuBarCalendarSupport.defaultRow2ItemsRaw
-    @AppStorage(DefaultsKey.menuBarCalendarTwoLines) private var twoLines = false
     @AppStorage(DefaultsKey.menuBarCalendarWeekNumbers) private var weekNumbers = false
+
+    /// The icon menu's value for no icon; the stored style is kept, so
+    /// turning the icon back on restores it.
+    private static let noIcon = "none"
 
     private var text: MenuBarCalendarStrings { FeatureStrings.menuBarCalendar(l10n.language) }
     private var calendarText: NotchCalendarStrings { FeatureStrings.notchCalendar(l10n.language) }
-    private var style: MenuBarCalendarStyle { MenuBarCalendarStyle.sanitized(styleRaw) }
-    private var iconStyle: MenuBarCalendarIconStyle {
-        MenuBarCalendarIconStyle.sanitized(iconStyleRaw)
+    private var locale: Locale { l10n.language.formattingLocale() }
+
+    /// Read from the same values the controller reads, so the preview, the
+    /// option states and the menu bar cannot disagree.
+    private var format: MenuBarCalendarFormat {
+        let single = MenuBarCalendarLine(
+            style: Self.choice(styleRaw, in: MenuBarCalendarStyle.singleLineChoices,
+                               fallback: MenuBarCalendarSupport.defaultStyle),
+            customFormat: customFormat)
+        guard twoLines else { return MenuBarCalendarFormat(lines: [single]) }
+        return MenuBarCalendarFormat(lines: [
+            MenuBarCalendarLine(
+                style: Self.choice(line1StyleRaw, in: MenuBarCalendarStyle.rowChoices,
+                                   fallback: MenuBarCalendarSupport.defaultLine1Style),
+                customFormat: line1CustomFormat),
+            MenuBarCalendarLine(
+                style: Self.choice(line2StyleRaw, in: MenuBarCalendarStyle.rowChoices,
+                                   fallback: MenuBarCalendarSupport.defaultLine2Style),
+                customFormat: line2CustomFormat),
+        ])
     }
-    private var alignment: MenuBarCalendarAlignment {
-        MenuBarCalendarAlignment.sanitized(alignmentRaw)
-    }
-    private var previewAlignment: TextAlignment {
-        switch alignment {
-        case .left: return .leading
-        case .center: return .center
-        case .right: return .trailing
-        }
-    }
-    private var layout: MenuBarCalendarLayout {
-        MenuBarCalendarSupport.layout(
-            row1Order: row1Order, row1Items: row1Items,
-            row2Order: row2Order, row2Items: row2Items, twoLines: twoLines)
+
+    static func choice(_ raw: String, in choices: [MenuBarCalendarStyle],
+                       fallback: MenuBarCalendarStyle) -> MenuBarCalendarStyle {
+        let style = MenuBarCalendarStyle.sanitized(raw, fallback: fallback)
+        return choices.contains(style) ? style : fallback
     }
 
     var body: some View {
@@ -65,40 +77,45 @@ struct MenuBarCalendarSettings: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button {
-                SettingsRouter.shared.request(
-                    FeatureSettingsDestination(notch: .module(.calendar)))
-            } label: {
-                Label(text.islandCalendar, systemImage: "rectangle.topthird.inset.filled")
+
+            HStack {
+                Text(text.preview)
+                Spacer()
+                preview
             }
-            .help(text.islandCalendar)
-            Picker(text.format, selection: $styleRaw) {
-                ForEach(MenuBarCalendarStyle.allCases) { option in
-                    Text(option.title(text)).tag(option.rawValue)
-                }
+
+            Picker(text.format, selection: $twoLines) {
+                Text(text.oneLine).tag(false)
+                Text(text.twoLine).tag(true)
             }
-            if style == .layout {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(text.row1)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    MenuBarCalendarRowEditor(text: text, orderRaw: $row1Order,
-                                             itemsRaw: $row1Items)
-                    Toggle(text.twoLine, isOn: $twoLines)
-                    if twoLines {
-                        Text(text.row2)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        MenuBarCalendarRowEditor(text: text, orderRaw: $row2Order,
-                                                 itemsRaw: $row2Items)
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            if twoLines {
+                MenuBarCalendarLinePicker(
+                    title: text.row1, choices: MenuBarCalendarStyle.rowChoices,
+                    fallback: MenuBarCalendarSupport.defaultLine1Style,
+                    styleRaw: $line1StyleRaw, customFormat: $line1CustomFormat,
+                    showsSeconds: showsSeconds, locale: locale, text: text)
+                MenuBarCalendarLinePicker(
+                    title: text.row2, choices: MenuBarCalendarStyle.rowChoices,
+                    fallback: MenuBarCalendarSupport.defaultLine2Style,
+                    styleRaw: $line2StyleRaw, customFormat: $line2CustomFormat,
+                    showsSeconds: showsSeconds, locale: locale, text: text)
+                Picker(text.alignment, selection: $alignmentRaw) {
+                    ForEach(MenuBarCalendarAlignment.allCases) { option in
+                        Text(option.title(text)).tag(option.rawValue)
                     }
-                    Text(FeatureStrings.notchEditor(l10n.language).reorderHint)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
-            } else if style == .custom {
-                TextField(text.customFormat, text: $customFormat,
-                          prompt: Text(MenuBarCalendarSupport.defaultCustomFormat))
+                .fixedSize()
+            } else {
+                MenuBarCalendarLinePicker(
+                    title: text.format, choices: MenuBarCalendarStyle.singleLineChoices,
+                    fallback: MenuBarCalendarSupport.defaultStyle,
+                    styleRaw: $styleRaw, customFormat: $customFormat,
+                    showsSeconds: showsSeconds, locale: locale, text: text)
+            }
+            if format.lines.contains(where: { $0.style == .custom }) {
                 Text(text.formatHint)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -106,50 +123,17 @@ struct MenuBarCalendarSettings: View {
                      destination: URL(string: "https://www.nsdateformatter.com")!)
                     .font(.caption)
             }
-            if showsMultilineAlignment {
-                Picker(text.alignment, selection: $alignmentRaw) {
-                    ForEach(MenuBarCalendarAlignment.allCases) { option in
-                        Text(option.title(text)).tag(option.rawValue)
-                    }
-                }
-            }
             Toggle(text.showSeconds, isOn: $showsSeconds)
-                .disabled(secondsUnavailable)
-            if style != .layout {
-                Toggle(text.showNextEvent, isOn: $showsNextEvent)
-            }
-            Toggle(text.showIcon, isOn: $showsIcon)
-            if showsIcon {
-                Picker(text.iconStyle, selection: $iconStyleRaw) {
-                    ForEach(MenuBarCalendarIconStyle.allCases) { option in
-                        Text(option.title(text)).tag(option.rawValue)
-                    }
+                .disabled(!MenuBarCalendarSupport.includesTime(format))
+            Toggle(text.showNextEvent, isOn: $showsNextEvent)
+                .disabled(format.lines.contains { $0.style == .nextEvent })
+            Picker(text.iconStyle, selection: iconChoice) {
+                Text(text.iconNone).tag(Self.noIcon)
+                ForEach(MenuBarCalendarIconStyle.allCases) { option in
+                    Text(option.title(text)).tag(option.rawValue)
                 }
             }
-            Toggle(text.weekNumbers, isOn: $weekNumbers)
-
-            HStack {
-                Text(text.preview)
-                Spacer()
-                HStack(spacing: 4) {
-                    if showsIcon, let icon = MenuBarCalendarIcon.image(
-                        style: iconStyle, now: Date(), locale: l10n.language.formattingLocale()) {
-                        Image(nsImage: icon)
-                            .renderingMode(.template)
-                            .foregroundStyle(.primary)
-                    }
-                    Text(preview)
-                        .font(.system(
-                            size: MenuBarRenderer.statusFontSize(stacked: preview.contains("\n")),
-                            weight: preview.contains("\n") ? .bold : .medium)
-                            .monospacedDigit())
-                        .multilineTextAlignment(previewAlignment)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Color.secondary.opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: 6))
-            }
+            .fixedSize()
 
             Divider()
             Text(calendarText.title)
@@ -161,6 +145,14 @@ struct MenuBarCalendarSettings: View {
             if permissions.calendarAccess == .fullAccess {
                 MenuBarCalendarSelection()
             }
+            Toggle(text.weekNumbers, isOn: $weekNumbers)
+            Button {
+                SettingsRouter.shared.request(
+                    FeatureSettingsDestination(notch: .module(.calendar)))
+            } label: {
+                Label(text.islandCalendar, systemImage: "rectangle.topthird.inset.filled")
+            }
+            .help(text.islandCalendar)
         }
         .onAppear {
             calendar.syncWithPreferences()
@@ -168,19 +160,40 @@ struct MenuBarCalendarSettings: View {
         }
     }
 
-    private var showsMultilineAlignment: Bool {
-        style == .twoLine || (style == .layout && twoLines)
+    private var iconChoice: Binding<String> {
+        Binding(
+            get: { showsIcon ? MenuBarCalendarIconStyle.sanitized(iconStyleRaw).rawValue : Self.noIcon },
+            set: { choice in
+                if choice == Self.noIcon {
+                    showsIcon = false
+                } else {
+                    iconStyleRaw = choice
+                    showsIcon = true
+                }
+            })
     }
 
-    private var secondsUnavailable: Bool {
-        switch style {
-        case .date, .weekdayDate:
-            return true
-        case .layout:
-            return !layout.rows.flatMap { $0 }.contains(.time)
-        default:
-            return false
-        }
+    /// Drawn by the menu bar's own renderer, so the preview is the item.
+    private var preview: some View {
+        let now = Date()
+        let title = MenuBarCalendarSupport.title(
+            now: now, events: calendar.events, format: format,
+            showsSeconds: showsSeconds, showsNextEvent: showsNextEvent,
+            locale: locale, untitled: calendarText.untitled)
+        let shown = title.isEmpty ? text.title : title
+        let icon = showsIcon ? MenuBarCalendarIcon.image(
+            style: MenuBarCalendarIconStyle.sanitized(iconStyleRaw), now: now, locale: locale) : nil
+        let image = MenuBarCalendarStatusRenderer.image(
+            title: shown,
+            font: MenuBarCalendarController.font(stacked: shown.contains("\n")),
+            alignment: MenuBarCalendarAlignment.sanitized(alignmentRaw), icon: icon)
+        return Image(nsImage: image)
+            .renderingMode(.template)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+            .accessibilityLabel(shown.replacingOccurrences(of: "\n", with: " "))
     }
 
     @ViewBuilder
@@ -203,69 +216,47 @@ struct MenuBarCalendarSettings: View {
                 .foregroundStyle(.red)
         }
     }
-
-    private var preview: String {
-        let title = MenuBarCalendarSupport.title(
-            now: Date(), events: calendar.events, style: style,
-            customFormat: customFormat, showsSeconds: showsSeconds,
-            showsNextEvent: showsNextEvent,
-            locale: l10n.language.formattingLocale(), untitled: calendarText.untitled,
-            layout: layout)
-        return title.isEmpty ? text.title : title
-    }
 }
 
-/// One line of the custom layout: drag a component to place it, tick the
-/// checkmark to put it in the line. Hidden components keep their slot.
-private struct MenuBarCalendarRowEditor: View {
-    @ObservedObject private var l10n = L10n.shared
+/// One row of the clock. Each choice is shown as it would read now, so the
+/// menu needs no names to learn; custom reveals a pattern field.
+private struct MenuBarCalendarLinePicker: View {
+    let title: String
+    let choices: [MenuBarCalendarStyle]
+    let fallback: MenuBarCalendarStyle
+    @Binding var styleRaw: String
+    @Binding var customFormat: String
+    let showsSeconds: Bool
+    let locale: Locale
     let text: MenuBarCalendarStrings
-    @Binding var orderRaw: String
-    @Binding var itemsRaw: String
-    @State private var dragging: MenuBarCalendarComponent?
-
-    private let columns = [
-        GridItem(.flexible(), spacing: 8),
-        GridItem(.flexible(), spacing: 8),
-    ]
 
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 8) {
-            ForEach(MenuBarCalendarSupport.orderedComponents(orderRaw)) { component in
-                PanelReorderableItem(
-                    item: component,
-                    order: Binding(
-                        get: { MenuBarCalendarSupport.orderedComponents(orderRaw) },
-                        set: { orderRaw = MenuBarCalendarSupport.joinedRow($0) }),
-                    dragging: $dragging) {
-                        MonitorToken(
-                            symbol: component.symbol,
-                            title: component.title(text),
-                            included: Binding(
-                                get: { MenuBarCalendarSupport.rowContains(component, in: itemsRaw) },
-                                set: {
-                                    itemsRaw = MenuBarCalendarSupport.toggledComponent(
-                                        component, shown: $0, in: itemsRaw)
-                                }))
-                            .accessibilityAction(named: FeatureStrings.clipboard(l10n.language).moveUp) {
-                                move(component, by: -1)
-                            }
-                            .accessibilityAction(named: FeatureStrings.clipboard(l10n.language).moveDown) {
-                                move(component, by: 1)
-                            }
-                    }
+        let style = MenuBarCalendarSettings.choice(styleRaw, in: choices, fallback: fallback)
+        VStack(alignment: .leading, spacing: 6) {
+            Picker(title, selection: Binding(get: { style.rawValue },
+                                             set: { styleRaw = $0 })) {
+                ForEach(choices) { choice in
+                    Text(label(choice)).tag(choice.rawValue)
+                }
+            }
+            .fixedSize()
+            if style == .custom {
+                TextField(text.customFormat, text: $customFormat,
+                          prompt: Text(MenuBarCalendarSupport.defaultCustomFormat))
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 260)
             }
         }
-        .monitorTokenGroup()
     }
 
-    private func move(_ component: MenuBarCalendarComponent, by offset: Int) {
-        var order = MenuBarCalendarSupport.orderedComponents(orderRaw)
-        guard let index = order.firstIndex(of: component),
-              order.indices.contains(index + offset) else { return }
-        order.swapAt(index, index + offset)
-        orderRaw = MenuBarCalendarSupport.joinedRow(order)
+    private func label(_ choice: MenuBarCalendarStyle) -> String {
+        switch choice {
+        case .nextEvent: return text.nextEvent
+        case .custom: return text.custom + "…"
+        default:
+            return MenuBarCalendarSupport.lineText(
+                MenuBarCalendarLine(style: choice), now: Date(),
+                showsSeconds: showsSeconds, locale: locale)
+        }
     }
 }
-
-extension MenuBarCalendarComponent: PanelOrderItem {}

@@ -466,10 +466,10 @@ enum DefaultsKey {
     static let menuBarCalendarShowsIcon = "menuBarCalendarShowsIcon"
     static let menuBarCalendarIconStyle = "menuBarCalendarIconStyle"
     static let menuBarCalendarAlignment = "menuBarCalendarAlignment" // left | center | right
-    static let menuBarCalendarRow1Order = "menuBarCalendarRow1Order"
-    static let menuBarCalendarRow1Items = "menuBarCalendarRow1Items"
-    static let menuBarCalendarRow2Order = "menuBarCalendarRow2Order"
-    static let menuBarCalendarRow2Items = "menuBarCalendarRow2Items"
+    static let menuBarCalendarLine1Style = "menuBarCalendarLine1Style"
+    static let menuBarCalendarLine1CustomFormat = "menuBarCalendarLine1CustomFormat"
+    static let menuBarCalendarLine2Style = "menuBarCalendarLine2Style"
+    static let menuBarCalendarLine2CustomFormat = "menuBarCalendarLine2CustomFormat"
     static let menuBarCalendarTwoLines = "menuBarCalendarTwoLines"
     static let menuBarCalendarWeekNumbers = "menuBarCalendarWeekNumbers"
     static let menuBarCalendarExcluded = "menuBarCalendarExcluded"
@@ -1809,10 +1809,10 @@ enum Defaults {
         DefaultsKey.menuBarCalendarShowsIcon: false,
         DefaultsKey.menuBarCalendarIconStyle: MenuBarCalendarIconStyle.plain.rawValue,
         DefaultsKey.menuBarCalendarAlignment: MenuBarCalendarAlignment.center.rawValue,
-        DefaultsKey.menuBarCalendarRow1Order: MenuBarCalendarSupport.defaultRowOrderRaw,
-        DefaultsKey.menuBarCalendarRow1Items: MenuBarCalendarSupport.defaultRow1ItemsRaw,
-        DefaultsKey.menuBarCalendarRow2Order: MenuBarCalendarSupport.defaultRowOrderRaw,
-        DefaultsKey.menuBarCalendarRow2Items: MenuBarCalendarSupport.defaultRow2ItemsRaw,
+        DefaultsKey.menuBarCalendarLine1Style: MenuBarCalendarSupport.defaultLine1Style.rawValue,
+        DefaultsKey.menuBarCalendarLine1CustomFormat: "",
+        DefaultsKey.menuBarCalendarLine2Style: MenuBarCalendarSupport.defaultLine2Style.rawValue,
+        DefaultsKey.menuBarCalendarLine2CustomFormat: "",
         DefaultsKey.menuBarCalendarTwoLines: false,
         DefaultsKey.menuBarCalendarWeekNumbers: false,
         DefaultsKey.menuBarCalendarExcluded: [String](),

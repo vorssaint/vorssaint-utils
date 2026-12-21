@@ -76,16 +76,13 @@ final class MenuBarCalendarController: NSObject {
         let locale = language.formattingLocale()
         let text = FeatureStrings.menuBarCalendar(language)
         let now = Date()
-        let style = MenuBarCalendarSupport.style
-        let custom = MenuBarCalendarSupport.customFormat
+        let format = MenuBarCalendarSupport.format
         let seconds = MenuBarCalendarSupport.showsSeconds
-        let layout = MenuBarCalendarSupport.layout
         let title = MenuBarCalendarSupport.title(
             now: now, events: MenuBarCalendarService.shared.events,
-            style: style, customFormat: custom, showsSeconds: seconds,
+            format: format, showsSeconds: seconds,
             showsNextEvent: MenuBarCalendarSupport.showsNextEvent,
-            locale: locale, untitled: FeatureStrings.notchCalendar(language).untitled,
-            layout: layout)
+            locale: locale, untitled: FeatureStrings.notchCalendar(language).untitled)
         let renderedTitle = title.isEmpty ? text.title : title
         let stacked = renderedTitle.contains("\n")
         let font = Self.font(stacked: stacked)
@@ -110,16 +107,12 @@ final class MenuBarCalendarController: NSObject {
         button.toolTip = tooltip(now: now, locale: locale, language: language)
         button.setAccessibilityLabel(renderedTitle.replacingOccurrences(of: "\n", with: " "))
         scheduleClock(format: MenuBarCalendarSupport.dateFormat(
-            style: style, customFormat: custom, showsSeconds: seconds,
-            locale: locale, layout: layout))
+            format: format, showsSeconds: seconds, locale: locale))
     }
 
     private func tooltip(now: Date, locale: Locale, language: AppLanguage) -> String {
-        let style = MenuBarCalendarSupport.style
-        let layout = MenuBarCalendarSupport.layout
-        let wantsNextEvent = style == .layout
-            ? layout.rows.flatMap { $0 }.contains(.nextEvent)
-            : MenuBarCalendarSupport.showsNextEvent
+        let wantsNextEvent = MenuBarCalendarSupport.wantsNextEvent(
+            MenuBarCalendarSupport.format, showsNextEvent: MenuBarCalendarSupport.showsNextEvent)
         var parts = [now.formatted(
             .dateTime.weekday(.wide).month(.wide).day().year()
                 .hour().minute().locale(locale))]
@@ -161,8 +154,9 @@ final class MenuBarCalendarController: NSObject {
     @objc private func clockTick() { refreshTitle() }
 
     /// Bold on two lines, where the small size thins the strokes; one line
-    /// keeps the weight of the other menu bar items.
-    private static func font(stacked: Bool) -> NSFont {
+    /// keeps the weight of the other menu bar items. The Settings preview
+    /// draws with it too.
+    static func font(stacked: Bool) -> NSFont {
         NSFont.monospacedDigitSystemFont(ofSize: MenuBarRenderer.statusFontSize(stacked: stacked),
                                          weight: stacked ? .bold : .medium)
     }

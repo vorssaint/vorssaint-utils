@@ -5,34 +5,62 @@ import AppKit
 import CoreText
 import Foundation
 
+/// What one row of the menu bar clock shows. Presets follow the locale's
+/// field order and 12/24-hour habit; custom takes a Unicode date pattern.
 enum MenuBarCalendarStyle: String, CaseIterable, Identifiable {
-    case time
     case date
-    case dateAndTime
     case weekdayDate
+    case time
+    case weekdayTime
+    case dateAndTime
     case weekdayDateAndTime
-    case twoLine
-    case layout
+    case nextEvent
     case custom
 
     var id: String { rawValue }
 
-    static func sanitized(_ raw: String?) -> MenuBarCalendarStyle {
-        raw.flatMap(Self.init(rawValue:)) ?? .dateAndTime
+    /// The one-line clock adds the next event with its own toggle, so it
+    /// does not offer the event as the whole line.
+    static let singleLineChoices = allCases.filter { $0 != .nextEvent }
+    static let rowChoices = allCases
+
+    static func sanitized(_ raw: String?,
+                          fallback: MenuBarCalendarStyle = .dateAndTime) -> MenuBarCalendarStyle {
+        raw.flatMap(Self.init(rawValue:)) ?? fallback
     }
 
-    func title(_ text: MenuBarCalendarStrings) -> String {
+    /// The localized template, or nil where the row is not a date pattern.
+    func template(showsSeconds: Bool) -> String? {
+        let time = showsSeconds ? "jmmss" : "jmm"
         switch self {
-        case .time: return text.time
-        case .date: return text.date
-        case .dateAndTime: return text.dateAndTime
-        case .weekdayDate: return text.weekdayDate
-        case .weekdayDateAndTime: return text.weekdayDateAndTime
-        case .twoLine: return text.twoLine
-        case .layout: return text.layout
-        case .custom: return text.custom
+        case .date: return "MMMd"
+        case .weekdayDate: return "EEEMMMd"
+        case .time: return time
+        case .weekdayTime: return "EEE" + time
+        case .dateAndTime: return "MMMd" + time
+        case .weekdayDateAndTime: return "EEEMMMd" + time
+        case .nextEvent, .custom: return nil
         }
     }
+}
+
+/// One row of the clock. The custom pattern is kept while a preset is
+/// picked, so switching back restores it.
+struct MenuBarCalendarLine: Equatable {
+    let style: MenuBarCalendarStyle
+    let customFormat: String
+
+    init(style: MenuBarCalendarStyle, customFormat: String = "") {
+        self.style = style
+        self.customFormat = customFormat.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// The rows of the clock: one, or two stacked.
+struct MenuBarCalendarFormat: Equatable {
+    let lines: [MenuBarCalendarLine]
+
+    static let standard = MenuBarCalendarFormat(lines: [MenuBarCalendarLine(style: .dateAndTime)])
 }
 
 enum MenuBarCalendarAlignment: String, CaseIterable, Identifiable {
@@ -63,33 +91,6 @@ enum MenuBarCalendarAlignment: String, CaseIterable, Identifiable {
     }
 }
 
-enum MenuBarCalendarComponent: String, CaseIterable, Identifiable, Hashable {
-    case weekday
-    case date
-    case time
-    case nextEvent
-
-    var id: String { rawValue }
-
-    func title(_ text: MenuBarCalendarStrings) -> String {
-        switch self {
-        case .weekday: return text.weekday
-        case .date: return text.date
-        case .time: return text.time
-        case .nextEvent: return text.nextEvent
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .weekday: return "calendar.day.timeline.left"
-        case .date: return "calendar"
-        case .time: return "clock"
-        case .nextEvent: return "bell"
-        }
-    }
-}
-
 enum MenuBarCalendarIconStyle: String, CaseIterable, Identifiable {
     case plain
     case date
@@ -108,39 +109,46 @@ enum MenuBarCalendarIconStyle: String, CaseIterable, Identifiable {
     }
 }
 
-struct MenuBarCalendarLayout: Equatable {
-    let rows: [[MenuBarCalendarComponent]]
-
-    static let standard = MenuBarCalendarLayout(rows: [[.date, .time]])
-}
-
 /// The menu bar title is a pure value: defaults in, text out. The controller
 /// and the Settings preview both format through here, so they cannot drift.
 enum MenuBarCalendarSupport {
     static let defaultStyle = MenuBarCalendarStyle.dateAndTime
+    static let defaultLine1Style = MenuBarCalendarStyle.date
+    static let defaultLine2Style = MenuBarCalendarStyle.weekdayTime
     static let defaultCustomFormat = "EEE d MMM HH:mm"
     static let maximumTitleLength = 34
-    static let defaultRowOrderRaw = MenuBarCalendarComponent.allCases
-        .map(\.rawValue).joined(separator: ",")
-    static let defaultRow1ItemsRaw = [MenuBarCalendarComponent.date, .time]
-        .map(\.rawValue).joined(separator: ",")
-    static let defaultRow2ItemsRaw = MenuBarCalendarComponent.weekday.rawValue
 
-    static var style: MenuBarCalendarStyle {
-        style(in: .standard)
+    static var format: MenuBarCalendarFormat {
+        format(in: .standard)
     }
 
-    static func style(in defaults: UserDefaults) -> MenuBarCalendarStyle {
-        MenuBarCalendarStyle.sanitized(defaults.string(forKey: DefaultsKey.menuBarCalendarStyle))
-    }
-
-    static var customFormat: String {
-        customFormat(in: .standard)
-    }
-
-    static func customFormat(in defaults: UserDefaults) -> String {
-        let stored = defaults.string(forKey: DefaultsKey.menuBarCalendarCustomFormat) ?? ""
-        return stored.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// One line uses its own style; two lines keep theirs apart, so switching
+    /// between the layouts loses neither.
+    static func format(in defaults: UserDefaults) -> MenuBarCalendarFormat {
+        func line(style key: String, custom customKey: String,
+                  fallback: MenuBarCalendarStyle,
+                  choices: [MenuBarCalendarStyle]) -> MenuBarCalendarLine {
+            var style = MenuBarCalendarStyle.sanitized(defaults.string(forKey: key),
+                                                       fallback: fallback)
+            if !choices.contains(style) { style = fallback }
+            return MenuBarCalendarLine(style: style,
+                                       customFormat: defaults.string(forKey: customKey) ?? "")
+        }
+        guard defaults.bool(forKey: DefaultsKey.menuBarCalendarTwoLines) else {
+            return MenuBarCalendarFormat(lines: [
+                line(style: DefaultsKey.menuBarCalendarStyle,
+                     custom: DefaultsKey.menuBarCalendarCustomFormat,
+                     fallback: defaultStyle, choices: MenuBarCalendarStyle.singleLineChoices),
+            ])
+        }
+        return MenuBarCalendarFormat(lines: [
+            line(style: DefaultsKey.menuBarCalendarLine1Style,
+                 custom: DefaultsKey.menuBarCalendarLine1CustomFormat,
+                 fallback: defaultLine1Style, choices: MenuBarCalendarStyle.rowChoices),
+            line(style: DefaultsKey.menuBarCalendarLine2Style,
+                 custom: DefaultsKey.menuBarCalendarLine2CustomFormat,
+                 fallback: defaultLine2Style, choices: MenuBarCalendarStyle.rowChoices),
+        ])
     }
 
     static var showsSeconds: Bool {
@@ -202,73 +210,6 @@ enum MenuBarCalendarSupport {
             && defaults.bool(forKey: DefaultsKey.menuBarCalendarEnabled)
     }
 
-    static var layout: MenuBarCalendarLayout {
-        layout(in: .standard)
-    }
-
-    static func layout(in defaults: UserDefaults) -> MenuBarCalendarLayout {
-        layout(
-            row1Order: defaults.string(forKey: DefaultsKey.menuBarCalendarRow1Order)
-                ?? defaultRowOrderRaw,
-            row1Items: defaults.string(forKey: DefaultsKey.menuBarCalendarRow1Items)
-                ?? defaultRow1ItemsRaw,
-            row2Order: defaults.string(forKey: DefaultsKey.menuBarCalendarRow2Order)
-                ?? defaultRowOrderRaw,
-            row2Items: defaults.string(forKey: DefaultsKey.menuBarCalendarRow2Items)
-                ?? defaultRow2ItemsRaw,
-            twoLines: defaults.bool(forKey: DefaultsKey.menuBarCalendarTwoLines))
-    }
-
-    static func layout(row1Order: String, row1Items: String, row2Order: String,
-                       row2Items: String, twoLines: Bool) -> MenuBarCalendarLayout {
-        let first = Set(rowComponents(row1Items))
-        var rows = [orderedComponents(row1Order).filter { first.contains($0) }]
-        if twoLines {
-            let second = Set(rowComponents(row2Items))
-            rows.append(orderedComponents(row2Order).filter { second.contains($0) })
-        }
-        return MenuBarCalendarLayout(rows: rows)
-    }
-
-    /// Every component once, stored order first, then missing ones in their
-    /// standard order. Keeps hidden components in their slot when re-shown.
-    static func orderedComponents(_ raw: String?) -> [MenuBarCalendarComponent] {
-        let parsed = rowComponents(raw)
-        let seen = Set(parsed)
-        return parsed + MenuBarCalendarComponent.allCases.filter { !seen.contains($0) }
-    }
-
-    /// Chosen components in stored order, ignoring unknown or repeated names.
-    static func rowComponents(_ raw: String?) -> [MenuBarCalendarComponent] {
-        guard let raw else { return [] }
-        var seen = Set<MenuBarCalendarComponent>()
-        return raw.split(separator: ",").compactMap { part in
-            let token = String(part).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let component = MenuBarCalendarComponent(rawValue: token),
-                  seen.insert(component).inserted else { return nil }
-            return component
-        }
-    }
-
-    static func rowContains(_ component: MenuBarCalendarComponent, in raw: String?) -> Bool {
-        rowComponents(raw).contains(component)
-    }
-
-    static func toggledComponent(_ component: MenuBarCalendarComponent, shown: Bool,
-                                 in raw: String?) -> String {
-        var components = rowComponents(raw)
-        if shown {
-            if !components.contains(component) { components.append(component) }
-        } else {
-            components.removeAll { $0 == component }
-        }
-        return joinedRow(components)
-    }
-
-    static func joinedRow(_ components: [MenuBarCalendarComponent]) -> String {
-        components.map(\.rawValue).joined(separator: ",")
-    }
-
     /// Stored as excluded identifiers so a calendar added later starts shown.
     static func excludedCalendars(in defaults: UserDefaults = .standard) -> Set<String> {
         Set(defaults.stringArray(forKey: DefaultsKey.menuBarCalendarExcluded) ?? [])
@@ -281,45 +222,46 @@ enum MenuBarCalendarSupport {
         defaults.set(excluded.sorted(), forKey: DefaultsKey.menuBarCalendarExcluded)
     }
 
-    /// A date format string that follows the chosen locale's field order and
-    /// 12/24-hour habit. Custom patterns win when they produce a date.
-    static func dateFormat(style: MenuBarCalendarStyle, customFormat: String,
-                           showsSeconds: Bool, locale: Locale,
-                           calendar: Calendar = .current,
-                           layout: MenuBarCalendarLayout? = nil) -> String {
-        let template: String
-        switch style {
-        case .time: template = showsSeconds ? "jmmss" : "jmm"
-        case .date: template = "MMMd"
-        case .dateAndTime: template = showsSeconds ? "MMMd jmmss" : "MMMd jmm"
-        case .weekdayDate: template = "EEEMMMd"
-        case .weekdayDateAndTime: template = showsSeconds ? "EEEMMMd jmmss" : "EEEMMMd jmm"
-        case .twoLine:
-            let date = localizedPattern("MMMd", locale: locale, calendar: calendar)
-            let weekday = localizedPattern("EEE", locale: locale, calendar: calendar)
-            let time = localizedPattern(showsSeconds ? "jmmss" : "jmm",
-                                        locale: locale, calendar: calendar)
-            return date + "\n" + weekday + " " + time
-        case .layout:
-            let components = (layout ?? .standard).rows.flatMap { $0 }
-            if components.contains(.time) {
-                return localizedPattern(showsSeconds ? "jmmss" : "jmm",
-                                        locale: locale, calendar: calendar)
-            }
-            if components.contains(.weekday) {
-                return localizedPattern("EEE", locale: locale, calendar: calendar)
-            }
-            if components.contains(.date) {
-                return localizedPattern("MMMd", locale: locale, calendar: calendar)
-            }
-            return ""
-        case .custom:
-            let pattern = customFormat.trimmingCharacters(in: .whitespacesAndNewlines)
-            return pattern.isEmpty ? dateFormat(style: .dateAndTime, customFormat: "",
-                                                showsSeconds: showsSeconds, locale: locale,
-                                                calendar: calendar) : pattern
+    /// The date pattern of one row, or nil for the next-event row. An empty
+    /// custom pattern falls back to date and time.
+    static func pattern(for line: MenuBarCalendarLine, showsSeconds: Bool, locale: Locale,
+                        calendar: Calendar = .current) -> String? {
+        if line.style == .custom {
+            return line.customFormat.isEmpty
+                ? pattern(for: MenuBarCalendarLine(style: defaultStyle),
+                          showsSeconds: showsSeconds, locale: locale, calendar: calendar)
+                : line.customFormat
         }
-        return localizedPattern(template, locale: locale, calendar: calendar)
+        return line.style.template(showsSeconds: showsSeconds)
+            .map { localizedPattern($0, locale: locale, calendar: calendar) }
+    }
+
+    /// Every row's pattern, one per line. The controller schedules its
+    /// timer from this, so it ticks every second only while seconds show.
+    static func dateFormat(format: MenuBarCalendarFormat, showsSeconds: Bool, locale: Locale,
+                           calendar: Calendar = .current) -> String {
+        format.lines.compactMap {
+            pattern(for: $0, showsSeconds: showsSeconds, locale: locale, calendar: calendar)
+        }.joined(separator: "\n")
+    }
+
+    /// Whether a row shows the time, so the seconds option has an effect.
+    /// A custom pattern counts when it has an hour field outside quotes.
+    static func includesTime(_ format: MenuBarCalendarFormat) -> Bool {
+        format.lines.contains { line in
+            switch line.style {
+            case .time, .weekdayTime, .dateAndTime, .weekdayDateAndTime:
+                return true
+            case .date, .weekdayDate, .nextEvent:
+                return false
+            case .custom:
+                let unquoted = line.customFormat
+                    .split(separator: "'", omittingEmptySubsequences: false)
+                    .enumerated().filter { $0.offset.isMultiple(of: 2) }
+                    .map(\.element).joined()
+                return unquoted.contains { "hHkKjJ".contains($0) }
+            }
+        }
     }
 
     private static func localizedPattern(_ template: String, locale: Locale,
@@ -332,94 +274,59 @@ enum MenuBarCalendarSupport {
         return formatter.dateFormat
     }
 
-    static func clockText(now: Date, style: MenuBarCalendarStyle, customFormat: String,
-                          showsSeconds: Bool, locale: Locale,
-                          calendar: Calendar = .current,
-                          layout: MenuBarCalendarLayout? = nil,
-                          events: [NotchCalendarEvent] = [],
-                          untitled: String = "") -> String {
-        if style == .layout {
-            return layoutText(now: now, layout: layout ?? .standard, events: events,
-                              showsSeconds: showsSeconds, locale: locale,
-                              calendar: calendar, untitled: untitled)
+    /// The text of one row, as the Settings menus show it for each choice.
+    static func lineText(_ line: MenuBarCalendarLine, now: Date,
+                         events: [NotchCalendarEvent] = [], showsSeconds: Bool,
+                         locale: Locale, calendar: Calendar = .current,
+                         untitled: String = "") -> String {
+        guard let pattern = pattern(for: line, showsSeconds: showsSeconds,
+                                    locale: locale, calendar: calendar) else {
+            return nextEventName(events, now: now, untitled: untitled) ?? ""
         }
         let formatter = DateFormatter()
         formatter.locale = locale
         formatter.calendar = calendar
         formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = dateFormat(style: style, customFormat: customFormat,
-                                          showsSeconds: showsSeconds, locale: locale,
-                                          calendar: calendar)
+        formatter.dateFormat = pattern
         return formatter.string(from: now)
-    }
-
-    private static func layoutText(now: Date, layout: MenuBarCalendarLayout,
-                                   events: [NotchCalendarEvent], showsSeconds: Bool,
-                                   locale: Locale, calendar: Calendar,
-                                   untitled: String) -> String {
-        let eventName = nextEvent(events, now: now).map { event -> String in
-            let name = event.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            return name.isEmpty ? untitled : name
-        } ?? ""
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        func piece(_ component: MenuBarCalendarComponent) -> String {
-            switch component {
-            case .weekday:
-                formatter.dateFormat = localizedPattern("EEE", locale: locale, calendar: calendar)
-            case .date:
-                formatter.dateFormat = localizedPattern("MMMd", locale: locale, calendar: calendar)
-            case .time:
-                formatter.dateFormat = localizedPattern(showsSeconds ? "jmmss" : "jmm",
-                                                          locale: locale, calendar: calendar)
-            case .nextEvent:
-                return eventName
-            }
-            return formatter.string(from: now)
-        }
-        return layout.rows.map { row in
-            var result = ""
-            var previousWasEvent = false
-            for component in row {
-                let value = piece(component)
-                guard !value.isEmpty else { continue }
-                if result.isEmpty {
-                    result = value
-                } else if component == .nextEvent || previousWasEvent {
-                    result += " · " + value
-                } else {
-                    result += " " + value
-                }
-                previousWasEvent = component == .nextEvent
-            }
-            return result
-        }.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     static func nextEvent(_ events: [NotchCalendarEvent], now: Date) -> NotchCalendarEvent? {
         NotchCalendarSupport.next(events, now: now)
     }
 
-    /// Clock plus, optionally, the next event's title. The tooltip carries the
+    private static func nextEventName(_ events: [NotchCalendarEvent], now: Date,
+                                      untitled: String) -> String? {
+        guard let event = nextEvent(events, now: now) else { return nil }
+        let name = event.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shown = name.isEmpty ? untitled : name
+        return shown.isEmpty ? nil : shown
+    }
+
+    /// Whether the clock mentions the next event at all, as its own row or
+    /// as a suffix; the tooltip then explains an empty schedule.
+    static func wantsNextEvent(_ format: MenuBarCalendarFormat, showsNextEvent: Bool) -> Bool {
+        showsNextEvent || format.lines.contains { $0.style == .nextEvent }
+    }
+
+    /// The rows, one per line, with the next event after the last row unless
+    /// a row already shows it. An empty row is dropped, so a next-event row
+    /// with nothing scheduled leaves a single line. The tooltip carries the
     /// full detail; this string stays short enough for a crowded menu bar.
     static func title(now: Date, events: [NotchCalendarEvent],
-                      style: MenuBarCalendarStyle, customFormat: String,
-                      showsSeconds: Bool, showsNextEvent: Bool, locale: Locale,
+                      format: MenuBarCalendarFormat, showsSeconds: Bool,
+                      showsNextEvent: Bool, locale: Locale,
                       calendar: Calendar = .current, untitled: String = "",
-                      maximumLength: Int = maximumTitleLength,
-                      layout: MenuBarCalendarLayout? = nil) -> String {
-        var title = clockText(now: now, style: style, customFormat: customFormat,
-                              showsSeconds: showsSeconds, locale: locale,
-                              calendar: calendar, layout: layout,
-                              events: events, untitled: untitled)
-        if style != .layout, showsNextEvent, let event = nextEvent(events, now: now) {
-            let name = event.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            let eventName = name.isEmpty ? untitled : name
-            if !eventName.isEmpty { title += " · " + eventName }
+                      maximumLength: Int = maximumTitleLength) -> String {
+        var rows = format.lines.map {
+            lineText($0, now: now, events: events, showsSeconds: showsSeconds,
+                     locale: locale, calendar: calendar, untitled: untitled)
+        }.filter { !$0.isEmpty }
+        if showsNextEvent, !format.lines.contains(where: { $0.style == .nextEvent }),
+           let name = nextEventName(events, now: now, untitled: untitled), !rows.isEmpty {
+            rows[rows.count - 1] += " · " + name
         }
-        return compact(title, limit: maximumLength)
+        return compact(rows.joined(separator: "\n"), limit: maximumLength)
     }
 
     static func compact(_ text: String, limit: Int) -> String {
