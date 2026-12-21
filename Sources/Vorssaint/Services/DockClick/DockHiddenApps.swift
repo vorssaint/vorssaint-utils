@@ -66,7 +66,8 @@ extension DockHiddenAppsSystem {
 final class DockHiddenApps: ObservableObject {
     static let shared = DockHiddenApps(system: .live,
                                        background: { DispatchQueue.global(qos: .userInitiated).async(execute: $0) },
-                                       main: { DispatchQueue.main.async(execute: $0) })
+                                       main: { DispatchQueue.main.async(execute: $0) },
+                                       notifications: .default)
 
     @Published private(set) var translucent = false
     @Published private(set) var isForced = false
@@ -76,14 +77,28 @@ final class DockHiddenApps: ObservableObject {
     private let system: DockHiddenAppsSystem
     private let background: (@escaping () -> Void) -> Void
     private let main: (@escaping () -> Void) -> Void
+    private let notifications: NotificationCenter
+    private var refreshObserver: NSObjectProtocol?
 
     init(system: DockHiddenAppsSystem,
          background: @escaping (@escaping () -> Void) -> Void,
-         main: @escaping (@escaping () -> Void) -> Void) {
+         main: @escaping (@escaping () -> Void) -> Void,
+         notifications: NotificationCenter) {
         self.system = system
         self.background = background
         self.main = main
+        self.notifications = notifications
         refresh()
+        // Settings keeps its window and last page alive when closed, so
+        // reopening it on the Dock page never runs the row's onAppear; the
+        // reopen (and coming back to the app) posts this instead.
+        refreshObserver = notifications.addObserver(
+            forName: LaunchAtLoginSupport.settingsRefreshRequested,
+            object: nil, queue: nil) { [weak self] _ in self?.refresh() }
+    }
+
+    deinit {
+        if let refreshObserver { notifications.removeObserver(refreshObserver) }
     }
 
     /// Main thread: reading the preference is a cheap local lookup.

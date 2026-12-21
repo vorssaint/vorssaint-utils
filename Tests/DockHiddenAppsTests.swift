@@ -30,8 +30,10 @@ enum DockHiddenAppsTests {
         }
     }
 
-    private static func make(_ dock: FakeDock) -> DockHiddenApps {
-        DockHiddenApps(system: dock.system, background: { $0() }, main: { $0() })
+    private static func make(_ dock: FakeDock,
+                             notifications: NotificationCenter = NotificationCenter()) -> DockHiddenApps {
+        DockHiddenApps(system: dock.system, background: { $0() }, main: { $0() },
+                       notifications: notifications)
     }
 
     static func run(_ suite: TestSuite) {
@@ -92,6 +94,15 @@ enum DockHiddenAppsTests {
         stuck.setTranslucent(true)
         suite.expect(stuck.translucent && unrestarted.events.suffix(2) == ["write true", "restart"],
                      "after a failed restart the same request is tried again: \(unrestarted.events)")
+
+        // Reopening Settings on the Dock page never runs the row's onAppear.
+        let reopenCenter = NotificationCenter()
+        let reopened = FakeDock()
+        let reopenedToggle = make(reopened, notifications: reopenCenter)
+        reopened.stored = NSNumber(value: true)
+        reopenCenter.post(name: LaunchAtLoginSupport.settingsRefreshRequested, object: nil)
+        suite.expect(reopenedToggle.translucent,
+                     "reopening Settings reads a change made in Terminal while it was closed")
 
         let managed = FakeDock()
         managed.forced = true
