@@ -7008,6 +7008,12 @@ enum SwitcherModelFeatureTests {
         suite.expect(SwitcherSupport.letterAction(typedCharacter: "w", keyCode: 13, pinSearchEnabled: false) == .closeWindow
                && SwitcherSupport.letterAction(typedCharacter: "q", keyCode: 12, pinSearchEnabled: false) == .quitApp,
                "App Switcher panel closes a window with W and quits an app with Q")
+        suite.expect(SwitcherSupport.letterAction(typedCharacter: "h", keyCode: 4, pinSearchEnabled: false) == .hideApp
+               && SwitcherSupport.letterAction(typedCharacter: "H", keyCode: 4, pinSearchEnabled: false) == .hideApp,
+               "App Switcher panel hides an app with H like the system switcher (#3699)")
+        suite.expect(SwitcherSupport.letterAction(typedCharacter: "р", keyCode: 4, pinSearchEnabled: false) == .hideApp
+               && SwitcherSupport.letterAction(typedCharacter: "j", keyCode: 4, pinSearchEnabled: false) == nil,
+               "App Switcher panel finds H by position only on layouts with no Latin letter")
         suite.expect(SwitcherSupport.letterAction(typedCharacter: "W", keyCode: 13, pinSearchEnabled: false) == .closeWindow,
                "App Switcher panel treats the letter the same in either case")
         suite.expect(SwitcherSupport.letterAction(typedCharacter: "e", keyCode: 14, pinSearchEnabled: false) == nil

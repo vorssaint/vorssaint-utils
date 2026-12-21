@@ -422,6 +422,7 @@ struct SwitcherSearchRecord: Equatable {
 enum SwitcherLetterAction: Equatable {
     case closeWindow
     case quitApp
+    case hideApp
     case pinSearch
 }
 
@@ -2458,12 +2459,12 @@ enum SwitcherSupport {
     }
 
     /// The letters the panel acts on: W closes the highlighted window, Q quits
-    /// its app, and, when `pinSearchEnabled`, S pins the search field open so
+    /// its app, H hides it like the system switcher does, and, when `pinSearchEnabled`, S pins the search field open so
     /// it no longer needs the session's modifier held to stay on screen — that
     /// modifier is what turns some keys into special characters instead of
     /// plain letters, e.g. ⌥S types "ß". S is opt-in: existing users who type it as
     /// the first letter of a search keep filtering by "s" until they turn the
-    /// preference on. A keyboard answers by the letter it types, so all three
+    /// preference on. A keyboard answers by the letter it types, so all four
     /// keys stay where they are printed even on layouts that move them
     /// (measured: French and Italian put W elsewhere, Turkish moves both).
     /// Layouts that type no Latin letter at all, like Cyrillic and Greek, go
@@ -2475,6 +2476,7 @@ enum SwitcherSupport {
             switch keyCode {
             case USKeyPosition.w: return .closeWindow
             case USKeyPosition.q: return .quitApp
+            case USKeyPosition.h: return .hideApp
             case USKeyPosition.s where pinSearchEnabled: return .pinSearch
             default: return nil
             }
@@ -2482,6 +2484,7 @@ enum SwitcherSupport {
         switch letter {
         case "w": return .closeWindow
         case "q": return .quitApp
+        case "h": return .hideApp
         case "s" where pinSearchEnabled: return .pinSearch
         default:
             // ⌥ turns S into "ß", and adding Caps Lock on top turns it into
@@ -2506,6 +2509,7 @@ enum SwitcherSupport {
         static let q: Int64 = 12
         static let w: Int64 = 13
         static let s: Int64 = 1
+        static let h: Int64 = 4
     }
 
     /// The plain letter a keystroke typed, when it typed one. Accents fold
