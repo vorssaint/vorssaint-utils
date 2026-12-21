@@ -1043,6 +1043,67 @@ enum WindowLayoutFeatureTests {
                                                 anchorTolerance: 36),
                    "\(action.rawValue) accepts a larger minimum-sized window on the same anchors")
         }
+        // Eighths split the screen into a 4 by 2 grid for ultrawide displays
+        // (issue #4656). The inner columns anchor to their outer side, like the
+        // middle quarter columns.
+        let eighthLayouts: [(WindowLayoutAction, UInt32, String, CGRect, CGRect)] = [
+            (.topLeftEighth, 71, DefaultsKey.windowLayoutShortcutTopLeftEighth,
+             CGRect(x: 0, y: 470, width: 360, height: 430),
+             CGRect(x: 0, y: 400, width: 600, height: 500)),
+            (.topCenterLeftEighth, 72, DefaultsKey.windowLayoutShortcutTopCenterLeftEighth,
+             CGRect(x: 360, y: 470, width: 360, height: 430),
+             CGRect(x: 360, y: 400, width: 600, height: 500)),
+            (.topCenterRightEighth, 73, DefaultsKey.windowLayoutShortcutTopCenterRightEighth,
+             CGRect(x: 720, y: 470, width: 360, height: 430),
+             CGRect(x: 480, y: 400, width: 600, height: 500)),
+            (.topRightEighth, 74, DefaultsKey.windowLayoutShortcutTopRightEighth,
+             CGRect(x: 1080, y: 470, width: 360, height: 430),
+             CGRect(x: 840, y: 400, width: 600, height: 500)),
+            (.bottomLeftEighth, 75, DefaultsKey.windowLayoutShortcutBottomLeftEighth,
+             CGRect(x: 0, y: 40, width: 360, height: 430),
+             CGRect(x: 0, y: 40, width: 600, height: 500)),
+            (.bottomCenterLeftEighth, 76, DefaultsKey.windowLayoutShortcutBottomCenterLeftEighth,
+             CGRect(x: 360, y: 40, width: 360, height: 430),
+             CGRect(x: 360, y: 40, width: 600, height: 500)),
+            (.bottomCenterRightEighth, 77, DefaultsKey.windowLayoutShortcutBottomCenterRightEighth,
+             CGRect(x: 720, y: 40, width: 360, height: 430),
+             CGRect(x: 480, y: 40, width: 600, height: 500)),
+            (.bottomRightEighth, 78, DefaultsKey.windowLayoutShortcutBottomRightEighth,
+             CGRect(x: 1080, y: 40, width: 360, height: 430),
+             CGRect(x: 840, y: 40, width: 600, height: 500)),
+        ]
+        for (action, shortcutID, defaultsKey, target, anchored) in eighthLayouts {
+            suite.expect(WindowLayoutGeometry.rect(for: action,
+                                             current: currentWindow,
+                                             visibleFrame: visibleFrame) == target,
+                   "\(action.rawValue) targets its cell in the 4 by 2 grid")
+            suite.expect(WindowLayoutGeometry.anchoredRect(for: action,
+                                                     targetRect: target,
+                                                     actualSize: CGSize(width: 600, height: 500),
+                                                     visibleFrame: visibleFrame) == anchored,
+                   "\(action.rawValue) preserves its requested horizontal and vertical anchors")
+            suite.expect(WindowLayoutGeometry.accepts(actualRect: anchored,
+                                                targetRect: target,
+                                                action: action,
+                                                anchorTolerance: 36),
+                   "\(action.rawValue) accepts a larger minimum-sized window on the same anchors")
+            suite.expect(action.shortcutID == shortcutID
+                    && WindowLayoutAction(shortcutID: shortcutID) == action
+                    && action.shortcutKey == defaultsKey
+                    && action.supportsShortcut
+                    && action.defaultShortcut == nil
+                    && Defaults.registeredDefaults[defaultsKey] as? String
+                        == WindowLayoutAction.clearedShortcutStorageValue,
+                   "\(action.rawValue) supports an optional shortcut without claiming a default")
+            suite.expect(WindowLayoutAction.allCases.allSatisfy { $0 == action || $0.symbolName != action.symbolName },
+                   "\(action.rawValue) draws a glyph no other placement uses")
+            suite.expect(WindowEdgeSnapPlacementGroup.eighths.actions.contains(action),
+                   "\(action.rawValue) can be picked for a snap area")
+        }
+        suite.expect(WindowLayoutGeometry.rect(for: .topCenterLeftEighth, current: currentWindow,
+                                         visibleFrame: visibleFrame, windowGap: 16)
+               == CGRect(x: 368, y: 478, width: 344, height: 422),
+               "an inner eighth gives up half the window gap on each shared edge")
         let nextDisplayFrame = CGRect(x: 1440, y: 80, width: 1920, height: 1000)
         let rightHalfWindow = CGRect(x: 720, y: 40, width: 720, height: 860)
         suite.expect(WindowLayoutGeometry.rectForDisplay(current: rightHalfWindow,
