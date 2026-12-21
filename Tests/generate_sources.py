@@ -63,7 +63,7 @@ def main():
     interaction = "Sources/Vorssaint/Services/AgentInteraction/AgentInteractionService.swift"
     write("AgentInteractionRouting.swift", "import Foundation\nextension AgentInteractionRoutingTests {\nfinal class Service: Fixture {\n"
           + "".join(declaration(interaction, prefix).replace("private func", "func", 1) for prefix in [
-              "    private func receiveDesktop(", "    private func syncSessions()", "    private func updateSession(",
+              "    private func receiveDesktop(", "    private func syncSessions(", "    private func updateSession(",
               "    func acknowledgeSession("])
           + declaration(interaction, "    private enum SessionDestination")
           + declaration(interaction, "    private func destination(")

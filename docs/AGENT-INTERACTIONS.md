@@ -8,6 +8,10 @@ the closed island also shows its card for five seconds. Click it there or in
 hides the banner and leaves the card highlighted in **Sessions**. If the
 integration cannot identify a destination, you can acknowledge the alert on the card.
 
+The island hides a session 24 hours after its last task finishes, even if its tab
+stays open. Starting another task or receiving a question brings the card back.
+This leaves the conversation and its usage history intact.
+
 ## Connect an agent
 
 - **Claude Code** discovers interactive sessions in the selected Claude profile.

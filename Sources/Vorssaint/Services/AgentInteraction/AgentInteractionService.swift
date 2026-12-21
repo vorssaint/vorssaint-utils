@@ -181,8 +181,9 @@ final class AgentInteractionService: ObservableObject {
         }
     }
 
-    private func syncSessions() {
-        let next = desktopCodeWindows.applying(to: monitor.sessions)
+    private func syncSessions(now: Date = Date()) {
+        // Keep the monitor's baseline so an open tab cannot reannounce an old turn.
+        let next = desktopCodeWindows.applying(to: monitor.sessions).filter { $0.isVisible(at: now) }
         if next != sessions { sessions = next }
     }
 

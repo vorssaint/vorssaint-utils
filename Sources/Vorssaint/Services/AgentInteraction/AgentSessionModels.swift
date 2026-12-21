@@ -76,11 +76,26 @@ struct AgentSessionSnapshot: Equatable, Identifiable {
     var attentionDate: Date? = nil
     var needsAttention: Bool { attentionDate != nil }
     var lastConfirmedPhase: AgentSessionStatus = .unknown
+    /// The end of the last turn survives acknowledgements, heartbeats and uncertain reads.
+    var finishedAt: Date?
     /// While the usage reader is the sole source, identifies its most recent turn.
     var logTurnStart: Date? = nil
     var fromOpenCodeDesktop = false
     var isSubagent = false
     var pendingPermissionSince: Date?
+
+    func isVisible(at now: Date) -> Bool {
+        guard let finishedAt else { return true }
+        return now.timeIntervalSince(finishedAt) < 24 * 60 * 60
+    }
+
+    mutating func confirmPhase(at date: Date, newTurn: Bool = false) {
+        guard phase != .unknown, phase != lastConfirmedPhase || newTurn else { return }
+        lastConfirmedPhase = phase
+        attentionDate = phase == .waiting || phase == .completed ? date : nil
+        if phase == .completed { finishedAt = date }
+        if phase == .working || phase == .waiting { finishedAt = nil }
+    }
 
     mutating func recordSubagent(_ child: Bool) {
         if child { isSubagent = true }

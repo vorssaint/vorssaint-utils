@@ -23,6 +23,8 @@ enum AgentInteractionRoutingTests {
     }
 
     static func run(_ suite: TestSuite) {
+        finishedSessionVisibility(suite)
+        openCodeHistoryVisibility(suite)
         fastDesktopTurns(suite)
         desktopCode(suite)
         codeMetadata(suite)
@@ -63,6 +65,93 @@ enum AgentInteractionRoutingTests {
                      "activity in the client clears its old waiting signal")
         service.receiveDesktop([], complete: true)
         suite.expect(service.sessions.isEmpty, "closing Claude clears its remaining sessions")
+    }
+
+    private static func finishedSessionVisibility(_ suite: TestSuite) {
+        let service = Service()
+        let end = Date(timeIntervalSince1970: 200_000)
+        let cutoff = end.addingTimeInterval(86_400)
+        let client = AgentSessionProcessIdentity(pid: 70, startedAt: 900)
+        let finished = AgentSessionUpdate(provider: .opencode, sessionID: "ses_Completed", state: .completed,
+                                          process: client, startedAt: end.addingTimeInterval(-100_000))
+        var attention = NotchSessionAttention()
+        service.monitor.apply(finished, now: end)
+        service.syncSessions(now: cutoff.addingTimeInterval(-1))
+        suite.expect(service.sessions.count == 1 && attention.update(service.sessions).sound == .completed,
+                     "a long-running task remains visible until 24 hours after completion")
+        service.monitor.prune(now: cutoff) { _ in .running }
+        service.syncSessions(now: cutoff)
+        suite.expect(service.sessions.isEmpty && attention.update(service.sessions).sound == nil && !attention.hasPendingSessions,
+                     "at 24 hours even a verified client loses its finished card and pending banner silently")
+        service.monitor.apply(finished, now: cutoff.addingTimeInterval(15))
+        service.syncSessions(now: cutoff.addingTimeInterval(15))
+        suite.expect(service.sessions.isEmpty && service.monitor.sessions.first?.finishedAt == end,
+                     "a plugin heartbeat cannot revive an expired completion")
+        service.monitor.acknowledge(finished.key)
+        service.monitor.apply(.init(provider: .opencode, sessionID: finished.sessionID, state: .unverified, process: client),
+                              now: cutoff.addingTimeInterval(16))
+        service.syncSessions(now: cutoff.addingTimeInterval(16))
+        suite.expect(service.sessions.isEmpty, "acknowledgement and an uncertain read preserve the completion date")
+        service.monitor.apply(.init(provider: .opencode, sessionID: finished.sessionID, state: .working, process: client),
+                              now: cutoff.addingTimeInterval(17))
+        service.syncSessions(now: cutoff.addingTimeInterval(17))
+        suite.expect(service.sessions.first?.phase == .working && attention.update(service.sessions).sound == nil,
+                     "resumption restores the same session without repeating its old sound")
+        service.monitor.apply(finished, now: cutoff.addingTimeInterval(18))
+        service.syncSessions(now: cutoff.addingTimeInterval(18))
+        suite.expect(attention.update(service.sessions).sound == .completed, "a new finish has its own sound and 24-hour window")
+
+        for provider in AgentProvider.allCases {
+            let other = Service()
+            other.monitor.apply(.init(provider: provider, sessionID: "done", state: .completed), now: end)
+            other.monitor.acknowledge(.init(provider: provider, sessionID: "done"))
+            other.monitor.apply(.init(provider: provider, sessionID: "busy", state: .working), now: end)
+            other.monitor.apply(.init(provider: provider, sessionID: "input", state: .waiting), now: end)
+            other.monitor.apply(.init(provider: provider, sessionID: "child", state: .completed, isSubagent: true), now: end)
+            other.syncSessions(now: cutoff)
+            suite.expect(Set(other.sessions.map(\.sessionID)) == ["busy", "input"],
+                         "\(provider) retains work and questions while expiring acknowledged and silent completions")
+            other.monitor.apply(.init(provider: provider, sessionID: "done", state: .waiting), now: cutoff)
+            other.syncSessions(now: cutoff)
+            suite.expect(other.sessions.first?.sessionID == "done" && other.sessions.first?.needsAttention == true,
+                         "\(provider) immediately restores an expired session asking a new question")
+        }
+    }
+
+    private static func openCodeHistoryVisibility(_ suite: TestSuite) {
+        let service = Service()
+        let id = "ses_History"
+        let end = Date(timeIntervalSince1970: 100_000)
+        let now = end.addingTimeInterval(90_000)
+        func poll(_ message: String, start: Date, end: Date?, at date: Date) {
+            let turn = OpenCodeDesktopTurn(messageID: message, started: start, completed: end)
+            service.monitor.syncOpenCodeDocuments([id], metadata: [id: .init(title: "Open tab", turn: turn)],
+                                                  complete: true, now: date)
+            service.syncSessions(now: date)
+        }
+        let start = end.addingTimeInterval(-10)
+        poll("old", start: start, end: end, at: now)
+        suite.expect(service.sessions.isEmpty && service.monitor.sessions.first?.finishedAt == end,
+                     "an already open Desktop tab uses the stored end date at launch")
+        service.monitor.syncOpenCodeDocuments([id], metadata: [:], complete: false, now: now)
+        service.syncSessions(now: now)
+        suite.expect(service.sessions.isEmpty, "a temporary storage failure cannot bring back an expired tab")
+        poll("old", start: start, end: end, at: now)
+        suite.expect(service.sessions.isEmpty, "repeated discovery cannot recreate a hidden card")
+        poll("new", start: now, end: nil, at: now)
+        suite.expect(service.sessions.first?.phase == .working, "an open tab returns when a new execution starts")
+        poll("new", start: now, end: now.addingTimeInterval(1), at: now.addingTimeInterval(90_000))
+        var attention = NotchSessionAttention()
+        suite.expect(service.sessions.isEmpty && attention.update(service.sessions).sound == nil,
+                     "a completion discovered after a long sleep produces neither a stale card nor a sound")
+
+        service.monitor.reset()
+        service.monitor.apply(.init(provider: .opencode, sessionID: id, state: .opened, fromOpenCodeDesktop: true), now: now)
+        poll("old", start: start, end: end, at: now)
+        suite.expect(service.sessions.isEmpty, "an idle plugin attaching first still respects a saved completion")
+        service.monitor.apply(.init(provider: .opencode, sessionID: id, state: .waiting, fromOpenCodeDesktop: true), now: now)
+        poll("old", start: start, end: end, at: now)
+        suite.expect(service.sessions.first?.phase == .waiting, "old storage cannot hide a live plugin question")
     }
 
     private static func openCodePermissionDelivery(_ suite: TestSuite) {

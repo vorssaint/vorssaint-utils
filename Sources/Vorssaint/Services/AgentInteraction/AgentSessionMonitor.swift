@@ -159,12 +159,7 @@ struct AgentSessionMonitor {
         case .unverified: row.phase = .unknown
         case .ended: break // Already handled above.
         }
-        if update.state != .unverified {
-            if row.phase != last || update.state == .newCompletedTurn {
-                row.attentionDate = row.phase == .waiting || row.phase == .completed ? now : nil
-            }
-            row.lastConfirmedPhase = row.phase
-        }
+        row.confirmPhase(at: now, newTurn: update.state == .newCompletedTurn)
         row.recordSubagent(update.isSubagent)
         if update.provider == .opencode && update.permissionOnly && row.phase == .working {
             // Repeated snapshots of the same request must not restart its timer.
@@ -187,8 +182,7 @@ struct AgentSessionMonitor {
               row.pendingPermissionSince == requested, row.phase == .working else { return }
         row.pendingPermissionSince = nil
         row.phase = .waiting
-        row.lastConfirmedPhase = .waiting
-        row.attentionDate = now
+        row.confirmPhase(at: now)
         row.updatedAt = max(now, row.updatedAt)
         records[key] = row
     }
@@ -240,10 +234,7 @@ struct AgentSessionMonitor {
                 default:
                     if registrationOnly.contains(key) { row.phase = .unknown }
                 }
-                if row.phase != row.lastConfirmedPhase {
-                    row.attentionDate = row.phase == .waiting || row.phase == .completed ? sample.statusDate : nil
-                }
-                if row.phase != .unknown { row.lastConfirmedPhase = row.phase }
+                row.confirmPhase(at: sample.statusDate)
                 if row.phase != previousPhase { row.updatedAt = max(row.updatedAt, sample.statusDate) }
             }
             if registrationOnly.contains(key) { row.updatedAt = max(row.updatedAt, sample.updated) }
@@ -264,9 +255,13 @@ struct AgentSessionMonitor {
     }
 
     private func withClientMetadata(_ row: AgentSessionSnapshot) -> AgentSessionSnapshot {
-        if row.provider == .opencode, openCodeDocuments[row.sessionID] != nil {
+        if row.provider == .opencode, let document = openCodeDocuments[row.sessionID] {
             var result = row
             result.fromOpenCodeDesktop = true
+            // An idle client may have attached after the last stored turn ended.
+            if row.lastConfirmedPhase == .idle, row.finishedAt == nil {
+                result.finishedAt = document.turn?.completed
+            }
             return result
         }
         guard let sample = claudeRegistrations[row.key], sample.process == row.process else { return row }
@@ -321,6 +316,7 @@ struct AgentSessionMonitor {
             guard changed else { row.phase = phase; continue }
             row.phase = phase
             row.lastConfirmedPhase = phase
+            row.finishedAt = turn.completed
             row.updatedAt = turn.completed ?? turn.started
             if document.onlySource && previous == nil { row.startedAt = min(turn.started, now) }
             let sawStart = previous?.messageID == turn.messageID && previous?.completed == nil
@@ -475,6 +471,7 @@ struct AgentSessionMonitor {
         if row.lastConfirmedPhase == .unknown || prior.updatedAt > row.updatedAt {
             row.phase = prior.phase
             row.lastConfirmedPhase = prior.lastConfirmedPhase
+            row.finishedAt = prior.finishedAt
             row.attentionDate = prior.attentionDate
         }
         row.startedAt = min(row.startedAt, prior.startedAt)
