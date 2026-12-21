@@ -145,6 +145,22 @@ enum KeepAwakeAutomationSupport {
         return calendar.date(byAdding: .day, value: 1, to: candidate) ?? candidate.addingTimeInterval(24 * 3600)
     }
 
+    /// The lengths the "For" editor accepts: a minute up to 23 h 59 min,
+    /// the most its hour and minute wheels can show.
+    static let customDurationRange = 1...(24 * 60 - 1)
+
+    static func clampedCustomDuration(_ minutes: Int) -> Int {
+        min(max(minutes, customDurationRange.lowerBound), customDurationRange.upperBound)
+    }
+
+    /// The end after moving a running timer by `minutes`. Adding counts from
+    /// now when the end has already passed; taking time away never ends the
+    /// session or moves its end into the past, so that returns nil.
+    static func adjustedEnd(current: Date, now: Date, minutes: Int) -> Date? {
+        let end = max(current, now).addingTimeInterval(TimeInterval(minutes) * 60)
+        return end > now ? end : nil
+    }
+
     /// Whether the Power rule follows a running session that is not automatic.
     /// A manual session is saved and restored on relaunch (issue #4501), and
     /// an open-ended one has no end time, so without this the rule could never

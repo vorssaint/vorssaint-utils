@@ -6,16 +6,23 @@ import SwiftUI
 
 /// The "Until…" chip beside the duration chips. It opens hour and minute
 /// wheels (scroll, click a neighbour, or arrow keys) plus a field to type an
-/// exact time, and starts the session from the popover. While that session
-/// runs the chip shows its end time, and a click stops it like any chip.
+/// exact time, and starts the session from the popover. A switch at the top
+/// turns the same wheels into a length ("For"), for a timer the presets do
+/// not offer. While either session runs the chip shows its end time, and a
+/// click stops it like any chip.
 struct KeepAwakeEndTimePicker: View {
+    enum Mode: Hashable { case duration, until }
+
     @ObservedObject private var l10n = L10n.shared
     @Binding var selection: Date
-    /// The end of a running "until" session, shown on the highlighted chip.
+    /// The end of a running "until" or "for" session, shown on the highlighted chip.
     var activeEnd: Date?
     var onStop: () -> Void
+    var onStartDuration: (Int) -> Void
     var onStart: () -> Void
     @State private var isPresented = false
+    @State private var mode = Mode.until
+    @State private var durationMinutes = 45
 
     /// A time with the widest hour, so the reserved width fits any end time.
     private static let widestTime = Calendar.current.date(bySettingHour: 22, minute: 22, second: 0, of: Date()) ?? Date()
@@ -49,23 +56,46 @@ struct KeepAwakeEndTimePicker: View {
     private var editor: some View {
         VStack(spacing: 8) {
             HStack {
-                Text(l10n.s.keepAwakeUntilLabel)
-                    .font(.system(size: 11, weight: .semibold))
-                Spacer()
-                DatePicker(l10n.s.keepAwakeUntilLabel, selection: $selection,
-                           displayedComponents: .hourAndMinute)
-                    .datePickerStyle(.field)
-                    .controlSize(.small)
-                    .labelsHidden()
+                Picker(l10n.s.keepAwakeUntilLabel, selection: $mode) {
+                    Text(labels.duration).tag(Mode.duration)
+                    Text(l10n.s.keepAwakeUntilLabel).tag(Mode.until)
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+                .labelsHidden()
+                .fixedSize()
+                Spacer(minLength: 6)
+                if mode == .until {
+                    DatePicker(l10n.s.keepAwakeUntilLabel, selection: $selection,
+                               displayedComponents: .hourAndMinute)
+                        .datePickerStyle(.field)
+                        .controlSize(.small)
+                        .labelsHidden()
+                        .fixedSize()
+                } else {
+                    HStack(spacing: 3) {
+                        TextField(labels.duration, value: typedDuration, format: .number)
+                            .textFieldStyle(.roundedBorder)
+                            .controlSize(.small)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 44)
+                            .labelsHidden()
+                        Text(Self.minuteUnit(l10n.language))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
                     .fixedSize()
+                }
             }
 
             HStack(spacing: 4) {
-                TimeDigitWheel(title: labels.hour, range: 24, value: part(.hour))
+                TimeDigitWheel(title: labels.hour, range: 24,
+                               value: mode == .until ? part(.hour) : durationPart(hours: true))
                 Text(":")
                     .font(.system(size: 24, weight: .medium))
                     .foregroundStyle(.tertiary)
-                TimeDigitWheel(title: labels.minute, range: 60, value: part(.minute))
+                TimeDigitWheel(title: labels.minute, range: 60,
+                               value: mode == .until ? part(.minute) : durationPart(hours: false))
             }
 
             Divider()
@@ -78,15 +108,48 @@ struct KeepAwakeEndTimePicker: View {
                 Spacer()
                 Button(l10n.s.keepAwakeUntilStart) {
                     isPresented = false
-                    onStart()
+                    if mode == .until {
+                        onStart()
+                    } else {
+                        onStartDuration(KeepAwakeAutomationSupport.clampedCustomDuration(durationMinutes))
+                    }
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .keyboardShortcut(.defaultAction)
+                .disabled(mode == .duration && durationMinutes < 1)
             }
         }
         .padding(10)
-        .frame(width: 224)
+        .frame(minWidth: 224)
+    }
+
+    /// Typing is clamped to what the wheels can show.
+    private var typedDuration: Binding<Int> {
+        Binding(
+            get: { durationMinutes },
+            set: { durationMinutes = KeepAwakeAutomationSupport.clampedCustomDuration($0) }
+        )
+    }
+
+    /// The hour or minute wheel of the "For" length. Both wrap like the clock
+    /// wheels, so 0:00 is reachable; Start stays off until it is a minute.
+    private func durationPart(hours: Bool) -> Binding<Int> {
+        Binding(
+            get: { hours ? durationMinutes / 60 : durationMinutes % 60 },
+            set: { value in
+                durationMinutes = hours ? value * 60 + durationMinutes % 60
+                    : durationMinutes / 60 * 60 + value
+            }
+        )
+    }
+
+    /// "min", localized by Foundation.
+    private static func minuteUnit(_ language: AppLanguage) -> String {
+        let formatter = MeasurementFormatter()
+        formatter.locale = Locale(identifier: language.rawValue)
+        formatter.unitStyle = .short
+        return formatter.string(from: UnitDuration.minutes)
     }
 
     private func part(_ component: Calendar.Component) -> Binding<Int> {
@@ -106,12 +169,20 @@ struct KeepAwakeEndTimePicker: View {
     }
 
     private func endSummary(now: Date) -> String {
-        let end = KeepAwakeAutomationSupport.resolvedUntilDate(picked: selection, now: now)
+        let end = mode == .until
+            ? KeepAwakeAutomationSupport.resolvedUntilDate(picked: selection, now: now)
+            : now.addingTimeInterval(TimeInterval(max(1, durationMinutes)) * 60)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: l10n.language.rawValue)
         formatter.dateStyle = .medium
         formatter.timeStyle = .none
         formatter.doesRelativeDateFormatting = true
+        // A length already says how long; the end time is what it adds.
+        if mode == .duration {
+            let time = end.formatted(Date.FormatStyle(date: .omitted, time: .shortened)
+                .locale(formatter.locale))
+            return "\(formatter.string(from: end)) · \(time)"
+        }
         let left = DateComponentsFormatter()
         left.calendar = { var c = Calendar.current; c.locale = formatter.locale; return c }()
         left.unitsStyle = .abbreviated
@@ -120,25 +191,27 @@ struct KeepAwakeEndTimePicker: View {
         return "\(formatter.string(from: end)) · \(remaining)"
     }
 
-    private var labels: (hour: String, minute: String) {
+    /// `duration` names the "For" side of the switch: a session that lasts a
+    /// chosen length, beside "Until" a chosen time.
+    private var labels: (hour: String, minute: String, duration: String) {
         switch l10n.language {
-        case .enUS: return ("Hour (0–23)", "Minute")
-        case .nl: return ("Uur (0–23)", "Minuut")
-        case .ptBR: return ("Hora (0–23)", "Minuto")
-        case .tr: return ("Saat (0–23)", "Dakika")
-        case .ru: return ("Час (0–23)", "Минута")
-        case .es: return ("Hora (0–23)", "Minuto")
-        case .ca: return ("Hora (0–23)", "Minut")
-        case .sk: return ("Hodina (0–23)", "Minúta")
-        case .cs: return ("Hodina (0–23)", "Minuta")
-        case .de: return ("Stunde (0–23)", "Minute")
-        case .fr: return ("Heure (0–23)", "Minute")
-        case .it: return ("Ora (0–23)", "Minuto")
-        case .ja: return ("時 (0–23)", "分")
-        case .ko: return ("시 (0–23)", "분")
-        case .uk: return ("Година (0–23)", "Хвилина")
-        case .zhHans: return ("小时 (0–23)", "分钟")
-        case .zhTW, .zhHK: return ("小時 (0–23)", "分鐘")
+        case .enUS: return ("Hour (0–23)", "Minute", "For")
+        case .nl: return ("Uur (0–23)", "Minuut", "Gedurende")
+        case .ptBR: return ("Hora (0–23)", "Minuto", "Por")
+        case .tr: return ("Saat (0–23)", "Dakika", "Süre boyunca")
+        case .ru: return ("Час (0–23)", "Минута", "На время")
+        case .es: return ("Hora (0–23)", "Minuto", "Durante")
+        case .ca: return ("Hora (0–23)", "Minut", "Durant")
+        case .sk: return ("Hodina (0–23)", "Minúta", "Na čas")
+        case .cs: return ("Hodina (0–23)", "Minuta", "Na dobu")
+        case .de: return ("Stunde (0–23)", "Minute", "Für")
+        case .fr: return ("Heure (0–23)", "Minute", "Pendant")
+        case .it: return ("Ora (0–23)", "Minuto", "Per")
+        case .ja: return ("時 (0–23)", "分", "指定時間")
+        case .ko: return ("시 (0–23)", "분", "지정 시간 동안")
+        case .uk: return ("Година (0–23)", "Хвилина", "На час")
+        case .zhHans: return ("小时 (0–23)", "分钟", "持续")
+        case .zhTW, .zhHK: return ("小時 (0–23)", "分鐘", "持續")
         }
     }
 }
