@@ -380,6 +380,25 @@ enum FanControlPolicy {
         return last.coolingLevel
     }
 
+    /// Where a reading sits on the drawn curve: held to the graph's axis, with the unrounded level.
+    static func curveOperatingPoint(points: [FanControlCurvePoint],
+                                    temperature: Double) -> (temperature: Double, level: Double)? {
+        guard let first = points.first, let last = points.last,
+              validTemperature(temperature) else { return nil }
+        let axisTemperature = min(Double(maximumCurveTemperature),
+                                  max(Double(minimumCurveTemperature), temperature))
+        guard let index = points.firstIndex(where: { Double($0.temperature) >= temperature }) else {
+            return (axisTemperature, Double(last.coolingLevel))
+        }
+        guard index > 0 else { return (axisTemperature, Double(first.coolingLevel)) }
+        let lower = points[index - 1]
+        let upper = points[index]
+        let progress = (temperature - Double(lower.temperature))
+            / Double(upper.temperature - lower.temperature)
+        return (axisTemperature,
+                Double(lower.coolingLevel) + Double(upper.coolingLevel - lower.coolingLevel) * progress)
+    }
+
     static func validTemperature(_ value: Double) -> Bool {
         value.isFinite && value >= 1 && value < 125
     }

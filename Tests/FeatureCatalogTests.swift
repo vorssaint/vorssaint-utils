@@ -1091,6 +1091,17 @@ enum FeatureCatalogTests {
                 && FanControlPolicy.interpolatedCoolingLevel(points: defaultCurve.points,
                                                              temperature: 80) == 100,
                "the default curve starts at 50 degrees, reaches maximum at 70 and rounds safely up")
+        let betweenSteps = FanControlPolicy.curveOperatingPoint(points: defaultCurve.points, temperature: 61.5)
+        let belowAxis = FanControlPolicy.curveOperatingPoint(points: defaultCurve.points, temperature: 12)
+        let aboveAxis = FanControlPolicy.curveOperatingPoint(points: defaultCurve.points, temperature: 118)
+        suite.expectClose(betweenSteps?.level ?? -1, 57.5,
+                          "the live curve marker follows the line between supported speed steps")
+        suite.expect(betweenSteps?.temperature == 61.5 && belowAxis?.temperature == 20 && belowAxis?.level == 0
+                && aboveAxis?.temperature == 110 && aboveAxis?.level == 100,
+               "the live curve marker stays on the graph at either axis edge")
+        suite.expect(FanControlPolicy.curveOperatingPoint(points: [], temperature: 60) == nil
+                && FanControlPolicy.curveOperatingPoint(points: defaultCurve.points, temperature: .nan) == nil,
+               "the graph omits the live marker without a curve or a valid sensor value")
         let coolingTemperature = [
             FanControlTemperatureReading(source: .hottestSoC, celsius: 59),
         ]
