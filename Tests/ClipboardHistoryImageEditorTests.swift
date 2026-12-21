@@ -137,6 +137,36 @@ struct ClipboardHistoryImageEditorTests {
                 suite.expect(!ClipboardHistoryImageSupport.canEdit(other),
                              "only a single image file offers image Edit")
             }
+
+            // MARK: Share
+            let store = URL(fileURLWithPath: "/tmp/ClipboardImages", isDirectory: true)
+            let present: Set<String> = ["/tmp/ClipboardImages/saved.png", "/Users/me/a.pdf", "/Users/me/b.zip"]
+            let exists: (String) -> Bool = { present.contains($0) }
+            let savedImage = ClipboardHistoryEntry(text: "", kind: .image, imageFile: "saved.png")
+            let files = ClipboardHistoryEntry(text: "", kind: .files,
+                                              filePaths: ["/Users/me/a.pdf", "/Users/me/moved.txt", "/Users/me/b.zip"])
+            suite.expect(ClipboardHistoryShare.canShare(savedImage) && ClipboardHistoryShare.canShare(files),
+                         "copied images and files offer Share")
+            suite.expect(ClipboardHistoryShare.urls(for: savedImage, imageDirectory: store, fileExists: exists)
+                            .map(\.path) == ["/tmp/ClipboardImages/saved.png"],
+                         "a copied image shares its saved file")
+            suite.expect(ClipboardHistoryShare.urls(for: files, imageDirectory: store, fileExists: exists)
+                            .map(\.path) == ["/Users/me/a.pdf", "/Users/me/b.zip"],
+                         "copied files share in their copied order, leaving out any that moved")
+            suite.expect(ClipboardHistoryShare.urls(for: savedImage, imageDirectory: nil, fileExists: exists).isEmpty
+                            && ClipboardHistoryShare.urls(for: savedImage, imageDirectory: store,
+                                                          fileExists: { _ in false }).isEmpty,
+                         "a saved image that is gone leaves nothing to share")
+            for unshareable in [ClipboardHistoryEntry(text: "plain text"),
+                                ClipboardHistoryEntry(text: "https://example.com"),
+                                ClipboardHistoryEntry(text: "", kind: .files, filePaths: []),
+                                ClipboardHistoryEntry(text: "", kind: .image),
+                                ClipboardHistoryEntry(text: "", kind: .image, imageFile: "../saved.png")] {
+                suite.expect(!ClipboardHistoryShare.canShare(unshareable)
+                                && ClipboardHistoryShare.urls(for: unshareable, imageDirectory: store,
+                                                              fileExists: { _ in true }).isEmpty,
+                             "text, links and images outside the history store offer no Share")
+            }
         } catch {
             suite.expect(false, "history image editor fixture: \(error)")
         }
