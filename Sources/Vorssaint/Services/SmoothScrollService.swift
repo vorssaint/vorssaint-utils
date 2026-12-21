@@ -211,6 +211,12 @@ final class SmoothScrollService: ObservableObject {
               sourceProcessID != Self.ownProcessID else {
             return Unmanaged.passUnretained(event)
         }
+        // A Dock stack grid wheel was already turned, capped and sped up at
+        // the HID stage. It reaches the grid from there, so leave this copy
+        // for the annotated inverter to ignore rather than glide it again.
+        guard !DockGridWheelLedger.shared.contains(event) else {
+            return Unmanaged.passUnretained(event)
+        }
         // A stepped capture-loupe notch is a discrete command, so it must
         // reach the overlay now rather than being expanded into a delayed
         // glide. The opposite (fast) loupe mode intentionally keeps that

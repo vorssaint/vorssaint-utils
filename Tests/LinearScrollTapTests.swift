@@ -39,6 +39,11 @@ enum LinearScrollTapTests {
         var passes = true
         func passed(_ event: CGEvent) -> Bool { passes }
     }
+    final class GridTracker {
+        static let shared = GridTracker()
+        var containsPoint = false
+        func contains(_ point: CGPoint) -> Bool { containsPoint }
+    }
     /// Mouse button shortcuts' side-wheel reader, extracted as shipped.
     final class SideWheel {
         typealias ScrollInverter = Inverter
@@ -55,6 +60,7 @@ enum LinearScrollTapTests {
         typealias ScrollWheelTarget = Target
         typealias SessionActivity = Session
         typealias ScrollWheelHIDStage = HIDStage
+        typealias DockStackGridTracker = GridTracker
         typealias AppSwitcher = Switcher
         // Events built here carry this process's id, which the shipped tap
         // skips as its own glide frames.
@@ -91,6 +97,8 @@ enum LinearScrollTapTests {
             StandardDefaults.standard = previousDefaults
             Exceptions.shared.excepted = []
             HIDStage.shared.passes = true
+            GridTracker.shared.containsPoint = false
+            DockGridWheelLedger.shared.reset()
             Switcher.shared.scrollNavigationActive = false
             Target.shared.isOwn = false
             Target.shared.enabled = false
@@ -279,6 +287,73 @@ enum LinearScrollTapTests {
                      "a remote screen's scroll is neither capped nor turned, and leaves the local carry alone")
         HIDStage.shared.passes = true
 
+        // The Dock stack grid's wheel was already turned at the HID stage and
+        // recorded there; the annotated tap must not apply direction, linear
+        // scaling or speed a second time.
+        configure(invert: true, speedKey: .option, speedFactor: 4)
+        let gridWheel = timed(wheel(line: 2, fixed: 2, point: 20, flags: .maskAlternate))
+        DockGridWheelLedger.shared.reset()
+        DockGridWheelLedger.shared.record(gridWheel)
+        suite.expect(deliver(gridWheel) === gridWheel && verticalLine(gridWheel) == 2
+                        && gridWheel.flags.contains(.maskAlternate),
+                     "a HID-prepared Dock stack grid wheel is left alone by the annotated tap")
+
+        // HID preparation runs only inside the cached grid rectangle, turns a
+        // wheel once, records the changed event, and leaves other input alone.
+        configure(linear: false, invert: true)
+        DockGridWheelLedger.shared.reset()
+        let outside = Inverter()
+        let outsideWheel = timed(wheel(line: 2, fixed: 2, point: 20))
+        let untouched = outside.processDockGridAtHID(outsideWheel)?.takeUnretainedValue()
+        suite.expect(untouched === outsideWheel && verticalLine(outsideWheel) == 2
+                        && !DockGridWheelLedger.shared.contains(outsideWheel),
+                     "a wheel outside the Dock stack grid is left for the annotated tap")
+        GridTracker.shared.containsPoint = true
+        let inside = Inverter()
+        let insideWheel = timed(wheel(line: 2, fixed: 2, point: 20))
+        let prepared = inside.processDockGridAtHID(insideWheel)?.takeUnretainedValue()
+        suite.expect(prepared === insideWheel && verticalLine(insideWheel) == -2
+                        && DockGridWheelLedger.shared.contains(insideWheel)
+                        && insideWheel.getIntegerValueField(.eventSourceUserData) == 0,
+                     "a wheel over the Dock stack grid is turned once at HID and recorded")
+        DockGridWheelLedger.shared.reset()
+        let trackpadOverGrid = timed(wheel(continuous: true, line: 0, fixed: 4, point: 40))
+        trackpadOverGrid.setIntegerValueField(.scrollWheelEventScrollPhase, value: 1)
+        let untouchedTrackpad = inside.processDockGridAtHID(trackpadOverGrid)?.takeUnretainedValue()
+        suite.expect(untouchedTrackpad === trackpadOverGrid
+                        && trackpadOverGrid.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == 40
+                        && !DockGridWheelLedger.shared.contains(trackpadOverGrid),
+                     "a trackpad gesture over the grid keeps its phase and is not recorded")
+        configure(linear: false, invert: true)
+        Exceptions.shared.excepted = [.scrollDirection]
+        DockGridWheelLedger.shared.reset()
+        let exceptedGrid = Inverter()
+        let exceptedWheel = timed(wheel(line: 2, fixed: 2, point: 20))
+        let unchanged = exceptedGrid.processDockGridAtHID(exceptedWheel)?.takeUnretainedValue()
+        suite.expect(unchanged === exceptedWheel && verticalLine(exceptedWheel) == 2
+                        && !DockGridWheelLedger.shared.contains(exceptedWheel),
+                     "an excepted grid wheel is not recorded, so its annotated path stays unchanged")
+        configure(linear: false, invert: true, invertHorizontal: true, sidewaysKey: .shift)
+        DockGridWheelLedger.shared.reset()
+        let redirected = Inverter()
+        let shiftedWheel = timed(wheel(line: 2, fixed: 2, point: 20, flags: .maskShift))
+        _ = redirected.processDockGridAtHID(shiftedWheel)
+        suite.expect(shiftedWheel.getIntegerValueField(.scrollWheelEventDeltaAxis1) == 0
+                        && shiftedWheel.getIntegerValueField(.scrollWheelEventDeltaAxis2) == -2
+                        && !shiftedWheel.flags.contains(.maskShift)
+                        && shiftedWheel.getIntegerValueField(.eventSourceUserData) == ScrollWheelSupport.horizontalRedirectTag
+                        && DockGridWheelLedger.shared.contains(shiftedWheel),
+                     "a redirected grid wheel keeps its horizontal redirect marker and is recorded for the annotated skip")
+        configure(linear: true, lines: 3, invert: false)
+        DockGridWheelLedger.shared.reset()
+        let capped = Inverter()
+        let cappedWheel = timed(wheel(line: 7, fixed: 7, point: 70))
+        let cappedResult = capped.processDockGridAtHID(cappedWheel)?.takeUnretainedValue()
+        suite.expect(cappedResult === cappedWheel && verticalLine(cappedWheel) == 3
+                        && DockGridWheelLedger.shared.contains(cappedWheel),
+                     "linear scrolling caps a grid wheel at HID once and records the result")
+        DockGridWheelLedger.shared.reset()
+
         // The session taps that keep the wheel read it through this copy.
         configure(invert: true)
         let notch = wheel(line: 2, fixed: 2, point: 20)
@@ -423,6 +498,11 @@ enum LinearScrollTapTests {
         defaults.set(false, forKey: AppFeature.scrollSpeed.availabilityKey)
         lifecycle.syncWithPreferences()
         suite.expect(!lifecycle.isRunning && !Target.shared.enabled, "an old enabled switch cannot rearm an uninstalled feature")
+    }
+
+    private static func timed(_ event: CGEvent) -> CGEvent {
+        event.timestamp = mach_absolute_time()
+        return event
     }
 
     private static func verticalLine(_ event: CGEvent) -> Int64 {
