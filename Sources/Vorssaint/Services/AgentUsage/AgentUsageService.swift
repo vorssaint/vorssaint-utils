@@ -570,7 +570,10 @@ final class AgentUsageService: ObservableObject {
             guard !entries.isEmpty else { return }
             changed = true
             let isSubagent = provider == .opencode && !cursor.state.parentSession.isEmpty
-            let turnFile = provider == .opencode && !cursor.state.session.isEmpty ? "\(path)#\(cursor.state.session)" : path
+            // The live listing and checkpoint describe the same Vibe turn.
+            let turnFile = provider == .vibe && path.hasSuffix("/" + VibeReader.summary)
+                ? URL(fileURLWithPath: path).deletingLastPathComponent().appending(path: VibeReader.current).path
+                : provider == .opencode && !cursor.state.session.isEmpty ? "\(path)#\(cursor.state.session)" : path
             let tracksTurns = isSubagent ? false : cursor.tracksTurns
             let parent = isSubagent ? "\(path)#\(cursor.state.parentSession)"
                 : cursor.parent ?? cursor.codexParent(among: cursors)

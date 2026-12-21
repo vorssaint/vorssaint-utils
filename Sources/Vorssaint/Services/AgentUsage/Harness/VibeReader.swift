@@ -14,6 +14,7 @@ import Foundation
 /// transcript, journal and chunks are never opened.
 struct VibeReader: AgentHarnessReader {
     static let metadata = "meta.json"
+    static let summary = "listing-summary.json"
     static let current = "CURRENT"
 
     var provider: AgentProvider { .vibe }
@@ -62,15 +63,35 @@ struct VibeReader: AgentHarnessReader {
         let date = min(updated, now)
         switch status {
         case "running", "blocked":
-            guard let start = AgentLogParser.seconds(meta["turnStart"]), start <= date else { return [] }
-            return [.turnBegan(start), .turnActive(date), .turnBlocked(status == "blocked"),
-                    .turnContext(model: "", project: project)]
+            var entries: [AgentLogEntry] = []
+            if let start = AgentLogParser.seconds(meta["turnStart"]), start <= date {
+                entries.append(.turnBegan(start))
+            }
+            return entries + [.turnActive(date), .turnBlocked(status == "blocked"),
+                              .turnContext(model: "", project: project)]
         case "idle", "failed", "archived":
             let completed = status == "idle" && meta["turnStatus"] as? String == "completed"
             return [.turnEnded(AgentLogParser.seconds(meta["turnEnd"]) ?? date, completed: completed, duration: nil)]
         default:
             return []
         }
+    }
+
+    // The desktop app publishes the listing before it checkpoints the turn.
+    // Keep only the public status and timestamps, never the preview or reason.
+    static func liveSummary(_ data: Data, files: CursorTranscriptAccess) -> Data? {
+        guard let entry = AgentLogParser.object(data)?["entry"] as? [String: Any],
+              let session = entry["session"] as? [String: Any],
+              let id = session["id"] as? String, !id.isEmpty,
+              session["parentSessionId"] as? String == nil,
+              let status = session["status"] as? [String: Any],
+              let type = status["type"] as? String,
+              let updated = session["updatedAt"] as? NSNumber else { return nil }
+        var result: [String: Any] = ["session_id": id, "sessionStatus": type, "updatedAt": updated]
+        if let meta = files.contents(of: metadata, limit: AgentLogReader.maximumLine).flatMap(AgentLogParser.object) {
+            result["origin_directory"] = meta["origin_directory"]
+        }
+        return try? JSONSerialization.data(withJSONObject: result)
     }
 
     /// One object for `parse` from a unified session's `CURRENT`: the
@@ -109,6 +130,15 @@ struct VibeReader: AgentHarnessReader {
             object["turnStatus"] = turn["status"]
             object["turnStart"] = turn["startedAt"]
             object["turnEnd"] = turn["completedAt"]
+        }
+        // While a newer turn is running the last checkpoint can still be idle.
+        if let data = files.contents(of: summary, limit: AgentLogReader.maximumLine),
+           let live = liveSummary(data, files: files).flatMap(AgentLogParser.object),
+           let latest = AgentLogParser.seconds(live["updatedAt"]),
+           latest >= (AgentLogParser.seconds(session["updatedAt"]) ?? .distantPast),
+           let type = live["sessionStatus"] as? String,
+           type == "running" || type == "blocked" {
+            object["sessionStatus"] = nil
         }
         return try? JSONSerialization.data(withJSONObject: object)
     }

@@ -53,6 +53,19 @@ enum HarnessReaderContractTests {
             let saved = AgentUsageArchive.Contents(providers: [.vibe], store: store.saved, cursors: [])
             let encoded = AgentUsageArchive.encode(saved, build: "test")
             suite.expect(AgentUsageArchive.decode(encoded, build: "test") == saved, "A blocked Vibe turn survives a restart")
+            let root = AgentLogRoot(provider: .vibe, url: AgentLogRoot.canonical(folder))
+            let listing = root.url.appending(path: "unified/x/listing-summary.json")
+            try FileManager.default.createDirectory(at: listing.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let summary = #"{"entry":{"session":{"id":"x","status":{"type":"running"},"updatedAt":1790000300000,"preview":"private"}}}"#
+            try line(summary).write(to: listing)
+            suite.expect(AgentLogReader.isLog(listing.path) && root.accepts(listing.path), "Vibe watches the live listing")
+            let cursor = AgentLogCursor(path: listing.path, provider: .vibe)
+            var activity: [AgentLogEntry] = []
+            AgentLogReader.readAppended(cursor) { data in
+                suite.expect(!String(decoding: data, as: UTF8.self).contains("private"), "Vibe drops listing previews")
+                activity = VibeReader().parse(data, state: &cursor.state, now: now)
+            }
+            suite.expect(activity.contains(.turnActive(now)), "Vibe starts from a listing before CURRENT advances")
             _ = try publish("running")
             suite.expect(store.turns["x"]?.blocked == false, "Vibe resumes")
             let finished = try publish("idle", "completed")
