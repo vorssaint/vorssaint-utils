@@ -55,11 +55,13 @@ extension FeatureStrings {
     static func diskAnalyzer(_ language: AppLanguage) -> DiskAnalyzerFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -69,6 +71,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .ca: return .ca
         }
     }
 }
@@ -807,5 +810,152 @@ extension DiskAnalyzerFeatureStrings {
         itemsInFolder: "Найбільші об’єкти",
         smallerFiles: "Менші файли",
         otherItems: "Інше"
+    )
+
+    static let nl = DiskAnalyzerFeatureStrings(
+        pageTitle: "Schijfopslagkaart",
+        hubDescription: "Zie wat de schijf vult, bekijk de grootste items en verplaats wat je niet meer nodig hebt naar de prullenmand",
+        panelCaption: "Zoek wat ruimte gebruikt",
+        settingsIntro: "Zie op een groottekaart wat de schijf vult, zoom in op grote mappen en verplaats wat je niet meer nodig hebt naar de prullenmand.",
+        openInUtilities: "Open in Hulpmiddelen",
+        scanOptionsSection: "Scannen",
+        displaySection: "Weergave",
+        permissionsSection: "Bevoegdheden",
+        confirmTrash: "Bevestigen voor prullenmand",
+        confirmTrashCaption: "Vraag eerst voordat bestanden of mappen naar de prullenmand worden verplaatst.",
+        showItemList: "Groottelijst tonen",
+        showItemListCaption: "Toont de grootste items onder de kaart in Hulpmiddelen.",
+        nestingDepth: "Kaartdiepte",
+        nestingDepthCaption: "Hoeveel mapniveaus binnen elk vak worden getekend voordat je inzoomt.",
+        grantFullDiskAccess: "Volledige schijftoegang verlenen…",
+        fullDiskGranted: "Volledige schijftoegang is verleend",
+        scanHome: "Thuismap scannen",
+        scanStartupDisk: "Opstartschijf scannen",
+        chooseFolder: "Kies map…",
+        rescan: "Opnieuw scannen",
+
+        newScan: "Nieuwe scan",
+        cancel: "Annuleer",
+        includeHidden: "Verborgen bestanden meenemen",
+        includeHiddenCaption: "Telt puntbestanden en andere items die Finder normaal verbergt.",
+        scanningFormat: "Scannen… %@ · %d items",
+        emptyTitle: "Map scannen",
+        emptySubtitle: "De thuismap is een goed begin. Volledige schijftoegang helpt bij systeemmappen.",
+        scanFailed: "Die locatie kon niet worden gescand. Controleer de bevoegdheden en probeer het opnieuw.",
+        partialResultsNote: "Sommige mappen konden niet worden gelezen. De resultaten zijn onvolledig.",
+        itemChangedRescan: "Dat item is sinds de scan gewijzigd. Scan opnieuw voordat je het naar de prullenmand verplaatst.",
+        revealInFinder: "Toon in Finder",
+        copyPath: "Kopieer pad",
+        moveToTrash: "Verplaats naar prullenmand",
+        confirmTrashFormat: "“%@” naar de prullenmand verplaatsen?",
+        confirmTrashMessage: "Je kunt het later terugzetten vanuit de prullenmand.",
+        trashUnavailable: "Dit item kan met de huidige bevoegdheden niet naar de prullenmand worden verplaatst.",
+        zoomIn: "Zoom in",
+        sizeLabel: "Grootte",
+        percentOfParentFormat: "%@ van bovenliggende map",
+        filesFormat: "%d items",
+        selectedNone: "Klik op een vak om het te bekijken",
+        fullDiskNote: "Volledige schijftoegang ontgrendelt systeemmappen die de scan nog niet kan zien.",
+        itemsInFolder: "Grootste items",
+        smallerFiles: "Kleinere bestanden",
+        otherItems: "Overige items"
+    )
+
+    static let cs = DiskAnalyzerFeatureStrings(
+        pageTitle: "Mapa úložiště",
+        hubDescription: "Barevná mapa ukáže, co zaplňuje disk; velké složky můžete zobrazit nebo přesunout do Koše",
+        panelCaption: "Zjistěte, co zabírá místo",
+        settingsIntro: "Mapa podle velikosti ukáže, co zaplňuje disk; můžete projít velké složky a nepotřebné přesunout do Koše.",
+        openInUtilities: "Otevřít v Nástrojích",
+        scanOptionsSection: "Skenování",
+        displaySection: "Zobrazení",
+        permissionsSection: "Oprávnění",
+        confirmTrash: "Potvrdit před Košem",
+        confirmTrashCaption: "Zeptat se před přesunutím souborů nebo složek do Koše.",
+        showItemList: "Zobrazit seznam podle velikosti",
+        showItemListCaption: "Zobrazí největší položky pod mapou v Nástrojích.",
+        nestingDepth: "Vnoření mapy",
+        nestingDepthCaption: "Kolik úrovní složek vykreslit v každém bloku před přiblížením.",
+        grantFullDiskAccess: "Udělit plný přístup k disku…",
+        fullDiskGranted: "Plný přístup k disku je udělen",
+        scanHome: "Skenovat domovskou složku",
+        scanStartupDisk: "Skenovat startovací disk",
+        chooseFolder: "Vybrat složku…",
+        rescan: "Skenovat znovu",
+
+        newScan: "Nové skenování",
+        cancel: "Zrušit",
+        includeHidden: "Zahrnout skryté soubory",
+        includeHiddenCaption: "Počítá soubory s tečkou a další položky, které Finder běžně skrývá.",
+        scanningFormat: "Skenování… %@ · %d položek",
+        emptyTitle: "Skenovat složku",
+        emptySubtitle: "Domovská složka je dobrý začátek. Plný přístup k disku pomůže v systémových oblastech.",
+        scanFailed: "Toto umístění se nepodařilo naskenovat. Zkontrolujte oprávnění a zkuste to znovu.",
+        partialResultsNote: "Některé složky se nepodařilo přečíst. Výsledky jsou částečné.",
+        itemChangedRescan: "Tato položka se od skenování změnila. Před přesunutím do Koše skenujte znovu.",
+        revealInFinder: "Zobrazit ve Finderu",
+        copyPath: "Kopírovat cestu",
+        moveToTrash: "Přesunout do Koše",
+        confirmTrashFormat: "Přesunout „%@“ do Koše?",
+        confirmTrashMessage: "Později ji můžete obnovit z Koše.",
+        trashUnavailable: "Tuto položku nelze se současnými oprávněními přesunout do Koše.",
+        zoomIn: "Přiblížit",
+        sizeLabel: "Velikost",
+        percentOfParentFormat: "%@ z nadřazené",
+        filesFormat: "%d položek",
+        selectedNone: "Kliknutím na pole zobrazíte podrobnosti",
+        fullDiskNote: "Plný přístup k disku odemkne systémové složky, které skenování zatím nevidí.",
+        itemsInFolder: "Největší položky",
+        smallerFiles: "Menší soubory",
+        otherItems: "Ostatní položky"
+    )
+
+    static let ca = DiskAnalyzerFeatureStrings(
+        pageTitle: "Mapa d’emmagatzematge",
+        hubDescription: "Mira què omple el disc, llista els elements més grans i envia a la Paperera el que ja no necessitis",
+        panelCaption: "Descobreix què ocupa espai",
+        settingsIntro: "Mira què omple el disc amb un mapa per mida, entra en carpetes grans i envia a la Paperera el que ja no necessitis.",
+        openInUtilities: "Obre a Utilitats",
+        scanOptionsSection: "Anàlisi",
+        displaySection: "Visualització",
+        permissionsSection: "Permisos",
+        confirmTrash: "Confirma abans de la Paperera",
+        confirmTrashCaption: "Pregunta abans d’enviar arxius o carpetes a la Paperera.",
+        showItemList: "Mostra la llista per mida",
+        showItemListCaption: "Llista els elements més grans sota el mapa a Utilitats.",
+        nestingDepth: "Imbricació del mapa",
+        nestingDepthCaption: "Quants nivells de carpetes dibuixar dins de cada quadre abans d’ampliar.",
+        grantFullDiskAccess: "Concedeix accés complet al disc…",
+        fullDiskGranted: "Accés complet al disc concedit",
+        scanHome: "Analitza la carpeta d’inici",
+        scanStartupDisk: "Analitza el disc d’arrencada",
+        chooseFolder: "Tria una carpeta…",
+        rescan: "Torna a analitzar",
+
+        newScan: "Nova anàlisi",
+        cancel: "Cancel·la",
+        includeHidden: "Inclou els arxius ocults",
+        includeHiddenCaption: "Compta els arxius amb punt i altres elements que el Finder sol amagar.",
+        scanningFormat: "Analitzant… %@ · %d elements",
+        emptyTitle: "Analitza una carpeta",
+        emptySubtitle: "La carpeta d’inici és un bon punt de partida. L’accés complet al disc ajuda en àrees del sistema.",
+        scanFailed: "No s’ha pogut analitzar aquesta ubicació. Comprova els permisos i torna-ho a provar.",
+        partialResultsNote: "Algunes carpetes no s’han pogut llegir. Els resultats són parcials.",
+        itemChangedRescan: "Aquest element ha canviat des de l’anàlisi. Torna a analitzar abans d’enviar-lo a la Paperera.",
+        revealInFinder: "Mostra al Finder",
+        copyPath: "Copia la ruta",
+        moveToTrash: "Envia a la Paperera",
+        confirmTrashFormat: "Vols enviar “%@” a la Paperera?",
+        confirmTrashMessage: "Més endavant el podràs restaurar des de la Paperera.",
+        trashUnavailable: "Amb els permisos actuals no es pot enviar aquest element a la Paperera.",
+        zoomIn: "Amplia",
+        sizeLabel: "Mida",
+        percentOfParentFormat: "%@ del superior",
+        filesFormat: "%d elements",
+        selectedNone: "Fes clic en un quadre per inspeccionar-lo",
+        fullDiskNote: "L’accés complet al disc desbloqueja carpetes del sistema que l’anàlisi encara no veu.",
+        itemsInFolder: "Elements més grans",
+        smallerFiles: "Arxius més petits",
+        otherItems: "Altres elements"
     )
 }
