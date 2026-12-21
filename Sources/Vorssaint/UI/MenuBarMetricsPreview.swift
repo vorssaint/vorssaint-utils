@@ -173,34 +173,10 @@ struct MenuBarMetricsPreview: View {
                           style: style,
                           pressure: pressure)
         case let .networkBlock(down, up, style):
-            let rows = networkUploadFirst ? [("↑", up), ("↓", down)] : [("↓", down), ("↑", up)]
-            VStack(alignment: .trailing, spacing: -0.6) {
-                Text(rows[0].0 + rows[0].1)
-                    .lineLimit(1)
-                Text(rows[1].0 + rows[1].1)
-                    .lineLimit(1)
-            }
-            .font(.system(size: MenuBarRenderer.networkBlockFontSize(style: style),
-                          weight: .semibold,
-                          design: .monospaced))
-            .foregroundStyle(.white)
-            .frame(width: MenuBarRenderer.rateBlockWidth(style: style),
-                   height: style == .readable ? 22 : 20,
-                   alignment: .center)
+            rateBlock(rows: networkUploadFirst ? [("↑", up), ("↓", down)] : [("↓", down), ("↑", up)],
+                      style: style)
         case let .diskActivityBlock(read, write, style):
-            VStack(alignment: .trailing, spacing: -0.6) {
-                Text("R\(read)")
-                    .lineLimit(1)
-                Text("W\(write)")
-                    .lineLimit(1)
-            }
-            .font(.system(size: MenuBarRenderer.networkBlockFontSize(style: style),
-                          weight: .semibold,
-                          design: .monospaced))
-            .foregroundStyle(.white)
-            .frame(width: MenuBarRenderer.rateBlockWidth(style: style),
-                   height: style == .readable ? 22 : 20,
-                   alignment: .center)
+            rateBlock(rows: [("R", read), ("W", write)], style: style)
         case let .batteryBlock(percent, isCharging, externalConnected, warning, style):
             HStack(spacing: style == .readable ? 5 : 4) {
                 Image(systemName: BatteryPowerSupport.menuBarSymbol(percent: percent,
@@ -258,6 +234,29 @@ struct MenuBarMetricsPreview: View {
         }
         .foregroundStyle(.white)
         .fixedSize(horizontal: true, vertical: true)
+    }
+
+    /// The stacked rates as the menu bar draws them: each label in a fixed
+    /// column at the left edge, each value right-aligned.
+    private func rateBlock(rows: [(label: String, value: String)], style: MenuBarBlockStyle) -> some View {
+        VStack(spacing: -0.6) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(spacing: 0) {
+                    Text(row.label)
+                    Spacer(minLength: 0)
+                    Text(row.value)
+                }
+                .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 0.5)
+        .font(.system(size: MenuBarRenderer.networkBlockFontSize(style: style),
+                      weight: .semibold,
+                      design: .monospaced))
+        .foregroundStyle(.white)
+        .frame(width: MenuBarRenderer.rateBlockWidth(style: style),
+               height: style == .readable ? 22 : 20,
+               alignment: .center)
     }
 
     private func usageBarBlock(label: String,
