@@ -54,6 +54,22 @@ enum PointerInputFeatureTests {
         suite.expect(!press(open).stillTargets(save, frontPID: 11, receiver: 20, owner: 11)
                      && !press(nil, native: false).stillTargets(open, frontPID: 11, receiver: 20, owner: 11),
                      "a new panel cannot inherit a pending press")
+        suite.expect(Route.menu.isCurrent(age: 0.7, searched: 0) && !Route.menu.isCurrent(age: 0.8, searched: 0)
+                     && press(open).isCurrent(age: 0.2, searched: 0) && !press(open).isCurrent(age: 0.3, searched: 0),
+                     "a click that waited through a stall is not replayed")
+        suite.expect(Route.menu.isCurrent(age: 1.6, searched: 1.5) && !Route.menu.isCurrent(age: 2.4, searched: 1.5)
+                     && !Route.menu.isCurrent(age: 2, searched: 2) && !Route.menu.isCurrent(age: 2.426, searched: 2.426)
+                     && !Route.menu.isCurrent(age: 4, searched: 4),
+                     "a slow look through large menus still runs the command, within a limit")
+        typealias Focus = MouseNavigationSupport.Focus<NSObject>
+        let before = Focus(element: sheet, windowID: 20, panel: nil)
+        suite.expect(before.stillTargetsMenu(before, receiver: 20)
+                     && !before.stillTargetsMenu(before, receiver: 21)
+                     && !before.stillTargetsMenu(nil, receiver: 20)
+                     && !before.stillTargetsMenu(Focus(element: sheet, windowID: 21, panel: nil), receiver: 20)
+                     && !before.stillTargetsMenu(Focus(element: NSObject(), windowID: 20, panel: nil), receiver: 20)
+                     && !before.stillTargetsMenu(Focus(element: sheet, windowID: 20, panel: open), receiver: 20),
+                     "a menu command needs the original window and focused element after the search")
         for (consumed, raw) in [(Int64(3), Int64(4)), (4, 3)] {
             var gestures = MouseNavigationSupport.Gestures()
             gestures.begin(consumed, route: press(open))
@@ -627,6 +643,18 @@ enum PointerInputFeatureTests {
         suite.expect(MouseNavigationSupport.itemToPress(enabled: [nil, "Back"], disabled: [[], []],
                                                         searchedInFull: true)?.readEnabled == true,
                "an item that reads enabled keeps its shortcut fallback")
+        var matches = MouseNavigationSupport.MenuMatches<String>()
+        matches.record("Unknown", enabled: nil)
+        func selection(complete: Bool) -> (item: String, shortcut: Int, readEnabled: Bool)? {
+            MouseNavigationSupport.itemToPress(enabled: [matches.enabled], disabled: [matches.unconfirmed],
+                                               searchedInFull: complete)
+        }
+        suite.expect(selection(complete: false) == nil && selection(complete: true)?.readEnabled == false,
+                     "a missing enabled state never authorizes the keyboard fallback, even for one match")
+        matches.record("Back", enabled: true)
+        matches.record("Later", enabled: true)
+        suite.expect(selection(complete: false)?.item == "Back" && selection(complete: false)?.readEnabled == true,
+                     "the first confirmed item wins over an earlier unknown match")
         suite.expect(MouseNavigationSupport.itemToPress(enabled: [nil, nil] as [String?], disabled: [[], []],
                                                         searchedInFull: true) == nil,
                "with no item carrying a shortcut there is nothing to press")
