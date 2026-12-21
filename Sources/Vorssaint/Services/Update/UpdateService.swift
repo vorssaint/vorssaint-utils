@@ -366,7 +366,7 @@ final class UpdateService: ObservableObject {
         }
         // Quit so the installer can replace the bundle; it relaunches us.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            NSApp.terminate(nil)
+            AppDelegate.terminateForBundleChange()
         }
     }
 
@@ -395,7 +395,7 @@ final class UpdateService: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 if granted {
-                    NSApp.terminate(nil)
+                    AppDelegate.terminateForBundleChange()
                 } else {
                     ExtraBrightnessService.shared.syncWithPreferences()
                     // The user dismissed the admin prompt: keep the offer so
