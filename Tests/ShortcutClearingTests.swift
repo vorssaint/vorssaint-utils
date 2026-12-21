@@ -98,21 +98,26 @@ enum ShortcutClearingTests {
     final class Window: NSObject {
         weak var firstResponder: AnyObject?
         var acceptsFocus = true
+        var nextSelections = 0
+        var previousSelections = 0
         func makeFirstResponder(_ responder: AnyObject) -> Bool {
             guard acceptsFocus else { return false }
             firstResponder = responder
             return true
         }
+        func selectNextKeyView(_ sender: Any?) { nextSelections += 1 }
+        func selectPreviousKeyView(_ sender: Any?) { previousSelections += 1 }
     }
     class NSButton: NSObject {
         var window: Window? = Window()
         var isEnabled = true
         var title = ""
         var acceptsFirstResponder: Bool { false }
+        var keyDownCalls = 0
         func resignFirstResponder() -> Bool { true }
         func viewDidMoveToWindow() {}
         func performKeyEquivalent(with event: NSEvent) -> Bool { false }
-        func keyDown(with event: NSEvent) {}
+        func keyDown(with event: NSEvent) { keyDownCalls += 1 }
         func flagsChanged(with event: NSEvent) {}
     }
     enum ShortcutRecordingTap {
@@ -434,6 +439,106 @@ enum ShortcutClearingTests {
             for key in role.requiredEnableKeys { defaults.set(true, forKey: key) }
             row.reset()
         }
+        // Issue #5043: macOS 14's SwiftUI focus observer loop when Tab is
+        // traversed synchronously from a focused shortcut field. The fake
+        // window records the traversal the deferred block performs.
+        func keyEvent(_ keyCode: UInt16, modifiers: NSEvent.ModifierFlags = []) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                             timestamp: 0, windowNumber: 0, context: nil,
+                             characters: "\t", charactersIgnoringModifiers: "\t",
+                             isARepeat: false, keyCode: keyCode)!
+        }
+        // Other suites can leave sources that return a single run-loop turn
+        // early, so wait until a sentinel queued behind the deferred block runs.
+        func drainMainQueue() {
+            var drained = false
+            DispatchQueue.main.async { drained = true }
+            let deadline = Date().addingTimeInterval(1)
+            while !drained && Date() < deadline {
+                RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.001))
+            }
+            suite.expect(drained, "the main queue drains during the Tab traversal test")
+        }
+        let focused = RecorderButton()
+        focused.defersKeyViewTraversal = true
+        focused.keyboardNavigationEnabled = true
+        let focusedWindow = focused.window!
+        _ = focusedWindow.makeFirstResponder(focused)
+        focused.keyDown(with: keyEvent(UInt16(kVK_Tab)))
+        suite.expect(focusedWindow.nextSelections == 0 && focused.keyDownCalls == 0,
+                     "macOS 14 Tab is taken out of the synchronous keyDown path")
+        drainMainQueue()
+        suite.expect(focusedWindow.nextSelections == 1 && focusedWindow.previousSelections == 0,
+                     "macOS 14 Tab still selects the next key view after the event returns")
+
+        let backwards = RecorderButton()
+        backwards.defersKeyViewTraversal = true
+        backwards.keyboardNavigationEnabled = true
+        let backwardsWindow = backwards.window!
+        _ = backwardsWindow.makeFirstResponder(backwards)
+        backwards.keyDown(with: keyEvent(UInt16(kVK_Tab), modifiers: .shift))
+        drainMainQueue()
+        suite.expect(backwardsWindow.previousSelections == 1 && backwardsWindow.nextSelections == 0,
+                     "macOS 14 Shift-Tab still selects the previous key view")
+
+        let modified = RecorderButton()
+        modified.defersKeyViewTraversal = true
+        modified.keyboardNavigationEnabled = true
+        let modifiedWindow = modified.window!
+        _ = modifiedWindow.makeFirstResponder(modified)
+        modified.keyDown(with: keyEvent(UInt16(kVK_Tab), modifiers: .command))
+        drainMainQueue()
+        suite.expect(modifiedWindow.nextSelections == 0 && modified.keyDownCalls == 1,
+                     "Command-Tab keeps the ordinary keyDown path")
+
+        let native = RecorderButton()
+        native.defersKeyViewTraversal = false
+        native.keyboardNavigationEnabled = true
+        let nativeWindow = native.window!
+        _ = nativeWindow.makeFirstResponder(native)
+        native.keyDown(with: keyEvent(UInt16(kVK_Tab)))
+        drainMainQueue()
+        suite.expect(nativeWindow.nextSelections == 0 && native.keyDownCalls == 1,
+                     "macOS 15 and later keep native key-view traversal")
+
+        let moved = RecorderButton()
+        moved.defersKeyViewTraversal = true
+        moved.keyboardNavigationEnabled = true
+        let movedWindow = moved.window!
+        _ = movedWindow.makeFirstResponder(moved)
+        moved.keyDown(with: keyEvent(UInt16(kVK_Tab)))
+        let elsewhere = NSObject()
+        _ = movedWindow.makeFirstResponder(elsewhere)
+        drainMainQueue()
+        suite.expect(movedWindow.nextSelections == 0,
+                     "deferred traversal does not steal focus after it moved elsewhere")
+
+        let gated = RecorderButton()
+        gated.defersKeyViewTraversal = true
+        gated.keyboardNavigationEnabled = false
+        let gatedWindow = gated.window!
+        _ = gatedWindow.makeFirstResponder(gated)
+        gated.keyDown(with: keyEvent(UInt16(kVK_Tab)))
+        drainMainQueue()
+        suite.expect(gatedWindow.nextSelections == 0 && gatedWindow.previousSelections == 0
+                     && gated.keyDownCalls == 1,
+                     "keyboard navigation off keeps plain Tab on the ordinary inert path")
+
+        let listening = RecorderButton()
+        listening.defersKeyViewTraversal = true
+        listening.keyboardNavigationEnabled = true
+        let listeningWindow = listening.window!
+        _ = listeningWindow.makeFirstResponder(listening)
+        var invalid = 0
+        listening.invalidAction = { invalid += 1 }
+        listening.beginRecording()
+        listening.keyDown(with: keyEvent(UInt16(kVK_Tab)))
+        drainMainQueue()
+        listening.stopRecording()
+        suite.expect(listeningWindow.nextSelections == 0 && listeningWindow.previousSelections == 0
+                     && invalid == 1,
+                     "Tab while recording stays with shortcut capture instead of moving focus")
+
         let emojiKey = DefaultsKey.commandBarEmojiShortcut
         let original = GlobalShortcut.commandBarEmojiDefault
         let changed = GlobalShortcut(keyCode: Int64(kVK_ANSI_3), modifiers: [.command, .shift])
