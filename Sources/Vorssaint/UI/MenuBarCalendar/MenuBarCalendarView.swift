@@ -173,7 +173,7 @@ struct MenuBarCalendarView: View {
                     .padding(.vertical, 12)
             } else {
                 ScrollView {
-                    VStack(spacing: 2) {
+                    VStack(spacing: 1) {
                         ForEach(events) { event in
                             eventRow(event)
                         }
@@ -213,8 +213,9 @@ struct MenuBarCalendarView: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 6)
-            .padding(.vertical, 4)
+            .padding(.vertical, 2.5)
             .contentShape(Rectangle())
+            .modifier(AgendaRowHover())
         }
         .buttonStyle(.plain)
         .help(eventDetail(event))
@@ -359,6 +360,19 @@ struct MenuBarCalendarView: View {
         } else {
             NSWorkspace.shared.openApplication(at: application, configuration: configuration)
         }
+    }
+}
+
+/// Rows sit close together, as in a menu, so the one under the pointer is
+/// highlighted to show which event a click opens.
+private struct AgendaRowHover: ViewModifier {
+    @State private var hovered = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(Color.primary.opacity(hovered ? 0.08 : 0),
+                        in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .onHover { hovered = $0 }
     }
 }
 
