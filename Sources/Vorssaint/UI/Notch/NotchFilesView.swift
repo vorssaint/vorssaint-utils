@@ -9,7 +9,7 @@ struct NotchFilesView: View {
     @ObservedObject var service: NotchService
     @ObservedObject private var shelf = ShelfService.shared
     @ObservedObject private var l10n = L10n.shared
-    @State private var shareAnchor = ShelfSharePickerAnchor.Anchor()
+    @State private var shareAnchor = ShelfSharePickerAnchor.Anchor(origin: .island)
     @ObservedObject private var features = FeatureRuntime.shared
     @ObservedObject private var archives = NotchFileToolsService.shared
     @ObservedObject private var media = NotchFileToolsService.shared.media
@@ -69,7 +69,8 @@ struct NotchFilesView: View {
                                pinnedIDs: shelf.pinnedIDs,
                                revealID: shelf.revealTargetID,
                                revealSerial: shelf.addSerial,
-                               sideways: true)
+                               sideways: true,
+                               shareOrigin: .island)
                     .frame(maxHeight: .infinity)
             }
             if showsArchiveStatus {
