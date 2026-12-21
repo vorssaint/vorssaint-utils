@@ -165,7 +165,7 @@ struct NotchSettings: View {
             }
             if enabled, AppFeature.notch.isAvailable, !(hover && hideUntilHover && !hiddenShowsActivity), !notch.geometry.isNotched, !permissions.accessibility {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(text.menuBarAccessHint)
+                    Text(l10n.s.accessibilityNamed(text.menuBarAccessHint, language: l10n.language))
                         .font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     PermissionRow(kind: .accessibility)

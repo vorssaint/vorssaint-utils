@@ -46,102 +46,168 @@ enum PermissionSystemNamingTests {
         suite.expect(AccessibilityPermissionNaming.symbolName(for: version(27, 3)) == "square.stack.3d.up.fill",
                      "override permission gets its own icon")
 
-        suite.expect(AccessibilityPermissionNaming.guideOverride(for: version(26, 6), guide: enGuide) == nil,
-                     "legacy guide strings are left untouched")
-        let deviceGuide = AccessibilityPermissionNaming.guideOverride(for: version(27, 2), guide: enGuide)
-        suite.expect(deviceGuide?.stepOpen == enGuide.deviceStepOpen
-                && deviceGuide?.stepToggle == enGuide.deviceStepToggle,
-                     "27.0-27.2 guide uses the localized Device Control & Data Access strings")
-        suite.expect(deviceGuide?.stepOpen.contains("Open System Settings") == true
-                && deviceGuide?.stepOpen.contains("macOS opened") == false,
-                     "27.0-27.2 guide points at the prompt's Open System Settings button")
-        suite.expect(AccessibilityPermissionNaming.guideOverride(for: version(27, 3), guide: enGuide) == nil,
-                     "27.3+ uses the localized scoped guide instead of an override")
-
         suite.expect(AccessibilityPermissionNaming.instruction(for: version(26, 6), guide: enGuide) == nil,
                      "legacy rows do not add a second instruction")
         suite.expect(AccessibilityPermissionNaming.instruction(for: version(27, 0), guide: enGuide)
                 == enGuide.deviceInstruction,
                      "27.0-27.2 row instruction names the renamed section")
-        suite.expect(AccessibilityPermissionNaming.instruction(for: version(27, 3), guide: enGuide) == nil,
-                     "27.3+ uses the localized scoped instructions")
+        suite.expect(AccessibilityPermissionNaming.instruction(for: version(27, 3), guide: enGuide)
+                == enGuide.appControlInstructions,
+                     "27.3+ row instruction uses the override route")
 
-        let localizedGuide = enGuide
-        let legacyGuide = localizedGuide.applying(nil)
-        suite.expect(legacyGuide.stepOpen == localizedGuide.stepOpen
-                && legacyGuide.stepToggle == localizedGuide.stepToggle
-                && legacyGuide.staleHint == localizedGuide.staleHint
-                && legacyGuide.appControlInstructions == localizedGuide.appControlInstructions,
-                     "nil override preserves the localized guide")
-        let appliedOverride = AccessibilityPermissionNaming.guideOverride(for: version(27, 2), guide: enGuide)
-        let overrideGuideStrings = localizedGuide.applying(appliedOverride)
-        suite.expect(overrideGuideStrings.stepOpen == appliedOverride?.stepOpen
-                && overrideGuideStrings.stepToggle == appliedOverride?.stepToggle
-                && overrideGuideStrings.title == localizedGuide.title
-                && overrideGuideStrings.granted == localizedGuide.granted
-                && overrideGuideStrings.overrideProtections == localizedGuide.overrideProtections,
-                     "guide override replaces only the destination and action steps")
-        let overrideSteps = localizedGuide.steps(with: appliedOverride)
-        suite.expect(overrideSteps == [localizedGuide.deviceStepOpen,
-                                       localizedGuide.deviceStepToggle,
-                                       localizedGuide.stepReturn],
-                     "27.0-27.2 card names the renamed pane in three localized steps")
-        suite.expect(localizedGuide.steps(with: nil) == [localizedGuide.stepOpen,
-                localizedGuide.stepToggle, localizedGuide.stepReturn],
-                     "legacy card keeps its three localized steps")
+        // Presentation is the single source the UI selects from: check the
+        // visible name, steps and partial/missing instructions per version.
+        let missingLegacy = AccessibilityPermissionNaming.presentation(
+            for: version(26, 7), language: .enUS, localizedLegacy: "Legacy",
+            scope: .missing, guide: enGuide)
+        suite.expect(missingLegacy.name == "Legacy"
+                && missingLegacy.steps == [enGuide.stepOpen, enGuide.stepToggle, enGuide.stepReturn]
+                && missingLegacy.instruction == nil && missingLegacy.partialHint == nil,
+                     "legacy presentation keeps its localized steps")
+
+        let missingDevice = AccessibilityPermissionNaming.presentation(
+            for: version(27, 1), language: .enUS, localizedLegacy: "Legacy",
+            scope: .missing, guide: enGuide)
+        suite.expect(missingDevice.name == enGuide.deviceControl
+                && missingDevice.steps == [enGuide.deviceStepOpen, enGuide.deviceStepToggle, enGuide.stepReturn]
+                && missingDevice.instruction == enGuide.deviceInstruction
+                && missingDevice.partialHint == nil,
+                     "27.0-27.2 presentation names the renamed pane")
+
+        let missingOverride = AccessibilityPermissionNaming.presentation(
+            for: version(27, 3), language: .enUS, localizedLegacy: "Legacy",
+            scope: .missing, guide: enGuide)
+        suite.expect(missingOverride.name == enGuide.appControl
+                && missingOverride.name != "App control"
+                && missingOverride.steps == [enGuide.appControlPath,
+                                              enGuide.overrideProtections, enGuide.stepReturn]
+                && missingOverride.instruction == enGuide.appControlInstructions
+                && missingOverride.partialHint == nil,
+                     "27.3+ presentation shows System & App Protection Override, not App control")
+
+        let partialOverride = AccessibilityPermissionNaming.presentation(
+            for: version(27, 3), language: .enUS, localizedLegacy: "Legacy",
+            scope: .partial, guide: enGuide)
+        suite.expect(partialOverride.instruction == nil
+                && partialOverride.partialHint == enGuide.partialHint,
+                     "partial grants never receive the full override instructions")
+
+        // The guide steps must never fall back to the legacy "turn on in
+        // that list" copy on 27.3+, even without a guide override object.
+        suite.expect(enGuide.steps(for: .accessibility)
+                == [enGuide.stepOpen, enGuide.stepToggle, enGuide.stepReturn],
+                     "legacy guide uses the legacy steps")
+        suite.expect(enGuide.steps(for: .deviceControlDataAccess)
+                == [enGuide.deviceStepOpen, enGuide.deviceStepToggle, enGuide.stepReturn],
+                     "27.0-27.2 guide names the renamed pane in three localized steps")
+        suite.expect(enGuide.steps(for: .systemAppProtectionOverride)
+                == [enGuide.appControlPath, enGuide.overrideProtections, enGuide.stepReturn],
+                     "27.3+ guide always uses the override steps")
+
+        // The wait timeout is bounded on every path, including the slower
+        // override grant. A resolved card is never marked stale.
+        suite.expect(PermissionGuideTiming.staleInterval(isAccessibility: true, scoped: true)
+                > PermissionGuideTiming.staleInterval(isAccessibility: true, scoped: false),
+                     "the scoped override waits longer than the legacy toggle")
+        suite.expect(PermissionGuideTiming.staleInterval(isAccessibility: false, scoped: true)
+                == PermissionGuideTiming.staleInterval(isAccessibility: false, scoped: false),
+                     "screen recording keeps the short stale delay")
+        suite.expect(PermissionGuideTiming.staleInterval(isAccessibility: true, scoped: true) > 0
+                && PermissionGuideTiming.staleInterval(isAccessibility: true, scoped: false)
+                == PermissionGuideTiming.staleDelay,
+                     "every guide path has a finite stale delay")
+
+        // Opening System Settings directly must register the request on
+        // 27.3+ without changing older versions.
+        var registrations = 0
+        let shouldRegister = AccessibilityRequestFlow.registerBeforeOpening(
+            version: version(27, 3), trusted: false) { registrations += 1 }
+        suite.expect(shouldRegister && registrations == 1,
+                     "27.3+ registers before opening Settings")
+        registrations = 0
+        _ = AccessibilityRequestFlow.registerBeforeOpening(
+            version: version(27, 3), trusted: true) { registrations += 1 }
+        _ = AccessibilityRequestFlow.registerBeforeOpening(
+            version: version(27, 2), trusted: false) { registrations += 1 }
+        _ = AccessibilityRequestFlow.registerBeforeOpening(
+            version: version(26, 7), trusted: false) { registrations += 1 }
+        suite.expect(registrations == 0,
+                     "granted and older systems do not register a legacy request")
+
+        // The consent copy must explain the scope instead of coaching users
+        // through warnings and authentication.
+        suite.expect(enGuide.overrideProtections.contains("Override System Protections")
+                && enGuide.overrideProtections.contains("Choose App")
+                && enGuide.overrideProtections.contains("Dock")
+                && enGuide.overrideProtections.contains("Finder")
+                && enGuide.overrideProtections.contains("warn")
+                && !enGuide.overrideProtections.contains("Touch ID")
+                && !enGuide.overrideProtections.lowercased().contains("authenticate")
+                && !enGuide.overrideProtections.lowercased().contains("confirm the warning"),
+                     "27.3+ consent explains the scope and avoids coaching through warnings")
+        suite.expect(enGuide.overrideStaleHint.contains("+")
+                && enGuide.overrideStaleHint.contains("Choose App"),
+                     "the override stale hint offers a manual-add fallback")
+        suite.expect(enGuide.diskHint.contains("Choose App"),
+                     "Full Disk Access fallback names the Choose App menu item")
 
         for language in AppLanguage.allCases {
             let guide = FeatureStrings.permissionGuide(language)
             suite.expect(guide.appControlInstructions.contains(guide.appControl)
                     && guide.appControlInstructions.contains("+")
-                    && guide.overrideProtections.contains("+"),
-                         "app-control instructions describe the override flow in \(language.rawValue)")
+                    && guide.overrideProtections.contains("+")
+                    && !guide.partialHint.isEmpty
+                    && !guide.overrideStaleHint.isEmpty,
+                         "app-control instructions and fallbacks exist in \(language.rawValue)")
             suite.expect(!guide.deviceControl.isEmpty
                     && !guide.deviceStepOpen.isEmpty
                     && !guide.deviceStepToggle.isEmpty
                     && !guide.deviceInstruction.isEmpty,
                          "device-control strings are present in \(language.rawValue)")
-            suite.expect(AccessibilityPermissionNaming.label(for: version(27, 1),
-                                                             localizedLegacy: "Legacy",
-                                                             guide: guide) == guide.deviceControl
-                    && AccessibilityPermissionNaming.label(for: version(27, 3),
-                                                           localizedLegacy: "Legacy",
-                                                           guide: guide) == guide.appControl,
-                         "macOS 27 labels use the localized catalog in \(language.rawValue)")
-            let override = AccessibilityPermissionNaming.guideOverride(for: version(27, 1), guide: guide)
-            suite.expect(override?.stepOpen == guide.deviceStepOpen
-                    && override?.stepToggle == guide.deviceStepToggle
-                    && AccessibilityPermissionNaming.instruction(for: version(27, 1), guide: guide)
-                        == guide.deviceInstruction,
-                         "Device Control guide and instruction are localized in \(language.rawValue)")
+            suite.expect(AccessibilityPermissionNaming.presentation(
+                for: version(27, 3), language: language, localizedLegacy: "Legacy",
+                scope: .missing, guide: guide).name == guide.appControl,
+                         "macOS 27.3 UI label uses the localized pane name in \(language.rawValue)")
             if language != .enUS {
                 suite.expect(guide.deviceControl != enGuide.deviceControl
                         && guide.deviceStepOpen != enGuide.deviceStepOpen
                         && guide.deviceStepToggle != enGuide.deviceStepToggle
                         && guide.deviceInstruction != enGuide.deviceInstruction
                         && guide.appControl != enGuide.appControl
-                        && guide.overrideProtections != enGuide.overrideProtections,
+                        && guide.overrideProtections != enGuide.overrideProtections
+                        && guide.partialHint != enGuide.partialHint
+                        && guide.overrideStaleHint != enGuide.overrideStaleHint,
                              "macOS 27 strings are translated in \(language.rawValue)")
             }
         }
 
-        // Feature hub strings keep their per-language layout while the
-        // current-system name helper falls back to the localized legacy copy.
-        let hub = FeatureStrings.hub(.enUS)
-        suite.expect(!hub.accessibilityPermissionDisplayName(.enUS).isEmpty,
-                     "hub exposes the current permission name")
-        suite.expect(Strings.enUS.accessibilityPermissionDisplayName(.enUS)
-                == AccessibilityPermissionNaming.currentLabel(localizedLegacy: Strings.enUS.permissionAccessibility,
-                                                               guide: enGuide),
-                     "Strings display name follows the current system naming")
+        // Feature hub names use the language they were given instead of the
+        // process-wide current language, and keep the legacy fallback.
         let ruGuide = FeatureStrings.permissionGuide(.ru)
         let ruHub = FeatureStrings.hub(.ru)
         suite.expect(Strings.ru.accessibilityPermissionDisplayName(.ru)
                 == AccessibilityPermissionNaming.currentLabel(localizedLegacy: Strings.ru.permissionAccessibility,
                                                                guide: ruGuide)
-                && ruHub.accessibilityPermissionDisplayName(.ru)
+                && AccessibilityPermissionNaming.hubName(for: AccessibilityPermissionNaming.currentVersion,
+                                                         language: .ru, hub: ruHub)
                 == AccessibilityPermissionNaming.currentLabel(localizedLegacy: ruHub.permAccessibility,
                                                                guide: ruGuide),
-                     "display names follow the current naming in every language")
+                     "display names follow the current naming and passed language")
+
+        for language in AppLanguage.allCases {
+            let strings = Strings.localized(language)
+            let legacy = strings.permissionAccessibility
+            let current = strings.accessibilityPermissionDisplayName(language)
+            let sample = "\(legacy) text"
+            suite.expect(strings.accessibilityNamed(sample, language: language) == "\(current) text",
+                         "alert replacement names the current permission in \(language.rawValue)")
+            if current != legacy {
+                for raw in [strings.cleaningNeedsAxTitle, strings.cleaningNeedsAxBody,
+                            strings.musicBlockCaption, strings.advancedResetDescription] {
+                    suite.expect(!strings.accessibilityNamed(raw, language: language).contains(legacy),
+                                 "legacy permission name is replaced in \(language.rawValue)")
+                }
+            }
+        }
     }
 }

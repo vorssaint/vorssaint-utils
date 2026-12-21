@@ -40,12 +40,12 @@ You can review or change every grant in System Settings, under Privacy and Secur
   for you and for the optional side button trigger; opening apps, files and
   links with the keyboard shortcut alone needs nothing.
 
-**If you say no.** These features stay off. Vorssaint sees the moment you grant the permission and brings them to life with no relaunch.
+**If you say no.** These features stay off. Once macOS reports the grant, Vorssaint brings them to life with no relaunch.
 
 **Optional.** Yes. How you grant it depends on your macOS version:
 
 * **macOS 27.2 and earlier:** macOS shows a system prompt the first time a feature needs it. You can also grant it later in **System Settings → Privacy & Security** under **Accessibility** (or **Device Control & Data Access** on macOS 27.0–27.2).
-* **macOS 27.3 and later:** macOS no longer shows the legacy prompt. Instead, requesting access registers Vorssaint in **System Settings → Privacy & Security → System & App Protection Override**. Open that pane, click **`+`**, select **Vorssaint** under **Recently Requested**, click **Override System Protections**, confirm the warnings, select **Allow**, and authenticate with Touch ID or your password.
+* **macOS 27.3 and later:** macOS no longer shows the legacy prompt. Requesting access registers Vorssaint under **Recently Requested** in **System Settings → Privacy & Security → System & App Protection Override**. Open that pane, click **`+`**, choose **Vorssaint** under **Recently Requested** (or **`+` → Choose App… → Vorssaint** if it is not listed), then click **Override System Protections**. macOS will warn that Vorssaint can control other apps and settings and read your data; read the warning and decide whether to continue. Vorssaint needs this access to work with **Dock** and **Finder**. macOS also lets you choose only the apps it may control instead.
 
 ## Screen Recording
 
@@ -139,7 +139,7 @@ Download monitoring watches only the folder you choose in the system picker. Fol
 
 **If you say no.** The uninstaller still works and scans the places it can reach. It just might not surface files tucked away in protected folders, and the cleanup offer for trashed apps stays off.
 
-**Optional.** Yes. There is no pop up for Full Disk Access. You add Vorssaint in System Settings, under Privacy and Security, Full Disk Access, and Vorssaint opens that pane for you when the feature calls for it.
+**Optional.** Yes. There is no pop up for Full Disk Access. On macOS 27.2 and earlier, add Vorssaint in **System Settings → Privacy & Security → Full Disk Access**; Vorssaint opens that pane for you when the feature calls for it. On macOS 27.3 and later, the same manual add-and-override flow as System & App Protection Override applies: open **Full Disk Access**, click **`+`**, choose **Vorssaint** (under **Recently Requested** or **Choose App…**), click **Override System Protections**, and read the macOS warning before deciding whether to continue.
 
 ## Administrator, one time and optional
 

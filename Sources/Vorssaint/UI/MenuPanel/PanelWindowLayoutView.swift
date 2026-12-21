@@ -201,7 +201,8 @@ struct PanelWindowLayoutView: View {
                     Permissions.shared.requestAccessibility()
                     Permissions.shared.openAccessibilitySettings()
                 } label: {
-                    Label(text.missingPermission, systemImage: "hand.raised.fill")
+                    Label(l10n.s.accessibilityNamed(text.missingPermission, language: l10n.language),
+                          systemImage: "hand.raised.fill")
                         .font(.system(size: 10, weight: .semibold))
                 }
                 .buttonStyle(.bordered)
@@ -269,7 +270,8 @@ struct PanelWindowLayoutView: View {
     private var resultMessage: String? {
         switch service.lastResult {
         case .success(let restored): return restored ? text.restored : text.done
-        case .failure(.missingAccessibility): return text.missingPermission
+        case .failure(.missingAccessibility):
+            return l10n.s.accessibilityNamed(text.missingPermission, language: l10n.language)
         case .failure(.appAccessDenied(let name)):
             let guide = FeatureStrings.permissionGuide(l10n.language)
             let path = Permissions.supportsScopedAccess

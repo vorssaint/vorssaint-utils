@@ -33,6 +33,35 @@ enum AccessibilityScope: Equatable {
     }
 }
 
+/// When the floating guide card offers Start over. macOS 27.3+ may take a
+/// little longer to finish an override, so it gets a longer wait than the
+/// legacy list toggle.
+enum PermissionGuideTiming {
+    static let staleDelay: TimeInterval = 12
+    static let scopedStaleDelay: TimeInterval = 45
+
+    static func staleInterval(isAccessibility: Bool, scoped: Bool) -> TimeInterval {
+        isAccessibility && scoped ? scopedStaleDelay : staleDelay
+    }
+}
+
+/// macOS 27.3+ no longer shows a legacy prompt box, but calling
+/// `AXIsProcessTrustedWithOptions(prompt:)` still registers the app under
+/// Recently Requested. Opening the pane directly from a button must keep that
+/// registration without recursing into `requestAccessibility()`.
+enum AccessibilityRequestFlow {
+    /// Returns true when the caller should register a request before opening
+    /// System Settings. Only an un-granted 27.3+ permission needs it.
+    static func registerBeforeOpening(version: OperatingSystemVersion,
+                                      trusted: Bool,
+                                      register: () -> Void) -> Bool {
+        guard AccessibilityPermissionNaming.variant(for: version) == .systemAppProtectionOverride,
+              !trusted else { return false }
+        register()
+        return true
+    }
+}
+
 /// A non-interactive status check shared with the capture queue. An unavailable
 /// check is not a denial. Never infer full access from one readable folder.
 enum PermissionPreflight {

@@ -237,7 +237,7 @@ private struct MusicBlockingSettings: View {
     var body: some View {
         SettingsCard(title: l10n.s.musicBlockSection) {
             SettingsRow(symbol: "playpause.fill", title: l10n.s.musicBlockTitle,
-                        caption: l10n.s.musicBlockCaption) {
+                        caption: l10n.s.accessibilityNamed(l10n.s.musicBlockCaption, language: l10n.language)) {
                 Toggle(l10n.s.musicBlockTitle, isOn: $enabled)
                     .labelsHidden()
                     .toggleStyle(.switch)

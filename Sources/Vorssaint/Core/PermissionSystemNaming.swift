@@ -16,9 +16,19 @@ enum AccessibilityPermissionNaming {
         case systemAppProtectionOverride
     }
 
-    struct GuideOverride: Equatable {
-        let stepOpen: String
-        let stepToggle: String
+    /// Everything the permission UI presents for one OS version and grant
+    /// state. Keeping this decision outside the views lets the same rules be
+    /// tested for macOS 26, 27.0–27.2 and 27.3+ without the host OS.
+    struct Presentation: Equatable {
+        let name: String
+        let symbolName: String
+        /// The numbered steps on the guide card.
+        let steps: [String]
+        /// Shown only while the permission is missing. A partial grant is a
+        /// valid choice and never invites the full override flow.
+        let instruction: String?
+        /// Shown for a partial grant instead of the full-access instructions.
+        let partialHint: String?
     }
 
     static func variant(for version: OperatingSystemVersion) -> Variant {
@@ -49,23 +59,6 @@ enum AccessibilityPermissionNaming {
         }
     }
 
-    /// Overrides the two instructions that name the destination or action.
-    /// Everything else (title, waiting, granted, stale hint) stays localized.
-    static func guideOverride(for version: OperatingSystemVersion,
-                              guide: PermissionGuideStrings) -> GuideOverride? {
-        switch variant(for: version) {
-        case .accessibility:
-            return nil
-        case .deviceControlDataAccess:
-            return GuideOverride(stepOpen: guide.deviceStepOpen,
-                                 stepToggle: guide.deviceStepToggle)
-        case .systemAppProtectionOverride:
-            // macOS 27.3+ uses the localized scoped-access guide
-            // (`PermissionGuideStrings.appControlPath` and `overrideProtections`).
-            return nil
-        }
-    }
-
     /// Inline directions for permission rows and the Features portal. Legacy
     /// systems keep their existing localized copy and return nil here.
     static func instruction(for version: OperatingSystemVersion,
@@ -76,9 +69,35 @@ enum AccessibilityPermissionNaming {
         case .deviceControlDataAccess:
             return guide.deviceInstruction
         case .systemAppProtectionOverride:
-            // Handled by the localized `appControlInstructions` on 27.3+.
-            return nil
+            return guide.appControlInstructions
         }
+    }
+
+    static func presentation(for version: OperatingSystemVersion,
+                             language: AppLanguage,
+                             localizedLegacy: String,
+                             scope: AccessibilityScope,
+                             guide: PermissionGuideStrings? = nil) -> Presentation {
+        let guide = guide ?? FeatureStrings.permissionGuide(language)
+        let variant = variant(for: version)
+        let instruction = scope == .missing ? instruction(for: version, guide: guide) : nil
+        return Presentation(
+            name: label(for: version, localizedLegacy: localizedLegacy, guide: guide),
+            symbolName: symbolName(for: version),
+            steps: guide.steps(for: variant),
+            instruction: instruction,
+            partialHint: scope == .partial ? guide.partialHint : nil)
+    }
+
+    /// The Features hub stores its own legacy fallback string per language;
+    /// the visible name still uses the explicit `language` passed by the view
+    /// instead of reading the process-wide current language.
+    static func hubName(for version: OperatingSystemVersion,
+                        language: AppLanguage,
+                        hub: FeatureHubStrings) -> String {
+        label(for: version,
+              localizedLegacy: hub.permAccessibility,
+              guide: FeatureStrings.permissionGuide(language))
     }
 
     // MARK: - Current system
@@ -91,12 +110,15 @@ enum AccessibilityPermissionNaming {
         symbolName(for: currentVersion)
     }
 
-    static func currentGuideOverride(guide: PermissionGuideStrings) -> GuideOverride? {
-        guideOverride(for: currentVersion, guide: guide)
-    }
-
-    static func currentInstruction(guide: PermissionGuideStrings) -> String? {
-        instruction(for: currentVersion, guide: guide)
+    static func currentPresentation(language: AppLanguage,
+                                    localizedLegacy: String,
+                                    scope: AccessibilityScope,
+                                    guide: PermissionGuideStrings? = nil) -> Presentation {
+        presentation(for: currentVersion,
+                     language: language,
+                     localizedLegacy: localizedLegacy,
+                     scope: scope,
+                     guide: guide)
     }
 
     static func currentLabel(localizedLegacy: String, guide: PermissionGuideStrings) -> String {
@@ -111,5 +133,15 @@ extension Strings {
         AccessibilityPermissionNaming.currentLabel(
             localizedLegacy: permissionAccessibility,
             guide: FeatureStrings.permissionGuide(language))
+    }
+
+    /// Older alert captions name the legacy permission. Replace that exact
+    /// localized term with the current macOS name so no dialog sends someone
+    /// to a pane that no longer holds this permission.
+    func accessibilityNamed(_ template: String, language: AppLanguage) -> String {
+        let legacy = permissionAccessibility
+        let current = accessibilityPermissionDisplayName(language)
+        guard !legacy.isEmpty, legacy != current else { return template }
+        return template.replacingOccurrences(of: legacy, with: current)
     }
 }

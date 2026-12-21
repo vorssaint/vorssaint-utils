@@ -1076,14 +1076,27 @@ struct PermissionRow: View {
         }
     }
 
+    private var accessibilityPresentation: AccessibilityPermissionNaming.Presentation {
+        AccessibilityPermissionNaming.currentPresentation(
+            language: l10n.language,
+            localizedLegacy: l10n.s.permissionAccessibility,
+            scope: permissions.accessibilityScope,
+            guide: guide)
+    }
+
     private var name: String {
         switch kind {
-        case .accessibility: return Permissions.supportsScopedAccess
-            ? guide.appControlTitle : l10n.s.accessibilityPermissionDisplayName(l10n.language)
+        case .accessibility: return accessibilityPresentation.name
         case .screenRecording: return l10n.s.permissionScreenRecording
         case .microphone:
             return FeatureStrings.recorder(l10n.language).microphonePermissionName
         }
+    }
+
+    private var instruction: String? {
+        guard kind == .accessibility else { return nil }
+        let presentation = accessibilityPresentation
+        return presentation.instruction ?? presentation.partialHint
     }
 
     var body: some View {
@@ -1099,13 +1112,7 @@ struct PermissionRow: View {
                     .foregroundStyle(granted && !partial ? .green : .orange)
             }
             if !granted || partial {
-                if kind == .accessibility, Permissions.supportsScopedAccess {
-                    Text(guide.appControlInstructions)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else if kind == .accessibility, !granted,
-                          let instruction = AccessibilityPermissionNaming.currentInstruction(guide: guide) {
+                if let instruction {
                     Text(instruction)
                         .font(.caption)
                         .foregroundStyle(.secondary)

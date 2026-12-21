@@ -876,7 +876,7 @@ private struct FeatureHubRow: View {
 
     /// Use a readable label instead of a row of tiny, unexplained symbols.
     private var metadata: some View {
-        let explanation = (feature.permissions.map { $0.name(hub) } + [energyLabel])
+        let explanation = (feature.permissions.map { $0.name(hub, language: l10n.language) } + [energyLabel])
             .joined(separator: "\n")
         return Button(feature.permissions.isEmpty ? energyLabel : hub.tabPermissions) {
             showingMetadata.toggle()
@@ -894,7 +894,7 @@ private struct FeatureHubRow: View {
                         Image(systemName: permission.symbolName)
                             .gridColumnAlignment(.center)
                             .accessibilityHidden(true)
-                        Text(permission.name(hub))
+                        Text(permission.name(hub, language: l10n.language))
                     }
                 }
                 GridRow {
@@ -1073,13 +1073,26 @@ private struct PermissionPortalRow: View {
 
     private var guide: PermissionGuideStrings { FeatureStrings.permissionGuide(l10n.language) }
 
+    private var accessibilityPresentation: AccessibilityPermissionNaming.Presentation {
+        let scope: AccessibilityScope
+        switch status {
+        case .granted: scope = .granted
+        case .partial: scope = .partial
+        case .missing, .unknown: scope = .missing
+        }
+        return AccessibilityPermissionNaming.currentPresentation(
+            language: l10n.language,
+            localizedLegacy: hub.permAccessibility,
+            scope: scope)
+    }
+
     private var scopedInstructions: String? {
-        guard status != .granted else { return nil }
         switch permission {
         case .accessibility:
-            return Permissions.supportsScopedAccess
-                ? guide.appControlInstructions : AccessibilityPermissionNaming.currentInstruction(guide: guide)
+            let presentation = accessibilityPresentation
+            return presentation.instruction ?? presentation.partialHint
         case .fullDiskAccess:
+            guard status != .granted else { return nil }
             return Permissions.supportsScopedAccess ? guide.diskInstructions(hub) : nil
         default: return nil
         }
@@ -1097,7 +1110,7 @@ private struct PermissionPortalRow: View {
                             in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Text(permission.name(hub))
+                    Text(permission.name(hub, language: l10n.language))
                         .fontWeight(.medium)
                     statusChip
                 }
@@ -1435,12 +1448,13 @@ extension AppFeature {
 }
 
 extension AppPermission {
-    func name(_ hub: FeatureHubStrings) -> String {
+    func name(_ hub: FeatureHubStrings, language: AppLanguage) -> String {
         switch self {
         case .accessibility:
-            return Permissions.supportsScopedAccess
-                ? FeatureStrings.permissionGuide(L10n.shared.language).appControlTitle
-                : hub.accessibilityPermissionDisplayName(L10n.shared.language)
+            return AccessibilityPermissionNaming.hubName(
+                for: AccessibilityPermissionNaming.currentVersion,
+                language: language,
+                hub: hub)
         case .screenRecording: return hub.permScreenRecording
         case .fullDiskAccess: return hub.permFullDisk
         case .filesAndFolders: return hub.permFilesAndFolders

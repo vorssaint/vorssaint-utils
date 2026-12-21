@@ -261,10 +261,17 @@ final class Permissions: ObservableObject {
             refreshActivePermissions()
             return
         }
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        let trusted = AXIsProcessTrustedWithOptions(options)
+        let trusted = Self.registerAccessibilityRequest()
         refreshActivePermissions()
         if !trusted { PermissionGuideOverlay.shared.show(for: .accessibility) }
+    }
+
+    /// Registers this app under Recently Requested on macOS 27.3+ without
+    /// presenting the legacy prompt box.
+    @discardableResult
+    private static func registerAccessibilityRequest() -> Bool {
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        return AXIsProcessTrustedWithOptions(options)
     }
 
     /// Shows the system Screen Recording prompt (once per TCC reset) and
@@ -308,6 +315,11 @@ final class Permissions: ObservableObject {
     }
 
     func openAccessibilitySettings() {
+        AccessibilityRequestFlow.registerBeforeOpening(
+            version: AccessibilityPermissionNaming.currentVersion,
+            trusted: AXIsProcessTrusted()) {
+                _ = Self.registerAccessibilityRequest()
+            }
         open(pane: "Privacy_Accessibility")
     }
 
