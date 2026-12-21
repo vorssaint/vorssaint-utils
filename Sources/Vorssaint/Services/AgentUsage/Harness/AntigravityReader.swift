@@ -203,11 +203,23 @@ struct AntigravityReader: AgentHarnessReader {
     static func workspaceFromDatabase(at dbPath: String, session: String) -> String? {
         var info = stat()
         guard stat(dbPath, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return nil }
+        let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX
+        if let found = workspaceLookup(dbPath, flags: flags, session: session) { return found }
+        // agy keeps this database in WAL mode and deletes its -wal and -shm
+        // files when it exits. A read-only connection cannot create them, so
+        // SQLite refuses the file while agy is closed. With no -wal file every
+        // change is already in the main file, which can then be read as is.
+        guard access(dbPath + "-wal", F_OK) != 0 else { return nil }
+        let immutable = URL(fileURLWithPath: dbPath).absoluteString + "?immutable=1"
+        return workspaceLookup(immutable, flags: flags | SQLITE_OPEN_URI, session: session) ?? nil
+    }
+
+    /// Nil when the database cannot be read; `.some(nil)` when it holds no
+    /// workspace for the conversation.
+    private static func workspaceLookup(_ filename: String, flags: Int32, session: String) -> String?? {
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
-        guard sqlite3_open_v2(dbPath, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK else {
-            return nil
-        }
+        guard sqlite3_open_v2(filename, &db, flags, nil) == SQLITE_OK else { return nil }
         sqlite3_busy_timeout(db, 1000)
 
         let sql = "SELECT workspace_uris FROM conversation_summaries WHERE conversation_id = ? LIMIT 1"
@@ -216,10 +228,15 @@ struct AntigravityReader: AgentHarnessReader {
         defer { sqlite3_finalize(stmt) }
 
         let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-        guard sqlite3_bind_text(stmt, 1, session, -1, transient) == SQLITE_OK,
-              sqlite3_step(stmt) == SQLITE_ROW,
-              let rawPtr = sqlite3_column_text(stmt, 0) else { return nil }
-        return workspaceName(fromURIs: String(cString: rawPtr))
+        guard sqlite3_bind_text(stmt, 1, session, -1, transient) == SQLITE_OK else { return nil }
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW:
+            return .some(sqlite3_column_text(stmt, 0).flatMap { workspaceName(fromURIs: String(cString: $0)) })
+        case SQLITE_DONE:
+            return .some(nil)
+        default:
+            return nil
+        }
     }
 
     static func workspaceName(fromURIs raw: String) -> String? {

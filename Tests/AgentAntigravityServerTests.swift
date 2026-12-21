@@ -555,7 +555,10 @@ enum AgentAntigravityServerTests {
                 suite.expect(false, "could not create temporary conversation_summaries.db")
                 return
             }
+            // agy keeps the database in WAL mode and removes the -wal and -shm
+            // files when it exits. Apple's SQLite keeps them, so remove them here.
             let setupSQL = """
+                PRAGMA journal_mode = WAL;
                 CREATE TABLE conversation_summaries (
                     conversation_id TEXT PRIMARY KEY,
                     workspace_uris TEXT NOT NULL
@@ -571,6 +574,8 @@ enum AgentAntigravityServerTests {
                 suite.expect(false, "could not seed temporary conversation_summaries.db")
                 return
             }
+            try? FileManager.default.removeItem(atPath: dbPath + "-wal")
+            try? FileManager.default.removeItem(atPath: dbPath + "-shm")
 
             let roots = [AgentLogRoot(provider: .antigravity, url: brain)]
             let cursor = AgentLogCursor(path: transcript.path, provider: .antigravity, roots: roots)
