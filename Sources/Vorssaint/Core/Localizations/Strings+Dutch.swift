@@ -840,6 +840,8 @@ extension Strings {
         monitorShowBatteryTemperature: "Batterijtemperatuur",
         monitorShowPeripheralBattery: "Batterij randapparaten",
         peripheralBatteryNoDevices: "Geen apparaten gevonden",
+        peripheralBatteryOrderCaption: "De eerste twee batterijen verschijnen in de menubalk.",
+        peripheralBatteryOrderReset: "Standaardvolgorde gebruiken",
         monitorGraphsSection: "Grafieken",
 
         updateBannerTitle: "Update beschikbaar",
