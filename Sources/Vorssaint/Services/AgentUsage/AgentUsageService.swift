@@ -738,6 +738,8 @@ final class AgentUsageService: ObservableObject {
             case .finished(let provider, let duration, _, _, _):
                 guard self.providers.contains(provider), let minimum = NotchAgentSupport.finishMinimum(),
                       duration >= minimum else { return }
+            case .milestone(let provider, _, _):
+                guard self.providers.contains(provider), NotchAgentSupport.announcesMilestones() else { return }
             case .limitWarning(let provider, _), .limitReset(let provider, _):
                 guard self.providers.contains(provider), NotchAgentSupport.limitThreshold() != nil else { return }
             case .budgetReached:
