@@ -86,6 +86,8 @@ struct AgentPriceList: Equatable {
     let updated: Date
     let claude: [Model]
     var codex: [Model]
+    /// Rates published by OpenCode, not by the model's own maker.
+    let opencode: [Model]
     let claudePlans: [Plan]
     let codexPlans: [Plan]
     let webSearch: Double
@@ -93,8 +95,8 @@ struct AgentPriceList: Equatable {
     /// These trailing Codex entries carry explicit tier availability. Older lists omit the section.
     var tieredModelCount: Int?
 
-    static let empty = AgentPriceList(updated: .distantPast, claude: [], codex: [], claudePlans: [], codexPlans: [],
-                                      webSearch: 0, usOnlyMultiplier: 1)
+    static let empty = AgentPriceList(updated: .distantPast, claude: [], codex: [], opencode: [], claudePlans: [],
+                                      codexPlans: [], webSearch: 0, usOnlyMultiplier: 1)
 
     static func decode(_ data: Data) -> AgentPriceList? {
         guard data.count <= maximumSize,
@@ -110,9 +112,17 @@ struct AgentPriceList: Equatable {
         let tiered = codex["tieredModels"] as? [[String: Any]]
         guard codex["tieredModels"] == nil || tiered != nil,
               let codexModels = models(regular, prefix: nil, tiered: tiered ?? []) else { return nil }
+        let opencodeModels: [Model]
+        if let section = json["opencode"] {
+            guard let object = section as? [String: Any],
+                  let entries = models(object["models"], prefix: nil) else { return nil }
+            opencodeModels = entries
+        } else {
+            opencodeModels = []
+        }
         return AgentPriceList(updated: updated, claude: claudeModels, codex: codexModels,
-                              claudePlans: claudePlans, codexPlans: codexPlans, webSearch: webSearch,
-                              usOnlyMultiplier: usOnly, tieredModelCount: tiered?.count)
+                              opencode: opencodeModels, claudePlans: claudePlans, codexPlans: codexPlans,
+                              webSearch: webSearch, usOnlyMultiplier: usOnly, tieredModelCount: tiered?.count)
     }
 
     /// The newer of the list inside the app and the last one downloaded. On
@@ -265,13 +275,52 @@ enum AgentPricing {
     /// never inherits the price of the version it extends.
     static func price(for model: String, in list: AgentPriceList = AgentPricing.list) -> AgentPrice? {
         let id = normalized(model)
-        let table = id.hasPrefix("claude-") ? list.claude : list.codex
+        return price(for: id, provider: id.hasPrefix("claude-") ? .claude : .codex, in: list)
+    }
+
+    static func price(for model: String, provider: AgentProvider, servingProvider: String? = nil,
+                      in list: AgentPriceList = AgentPricing.list) -> AgentPrice? {
+        let id = normalized(model)
+        switch provider {
+        case .claude:
+            return match(id, in: list.claude)
+        case .codex:
+            return match(id, in: list.codex)
+        case .opencode:
+            switch servingProvider?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "opencode", "opencode-go":
+                if let price = match(id, in: list.opencode) { return price }
+                return direct(id, in: list)
+            case "openai":
+                return match(id, in: list.codex)
+            case "anthropic":
+                return match(id, in: list.claude)
+            case nil:
+                return direct(id, in: list)
+            default:
+                return nil
+            }
+        case .cursor, .copilot:
+            return direct(id, in: list)
+        }
+    }
+
+    private static func direct(_ id: String, in list: AgentPriceList) -> AgentPrice? {
+        match(id, in: id.hasPrefix("claude-") ? list.claude : list.codex)
+    }
+
+    private static func match(_ id: String, in table: [AgentPriceList.Model]) -> AgentPrice? {
         guard let match = table.filter({ matches(id, family: $0.id) })
             .max(by: { $0.id.count < $1.id.count }) else { return nil }
         // A smaller, larger or specialized sibling the list does not name is
         // priced very differently from its family; better no figure than a
         // wrong one.
         let rest = id.dropFirst(match.id.count)
+        // A free variant bills nothing of its own and must never inherit the
+        // paid rate of the family it extends.
+        let free = rest.hasSuffix("-free") || rest.hasSuffix("_free")
+            || rest.hasPrefix("-free-") || rest.hasPrefix("_free-")
+        if free { return nil }
         if siblings.contains(where: { rest.contains($0) }) { return nil }
         return match.price
     }
@@ -288,38 +337,50 @@ enum AgentPricing {
         return number.isEmpty || number.count >= 4
     }
 
+    static func cost(_ billable: AgentBillable, model: String, provider: AgentProvider,
+                     servingProvider: String? = nil, at date: Date? = nil) -> (cost: Double?, savings: Double) {
+        priced(billable, model: model, provider: provider, servingProvider: servingProvider, at: date)
+    }
+
     static func cost(_ billable: AgentBillable, model: String, at date: Date? = nil) -> (cost: Double?, savings: Double) {
+        priced(billable, model: model, provider: nil, servingProvider: nil, at: date)
+    }
+
+    private static func priced(_ billable: AgentBillable, model: String, provider: AgentProvider?,
+                               servingProvider: String?, at date: Date?) -> (cost: Double?, savings: Double) {
         // Activity-only records establish a date, not unpriced token usage.
         if billable.isAggregate && billable.tokens.total == 0 { return (0, 0) }
         let list = self.list
-        guard let price = price(for: model, in: list) else { return (nil, 0) }
+        let rates = provider.map { Self.price(for: model, provider: $0, servingProvider: servingProvider, in: list) }
+            ?? Self.price(for: model, in: list)
+        guard let rates else { return (nil, 0) }
         let tokens = billable.tokens
         let long = min(max(0, billable.longCacheWrite), tokens.cacheWrite)
         var multiplier: Double
         switch billable.serviceTier {
         case .standard: multiplier = 1
         case .fast:
-            guard let fast = price.fastMultiplier else { return (nil, 0) }
+            guard let fast = rates.fastMultiplier else { return (nil, 0) }
             multiplier = fast
         case .ultrafast:
-            guard billable.hasEventTimestamp, let date, let ultrafast = price.ultrafast else { return (nil, 0) }
+            guard billable.hasEventTimestamp, let date, let ultrafast = rates.ultrafast else { return (nil, 0) }
             multiplier = date < ultrafast.listStartsAt ? ultrafast.promotionalMultiplier : ultrafast.listMultiplier
         case .unknown: return (nil, 0)
         }
         if billable.domestic { multiplier *= list.usOnlyMultiplier }
         var inputRate = multiplier
         var outputRate = multiplier
-        if !billable.isAggregate, let long = price.longContext, tokens.prompt > long.above {
+        if !billable.isAggregate, let long = rates.longContext, tokens.prompt > long.above {
             inputRate *= long.input
             outputRate *= long.output
         }
-        let cost = (Double(tokens.input) * price.input * inputRate
-                    + Double(tokens.cacheWrite - long) * price.cacheWrite * inputRate
-                    + Double(long) * price.cacheWriteLong * inputRate
-                    + Double(tokens.cacheRead) * price.cacheRead * inputRate
-                    + Double(tokens.output) * price.output * outputRate) / 1_000_000
+        let cost = (Double(tokens.input) * rates.input * inputRate
+                    + Double(tokens.cacheWrite - long) * rates.cacheWrite * inputRate
+                    + Double(long) * rates.cacheWriteLong * inputRate
+                    + Double(tokens.cacheRead) * rates.cacheRead * inputRate
+                    + Double(tokens.output) * rates.output * outputRate) / 1_000_000
             + Double(max(0, billable.webSearches)) * list.webSearch
-        let savings = Double(tokens.cacheRead) * max(0, price.input - price.cacheRead) * inputRate / 1_000_000
+        let savings = Double(tokens.cacheRead) * max(0, rates.input - rates.cacheRead) * inputRate / 1_000_000
         return (cost, savings)
     }
 

@@ -137,6 +137,7 @@ struct AgentLogState: Equatable {
 struct OpenCodeSessionState: Equatable {
     var project = ""
     var model = ""
+    var servingProvider: String?
     var turnOpen = false
     var turnStarted: Date?
     var activeUserMessageID = ""

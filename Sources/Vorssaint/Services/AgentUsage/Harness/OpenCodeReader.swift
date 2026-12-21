@@ -91,6 +91,7 @@ struct OpenCodeReader: AgentHarnessReader {
             if let userModel, !userModel.isEmpty {
                 sessionState.model = AgentLogParser.native(userModel)
             }
+            if let provider = servingProvider(json) { sessionState.servingProvider = provider }
             state.openCodeSessions[sessionID] = sessionState
             state.project = sessionState.project
             state.model = sessionState.model
@@ -106,6 +107,7 @@ struct OpenCodeReader: AgentHarnessReader {
             if let rawModel, !rawModel.isEmpty {
                 sessionState.model = AgentLogParser.native(rawModel)
             }
+            if let provider = servingProvider(json) { sessionState.servingProvider = provider }
 
             let parentID = json["parentID"] as? String ?? ""
             let isAlreadyCompleted = (!id.isEmpty && sessionState.completedAssistantMessageIDs.contains(id))
@@ -143,7 +145,8 @@ struct OpenCodeReader: AgentHarnessReader {
                 entries.append(.turnBegan(date))
             }
             if let usage = openCodeUsage(json, id: id, session: sessionID, date: date,
-                                         model: sessionState.model, project: sessionState.project) {
+                                         model: sessionState.model, servingProvider: sessionState.servingProvider,
+                                         project: sessionState.project) {
                 entries.append(usage)
             }
 
@@ -209,9 +212,12 @@ struct OpenCodeReader: AgentHarnessReader {
             // again with what its request cost once it completes or fails.
             // The turn it runs in goes on meanwhile.
             let ownModel = ((json["model"] as? [String: Any])?["id"] as? String).flatMap { $0.isEmpty ? nil : AgentLogParser.native($0) }
+            if let provider = servingProvider(json) { sessionState.servingProvider = provider }
             var entries: [AgentLogEntry] = []
             if let usage = openCodeUsage(json, id: id, session: sessionID, date: date,
-                                         model: ownModel ?? sessionState.model, project: sessionState.project) {
+                                         model: ownModel ?? sessionState.model,
+                                         servingProvider: sessionState.servingProvider,
+                                         project: sessionState.project) {
                 entries.append(usage)
             }
             if sessionState.turnOpen {
@@ -258,13 +264,24 @@ struct OpenCodeReader: AgentHarnessReader {
         ids.insert(id)
     }
 
+    private func servingProvider(_ json: [String: Any]) -> String? {
+        let model = json["model"] as? [String: Any]
+        let raw = json["provider_id"] as? String
+            ?? json["providerID"] as? String
+            ?? model?["providerID"] as? String
+            ?? model?["provider_id"] as? String
+        guard let raw else { return nil }
+        let provider = AgentLogParser.native(raw).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return provider.isEmpty ? nil : provider
+    }
+
     /// What an OpenCode reply or compaction used, priced from the list when
     /// it knows `model`; nil while it holds no usage. A reply is saved
     /// before its answer arrives, and a shell command run from the prompt,
     /// the reply that hands work to a subtask and a request that failed or
     /// was stopped never hold any usage.
     private func openCodeUsage(_ json: [String: Any], id: String, session: String, date: Date,
-                               model: String, project: String) -> AgentLogEntry? {
+                               model: String, servingProvider: String?, project: String) -> AgentLogEntry? {
         let tokensDict = json["tokens"] as? [String: Any] ?? [:]
         let reasoning = AgentLogParser.int(tokensDict["reasoning"])
         let cacheDict = tokensDict["cache"] as? [String: Any] ?? [:]
@@ -274,7 +291,8 @@ struct OpenCodeReader: AgentHarnessReader {
         let recordedCost = (json["cost"] as? NSNumber)?.doubleValue
         guard tokens.total > 0 || (recordedCost ?? 0) > 0 else { return nil }
         let billable = AgentBillable(tokens: tokens)
-        let priced = AgentPricing.cost(billable, model: model)
+        let priced = AgentPricing.cost(billable, model: model, provider: .opencode,
+                                       servingProvider: servingProvider)
         // A model the list does not know costs what OpenCode recorded.
         // Local and free models record zero, which stays an estimate so
         // a price the list learns later still applies.
@@ -293,7 +311,7 @@ struct OpenCodeReader: AgentHarnessReader {
         let key = "opencode:\(session):\(id.isEmpty ? "\(date.timeIntervalSince1970)" : id)"
         let record = AgentUsageRecord(provider: .opencode, date: date, model: model, project: project,
                                       session: session, tokens: tokens, cost: cost, savings: priced.savings,
-                                      reportedCost: isReported)
+                                      reportedCost: isReported, servingProvider: servingProvider)
         return .usage(key: key, record: record, billable: billable)
     }
 }
