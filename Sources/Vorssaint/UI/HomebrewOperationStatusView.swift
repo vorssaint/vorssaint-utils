@@ -47,6 +47,20 @@ struct HomebrewOperationOutputView: View {
     }
 }
 
+struct HomebrewLogView: View {
+    let log: String
+    let font: Font
+
+    var body: some View {
+        ScrollView {
+            Text(log.isEmpty ? " " : log)
+                .font(font)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 private struct HomebrewOperationStatusView: View {
     @ObservedObject private var l10n = L10n.shared
 
@@ -204,18 +218,16 @@ private struct HomebrewOperationStatusView: View {
                 .controlSize(.mini)
                 .disabled(log.isEmpty)
             }
-            ScrollView {
-                Text(log.isEmpty ? " " : log)
-                    .font(.system(size: compact ? 9 : 10, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(height: compact ? 58 : 96)
+            HomebrewLogView(log: log, font: .system(size: compact ? 9 : 10, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(height: compact ? 58 : 96)
         }
     }
 
     private var title: String {
+        if status.isAutomatic {
+            return FeatureStrings.homebrewAutoUpdate(l10n.language).resultTitle(status.result, l10n.s)
+        }
         switch status.result {
         case .running:
             if status.action == .updateHomebrew {
@@ -233,7 +245,7 @@ private struct HomebrewOperationStatusView: View {
                 return l10n.s.homebrewOperationUpgradedAll
             }
             return String(format: succeededTitleFormat, packageDisplayName)
-        case .failed:
+        case .partial, .failed:
             return String(format: l10n.s.homebrewOperationFailedFormat, packageDisplayName)
         case .cancelled:
             return l10n.s.homebrewOperationCancelled
@@ -246,7 +258,7 @@ private struct HomebrewOperationStatusView: View {
         switch status.result {
         case .cancelled:
             return l10n.s.homebrewOperationCancelled
-        case .failed:
+        case .partial, .failed:
             return String(format: l10n.s.homebrewOperationFailedFormat, packageDisplayName)
         case .needsTerminal:
             return l10n.s.homebrewOperationTerminal
@@ -291,7 +303,7 @@ private struct HomebrewOperationStatusView: View {
         switch status.result {
         case .running: return status.action.runningSystemImage
         case .succeeded: return "checkmark.circle.fill"
-        case .failed: return "exclamationmark.triangle.fill"
+        case .partial, .failed: return "exclamationmark.triangle.fill"
         case .cancelled: return "xmark.circle.fill"
         case .needsTerminal: return "terminal.fill"
         }
@@ -301,7 +313,7 @@ private struct HomebrewOperationStatusView: View {
         switch status.result {
         case .running: return .accentColor
         case .succeeded: return .green
-        case .failed, .needsTerminal: return .orange
+        case .partial, .failed, .needsTerminal: return .orange
         case .cancelled: return .secondary
         }
     }
