@@ -325,7 +325,7 @@ struct MenuBarCalendarView: View {
 
     private func openSettings() {
         SettingsRouter.shared.request(FeatureSettingsDestination(
-            .general, sectionAnchor: .panelConfiguration))
+            .general, sectionAnchor: .menuBarCalendar))
         (NSApp.delegate as? AppDelegate)?.openSettingsWindow()
     }
 
