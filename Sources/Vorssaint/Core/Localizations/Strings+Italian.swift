@@ -309,6 +309,7 @@ extension Strings {
         cutSomeFailed: "Impossibile spostare alcuni elementi",
         cutMovingTitle: "Spostamento…",
         cutMovingCountFormat: "%d di %d",
+        cutQueuedCountFormat: "+%d in coda",
 
         autoQuitName: "Esci alla chiusura",
         autoQuitEnable: "Esci da un’app quando si chiude la sua ultima finestra",

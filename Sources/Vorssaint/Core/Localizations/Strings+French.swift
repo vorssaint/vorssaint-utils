@@ -309,6 +309,7 @@ extension Strings {
         cutSomeFailed: "Certains éléments n’ont pas pu être déplacés",
         cutMovingTitle: "Déplacement…",
         cutMovingCountFormat: "%d sur %d",
+        cutQueuedCountFormat: "+%d en attente",
 
         autoQuitName: "Quitter à la fermeture",
         autoQuitEnable: "Quitter une app à la fermeture de sa dernière fenêtre",

@@ -6,19 +6,31 @@ import SwiftUI
 /// Floating HUD that shows which files are held for a move (after ⌘X) and then
 /// confirms the move (after ⌘V). Lives in a borderless panel managed by
 /// `FinderCutPaste`.
+///
+/// The card can show two live parts at once: a move that is still running (or
+/// just finished) and a newer cut waiting underneath for its ⌘V. With only one
+/// part active it looks exactly as it always has.
 struct CutFeedbackView: View {
     @EnvironmentObject private var service: FinderCutPaste
     @ObservedObject private var l10n = L10n.shared
 
     private let maxRows = 5
 
+    private var hasMovingSection: Bool {
+        service.moveProgress != nil || service.movesInFlight > 0
+    }
+
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 10) {
             if let result = service.lastResult {
                 resultBody(result)
-            } else if let progress = service.moveProgress {
-                movingBody(progress)
-            } else {
+            }
+            if hasMovingSection {
+                if service.lastResult != nil { Divider() }
+                movingBody(service.moveProgress)
+            }
+            if !service.marked.isEmpty {
+                if service.lastResult != nil || hasMovingSection { Divider() }
                 markedBody
             }
         }
@@ -32,6 +44,7 @@ struct CutFeedbackView: View {
         )
         .animation(.easeOut(duration: 0.18), value: service.marked)
         .animation(.easeOut(duration: 0.18), value: service.lastResult)
+        .animation(.easeOut(duration: 0.18), value: service.movesInFlight)
     }
 
     // MARK: Marked for move
@@ -95,7 +108,11 @@ struct CutFeedbackView: View {
 
     // MARK: Moving (cross-volume, issue #168)
 
-    private func movingBody(_ progress: FinderCutPaste.MoveProgress) -> some View {
+    /// `progress` is nil in the short moments before the move's first bar is
+    /// published (finding the folder, sizing the batch) and for same-volume
+    /// moves that finish as a rename. The section stays up either way so a
+    /// queued move never blinks out between jobs.
+    private func movingBody(_ progress: FinderCutPaste.MoveProgress?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.forward.circle")
@@ -104,7 +121,7 @@ struct CutFeedbackView: View {
                 Text(l10n.s.cutMovingTitle)
                     .font(.system(size: 13, weight: .semibold))
                 Spacer()
-                if progress.total > 1 {
+                if let progress, progress.total > 1 {
                     Text(String(format: l10n.s.cutMovingCountFormat,
                                 CutPasteProgressSupport.displayPosition(completed: progress.completed,
                                                                         total: progress.total),
@@ -113,17 +130,24 @@ struct CutFeedbackView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            if let fraction = progress.fraction {
+            if let fraction = progress?.fraction {
                 ProgressView(value: fraction)
                     .progressViewStyle(.linear)
             } else {
                 ProgressView()
                     .progressViewStyle(.linear)
             }
-            Text(progress.currentName)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .lineLimit(1).truncationMode(.middle)
+            if let progress {
+                Text(progress.currentName)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            if service.movesInFlight > 1 {
+                Text(String(format: l10n.s.cutQueuedCountFormat, service.movesInFlight - 1))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 

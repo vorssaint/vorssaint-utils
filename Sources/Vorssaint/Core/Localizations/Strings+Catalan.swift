@@ -361,6 +361,7 @@ extension Strings {
         cutSomeFailed: "Alguns ítems no s’han pogut traslladar",
         cutMovingTitle: "S’està traslladant…",
         cutMovingCountFormat: "%d de %d",
+        cutQueuedCountFormat: "+%d en cua",
         autoQuitName: "Surt en tancar",
         autoQuitEnable: "Surt d’una app en tancar-ne l’última finestra",
         autoQuitEnableCaption: "En tancar l’última finestra d’una app, l’app també es tanca.",
