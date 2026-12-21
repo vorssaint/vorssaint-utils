@@ -677,6 +677,7 @@ enum DefaultsKey {
     static let commandBarHidden = "commandBarHidden"         // row keys the person never wants offered
     static let commandBarLinks = "commandBarLinks"           // Data: [CommandBarLink] JSON
     static let commandBarRowShortcuts = "commandBarRowShortcuts" // {row key: shortcut}
+    static let commandBarAppShortcutCyclesWindows = "commandBarAppShortcutCyclesWindows" // an app shortcut pressed again shows the app's next window instead of hiding it
     static let commandBarPositionOffset = "commandBarPositionOffset" // "dx,dy" from the default spot
     static let commandBarEmojiSkinTone = "commandBarEmojiSkinTone" // "" is the yellow default
     static let commandBarEmojiTileSize = "commandBarEmojiTileSize" // small | medium | large tiles in the grid
@@ -1952,6 +1953,7 @@ enum Defaults {
         DefaultsKey.commandBarShortcutEnabled: false,
         DefaultsKey.commandBarCompactMode: false,
         DefaultsKey.commandBarASCIILayoutEnabled: false,
+        DefaultsKey.commandBarAppShortcutCyclesWindows: false,
         DefaultsKey.commandBarDisabledSources: "",
         DefaultsKey.commandBarAliases: "",
         DefaultsKey.commandBarPins: "",

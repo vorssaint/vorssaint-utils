@@ -208,6 +208,7 @@ enum CommandBarFeatureTests {
         checkPowerActions(suite)
         checkConfirmationKeys(suite)
         CommandBarMicMuteTests.run(suite)
+        CommandBarAppShortcutContract.run(suite)
         CommandBarInputSourceContract.run(suite)
         CommandBarTerminationContract.run(suite)
         CommandBarAppSortContract.run(suite)
@@ -2427,6 +2428,8 @@ enum CommandBarFeatureTests {
                 && runRowCode.contains("ownsFrontWindow: WindowServerSupport.frontWindowOwner(")
                 && runRowCode.contains("in: WindowServerSupport.onScreenWindowInfo()) == running.processIdentifier"),
                "an app shortcut hides only the app in front whose window is the one in front")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.commandBarAppShortcutCyclesWindows] as? Bool == false,
+               "app shortcuts keep hiding the app in front until the person turns cycling on")
 
         suite.expect(CommandBarRowShortcuts.appKey(bundleID: "com.apple.mail", path: "/Applications/Mail.app")
                 == "app.bundle.com.apple.mail",

@@ -1020,7 +1020,9 @@ final class CommandBarService: ObservableObject {
         // macOS can return false while the app goes on to hide, and opening
         // it on that answer would bring it straight back. Launcher-style apps
         // can misreport isActive, so the workspace's frontmost app is the
-        // tiebreaker, as for the Dock.
+        // tiebreaker, as for the Dock. When the person asked for it, an app
+        // with several windows on this Space shows the next one instead, and
+        // hides only once there is a single window left to show.
         if !isVisible, let app = installedApp(for: entry), let running = runningApplication(for: app),
            CommandBarRowShortcuts.hidesAppInFront(
                isFrontmost: running.isActive
@@ -1028,6 +1030,15 @@ final class CommandBarService: ObservableObject {
                isHidden: running.isHidden,
                ownsFrontWindow: WindowServerSupport.frontWindowOwner(
                    in: WindowServerSupport.onScreenWindowInfo()) == running.processIdentifier) {
+            if UserDefaults.standard.bool(forKey: DefaultsKey.commandBarAppShortcutCyclesWindows) {
+                // The windows are read through Accessibility. Without it every
+                // press would quietly hide the app, so ask instead.
+                guard AXIsProcessTrusted() else {
+                    Permissions.shared.requestAccessibility()
+                    return
+                }
+                if DockClickService.cycleWindows(ofApp: running.processIdentifier) { return }
+            }
             running.hide()
             return
         }

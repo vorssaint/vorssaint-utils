@@ -925,6 +925,18 @@ def main():
           + "func setEntries(_ values: [ClipboardHistoryEntry]) { entries = values }\n"
           + "}\n}\n")
     bar = "Sources/Vorssaint/Services/CommandBar/CommandBarService.swift"
+    dock_click = "Sources/Vorssaint/Services/DockClick/DockClickService.swift"
+    write("CommandBarAppShortcut.swift", "import ApplicationServices\nimport Foundation\n"
+          + "extension CommandBarAppShortcutContract {\nfinal class Service: Fixture {\n"
+          + declaration(bar, "    private func runRow(").replace("private func", "func", 1)
+          + "}\nenum DockClickService {\n"
+          + "static func standardWindows(pid: pid_t) -> (unminimized: [AXUIElement], hasFullscreen: Bool) {\n"
+          + "(Desktop.windows, Desktop.hasFullscreen) }\n"
+          + "static func onScreenWindowIDs(pid: pid_t) -> [CGWindowID] { Desktop.onScreen }\n"
+          + "".join(declaration(dock_click, prefix) for prefix in [
+              "    private static func cycleWindows(pid", "    static func cycleWindows(ofApp",
+              "    private static func cycleCandidates("])
+          + "}\n}\n")
     write("CommandBarInputSource.swift", "import Foundation\n"
           + "extension CommandBarInputSourceContract {\n"
           + declaration(bar, "enum InputSourceBorrow {")
